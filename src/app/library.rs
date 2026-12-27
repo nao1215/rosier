@@ -20,8 +20,8 @@ struct Reading {
     add: Vec<PathBuf>,
     /// Those a drop in private mode added (see `dropped`).
     own: Vec<PathBuf>,
-    /// The files waiting to open.
-    files: Vec<PathBuf>,
+    /// The files waiting to open, those of each pane together.
+    files: Vec<Vec<PathBuf>>,
     looked: Looked,
 }
 
@@ -35,7 +35,7 @@ impl Reading {
         }
         // Not those another rosier shows in private mode.
         let elsewhere = db::private_elsewhere(&conn, &self.own)?;
-        match std::mem::take(&mut self.files).as_slice() {
+        match std::mem::take(&mut self.files).concat().as_slice() {
             [f] => {
                 if let Some(early) = self.file_first(&conn, f, &elsewhere)? {
                     let _ = first.try_send(early);
@@ -101,7 +101,11 @@ impl Reading {
         let Some(dir) = f.parent().filter(|_| !self.looked.entries().iter().any(|e| e.path == *f)) else {
             return Ok(false);
         };
-        let mut files = crate::media::scan_folder(dir).entries;
+        // Another file given is from this folder, whose list missed this one.
+        let mut files = match self.looked.has(dir) {
+            true => self.looked.entries().iter().filter(|e| e.path.parent() == Some(dir)).cloned().collect(),
+            false => crate::media::scan_folder(dir).entries,
+        };
         // The file asked for, even if the folder's list missed it (a folder
         // that cannot be listed).
         if !files.iter().any(|e| e.path == *f)
@@ -180,19 +184,15 @@ impl Rosier {
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
-        let files = match &self.open_when_found {
-            Some(_) if self.open_with.len() > 1 => self.open_with.clone(),
-            Some((f, _)) => vec![f.clone()],
-            None => Vec::new(),
-        };
-        self.let_go_of_looked(&files);
+        let files: Vec<Vec<PathBuf>> = self.opening.iter().map(|o| o.files.clone()).collect();
+        self.let_go_of_looked(&files.concat());
         self.indexing = true;
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
             db_path: self.db_path.clone(),
             add,
             own: self.private_sources.clone(),
-            files,
+            files: files.clone(),
             looked: self.looked.clone(),
         };
         // A picture waiting to open shows before the rest of the library is
@@ -211,7 +211,7 @@ impl Rosier {
                 let _ = this.update(cx, |this, cx| this.show_early_read(early, cx));
             }
             let read = read.await;
-            let _ = this.update(cx, |this, cx| this.show_library(read, cx));
+            let _ = this.update(cx, |this, cx| this.show_library(read, &files, cx));
         })
         .detach();
     }
@@ -222,12 +222,12 @@ impl Rosier {
         // Folders opened from outside are kept while a pane shows one. The
         // others go, or each one opened would stay till rosier quits. Not
         // the pane the file waiting to open goes to, which shows it next.
-        let into = self.open_when_found.as_ref().map(|(_, ix)| *ix);
+        let into: Vec<usize> = self.opening.iter().map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
             .panes
             .iter()
             .enumerate()
-            .filter(|(ix, _)| Some(*ix) != into)
+            .filter(|(ix, _)| !into.contains(ix))
             .filter_map(|(_, p)| match &p.source {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
@@ -235,7 +235,7 @@ impl Rosier {
             .chain(self.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
             .collect();
         // A list of files given at once has files of other folders too.
-        let of_lists = self.panes.iter().enumerate().filter(|(ix, p)| p.listed && Some(*ix) != into).map(|(_, p)| p);
+        let of_lists = self.panes.iter().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix)).map(|(_, p)| p);
         let of_lists = of_lists.chain(self.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
         let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries.get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
@@ -258,14 +258,22 @@ impl Rosier {
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if self.open_when_found.is_some() && self.set_aside.is_empty() && self.panes.iter().all(|p| p.source.is_none())
-        {
+        if !self.opening.is_empty() && self.set_aside.is_empty() && self.panes.iter().all(|p| p.source.is_none()) {
             self.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
         }
     }
 
-    /// Shows the library that was read, and has its folders read again.
-    fn show_library(&mut self, read: anyhow::Result<(Snapshot, Looked, db::Stamp)>, cx: &mut Context<Self>) {
+    /// Shows the library that was read, and has its folders read again. `files` waited
+    /// to open as the read began.
+    fn show_library(
+        &mut self,
+        read: anyhow::Result<(Snapshot, Looked, db::Stamp)>,
+        files: &[Vec<PathBuf>],
+        cx: &mut Context<Self>,
+    ) {
+        for o in self.opening.iter_mut().filter(|o| files.contains(&o.files)) {
+            o.read = true;
+        }
         let first = !std::mem::replace(&mut self.loaded, true);
         self.indexing = false;
         match read {

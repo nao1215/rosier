@@ -126,18 +126,15 @@ impl Rosier {
         if n == 1 && f > 0 && self.panes.get(f).is_some_and(|p| p.source.is_some()) {
             self.panes.swap(0, f);
             self.forget_over_panes();
-            self.open_when_found = match self.open_when_found.take() {
-                Some((what, ix)) if ix == f => Some((what, 0)),
-                Some((_, 0)) | None => None,
-                other => other,
-            };
+            self.opening.retain(|o| o.pane != 0);
+            self.opening.iter_mut().filter(|o| o.pane == f).for_each(|o| o.pane = 0);
             self.set_focus(0);
         }
         self.close_over_panes(|ix| ix >= n);
         self.picking_for.take_if(|ix| *ix >= n);
         self.hover_pane.take_if(|ix| *ix >= n);
         self.interval_held.take_if(|(ix, _, _)| *ix >= n);
-        self.open_when_found.take_if(|(_, ix)| *ix >= n);
+        self.opening.retain(|o| o.pane < n);
         if n < self.panes.len() && (self.screen == Screen::Split || self.pip.is_some()) {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
@@ -171,7 +168,10 @@ impl Rosier {
     /// first). The free places take the pane set aside there, or an empty one.
     fn more_panes(&mut self, n: usize) {
         let focused = self.panes.get(self.focused).map(|p| p.generation);
-        let waiting = self.open_when_found.take().and_then(|(f, ix)| Some((f, self.panes.get(ix)?.generation)));
+        let waiting: Vec<_> = std::mem::take(&mut self.opening)
+            .into_iter()
+            .filter_map(|o| Some((self.panes.get(o.pane)?.generation, o)))
+            .collect();
         let mut slots: Vec<Option<Pane>> = (0..n).map(|_| None).collect();
         let (home, away): (Vec<_>, Vec<_>) = std::mem::take(&mut self.panes).into_iter().partition(|p| p.place < n);
         for p in home {
@@ -197,7 +197,10 @@ impl Rosier {
             });
             self.panes.push(p);
         }
-        self.open_when_found = waiting.and_then(|(f, generation)| Some((f, self.pane_of(generation)?)));
+        self.opening = waiting
+            .into_iter()
+            .filter_map(|(generation, o)| Some(super::Opening { pane: self.pane_of(generation)?, ..o }))
+            .collect();
         if let Some(ix) = focused.and_then(|generation| self.pane_of(generation))
             && ix != self.focused
         {

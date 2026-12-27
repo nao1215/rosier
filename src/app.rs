@@ -222,6 +222,29 @@ pub(crate) enum Mark {
     Saved(async_channel::Sender<()>),
 }
 
+/// Files given from outside that open in a pane once the library has them.
+struct Opening {
+    /// In the library's order. Several are a list of their own.
+    files: Vec<PathBuf>,
+    pane: usize,
+    /// A read of the library that took them in is over, so one still missing is not
+    /// there.
+    read: bool,
+}
+
+impl Opening {
+    fn new(files: Vec<PathBuf>, pane: usize) -> Self {
+        Self { files, pane, read: false }
+    }
+
+    /// Which entries of `lib` they are, once they can open. Several wait for each
+    /// other until they are read.
+    fn found(&self, lib: &Library) -> Option<Vec<usize>> {
+        let found: Vec<usize> = self.files.iter().filter_map(|f| lib.find(f)).collect();
+        (!found.is_empty() && (self.read || found.len() == self.files.len())).then_some(found)
+    }
+}
+
 /// The pictures, videos and books among `paths`, by the path the library keeps them
 /// by and in its order.
 fn given_files(paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -472,6 +495,8 @@ pub struct Rosier {
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
+    /// The folders looked at that files given in private mode are in.
+    private_looked: Vec<PathBuf>,
     /// Set once they are forgotten, as rosier quits.
     private_forgotten: bool,
     /// The pane under the pointer. The controls and the cursor hide when
@@ -577,12 +602,9 @@ pub struct Rosier {
     /// The last session's files are all gone. This is checked in the background
     /// at start, as stat can block on a drive that is unplugged or asleep.
     session_files_gone: bool,
-    /// A dropped file outside the library and the pane it goes to, opened once
-    /// its folder is read.
-    open_when_found: Option<(PathBuf, usize)>,
-    /// All the files given with that one, in path order, when there are several.
-    /// The pane goes through them alone.
-    open_with: Vec<PathBuf>,
+    /// The files given from outside that wait for the library to have them, one for
+    /// each pane they are to open in.
+    opening: Vec<Opening>,
     /// The folders of files opened from outside the library, with their files
     /// (without subfolders), to step through while rosier runs.
     ///
@@ -798,6 +820,7 @@ impl Rosier {
             pip: None,
             pip_opening: false,
             private_sources: Vec::new(),
+            private_looked: Vec::new(),
             private_forgotten: false,
             hover_pane: None,
             wheel_rest: 0.0,
@@ -844,8 +867,7 @@ impl Rosier {
             hold_glides: false,
             restore: None,
             session_files_gone: false,
-            open_when_found: None,
-            open_with: Vec::new(),
+            opening: Vec::new(),
             looked: Default::default(),
             set_aside: Default::default(),
             early,
@@ -891,7 +913,7 @@ impl Rosier {
         }
         // A file on the command line (a double-click) opens in the viewer
         // once its folder is indexed, instead of the last session's panes.
-        let mut files = given_files(&initial);
+        let files = given_files(&initial);
         // Its folder is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
@@ -908,11 +930,10 @@ impl Rosier {
                 i18n::tf("status.source_missing", &[("name", name)])
             });
         }
-        if let Some(f) = files.first().cloned() {
+        if !files.is_empty() {
             this.restore = None;
             this.not_back = this.panes_before.keys().copied().collect();
-            this.open_when_found = Some((f, 0));
-            this.open_with = std::mem::take(&mut files);
+            this.opening.push(Opening::new(files, 0));
         }
         this.password = crate::lock::read(&this.db_path);
         this.check_lock_picture(cx);
@@ -932,9 +953,7 @@ impl Rosier {
     /// library waits for it all the same, to open where it was left.
     fn show_early(&mut self, cx: &mut Context<Self>) {
         // Several files wait for the list of them.
-        let (Some(early), Some((file, _))) =
-            (&self.early, &self.open_when_found.as_ref().filter(|_| self.open_with.len() < 2))
-        else {
+        let (Some(early), Some([file])) = (&self.early, self.opening.first().map(|o| o.files.as_slice())) else {
             return;
         };
         let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
@@ -942,7 +961,7 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             if outside.recv().await == Ok(true) {
                 let _ = this.update(cx, |this, cx| {
-                    let waits = this.open_when_found.as_ref().is_some_and(|(f, _)| *f == file);
+                    let waits = this.opening.iter().any(|o| o.files == [file.clone()]);
                     if waits && this.lib.entries.is_empty() {
                         this.show_alone(&file, cx);
                     }
@@ -1266,15 +1285,24 @@ impl Rosier {
         // in a library folder (saved there a moment ago) goes in first and
         // opens, as from the command line, without waiting for a rescan.
         let mut read = false;
-        if let Some(f) = files.first() {
+        // What a folder only looked at holds leaves nothing on the disk, if that was
+        // in private mode.
+        let folders = files.iter().filter_map(|f| f.parent()).filter(|d| !covered(d)).map(PathBuf::from);
+        if self.private {
+            self.private_looked.extend(folders);
+        } else {
+            let folders: Vec<PathBuf> = folders.collect();
+            self.private_looked.retain(|d| !folders.contains(d));
+        }
+        if !files.is_empty() {
             let ix = pane.unwrap_or(self.focused);
             let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).collect();
             if found.len() == files.len() {
-                self.play_files(ix, found, cx);
+                self.play_files(ix, found, files.len() > 1, cx);
             } else {
                 read = true;
-                self.open_when_found = Some((f.clone(), ix));
-                self.open_with = files;
+                self.opening.retain(|o| o.pane != ix);
+                self.opening.push(Opening::new(files, ix));
             }
         } else if let Some(dir) = dirs.first() {
             if self.screen == Screen::Split {
@@ -1312,7 +1340,7 @@ impl Rosier {
     /// made of it stays off the disk after the mode too, as the folder is
     /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
-        self.private_sources.iter().any(|dir| path.starts_with(dir))
+        self.private_sources.iter().chain(&self.private_looked).any(|dir| path.starts_with(dir))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as
@@ -1476,31 +1504,30 @@ impl Rosier {
     }
 
     /// Plays the entries `given` from outside (the command line, or dropped on the
-    /// window) in pane `ix`. One plays with the rest of its folder, and several are
-    /// a list of their own.
+    /// window) in pane `ix`. One plays with the rest of its folder. Where `several`
+    /// were given they are a list of their own, also when one is left of them.
     ///
     /// What the library happens to list has nothing to do with it, and right
     /// after start the library lists the file alone.
-    fn play_files(&mut self, ix: usize, given: Vec<usize>, cx: &mut Context<Self>) {
+    fn play_files(&mut self, ix: usize, given: Vec<usize>, several: bool, cx: &mut Context<Self>) {
         if let Some(&first) = given.first() {
-            self.play(ix, first, Some(given), cx);
+            self.play(ix, first, Some((given, several)), cx);
         }
     }
 
     /// Plays entry `i` in the first pane as a file opened from a file manager.
     #[cfg(test)]
     pub(crate) fn open_from_outside_for_test(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.play_files(0, vec![i], cx);
+        self.play_files(0, vec![i], false, cx);
     }
 
-    fn play(&mut self, ix: usize, i: usize, given: Option<Vec<usize>>, cx: &mut Context<Self>) {
+    fn play(&mut self, ix: usize, i: usize, given: Option<(Vec<usize>, bool)>, cx: &mut Context<Self>) {
         let from_outside = given.is_some();
-        let several = given.filter(|given| given.len() > 1);
+        let several = given.filter(|(_, several)| *several).map(|(given, _)| given);
+        let is_given = several.is_some();
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
-        if self.open_when_found.as_ref().is_some_and(|(_, j)| *j == ix) {
-            self.open_when_found = None;
-        }
+        self.opening.retain(|o| o.pane != ix);
         let source = if !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i) {
             PaneSource::Favorites
         } else {
@@ -1545,6 +1572,7 @@ impl Rosier {
         pane.source = Some(source);
         pane.open_list(items, pos);
         pane.listed = own_list;
+        pane.given = is_given;
         pane.jump(pos);
         // One opened from outside at a start that is locked waits.
         pane.paused = self.locked.is_some();

@@ -247,11 +247,17 @@ impl Rosier {
     /// The pictures of a folder side by side in pane `ix`. None when it shows
     /// something else.
     pub(super) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
+        Some(self.pair_versions(ix)?.into_iter().map(|e| e.path).collect())
+    }
+
+    /// The same, as the files are now.
+    pub(super) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
         let p = &self.panes[ix];
-        let picture = p.current().is_some_and(|i| self.lib.entries[i].kind == crate::media::Kind::Image);
+        let kind = |i: usize| self.lib.entries.get(i).map(|e| e.kind);
+        let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical);
         let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
-        Some(pages.into_iter().map(|e| e.path).collect())
+        Some(pages)
     }
 
     /// Reads the two pages side by side in pane `ix` again when they are no

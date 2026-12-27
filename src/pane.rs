@@ -92,6 +92,8 @@ pub struct Pane {
     /// folders) rather than that of `source`. It takes in what is new to that
     /// list for as long as the library lists the same.
     pub listed: bool,
+    /// The list is of files given together from outside, which no other joins.
+    pub given: bool,
     pub slideshow: bool,
     pub shuffle: bool,
     /// Whether one item plays again and again. This and `stop_at_end` are as in
@@ -456,6 +458,7 @@ impl Pane {
             trace: crate::optrace::PaneTrace::default(),
             source: None,
             listed: false,
+            given: false,
             queue: Queue::default(),
             slideshow: false,
             shuffle: preferences.shuffle,
@@ -716,7 +719,7 @@ impl Pane {
 
     /// Whether it goes through `list`, which it was opened from.
     pub fn goes_through(&self, list: &[usize]) -> bool {
-        self.listed && self.source.is_some() && self.queue.is_of(list)
+        self.listed && !self.given && self.source.is_some() && self.queue.is_of(list)
     }
 
     /// See `Queue::take_in`.

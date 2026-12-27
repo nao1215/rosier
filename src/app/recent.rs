@@ -238,7 +238,7 @@ impl Rosier {
         let ix = self.recent.as_ref().map_or(self.focused, |row| row.ix);
         let Some(&i) = self.lib.stand_for(path, 1).first() else { return };
         self.close_recent(cx);
-        self.play_files(ix, vec![i], cx);
+        self.play_files(ix, vec![i], false, cx);
         if let Some(next) = self.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(next);
         }

@@ -97,6 +97,28 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()
         all_or_nothing(conn, || rename_in_case(conn, id, &old, &e.path))?;
         return Ok(());
     }
+    // One the last scan did not find, back since. As in a scan, another file of the
+    // name has none of its marks.
+    let away = conn
+        .query_row("SELECT id, size, mtime, mtime_ns, missing FROM item WHERE path = ?1", [path_blob(&e.path)], |r| {
+            let was = media::Version {
+                size: r.get::<_, i64>(1)? as u64,
+                mtime: r.get::<_, i64>(2)? as u64,
+                mtime_ns: r.get(3)?,
+            };
+            Ok((r.get::<_, i64>(0)?, was, r.get::<_, i64>(4)?))
+        })
+        .optional()?;
+    if let Some((id, was, missing)) = away.filter(|(_, _, missing)| *missing != 0) {
+        if missing == GONE && !was.same_as(e.version()) {
+            conn.execute("DELETE FROM item WHERE id = ?1", [id])?;
+            for table in super::OF_THE_FILE {
+                conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+            }
+        } else {
+            conn.execute("UPDATE item SET missing = 0 WHERE id = ?1", [id])?;
+        }
+    }
     conn.execute(
         "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
         params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
