@@ -470,6 +470,41 @@ impl Rosier {
         if self.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.share_settings(cx));
         }
+        let (cols, rows) = self.lay_panes_out(window, cx);
+        // A slideshow in vertical scroll glides a little every frame.
+        self.glide_with(window, cx);
+        self.controls_shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
+        let mut grid_rows = Vec::new();
+        for r in 0..rows {
+            let mut row = Vec::new();
+            for c in 0..cols {
+                let ix = r * cols + c;
+                if ix < self.panes.len() {
+                    let (_, _, w, h) = self.panes[ix].rect;
+                    row.push(self.render_pane(ix, w, h, cx));
+                }
+            }
+            grid_rows.push(div().flex().flex_row().children(row));
+        }
+
+        let tix = self.focused.min(self.panes.len().saturating_sub(1));
+        let over = self.over_chosen(tix, window, cx);
+        let top = self.top_zone(tix, f32::from(window.viewport_size().width) < NARROW_W, cx);
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(gpui::black())
+            .children(grid_rows)
+            .children(over)
+            .child(top)
+            .into_any_element()
+    }
+
+    /// Gives each pane its place in the window, and has those of another size now
+    /// draw for it. Returns the columns and rows.
+    fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
         let vp = window.viewport_size();
         let scale = window.scale_factor();
         let (cols, rows) = pane::layout(self.split(), self.split_side);
@@ -503,26 +538,15 @@ impl Rosier {
                 v.set_target(phys.0, phys.1);
             }
         }
-        // A slideshow in vertical scroll glides a little every frame.
-        self.glide_with(window, cx);
-        self.controls_shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
-        let mut grid_rows = Vec::new();
-        for r in 0..rows {
-            let mut row = Vec::new();
-            for c in 0..cols {
-                let ix = r * cols + c;
-                if ix < self.panes.len() {
-                    row.push(self.render_pane(ix, pane_w, pane_h, cx));
-                }
-            }
-            grid_rows.push(div().flex().flex_row().children(row));
-        }
+        (cols, rows)
+    }
 
-        // The bars act on the chosen pane, and show only when it shows
-        // something (an empty pane has nothing for them to act on). They sit
-        // in that pane, along its bottom: over another pane they would cover
-        // what it shows, or its "Choose from library".
-        let tix = self.focused.min(self.panes.len().saturating_sub(1));
+    /// What floats over the chosen pane `tix`, in the order it is drawn.
+    ///
+    /// That is the player bar and the filmstrip along its bottom while it shows
+    /// something, and in an empty pane the row of the ones opened last. Over
+    /// another pane they would cover what it shows, or its "Choose from library".
+    fn over_chosen(&mut self, tix: usize, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (rx, ry, rw, rh) = self.panes[tix].rect;
         let has = self.panes[tix].current().is_some();
         let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
@@ -562,9 +586,17 @@ impl Rosier {
                 .children(self.bar_visible(tix).then(|| self.glass_controls(tix, rw, rh, cx)))
                 .children(strip_in_bar)
         });
-        // A narrow window: the top bar keeps the layout and full screen, and
-        // Browse shows its icon only, so nothing piles up.
-        let narrow = f32::from(vp.width) < NARROW_W;
+        let shared_bar = shared_bar.map(IntoElement::into_any_element);
+        [shared_bar, recent, strip_alone].into_iter().flatten().collect()
+    }
+
+    /// The bars along the top of the window, with the layout and the view in the
+    /// middle, the way back to the library at the left and the details at the
+    /// right. They show with the controls, or while the pointer is near.
+    ///
+    /// In a `narrow` window the top bar keeps the layout and full screen, and
+    /// Browse shows its icon only, so nothing piles up.
+    fn top_zone(&self, tix: usize, narrow: bool, cx: &mut Context<Self>) -> gpui::Div {
         let sync_btn = |cx: &mut Context<Self>| {
             button("split-sync")
                 .tooltip(crate::ui::tip(t("help.syncview")))
@@ -622,8 +654,6 @@ impl Rosier {
                 }))
         });
 
-        // Floating glass toolbar, shown with the pane controls or while the
-        // pointer is near the top.
         let toolbar = crate::ui::floating_bar(theme::R_PANEL)
             .floats_as(|| "top-bar".into())
             .flex()
@@ -648,7 +678,7 @@ impl Rosier {
                         cx.notify();
                     })),
             );
-        let top_zone = div()
+        div()
             .absolute()
             .top_0()
             .left_0()
@@ -676,88 +706,79 @@ impl Rosier {
                     })
                     .children(more_menu),
             )
-            // File details: apart, at the right; the panel opens below it.
-            // Private mode shows its eye there too, for videos as well.
-            .children({
-                let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
-                (picture || self.private).then(|| {
-                    div()
-                        .absolute()
-                        .top(px(theme::GUTTER))
-                        .right(px(theme::GUTTER))
-                        .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
-                            d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-                        })
-                        .child(
-                            crate::ui::floating_bar(theme::R_PANEL)
-                                .floats_as(|| "private-bar".into())
-                                .flex()
-                                .items_center()
-                                .h(px(theme::TOOLBAR_H - 8.0))
-                                .px_2()
-                                // Private mode: nothing watched here is kept.
-                                .when(self.private, |d| {
-                                    d.child(
-                                        div()
-                                            .id("private-mark")
-                                            .px_1()
-                                            .tooltip(crate::ui::tip(t("status.private")))
-                                            .child(icon(Icon::EyeOff, 16.0, theme::accent())),
-                                    )
-                                })
-                                .when(picture, |d| {
-                                    d.child(
-                                        button("split-info")
-                                            .tooltip(crate::ui::tip(t("help.info")))
-                                            .child(icon(
-                                                Icon::Info,
-                                                16.0,
-                                                if self.show_info { theme::accent() } else { theme::text_dim() },
-                                            ))
-                                            .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-                                    )
-                                }),
-                        )
-                })
-            })
-            // Back to the library: apart from the settings, at the left.
-            .child(
-                div()
-                    .absolute()
-                    .top(px(theme::GUTTER))
-                    .left(px(theme::GUTTER))
-                    .when(!self.controls_shown && !self.layout_open, |d| {
-                        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-                    })
-                    .child(
-                        crate::ui::floating_bar(theme::R_PANEL)
-                            .floats_as(|| "details-bar".into())
-                            .flex()
-                            .items_center()
-                            .h(px(theme::TOOLBAR_H - 8.0))
-                            .px_2()
-                            .child(
-                                button("split-back")
-                                    .tooltip(crate::ui::tip(t("tool.view.grid")))
-                                    .child(icon(Icon::Grid, 16.0, theme::text_dim()))
-                                    .when(!narrow, |d| d.child(t("tool.view.grid")))
-                                    .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-                            ),
-                    ),
-            );
+            .children(self.details_bar(tix, cx))
+            .child(self.library_bar(narrow, cx))
+    }
 
+    /// The button of the file's details, apart at the right. The panel opens below
+    /// it. Private mode shows its eye there too, for videos as well.
+    fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
+        (picture || self.private).then(|| {
+            div()
+                .absolute()
+                .top(px(theme::GUTTER))
+                .right(px(theme::GUTTER))
+                .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
+                    d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+                })
+                .child(
+                    crate::ui::floating_bar(theme::R_PANEL)
+                        .floats_as(|| "private-bar".into())
+                        .flex()
+                        .items_center()
+                        .h(px(theme::TOOLBAR_H - 8.0))
+                        .px_2()
+                        // Private mode: nothing watched here is kept.
+                        .when(self.private, |d| {
+                            d.child(
+                                div()
+                                    .id("private-mark")
+                                    .px_1()
+                                    .tooltip(crate::ui::tip(t("status.private")))
+                                    .child(icon(Icon::EyeOff, 16.0, theme::accent())),
+                            )
+                        })
+                        .when(picture, |d| {
+                            d.child(
+                                button("split-info")
+                                    .tooltip(crate::ui::tip(t("help.info")))
+                                    .child(icon(
+                                        Icon::Info,
+                                        16.0,
+                                        if self.show_info { theme::accent() } else { theme::text_dim() },
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                            )
+                        }),
+                )
+        })
+    }
+
+    /// The way back to the library, apart from the settings at the left.
+    fn library_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui::Div {
         div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(gpui::black())
-            .children(grid_rows)
-            .children(shared_bar)
-            .children(recent)
-            .children(strip_alone)
-            .child(top_zone)
-            .into_any_element()
+            .absolute()
+            .top(px(theme::GUTTER))
+            .left(px(theme::GUTTER))
+            .when(!self.controls_shown && !self.layout_open, |d| {
+                d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+            })
+            .child(
+                crate::ui::floating_bar(theme::R_PANEL)
+                    .floats_as(|| "details-bar".into())
+                    .flex()
+                    .items_center()
+                    .h(px(theme::TOOLBAR_H - 8.0))
+                    .px_2()
+                    .child(
+                        button("split-back")
+                            .tooltip(crate::ui::tip(t("tool.view.grid")))
+                            .child(icon(Icon::Grid, 16.0, theme::text_dim()))
+                            .when(!narrow, |d| d.child(t("tool.view.grid")))
+                            .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
+                    ),
+            )
     }
 
     /// The layout button of the top bar. It shows the current layout's icon,
