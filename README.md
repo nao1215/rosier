@@ -220,6 +220,8 @@ Rosier appears in Explorer's "Open with" for pictures, videos and books. With Sc
 brew install --cask nao1215/tap/rosier
 ```
 
+Rosier appears in Finder's "Open With" for pictures, videos and books. No file type's default app changes.
+
 <details>
 <summary>From the .dmg or .zip</summary>
 
@@ -348,7 +350,7 @@ gh attestation verify <archive> --repo nao1215/rosier
 
 ## Commands
 
-`rosier ~/Pictures` opens the viewer with that folder in the library; `rosier` alone opens the library as you left it. The commands below work on the library without opening a window.
+`rosier ~/Pictures` opens the viewer with that folder in the library. `rosier a.jpg b.jpg` shows those files alone, and `rosier ./a.jpg` shows that one with the rest of its folder. `rosier` alone opens the library as you left it. The commands below work on the library without opening a window.
 
 | Command | What it does |
 |:--|:--|

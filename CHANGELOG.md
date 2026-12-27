@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PDFs and picture EPUBs with a table of contents show it above the page number (#407). Each chapter has its first page's picture, and a click goes there.
 - You can skip pages you don't want to see again, such as ads (#404). Right-click a page in the filmstrip. It goes dark there and turning pages passes over it, while the pages around it still pair up. Click it to look at it, or right-click it to have it back. The book's file is not changed.
+- Drop several files at once, or name them on the command line, and the arrow keys go through those alone (#440). They can be in different folders. One file still opens with its whole folder.
+- On macOS you can open pictures, videos and books in rosier from Finder's "Open With" (#441). No file type's default app changes.
 
 ### Changed
 
@@ -48,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Started with a file that is not there, rosier says so in the library. It used to show the picture from last time.
 - When you remove a folder and add another in one rosier window, stars given in a second window no longer go to the wrong file.
 - On Windows, `rosier remove` takes the path that `rosier list` shows, also for a drive that is not connected.
+- An EPUB that uses one picture for several pages, such as a blank one, shows each of those pages. It used to show the first alone.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
