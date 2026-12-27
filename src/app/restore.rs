@@ -223,7 +223,10 @@ impl Rosier {
                 })
             };
             let opened = self.stacks.opened(&self.shown);
-            let listed = state.listed && at(&opened).is_some();
+            // The favorites, with the library on something else since, are their own
+            // list again.
+            let of_it = (state.source == PaneSource::Favorites) == (self.scope == Scope::Favorites);
+            let listed = state.listed && of_it && at(&opened).is_some();
             let mut source = state.source;
             let mut items = if listed { opened } else { self.lib.items_for(&source) };
             // Without that list, a file it reached in another folder than the

@@ -195,6 +195,7 @@ fn right_pictures(h: &mut Harness) {
         };
         (0..r.panes.len()).map(one).collect::<Vec<_>>()
     });
+    right_columns(h);
     for (ix, (pages, rtl, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
         let Ok(read) = crate::viewer::decode::decode_pages(&pages, rtl, long, false) else { continue };
         let of = |frame: &gpui::RenderImage| {
@@ -209,6 +210,45 @@ fn right_pictures(h: &mut Harness) {
             println!("compared {names:?}");
         }
         assert!(same, "pane {ix} shows another picture than {names:?}: {now:?}, not {want:?}");
+    }
+}
+
+/// Checks that a column has every page it wants, each as its file is now.
+fn right_columns(h: &mut Harness) {
+    let lacks = |r: &Rosier, ix: usize| -> Vec<PathBuf> {
+        let p = &r.panes[ix];
+        let there = |path: &Path| p.strip.iter().any(|s| s.path == path) || p.strip_failed.iter().any(|f| f == path);
+        let want = r.strip_wanted(ix).filter(|_| p.error.is_none()).unwrap_or_default();
+        want.into_iter().filter(|(e, _)| e.kind == Kind::Image && !there(&e.path)).map(|(e, _)| e.path).collect()
+    };
+    if h.wait_for(|r| (0..r.panes.len()).all(|ix| lacks(r, ix).is_empty()).then_some(())).is_none() {
+        panic!("a column lacks {:?}", h.read(|r| (0..r.panes.len()).map(|ix| lacks(r, ix)).collect::<Vec<_>>()));
+    }
+    let pages = h.read(|r| {
+        let mut pages = Vec::new();
+        for ix in 0..r.panes.len() {
+            for (e, _) in r.strip_wanted(ix).unwrap_or_default() {
+                let file =
+                    r.panes[ix].current().and_then(|i| r.lib.entries.get(i)).filter(|_| r.panes[ix].book.is_some());
+                let file = file.unwrap_or(&e);
+                let now = crate::media::entry(file.path.clone(), || std::fs::metadata(&file.path).ok());
+                if now.is_some_and(|now| now.same_version(file))
+                    && let Some(s) = r.panes[ix].strip.iter().find(|s| s.path == e.path)
+                {
+                    pages.push((ix, e, s.long, s.image.clone()));
+                }
+            }
+        }
+        pages
+    });
+    for (ix, e, long, image) in pages {
+        let Ok(d) = crate::thumb::decode_image(&e, long) else { continue };
+        let want = colors(&d.image.pixels, d.image.width as usize, d.image.height as usize);
+        let size = image.size(0);
+        let now = colors(image.as_bytes(0).unwrap(), i32::from(size.width) as usize, i32::from(size.height) as usize);
+        let near = |(a, b): (&[u32; 3], &[u32; 3])| (0..3).all(|k| a[k].abs_diff(b[k]) < 24);
+        let same = now.len() == want.len() && now.iter().zip(&want).all(near);
+        assert!(same, "the column of pane {ix} has another picture than {}: {now:?}, not {want:?}", e.path.display());
     }
 }
 
@@ -900,9 +940,15 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     && !p.slideshow
                     && r.strip_at(r.focused).is_none()
             };
-            if !h.read(fit) {
+            // Found gone only as it is gone back to, if the library was not read since.
+            let there = |r: &Rosier| r.panes[r.focused].items.iter().all(|&i| r.lib.entries[i].path.exists());
+            if !h.read(|r| fit(r) && there(r)) {
                 return "no file to go on from".into();
             }
+            // Shuffled, the list is put in an order of its own as the first folder read
+            // as pages comes, and the way begins anew.
+            let ordered = |r: &Rosier| r.panes[r.focused].unshuffled.is_some();
+            let was_ordered = h.read(ordered);
             let (n, fast) = (1 + rng.below(5), rng.below(2) == 0);
             // A video at its end goes on by itself, so they all stand still.
             let hold = |h: &mut Harness| {
@@ -939,6 +985,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let now = h.read(at);
                 if now == before {
                     break;
+                }
+                if h.read(ordered) != was_ordered {
+                    return "on to a folder read as pages".into();
                 }
                 // Past either end of a volume comes the next or the one before,
                 // whatever is listed between them.

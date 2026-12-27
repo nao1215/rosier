@@ -801,11 +801,22 @@ impl Rosier {
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.panes.len() {
-            let old = self.panes[j].clear_ready();
+            let p = &mut self.panes[j];
+            let old = p.clear_ready();
             drop_images(old, cx);
+            // A page of its column.
+            p.aspects.remove(&entry.path);
+            p.strip_loading.retain(|path| *path != entry.path);
+            let mut pages: Vec<_> = p.strip.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
+            pages.retain(|image| !p.retains_image(image));
+            drop_images(pages, cx);
+            let beside = self.strip_at(j).is_none()
+                && self.pair_versions(j).is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
             // Shown again as it was opened, in private mode or not.
-            if self.panes[j].current() == Some(i) {
+            if self.panes[j].current() == Some(i) || beside {
                 self.reload_current(j, cx);
+            } else if self.strip_at(j).is_some() {
+                self.fill_strip(j, cx);
             }
         }
         cx.notify();

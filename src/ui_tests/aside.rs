@@ -253,9 +253,9 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
 }
 
 /// A favorite taken out while a shuffled pane is away moves the others up. Left
-/// then went to the place shuffle remembered, where another file is now.
+/// goes to the file shuffle remembers, not to what has its place now.
 #[gpui::test]
-fn a_shuffled_pane_forgets_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
+fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.shown[1]);
     h.update(|r, cx| {
@@ -277,7 +277,8 @@ fn a_shuffled_pane_forgets_its_way_when_a_favorite_goes(cx: &mut TestAppContext)
         r.set_split(2, cx);
     });
     assert_eq!(h.read(|r| r.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
-    assert!(h.read(|r| r.panes[1].shuffle_back.is_empty()), "place 1 is another file now");
+    let back = h.read(|r| r.panes[1].shuffle_back.iter().map(|&at| r.panes[1].items[at]).collect::<Vec<_>>());
+    assert_eq!(back, [i + 1]);
 }
 
 /// When the book of a pane that is away is taken out of the favorites, the next
