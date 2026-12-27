@@ -75,85 +75,78 @@ impl PipView {
     }
 }
 
-impl Render for PipView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::theme::set_light(false);
-        let vp = window.viewport_size();
-        let (w, h) = (f32::from(vp.width), f32::from(vp.height));
-        self.rosier.update(cx, |r, cx| {
-            r.play_frames(window);
-            // The main window does it while it shows the panes too.
-            if r.screen != crate::app::Screen::Split {
-                r.glide_with(window, cx);
-            }
-        });
-        let r = self.rosier.read(cx);
-        if r.locked.is_some() {
-            // It opened as the window was locked, and closes in a moment.
-            return div().id("pip").size_full().bg(gpui::black());
-        }
-        let (cols, rows) = pane::layout(r.split(), r.split_side);
-        let (pw, ph) = (w / cols as f32, h / rows as f32);
-        let n_panes = r.panes.len();
-        let focused = r.focused;
-        let playing = r.panes.get(focused).is_some_and(pane::Pane::playing);
-        let mut grid_rows = Vec::new();
-        for row in 0..rows {
-            let mut cells: Vec<AnyElement> = Vec::new();
-            for col in 0..cols {
-                let ix = row * cols + col;
-                // The pane as the main window lays it out (a column of pages,
-                // the fit, the zoom), scaled down into this cell. A pane the
-                // main window has not laid out yet shows its picture fitted.
-                let media: Vec<AnyElement> = match r.panes.get(ix) {
-                    Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
-                        let (rw, rh) = (p.rect.2, p.rect.3);
-                        let s = (pw / rw).min(ph / rh);
-                        let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
-                        r.pane_layers(ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
-                    }
-                    Some(p) => p
-                        .frame
-                        .iter()
-                        .map(|f| {
-                            // Drawn here, as the main window's pane would
-                            // say, so the next video frame may go up.
-                            p.frame_drawn.set(true);
-                            let sz = f.size(0);
-                            let (x, y, dw, dh) =
-                                pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
-                            let at = Some(p.frames.at(f.frame_count()));
-                            crate::ui::media(f, dw, dh, false, at).left(px(x)).top(px(y)).into_any_element()
-                        })
-                        .collect(),
-                    None => Vec::new(),
-                };
-                cells.push(
-                    div()
-                        .relative()
-                        .flex_none()
-                        .w(px(pw))
-                        .h(px(ph))
-                        .overflow_hidden()
-                        .bg(gpui::black())
-                        .when(cols * rows > 1, |d| d.border_1().border_color(gpui::rgba(0x0e0e10ff)))
-                        .children(media)
-                        .into_any_element(),
-                );
-            }
-            grid_rows.push(div().flex().flex_row().children(cells));
-        }
-        // With the library in the main window, only PiP draws the panes: a
-        // video frame that waited for one to be drawn goes up from here.
-        let waiting: Vec<u64> = r.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
-        for generation in waiting {
-            Rosier::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
-        }
+/// A round button of the window, whose press does not move the window.
+fn round(id: &'static str, ic: Icon) -> gpui::Stateful<gpui::Div> {
+    crate::ui::round_button(id, 28.0)
+        .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon(ic, 15.0, gpui::white()))
+}
 
-        let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
-        if self.hovered && !show_bar {
-            crate::pointer::hide(cx);
+/// The pane as the main window lays it out (a column of pages,
+/// the fit, the zoom), scaled down into this cell. A pane the
+/// main window has not laid out yet shows its picture fitted.
+fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
+    match r.panes.get(ix) {
+        Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
+            let (rw, rh) = (p.rect.2, p.rect.3);
+            let s = (pw / rw).min(ph / rh);
+            let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
+            r.pane_layers(ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
         }
+        Some(p) => p
+            .frame
+            .iter()
+            .map(|f| {
+                // Drawn here, as the main window's pane would
+                // say, so the next video frame may go up.
+                p.frame_drawn.set(true);
+                let sz = f.size(0);
+                let (x, y, dw, dh) = pane::fit_rect(i32::from(sz.width) as f32, i32::from(sz.height) as f32, pw, ph);
+                let at = Some(p.frames.at(f.frame_count()));
+                crate::ui::media(f, dw, dh, false, at).left(px(x)).top(px(y)).into_any_element()
+            })
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// The panes of `r`, row by row, in a window of `size`.
+fn pane_rows(r: &Rosier, size: (f32, f32)) -> Vec<gpui::Div> {
+    let (w, h) = size;
+    let (cols, rows) = pane::layout(r.split(), r.split_side);
+    let (pw, ph) = (w / cols as f32, h / rows as f32);
+    let mut grid_rows = Vec::new();
+    for row in 0..rows {
+        let mut cells: Vec<AnyElement> = Vec::new();
+        for col in 0..cols {
+            let ix = row * cols + col;
+            let media = pane_media(r, ix, (pw, ph));
+            cells.push(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(pw))
+                    .h(px(ph))
+                    .overflow_hidden()
+                    .bg(gpui::black())
+                    .when(cols * rows > 1, |d| d.border_1().border_color(gpui::rgba(0x0e0e10ff)))
+                    .children(media)
+                    .into_any_element(),
+            );
+        }
+        grid_rows.push(div().flex().flex_row().children(cells));
+    }
+    grid_rows
+}
+
+impl PipView {
+    /// The bar along the bottom, with the steps, the panes to choose from and the
+    /// way to the library.
+    fn bar(&self, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let r = self.rosier.read(cx);
+        let (n_panes, focused) = (r.panes.len(), r.focused);
+        let playing = r.panes.get(focused).is_some_and(pane::Pane::playing);
         let rosier = self.rosier.clone();
         let act = move |f: fn(&mut Rosier, usize, &mut Context<Rosier>)| {
             let rosier = rosier.clone();
@@ -164,12 +157,6 @@ impl Render for PipView {
                     cx.notify();
                 });
             }
-        };
-        let round = |id: &'static str, ic: Icon| {
-            crate::ui::round_button(id, 28.0)
-                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(icon(ic, 15.0, gpui::white()))
         };
         let pane_buttons = (n_panes > 1).then(|| {
             div().flex().flex_row().gap_0p5().children((0..n_panes).map(|k| {
@@ -196,7 +183,7 @@ impl Render for PipView {
                     .child((k + 1).to_string())
             }))
         });
-        let bar = crate::ui::glass(20.0)
+        crate::ui::glass(20.0)
             .id("pip-bar")
             // Two quick clicks beside a button closed the window.
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -239,7 +226,57 @@ impl Render for PipView {
             .child(round("pip-library", Icon::Library).on_click({
                 let rosier = self.rosier.clone();
                 move |_, _, app| rosier.update(app, |this, cx| this.show_library_for_pip(cx))
-            }));
+            }))
+    }
+
+    /// With the window focused, Space plays or pauses, and Left and Right step, as
+    /// in the main player. P, which opened it, and Esc close it.
+    fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
+            self.rosier.update(cx, |r, cx| r.lock(cx));
+            return;
+        }
+        if ev.keystroke.modifiers.modified() {
+            return;
+        }
+        let key = ev.keystroke.key.clone();
+        if !ev.is_held && matches!(key.as_str(), "p" | "escape") {
+            window.remove_window();
+            return;
+        }
+        self.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
+    }
+}
+
+impl Render for PipView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::theme::set_light(false);
+        let vp = window.viewport_size();
+        let (w, h) = (f32::from(vp.width), f32::from(vp.height));
+        self.rosier.update(cx, |r, cx| {
+            r.play_frames(window);
+            // The main window does it while it shows the panes too.
+            if r.screen != crate::app::Screen::Split {
+                r.glide_with(window, cx);
+            }
+        });
+        let r = self.rosier.read(cx);
+        if r.locked.is_some() {
+            // It opened as the window was locked, and closes in a moment.
+            return div().id("pip").size_full().bg(gpui::black());
+        }
+        let grid_rows = pane_rows(r, (w, h));
+        // With the library in the main window, only PiP draws the panes: a
+        // video frame that waited for one to be drawn goes up from here.
+        let waiting: Vec<u64> = r.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
+        for generation in waiting {
+            Rosier::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
+        }
+
+        let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
+        if self.hovered && !show_bar {
+            crate::pointer::hide(cx);
+        }
         // Close sits alone in the top-right corner, shown with the bar.
         let close = div()
             .absolute()
@@ -255,23 +292,7 @@ impl Render for PipView {
             .id("pip")
             .group("pip")
             .track_focus(&self.focus)
-            // With the window focused: Space plays or pauses, Left and Right
-            // step, as in the main player. P, which opened it, and Esc close it.
-            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-                if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
-                    this.rosier.update(cx, |r, cx| r.lock(cx));
-                    return;
-                }
-                if ev.keystroke.modifiers.modified() {
-                    return;
-                }
-                let key = ev.keystroke.key.clone();
-                if !ev.is_held && matches!(key.as_str(), "p" | "escape") {
-                    window.remove_window();
-                    return;
-                }
-                this.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
-            }))
+            .on_key_down(cx.listener(Self::on_key))
             .cursor(gpui::CursorStyle::Arrow)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
@@ -322,7 +343,7 @@ impl Render for PipView {
             )
             // Faded out they are not there, as the window is moved from where
             // they were too.
-            .when(show_bar, |d| d.child(bar).child(close))
+            .when(show_bar, |d| d.child(self.bar(cx)).child(close))
     }
 }
 
