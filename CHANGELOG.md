@@ -51,6 +51,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you remove a folder and add another in one rosier window, stars given in a second window no longer go to the wrong file.
 - On Windows, `rosier remove` takes the path that `rosier list` shows, also for a drive that is not connected.
 - An EPUB that uses one picture for several pages, such as a blank one, shows each of those pages. It used to show the first alone.
+- A place you seek to in private mode is not kept, also when you go to fewer panes and back.
+- A picture from outside the library that you open in private mode leaves no thumbnail on the disk, nor do the others in its folder.
+- A video or book you take off Continue watching stays off until you go on with it. It came back with two panes on it, or when its pane came back.
+- With a book in two panes, changing how its margins show no longer changes the page it opens at.
+- Two pictures side by side are drawn again when the second is deleted or written over.
+- When a camera's JPEG arrives after its RAW file, it takes the RAW file's place in the list you look at. The photo used to be there twice, and later ones did not join.
+- A new picture that matches your search by prompt joins the list you look at once its prompt is read.
+- If you open favorites with only pictures shown, a video you add to them later stays out of that list.
+- With a book in two panes and wide pages split, vertical scroll chosen in one shows whole pages in the other too.
+- A hidden picture you open from the file manager stays in the list when other files come in.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
