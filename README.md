@@ -27,7 +27,7 @@ Recorded on Linux, at the speed it happened.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-open-dark.png">
-  <img alt="Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.11, 0.16, 0.19; nsxiv 0.11, 0.28, 0.63; imv 0.12, 0.28, 0.66; pqiv 0.26, 0.60, 0.76; feh 0.12, 0.40, 0.64; qimgv 0.25, 0.39, cannot open HEIC; qView 0.27, 0.56, 0.77; geeqie 0.38, 0.47, 0.86; Gwenview 0.48, 0.61, 1.33; Loupe 0.51, 0.69, 0.97" src="docs/images/bench-open.png">
+  <img alt="Seconds from launching with a photo to the photo on screen, for a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 0.12, 0.13, 0.22; nsxiv 0.13, 0.30, 0.65; imv 0.13, 0.29, 0.69; pqiv 0.28, 0.63, 0.79; feh 0.14, 0.42, 0.67; qimgv 0.24, 0.41, cannot open HEIC; qView 0.30, 0.59, 0.79; geeqie 0.41, 0.50, 0.90; Gwenview 0.51, 0.64, 1.37; Loupe 0.53, 0.70, 1.01" src="docs/images/bench-open.png">
 </picture>
 
 <picture>
@@ -37,10 +37,10 @@ Recorded on Linux, at the speed it happened.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/bench-memory-dark.png">
-  <img alt="Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 289, 253, 330; nsxiv 51, 202, 114; imv 88, 243, 137; pqiv 94, 511, 139; feh 54, 202, 126; qimgv 123, 270, cannot open HEIC; qView 308, 498, 569; geeqie 268, 357, 279; Gwenview 211, 326, 218; Loupe 431, 447, 403" src="docs/images/bench-memory.png">
+  <img alt="Memory in MB at its peak while opening a 12 MP JPEG, a 50 MP JPEG and a 12 MP HEIC: rosier 308, 271, 310; nsxiv 53, 204, 102; imv 92, 246, 140; pqiv 121, 541, 146; feh 54, 203, 108; qimgv 126, 273, cannot open HEIC; qView 309, 500, 602; geeqie 274, 360, 283; Gwenview 218, 333, 239; Loupe 428, 457, 407" src="docs/images/bench-memory.png">
 </picture>
 
-nsxiv opens a 12 MP JPEG just as fast, and shows a new folder 0.05 s sooner.
+nsxiv and imv open a 12 MP JPEG just as fast, and nsxiv shows a new folder 0.05 s sooner.
 
 rosier uses more memory than the lightest viewers because it decodes the next picture ahead of time, whichever way you are going, so that one appears at once. Less memory in the settings turns that off.
 
@@ -63,7 +63,7 @@ rosier uses more memory than the lightest viewers because it decodes the next pi
 
 | | |
 |:--|:--|
-| Date | 2026-12-25 |
+| Date | 2026-12-28 for photos and memory, 2026-12-25 for folders |
 | Machine | Ubuntu 26.04, AMD Ryzen AI Max+ 395 |
 | Screen | Each viewer maximized on 1920 × 1080 |
 | Time | From launch until the screen stops changing, median of 10 runs |
@@ -137,7 +137,7 @@ More from the same machine:
 |:--|:--|
 | <img src="docs/images/lock.jpg" alt="The lock screen: colorful waves fill the window, with a box for the password in the middle" width="400"> | <img src="docs/images/blur.jpg" alt="The library with every thumbnail blurred: flowers, portraits, an owl and turtles can only be guessed at" width="400"> |
 | Hide file and folder names; a folder shows its name under the pointer | Each has its own choice in the settings |
-| <img src="docs/images/names.jpg" alt="The library with numbers for folder names in the sidebar. The folder under the pointer shows its name, owls, and the status bar gives only a size" width="400"> | <img src="docs/images/names-settings.jpg" alt="The Privacy page of the settings, with a picture of what Show and Hide do for file names and for folder names" width="400"> |
+| <img src="docs/images/names.jpg" alt="Folders in the sidebar are called Folder 7, Folder 8 and Folder 10. The one under the pointer shows its name, owls" width="400"> | <img src="docs/images/names-settings.jpg" alt="Two settings, File names and Folder names, each with a picture of what Show and Hide do" width="400"> |
 
 ### Formats and more
 
