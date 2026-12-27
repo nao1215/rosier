@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video plays in its tile at the size of the tile. A very wide one used to be blurred.
 - Over the seek bar, the parts of a video you watched most are a smooth curve. They used to be steps.
 - Moving video tiles take less memory on Linux. With 300 videos in the library, scrolling takes 2.2 GB, down from 2.6 GB.
+- Scrolling a library of moving videos takes about a fifth less memory on top of that. In a second test, also with 300 videos, it went from 1.4 GB to 1.1 GB. The tiles look the same.
+- If you choose "Less memory" in the settings, about six 1080p videos play in the library at once and the others take turns. The second test then takes 0.5 GB, down from 1.1 GB.
 
 ### Fixed
 
@@ -67,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A pane with your favorites has them alone at the next start. Files of the list in the library came in when you had left the favorites there.
 - With shuffle on, Left still goes back the way you came after a JPEG takes its RAW file's place, or after you take a favorite out while its pane is away.
 - In vertical scroll, a page no longer stays empty when you hide a picture in another pane, or when a JPEG takes its RAW file's place further down.
+- If you add or remove a favorite elsewhere, a pane that shows your favorites in vertical scroll or two at a time follows at once.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.

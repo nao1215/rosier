@@ -88,7 +88,7 @@ Not finished lists every video and book you haven't seen to the end, including t
 ## Speed and memory
 
 - rosier decodes the next picture before you go to it, so it shows at once.
-- If your PC is short of memory, pick Less memory on the General page of the settings. Going to the next picture and filling the library then take longer.
+- If your PC is short of memory, pick Less memory on the General page of the settings. Going to the next picture and filling the library then take longer. Only a few videos play in the library at once, and the others take turns.
 - From a hard disk rosier reads one file at a time, which is faster there than several at once. It can tell a hard disk on Linux and Windows.
 
 ## Looks and languages
