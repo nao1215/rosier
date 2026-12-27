@@ -70,7 +70,7 @@ title: What rosier does
 - A photo saved as RAW and JPEG is one tile, and so is a burst of three or more photos. The viewer shows the JPEG of a pair and every photo of a burst. The Library page of the settings turns either off.
 - Tiles are square, or keep the picture's shape and pack into rows.
 - Give files a favorite mark or 1 to 5 stars, and hide folders and files. In the viewer, Delete hides the one on screen and goes on to the next.
-- New files appear while rosier runs, and the arrow keys in the viewer reach them too. You can drag and drop files and folders in.
+- New files appear while rosier runs, and the arrow keys in the viewer reach them too while the library still shows the list you opened. You can drag and drop files and folders in.
 
 ## Sidebar
 

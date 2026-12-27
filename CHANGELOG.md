@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- After you open a picture from the library, the arrow keys also reach files that arrive while you look (#435). They go to their place in the library's order, or to the end with shuffle on. You used to have to open a picture from the library again.
+- After you open a picture from the library, the arrow keys also reach files that arrive while you look (#435). The library has to show the same list still. They go to their place in the library's order, or to the end with shuffle on. You used to have to open a picture from the library again.
 - A library full of moving video tiles stays smooth. The tiles play on while you scroll or change their size. They used to stop. In a library of 300 videos, with 8 threads, scrolling draws 60 frames a second, up from 38.
 - A video plays in its tile at the size of the tile. A very wide one used to be blurred.
 
