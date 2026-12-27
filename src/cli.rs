@@ -469,15 +469,19 @@ fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Sou
     for path in paths {
         // Exact stored paths remain removable even when their parents cannot
         // be accessed (an offline mount or changed directory permissions).
-        let source = if let Some(source) = sources.iter().find(|s| s.path == *path) {
-            source
-        } else {
-            let normalized = resolved(path)?;
-            sources
-                .iter()
-                .find(|s| s.path == normalized)
-                .ok_or_else(|| failure(3, format!("unregistered source: {}", path.to_string_lossy())))?
-        };
+        // On Windows they are stored in the verbatim form, and `list` shows them
+        // as people write them.
+        let written = path.display().to_string();
+        let source =
+            if let Some(source) = sources.iter().find(|s| s.path == *path || crate::media::shown(&s.path) == written) {
+                source
+            } else {
+                let normalized = resolved(path)?;
+                sources
+                    .iter()
+                    .find(|s| s.path == normalized)
+                    .ok_or_else(|| failure(3, format!("unregistered source: {}", path.to_string_lossy())))?
+            };
         if !selected.iter().any(|s: &db::Source| s.id == source.id) {
             selected.push(source.clone());
         }
@@ -495,7 +499,9 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         }
         let conn = db::open_read_only(path)?;
         let mut out = Output::new(&["path", "present", "missing"]);
-        for s in db::source_counts(&conn)? {
+        // Not those a viewer shows in private mode, here either.
+        let private = db::private_elsewhere(&conn, &[])?;
+        for s in db::source_counts(&conn)?.into_iter().filter(|s| !private.contains(&s.source.path)) {
             out.rows.push(vec![path_value(&s.source.path), number(s.present), number(s.missing)]);
         }
         return Ok(out);

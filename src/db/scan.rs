@@ -89,7 +89,8 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
 
 /// [`add_file`] on a folder whose names ignore case (`ignore_case`) or not.
 fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()> {
-    let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
+    let all = sources(conn)?;
+    let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(()) };
     let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
     if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
         // Its marks follow it, as in a scan.
@@ -104,7 +105,7 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()
 }
 
 /// A path as it is compared where names ignore case.
-fn fold(path: &[u8]) -> String {
+pub(super) fn fold(path: &[u8]) -> String {
     String::from_utf8_lossy(path).to_lowercase()
 }
 

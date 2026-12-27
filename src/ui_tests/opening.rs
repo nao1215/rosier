@@ -777,3 +777,19 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.entries.iter().filter(|e| e.path == file).count()), 1);
     assert_eq!(h.read(|r| r.lib.entries.len()), 11);
 }
+
+/// Started with a file that is not there, the library says so. It showed the
+/// picture of the last session, as if that had been asked for.
+#[gpui::test]
+fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, _| r.save_session());
+    let dir = h.close();
+    let gone = dir.0.join("gone.jpg");
+    let mut h = Harness::open_in(cx, dir, vec![gone]);
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert!(h.read(|r| r.sync_note.clone()).is_some_and(|note| note.contains("gone.jpg")));
+}

@@ -236,20 +236,30 @@ impl Rosier {
     /// It saves them one after another in the order they were made, so a quick
     /// change of mind ends with the last one saved. A save that fails says so
     /// in the status bar instead of going unnoticed.
-    pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Mark> {
-        let (tx, rx) = async_channel::unbounded::<Mark>();
+    pub(super) fn start_marks(
+        db_path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> async_channel::Sender<(Mark, Option<PathBuf>)> {
+        let (tx, rx) = async_channel::unbounded::<(Mark, Option<PathBuf>)>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         cx.background_executor()
             .spawn(async move {
                 let _done = done_tx;
                 let mut conn: Option<rusqlite::Connection> = None;
-                while let Ok(mark) = rx.recv().await {
+                while let Ok((mark, file)) = rx.recv().await {
                     let saved = (|| -> anyhow::Result<()> {
                         if conn.is_none() {
                             conn = Some(db::open(&db_path)?);
                         }
                         let c = conn.as_ref().expect("opened above");
+                        // Another rosier may have taken the file out of the
+                        // library, and its number may be another's now.
+                        if let (Some(id), Some(file)) = (mark.id(), &file)
+                            && db::is_another(c, id, file)?
+                        {
+                            return Ok(());
+                        }
                         match mark {
                             Mark::Rating(id, stars) => db::set_rating(c, id, stars),
                             Mark::Favorite(id, on) => db::set_favorite(c, id, on),
@@ -355,28 +365,25 @@ impl Rosier {
             let visited = self.lib.find(p).is_some_and(|i| !crate::library::kept(self.lib.entries[i].id));
             !visited && self.lib.sources.iter().any(|s| p.starts_with(&s.path))
         };
+        let id = mark.id();
         let keep = match &mark {
-            Mark::Rating(id, _)
-            | Mark::Favorite(id, _)
-            | Mark::Hidden(id, _)
-            | Mark::Watch(id, _)
-            | Mark::Heat(id, _)
-            | Mark::Loop(id, _) => crate::library::kept(*id),
+            _ if id.is_some() => id.is_some_and(crate::library::kept),
             Mark::Turn(p, _)
             | Mark::Bookmarks(p, _)
             | Mark::Shift(p, _)
             | Mark::Layout(p, _)
             | Mark::Crop(p, _)
             | Mark::Recent(p, _) => held(p),
-            Mark::ForgetPrivate(_) | Mark::ForgetPrompts | Mark::Saved(_) => true,
+            _ => true,
         };
         if keep {
-            let _ = self.marks.try_send(mark);
+            let file = id.and_then(|id| self.lib.path_of(id)).map(PathBuf::from);
+            let _ = self.marks.try_send((mark, file));
         }
     }
 
     /// Tells once all given to be saved until now is.
-    pub(super) fn saved(&self) -> async_channel::Receiver<()> {
+    pub(crate) fn saved(&self) -> async_channel::Receiver<()> {
         let (tell, told) = async_channel::bounded(1);
         self.save(Mark::Saved(tell));
         told

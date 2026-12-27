@@ -527,3 +527,28 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.lines().any(|l| l == "lock-after 5") && text.lines().any(|l| l == "scheme light"), "{text}");
 }
+
+/// Stars given to a picture another rosier took out do not go to the one that has
+/// its number now.
+#[gpui::test]
+fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
+    let dir = TempDir::new("numbers");
+    let src = dir.0.join("Pictures");
+    picture(&src.join("a.png"), 20, 20, 1);
+    picture(&dir.0.join("Other/b.png"), 20, 20, 2);
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let (db, id, source) = h.read(|r| (r.db_path.clone(), r.lib.entries[0].id, r.lib.sources[0].id));
+    h.update(|r, _| r.hold_rescans = true);
+    let mut conn = crate::db::open(&db).unwrap();
+    crate::db::remove_source(&conn, source).unwrap();
+    crate::db::add_source(&conn, &h._dir.0.join("Other")).unwrap();
+    let other = crate::db::sources(&conn).unwrap().remove(0);
+    crate::db::sync_source(&mut conn, &other).unwrap();
+    assert_eq!(crate::db::present_items(&conn).unwrap()[0].id, id);
+    h.update(|r, cx| r.set_rating(0, 5, cx));
+    h.settle();
+    let saved = h.update(|r, _| r.saved());
+    h.settle();
+    assert!(saved.try_recv().is_ok());
+    assert!(crate::db::ratings(&conn).unwrap().is_empty());
+}

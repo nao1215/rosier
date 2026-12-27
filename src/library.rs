@@ -453,11 +453,8 @@ fn sidebar(
     let mut counts = vec![Counts::default(); sources.len()];
     let mut folders: Vec<HashMap<PathBuf, Counts>> = vec![HashMap::new(); sources.len()];
     for (dir, files) in dirs {
-        let Some((si, rel)) =
-            sources.iter().enumerate().find_map(|(si, s)| Some((si, dir.strip_prefix(&s.path).ok()?)))
-        else {
-            continue;
-        };
+        let Some(si) = crate::db::source_of(sources, dir) else { continue };
+        let Ok(rel) = dir.strip_prefix(&sources[si].path) else { continue };
         let mut held = Counts::default();
         // One only looked at (in a folder the user hid) is no part of the library.
         for &f in files.iter().filter(|&&f| kept(items[f].id)) {
@@ -869,6 +866,11 @@ impl Library {
         self.set_index(index);
     }
 
+    /// The file whose number in the library is `id`.
+    pub fn path_of(&self, id: i64) -> Option<&Path> {
+        self.path(*self.id_index.get(&id)?)
+    }
+
     /// Replaces the file list, keeping sources and favorites.
     pub fn set_index(&mut self, index: Index) {
         let Index { entries, id_index, dirs, source_counts, side_folders, keys } = index;
@@ -889,7 +891,7 @@ impl Library {
     /// Adds entry `i` to the sidebar counts, or takes it off.
     fn count(&mut self, i: usize, add: bool) {
         let e = &self.entries[i];
-        let Some(si) = self.sources.iter().position(|s| e.path.starts_with(&s.path)) else {
+        let Some(si) = crate::db::source_of(&self.sources, &e.path) else {
             return;
         };
         let update = |c: &mut Counts| if add { c.add(e.kind) } else { c.remove(e.kind) };
@@ -1126,9 +1128,8 @@ impl Library {
         let count = |v: &mut dyn Iterator<Item = usize>| v.filter(|&i| fits(i)).count();
         let mut out = Narrowed { sources: vec![0; self.sources.len()], ..Default::default() };
         for (dir, files) in &self.dirs {
-            let Some((si, source)) = self.sources.iter().enumerate().find(|(_, s)| dir.starts_with(&s.path)) else {
-                continue;
-            };
+            let Some(si) = crate::db::source_of(&self.sources, dir) else { continue };
+            let source = &self.sources[si];
             let n = count(&mut files.iter().copied().filter(|&i| !self.is_hidden(i)));
             if n == 0 {
                 continue;
