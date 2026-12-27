@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// A pane opened from the library keeps going through the library's list when
-/// files come and go. When the shown file goes, the next one shows.
+/// A pane opened from the library goes on through the library's list when files
+/// come and go. When the shown file goes, the next one shows.
 #[gpui::test]
-fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut TestAppContext) {
+fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
@@ -18,7 +18,9 @@ fn a_pane_opened_from_the_library_keeps_its_list_when_files_change(cx: &mut Test
     std::fs::remove_file(root.join("trip/img_2.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&root.join("pngs/shot_9.png"))).is_some());
-    assert_eq!(h.read(|r| r.panes[0].items.len()), before - 1, "the same list less the deleted file");
+    h.wait_for(|r| (!r.indexing).then_some(()));
+    let (items, new) = h.read(|r| (r.panes[0].items.clone(), r.lib.find(&root.join("pngs/shot_9.png")).unwrap()));
+    assert_eq!((items.len(), items.contains(&new)), (before, true), "less the deleted file, and with the new one");
     let cur = h.read(|r| r.panes[0].current());
     assert_eq!(h.name(cur), "img_3.jpg", "the next picture took its place");
     assert!(h.wait_for(|r| (r.panes[0].shown == cur).then_some(())).is_some(), "and shows");

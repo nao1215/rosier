@@ -216,7 +216,7 @@ impl Rosier {
 
     /// The pictures of a folder side by side in pane `ix`. None when it shows
     /// something else.
-    fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
+    pub(super) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
         let p = &self.panes[ix];
         let picture = p.current().is_some_and(|i| self.lib.entries[i].kind == crate::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| l.spread && !l.vertical);
@@ -227,7 +227,7 @@ impl Rosier {
     /// Reads the two pages side by side in pane `ix` again when they are no
     /// longer those of `before`, as its list changed and with it what goes
     /// beside what. Returns whether they are others.
-    fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
         let others = before.is_some() && self.pair_shown(ix) != before;
         if others {
             self.reload_current(ix, cx);

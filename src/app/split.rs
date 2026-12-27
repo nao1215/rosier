@@ -92,6 +92,16 @@ impl SetAside {
         p
     }
 
+    /// See `Pane::goes_through`.
+    pub(super) fn goes_through(&self, list: &[usize]) -> bool {
+        self.pane.goes_through(list)
+    }
+
+    /// See `Queue::take_in`.
+    pub(super) fn take_in(&mut self, list: &[usize]) {
+        self.pane.take_in(list);
+    }
+
     /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
     /// screen.
     pub(super) fn made_favorite(&mut self, i: usize) {
