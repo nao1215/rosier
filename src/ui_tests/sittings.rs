@@ -504,8 +504,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     h.settle();
     let i = h.read(|r| r.panes[0].current()).unwrap();
     h.update(|r, cx| {
-        r.go_browse(None, cx);
-        r.picking_for = Some(1);
+        r.go_browse(Some(1), cx);
         r.open(i, cx);
         r.set_focus(0);
         r.set_split(1, cx);

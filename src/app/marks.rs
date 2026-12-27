@@ -420,8 +420,8 @@ impl Rosier {
                     keep
                 });
                 let pane = &self.panes[ix];
-                let random = (!pane.listed && pane.unshuffled.is_some()).then(|| pane.items.clone());
-                let in_order = pane.unshuffled.clone().filter(|_| pane.listed);
+                let way_back = pane.unshuffled.clone();
+                let random = way_back.as_ref().filter(|_| !pane.listed).map(|_| pane.items.clone());
                 let same = self.panes[ix].items.iter().map(|&i| (i, i)).collect();
                 let pair = self.pair_shown(ix);
                 if self.refresh_pane_items(ix, cur, None, kept, &same) {
@@ -434,7 +434,7 @@ impl Rosier {
                 if let Some(order) = random {
                     self.panes[ix].keep_order(&order);
                 }
-                if let Some(mut order) = in_order {
+                if let Some(mut order) = way_back {
                     order.extend(
                         self.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );

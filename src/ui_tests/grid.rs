@@ -547,6 +547,21 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     h.keys("escape enter");
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert_eq!(h.read(was), before);
+    // Also with an empty pane beside them, and not once the pane went on by itself.
+    h.update(|r, cx| r.set_split(4, cx));
+    h.update(|r, _| r.set_focus(0));
+    let before = h.read(was);
+    h.keys("escape enter");
+    assert_eq!(h.read(was), before);
+    h.update(|r, cx| r.set_split(2, cx));
+    h.update(|r, _| r.set_focus(0));
+    h.keys("escape");
+    let left = h.read(|r| r.selected);
+    h.update(|r, _| r.panes[0].jump(0));
+    h.keys("enter");
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].current()), left);
+    h.update(|r, _| r.panes[0].zoom = 2.0);
     h.keys("escape");
     h.update(|r, _| {
         r.kind = KindFilter::Photos;

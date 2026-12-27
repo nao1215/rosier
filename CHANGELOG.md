@@ -93,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a shuffled list of favorites in vertical scroll, the scroll stays when you add another favorite.
 - A picture written over while rosier reads it shows as it is now.
 - With the pointer on a 4K video in the library, smaller videos that wait for a turn play too.
+- If you open a picture from the file manager and give it stars or a favorite before the library is read, it keeps them. They used to be lost.
+- In vertical scroll, a slideshow in order ends too when a folder lists its volumes from the last to the first.
+- After you open a file whose name starts with a dot, the next start still brings back the other pictures of its folder.
 
 ## [0.23.1] - 2026-12-27
 

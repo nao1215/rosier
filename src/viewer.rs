@@ -1314,18 +1314,27 @@ impl Rosier {
             // Moved, even if only up to the end: stay there; already at the
             // end: on to the next item.
             if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.panes[ix]) != before {
+                // On to a book of the same folder, maybe.
+                let to = self.panes[ix].pos;
+                self.pass_series_behind(ix, before.1);
+                if self.panes[ix].pos != to {
+                    self.panes[ix].page = entered_at;
+                    self.load_current(ix, cx);
+                }
                 return;
             }
             if stays {
                 return;
             }
             let p = &mut self.panes[ix];
+            let from = p.pos;
             match (p.book.is_some(), delta > 0) {
                 (true, _) => self.step_book(ix, delta),
                 (false, true) => p.go_to(0),
                 (false, false) => p.go_to(n - 1),
             }
             self.panes[ix].page = entered_at;
+            self.pass_series_behind(ix, from);
             self.load_current(ix, cx);
             return;
         }

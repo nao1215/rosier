@@ -304,7 +304,7 @@ impl Mark {
 }
 
 /// See `Rosier::list_shown`.
-type ListShown = (Scope, Subfolders, KindFilter, SortBy, Option<crate::library::Dir>, crate::query::Query);
+type ListShown = (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<crate::library::Dir>, crate::query::Query);
 
 pub struct Rosier {
     /// How many times the grid's files were listed.
@@ -1715,7 +1715,9 @@ impl Rosier {
     /// focused pane.
     pub(crate) fn open(&mut self, i: usize, cx: &mut Context<Self>) {
         let as_left = |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.list_shown() == *list;
-        if self.pip.is_none() && self.picking_for.is_none() && self.left_at.as_ref().is_some_and(as_left) {
+        // Picture in picture may have gone on to another file since.
+        let there = self.panes.get(self.focused).and_then(|p| p.current()).map(|k| self.stacks.tile_of(k)) == Some(i);
+        if there && self.pip.is_none() && !self.pick_asked && self.left_at.as_ref().is_some_and(as_left) {
             self.go_split(cx);
             return;
         }
@@ -1725,7 +1727,7 @@ impl Rosier {
 
     /// What picks and orders the tiles of the library now.
     fn list_shown(&self) -> ListShown {
-        (self.scope.clone(), self.subfolders, self.kind, self.sort, self.sort_dir, self.query.clone())
+        (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
     }
 
     /// Opens or closes the info panel in every pane (I).
