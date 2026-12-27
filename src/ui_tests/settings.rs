@@ -763,6 +763,9 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| r.folder_title(dir)), n);
         assert_eq!(h.read(|r| r.row_alias(0, k.checked_sub(1))), Some(n));
     }
+    // So has the question before one leaves the library.
+    let first = crate::i18n::tf("names.folder", &[("n", "1".into())]);
+    assert_eq!(h.read(|r| r.source_words(&r.lib.sources[0])), (first, None));
     open_named(&mut h, "img_2.jpg");
     let title = h.read(|r| r.title()).unwrap();
     assert_eq!(title, (h.read(|r| r.counter(0)), None), "the place alone");

@@ -4,7 +4,6 @@
 use gpui::{AnyElement, Context, div, prelude::*};
 
 use crate::app::Rosier;
-use crate::grid;
 use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{button, dialog_card, modal_backdrop, primary_button};
@@ -26,15 +25,15 @@ impl Rosier {
     pub(crate) fn render_confirm_remove(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.confirm_remove?;
         let src = self.lib.sources.iter().find(|s| s.id == id)?;
-        let title = tf("remove.title", &[("name", grid::source_name(src))]);
-        let path = crate::media::shown(&src.path);
+        let (name, path) = self.source_words(src);
+        let title = tf("remove.title", &[("name", name)]);
         Some(
             modal_backdrop("remove-source")
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_remove_source(cx)))
                 .child(
                     dialog_card("remove-source-dialog")
                         .child(div().text_lg().child(title))
-                        .child(div().text_xs().text_color(theme::text_faint()).child(path))
+                        .children(path.map(|path| div().text_xs().text_color(theme::text_faint()).child(path)))
                         .child(div().text_sm().text_color(theme::text_dim()).child(t("remove.body")))
                         .child(
                             div()
