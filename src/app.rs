@@ -1175,6 +1175,7 @@ impl Rosier {
         if self.ticks.is_multiple_of(150) {
             self.look_for_missed_source(cx);
         }
+        self.note_scroll();
         self.turn_tiles(cx);
         let away = self.screen != Screen::Split && self.pip.is_none();
         for p in self.panes.iter().filter(|p| p.paused || away) {

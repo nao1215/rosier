@@ -74,7 +74,7 @@ video-wall.webp is recorded over a library of its own, 113 clips cut from 31 vid
 python3 scripts/screens/readme/wall.py ~/rosier-bench/readme-library/wild ~/rosier-bench/promo/wall
 ```
 
-Record it with wf-recorder at 60 frames a second, in a window of 1200x750 at twice the density. Use the smallest tiles, each in its own shape, and hide the sidebar. Drag the scrollbar down and back up without reaching the first or the last row, so that it ends where it began. The site shows the same recording as a video.
+Record it with wf-recorder at 60 frames a second, in a window of 1200x750 at twice the density. Set "Video thumbnails" to "Move them all" first. Use the smallest tiles, each in its own shape, and hide the sidebar. Drag the scrollbar down and back up without reaching the first or the last row, so that it ends where it began. The site shows the same recording as a video.
 
 ## 6. Make the Microsoft Store's files
 

@@ -96,8 +96,10 @@ pub(crate) struct MovingTiles {
     pointed: Option<usize>,
     /// How far down the grid was scrolled last, and the tick it moved at.
     scroll: (f32, u32),
-    /// Where the grid was at the last tick, and how far it scrolled in it.
+    /// Where the grid was at the last tick, and how far it scrolled in it, if that
+    /// was slowly (see `SLOW_SCROLL`).
     ticked: (f32, f32),
+    slow: bool,
     /// Counts what played, for `TilePlay::id`.
     ids: u64,
     /// How much moves at once.
@@ -120,6 +122,7 @@ impl Default for MovingTiles {
             pointed: None,
             scroll: (0.0, 0),
             ticked: (0.0, 0.0),
+            slow: true,
             ids: 0,
             room: Room::on(
                 std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
@@ -405,15 +408,21 @@ impl Rosier {
         self.ticks.wrapping_sub(self.moving_tiles.scroll.1) >= TILES_REST
     }
 
+    /// Takes note of how far the grid scrolled since the last tick.
+    pub(super) fn note_scroll(&mut self) {
+        let top = self.scroll_top();
+        let by = top - self.moving_tiles.ticked.0;
+        let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;
+        self.moving_tiles.ticked = (top, if slow { by } else { 0.0 });
+        self.moving_tiles.slow = slow;
+    }
+
     /// Has the next tile play or flip in the library where all of them are to.
     /// The clock calls it. All there is room for start together, as one after
     /// the other looked slow.
     pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
         self.stop_unwanted_tiles(cx);
-        let (top, rest) = (self.scroll_top(), self.tiles_rest());
-        let by = top - self.moving_tiles.ticked.0;
-        let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;
-        self.moving_tiles.ticked = (top, if slow { by } else { 0.0 });
+        let (rest, slow) = (self.tiles_rest(), self.moving_tiles.slow);
         // Rows still to be built have other files in their tiles.
         if !self.tiles_move() || self.rows_dirty || !(rest || slow) {
             return;

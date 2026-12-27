@@ -60,9 +60,9 @@ def titles():
 def fetch(title, into):
     path = os.path.join(into, title.replace(" ", "_"))
     url = "https://commons.wikimedia.org/wiki/Special:FilePath/" + urllib.parse.quote(title)
-    for _ in range(8):
+    for tries in range(9):
         if os.path.exists(path):
-            break
+            return path
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120) as r:
                 with open(path + ".part", "wb") as f:
@@ -70,11 +70,11 @@ def fetch(title, into):
                         f.write(block)
             os.rename(path + ".part", path)
         except urllib.error.HTTPError as e:
-            if e.code != 429:
+            if e.code != 429 or tries == 8:
                 raise
             # It says for how long, ten minutes as a rule.
             time.sleep(min(int(e.headers.get("Retry-After") or 60), 600) + 2)
-    return path
+    raise OSError(f"{title} could not be fetched")
 
 
 def probe(path):
