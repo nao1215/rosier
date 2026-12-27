@@ -117,7 +117,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
-        run: cargo test --release --locked --features vendored-turbojpeg
+        # rosier itself at level 2 builds a third faster (203 s to 128 s on four
+        # cores), and the tests take as long.
+        run: cargo test --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=2
 
       # The tests build gpui and its dependencies with test-only features, so
       # the screenshot tests' build found none of its own in the cache and

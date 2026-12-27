@@ -42,7 +42,7 @@ jobs:
           save-if: false
 
       - name: Build the tests
-        run: cargo test --release --locked --features vendored-turbojpeg --bin rosier --no-run
+        run: cargo test --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=2 --bin rosier --no-run
 
       - name: Walk
         env:
@@ -54,7 +54,7 @@ jobs:
           for k in 0 1 2 3; do
             from=$((first + k * 40))
             ROSIER_RANDOM_SEEDS="${from}-$((from + 40))" \
-              cargo test --release --locked --features vendored-turbojpeg --bin rosier random_steps \
+              cargo test --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=2 --bin rosier random_steps \
               > "walk-${k}.log" 2>&1 &
             pids[k]=$!
           done
