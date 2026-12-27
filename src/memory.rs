@@ -6,14 +6,24 @@
 /// thread that allocates its own arena. With dozens of worker threads these
 /// held about 220 MB for one open photo. Two arenas are enough.
 ///
+/// glibc gives a large block back to the system when it is freed, but takes
+/// larger and larger ones for small as they come and go. The frames of many
+/// videos then left holes that stayed in use. With 300 of them in the library,
+/// rosier takes 2.2 GB in place of 2.7 GB, and the same time of the CPU.
+///
 /// mimalloc keeps freed pages committed for a while by default. Handing them
 /// back at once costs no measurable time. One 12 MP photo opened went from
 /// about 1,000 MB at its peak to 660 MB.
 pub fn trim() {
+    /// A block from this size on is the system's own, and goes back to it.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    const LARGE: libc::c_int = 1 << 20;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only sets a tunable; called before any other thread starts.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 2 * LARGE);
     }
     // mi_option_purge_delay in the bundled mimalloc v2's mimalloc.h (right
     // after eager_commit_delay, 14); libmimalloc-sys does not name it.
