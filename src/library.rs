@@ -394,8 +394,11 @@ impl Looked {
         if !self.dirs.iter().any(|d| held(d)) {
             return self.clone();
         }
-        let dirs: Vec<PathBuf> = self.dirs.iter().filter(|d| !held(d)).cloned().collect();
-        let entries = self.entries.iter().filter(|e| e.path.parent().is_some_and(|p| !held(p))).cloned().collect();
+        // By the file. One the scan leaves out, as a name that begins with a dot,
+        // stays looked at in a folder it holds.
+        let entries: Vec<Entry> = self.entries.iter().filter(|e| !held(&e.path)).cloned().collect();
+        let of_one = |d: &PathBuf| entries.iter().any(|e| e.path.parent() == Some(d));
+        let dirs: Vec<PathBuf> = self.dirs.iter().filter(|d| !held(d) || of_one(d)).cloned().collect();
         Looked { dirs, entries: Arc::new(entries) }
     }
 }

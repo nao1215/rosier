@@ -1018,3 +1018,32 @@ fn a_pair_follows_its_second_picture(cx: &mut TestAppContext) {
     read_again(&mut h);
     assert_ne!(drawn(&mut h).0, after.0, "deleted");
 }
+
+/// A file whose name begins with a dot, opened with another, stays when a file new
+/// to the folder has it read again.
+#[gpui::test]
+fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/dots");
+    std::fs::create_dir_all(&dir).unwrap();
+    picture(&dir.join(".a.jpg"), 40, 40, 1);
+    picture(&dir.join("b.jpg"), 40, 40, 2);
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.dropped(&[dir.join(".a.jpg"), dir.join("b.jpg")], None, cx));
+    let names = |r: &Rosier| {
+        let p = &r.panes[0];
+        let on = p.current().map(|i| r.lib.entries[i].path.clone());
+        (on, p.items.iter().map(|&i| r.lib.entries[i].path.clone()).collect::<Vec<_>>())
+    };
+    let both = (Some(dir.join(".a.jpg")), vec![dir.join(".a.jpg"), dir.join("b.jpg")]);
+    assert!(h.wait_for(|r| (names(r) == both).then_some(())).is_some(), "{:?}", h.read(names));
+    for (name, k) in [("c.jpg", 3), ("d.jpg", 4)] {
+        picture(&dir.join(name), 40, 40, k);
+        h.update(|r, cx| r.rescan(cx));
+        assert!(h.wait_for(|r| r.lib.find(&dir.join(name))).is_some());
+        h.settle();
+        assert_eq!(h.read(names), both);
+        let twice = h.read(|r| r.lib.entries.iter().filter(|e| e.path == dir.join("b.jpg")).count());
+        assert_eq!(twice, 1);
+    }
+}

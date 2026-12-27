@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If you choose "Less memory" in the settings, about six 1080p videos play in the library at once and the others take turns. The second test then takes 0.5 GB, down from 1.1 GB.
 - A picture you click in the library shows sooner. rosier starts to read it when the button goes down. In a test, a 12 MP JPEG showed 44 ms after the button was let go, down from 95 ms.
 - In a window 2,560 pixels wide, a 12 MP JPEG is read in about a quarter less time.
+- Esc does nothing in the library now. It used to open the viewer again. Press Enter on the picture you came from to go back, with your panes, zoom and slideshow as you left them.
 
 ### Fixed
 
@@ -83,6 +84,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A book is not marked as finished while its last page cannot be read.
 - If the database is busy when you give a star or a favorite, it is saved once the database is free. It used to be lost.
 - In a folder read as pages, a video plays on when you turn shuffle on or off. It used to start again and lose its tracks and A-B loop.
+- With two rosier windows open, taking the finished mark off a book in one no longer loses the page you reached in the other.
+- A video keeps its place and its A-B loop when its copy finishes while you are in the library.
+- A slideshow in order ends in favorites that hold several series of books. It used to go round forever.
+- A file whose name starts with a dot stays open with the others you opened it with when a new file arrives.
+- Going back from a skipped page that you clicked to look at opens the last page of the book before.
+- A page you stop skipping in one rosier window is there in the other, and its chapter opens.
+- In a shuffled list of favorites in vertical scroll, the scroll stays when you add another favorite.
+- A picture written over while rosier reads it shows as it is now.
+- With the pointer on a 4K video in the library, smaller videos that wait for a turn play too.
 
 ## [0.23.1] - 2026-12-27
 

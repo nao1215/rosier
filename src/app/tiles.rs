@@ -232,7 +232,7 @@ impl Rosier {
     ///
     /// The selection goes to the file that took its place, or the one before at
     /// the end, instead of back to the first.
-    pub(super) fn recompute_keeping_place(&mut self) {
+    pub(crate) fn recompute_keeping_place(&mut self) {
         let at = self.selected.and_then(|i| self.shown.iter().position(|&k| k == i));
         self.recompute_shown();
         if let Some(k) = at

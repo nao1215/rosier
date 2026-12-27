@@ -303,6 +303,9 @@ impl Mark {
     }
 }
 
+/// See `Rosier::list_shown`.
+type ListShown = (Scope, Subfolders, KindFilter, SortBy, Option<crate::library::Dir>, crate::query::Query);
+
 pub struct Rosier {
     /// How many times the grid's files were listed.
     #[cfg(test)]
@@ -471,6 +474,12 @@ pub struct Rosier {
     public_scope: Option<Scope>,
     /// Split pane waiting for the user to pick something in the grid.
     pub(crate) picking_for: Option<usize>,
+    /// The user asked to pick for it, from the pane. Otherwise it is only the
+    /// first empty one.
+    pub(crate) pick_asked: bool,
+    /// The tile the player was left at, and the list it is in. Opened again from
+    /// there, the panes go on as they were.
+    left_at: Option<(i64, ListShown)>,
 
     pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
     /// The viewer's own, while the library's are blurred or too small for it.
@@ -831,6 +840,8 @@ impl Rosier {
             private: false,
             public_scope: None,
             picking_for: None,
+            pick_asked: false,
+            left_at: None,
             thumbs: ThumbCache::new(),
             strip_thumbs: ThumbCache::apart(),
             viewer_apart: false,
@@ -1390,7 +1401,7 @@ impl Rosier {
             }
             self.screen = Screen::Browse;
             self.bar_hover = None;
-            self.picking_for = pane;
+            (self.picking_for, self.pick_asked) = (pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
         // In private mode a drop leaves no trace: what it added to the
@@ -1627,7 +1638,9 @@ impl Rosier {
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
         self.opening.retain(|o| o.pane != ix);
-        let source = if !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i) {
+        // The favorites leave out one that is hidden or only looked at.
+        let picked = !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i);
+        let source = if picked && self.lib.favorite_entries().contains(&i) {
             PaneSource::Favorites
         } else {
             match self.lib.path(i).and_then(|p| p.parent()) {
@@ -1701,8 +1714,18 @@ impl Rosier {
     /// Opens entry `i` from the grid: into the pane being picked for, or the
     /// focused pane.
     pub(crate) fn open(&mut self, i: usize, cx: &mut Context<Self>) {
+        let as_left = |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.list_shown() == *list;
+        if self.pip.is_none() && self.picking_for.is_none() && self.left_at.as_ref().is_some_and(as_left) {
+            self.go_split(cx);
+            return;
+        }
         let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
+    }
+
+    /// What picks and orders the tiles of the library now.
+    fn list_shown(&self) -> ListShown {
+        (self.scope.clone(), self.subfolders, self.kind, self.sort, self.sort_dir, self.query.clone())
     }
 
     /// Opens or closes the info panel in every pane (I).
@@ -2138,6 +2161,7 @@ impl Rosier {
     }
 
     pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
+        self.pick_asked = picking_for.is_some();
         // Leaving a split with empty panes: the next pick fills the first one.
         self.picking_for = picking_for
             .or_else(|| (self.split() > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
@@ -2149,9 +2173,11 @@ impl Rosier {
             // Asked of the list, not of the grid's rows: a rescan while the
             // viewer was open moved the entries, and the rows are rebuilt
             // (revealing the selection) only when the grid draws again.
+            self.left_at = None;
             let last = self.panes.get(self.focused).and_then(|p| p.current());
             if let Some(i) = last.map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i)) {
                 self.select(i);
+                self.left_at = Some((self.lib.entries[i].id, self.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.
                 self.resize_anchor = None;

@@ -289,6 +289,8 @@ struct Shown {
     page: Option<usize>,
     /// The files its pane goes through.
     list: Vec<PathBuf>,
+    /// The one after it, for a video that plays and can end as rosier quits.
+    next: Option<PathBuf>,
 }
 
 /// What must be the same after quitting and starting again.
@@ -350,7 +352,10 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         // Near its end a column of pictures starts at the one its last screen
         // begins with.
         let column = p.book.is_none() && p.layout.is_some_and(|l| l.vertical);
-        (comes && !column).then(|| Shown { file, page, list: listed(r, p) })
+        let list = listed(r, p);
+        let plays = !p.paused && r.lib.entries[i].kind == Kind::Video;
+        let next = plays.then(|| list.iter().skip_while(|f| **f != file).nth(1).or(list.first()).cloned()).flatten();
+        (comes && !column).then_some(Shown { file, page, list, next })
     };
     Some(Kept {
         panes: r.panes.len(),
@@ -388,7 +393,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     let browse = h.read(|r| r.screen == Screen::Browse);
     // A book opens with its pane, which waits in the library.
     if browse && before.shown.iter().flatten().any(|s| s.page.is_some()) {
-        h.keys("escape");
+        h.update(|r, cx| r.go_split(cx));
     }
     let same = |r: &Rosier| {
         let file = |ix: usize| r.panes.get(ix).and_then(|p| r.lib.path(p.current()?)).map(Path::to_path_buf);
@@ -411,7 +416,10 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         };
         let shown = |(ix, s): (usize, &Option<Shown>)| {
             s.as_ref().is_none_or(|s| {
-                (file(ix).as_ref() == Some(&s.file) || beside(ix, s) || its_jpeg(ix, &s.file))
+                (file(ix).as_ref() == Some(&s.file)
+                    || s.next.is_some() && file(ix) == s.next
+                    || beside(ix, s)
+                    || its_jpeg(ix, &s.file))
                     && (s.page.is_none() || page(ix) == s.page)
             })
         };

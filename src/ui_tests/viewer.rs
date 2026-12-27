@@ -236,7 +236,7 @@ fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     let was = h.read(|r| r.panes[0].current());
     h.keys("space escape");
     h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
-    h.keys("escape");
+    h.keys("enter");
     assert!(h.read(|r| r.screen == Screen::Split && r.panes[0].slideshow));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.panes[0].current()), was);

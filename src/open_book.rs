@@ -31,6 +31,8 @@ pub struct OpenBook {
     places: Vec<usize>,
     /// Its own page that is on screen though it is skipped.
     peeked: Option<usize>,
+    /// The pages it was last cut without.
+    skipped: BTreeSet<usize>,
     /// What the book says of its layout. What the user chose comes first.
     says: Says,
     /// Its table of contents, read once it is open. Empty when it has none.
@@ -53,6 +55,7 @@ impl OpenBook {
             all_numbers: Vec::new(),
             places: Vec::new(),
             peeked: None,
+            skipped: BTreeSet::new(),
             says,
             contents: Arc::default(),
         };
@@ -87,6 +90,7 @@ impl OpenBook {
     /// whole. The pages in `skipped`, its own numbers, are left out, but not all
     /// of them.
     pub fn cut(&mut self, halves: bool, rtl: bool, skipped: &BTreeSet<usize>) {
+        self.skipped.clone_from(skipped);
         let wide;
         if halves && self.own_wide.contains(&true) {
             let (pages, halved, numbers) = crate::book::split_wide(&self.own, &self.own_wide, rtl);
@@ -106,6 +110,11 @@ impl OpenBook {
         self.pages = Arc::new(self.places.iter().map(|&k| self.all[k].clone()).collect());
         self.wide = Arc::new(self.places.iter().map(|&k| wide.get(k).copied().unwrap_or(false)).collect());
         self.numbers = self.places.iter().map(|&k| own(k)).collect();
+    }
+
+    /// Whether it was last cut without the pages in `skipped`, and no others.
+    pub fn leaves_out(&self, skipped: Option<&BTreeSet<usize>>) -> bool {
+        skipped.map_or(self.skipped.is_empty(), |s| *s == self.skipped)
     }
 
     /// Has its own page `page` on screen though it is skipped, once it is cut

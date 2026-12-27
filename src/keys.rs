@@ -355,11 +355,9 @@ impl Rosier {
                     self.toggle_favorite(i, cx);
                 }
             }
-            "escape" => {
-                if self.picking_for.is_some() || self.panes.iter().any(|p| p.source.is_some()) {
-                    self.go_split(cx);
-                }
-            }
+            // Esc closes what is open, and the library is what is under it all.
+            // Only a pane that asked for a file has something to take back.
+            "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
             _ => return false,
         }
         true

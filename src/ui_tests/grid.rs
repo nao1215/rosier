@@ -518,8 +518,51 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
     h.keys("escape");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    h.keys("escape escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse, "Esc has nothing to close there");
+}
+
+/// Enter in the library right after leaving the player goes on as it was, with
+/// every pane, its list and its zoom. With another list in the library the file
+/// opens in that.
+#[gpui::test]
+fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let all = h.read(|r| r.shown.clone());
+    h.update(|r, cx| r.set_split(2, cx));
+    h.update(|r, cx| {
+        r.play_in_pane(1, all[2], cx);
+        r.play_in_pane(0, all[1], cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, _| {
+        r.panes[0].zoom = 2.0;
+        r.panes[0].toggle_slideshow();
+    });
+    let was = |r: &Rosier| {
+        let of = |p: &crate::pane::Pane| (p.current(), p.items.clone(), p.zoom, p.slideshow, p.generation);
+        (r.focused, r.panes.iter().map(of).collect::<Vec<_>>())
+    };
+    let before = h.read(was);
+    h.keys("escape enter");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    assert_eq!(h.read(was), before);
     h.keys("escape");
-    assert_eq!(h.read(|r| r.screen), Screen::Split, "Esc goes back to what is playing");
+    h.update(|r, _| {
+        r.kind = KindFilter::Photos;
+        r.recompute_keeping_place();
+    });
+    h.keys("enter");
+    h.settle();
+    assert_eq!(h.read(|r| (r.screen, r.panes[0].zoom)), (Screen::Split, 1.0));
+    // One that asked for a file takes it back with Esc. An empty one that did
+    // not leaves the library there.
+    h.update(|r, cx| r.go_browse(Some(1), cx));
+    h.keys("escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    h.update(|r, cx| r.set_split(4, cx));
+    h.keys("escape escape");
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
 }
 
 /// Scrolled away from the selection with the wheel, the keys go on from the
@@ -1078,4 +1121,27 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(1100));
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.early.is_none() && r.screen == Screen::Browse));
+}
+
+/// A picture written over while it is read is read again.
+#[gpui::test]
+fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let (open, gate) = async_channel::bounded(1);
+    h.update(|r, _| drop(r.test_gates.insert("picture", gate)));
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    h.settle();
+    picture(&path, 77, 33, 200);
+    let size = std::fs::metadata(&path).unwrap().len();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries[r.lib.find(&path)?].size == size).then_some(())).is_some());
+    open.try_send(()).unwrap();
+    assert_eq!(
+        h.wait_for(|r| (r.panes[0].full == (77, 33)).then_some(())),
+        Some(()),
+        "{:?}",
+        h.read(|r| r.panes[0].full)
+    );
 }

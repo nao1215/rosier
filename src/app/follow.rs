@@ -274,10 +274,14 @@ impl Rosier {
     /// Has the video pane `ix` plays count as the file listed now, if that is the
     /// same one with more written to it (copied or recorded while it plays).
     fn follow_a_growing_file(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let p = &self.panes[ix];
+        let p = &mut self.panes[ix];
         let now = p.current().and_then(|i| self.lib.entries.get(i));
         let (Some(was), Some(now), Some(tail)) = (&p.video_of, now, p.video_tail) else { return };
-        if was.path != now.path || was.same_version(now) || now.size < tail.size {
+        if was.path != now.path || was.same_version(now) {
+            return;
+        }
+        if now.size < tail.size {
+            p.ab_off = None;
             return;
         }
         let (now, generation) = (now.clone(), p.generation);
@@ -285,13 +289,16 @@ impl Rosier {
             let path = now.path.clone();
             let same = cx.background_executor().spawn(async move { crate::media::tail(&path, tail.size) }).await;
             let _ = this.update(cx, |this, _| {
-                if same == Some(tail)
-                    && let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation)
-                {
-                    (p.video_of, p.noted_place) = (Some(now), None);
-                    // The scan let go of the loop set before.
-                    this.keep_loop(ix);
+                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                if same != Some(tail) {
+                    p.ab_off = None;
+                    return;
                 }
+                (p.video_of, p.noted_place) = (Some(now), None);
+                // The scan let go of the loop and the place noted before. In the
+                // library nothing notes them again.
+                this.keep_loop(ix);
+                this.note_video_place(ix, super::now_secs());
             });
         })
         .detach();
@@ -408,6 +415,11 @@ impl Rosier {
             self.reload_current(ix, cx);
         } else if p.shown.is_some() {
             self.prefetch(ix, cx);
+        }
+        // Pages skipped, or shown again, in another rosier.
+        if self.panes[ix].book.is_some() && !self.is_cut_as_set(ix) {
+            self.cut_again(ix);
+            self.reload_current(ix, cx);
         }
         // Those that could not be read are tried again too.
         if self.strip_at(ix).is_some() {

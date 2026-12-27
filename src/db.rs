@@ -774,6 +774,15 @@ pub fn set_shift(conn: &Connection, path: &Path, shift: &BookShift) -> Result<()
 pub fn change_shift(conn: &Connection, path: &Path, was: &BookShift, now: &BookShift) -> Result<()> {
     let of = |s: &BookShift| (s.size, s.mtime, s.mtime_ns);
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    // Another file is under the name by now, and has pages of its own.
+    let there = tx
+        .query_row("SELECT size, mtime, mtime_ns FROM item WHERE path = ?1", [path_blob(path)], |r| {
+            Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64, r.get::<_, u32>(2)?))
+        })
+        .optional()?;
+    if there.is_some_and(|there| there != of(now)) {
+        return Ok(());
+    }
     let empty = || BookShift { size: now.size, mtime: now.mtime, mtime_ns: now.mtime_ns, ..Default::default() };
     let kept = tx
         .query_row(
@@ -1822,5 +1831,25 @@ mod tests {
         set_heat(&c, 1, &[0.0, 2.0, 5.0]).unwrap();
         set_heat(&c, 1, &[1.0, 3.0, 0.0]).unwrap();
         assert_eq!(heat(&c).unwrap()[&1], [1.0, 3.0, 5.0]);
+    }
+
+    /// A change of pages saved late, for the book that was under the name before,
+    /// leaves the pages of the one there now.
+    #[test]
+    fn a_late_change_of_pages_is_not_for_another_book() {
+        let (_d, c) = tmpdb();
+        c.execute_batch(
+            "INSERT INTO source (id, path, added) VALUES (1, x'2f', 0);
+             INSERT INTO item (id, source_id, path, kind, size, mtime) VALUES (1, 1, x'2f61', 2, 20, 2);",
+        )
+        .unwrap();
+        let book = Path::new("/a");
+        let of = |size, mtime, page| BookShift { size, mtime, skipped: [page].into(), ..Default::default() };
+        let none = |s: &BookShift| BookShift { skipped: Default::default(), ..s.clone() };
+        let now = of(20, 2, 4);
+        change_shift(&c, book, &none(&now), &now).unwrap();
+        let late = of(10, 1, 2);
+        change_shift(&c, book, &none(&late), &late).unwrap();
+        assert_eq!(shifts(&c).unwrap()[book], now);
     }
 }

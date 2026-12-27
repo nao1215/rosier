@@ -106,11 +106,15 @@ pub fn next(waiting: &[Waiting], moving: &[Moving], pointed: Option<usize>, room
         Some(stop) if stop.is_empty() => {}
         stop => return Next { stop: stop.unwrap_or_default(), start: None },
     }
+    // One that does not fit beside the tile under the pointer waits until that is
+    // left, and holds up no other.
+    let stays = moving.iter().find(|m| Some(m.entry) == pointed);
+    let waiting: Vec<&Waiting> = waiting.iter().filter(|w| stays.is_none_or(|m| fits(&[m], w.takes))).collect();
     // Those that had no turn come first, then the one that waited longest. No
     // smaller one goes ahead of it, or a large one would wait for good.
     let first = waiting.iter().find(|w| Some(w.entry) == pointed);
     let first = first.or_else(|| waiting.iter().min_by_key(|w| w.since.map_or((0, 0), |since| (1, u32::MAX - since))));
-    let Some(w) = first else { return Next::default() };
+    let Some(w) = first.copied() else { return Next::default() };
     if Some(w.entry) != pointed {
         leaving.retain(|m| m.ticks >= TURN && w.since.is_none_or(|since| since >= TURN));
     }
@@ -134,6 +138,15 @@ mod tests {
 
     fn new(of: &[(usize, u64)]) -> Vec<Waiting> {
         of.iter().map(|&(entry, takes)| Waiting { entry, takes, since: None }).collect()
+    }
+
+    /// A tile too large to move beside the one under the pointer does not keep the
+    /// others still.
+    #[test]
+    fn a_small_tile_moves_beside_the_pointed_one_when_a_large_one_cannot() {
+        let on = moving(&[(0, UHD, 5)]);
+        assert_eq!(next(&new(&[(1, UHD), (2, HD)]), &on, Some(0), UHD + 2 * HD).start, Some(2));
+        assert_eq!(next(&new(&[(1, UHD), (2, HD)]), &on, None, UHD + 2 * HD).start, None, "the large one is next");
     }
 
     /// Goes on for `ticks` with tiles that take `sizes`. Returns how often each
