@@ -462,3 +462,33 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(hearts(), [format!("tile-fav-{a}")]);
 }
+
+/// Ctrl+0 held in a list by stars takes the stars of the picture it was pressed
+/// on alone. The next took its place, and the key went on with that.
+#[gpui::test]
+fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        (0..r.lib.entries.len()).for_each(|i| r.set_rating(i, 4, cx));
+        r.set_scope(Scope::Rated, cx);
+        r.selected = r.shown.first().copied();
+    });
+    let rated = |h: &mut Harness| h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.rating(i) > 0).count());
+    let before = rated(&mut h);
+    hold(&mut h, "ctrl-0");
+    assert_eq!(rated(&mut h), before - 1);
+}
+
+/// Escape held closes the menu that is open, and goes no further.
+#[gpui::test]
+fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.pane_menu = Some((0, crate::app::PaneMenu::Fit));
+        cx.notify();
+    });
+    hold(&mut h, "escape");
+    assert_eq!(h.read(|r| (r.pane_menu.is_none(), r.screen)), (true, Screen::Split));
+}

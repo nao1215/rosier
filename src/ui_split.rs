@@ -523,6 +523,10 @@ impl Rosier {
             p.rect = rect;
             p.px_size = phys;
             if resized {
+                // One that fits now is all in view again.
+                p.keep_in_view();
+            }
+            if resized {
                 cx.defer_in(window, move |this, _, cx| {
                     this.refresh_glass(ix, cx);
                     this.sharpen_for_size(ix, cx);

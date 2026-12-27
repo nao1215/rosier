@@ -2373,3 +2373,72 @@ fn a_bookmarks_picture_follows_the_book(cx: &mut TestAppContext) {
     let now = gray(&mut h);
     assert!(now.abs_diff(200) < 5, "of the old book: {now}");
 }
+
+/// Stars given to a pair of pictures whose first cannot be read go to none. They
+/// went to the one not seen.
+#[gpui::test]
+fn a_picture_that_cannot_be_read_takes_no_stars_in_a_pair(cx: &mut TestAppContext) {
+    let dir = TempDir::new("broken-pair");
+    let src = dir.0.join("Pictures");
+    for k in 2..=4u8 {
+        picture(&src.join(format!("0{k}.png")), 60, 90, k);
+    }
+    std::fs::write(src.join("01.png"), b"not a picture").unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src.join("02.png")]);
+    assert!(h.wait_frame(0));
+    let two = crate::book::Layout { spread: true, cover: false, ..Default::default() };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    let shows = |h: &mut Harness| assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    shows(&mut h);
+    assert_eq!(h.read(|r| (r.panes[0].pos, r.panes[0].full)), (0, (60, 90)), "the second alone");
+    h.keys("ctrl-5");
+    assert!(h.read(|r| (0..r.lib.entries.len()).all(|i| r.lib.rating(i) == 0)));
+    // The pair after it is whole.
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    shows(&mut h);
+    h.keys("ctrl-5");
+    assert_eq!(h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.rating(i) == 5).count()), 1);
+}
+
+/// Shift+B on the cover moves the pairs of a column by a page, as it does side by
+/// side.
+#[gpui::test]
+fn shift_b_moves_the_pairs_of_a_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/vol.cbz");
+    comic(&path, (0..5).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let column = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    let rows = |h: &mut Harness| h.read(|r| column.rows_in(5, &r.alone(0)));
+    assert_eq!(rows(&mut h), [0, 1, 3]);
+    h.keys("shift-b");
+    assert_eq!(rows(&mut h), [0, 1, 2, 4]);
+}
+
+/// A short last picture below a book in a column stays on screen when it is
+/// stepped to. The column went back to its end, which has the book at the top, and
+/// opened that again.
+#[gpui::test]
+fn a_short_last_picture_below_a_book_can_be_reached(cx: &mut TestAppContext) {
+    let dir = TempDir::new("short-last");
+    let src = dir.0.join("Pictures");
+    comic(&src.join("1.cbz"), (0..2).map(|k| png(36, 52, k * 20)));
+    picture(&src.join("2.png"), 300, 60, 9);
+    let mut h = Harness::open_in(cx, dir, vec![src.join("2.png")]);
+    assert!(h.wait_frame(0));
+    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    let last = h.read(|r| r.panes[0].items.last().copied());
+    h.keys("pageup");
+    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    h.settle();
+    // From the book's last page.
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
+}
