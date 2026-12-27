@@ -66,23 +66,43 @@ fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
 /// Width of the frame shown over the seek bar.
 const PREVIEW_W: f32 = 168.0;
 
+/// The ridge of `profile` along the bottom of `b`. It is as high over the middle of
+/// each stretch as that was watched, and curves from one to the next.
+fn ridge_over(profile: &[f32], b: Bounds<Pixels>) -> Option<gpui::Path> {
+    let (w, h) = (f32::from(b.size.width) / profile.len() as f32, f32::from(b.size.height));
+    let at = |x: f32, v: f32| b.origin + gpui::point(px(x * w), px(h * (1.0 - v)));
+    let mut path = gpui::PathBuilder::fill();
+    path.move_to(at(0.0, 0.0));
+    path.line_to(at(0.0, *profile.first()?));
+    for (k, pair) in profile.windows(2).enumerate() {
+        path.curve_to(at(k as f32 + 1.0, f32::midpoint(pair[0], pair[1])), at(k as f32 + 0.5, pair[0]));
+    }
+    let (n, last) = (profile.len() as f32, *profile.last()?);
+    path.curve_to(at(n, last), at(n - 0.5, last));
+    path.line_to(at(n, 0.0));
+    path.close();
+    path.build().ok()
+}
+
 /// What sits on the seek bar besides the position.
 ///
-/// It is the parts watched most, as a soft ridge just above the bar (one column
-/// per stretch, its height the share of the most watched), and a notch where
-/// each chapter starts.
+/// It is the parts watched most, as a soft ridge just above the bar (see
+/// `ridge_over`), and a notch where each chapter starts.
 fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<(f64, f64)>) -> AnyElement {
     let ridge = profile.map(|p| {
-        div()
-            .absolute()
-            .left_0()
-            .bottom(px(14.0))
-            .w_full()
-            .h(px(9.0))
-            .flex()
-            .flex_row()
-            .items_end()
-            .children(p.into_iter().map(|v| div().flex_1().h(px(9.0 * v.max(0.08))).bg(gpui::rgba(0xffffff73))))
+        canvas(
+            |_, _, _| (),
+            move |b, (), window, _| {
+                if let Some(path) = ridge_over(&p, b) {
+                    window.paint_path(path, gpui::rgba(0xffffff73));
+                }
+            },
+        )
+        .absolute()
+        .left_0()
+        .bottom(px(14.0))
+        .w_full()
+        .h(px(9.0))
     });
     let notches = chapters.iter().filter(|&&t| dur > 0.0 && t > 0.0 && t < dur).map(|&t| {
         div()
