@@ -204,9 +204,9 @@ struct Done {
     /// How many files and folders it made.
     made: usize,
     away: Vec<Away>,
-    /// Private since the last start. The page a book was turned to then is not
-    /// noted.
-    private: bool,
+    /// Private since the last start, or with one book in two panes. The page a
+    /// book was turned to is not noted then, or is that of the other pane.
+    pages_unsure: bool,
 }
 
 /// A file taken out of the library's folders for a while.
@@ -215,6 +215,15 @@ struct Away {
     kept_at: PathBuf,
     favorite: bool,
     stars: u8,
+}
+
+/// See `Done::pages_unsure`.
+fn unsure(r: &Rosier) -> bool {
+    let mut books = r.panes.iter().filter(|p| p.book.is_some()).filter_map(|p| p.current()).collect::<Vec<_>>();
+    let open = books.len();
+    books.sort_unstable();
+    books.dedup();
+    r.private || books.len() < open
 }
 
 /// What a pane shows, as the user sees it.
@@ -275,9 +284,7 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         let i = p.current()?;
         let file = r.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private && !r.looking_at(p) && p.error.is_none() && file.exists() && !r.lib.is_hidden(i);
-        // A book has one place to go on from, whichever pane it is open in.
-        let twice = r.panes.iter().filter(|q| q.current() == Some(i)).count() > 1;
-        let page = p.book.as_ref().filter(|b| pages && !twice && p.page + 2 < b.len()).map(|_| p.page);
+        let page = p.book.as_ref().filter(|b| pages && p.page + 2 < b.len()).map(|_| p.page);
         comes.then_some(Shown { file, page })
     };
     Some(Kept {
@@ -368,6 +375,10 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 (name, point(b.left() + b.size.width * part(rng), b.top() + b.size.height * part(rng)))
             };
             let ((name, at), (_, to)) = (spot(), spot());
+            // Its buttons and a drag of it do what no test window can.
+            if f32::from(at.y) < h.read(|r| r.titlebar_h) {
+                return "no presses on the title bar".into();
+            }
             let (what, times) = (rng.below(8), 1 + rng.below(2));
             let button = if what == 0 { MouseButton::Right } else { MouseButton::Left };
             let modifiers = Modifiers::none();
@@ -917,8 +928,8 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     });
     for n in 1..=steps {
         let done = if rng.below(25) == 0 {
-            h = restart(h, cx, !past.private);
-            past.private = h.read(|r| r.private);
+            h = restart(h, cx, !past.pages_unsure);
+            past.pages_unsure = h.read(unsure);
             "restarted".into()
         } else {
             step(&mut h, &mut rng, &mut past)
@@ -957,7 +968,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
             });
             println!("{:28} {state}", log.1.last().unwrap());
         }
-        past.private |= h.read(|r| r.private);
+        past.pages_unsure |= h.read(unsure);
         h.read(check);
         if n % 5 == 0 {
             right_pictures(&mut h);
