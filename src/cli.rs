@@ -472,16 +472,17 @@ fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Sou
         // On Windows they are stored in the verbatim form, and `list` shows them
         // as people write them.
         let written = path.display().to_string();
-        let source =
-            if let Some(source) = sources.iter().find(|s| s.path == *path || crate::media::shown(&s.path) == written) {
-                source
-            } else {
-                let normalized = resolved(path)?;
-                sources
-                    .iter()
-                    .find(|s| s.path == normalized)
-                    .ok_or_else(|| failure(3, format!("unregistered source: {}", path.to_string_lossy())))?
-            };
+        let source = if let Some(source) =
+            sources.iter().find(|s| s.path == *path || (cfg!(windows) && crate::media::shown(&s.path) == written))
+        {
+            source
+        } else {
+            let normalized = resolved(path)?;
+            sources
+                .iter()
+                .find(|s| s.path == normalized)
+                .ok_or_else(|| failure(3, format!("unregistered source: {}", path.to_string_lossy())))?
+        };
         if !selected.iter().any(|s: &db::Source| s.id == source.id) {
             selected.push(source.clone());
         }

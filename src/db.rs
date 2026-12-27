@@ -372,24 +372,20 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Which of `sources` the file or folder `path` is in, the innermost where one
-/// holds another (a folder with a dot, added itself).
+/// Which of `sources` the file or folder `path` is in.
 pub fn source_of(sources: &[Source], path: &Path) -> Option<usize> {
-    let holds = |s: &Source| path.starts_with(&s.path).then(|| s.path.components().count());
-    (0..sources.len()).filter_map(|k| Some((holds(&sources[k])?, k))).max_by_key(|(depth, _)| *depth).map(|(_, k)| k)
-}
-
-/// Whether a source holds the folder `path` and its scan reads it. It leaves out
-/// one with a dot, which can be a source of its own.
-pub fn covered(sources: &[Source], path: &Path) -> bool {
-    sources.iter().any(|s| path.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, path))
+    sources.iter().position(|s| path.starts_with(&s.path))
 }
 
 /// Whether file `id` of the library is not `file` but another. A name changed in
-/// case only is the same file's.
+/// case only is the same file's where the system ignores case.
 pub fn is_another(conn: &Connection, id: i64, file: &Path) -> Result<bool> {
     let now = conn.query_row("SELECT path FROM item WHERE id = ?1", [id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
-    Ok(now.is_some_and(|now| now != path_blob(file) && scan::fold(&now) != scan::fold(path_blob(file))))
+    let same = |now: &[u8]| {
+        let ignore_case = cfg!(any(windows, target_os = "macos"));
+        now == path_blob(file) || (ignore_case && scan::fold(now) == scan::fold(path_blob(file)))
+    };
+    Ok(now.is_some_and(|now| !same(&now)))
 }
 
 /// Adds `path` as a source, unless a source already holds it, as its files are
@@ -408,7 +404,7 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let existing = sources(&tx)?;
-    if covered(&existing, &path) || existing.iter().any(|s| s.path == path) {
+    if source_of(&existing, &path).is_some() {
         if !private {
             tx.execute("UPDATE source SET private = 0 WHERE path = ?1", [path_blob(&path)])?;
             tx.commit()?;
@@ -426,9 +422,7 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     )?;
     let parent = tx.last_insert_rowid();
     // Keep item ids: favorites, ratings and playback history refer to them.
-    // One the scan of `path` leaves out stays a source of its own.
-    let taken_over = |s: &&Source| s.path.starts_with(&path) && !crate::media::scan_leaves_out(&path, &s.path);
-    for child in existing.iter().filter(taken_over) {
+    for child in existing.iter().filter(|s| s.path.starts_with(&path)) {
         tx.execute("UPDATE item SET source_id = ?1 WHERE source_id = ?2", params![parent, child.id])?;
         // A drive that is out now, with its files kept for when it is back, is
         // known by where it was mounted. The child itself may be such a place.
@@ -1690,32 +1684,6 @@ mod tests {
         assert_eq!(kept.len(), crate::recent::KEPT - 1);
         assert_eq!(kept[..2], [("/100".into(), 1000), ("/201".into(), 201)]);
         assert_eq!(kept.last().unwrap().0, Path::new("/3"));
-    }
-
-    /// A folder with a dot, which a scan of the one around it leaves out, stays in the
-    /// library when that is added, and can be added after it.
-    #[test]
-    fn an_album_with_a_dot_stays_when_the_folder_around_it_comes() {
-        let dir = TempDir::new("dot-album");
-        let root = std::fs::canonicalize(&dir.0).unwrap().join("Photos");
-        let album = root.join(".album");
-        std::fs::create_dir_all(&album).unwrap();
-        for file in [root.join("a.jpg"), album.join("b.jpg")] {
-            std::fs::write(file, b"x").unwrap();
-        }
-        for order in [[&album, &root], [&root, &album]] {
-            let mut conn = open(&dir.join(format!("{}.db", order[0] == &album))).unwrap();
-            for path in order {
-                add_source(&conn, path).unwrap();
-                for s in sources(&conn).unwrap() {
-                    sync_source(&mut conn, &s).unwrap();
-                }
-            }
-            let all = sources(&conn).unwrap();
-            assert_eq!((all.len(), visible_items(&conn).unwrap().len()), (2, 2));
-            let of = |p: &Path| source_of(&all, p).map(|k| all[k].path.clone());
-            assert_eq!((of(&album.join("b.jpg")), of(&root.join("a.jpg"))), (Some(album.clone()), Some(root.clone())));
-        }
     }
 
     /// A number SQLite gave to another file after the first one was taken out is told

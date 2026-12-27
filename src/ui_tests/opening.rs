@@ -788,8 +788,17 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     h.update(|r, _| r.save_session());
     let dir = h.close();
     let gone = dir.0.join("gone.jpg");
-    let mut h = Harness::open_in(cx, dir, vec![gone]);
+    let mut h = Harness::open_in(cx, dir, vec![gone.clone()]);
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert!(h.read(|r| r.sync_note.clone()).is_some_and(|note| note.contains("gone.jpg")));
+    // With the names of files hidden, without its name.
+    h.update(|r, _| {
+        r.settings.hide_file_names = true;
+        r.save_session();
+    });
+    let dir = h.close();
+    let mut h = Harness::open_in(cx, dir, vec![gone]);
+    h.settle();
+    assert!(h.read(|r| r.sync_note.clone()).is_some_and(|note| !note.contains("gone")));
 }

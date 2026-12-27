@@ -45,7 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Actual size shows a stretched picture in its own shape.
 - Shift+B on the cover moves the pairs in vertical scroll too.
 - `rosier list` no longer names folders that are open in private mode.
-- A folder whose name starts with a dot stays in the library when you add the folder around it, and can be added after it.
 - Started with a file that is not there, rosier says so in the library. It used to show the picture from last time.
 - When you remove a folder and add another in one rosier window, stars given in a second window no longer go to the wrong file.
 - On Windows, `rosier remove` takes the path that `rosier list` shows, also for a drive that is not connected.
