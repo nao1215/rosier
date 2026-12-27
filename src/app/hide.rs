@@ -21,6 +21,13 @@ fn undo_time() -> Duration {
     Duration::from_secs(5)
 }
 
+/// The files a pane goes through, and their order from before a shuffle.
+pub(super) type Order = (Vec<usize>, Option<Vec<usize>>);
+
+pub(super) fn order_of(p: &Pane) -> Order {
+    (p.items.clone(), p.unshuffled.clone())
+}
+
 /// What Delete hid last in the viewer.
 pub(crate) struct JustHidden {
     /// The file, and the RAW files that went with it.
@@ -62,7 +69,30 @@ impl Queue {
     }
 }
 
+/// `places` in a list that was `before` and took new files in since, as `after`.
+/// Each stays behind the file it was behind.
+fn moved_along(places: &mut [(usize, usize)], before: &[usize], after: &[usize]) {
+    for n in 0..places.len() {
+        // Those hidden with it came before it and are not in the lists.
+        let rest = places[n].0.saturating_sub(n);
+        let behind = rest.checked_sub(1).and_then(|k| before.get(k));
+        let at = behind.and_then(|file| after.iter().position(|k| k == file)).map_or(0, |k| k + 1);
+        places[n].0 = at + n;
+    }
+}
+
 impl JustHidden {
+    /// Takes note that the pane at `place` took new files in. Its list, and the
+    /// order from before a shuffle, went from `before` to `after`.
+    pub(super) fn took_in(&mut self, place: usize, before: &Order, after: &Order) {
+        for queue in self.queues.iter_mut().filter(|q| q.place == place) {
+            moved_along(&mut queue.places, &before.0, &after.0);
+            if let (Some(places), Some(was), Some(now)) = (&mut queue.unshuffled, &before.1, &after.1) {
+                moved_along(places, was, now);
+            }
+        }
+    }
+
     /// Takes note that the pane at `place` goes through another list now.
     pub(crate) fn leave(&mut self, place: usize) {
         for queue in self.queues.iter_mut().filter(|q| q.place == place) {
