@@ -67,10 +67,18 @@ const EARLY_LONG: u32 = 1920;
 /// The picture or book given on the command line, decoding on its own thread
 /// from the moment rosier starts. The window and the library take long enough
 /// that it is usually ready when its pane asks for it.
+///
+/// A picture pressed in the library decodes the same way until the button is let
+/// go, which opens it.
 pub(crate) struct Early {
     entry: Entry,
     what: EarlyFile,
+    /// When it was pressed in the library.
+    pressed: Option<Instant>,
 }
+
+/// How long a pressed picture is held for a click that does not come (a drag).
+const PRESS_HELD: std::time::Duration = std::time::Duration::from_secs(1);
 
 enum EarlyFile {
     Picture(async_channel::Receiver<anyhow::Result<Ready>>),
@@ -162,7 +170,12 @@ impl Early {
             }
             Kind::Video => return None,
         };
-        Some(Self { entry: early, what })
+        Some(Self { entry: early, what, pressed: None })
+    }
+
+    /// Whether it was pressed in the library and never opened.
+    pub(crate) fn left(&self) -> bool {
+        self.pressed.is_some_and(|at| at.elapsed() > PRESS_HELD)
     }
 
     /// Whether it was read from the file as `entry` has it.
@@ -471,6 +484,29 @@ impl Rosier {
             })
             .detach();
         }
+    }
+
+    /// Starts decoding the picture at `i`, which the mouse button went down on in
+    /// the library. Most of a click is over by the time the button is let go.
+    pub(crate) fn press_picture(&mut self, i: usize, cx: &mut Context<Self>) {
+        let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
+        let (Some(entry), Some(pane)) = (self.lib.entries.get(i), self.panes.get(ix)) else { return };
+        // The one given on the command line waits for the library to be read.
+        if entry.kind != Kind::Image || pane.is_ready(i) || self.early.as_ref().is_some_and(|e| e.pressed.is_none()) {
+            return;
+        }
+        // Read as pages, it is decoded with the one beside it.
+        if pane.folder_layout.is_some() || entry.path.parent().is_some_and(|d| self.lib.layouts.contains_key(d)) {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(1);
+        let (read, long) = (entry.clone(), view_long(pane));
+        self.early = Some(Early { entry: entry.clone(), what: EarlyFile::Picture(rx), pressed: Some(Instant::now()) });
+        cx.background_executor()
+            .spawn(async move {
+                let _ = tx.send(decode_ready(&read, 0, long)).await;
+            })
+            .detach();
     }
 
     /// Plays the video `entry`, the `entry_ix`th file, in pane `ix`.
