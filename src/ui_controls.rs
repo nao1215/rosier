@@ -1264,6 +1264,15 @@ pub(crate) fn follow_drag(
 mod tests {
     use super::*;
 
+    /// A ridge is drawn for any number of stretches, and none without one. The shape
+    /// is in the screenshots of the controls.
+    #[test]
+    fn the_ridge_takes_any_number_of_stretches() {
+        let place = Bounds::new(gpui::point(px(100.0), px(50.0)), gpui::size(px(400.0), px(9.0)));
+        assert!([1, 2, 100].iter().all(|&n| ridge_over(&vec![0.5; n], place).is_some()));
+        assert!(ridge_over(&[], place).is_none());
+    }
+
     /// A narrower pane drops the slideshow's controls first, then favourite and
     /// stars. Prev, play, next and the position always stay.
     #[test]
