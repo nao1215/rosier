@@ -2393,8 +2393,16 @@ fn a_picture_that_cannot_be_read_takes_no_stars_in_a_pair(cx: &mut TestAppContex
     assert_eq!(h.read(|r| (r.panes[0].pos, r.panes[0].full)), (0, (60, 90)), "the second alone");
     h.keys("ctrl-5");
     assert!(h.read(|r| (0..r.lib.entries.len()).all(|i| r.lib.rating(i) == 0)));
-    // The pair after it is whole.
-    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    // A slideshow goes on from it to the pair after it, which is whole.
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        p.toggle_slideshow();
+        p.paused = false;
+        p.shown_at -= 2 * p.interval;
+        r.tick(cx);
+        r.panes[0].paused = true;
+    });
+    assert_eq!(h.read(|r| r.panes[0].pos), 2);
     shows(&mut h);
     h.keys("ctrl-5");
     assert_eq!(h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.rating(i) == 5).count()), 1);
@@ -2440,5 +2448,8 @@ fn a_short_last_picture_below_a_book_can_be_reached(cx: &mut TestAppContext) {
     // From the book's last page.
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
+    // Also as the column gets narrower.
+    h.keys("ctrl--");
     assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
 }

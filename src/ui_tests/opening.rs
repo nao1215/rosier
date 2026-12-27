@@ -762,6 +762,13 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(shown), Some(file.clone()), "still shown after the scan");
+    // The library does not list it, nor its folder.
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.set_scope(Scope::Folder(r.lib.sources[0].path.clone()), cx);
+    });
+    assert_eq!(h.read(|r| r.shown.len()), 8);
+    assert!(h.read(|r| r.tree_rows(0).iter().all(|(_, f)| f.path != pngs)));
     // Shown in the library again, it is there once.
     h.update(|r, cx| r.set_hidden(pngs.clone(), false, cx));
     assert!(h.wait_for(|r| (!r.indexing && r.lib.excluded.is_empty()).then_some(())).is_some());

@@ -91,7 +91,9 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
 fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()> {
     let Some(src) = sources(conn)?.into_iter().find(|s| path.starts_with(&s.path)) else { return Ok(()) };
     let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
-    if ignore_case && known_in_another_case(conn, &e.path)? {
+    if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
+        // Its marks follow it, as in a scan.
+        all_or_nothing(conn, || rename_in_case(conn, id, &old, &e.path))?;
         return Ok(());
     }
     conn.execute(
@@ -106,19 +108,26 @@ fn fold(path: &[u8]) -> String {
     String::from_utf8_lossy(path).to_lowercase()
 }
 
-/// Whether the index has a file whose path differs from `path` in case only. It
-/// may be the same file, which the scan then renames, with its marks.
-fn known_in_another_case(conn: &Connection, path: &Path) -> Result<bool> {
+/// The file of the index that `path` was before it was renamed in case only.
+fn known_in_another_case(conn: &Connection, source: i64, path: &Path) -> Result<Option<(i64, PathBuf)>> {
     let blob = path_blob(path);
-    let mut st = conn.prepare("SELECT path FROM item WHERE length(path) = ?1 AND path != ?2")?;
-    let mut rows = st.query(params![blob.len() as i64, blob])?;
+    let known = conn.query_row("SELECT 1 FROM item WHERE path = ?1", [blob], |_| Ok(())).optional()?;
+    if known.is_some() {
+        return Ok(None);
+    }
     let folded = fold(blob);
+    let mut st = conn.prepare("SELECT id, path FROM item WHERE source_id = ?1")?;
+    let mut rows = st.query([source])?;
     while let Some(row) = rows.next()? {
-        if fold(row.get_ref(0)?.as_blob()?) == folded {
-            return Ok(true);
+        let old = row.get_ref(1)?.as_blob()?;
+        if fold(old) == folded {
+            let old = blob_path(old.to_vec());
+            // A volume may tell case apart after all, and have both.
+            let both = std::fs::canonicalize(&old).is_ok_and(|now| now == old);
+            return Ok((!both).then_some((row.get(0)?, old)));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Has file `id`, and what is kept by path, follow it from `old` to `new`, which
@@ -1221,6 +1230,7 @@ mod tests {
         set_rating(&c, id, 4).unwrap();
         std::fs::rename(folder.join("Photo.jpg"), folder.join("PHOTO.jpg")).unwrap();
         add_file_with(&c, &src.path.join("PHOTO.jpg"), true).unwrap();
+        assert!(crate::db::visible_item(&c, &src.path.join("PHOTO.jpg")).unwrap().is_some(), "it can show at once");
         sync_source_with(&mut c, &src, true).unwrap();
         let items = present_items(&c).unwrap();
         assert_eq!(items.iter().map(|e| e.id).collect::<Vec<_>>(), vec![id]);
