@@ -20,8 +20,8 @@ struct Reading {
     add: Vec<PathBuf>,
     /// Those a drop in private mode added (see `dropped`).
     own: Vec<PathBuf>,
-    /// The file waiting to open.
-    file: Option<PathBuf>,
+    /// The files waiting to open.
+    files: Vec<PathBuf>,
     looked: Looked,
 }
 
@@ -35,10 +35,20 @@ impl Reading {
         }
         // Not those another rosier shows in private mode.
         let elsewhere = db::private_elsewhere(&conn, &self.own)?;
-        if let Some(f) = self.file.take()
-            && let Some(early) = self.file_first(&conn, &f, &elsewhere)?
-        {
-            let _ = first.try_send(early);
+        match std::mem::take(&mut self.files).as_slice() {
+            [f] => {
+                if let Some(early) = self.file_first(&conn, f, &elsewhere)? {
+                    let _ = first.try_send(early);
+                }
+            }
+            // Several open together, once all are read.
+            files => {
+                let hidden = db::excluded_here(&conn, &elsewhere)?;
+                let sources = shown_sources(&conn, &elsewhere)?;
+                for f in files {
+                    self.take_in(&conn, f, &sources, &hidden)?;
+                }
+            }
         }
         drop(first);
         // Taken first: what another rosier adds in between is read
@@ -62,16 +72,35 @@ impl Reading {
     ) -> anyhow::Result<Option<Early>> {
         let hidden = db::excluded_here(conn, elsewhere)?;
         let sources = shown_sources(conn, elsewhere)?;
-        if crate::library::held_by(&sources, &hidden, f) {
-            db::add_file(conn, f)?;
+        let known = self.looked.entries().iter().any(|e| e.path == *f);
+        if self.take_in(conn, f, &sources, &hidden)? {
             let Some(e) = db::visible_item(conn, f)?.filter(|e| e.kind == Kind::Image) else { return Ok(None) };
             let index = Index::build(&sources, vec![e]);
             return Ok(Some((sources, index, db::favorites(conn)?, hidden, None)));
         }
-        let Some(dir) = f.parent() else { return Ok(None) };
-        if self.looked.entries().iter().any(|e| e.path == *f) {
+        if known || !self.looked.entries().iter().any(|e| e.path == *f) {
             return Ok(None);
         }
+        let index = Index::build(&sources, self.looked.entries().to_vec());
+        Ok(Some((sources, index, db::favorites(conn)?, hidden, Some(self.looked.clone()))))
+    }
+
+    /// Puts `f` in the index, or has it looked at with the rest of its folder. Whether
+    /// a library folder holds it.
+    fn take_in(
+        &mut self,
+        conn: &rusqlite::Connection,
+        f: &Path,
+        sources: &[db::Source],
+        hidden: &[PathBuf],
+    ) -> anyhow::Result<bool> {
+        if crate::library::held_by(sources, hidden, f) {
+            db::add_file(conn, f)?;
+            return Ok(true);
+        }
+        let Some(dir) = f.parent().filter(|_| !self.looked.entries().iter().any(|e| e.path == *f)) else {
+            return Ok(false);
+        };
         let mut files = crate::media::scan_folder(dir).entries;
         // The file asked for, even if the folder's list missed it (a folder
         // that cannot be listed).
@@ -81,12 +110,10 @@ impl Reading {
             let at = files.partition_point(|x| crate::media::natural_cmp(&x.path, f).is_lt());
             files.insert(at, e);
         }
-        if files.is_empty() {
-            return Ok(None);
+        if !files.is_empty() {
+            self.looked = self.looked.with(dir.to_path_buf(), crate::library::visit_entries(files));
         }
-        self.looked = self.looked.with(dir.to_path_buf(), crate::library::visit_entries(files));
-        let index = Index::build(&sources, self.looked.entries().to_vec());
-        Ok(Some((sources, index, db::favorites(conn)?, hidden, Some(self.looked.clone()))))
+        Ok(false)
     }
 
     /// All the library keeps.
@@ -153,15 +180,19 @@ impl Rosier {
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
-        let file = self.open_when_found.as_ref().map(|(f, _)| f.clone());
-        self.let_go_of_looked(file.as_deref());
+        let files = match &self.open_when_found {
+            Some(_) if self.open_with.len() > 1 => self.open_with.clone(),
+            Some((f, _)) => vec![f.clone()],
+            None => Vec::new(),
+        };
+        self.let_go_of_looked(&files);
         self.indexing = true;
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
             db_path: self.db_path.clone(),
             add,
             own: self.private_sources.clone(),
-            file,
+            files,
             looked: self.looked.clone(),
         };
         // A picture waiting to open shows before the rest of the library is
@@ -185,9 +216,9 @@ impl Rosier {
         .detach();
     }
 
-    /// Lets go of the folders only looked at that no pane shows, but for that of
-    /// `file`, which waits to open.
-    fn let_go_of_looked(&mut self, file: Option<&Path>) {
+    /// Lets go of the folders only looked at that no pane shows, but for those of
+    /// `files`, which wait to open.
+    fn let_go_of_looked(&mut self, files: &[PathBuf]) {
         // Folders opened from outside are kept while a pane shows one. The
         // others go, or each one opened would stay till rosier quits. Not
         // the pane the file waiting to open goes to, which shows it next.
@@ -203,9 +234,15 @@ impl Rosier {
             })
             .chain(self.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
             .collect();
-        // The folder of the file waiting to open stays, read again with the
+        // A list of files given at once has files of other folders too.
+        let of_lists = self.panes.iter().enumerate().filter(|(ix, p)| p.listed && Some(*ix) != into).map(|(_, p)| p);
+        let of_lists = of_lists.chain(self.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
+        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries.get(i));
+        let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
+        shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
+        // The folder of a file waiting to open stays, read again with the
         // ids it had (another file of a folder looked at, dropped on it).
-        shown.extend(file.and_then(Path::parent).map(PathBuf::from));
+        shown.extend(files.iter().filter_map(|f| f.parent()).map(PathBuf::from));
         self.looked = self.looked.keep(&shown);
     }
 

@@ -222,6 +222,16 @@ pub(crate) enum Mark {
     Saved(async_channel::Sender<()>),
 }
 
+/// The pictures, videos and books among `paths`, by the path the library keeps them
+/// by and in its order.
+fn given_files(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let files = paths.iter().filter(|p| p.is_file() && crate::media::kind_of(p).is_some());
+    let mut files: Vec<PathBuf> = files.map(|f| crate::media::canonical_or_original(f)).collect();
+    files.sort_by(|a, b| crate::media::natural_cmp(a, b));
+    files.dedup();
+    files
+}
+
 impl Mark {
     /// The file of the library it is about, by its number there.
     fn id(&self) -> Option<i64> {
@@ -570,6 +580,9 @@ pub struct Rosier {
     /// A dropped file outside the library and the pane it goes to, opened once
     /// its folder is read.
     open_when_found: Option<(PathBuf, usize)>,
+    /// All the files given with that one, in path order, when there are several.
+    /// The pane goes through them alone.
+    open_with: Vec<PathBuf>,
     /// The folders of files opened from outside the library, with their files
     /// (without subfolders), to step through while rosier runs.
     ///
@@ -832,6 +845,7 @@ impl Rosier {
             restore: None,
             session_files_gone: false,
             open_when_found: None,
+            open_with: Vec::new(),
             looked: Default::default(),
             set_aside: Default::default(),
             early,
@@ -877,10 +891,7 @@ impl Rosier {
         }
         // A file on the command line (a double-click) opens in the viewer
         // once its folder is indexed, instead of the last session's panes.
-        let file = initial
-            .iter()
-            .find(|p| p.is_file() && crate::media::kind_of(p).is_some())
-            .map(|f| crate::media::canonical_or_original(f));
+        let mut files = given_files(&initial);
         // Its folder is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
@@ -897,10 +908,11 @@ impl Rosier {
                 i18n::tf("status.source_missing", &[("name", name)])
             });
         }
-        if let Some(f) = file {
+        if let Some(f) = files.first().cloned() {
             this.restore = None;
             this.not_back = this.panes_before.keys().copied().collect();
             this.open_when_found = Some((f, 0));
+            this.open_with = std::mem::take(&mut files);
         }
         this.password = crate::lock::read(&this.db_path);
         this.check_lock_picture(cx);
@@ -919,7 +931,12 @@ impl Rosier {
     /// and the folder's list first cost one or two frames. A book in the
     /// library waits for it all the same, to open where it was left.
     fn show_early(&mut self, cx: &mut Context<Self>) {
-        let (Some(early), Some((file, _))) = (&self.early, &self.open_when_found) else { return };
+        // Several files wait for the list of them.
+        let (Some(early), Some((file, _))) =
+            (&self.early, &self.open_when_found.as_ref().filter(|_| self.open_with.len() < 2))
+        else {
+            return;
+        };
         let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
         let file = file.clone();
         cx.spawn(async move |this, cx| {
@@ -1226,7 +1243,7 @@ impl Rosier {
             return;
         }
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
-        let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
+        let files = given_files(&paths);
         let covered = |p: &std::path::Path| db::source_of(&self.lib.sources, p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
@@ -1238,14 +1255,15 @@ impl Rosier {
         // in a library folder (saved there a moment ago) goes in first and
         // opens, as from the command line, without waiting for a rescan.
         let mut read = false;
-        if let Some(f) = file {
+        if let Some(f) = files.first() {
             let ix = pane.unwrap_or(self.focused);
-            match self.lib.find(f) {
-                Some(i) => self.play_file(ix, i, cx),
-                None => {
-                    read = true;
-                    self.open_when_found = Some((f.clone(), ix));
-                }
+            let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).collect();
+            if found.len() == files.len() {
+                self.play_files(ix, found, cx);
+            } else {
+                read = true;
+                self.open_when_found = Some((f.clone(), ix));
+                self.open_with = files;
             }
         } else if let Some(dir) = dirs.first() {
             if self.screen == Screen::Split {
@@ -1443,25 +1461,30 @@ impl Rosier {
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
     /// favorites, when picked from there) queued around it.
     pub(crate) fn play_in_pane(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
-        self.play(ix, i, false, cx);
+        self.play(ix, i, None, cx);
     }
 
-    /// Plays entry `i`, a file given from outside (the command line, or dropped
-    /// on the window), in pane `ix` with the rest of its folder.
+    /// Plays the entries `given` from outside (the command line, or dropped on the
+    /// window) in pane `ix`. One plays with the rest of its folder, and several are
+    /// a list of their own.
     ///
     /// What the library happens to list has nothing to do with it, and right
     /// after start the library lists the file alone.
-    fn play_file(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
-        self.play(ix, i, true, cx);
+    fn play_files(&mut self, ix: usize, given: Vec<usize>, cx: &mut Context<Self>) {
+        if let Some(&first) = given.first() {
+            self.play(ix, first, Some(given), cx);
+        }
     }
 
     /// Plays entry `i` in the first pane as a file opened from a file manager.
     #[cfg(test)]
     pub(crate) fn open_from_outside_for_test(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.play_file(0, i, cx);
+        self.play_files(0, vec![i], cx);
     }
 
-    fn play(&mut self, ix: usize, i: usize, from_outside: bool, cx: &mut Context<Self>) {
+    fn play(&mut self, ix: usize, i: usize, given: Option<Vec<usize>>, cx: &mut Context<Self>) {
+        let from_outside = given.is_some();
+        let several = given.filter(|given| given.len() > 1);
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
         if self.open_when_found.as_ref().is_some_and(|(_, j)| *j == ix) {
@@ -1481,11 +1504,16 @@ impl Rosier {
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
         let from_grid = !from_outside && self.screen == Screen::Browse && self.shown.contains(&i);
-        let mut items = if from_grid { self.stacks.opened(&self.shown) } else { self.lib.items_for(&source) };
+        let own_list = from_grid || several.is_some();
+        let mut items = match several {
+            Some(given) => given,
+            None if from_grid => self.stacks.opened(&self.shown),
+            None => self.lib.items_for(&source),
+        };
         // A hidden file opened from outside: its folder's list leaves it
         // out, but it is the one asked for (folder lists are in path order,
         // as entry indices are).
-        if !from_grid
+        if !own_list
             && let Err(at) = items.binary_search(&i)
             && matches!(source, PaneSource::Folder(_))
         {
@@ -1505,7 +1533,7 @@ impl Rosier {
         }
         pane.source = Some(source);
         pane.open_list(items, pos);
-        pane.listed = from_grid;
+        pane.listed = own_list;
         pane.jump(pos);
         // One opened from outside at a start that is locked waits.
         pane.paused = self.locked.is_some();
