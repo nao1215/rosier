@@ -514,6 +514,44 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     assert_eq!(h.read(|r| r.panes[0].page), 5);
 }
 
+/// The same from a picture: past a comic to the picture after it and back is
+/// the comic's last page, in the folder's order and in a random one.
+#[gpui::test]
+fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/mixed");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("1.cbz"), (1..=5).map(|k| png(60, 90, k * 20)));
+    picture(&dir.join("2.png"), 40, 30, 9);
+    h.update(|r, cx| r.rescan(cx));
+    let find = |h: &mut Harness, n: &str| {
+        let p = dir.join(n);
+        h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
+    };
+    let (book, photo) = (find(&mut h, "1.cbz"), find(&mut h, "2.png"));
+    for shuffled in [false, true] {
+        h.update(|r, cx| {
+            r.play_in_pane(0, book, cx);
+            r.panes[0].shuffle = shuffled;
+        });
+        let open = |r: &Rosier| r.panes[0].book.as_ref().is_some_and(|b| b.entry == book).then_some(());
+        assert!(h.wait_for(open).is_some());
+        h.keys("end");
+        let last = h.read(|r| r.panes[0].page);
+        assert!(last > 0);
+        for _ in 0..2 {
+            if h.read(|r| r.panes[0].current()) != Some(photo) {
+                h.update(|r, cx| r.step_by_hand(0, 1, cx));
+            }
+        }
+        assert_eq!(h.read(|r| r.panes[0].current()), Some(photo), "shuffled {shuffled}");
+        assert!(h.wait_frame(0));
+        h.update(|r, cx| r.step_by_hand(0, -1, cx));
+        assert!(h.wait_for(open).is_some());
+        assert_eq!(h.read(|r| r.panes[0].page), last, "shuffled {shuffled}");
+    }
+}
+
 /// Going on from volume 1 to 2 is not a step round the list when volume 2 is
 /// listed first (larger, sorted by size).
 ///

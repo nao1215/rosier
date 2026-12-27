@@ -202,6 +202,13 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     h.update(|r, _| {
         r.save_video_places();
         r.save_session();
+        println!(
+            "saving: chosen {} looked {:?} private {} waits {}",
+            r.split_chosen,
+            r.panes.iter().map(|p| r.looking_at(p)).collect::<Vec<_>>(),
+            r.private,
+            r.panes.len()
+        );
     });
     let looked = h.read(|r| r.panes.iter().any(|p| r.looking_at(p)));
     let before = h.read(|r| kept(r, pages));
@@ -229,6 +236,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     if h.wait_for(|r| same(r).then_some(())).is_none() {
         let now = h.read(|r| kept(r, pages));
         let session = std::fs::read_to_string(crate::session::file(&h.read(|r| r.db_path.clone())));
+        println!("looked {looked}");
         panic!("started again it shows\n{now:#?}\nand before it was\n{before:#?}\n{session:?}");
     }
     h
@@ -238,7 +246,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
 fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     let Done { made, away, .. } = done;
     let src = h._dir.0.join("Pictures");
-    match rng.below(72) {
+    match rng.below(78) {
         0..=2 => {
             let (pane, i) = (rng.below(4), rng.below(1000));
             h.update(|r, cx| {
@@ -616,6 +624,72 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             });
             format!("skip page {page}")
         }
+        49..=52 => {
+            // Some files on and as many back, at the speed of a held key or
+            // slowly, ends where it started.
+            let at = |r: &Rosier| {
+                let p = &r.panes[r.focused];
+                (p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf), p.page)
+            };
+            let fit = |r: &Rosier| {
+                let p = &r.panes[r.focused];
+                r.screen == Screen::Split
+                    && r.settings_window.is_none()
+                    && p.current().is_some()
+                    && p.error.is_none()
+                    && !p.slideshow
+                    && r.strip_at(r.focused).is_none()
+            };
+            if !h.read(fit) {
+                return "no file to go on from".into();
+            }
+            let (n, fast) = (1 + rng.below(5), rng.below(2) == 0);
+            // A video at its end goes on by itself, so they all stand still.
+            let hold = |h: &mut Harness| {
+                h.update(|r, _| {
+                    for p in &mut r.panes {
+                        p.paused = true;
+                        if let Some(v) = &p.video {
+                            v.set_paused(true);
+                        }
+                    }
+                });
+            };
+            hold(h);
+            let start = h.read(at);
+            let mut went = 0;
+            let mut way = vec![start.clone()];
+            for _ in 0..n {
+                let before = h.read(at);
+                h.update(|r, cx| r.step_by_hand(r.focused, 1, cx));
+                hold(h);
+                if !fast {
+                    let ix = h.read(|r| r.focused);
+                    h.wait_frame(ix);
+                }
+                if !h.read(fit) {
+                    return "on to a file it does not go back from".into();
+                }
+                if h.read(at) == before {
+                    break;
+                }
+                went += 1;
+                way.push(h.read(at));
+            }
+            way.push((None, 0));
+            for _ in 0..went {
+                h.update(|r, cx| r.step_by_hand(r.focused, -1, cx));
+                hold(h);
+                if !fast {
+                    let ix = h.read(|r| r.focused);
+                    h.wait_frame(ix);
+                }
+                way.push(h.read(at));
+            }
+            let back = h.read(at);
+            assert_eq!(back, start, "{went} on and as many back, fast: {fast}, {way:#?}");
+            format!("{went} on and back")
+        }
         48 => {
             let page = rng.below(8);
             h.update(|r, cx| {
@@ -650,11 +724,20 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     comic(&src.join("books/one.cbz"), std::iter::repeat_n(page.clone(), 5));
     comic(&src.join("books/two.cbz"), std::iter::repeat_n(page, 3));
     std::fs::write(src.join("trip/moving.gif"), crate::anim::tests::gif(5, 40, 30, 4)).unwrap();
+    // Every kind of file, one after the other.
+    for i in [0u8, 3, 6, 9] {
+        picture(&src.join(format!("mixed/{i}.png")), 50, 30 + u32::from(i), i);
+    }
+    std::fs::write(src.join("mixed/2.gif"), crate::anim::tests::gif(3, 40, 30, 4)).unwrap();
+    comic(&src.join("mixed/5.cbz"), (0..4).map(|k| png(40, 60, k)));
     if crate::mpv::can_load() {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         std::fs::create_dir_all(src.join("clips")).unwrap();
         std::fs::copy(&clip, src.join("clips/a.webm")).unwrap();
         std::fs::copy(&clip, src.join("trip/z.webm")).unwrap();
+        for i in [1, 4, 7] {
+            std::fs::copy(&clip, src.join(format!("mixed/{i}.webm"))).unwrap();
+        }
     }
     for i in 0..3u8 {
         picture(&dir.0.join(format!("Downloads/dl_{i}.png")), 20, 20, i);

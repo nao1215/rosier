@@ -1288,7 +1288,8 @@ impl Rosier {
             }
         } else {
             p.step(delta, &mut self.rng);
-            p.page = 0;
+            // A book too is entered from its first or last page.
+            p.page = if delta < 0 { usize::MAX } else { 0 };
         }
         self.load_current(ix, cx);
     }
