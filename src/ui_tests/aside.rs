@@ -534,6 +534,11 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         });
         assert!(h.wait_frame(0));
         assert!(h.wait_for(|r| r.panes[0].video_tail.map(|_| ())).is_some());
+        assert!(ticked(&mut h, |r| r.panes[0].time.1 > 0.0));
+        h.update(|r, _| {
+            r.panes[0].ab = Some((5.0, 15.0));
+            r.keep_loop(0);
+        });
         let mut now = whole.clone();
         if !same {
             now.iter_mut().for_each(|b| *b ^= 1);
@@ -548,10 +553,8 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > 11.0)));
         h.update(|r, cx| r.tick(cx));
         assert_eq!(h.read(|r| r.lib.resume_at(i).is_some()), same, "same: {same}");
-        h.update(|r, _| {
-            r.panes[0].ab = Some((5.0, 15.0));
-            r.keep_loop(0);
-        });
+        assert_eq!(h.read(|r| r.lib.loop_of(i)).is_some(), same, "same: {same}");
+        h.update(|r, _| r.keep_loop(0));
         assert_eq!(h.read(|r| r.lib.loop_of(i)).is_some(), same, "same: {same}");
     }
 }

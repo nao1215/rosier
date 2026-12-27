@@ -138,6 +138,11 @@ pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
     if num > 4 && w as u64 * ht as u64 <= WHOLE_PIXELS {
         num = 8;
     }
+    decode_at(&h, data, (w, ht), num)
+}
+
+/// Decodes `data`, a JPEG of the size `(w, ht)`, at `num` eighths of it.
+fn decode_at(h: &Handle, data: &[u8], (w, ht): (c_int, c_int), num: c_int) -> Result<Bgra> {
     let sw = (w * num + 7) / 8;
     let sh = (ht * num + 7) / 8;
     let pitch = sw * 4;
@@ -272,18 +277,17 @@ mod tests {
     #[ignore = "a measurement, requires ROSIER_JPEG"]
     fn time_of_each_scale() {
         let data = std::fs::read(std::env::var_os("ROSIER_JPEG").unwrap()).unwrap();
-        let (w, h) = dimensions(&data).unwrap();
-        for n in 1..=8u32 {
-            let long = (w.max(h) * n).div_ceil(8);
+        let (h, w, ht) = Handle::with_header(&data).unwrap();
+        for n in 1..=8 {
             let mut ms: Vec<f64> = (0..15)
                 .map(|_| {
                     let t = std::time::Instant::now();
-                    std::hint::black_box(decode_scaled(&data, long).unwrap());
+                    std::hint::black_box(decode_at(&h, &data, (w, ht), n).unwrap());
                     t.elapsed().as_secs_f64() * 1000.0
                 })
                 .collect();
             ms.sort_by(f64::total_cmp);
-            eprintln!("{n}/8 {long} {:.1} ms", ms[7]);
+            eprintln!("{n}/8 {:.1} ms", ms[7]);
         }
     }
 

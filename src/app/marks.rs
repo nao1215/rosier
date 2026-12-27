@@ -12,6 +12,9 @@ use crate::pane::PaneSource;
 use crate::render_images::drop_images;
 use crate::{db, i18n};
 
+/// How long until the saves that failed are tried again.
+const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Whether the video pane `p` plays is still the file entry `i` lists, so where
 /// it is in it can be kept for that file.
 ///
@@ -255,7 +258,8 @@ impl Rosier {
     ///
     /// It saves them one after another in the order they were made, so a quick
     /// change of mind ends with the last one saved. A save that fails says so
-    /// in the status bar instead of going unnoticed.
+    /// in the status bar instead of going unnoticed, and is tried again while the
+    /// database is only out of reach (see `Writer`).
     pub(super) fn start_marks(
         db_path: PathBuf,
         cx: &mut Context<Self>,
@@ -263,57 +267,41 @@ impl Rosier {
         let (tx, rx) = async_channel::unbounded::<(Mark, Option<PathBuf>)>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let timer = cx.background_executor().clone();
+        // Not another sender to keep the channel open.
+        let again = tx.downgrade();
         cx.background_executor()
             .spawn(async move {
                 let _done = done_tx;
-                let mut conn: Option<rusqlite::Connection> = None;
-                while let Ok((mark, file)) = rx.recv().await {
-                    let saved = (|| -> anyhow::Result<()> {
-                        if conn.is_none() {
-                            conn = Some(db::open(&db_path)?);
+                let mut writer = super::writer::Writer::new(db_path);
+                let mut asked = false;
+                while let Ok(given) = rx.recv().await {
+                    let by_itself = matches!(given.0, Mark::Again);
+                    asked &= !by_itself;
+                    writer.give(given);
+                    for wrong in writer.save() {
+                        // Said when something is given, not at every try after.
+                        if !by_itself {
+                            // Also on stderr: a save made while quitting has no
+                            // status bar left to show it.
+                            eprintln!("saving to the library failed: {wrong}");
+                            let _ = err_tx.send(wrong).await;
                         }
-                        let c = conn.as_ref().expect("opened above");
-                        // Another rosier may have taken the file out of the
-                        // library, and its number may be another's now.
-                        if let (Some(id), Some(file)) = (mark.id(), &file)
-                            && db::is_another(c, id, file)?
-                        {
-                            return Ok(());
-                        }
-                        match mark {
-                            Mark::Rating(id, stars) => db::set_rating(c, id, stars),
-                            Mark::Favorite(id, on) => db::set_favorite(c, id, on),
-                            Mark::Hidden(id, on) => db::set_hidden_item(c, id, on),
-                            Mark::Watch(id, w) => db::set_position(c, id, &w),
-                            Mark::Unfinished(id) => db::set_unfinished(c, id),
-                            Mark::Heat(id, bins) => db::set_heat(c, id, &bins),
-                            Mark::Loop(id, ab) => db::set_loop(c, id, ab),
-                            Mark::Turn(path, q) => db::set_turn(c, &path, q),
-                            Mark::Bookmarks(path, changes) => {
-                                changes.into_iter().try_for_each(|(k, on)| db::set_bookmark(c, &path, k, on))
-                            }
-                            Mark::Shift(path, was, now) => db::change_shift(c, &path, &was, &now),
-                            Mark::Layout(path, bits) => db::set_layout(c, &path, bits),
-                            Mark::Crop(path, crop) => db::set_crop(c, &path, crop),
-                            Mark::Recent(path, at) => db::set_recent(c, &path, at),
-                            Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
-                            Mark::ForgetPrompts => db::forget_prompts(c),
-                            Mark::Saved(tell) => {
-                                let _ = tell.try_send(());
-                                Ok(())
-                            }
-                        }
-                    })();
-                    if let Err(e) = saved {
-                        // Also on stderr: a save made while quitting has no
-                        // status bar left to show it.
-                        eprintln!("saving to the library failed: {e:#}");
-                        // Opened again for the next one: the database may
-                        // have been busy, or moved.
-                        conn = None;
-                        let _ = err_tx.send(format!("{e:#}")).await;
+                    }
+                    if writer.owes() && !asked {
+                        asked = true;
+                        let (again, wait) = (again.clone(), timer.timer(SAVE_AGAIN));
+                        timer
+                            .spawn(async move {
+                                wait.await;
+                                if let Some(tx) = again.upgrade() {
+                                    let _ = tx.try_send((Mark::Again, None));
+                                }
+                            })
+                            .detach();
                     }
                 }
+                writer.save();
             })
             .detach();
         cx.spawn(async move |this, cx| {

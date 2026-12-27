@@ -289,6 +289,8 @@ impl Rosier {
                     && let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation)
                 {
                     (p.video_of, p.noted_place) = (Some(now), None);
+                    // The scan let go of the loop set before.
+                    this.keep_loop(ix);
                 }
             });
         })

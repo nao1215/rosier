@@ -1,0 +1,144 @@
+//! Saves what the user marks and sets to the library's database, one after
+//! another in the order it was given.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+
+use super::Mark;
+use crate::db;
+
+/// A mark and the file it is of, for one kept by the file's number.
+pub(super) type Given = (Mark, Option<PathBuf>);
+
+/// Saves marks in the order given. One that finds the database out of reach
+/// waits, with all after it, to be tried again.
+pub(super) struct Writer {
+    db_path: PathBuf,
+    conn: Option<rusqlite::Connection>,
+    waiting: VecDeque<Given>,
+}
+
+impl Writer {
+    pub(super) fn new(db_path: PathBuf) -> Self {
+        Self { db_path, conn: None, waiting: VecDeque::new() }
+    }
+
+    pub(super) fn give(&mut self, given: Given) {
+        self.waiting.push_back(given);
+    }
+
+    /// Whether some are still to be tried again.
+    pub(super) fn owes(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    /// Saves all given, and returns what went wrong. It stops at the first that
+    /// may yet be saved.
+    pub(super) fn save(&mut self) -> Vec<String> {
+        let mut wrong = Vec::new();
+        while let Some((mark, file)) = self.waiting.pop_front() {
+            let Err(e) = self.save_one(&mark, file.as_ref()) else { continue };
+            wrong.push(format!("{e:#}"));
+            // Opened again for the next one: the database may have been busy, or
+            // moved.
+            self.conn = None;
+            if passes(&e) {
+                self.waiting.push_front((mark, file));
+                // Those who wait for the saves are not held up by it.
+                self.waiting.retain(|(mark, _)| {
+                    let Mark::Saved(tell) = mark else { return true };
+                    let _ = tell.try_send(());
+                    false
+                });
+                break;
+            }
+        }
+        wrong
+    }
+
+    fn save_one(&mut self, mark: &Mark, file: Option<&PathBuf>) -> anyhow::Result<()> {
+        if self.conn.is_none() {
+            self.conn = Some(db::open(&self.db_path)?);
+        }
+        let c = self.conn.as_ref().expect("opened above");
+        // Another rosier may have taken the file out of the library, and its number
+        // may be another's now.
+        if let (Some(id), Some(file)) = (mark.id(), file)
+            && db::is_another(c, id, file)?
+        {
+            return Ok(());
+        }
+        match mark {
+            Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
+            Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
+            Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
+            Mark::Watch(id, w) => db::set_position(c, *id, w),
+            Mark::Unfinished(id) => db::set_unfinished(c, *id),
+            Mark::Heat(id, bins) => db::set_heat(c, *id, bins),
+            Mark::Loop(id, ab) => db::set_loop(c, *id, *ab),
+            Mark::Turn(path, q) => db::set_turn(c, path, *q),
+            Mark::Bookmarks(path, changes) => changes.iter().try_for_each(|(k, on)| db::set_bookmark(c, path, *k, *on)),
+            Mark::Shift(path, was, now) => db::change_shift(c, path, was, now),
+            Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
+            Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
+            Mark::Recent(path, at) => db::set_recent(c, path, *at),
+            Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
+            Mark::ForgetPrompts => db::forget_prompts(c),
+            Mark::Saved(tell) => {
+                let _ = tell.try_send(());
+                Ok(())
+            }
+            Mark::Again => Ok(()),
+        }
+    }
+}
+
+/// Whether the same save may work later, as the database is only out of reach
+/// (busy, on a full or unplugged disk).
+fn passes(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{
+        CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed, ReadOnly, SystemIoFailure,
+    };
+    e.chain().any(|e| {
+        let code = e.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
+        let out_of_reach =
+            [CannotOpen, DatabaseBusy, DatabaseLocked, DiskFull, FileLockingProtocolFailed, ReadOnly, SystemIoFailure];
+        code.is_some_and(|code| out_of_reach.contains(&code)) || e.is::<std::io::Error>()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::BookShift;
+    use crate::test_dir::TempDir;
+
+    /// What was given while the database could not be opened is saved, in its
+    /// order, once it can. One that can never be saved holds nothing up.
+    #[test]
+    fn marks_are_saved_once_the_database_is_back() {
+        let dir = TempDir::new("writer");
+        let db_path = dir.0.join("r.db");
+        std::fs::create_dir(&db_path).unwrap();
+        let mut writer = Writer::new(db_path.clone());
+        let skipped = |pages: &[usize]| BookShift { skipped: pages.iter().copied().collect(), ..Default::default() };
+        let book = PathBuf::from("/b.cbz");
+        writer.give((Mark::Shift(book.clone(), skipped(&[]), skipped(&[1])), None));
+        assert_eq!(writer.save().len(), 1);
+        writer.give((Mark::Shift(book.clone(), skipped(&[1]), skipped(&[1, 2])), None));
+        let (tell, told) = async_channel::bounded(1);
+        writer.give((Mark::Saved(tell), None));
+        assert_eq!(writer.save().len(), 1);
+        assert!(writer.owes() && told.try_recv().is_ok(), "nobody waits for a database that is gone");
+
+        std::fs::remove_dir(&db_path).unwrap();
+        // No file has this number.
+        writer.give((Mark::Rating(99, 5), None));
+        writer.give((Mark::Turn("/a.jpg".into(), 1), None));
+        assert_eq!(writer.save().len(), 1, "the stars alone");
+        assert!(!writer.owes());
+        let c = db::open(&db_path).unwrap();
+        assert_eq!(db::shifts(&c).unwrap()[&book].skipped.iter().copied().collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(db::turns(&c).unwrap().len(), 1);
+    }
+}
