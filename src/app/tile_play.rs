@@ -55,6 +55,11 @@ pub(crate) struct TilePlay {
 }
 
 impl TilePlay {
+    #[cfg(test)]
+    pub(crate) fn drawn_for(&self) -> (u32, u32) {
+        self.px
+    }
+
     /// The size its pictures are made at. Blurred ones are small, and the GPU
     /// enlarges them.
     fn made_at(&self) -> (u32, u32) {
@@ -113,6 +118,12 @@ impl Default for MovingTiles {
 }
 
 impl MovingTiles {
+    /// The number of the last play that was started.
+    #[cfg(test)]
+    pub(crate) fn last_id(&self) -> u64 {
+        self.ids
+    }
+
     /// Moves everything to the tiles' new places after the file list changed.
     /// Returns the pictures of those gone.
     pub(super) fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<Arc<RenderImage>> {
@@ -389,7 +400,8 @@ impl Rosier {
         for p in self.moving_tiles.plays.iter().filter(|p| p.frame.is_none() && age(p) > 2 * turns::TURN) {
             self.moving_tiles.still.insert(p.entry);
         }
-        // One drawn at another size by now starts again.
+        self.resize_videos();
+        // A book drawn at another size by now starts again.
         self.keep_tiles(
             |this, p| {
                 let as_drawn = p.px == this.tile_size_of(p.entry).1 && p.blur == this.tile_blur();
@@ -445,6 +457,26 @@ impl Rosier {
             self.start_play(id, cx);
         }
         next.start.is_some()
+    }
+
+    /// Has the videos in tiles of another size now make their frames for it. They
+    /// play on, as all of them started again while the tiles were being resized.
+    fn resize_videos(&mut self) {
+        let blur = self.tile_blur();
+        for k in 0..self.moving_tiles.plays.len() {
+            let p = &self.moving_tiles.plays[k];
+            let px = self.tile_size_of(p.entry).1;
+            if p.px == px || p.blur != blur || p.video.is_none() {
+                continue;
+            }
+            let size = if blur.is_some() { None } else { Some(self.tile_pixels(p.entry)) };
+            let p = &mut self.moving_tiles.plays[k];
+            p.px = px;
+            let (w, h) = size.unwrap_or_else(|| p.made_at());
+            if let Some(video) = &p.video {
+                video.set_target(w, h);
+            }
+        }
     }
 
     fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
