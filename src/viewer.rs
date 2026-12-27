@@ -1346,9 +1346,12 @@ impl Rosier {
             v.sort_unstable();
             v
         });
+        // Skipped pages keep their numbers.
+        let number = |k: usize| pane.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
+        let n = pane.book.as_ref().map_or(n, |b| b.all_pages().len());
         match shown {
-            Some(v) if v.len() == 2 => format!("{}-{} / {n}", v[0] + 1, v[1] + 1),
-            _ => format!("{} / {n}", start + 1),
+            Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
+            _ => format!("{} / {n}", number(start)),
         }
     }
 

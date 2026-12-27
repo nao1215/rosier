@@ -94,9 +94,10 @@ impl Rosier {
         let at = book.own_page(p.page.min(book.len().saturating_sub(1)));
         let layout = p.layout.unwrap_or_else(|| self.book_layout(&self.lib.entries[book.entry].path, book.says()));
         let halves = self.split_wide && !layout.vertical;
+        let skipped = self.book_shift(ix).map_or_default(|s| s.skipped.clone());
         let p = &mut self.panes[ix];
         let Some(book) = &mut p.book else { return };
-        book.cut(halves, layout.rtl);
+        book.cut(halves, layout.rtl, &skipped);
         // Unless it is to open at its end.
         if p.page != usize::MAX {
             p.page = book.shown_page(at);
@@ -266,7 +267,8 @@ impl Rosier {
         let p = &self.panes[ix];
         let shift = self.book_shift(ix);
         move |k| match &p.book {
-            Some(book) => book.is_wide(k) || set_alone(book, k, shift),
+            // One looked at though it is skipped has no page to pair with.
+            Some(book) => book.is_wide(k) || set_alone(book, k, shift) || book.peeked() == Some(book.own_page(k)),
             None => p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image),
         }
     }
@@ -368,6 +370,53 @@ impl Rosier {
         // A slideshow stopped at the end of a column glides on from here.
         p.glide_stopped = false;
         self.load_current(ix, cx);
+    }
+
+    /// Goes to page `k` of pane `ix`'s filmstrip. A skipped one shows until
+    /// another page does.
+    pub(crate) fn go_to_strip_page(&mut self, ix: usize, k: usize, cx: &mut Context<Self>) {
+        let Some(book) = self.panes.get_mut(ix).and_then(|p| p.book.as_mut()) else { return };
+        if let Some(page) = book.at_place(k) {
+            self.go_to_page(ix, page, cx);
+            return;
+        }
+        let own = book.own_of_all(k);
+        book.peek(Some(own));
+        self.split_book(ix);
+        // The half that was pressed.
+        let page = self.panes[ix].book.as_ref().and_then(|b| b.at_place(k));
+        self.go_to_page(ix, page.unwrap_or(0), cx);
+    }
+
+    /// Whether pane `ix`'s book skips its own page `page`.
+    pub(crate) fn skips(&self, ix: usize, page: usize) -> bool {
+        self.book_shift(ix).is_some_and(|s| s.skipped.contains(&page))
+    }
+
+    /// Leaves the own page `page` of pane `ix`'s book out when pages are turned,
+    /// or has it back. The last page left stays. The book's file is not changed.
+    pub(crate) fn toggle_skip(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
+        let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
+        let (b, n) = (book.entry, book.own_pages().len());
+        let e = &self.lib.entries[b];
+        let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
+        let new = crate::library::BookShift { size, mtime, mtime_ns, ..Default::default() };
+        let mut shift = self.book_shift(ix).cloned().unwrap_or(new);
+        if !shift.skipped.remove(&page) {
+            shift.skipped.insert(page);
+        }
+        if shift.skipped.iter().filter(|&&k| k < n).count() >= n {
+            return;
+        }
+        self.lib.shifts.set(&path, Some(shift.clone()));
+        // Every pane on this book, each staying at its page or the next.
+        for k in 0..self.panes.len() {
+            let Some(book) = self.panes[k].book.as_mut().filter(|o| o.entry == b) else { continue };
+            book.peek(None);
+            self.split_book(k);
+            self.reload_current(k, cx);
+        }
+        self.save(crate::app::Mark::Shift(path, shift));
     }
 
     /// Goes to the book's own page `orig` (a bookmark), whichever way its
@@ -638,6 +687,13 @@ impl Rosier {
     ///
     /// Returns false while a book's pages still have to be listed.
     pub(crate) fn open_book(&mut self, ix: usize, i: usize) -> bool {
+        // A skipped page that was looked at goes once another is on screen.
+        let p = &mut self.panes[ix];
+        let at = p.orig_page(p.page);
+        if let Some(book) = p.book.as_mut().filter(|b| b.peeked().is_some_and(|page| page != at)) {
+            book.peek(None);
+            self.split_book(ix);
+        }
         let entry = &self.lib.entries[i];
         let p = &mut self.panes[ix];
         if entry.kind == Kind::Book {
