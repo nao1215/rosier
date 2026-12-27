@@ -765,3 +765,19 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].scroll), before);
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
+
+/// Home on the first page of a book opened in private mode leaves it out of the
+/// ones opened last.
+#[gpui::test]
+fn home_in_a_book_opened_in_private_mode_notes_nothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("quiet.cbz"));
+    comic(&path, (1..=4).map(|k| png(60, 90, k * 30)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.panes[0].book.as_ref().map(|_| ())).is_some());
+    h.keys("ctrl-shift-n home");
+    assert!(h.read(|r| r.lib.recent.paths().all(|p| p != path)));
+}
