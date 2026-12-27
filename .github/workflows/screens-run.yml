@@ -144,12 +144,37 @@ jobs:
       # mpv plays the videos. The runner starts at 1024x768, smaller than the
       # 1280x800 window and its title bar; displaymode sets 1920x1080 at
       # scale 1 for good.
-      - name: Install mpv and enlarge the display (macOS)
+      # Installing mpv unpacks 38 packages, which took two minutes. What rosier
+      # loads of them, libmpv and its libraries, is kept for a month.
+      - name: Say which mpv to look for (macOS)
+        id: mpv-key
+        if: runner.os == 'macOS'
+        run: echo "key=mpv-${ImageOS}-${ImageVersion}-$(date +%Y%m)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore mpv (macOS)
+        id: mpv
+        if: runner.os == 'macOS'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/mpv.tar.gz
+          key: ${{ steps.mpv-key.outputs.key }}
+
+      - name: Install mpv (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/screens/install-mpv-macos.sh ~/mpv.tar.gz
+
+      - name: Save mpv (macOS)
+        if: runner.os == 'macOS' && steps.mpv.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/mpv.tar.gz
+          key: ${{ steps.mpv-key.outputs.key }}
+
+      - name: Enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
           KAGO_VERSION: v0.16.2
         run: |
-          brew install mpv
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
 
       # The runner's desktop starts at 1024x768, smaller than the
@@ -257,12 +282,8 @@ jobs:
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
           if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 3 --display "${DISPLAY_KIND}"); fi
-          # macOS failed now and then as if a key had come seconds late
-          # (2026-12-18: bookresume, overwritten, sphere): every step's
-          # timeline is kept, so the next failure shows when each key went
-          # out and when the window changed. Windows no longer keeps it:
-          # saving every step's images took about a minute of each job.
-          if [ "${RUNNER_OS}" = macOS ]; then args+=(--debug-steps); fi
+          # --debug-steps would keep every step's images, to see when each key
+          # went out. It took 110 s of each macOS job and a minute on Windows.
           # A spec stopped by a runner fault runs once more (see the script).
           status=0
           kago run "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?

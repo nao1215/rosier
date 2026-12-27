@@ -75,7 +75,7 @@ jobs:
           # Asked of GitHub, as a checkout took most of this job's time and
           # the heavy jobs wait for it. A file moved counts by both names.
           paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
-          if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light|date-samples)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
+          if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light|date-samples|install-mpv-macos)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"
@@ -120,10 +120,13 @@ jobs:
   # sometimes changes nothing (#284), so it only warns, and "screens ok"
   # does not wait for it. Put it back with the others once a gpui release
   # has the Metal drawable fix (zed-industries/gpui#728).
+  #
+  # A pull request does not run it. It only warns, and its jobs kept those that
+  # count waiting for one of the five.
   screens-macos:
     needs: changes
     # The titlebar spec runs on X11 only.
-    if: needs.changes.outputs.code == 'true' && inputs.spec != 'titlebar'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true' && inputs.spec != 'titlebar'
     uses: ./.github/workflows/screens-run.yml
     with:
       jobs: >-
