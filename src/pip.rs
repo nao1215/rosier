@@ -83,9 +83,9 @@ fn round(id: &'static str, ic: Icon) -> gpui::Stateful<gpui::Div> {
         .child(icon(ic, 15.0, gpui::white()))
 }
 
-/// The pane as the main window lays it out (a column of pages,
-/// the fit, the zoom), scaled down into this cell. A pane the
-/// main window has not laid out yet shows its picture fitted.
+/// Pane `ix` as the main window lays it out (a column of pages, the fit, the
+/// zoom), scaled down into a cell of `pw`x`ph`. One the main window has not laid
+/// out yet shows its picture fitted.
 fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
     match r.panes.get(ix) {
         Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
