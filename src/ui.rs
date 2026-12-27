@@ -78,6 +78,14 @@ impl<E: ParentElement + Styled + Sized> DrawnAs for E {
     }
 }
 
+/// Everything the last frame drew with `drawn_as`, by name.
+#[cfg(test)]
+pub fn drawn() -> Vec<(String, gpui::Bounds<gpui::Pixels>)> {
+    let mut all: Vec<_> = DRAWN.with_borrow(|d| d.iter().map(|(name, bounds)| (name.clone(), *bounds)).collect());
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all
+}
+
 /// Where the last frame drew the element named `name` with `drawn_as`.
 #[cfg(test)]
 pub fn drawn_bounds(name: &str) -> Option<gpui::Bounds<gpui::Pixels>> {

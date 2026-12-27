@@ -470,6 +470,10 @@ mod x11 {
     /// Asks the window manager (EWMH _NET_WM_STATE_ABOVE) to keep the PiP
     /// window above the others, once it is mapped.
     pub fn keep_above() {
+        // A test's window is on no screen.
+        if cfg!(test) {
+            return;
+        }
         std::thread::spawn(|| {
             for _ in 0..20 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -527,6 +531,11 @@ fn script_id(reply: &str) -> Option<String> {
 
 /// Asks KWin to keep the PiP window above others and on every desktop.
 fn pin_on_kde() {
+    // A test's window is on no screen, and this would reach the desktop the
+    // tests are run from.
+    if cfg!(test) {
+        return;
+    }
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
     if !kde {
         return;

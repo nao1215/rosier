@@ -8,6 +8,7 @@ use super::*;
 use crate::library::PaneSource;
 use crate::media::Kind;
 use crate::queue::Rng;
+use crate::session::Session;
 
 const KEYS: [&str; 67] = [
     "delete",
@@ -229,10 +230,35 @@ struct Kept {
     shown: Vec<Option<Shown>>,
     side_by_side: bool,
     in_sync: bool,
+    /// The library's view and the settings, with no pane.
+    rest: Session,
 }
 
 fn stars_of(r: &Rosier, i: usize) -> u8 {
     r.lib.entries.get(i).and_then(|e| r.lib.ratings.get(&e.id)).copied().unwrap_or(0)
+}
+
+/// What is kept of the library's view and the settings.
+fn view_of(r: &Rosier) -> Session {
+    let s = r.session();
+    // A folder that went meanwhile is not gone back to.
+    let scope = match s.scope {
+        Scope::Folder(_) => Scope::All,
+        scope => scope,
+    };
+    // Kept as whole numbers.
+    let (tile_size, sidebar_w) = (s.tile_size.round(), s.sidebar_w.round());
+    Session {
+        scope,
+        tile_size,
+        sidebar_w,
+        split: 1,
+        split_side: false,
+        in_player: false,
+        focused: 0,
+        panes: Vec::new(),
+        ..s
+    }
 }
 
 /// What the next start must show. None in private mode, which leaves the
@@ -256,6 +282,7 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         shown: r.panes.iter().map(shown).collect(),
         side_by_side: r.split_side,
         in_sync: r.sync_settings,
+        rest: view_of(r),
     })
 }
 
@@ -303,6 +330,7 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         r.panes.len() == before.panes
             && (looked || r.focused == before.focused)
             && r.sync_settings == before.in_sync
+            && view_of(r) == before.rest
             && (looked || r.split_side == before.side_by_side)
             && before.shown.iter().enumerate().all(shown)
     };
@@ -318,7 +346,45 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
 fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     let Done { made, away, .. } = done;
     let src = h._dir.0.join("Pictures");
-    match rng.below(78) {
+    match rng.below(96) {
+        78..=95 => {
+            // Presses, on what is there to be pressed or anywhere.
+            use gpui::{MouseButton, MouseDownEvent, MouseUpEvent};
+            if h.read(|r| r.screen == Screen::Onboarding) {
+                return "no presses on the first screen".into();
+            }
+            let window = h.cx.update(|window, _| window.viewport_size());
+            let mut spot = || {
+                let things = crate::ui::drawn();
+                let part = |rng: &mut Rng| (1 + rng.below(98)) as f32 / 100.0;
+                if things.is_empty() || rng.below(3) == 0 {
+                    return (String::new(), point(window.width * part(rng), window.height * part(rng)));
+                }
+                let (name, b) = things[rng.below(things.len())].clone();
+                (name, point(b.left() + b.size.width * part(rng), b.top() + b.size.height * part(rng)))
+            };
+            let ((name, at), (_, to)) = (spot(), spot());
+            let (what, times) = (rng.below(8), 1 + rng.below(2));
+            let button = if what == 0 { MouseButton::Right } else { MouseButton::Left };
+            let modifiers = Modifiers::none();
+            h.cx.simulate_mouse_move(at, None, modifiers);
+            for click_count in 1..=times {
+                h.cx.simulate_event(MouseDownEvent {
+                    button,
+                    position: at,
+                    modifiers,
+                    click_count,
+                    first_mouse: false,
+                });
+                let end = if what == 1 { to } else { at };
+                if what == 1 {
+                    h.cx.simulate_mouse_move(to, button, modifiers);
+                }
+                h.cx.simulate_event(MouseUpEvent { button, position: end, modifiers, click_count });
+            }
+            h.settle();
+            format!("{button:?} {times} times on {name:?} at {at:?}{}", if what == 1 { ", dragged" } else { "" })
+        }
         0..=2 => {
             let (pane, i) = (rng.below(4), rng.below(1000));
             h.update(|r, cx| {
