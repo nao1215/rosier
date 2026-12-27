@@ -398,7 +398,10 @@ impl Rosier {
         }
         if !self.moving_tiles.plays.is_empty() {
             let mut shown = self.tiles_on_screen(0.0);
-            shown.extend(self.tiles_ahead(self.moving_tiles.ticked.1 * SCROLL_AHEAD));
+            // One started ahead goes on as the scrolling slows down, a row away at least.
+            let by = self.moving_tiles.ticked.1;
+            let near = if by == 0.0 { 0.0 } else { (by * SCROLL_AHEAD).abs().max(self.cell_w).copysign(by) };
+            shown.extend(self.tiles_ahead(near));
             self.keep_tiles(|_, p| shown.contains(&p.entry), cx);
         }
     }
@@ -443,19 +446,21 @@ impl Rosier {
             cx,
         );
 
-        let mut shown = self.tiles_on_screen(if rest { 0.5 } else { 0.0 });
-        shown.extend(self.tiles_ahead(self.moving_tiles.ticked.1 * SCROLL_AHEAD));
-        self.moving_tiles.ended.retain(|i, _| shown.contains(i));
+        let shown = self.tiles_on_screen(if rest { 0.5 } else { 0.0 });
+        let ahead = self.tiles_ahead(self.moving_tiles.ticked.1 * SCROLL_AHEAD);
+        self.moving_tiles.ended.retain(|i, _| shown.contains(i) || ahead.contains(i));
         // A book is read before it flips, so that waits until the grid rests.
         let kinds: &[Kind] = if rest { &[Kind::Video, Kind::Book] } else { &[Kind::Video] };
         for &kind in kinds {
-            while self.moves_by_itself(kind) && self.turn_tiles_of(kind, &shown, cx) {}
+            while self.moves_by_itself(kind) && self.turn_tiles_of(kind, &shown, false, cx) {}
         }
+        // Those out of sight take what room is left.
+        while self.moves_by_itself(Kind::Video) && self.turn_tiles_of(Kind::Video, &ahead, true, cx) {}
     }
 
-    /// Starts one of `kind` among the tiles `shown`, and stops those in its way.
-    /// Returns whether one started.
-    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], cx: &mut Context<Self>) -> bool {
+    /// Starts one of `kind` among the tiles `shown`, and stops those in its way. With
+    /// `beside`, none is stopped for it. Returns whether one started.
+    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], beside: bool, cx: &mut Context<Self>) -> bool {
         let tiles = &self.moving_tiles;
         let (now, pointed) = (self.ticks, tiles.pointed);
         let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
@@ -483,6 +488,9 @@ impl Rosier {
             .map(|p| Moving { entry: p.entry, takes: takes(p.entry), ticks: now.wrapping_sub(p.since) })
             .collect();
         let next = turns::next(&waiting, &moving, pointed, room);
+        if beside && !next.stop.is_empty() {
+            return false;
+        }
         if !next.stop.is_empty() {
             self.moving_tiles.ended.extend(next.stop.iter().map(|&i| (i, now)));
             self.keep_tiles(|_, p| !next.stop.contains(&p.entry), cx);
@@ -585,12 +593,9 @@ impl Rosier {
         };
         let size = if soft { made_at } else { self.tile_pixels(i) };
         let path = self.lib.entries[i].path.clone();
-        // From where the tile's still was taken, so the picture moves on.
-        let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
         cx.spawn(async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
-            let started =
-                cx.background_executor().spawn(async move { Video::start_silent(&path, start, size, soft) }).await;
+            let started = cx.background_executor().spawn(async move { Video::start_silent(&path, size, soft) }).await;
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                 return;

@@ -166,9 +166,11 @@ impl Header {
                     frame = Some((h.into(), w.into(), parts.to_vec(), bytes.len() + 5));
                     bytes.extend(whole);
                 }
-                // What tells the colors apart (JFIF, Adobe), and the scales.
-                0xE0 | 0xEE | 0xDB => bytes.extend(whole),
-                0xE1..=0xEF | 0xFE => {}
+                // The scales, and what tells the colors apart.
+                0xDB => bytes.extend(whole),
+                0xE0 if body.starts_with(b"JFIF\0") => bytes.extend(whole),
+                0xEE if body.starts_with(b"Adobe") => bytes.extend(whole),
+                0xE0..=0xEF | 0xFE => {}
                 0xDD => {
                     let [high, low] = *body else { return None };
                     restart = usize::from(u16::from_be_bytes([high, low]));
@@ -184,6 +186,9 @@ impl Header {
                     let (scan, []) = scan else { return None };
                     // All the components at once, and none of CMYK.
                     if scan.len() != usize::from(n) || scan.len() != parts.len() || ![1, 3].contains(&scan.len()) {
+                        return None;
+                    }
+                    if bytes.len() > MOST_HEADER {
                         return None;
                     }
                     let factor = |p: &[u8; 3]| (usize::from(p[1] >> 4), usize::from(p[1] & 15));
@@ -250,7 +255,9 @@ impl Header {
             if bits > 0 {
                 let n = (word << (all - bits) >> (64 - bits)) as i32;
                 // One with a 0 before it is negative.
-                dc[b.part] += if n < 1 << (bits - 1) { n + 1 - (1 << bits) } else { n };
+                let n = if n < 1 << (bits - 1) { n + 1 - (1 << bits) } else { n };
+                // Read from the wrong place, they can add up to anything.
+                dc[b.part] = dc[b.part].wrapping_add(n);
             }
             word <<= all;
             used += all;
@@ -288,6 +295,11 @@ fn peek(codes: &[u8], at: usize) -> u64 {
     word << (at & 7)
 }
 
+/// The most MCUs a picture may have to be cut, where 4:4:4 has one for 64 pixels.
+const MOST_MCUS: usize = 4_000_000;
+/// The most bytes its tables and other segments may take, as each band has them.
+const MOST_HEADER: usize = 32 << 10;
+
 /// Where an MCU starts, and what the components' DC add up to until there from
 /// where the thread that read it began.
 #[derive(Clone, Copy)]
@@ -298,9 +310,10 @@ struct Start {
 
 /// What one thread read of the codes.
 struct Piece {
+    /// From the last place on where nothing could be read, if there was one
+    /// (`broken`).
     starts: Vec<Start>,
-    /// The first of `starts` after the last place where nothing could be read.
-    good: usize,
+    broken: bool,
     end: Start,
 }
 
@@ -314,11 +327,11 @@ struct Run {
 }
 
 fn plus(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
-    std::array::from_fn(|k| a[k] + b[k])
+    std::array::from_fn(|k| a[k].wrapping_add(b[k]))
 }
 
 fn minus(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
-    std::array::from_fn(|k| a[k] - b[k])
+    std::array::from_fn(|k| a[k].wrapping_sub(b[k]))
 }
 
 /// A JPEG whose rows are known.
@@ -352,13 +365,18 @@ pub struct Band {
 impl Runs {
     /// Reads the codes `data` starts with, in `pieces` at once.
     fn read(header: &Header, data: &[u8], pieces: usize) -> Option<Self> {
+        // Each start takes 24 bytes, so there is an end to them.
+        let most = MOST_MCUS * 2 / pieces;
         let codes = plain_codes(data, pieces)?;
         let bits = (codes.len() - PAD) * 8;
         let from = |k: usize| if k == pieces { bits } else { bits / 8 * k / pieces * 8 };
         let read = |k: usize| {
             let (mut at, until, mut dc) = (from(k), from(k + 1), [0; 3]);
-            let (mut starts, mut good) = (Vec::with_capacity((until - at) / 64), 0);
+            let (mut starts, mut broken) = (Vec::new(), false);
             while at < until {
+                if starts.len() >= most {
+                    return None;
+                }
                 starts.push(Start { at, dc });
                 match header.pass(&codes, at, &mut dc) {
                     Some(next) => at = next,
@@ -367,18 +385,24 @@ impl Runs {
                         starts.pop();
                         break;
                     }
-                    None => (at, good) = (at + 1, starts.len()),
+                    None => {
+                        starts.clear();
+                        (at, broken) = (at + 1, true);
+                    }
                 }
             }
-            Piece { starts, good, end: Start { at, dc } }
+            Some(Piece { starts, broken, end: Start { at, dc } })
         };
-        let read: Vec<Piece> = (0..pieces).into_par_iter().map(read).collect();
+        let read: Vec<Piece> = (0..pieces).into_par_iter().map(read).collect::<Option<_>>()?;
         // Each goes on into the next until they meet. Gives the MCUs on the way,
         // where they met, and which of the next's that is.
         let meet = |k: usize| {
             let (next, mut here) = (&read[k + 1], read[k].end);
-            let (mut way, mut j) = (Vec::new(), next.good);
+            let (mut way, mut j) = (Vec::new(), 0);
             loop {
+                if way.len() >= most {
+                    return None;
+                }
                 while next.starts.get(j)?.at < here.at {
                     j += 1;
                 }
@@ -390,7 +414,7 @@ impl Runs {
             }
         };
         let met: Vec<_> = (1..pieces).into_par_iter().map(|k| meet(k - 1)).collect::<Option<_>>()?;
-        if read[0].good > 0 {
+        if read[0].broken {
             return None;
         }
         let end = read.last()?.end.at;
@@ -419,7 +443,8 @@ impl Runs {
         if first > total {
             all.end = all.start(total)?.at;
         }
-        (first >= total && bits - all.end < 8).then_some(all)
+        // The last code may go on into the bytes that are not the file's.
+        (first >= total && all.end <= bits && bits - all.end < 8).then_some(all)
     }
 
     /// Where MCU `n` starts, and what its DC build on.
@@ -444,8 +469,8 @@ fn between_marks(data: &[u8], count: usize, pieces: usize) -> Option<Vec<&[u8]>>
                 Some(0) => {}
                 Some(&marker) => {
                     found.push((at - 1, marker));
-                    // What follows the picture is not looked at.
-                    if marker == 0xD9 {
+                    // What follows the picture is not looked at, and may be anything.
+                    if !(0xD0..0xD8).contains(&marker) || found.len() > count {
                         break;
                     }
                 }
@@ -489,6 +514,9 @@ impl<'a> Cut<'a> {
     /// Finds the rows of `data`, with `pieces` of it looked at at once.
     pub fn new(data: &'a [u8], pieces: usize) -> Option<Self> {
         let header = Header::read(data)?;
+        if header.across * header.rows > MOST_MCUS {
+            return None;
+        }
         let codes = data.get(header.codes_at..)?;
         let rows = if header.restart == 0 {
             Rows::Read(Runs::read(&header, codes, pieces)?)

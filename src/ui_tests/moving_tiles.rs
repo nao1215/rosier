@@ -523,14 +523,65 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
         moving(r).iter().any(|&i| r.rows.position(i) > r.rows.position(last))
     };
     assert!(!h.read(below));
-    for k in 1..=3 {
+    let all_play = |r: &Rosier| r.tiles_on_screen(0.0).iter().all(|i| moving(r).contains(i));
+    let mut early = 0;
+    for k in 1..=8 {
         to(&mut h, k as f32 * row_h * 0.3);
-        assert!(h.read(below), "step {k}");
+        assert!(h.read(all_play), "step {k}");
+        early += u32::from(h.read(below));
     }
+    assert!(early > 0, "none starts before it is seen");
     // At rest none plays out of sight.
     ticks(&mut h, 3);
     assert!(!h.read(below));
     let before = h.read(moving);
-    to(&mut h, row_h * 0.9 + view_h * 1.5);
+    to(&mut h, row_h * 2.4 + view_h * 1.5);
     assert!(h.read(moving).iter().all(|i| before.contains(i)), "none started in a jump");
+}
+
+/// Only the rows the grid reaches next count as ahead, also while one of them comes
+/// through the gap between two rows. A video on screen is not stopped for one ahead.
+#[gpui::test]
+fn a_video_ahead_waits_for_room_and_plays_through_the_gap(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..60).map(|k| format!("c{k:02}.webm")).collect();
+    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
+    let Some(mut h) = videos_that_move(cx, "tiles-gap", &clips, 60 * HD) else { return };
+    h.update(|r, cx| {
+        r.kind = KindFilter::Videos;
+        r.recompute_keeping_place();
+        cx.notify();
+    });
+    let row_h = h.read(|r| r.cell_w);
+    let to = |h: &mut Harness, top: f32| {
+        h.update(|r, cx| {
+            let (item_ix, offset) = crate::grid::row_offset(top, r.cell_w);
+            r.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+            cx.notify();
+        });
+        ticks(h, 1);
+    };
+    to(&mut h, row_h * 1.5);
+    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.thumbs.pending == 0);
+    // Up to the first row, by a few points a tick.
+    let first = h.read(|r| r.rows.rows[0][0]);
+    to(&mut h, row_h + 40.0);
+    ticks(&mut h, 3);
+    assert!(!h.read(|r| moving(r).contains(&first)), "it is far away");
+    let mut started = false;
+    for top in [10.0, 6.0, 2.0, -2.0, -6.0, -10.0] {
+        to(&mut h, row_h + top);
+        let on = h.read(|r| moving(r).contains(&first));
+        assert!(on || !started, "stopped at {top}");
+        started |= on;
+    }
+    assert!(started);
+    // With room for no more, those on screen go on.
+    h.update(|r, _| r.moving_tiles.room = Room { pixels: 1, books: 0 });
+    to(&mut h, row_h * 2.0);
+    ticks(&mut h, 80);
+    let shown = |r: &Rosier| r.tiles_on_screen(0.0);
+    for k in 1..12 {
+        to(&mut h, row_h * 2.0 + k as f32 * 2.0);
+        assert!(h.read(|r| moving(r).iter().all(|i| shown(r).contains(i))), "step {k}");
+    }
 }

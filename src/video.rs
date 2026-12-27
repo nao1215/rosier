@@ -41,6 +41,9 @@ pub struct Video {
     stray_ticks: std::cell::Cell<u32>,
 }
 
+/// How far into a video its still is taken.
+pub const STILL_AT: &str = "10%";
+
 /// How a video plays in a tile, among up to a hundred others.
 ///
 /// Sixty 1080p videos showed their first pictures within 0.8 s this way and took
@@ -122,31 +125,27 @@ impl Video {
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
         ];
-        Self::open(path, looping, start, &sound, (640, 360), (false, false))
+        let start = (start > 0.0).then(|| format!("{start:.1}"));
+        Self::open(path, looping, start.as_deref(), &sound, (640, 360), (false, false))
     }
 
     /// Plays a video over and over without its sound track, for a tile.
     ///
+    /// It starts from where the tile's still was taken, so the picture moves on.
     /// Its frames fill `target`, from the first on. With `soft` they fit it, and
     /// are blurred.
-    pub fn start_silent(
-        path: &Path,
-        start: f64,
-        target: (u32, u32),
-        soft: bool,
-    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        Self::open(path, true, start, &LIGHT, target, (true, soft))
+    pub fn start_silent(path: &Path, target: (u32, u32), soft: bool) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::open(path, true, Some(STILL_AT), &LIGHT, target, (true, soft))
     }
 
     fn open(
         path: &Path,
         looping: bool,
-        start: f64,
+        start: Option<&str>,
         sound: &[(&str, &str)],
         target: (u32, u32),
         (light, soft): (bool, bool),
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
-        let start_at = format!("{start:.1}");
         let mut opts = vec![
             ("hwdec", crate::mpv::HWDEC_COPY),
             ("loop-file", if looping { "inf" } else { "no" }),
@@ -166,9 +165,7 @@ impl Video {
         // Only a resume point is passed: with "start=0" mpv seeks before the
         // first frame, needlessly, and an MPEG-TS file with a single keyframe
         // (it has no index to seek by) found nothing to show after it.
-        if start > 0.0 {
-            opts.push(("start", start_at.as_str()));
-        }
+        opts.extend(start.map(|at| ("start", at)));
         let player = Arc::new(Player::new(&opts)?);
         player.load_file(path)?;
         let shared = Arc::new(Shared {
@@ -643,7 +640,7 @@ mod tests {
         let frame = |threads: &str| {
             let opts: Vec<_> =
                 LIGHT.iter().map(|&(k, v)| if k == "zimg-threads" { (k, threads) } else { (k, v) }).collect();
-            let (video, rx) = Video::open(&clip, true, 1.0, &opts, (48, 30), (true, false)).unwrap();
+            let (video, rx) = Video::open(&clip, true, Some("1.0"), &opts, (48, 30), (true, false)).unwrap();
             video.set_paused(true);
             loop {
                 if let Msg::Frame { image, .. } = rx.recv_blocking().unwrap() {
@@ -688,7 +685,7 @@ mod tests {
         // Its pictures last a second, its sound 30.
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv");
         let no_sound = [("ao", "pcm"), ("ao-pcm-file", "/no/such/folder/sound.wav")];
-        let (video, rx) = Video::open(&clip, false, 0.0, &no_sound, (64, 36), (false, false)).unwrap();
+        let (video, rx) = Video::open(&clip, false, None, &no_sound, (64, 36), (false, false)).unwrap();
         video.set_paused(true);
         video.seek(10.0);
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -816,8 +813,9 @@ mod tests {
                         let mut all = if light { LIGHT.to_vec() } else { vec![("audio", "no")] };
                         all.extend(&opts);
                         let side: u32 = env("ROSIER_MANY_SIDE", "320").parse().unwrap();
-                        let v = Video::open(&files[k % files.len()], true, 2.0, &all, (side, side), (light, false))
-                            .unwrap();
+                        let v =
+                            Video::open(&files[k % files.len()], true, Some("2.0"), &all, (side, side), (light, false))
+                                .unwrap();
                         v.0.want_glass(false);
                         playing.lock().unwrap().push((v, None::<f64>, 0u32));
                     }

@@ -478,13 +478,17 @@ impl Rosier {
     /// They are worked out from the scroll position, as the tiles drawn last
     /// frame include rows the list draws ahead, off screen.
     fn rows_on_screen(&self) -> Vec<(usize, f32)> {
+        self.rows_at(self.scroll_top())
+    }
+
+    /// `rows_on_screen` with the grid scrolled down to `top`.
+    fn rows_at(&self, top: f32) -> Vec<(usize, f32)> {
         let n = self.rows.rows.len();
         let row_h = self.cell_w.max(1.0);
         let view_h = self.rows_view_h();
         if n == 0 || view_h <= 0.0 {
             return Vec::new();
         }
-        let top = self.scroll_top();
         let lo = ((top / row_h).floor() as usize).min(n - 1);
         let hi = ((((top + view_h) / row_h).ceil() as usize).saturating_sub(1)).clamp(lo, n - 1);
         // A row's tiles, without the gap under them.
@@ -504,12 +508,10 @@ impl Rosier {
 
     /// The tiles that come into view next when the grid scrolls on by `by` points.
     pub(super) fn tiles_ahead(&self, by: f32) -> Vec<usize> {
-        let on = self.rows_on_screen();
-        let (Some(&(first, _)), Some(&(last, _))) = (on.first(), on.last()) else { return Vec::new() };
-        let n = (by.abs() / self.cell_w.max(1.0)).ceil() as usize;
-        let rows =
-            if by > 0.0 { last + 1..(last + 1 + n).min(self.rows.rows.len()) } else { first.saturating_sub(n)..first };
-        rows.flat_map(|r| self.rows.rows[r].iter().copied()).collect()
+        let seen = |rows: Vec<(usize, f32)>| rows.into_iter().filter(|&(_, part)| part > 0.0).map(|(r, _)| r);
+        let on: Vec<usize> = seen(self.rows_on_screen()).collect();
+        let next = seen(self.rows_at((self.scroll_top() + by).max(0.0))).filter(|r| !on.contains(r));
+        next.flat_map(|r| self.rows.rows[r].iter().copied()).collect()
     }
 
     /// Selects the first tile on screen when the selection is off it (the grid

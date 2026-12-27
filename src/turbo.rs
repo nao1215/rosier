@@ -161,16 +161,16 @@ fn eighths((w, ht): (c_int, c_int), min_long_side: u32) -> c_int {
 /// `decode_at` in bands (see `jpeg_parts`). None when it cannot be, or when any of
 /// them has something wrong with it.
 fn decode_bands(data: &[u8], (w, ht): (c_int, c_int), num: c_int, threads: usize) -> Option<Bgra> {
-    let cut = crate::jpeg_parts::Cut::new(data, threads)?;
     let (width, height) = ((w * num + 7) as usize / 8, (ht * num + 7) as usize / 8);
+    if (width * 4 * height) as u64 > MAX_BYTES {
+        return None;
+    }
+    let cut = crate::jpeg_parts::Cut::new(data, threads)?;
     let (mcu_h, rows) = cut.rows();
     // A whole number of lines, as a row of MCUs has eights of them.
     let line = |row: usize| (row * mcu_h * num as usize / 8).min(height);
     // A few for each thread, as each holds its band twice for a while.
     let each = rows.div_ceil(threads * 2).max(4);
-    if (width * 4 * height) as u64 > MAX_BYTES {
-        return None;
-    }
     let mut pixels = vec![0u8; width * 4 * height];
     let mut left = pixels.as_mut_slice();
     let mut bands = Vec::new();
@@ -453,6 +453,71 @@ mod tests {
             assert!(b.pixels == whole(&hurt, 8).pixels, "byte {at}");
         }
         assert!(bad > 0);
+    }
+
+    /// A gray JPEG of `w` by `h` with the codes `codes` ("01 1..."), and its DC and AC
+    /// tables as pairs of a length and a symbol, shortest first.
+    fn by_hand(w: u16, h: u16, dc: &[(u8, u8)], ac: &[(u8, u8)], codes: &str) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0];
+        out.extend([1; 64]);
+        for (class, table) in [(0x00, dc), (0x10, ac)] {
+            out.extend([0xFF, 0xC4, 0, 19 + table.len() as u8, class]);
+            out.extend((1..=16).map(|len| table.iter().filter(|t| t.0 == len).count() as u8));
+            out.extend(table.iter().map(|t| t.1));
+        }
+        let ([h1, h0], [w1, w0]) = (h.to_be_bytes(), w.to_be_bytes());
+        out.extend([0xFF, 0xC0, 0, 11, 8, h1, h0, w1, w0, 1, 1, 0x11, 0]);
+        out.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+        let bits: Vec<u8> = codes.bytes().filter(|b| b.is_ascii_digit()).map(|b| b - b'0').collect();
+        for byte in bits.chunks(8) {
+            let byte = (0..8).fold(0, |all, k| all << 1 | byte.get(k).copied().unwrap_or(1));
+            out.push(byte);
+            if byte == 0xFF {
+                out.push(0);
+            }
+        }
+        out.extend([0xFF, 0xD9]);
+        out
+    }
+
+    /// Codes that read as large steps from the wrong place add up past 32 bits there.
+    #[test]
+    fn codes_read_from_the_wrong_place_may_add_up_to_anything() {
+        let codes = format!("0 011 000 010 {}", "0000000000001010 ".repeat(2_253_000));
+        let jpeg = by_hand(12_008, 12_008, &[(1, 0), (2, 11)], &[(2, 0x0A), (3, 0), (3, 3)], &codes);
+        if let Some(b) = banded(&jpeg, 1, 2) {
+            assert!(b.pixels == whole(&jpeg, 1).pixels);
+        }
+    }
+
+    /// The bits of the last number are missing.
+    #[test]
+    fn a_last_code_past_the_end_is_not_read_in_bands() {
+        let tables = [(1, 0), (2, 0xF0), (3, 0xE1)];
+        let codes = format!("{} 0 10 10 10 110", "00".repeat(1_599_999));
+        assert!(banded(&by_hand(12_800, 8_000, &[(1, 0)], &tables, &codes), 1, 4).is_none());
+        let codes = format!("{} 0 10 10 10 110 1", "00".repeat(1_599_999));
+        let jpeg = by_hand(12_800, 8_000, &[(1, 0)], &tables, &codes);
+        assert!(banded(&jpeg, 1, 4).is_none_or(|b| b.pixels == whole(&jpeg, 1).pixels));
+    }
+
+    /// What would take far more memory than the picture is left to one thread.
+    #[test]
+    fn a_jpeg_made_to_take_memory_is_not_cut() {
+        // More MCUs than any photo.
+        let jpeg = by_hand(20_000, 20_000, &[(1, 0)], &[(1, 0)], "00");
+        assert!(banded(&jpeg, 1, 4).is_none());
+        // Segments that each band would have again, and bytes after the end. Neither
+        // is looked at.
+        let plain = encode(&busy(700, 500), 80).unwrap();
+        let mut large = plain[..2].to_vec();
+        for _ in 0..40 {
+            large.extend([0xFF, 0xE0, 0xFF, 0xFF]);
+            large.extend([0; 65_533]);
+        }
+        large.extend(&plain[2..]);
+        large.extend(vec![0xFF; 1 << 20]);
+        assert!(banded(&large, 8, 8).unwrap().pixels == whole(&plain, 8).pixels);
     }
 
     /// The time a photo takes in one piece and in bands.
