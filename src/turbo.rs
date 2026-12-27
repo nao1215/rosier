@@ -121,6 +121,10 @@ pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
 /// The most bytes a decoded JPEG may take (`thumb::MAX_DECODED_BYTES`).
 const MAX_BYTES: u64 = 1 << 30;
 
+/// The largest JPEG decoded whole where 5/8 of it would do, for the memory it
+/// takes until it is made smaller (100 MB).
+const WHOLE_PIXELS: u64 = 25_000_000;
+
 /// Decodes `data` at the smallest libjpeg-turbo scale (n/8) whose longer side
 /// is still at least `min_long_side`, so the caller only does a small final
 /// resize. Pass `u32::MAX` to decode at full size.
@@ -128,7 +132,12 @@ pub fn decode_scaled(data: &[u8], min_long_side: u32) -> Result<Bgra> {
     let (h, w, ht) = Handle::with_header(data)?;
     let long = w.max(ht) as u32;
     // libjpeg-turbo supports n/8 for n in 1..=8 when shrinking.
-    let num = (1..=8).find(|n| (long * n).div_ceil(8) >= min_long_side).unwrap_or(8) as c_int;
+    let mut num = (1..=8).find(|n| (long * n).div_ceil(8) >= min_long_side).unwrap_or(8) as c_int;
+    // It has no SIMD for 5/8 to 7/8, which took longer than all of the picture
+    // (24 MP: 102 ms at 6/8, 71 ms whole).
+    if num > 4 && w as u64 * ht as u64 <= WHOLE_PIXELS {
+        num = 8;
+    }
     let sw = (w * num + 7) / 8;
     let sh = (ht * num + 7) / 8;
     let pitch = sw * 4;
@@ -256,5 +265,34 @@ mod tests {
             assert!(dimensions(&jpeg[..end]).is_err(), "header cut at {end}");
             assert!(decode_scaled(&jpeg[..end], 64).is_err(), "decode cut at {end}");
         }
+    }
+
+    /// The time each scale takes, for `WHOLE_PIXELS`.
+    #[test]
+    #[ignore = "a measurement, requires ROSIER_JPEG"]
+    fn time_of_each_scale() {
+        let data = std::fs::read(std::env::var_os("ROSIER_JPEG").unwrap()).unwrap();
+        let (w, h) = dimensions(&data).unwrap();
+        for n in 1..=8u32 {
+            let long = (w.max(h) * n).div_ceil(8);
+            let mut ms: Vec<f64> = (0..15)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    std::hint::black_box(decode_scaled(&data, long).unwrap());
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            eprintln!("{n}/8 {long} {:.1} ms", ms[7]);
+        }
+    }
+
+    /// A scale without SIMD is left for the whole picture, the others are kept.
+    #[test]
+    fn only_scales_with_simd_are_used() {
+        let b = Bgra { width: 800, height: 400, pixels: vec![120; 800 * 400 * 4] };
+        let jpeg = encode(&b, 90).unwrap();
+        let width = |long| decode_scaled(&jpeg, long).unwrap().width;
+        assert_eq!([100, 200, 300, 400, 401, 600, 700, 800].map(width), [100, 200, 300, 400, 800, 800, 800, 800]);
     }
 }

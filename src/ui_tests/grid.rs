@@ -1,6 +1,8 @@
 //! The library's tiles, with moving over them, searching, sorting and marking.
 
 use super::*;
+use crate::media::Kind;
+use crate::ui::drawn_bounds;
 
 #[gpui::test]
 fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {
@@ -1046,4 +1048,34 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
         r.rescan(cx);
     });
     assert!(h.wait_for(known).is_some());
+}
+
+/// A picture is read from the moment the mouse button goes down on it, and is
+/// there when the button is let go. Dragged off, it is let go of.
+#[gpui::test]
+fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.settle();
+    let i = h.read(|r| r.shown.iter().copied().find(|&i| r.lib.entries[i].path.ends_with("img_0.jpg"))).unwrap();
+    let at = drawn_bounds(&format!("tile-{i}")).expect("the tile is drawn").center();
+    let left = gpui::MouseButton::Left;
+    h.cx.simulate_mouse_down(at, left, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.early.is_some() && r.screen == Screen::Browse));
+    h.cx.simulate_mouse_up(at, left, Modifiers::none());
+    assert!(h.wait_frame(0));
+    assert!(h.read(|r| r.early.is_none() && r.panes[0].shown == Some(i) && r.panes[0].current() == Some(i)));
+
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.settle();
+    let other = h.read(|r| r.shown.iter().copied().find(|&k| k != i && r.lib.entries[k].kind == Kind::Image)).unwrap();
+    let at = drawn_bounds(&format!("tile-{other}")).expect("the tile is drawn").center();
+    h.cx.simulate_mouse_down(at, left, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.early.is_some()));
+    h.cx.simulate_mouse_up(gpui::point(gpui::px(2.0), gpui::px(2.0)), left, Modifiers::none());
+    h.settle();
+    std::thread::sleep(Duration::from_millis(1100));
+    h.update(|r, cx| r.tick(cx));
+    assert!(h.read(|r| r.early.is_none() && r.screen == Screen::Browse));
 }

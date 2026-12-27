@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moving video tiles take less memory on Linux. With 300 videos in the library, scrolling takes 2.2 GB, down from 2.6 GB.
 - Scrolling a library of moving videos takes about a fifth less memory on top of that. In a second test, also with 300 videos, it went from 1.4 GB to 1.1 GB. The tiles look the same.
 - If you choose "Less memory" in the settings, about six 1080p videos play in the library at once and the others take turns. The second test then takes 0.5 GB, down from 1.1 GB.
+- A picture you click in the library shows sooner. rosier starts to read it when the button goes down. In a test, a 12 MP JPEG showed 44 ms after the button was let go, down from 95 ms.
+- In a window 2,560 pixels wide, a 12 MP JPEG is read in about a quarter less time.
 
 ### Fixed
 

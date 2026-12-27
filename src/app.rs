@@ -1127,6 +1127,7 @@ impl Rosier {
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticks = self.ticks.wrapping_add(1);
         self.lock_when_left(cx);
+        self.early.take_if(|e| e.left());
         // A page turned or scrolled under the magnifier.
         self.update_loupe(cx);
         if self.ticks.is_multiple_of(5) {

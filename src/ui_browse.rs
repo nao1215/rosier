@@ -761,6 +761,7 @@ impl Rosier {
                     },
                 ))
             })
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| this.press_picture(i, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 // Click plays the file in the pane being picked for, or else
                 // in the focused pane.
