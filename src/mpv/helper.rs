@@ -39,9 +39,10 @@ fn thumbnail_helpers_for(cores: usize) -> usize {
 /// How long a spare helper may sit unused.
 ///
 /// Each holds 30-80 MB. A folder of HEIC thumbnails starts several, and they
-/// outlived the burst for good. At 20 s a library with 50 videos stayed about
-/// 500 MB over its usual size for that long after its thumbnails were made.
-const IDLE: Duration = Duration::from_secs(5);
+/// outlived the burst for good. A library of 300 videos stayed 345 MB over its
+/// usual size for the 5 s they had before. One that is needed again starts in
+/// the time a thumbnail takes, beside the others.
+const IDLE: Duration = Duration::from_secs(1);
 /// How long the last one may, so that the next video or HEIC opens without a
 /// start-up while such files are looked at.
 ///

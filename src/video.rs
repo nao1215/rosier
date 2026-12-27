@@ -46,13 +46,16 @@ pub struct Video {
 /// Sixty 1080p videos showed their first pictures within 0.8 s this way and took
 /// 2.6 GB, against 1.3 s and 3.7 GB with the hardware decoder, which they wait
 /// for. The deblocking left out does not show in a picture that small.
-const LIGHT: [(&str, &str); 6] = [
+const LIGHT: [(&str, &str); 7] = [
     // Without a sound track. A muted one still opens the sound card and shows
     // in the system's mixer.
     ("audio", "no"),
     ("hwdec", "no"),
     ("vd-lavc-threads", "1"),
     ("vd-lavc-skiploopfilter", "all"),
+    // Scaling to a tile on four threads took no less time, and each held a part of
+    // the frame at its full width. Of the 38 MB of a 1080p video 10 were theirs.
+    ("zimg-threads", "1"),
     ("demuxer-max-bytes", "4MiB"),
     ("demuxer-max-back-bytes", "0"),
 ];
@@ -626,6 +629,30 @@ mod tests {
         assert_eq!(out.as_deref(), Some("bt.1886"));
     }
 
+    /// One thread scales a tile's frame to the same picture as several.
+    #[test]
+    fn a_tile_looks_the_same_scaled_on_one_thread() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm");
+        let frame = |threads: &str| {
+            let opts: Vec<_> =
+                LIGHT.iter().map(|&(k, v)| if k == "zimg-threads" { (k, threads) } else { (k, v) }).collect();
+            let (video, rx) = Video::open(&clip, true, 1.0, &opts, (150, 90), (true, false)).unwrap();
+            video.set_paused(true);
+            loop {
+                if let Msg::Frame { image, .. } = rx.recv_blocking().unwrap() {
+                    return image;
+                }
+            }
+        };
+        let (one, four) = (frame("1"), frame("4"));
+        assert_eq!((one.width, one.height), (four.width, four.height));
+        assert!(one.pixels == four.pixels);
+    }
+
     /// What was asked for before the first frame is done after it.
     #[test]
     fn a_seek_before_the_first_frame_is_done_after_it() {
@@ -753,6 +780,8 @@ mod tests {
     #[test]
     #[ignore = "a measurement"]
     fn measure_many_tiles() {
+        // As rosier starts.
+        crate::memory::trim();
         let env = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
         let n: usize = env("ROSIER_MANY", "60").parse().unwrap();
         let starters: usize = env("ROSIER_MANY_STARTERS", "32").parse().unwrap();
@@ -760,7 +789,8 @@ mod tests {
             std::fs::read_dir(env("ROSIER_MANY_DIR", ".")).unwrap().map(|e| e.unwrap().path()).collect();
         files.sort();
         let light = env("ROSIER_MANY_OPTS", "light") == "light";
-        let opts = env("ROSIER_MANY_OPTS", "");
+        // With "light", what is added to it.
+        let opts = env(if light { "ROSIER_MANY_MORE" } else { "ROSIER_MANY_OPTS" }, "");
         let opts: Vec<(&str, &str)> = opts.split_whitespace().filter_map(|o| o.split_once('=')).collect();
         let cpu = || {
             let stat = std::fs::read_to_string("/proc/self/stat").unwrap();

@@ -306,6 +306,26 @@ fn small_videos_all_play_and_stop_under_a_dialog(cx: &mut TestAppContext) {
     assert_eq!(h.read(moving), [0; 0]);
 }
 
+/// With "Less memory" fewer start at once, however much room the computer has, and
+/// some of those that play stop as it is chosen.
+#[gpui::test]
+fn less_memory_has_fewer_videos_play_at_once(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..9).map(|k| format!("c{k}.webm")).collect();
+    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
+    let Some(mut h) = videos_that_move(cx, "tiles-less", &clips, 100 * HD) else { return };
+    // Their size is known with their first frame.
+    let all = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count() == 9;
+    ticks_until(&mut h, "all of them play", all);
+    // As if they were 1080p.
+    h.update(|r, cx| {
+        let videos = moving(r);
+        r.moving_tiles.take_for(&videos, 1920 * 1080);
+        r.settings.save_memory = true;
+        r.apply_memory(cx);
+    });
+    ticks_until(&mut h, "six are left", |r| moving(r).len() == 6);
+}
+
 /// Videos that turn out larger than there is room for stop, down to one, and
 /// then take turns.
 #[gpui::test]
