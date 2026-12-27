@@ -137,11 +137,17 @@ impl Rosier {
             return;
         }
         let now = now_secs();
-        for p in &mut self.panes {
-            let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { continue };
-            self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
+        for ix in 0..self.panes.len() {
+            self.note_video_place(ix, now);
         }
         self.note_book_pages(now);
+    }
+
+    /// Takes note of where the video in pane `ix` is now.
+    pub(crate) fn note_video_place(&mut self, ix: usize, now: i64) {
+        let Some(p) = self.panes.get_mut(ix).filter(|_| !self.private) else { return };
+        let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
+        self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -413,6 +419,9 @@ impl Rosier {
                     }
                     keep
                 });
+                let pane = &self.panes[ix];
+                let random = (!pane.listed && pane.unshuffled.is_some()).then(|| pane.items.clone());
+                let in_order = pane.unshuffled.clone().filter(|_| pane.listed);
                 let same = self.panes[ix].items.iter().map(|&i| (i, i)).collect();
                 let pair = self.pair_shown(ix);
                 if self.refresh_pane_items(ix, cur, None, kept, &same) {
@@ -420,6 +429,16 @@ impl Rosier {
                     self.load_current(ix, cx);
                 } else {
                     self.pair_again(ix, pair, cx);
+                }
+                // Read as pages in a random order, it keeps that and the way back.
+                if let Some(order) = random {
+                    self.panes[ix].keep_order(&order);
+                }
+                if let Some(mut order) = in_order {
+                    order.extend(
+                        self.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
+                    );
+                    self.panes[ix].set_unshuffled(order);
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.
@@ -504,15 +523,15 @@ impl Rosier {
     /// there, or it is opened again.
     pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
-        self.watch_unsaved.remove(&id);
+        // Only a place not saved yet. Another rosier may have saved a later one.
+        let place = self.watch_unsaved.remove(&id).map(|_| Mark::Watch(id, w));
         self.narrowed_stale = true;
         for p in
             self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|b| b.entry == i))
         {
             p.end_seen = true;
         }
-        self.save(Mark::Watch(id, w));
-        self.save(Mark::Unfinished(id));
+        place.into_iter().chain([Mark::Unfinished(id)]).for_each(|mark| self.save(mark));
         if self.scope == Scope::Unfinished {
             self.reshow();
         }

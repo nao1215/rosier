@@ -395,7 +395,7 @@ impl Rosier {
 
     /// Lists pane `ix`'s pages anew after one was skipped or came back. It stays
     /// on its page, the second half of a wide one too, or goes to the next.
-    fn cut_again(&mut self, ix: usize) {
+    pub(crate) fn cut_again(&mut self, ix: usize) {
         let at = self.panes[ix].book_at();
         self.split_book(ix);
         let p = &mut self.panes[ix];
@@ -404,6 +404,13 @@ impl Rosier {
         if let Some((rows, row, ..)) = self.strip_rows(ix) {
             self.panes[ix].page = rows.get(row).copied().unwrap_or(0);
         }
+    }
+
+    /// Whether the pages pane `ix` goes through leave out those skipped in its book
+    /// now.
+    pub(crate) fn is_cut_as_set(&self, ix: usize) -> bool {
+        let skipped = self.book_shift(ix).map(|s| &s.skipped);
+        self.panes[ix].book.as_ref().is_none_or(|b| b.leaves_out(skipped))
     }
 
     /// Whether pane `ix`'s book skips its own page `page`.
@@ -716,7 +723,8 @@ impl Rosier {
         // A skipped page that was looked at goes once another is on screen.
         let p = &mut self.panes[ix];
         let at = p.orig_page(p.page);
-        if p.book.as_ref().and_then(|b| b.peeked()).is_some_and(|page| page != at) {
+        let leaves = p.book.as_ref().is_some_and(|b| b.entry != i);
+        if p.book.as_ref().and_then(|b| b.peeked()).is_some_and(|page| page != at) && !leaves {
             self.peek_at(ix, None);
         }
         let entry = &self.lib.entries[i];

@@ -191,7 +191,10 @@ impl Rosier {
         // The A and B marks were in the video written over.
         for p in &mut self.panes {
             let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
-            p.ab_off.take_if(|_| id.is_some_and(|id| total.changed_ids.contains(&id)));
+            // One still being written may be the same video (see
+            // `follow_a_growing_file`).
+            let grows = p.video_tail.is_some();
+            p.ab_off.take_if(|_| !grows && id.is_some_and(|id| total.changed_ids.contains(&id)));
         }
         for id in total.replaced_ids.iter().chain(&total.changed_ids) {
             self.watch_unsaved.remove(id);

@@ -14,10 +14,10 @@ session pane-folder @LIB@/sea
 session interval 4
 idle
 # The library once unrecorded, so its thumbnails are made before the
-# end goes back to it; Escape goes there and back to the panes.
+# end goes back to it; Escape goes there and Return back to the panes.
 key Escape
 idle
-key Escape
+key Return
 idle
 wait 2000
 move 900 12

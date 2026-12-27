@@ -446,7 +446,8 @@ impl Rosier {
             self.show_ready(ix, r, cx);
             self.prefetch(ix, cx);
         } else {
-            let path = entry.path.clone();
+            let (path, read_from) = (entry.path.clone(), entry.clone());
+            let gate = self.gate_once("picture");
             cx.spawn(async move |this, cx| {
                 let res = match early {
                     Some(rx) => {
@@ -454,8 +455,17 @@ impl Rosier {
                     }
                     None => cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await,
                 };
+                gate.pass().await;
                 let _ = this.update(cx, |this, cx| {
                     let Some((ix, entry)) = this.still_showing(generation, &path) else { return };
+                    // Written over while it was read, it is read again as it is now.
+                    if !this.lib.entries[entry].same_version(&read_from) {
+                        if let Ok(old) = res {
+                            drop_images(vec![old.image], cx);
+                        }
+                        this.reload_current(ix, cx);
+                        return;
+                    }
                     match res {
                         Ok(mut r) => {
                             r.entry = entry;

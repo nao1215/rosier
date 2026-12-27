@@ -582,6 +582,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     open(&mut h, &clip);
     assert_eq!(h.read(state), (None, marks));
     let mut other = std::fs::read(&clip).unwrap();
+    *other.last_mut().unwrap() ^= 1;
     other.push(0);
     std::fs::write(&clip, other).unwrap();
     h.update(|r, cx| r.rescan(cx));

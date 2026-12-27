@@ -1721,12 +1721,14 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
 /// as after it the list would be back there, over and over. None at the end.
 pub fn past_series_behind(from: usize, to: usize, items: &[&Path]) -> Option<usize> {
     let is_book = |p: &Path| crate::media::kind_of(p) == Some(crate::media::Kind::Book);
+    let volumes = |a: usize, b: usize| is_book(items[a]) && is_book(items[b]) && items[a].parent() == items[b].parent();
+    // On in its own series.
+    if volumes(from, to) {
+        return Some(to);
+    }
     let leads_back = |at: usize| {
-        let folder = items[at].parent();
-        let volume = |p: &Path| is_book(p) && p.parent() == folder;
-        let last =
-            || items.iter().enumerate().filter(|(_, p)| volume(p)).max_by(|a, b| crate::media::natural_cmp(a.1, b.1));
-        volume(items[at]) && !volume(items[from]) && last().is_some_and(|(k, _)| k < from)
+        let series = (0..items.len()).filter(|&k| volumes(k, at));
+        series.max_by(|&a, &b| crate::media::natural_cmp(items[a], items[b])).is_some_and(|last| last <= from)
     };
     (to..items.len()).find(|&at| !leads_back(at))
 }
@@ -1793,6 +1795,8 @@ mod volume_tests {
         let asc = ["/m/A/1.cbz", "/m/A/2.mp4", "/m/A/3.cbz", "/m/A/4.jpg"];
         assert_eq!(past(&asc, 1, 2), Some(2), "its last volume is ahead");
         assert_eq!(past(&["/m/A/1.cbz", "/m/A/2.mp4", "/m/B/1.cbz"], 1, 2), Some(2), "another series");
+        let two = ["/m/A/2.cbz", "/m/B/2.cbz", "/m/A/1.cbz", "/m/B/1.cbz", "/m/end.jpg"];
+        assert_eq!(past(&two, 1, 2), Some(4), "both series are over");
         assert_eq!(past(&["/m/A/2.cbz", "/m/B/x.cbz", "/m/A/1.cbz"], 1, 2), None, "from a book of another folder");
     }
 

@@ -2525,3 +2525,68 @@ fn a_short_last_picture_below_a_book_can_be_reached(cx: &mut TestAppContext) {
     h.keys("ctrl--");
     assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
 }
+
+/// Back from a skipped page that is looked at goes to the last page of the book
+/// before.
+#[gpui::test]
+fn back_from_a_skipped_page_goes_to_the_end_of_the_book_before(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/two");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("1.cbz"), (0..10).map(|k| png(60, 90, k * 9)));
+    comic(&dir.join("2.cbz"), (0..4).map(|k| png(60, 90, k * 9)));
+    h.update(|r, cx| r.rescan(cx));
+    let dir = dir.canonicalize().unwrap();
+    let two = h.wait_for(|r| r.lib.find(&dir.join("2.cbz"))).unwrap();
+    let one = h.read(|r| r.lib.find(&dir.join("1.cbz"))).unwrap();
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let on = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == i).then_some(())).is_some()
+    };
+    for i in [one, two] {
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        assert!(on(&mut h, i));
+        h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    }
+    h.update(|r, cx| r.toggle_skip(0, 0, cx));
+    h.update(|r, cx| r.go_to_strip_page(0, 0, cx));
+    assert_eq!(h.read(|r| r.counter(0)), "1 / 4");
+    h.keys("left");
+    assert!(on(&mut h, one));
+    assert_eq!(h.read(|r| r.counter(0)), "10 / 10");
+}
+
+/// Favorites read as pages in a random order keep that order, and the way back to
+/// theirs, when one is added.
+#[gpui::test]
+fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let pictures: Vec<usize> = h.read(|r| {
+        r.shown.iter().copied().filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image).take(4).collect()
+    });
+    h.update(|r, cx| {
+        pictures[..3].iter().for_each(|&i| r.toggle_favorite(i, cx));
+        r.set_scope(Scope::Favorites, cx);
+        r.set_split(2, cx);
+        r.play_in_pane(0, pictures[0], cx);
+        r.set_layout(0, Some(COLUMN), cx);
+    });
+    h.settle();
+    h.update(|r, cx| {
+        while !r.panes[0].shuffle {
+            r.cycle_play_order(0, cx);
+        }
+    });
+    h.settle();
+    let before = h.read(|r| (r.panes[0].items.clone(), r.panes[0].unshuffled.clone()));
+    assert!(before.1.is_some() && h.read(|r| r.strip_at(0).is_some()));
+    h.update(|r, cx| r.toggle_favorite(pictures[3], cx));
+    h.settle();
+    let and = |mut v: Vec<usize>| {
+        v.push(pictures[3]);
+        v
+    };
+    assert!(h.read(|r| r.strip_at(0).is_some()), "still a column");
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), and(before.0));
+    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), before.1.map(and));
+}
