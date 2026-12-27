@@ -1,0 +1,271 @@
+//! Reading the library's folders again, off the window's thread, and showing
+//! what changed.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::Context;
+
+use super::Rosier;
+use crate::library::{Index, Looked, SourceIssue};
+use crate::media::Entry;
+use crate::{db, i18n, watch};
+
+/// What the folders are read again with.
+struct ReadAgain {
+    db_path: PathBuf,
+    sources: Vec<db::Source>,
+    /// The list on screen lacks something, whatever this read finds.
+    stale: bool,
+    /// What the database held when the list on screen was read from it.
+    shown: Option<db::Stamp>,
+    looked: Looked,
+    /// The list on screen.
+    entries: Arc<Vec<Entry>>,
+    /// The folders added here in private mode.
+    own: Vec<PathBuf>,
+    away: Option<watch::Away>,
+}
+
+/// What a read of the folders found.
+struct ReadBack {
+    total: db::SyncStats,
+    /// The new list, with what the database held then. None when it is the one
+    /// on screen.
+    index: Option<(Index, db::Stamp)>,
+    /// The library folders that are not there or partly unreadable.
+    issues: HashMap<i64, SourceIssue>,
+    /// Why the changes of one could not be saved.
+    failed: Option<anyhow::Error>,
+}
+
+fn rescan_error(e: &anyhow::Error) -> String {
+    i18n::tf("status.rescan_error", &[("error", format!("{e:#}"))])
+}
+
+impl ReadAgain {
+    fn read(self) -> anyhow::Result<ReadBack> {
+        let ReadAgain { db_path, sources, stale, shown, looked, entries, own, away } = self;
+        let mut conn = db::open(&db_path)?;
+        let mut total = db::SyncStats::default();
+        let mut issues = HashMap::new();
+        let mut failed = None;
+        // A folder left as an empty mount point is not read,
+        // as its files would be taken for gone. Its items stay
+        // as they were until the drive is back.
+        let away = away.map_or_default(|a| a.dirs());
+        for src in &sources {
+            if away.contains(&src.path) {
+                issues.insert(src.id, SourceIssue::Missing);
+                continue;
+            }
+            let s = match db::sync_source(&mut conn, src) {
+                Ok(s) => s,
+                // The other folders' changes are saved, and the
+                // next rescan finds nothing new in them: they
+                // show now, with the error.
+                Err(e) => {
+                    failed = Some(e);
+                    continue;
+                }
+            };
+            if let Some(issue) = SourceIssue::of(&src.path, s.unreadable) {
+                issues.insert(src.id, issue);
+            }
+            total.add(s);
+        }
+        // Another rosier on this library may have put in a new
+        // file first. This scan found nothing new then, though
+        // the file is not in the list on screen.
+        let stamp = db::stamp(&conn)?;
+        let index = if total.is_empty() && !stale && shown == Some(stamp) {
+            None
+        } else {
+            // A folder looked at that a library folder holds now
+            // was read by this scan, so its files are the library's.
+            let looking = looked.without_held(&sources);
+            let elsewhere = db::private_elsewhere(&conn, &own)?;
+            let mut items = db::visible_items(&conn)?;
+            items.retain(|e| !elsewhere.iter().any(|d| e.path.starts_with(d)));
+            // Those the other rosier found written over: what is
+            // known here of the file before goes too.
+            let own: HashSet<i64> = total.changed_ids.iter().copied().collect();
+            let was: HashMap<i64, &Entry> = entries.iter().map(|e| (e.id, e)).collect();
+            let written_over = |e: &&Entry| {
+                !own.contains(&e.id) && was.get(&e.id).is_some_and(|w| w.path == e.path && !w.same_version(e))
+            };
+            let over: Vec<&Entry> = items.iter().filter(written_over).collect();
+            // One with no marks at all in the database may be a
+            // new file under a deleted one's name and id, whose
+            // marks went with it.
+            if !over.is_empty() {
+                let marked = db::marked(&conn)?;
+                for e in over.iter().filter(|e| !marked.has(e)) {
+                    total.replaced_ids.push(e.id);
+                    total.replaced.push(e.path.clone());
+                }
+            }
+            total.changed_ids.extend(over.iter().map(|e| e.id));
+            Some(Index::build(&sources, crate::library::with_visit(items, looking.entries())))
+        };
+        // An edited file's thumbnails: one rewritten within the
+        // same second at the same size has the same name in the
+        // cache, and the old picture would be shown for it. Here
+        // and not where the result arrives, as each file has 24
+        // names to delete.
+        if !total.changed_ids.is_empty() {
+            let edited: HashSet<i64> = total.changed_ids.iter().copied().collect();
+            entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
+        }
+        crate::thumb::forget_all(std::mem::take(&mut total.gone));
+        Ok(ReadBack { total, index: index.map(|i| (i, stamp)), issues, failed })
+    }
+}
+
+impl Rosier {
+    /// Rescans every source in the background and refreshes the library if
+    /// anything changed on disk. A request while a scan runs queues one more.
+    pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.hold_rescans {
+            return;
+        }
+        if self.indexing {
+            self.rescan_again = true;
+            return;
+        }
+        self.indexing = true;
+        // The status bar says folders are being checked (it may be a while).
+        cx.notify();
+        let (sources, looked) = (self.lib.sources.clone(), self.looked.clone());
+        let again = ReadAgain {
+            db_path: self.db_path.clone(),
+            sources: sources.clone(),
+            stale: self.index_stale,
+            shown: self.index_stamp,
+            looked: looked.clone(),
+            entries: self.lib.entries.clone(),
+            own: self.private_sources.clone(),
+            away: self.watch.as_ref().map(watch::Watch::away),
+        };
+        let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
+        cx.spawn(async move |this, cx| {
+            // A change made while the folders were still being registered
+            // would be missed if the scan had already passed it.
+            if let Some(ready) = watch_ready {
+                let _ = ready.recv().await;
+            }
+            let read = cx.background_executor().spawn(async move { again.read() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.indexing = false;
+                match read {
+                    Ok(back) => this.show_read_back(back, &sources, &looked, cx),
+                    Err(e) => {
+                        // Folders read before it failed are saved: the next
+                        // rescan finds nothing new in them, so it reads the
+                        // whole list again.
+                        this.index_stale = true;
+                        this.sync_note = Some(rescan_error(&e));
+                    }
+                }
+                if std::mem::take(&mut this.rescan_again) {
+                    this.rescan(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Takes in what a read of `sources` found. `looked` are the folders only
+    /// looked at as it began.
+    fn show_read_back(&mut self, back: ReadBack, sources: &[db::Source], looked: &Looked, cx: &mut Context<Self>) {
+        let ReadBack { total, index, issues, failed } = back;
+        if !total.changed_ids.is_empty() {
+            log::info!("rescan: {} file(s) changed", total.changed_ids.len());
+        }
+        self.lib.apply_sync(&total);
+        // The A and B marks were in the video written over.
+        for p in &mut self.panes {
+            let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
+            p.ab_off.take_if(|_| id.is_some_and(|id| total.changed_ids.contains(&id)));
+        }
+        for id in total.replaced_ids.iter().chain(&total.changed_ids) {
+            self.watch_unsaved.remove(id);
+            self.heat_unsaved.remove(id);
+        }
+        // An open info panel shows an edited file's details
+        // anew (they may have been what changed).
+        let edited = |i: usize| self.lib.entries.get(i).is_some_and(|e| total.changed_ids.contains(&e.id));
+        let stale: Vec<usize> =
+            (0..self.panes.len()).filter(|&ix| self.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i))).collect();
+        for ix in stale {
+            self.panes[ix].info = None;
+            if self.show_info {
+                self.read_info(ix, cx);
+            }
+        }
+        // A folder that just went missing or unreadable says
+        // so, in place of the count of files gone.
+        let new_issue = self.lib.sources.iter().find_map(|s| {
+            let issue = *issues.get(&s.id)?;
+            (self.lib.source_issues.get(&s.id) != Some(&issue)).then(|| (s.clone(), issue))
+        });
+        let mut unsaid = None;
+        // A folder gone took its watch with it. It is
+        // watched and read again once it is back.
+        if let Some(w) = &self.watch {
+            for s in &self.lib.sources {
+                if issues.get(&s.id) == Some(&SourceIssue::Missing) {
+                    w.lost(&s.path);
+                }
+            }
+        }
+        self.lib.source_issues = issues;
+        // Readable since, with nothing else about it changed.
+        if self.reading.failed.try_away_again() {
+            self.probe_durations(cx);
+            self.read_taken(cx);
+            self.read_shapes(cx);
+            self.read_prompts(cx);
+        }
+        if let Some(e) = failed {
+            // Over the count of files, which would hide it.
+            self.sync_note = Some(rescan_error(&e));
+        } else if new_issue.is_some() {
+            unsaid = new_issue;
+        } else if total.added + total.missing > 0 {
+            let note =
+                i18n::tf("status.rescan", &[("added", total.added.to_string()), ("gone", total.missing.to_string())]);
+            self.flash_note(note, cx);
+        }
+        // The sources changed while self ran (a folder added
+        // or taken out): the queued rescan reads them again.
+        // Otherwise what self one found shows now, even with
+        // another queued: in a library files keep coming
+        // into, every scan has the next one queued.
+        let same = |(a, b): (&db::Source, &db::Source)| a.id == b.id && a.path == b.path;
+        let same_sources = self.lib.sources.len() == sources.len() && self.lib.sources.iter().zip(sources).all(same);
+        // A file was opened from outside while self ran. This
+        // list lacks its folder, and the next one has it.
+        if !looked.covers(&self.looked) {
+            self.index_stale = true;
+            self.rescan_again = true;
+        } else if let Some((index, stamp)) = index {
+            if self.rescan_again && !same_sources {
+                self.index_stale = true;
+            } else {
+                self.index_stale = false;
+                self.index_stamp = Some(stamp);
+                self.looked = self.looked.without_held(sources);
+                self.replace_library(|lib| lib.set_index(index), cx);
+            }
+        }
+        // With names hidden, by the number it has now.
+        if let Some((s, issue)) = unsaid {
+            let name = self.folder_alias(&s.path).unwrap_or_else(|| crate::grid::source_name(&s));
+            self.flash_note(issue.note(name), cx);
+        }
+    }
+}
