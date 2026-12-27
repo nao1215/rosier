@@ -1430,6 +1430,6 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
     h.keys("0");
     assert_eq!(size(&mut h), stretched);
     h.keys("0 right");
-    assert!(h.wait_frame(0));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(size(&mut h), stretched, "the next picture");
 }
