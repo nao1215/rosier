@@ -386,10 +386,14 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     let same = |r: &Rosier| {
         let file = |ix: usize| r.panes.get(ix).and_then(|p| r.lib.path(p.current()?)).map(Path::to_path_buf);
         let page = |ix: usize| r.panes.get(ix).filter(|p| p.book.is_some()).map(|p| p.page);
-        // Pictures side by side come back on the first of the two.
+        // Pictures side by side come back on the first of the two, or in the pair
+        // next to that when a file new to the folder moved the pairs along.
         let beside = |ix: usize, file: &Path| {
-            let two = r.panes.get(ix).filter(|p| p.book.is_none()).and_then(|_| r.book_view(ix));
-            two.is_some_and(|(two, _)| two.iter().any(|e| e.path == file))
+            let p = r.panes.get(ix).filter(|p| p.book.is_none() && p.layout.is_some_and(|l| l.spread));
+            p.is_some_and(|p| {
+                let near = p.items.iter().skip(p.pos.saturating_sub(2)).take(5);
+                near.filter_map(|&i| r.lib.path(i)).any(|f| f == file)
+            })
         };
         // A RAW file is under its JPEG then, if that came since it was opened.
         let its_jpeg = |ix: usize, raw: &Path| {
