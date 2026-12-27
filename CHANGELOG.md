@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After you open a picture from the library, the arrow keys also reach files that arrive while you look (#435). The library has to show the same list still. They go to their place in the library's order, or to the end with shuffle on. You used to have to open a picture from the library again.
 - A library full of moving video tiles stays smooth. The tiles play on while you scroll or change their size. They used to stop. In a library of 300 videos, with 8 threads, scrolling draws 60 frames a second, up from 38.
 - A video plays in its tile at the size of the tile. A very wide one used to be blurred.
+- Over the seek bar, the parts of a video you watched most are a smooth curve. They used to be steps.
+- Moving video tiles take less memory on Linux. With 300 videos in the library, scrolling takes 2.2 GB, down from 2.6 GB.
 
 ### Fixed
 
@@ -42,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the window grows large enough for a picture at actual size, all of it is in view.
 - Actual size shows a stretched picture in its own shape.
 - Shift+B on the cover moves the pairs in vertical scroll too.
+- `rosier list` no longer names folders that are open in private mode.
+- A folder whose name starts with a dot stays in the library when you add the folder around it, and can be added after it.
+- Started with a file that is not there, rosier says so in the library. It used to show the picture from last time.
+- When you remove a folder and add another in one rosier window, stars given in a second window no longer go to the wrong file.
+- On Windows, `rosier remove` takes the path that `rosier list` shows, also for a drive that is not connected.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.

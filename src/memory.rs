@@ -9,7 +9,7 @@
 /// glibc gives a large block back to the system when it is freed, but takes
 /// larger and larger ones for small as they come and go. The frames of many
 /// videos then left holes that stayed in use. With 300 of them in the library,
-/// rosier takes 2.2 GB in place of 2.7 GB, and the same time of the CPU.
+/// rosier takes 2.2 GB in place of 2.6 GB, and the same time of the CPU.
 ///
 /// mimalloc keeps freed pages committed for a while by default. Handing them
 /// back at once costs no measurable time. One 12 MP photo opened went from
