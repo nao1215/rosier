@@ -99,6 +99,15 @@ impl SetAside {
         p
     }
 
+    /// File `i` was taken off Continue watching. The place the pane comes back to does
+    /// not bring it back.
+    pub(super) fn dropped(&mut self, i: usize) {
+        let p = &mut self.pane;
+        if p.current() == Some(i) {
+            p.quiet_at = p.back_at.as_ref().map(|b| b.at);
+        }
+    }
+
     /// See `Queue::take_in`.
     pub(super) fn take_in(&mut self, list: &[usize]) {
         self.pane.take_in(list);

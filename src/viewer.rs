@@ -289,6 +289,7 @@ impl Rosier {
             pane.turning = None;
         }
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
+        pane.begin_with(pane.current().and_then(|i| self.lib.entries.get(i)).cloned().as_ref());
         let images = pane.begin_item(video_next);
         drop_images(images, cx);
         // In sync, it keeps the view it has with the others: when all of

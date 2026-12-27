@@ -1488,7 +1488,19 @@ impl Rosier {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
             Some(items) if self.panes[ix].listed => items,
-            _ => self.lib.items_for(&source),
+            _ => {
+                let mut items = self.lib.items_for(&source);
+                // A hidden file opened from outside, which the folder leaves out.
+                let on = current.as_ref().and_then(|p| self.lib.find(p)).filter(|&i| self.lib.is_hidden(i));
+                let of_it =
+                    |i: &usize| self.lib.path(*i).and_then(|p| p.parent()).map(PathBuf::from).map(PaneSource::Folder);
+                if let Some(i) = on.filter(|i| of_it(i).as_ref() == Some(&source))
+                    && let Err(at) = items.binary_search(&i)
+                {
+                    items.insert(at, i);
+                }
+                items
+            }
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
@@ -1573,6 +1585,8 @@ impl Rosier {
         pane.open_list(items, pos);
         pane.listed = own_list;
         pane.given = is_given;
+        pane.kinds = if from_grid { self.kind } else { KindFilter::All };
+        pane.forget_begun();
         pane.jump(pos);
         // One opened from outside at a start that is locked waits.
         pane.paused = self.locked.is_some();

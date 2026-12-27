@@ -37,6 +37,7 @@ mod rescan;
 mod session;
 mod settings;
 mod sidebar;
+mod sittings;
 mod stacks;
 mod video;
 mod viewer;

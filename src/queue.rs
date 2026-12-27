@@ -243,6 +243,13 @@ impl Queue {
         own == list || (own.len() == list.len() && own.iter().collect::<HashSet<_>>() == list.iter().collect())
     }
 
+    /// Puts another file in the place of each that `to` gives one for.
+    pub fn swap(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        for item in self.items.iter_mut().chain(self.unshuffled.iter_mut().flatten()) {
+            *item = to(*item).unwrap_or(*item);
+        }
+    }
+
     /// Takes in the files of `list` that are not here yet, each after the one it
     /// follows there. In a random order they come last. The item on screen and
     /// the way shuffle took stay.

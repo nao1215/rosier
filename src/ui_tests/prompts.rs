@@ -15,7 +15,7 @@ fn generated(cx: &mut TestAppContext, name: &str) -> Harness {
     h
 }
 
-fn prompted(path: &Path, prompt: &str) {
+pub(super) fn prompted(path: &Path, prompt: &str) {
     let mut enc = png::Encoder::new(std::fs::File::create(path).unwrap(), 1, 1);
     enc.set_color(png::ColorType::Rgb);
     enc.add_text_chunk("parameters".into(), format!("{prompt}\nNegative prompt: bear\nSteps: 15")).unwrap();
@@ -23,7 +23,7 @@ fn prompted(path: &Path, prompt: &str) {
 }
 
 /// Searches for `text` and returns the names shown once nothing is read.
-fn found(h: &mut Harness, text: &str) -> Vec<String> {
+pub(super) fn found(h: &mut Harness, text: &str) -> Vec<String> {
     h.update(|r, cx| r.search.update(cx, |s, cx| s.set_text(text, cx)));
     let idle = |r: &Rosier| r.reading.prompts.is_none().then_some(());
     assert!(h.wait_for(idle).is_some());
