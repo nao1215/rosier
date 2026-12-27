@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you turn a picture, it turns in the other panes too. A pane in vertical scroll, or with it as the second of two side by side, used to keep the old one.
 - A pane with your favorites has them alone at the next start. Files of the list in the library came in when you had left the favorites there.
 - With shuffle on, Left still goes back the way you came after a JPEG takes its RAW file's place, or after you take a favorite out while its pane is away.
+- In vertical scroll, a page no longer stays empty when you hide a picture in another pane, or when a JPEG takes its RAW file's place further down.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
