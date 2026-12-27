@@ -380,3 +380,217 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
     assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.JPG", "b.JPG", "c.JPG"]);
     assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["b.JPG"]);
 }
+
+/// The same pictures from outside given again to a pane that shows them, where one
+/// was written over since. It is new at once, and as the user steps back to it.
+#[gpui::test]
+fn a_file_given_again_shows_no_old_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let own = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg"))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, own, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    let files = ["a.png", "b.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
+    files.iter().for_each(|f| picture(f, 60, 40, 3));
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    assert!(h.wait_for(|r| (r.panes[0].full == (60, 40)).then_some(())).is_some());
+    h.settle();
+    picture(&files[0], 90, 77, 5);
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].full), (90, 77));
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.settle();
+    h.update(|r, cx| r.step_by_hand(0, -1, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].full), (90, 77));
+}
+
+/// A file whose name starts with a dot, given in private mode. A file beside it given
+/// in public does not bring it along, and brings those made since.
+#[gpui::test]
+fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Elsewhere");
+    picture(&dir.join("b.png"), 60, 40, 3);
+    picture(&dir.join(".secret.png"), 60, 40, 3);
+    let dir = dir.canonicalize().unwrap();
+    let shown = |h: &mut Harness| names(h, |r| r.panes[0].items.clone());
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(&[dir.join(".secret.png")], None, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(shown(&mut h), [".secret.png", "b.png"]);
+    h.keys("ctrl-shift-n");
+    // Known since the folder was looked at.
+    h.update(|r, cx| r.dropped(&[dir.join("b.png")], None, cx));
+    h.settle();
+    assert_eq!(shown(&mut h), ["b.png"]);
+    assert!(h.read(|r| r.in_private_source(&dir.join(".secret.png")) && !r.in_private_source(&dir.join("b.png"))));
+    picture(&dir.join("c.png"), 60, 40, 3);
+    picture(&dir.join("d.png"), 60, 40, 3);
+    h.update(|r, cx| r.dropped(&[dir.join("c.png")], None, cx));
+    h.settle();
+    assert_eq!(shown(&mut h), ["b.png", "c.png", "d.png"]);
+    // Asked for again, it is there.
+    h.update(|r, cx| r.dropped(&[dir.join(".secret.png")], None, cx));
+    h.settle();
+    assert_eq!(shown(&mut h), [".secret.png", "b.png", "c.png", "d.png"]);
+}
+
+/// A picture opened while hidden, shown again, then hidden with Delete. It stays away
+/// as the library changes.
+#[gpui::test]
+fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.read(|r| r.lib.find(&file)).unwrap();
+    h.update(|r, cx| {
+        r.toggle_tile_hidden(i, cx);
+        r.set_scope(Scope::Hidden, cx);
+    });
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.toggle_tile_hidden(i, cx));
+    h.update(|r, cx| r.go_split(cx));
+    h.settle();
+    h.update(|r, cx| r.hide_shown(0, cx));
+    h.settle();
+    assert!(!names(&mut h, |r| r.panes[0].items.clone()).contains(&"img_2.jpg".to_string()));
+    picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
+    read_again(&mut h);
+    assert!(!names(&mut h, |r| r.panes[0].items.clone()).contains(&"img_2.jpg".to_string()));
+}
+
+/// Two pictures side by side, the second a RAW file. The JPEG that comes after it is
+/// read in its place at once.
+#[gpui::test]
+fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
+    h.update(|r, cx| {
+        r.settings.stack_bursts = false;
+        r.reshow();
+        r.open(r.shown[0], cx);
+    });
+    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    h.settle();
+    let pair = |h: &mut Harness| -> Vec<String> {
+        let files = h.read(|r| r.pair_shown(0)).unwrap();
+        files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    };
+    assert_eq!(pair(&mut h), ["a.jpg", "b.CR2"]);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let loads = h.read(|r| r.test_loads);
+    std::fs::write(src.join("b.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    read_again(&mut h);
+    assert_eq!(pair(&mut h), ["a.jpg", "b.jpg"]);
+    assert!(h.read(|r| r.test_loads) > loads, "the spread was not read again");
+}
+
+/// A JPEG that stood for a RAW file is deleted. The RAW file is shown in its place, in
+/// a pane put away too.
+#[gpui::test]
+fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.CR2", at)]);
+    h.update(|r, cx| {
+        r.open(r.shown[0], cx);
+        r.set_split(2, cx);
+        r.set_focus(0);
+    });
+    h.settle();
+    let i = h.read(|r| r.panes[0].current()).unwrap();
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.picking_for = Some(1);
+        r.open(i, cx);
+        r.set_focus(0);
+        r.set_split(1, cx);
+    });
+    h.settle();
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    std::fs::write(src.join("a.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    read_again(&mut h);
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.jpg"]);
+    let loads = h.read(|r| r.test_loads);
+    std::fs::remove_file(src.join("a.jpg")).unwrap();
+    read_again(&mut h);
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.CR2"]);
+    assert!(h.read(|r| r.screen == Screen::Split && r.test_loads > loads));
+    h.update(|r, cx| r.set_split(2, cx));
+    h.settle();
+    assert_eq!(names(&mut h, |r| r.panes[1].items.clone()), ["a.CR2"]);
+}
+
+/// A comic whose pages were listed as rosier started, replaced before it is opened. It
+/// has the pages it has now.
+#[gpui::test]
+fn a_comic_replaced_since_the_start_has_its_new_pages(cx: &mut TestAppContext) {
+    let (mut h, _, b) = two_comics(cx);
+    let path = h.read(|r| r.lib.entries[b].path.clone());
+    let db_path = h._dir.0.join("data/rosier.db");
+    let early = crate::viewer::Early::start(std::slice::from_ref(&path), &db_path);
+    assert!(early.is_some());
+    // Listed by now.
+    std::thread::sleep(Duration::from_millis(300));
+    comic(&path, (1..=9).map(|k| png(60, 90, k * 20)));
+    read_again(&mut h);
+    h.update(|r, cx| {
+        r.early = early;
+        r.play_in_pane(0, r.lib.find(&path).unwrap(), cx);
+    });
+    let pages = h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.len()));
+    assert_eq!(pages, Some(9));
+}
+
+/// A file given while the library is read for the first time, as the Finder does right
+/// after the start. The last session does not come back over it.
+#[gpui::test]
+fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    h.update(|r, cx| r.play_in_pane(0, r.lib.find(&trip.join("img_1.jpg")).unwrap(), cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    let dir = h.close();
+    cx.executor().allow_parking();
+    let db_path = dir.0.join("data/rosier.db");
+    let file = trip.join("img_3.jpg");
+    let window = cx.add_window(|_, cx| {
+        let mut r = Rosier::new(db_path, Vec::new(), None, cx);
+        r.register_app = false;
+        assert!(r.restore.is_some());
+        r.open_given(std::slice::from_ref(&file), cx);
+        r
+    });
+    let view = window.root(cx).unwrap();
+    let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing).then_some(())).is_some());
+    let on = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(on, Some(file));
+}
+
+/// A turned picture is deleted, and another file of its name is opened before the
+/// library is read. That one is upright.
+#[gpui::test]
+fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    h.update(|r, cx| r.play_in_pane(0, r.lib.find(&file).unwrap(), cx));
+    assert!(h.wait_frame(0));
+    h.keys("ctrl-r");
+    h.settle();
+    assert_eq!(crate::turn::of(&file), 1);
+    std::fs::remove_file(&file).unwrap();
+    read_again(&mut h);
+    picture(&file, 90, 40, 8);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    h.settle();
+    assert_eq!(crate::turn::of(&file), 0);
+    assert!(h.wait_for(|r| (r.panes[0].full == (90, 40)).then_some(())).is_some());
+}

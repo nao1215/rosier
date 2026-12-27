@@ -44,11 +44,13 @@ impl SetAside {
     }
 
     /// Points the pane at the same files after the library changed from `old`.
-    pub(super) fn follow(&mut self, lib: &Library, old: &[Entry]) {
+    pub(super) fn follow(&mut self, lib: &Library, old: &[Entry], raw_with_jpeg: bool) {
         let p = &mut self.pane;
         let was = p.current();
         let on = was.and_then(|i| lib.moved(old, i));
-        p.follow_items(|i| lib.moved(old, i));
+        let to: std::collections::HashMap<usize, usize> =
+            p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
+        p.follow_items(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
         let on = on.filter(|&k| was.is_some_and(|i| lib.entries[k].same_version(&old[i])));

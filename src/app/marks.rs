@@ -450,6 +450,12 @@ impl Rosier {
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
         self.save(Mark::Hidden(id, on));
+        // A pane it was asked for in while hidden has it as any other now.
+        let path = self.lib.path(i);
+        let panes = self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane));
+        for p in panes.filter(|p| p.asked.as_deref() == path) {
+            p.asked = None;
+        }
         for raw in self.raws_with(i) {
             if self.lib.is_hidden(raw) != on
                 && let Some((raw, on)) = self.lib.toggle_hidden(raw)

@@ -14,25 +14,26 @@ mkdir -p "${work}/Pictures" "${work}/data"
 for name in "first one" second; do
   cp tests/fixtures/still.png "${work}/Pictures/${name}.png"
 done
-# In the library, so that the session names the picture on screen.
+# In the library, as most pictures are.
 ROSIER_DB=${db} "${app}/Contents/MacOS/rosier" add "${work}/Pictures"
 
-# Waits until the session says that <file> is on screen.
+# Waits until the app says that it shows <file>, which it does once the picture is
+# decoded.
 shows() {
   for _ in $(seq 1 60); do
-    if grep -qxF "file $1" "${work}/data/session" 2>/dev/null; then
+    if grep -qF "shows $1" "${work}/log" 2>/dev/null; then
       echo "shows $1"
       return
     fi
     sleep 0.5
   done
   echo "::error::the app did not open $1"
-  cat "${work}/data/session" || true
+  cat "${work}/log" "${work}/data/session" || true
   exit 1
 }
 
 trap 'pkill -f "${app}/Contents/MacOS/rosier" || true' EXIT
-open --env "ROSIER_DB=${db}" -a "${PWD}/${app}" "${work}/Pictures/first one.png"
+open --env "ROSIER_DB=${db}" --env RUST_LOG=rosier=info --stderr "${work}/log" -a "${PWD}/${app}" "${work}/Pictures/first one.png"
 shows "${work}/Pictures/first one.png"
 open -a "${PWD}/${app}" "${work}/Pictures/second.png"
 shows "${work}/Pictures/second.png"

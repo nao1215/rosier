@@ -35,7 +35,7 @@ impl Reading {
         }
         // Not those another rosier shows in private mode.
         let elsewhere = db::private_elsewhere(&conn, &self.own)?;
-        match std::mem::take(&mut self.files).concat().as_slice() {
+        match self.files.concat().as_slice() {
             [f] => {
                 if let Some(early) = self.file_first(&conn, f, &elsewhere)? {
                     let _ = first.try_send(early);
@@ -72,13 +72,13 @@ impl Reading {
     ) -> anyhow::Result<Option<Early>> {
         let hidden = db::excluded_here(conn, elsewhere)?;
         let sources = shown_sources(conn, elsewhere)?;
-        let known = self.looked.entries().iter().any(|e| e.path == *f);
+        let known = self.looked.find(f).is_some();
         if self.take_in(conn, f, &sources, &hidden)? {
             let Some(e) = db::visible_item(conn, f)?.filter(|e| e.kind == Kind::Image) else { return Ok(None) };
             let index = Index::build(&sources, vec![e]);
             return Ok(Some((sources, index, db::favorites(conn)?, hidden, None)));
         }
-        if known || !self.looked.entries().iter().any(|e| e.path == *f) {
+        if known || self.looked.find(f).is_none() {
             return Ok(None);
         }
         let index = Index::build(&sources, self.looked.entries().to_vec());
@@ -95,24 +95,28 @@ impl Reading {
         hidden: &[PathBuf],
     ) -> anyhow::Result<bool> {
         if crate::library::held_by(sources, hidden, f) {
-            db::add_file(conn, f)?;
+            if db::add_file(conn, f)? {
+                crate::turn::forget(f);
+            }
             return Ok(true);
         }
-        let Some(dir) = f.parent().filter(|_| !self.looked.entries().iter().any(|e| e.path == *f)) else {
+        let now = |f: &Path| crate::media::entry(f.to_path_buf(), || std::fs::metadata(f).ok());
+        let as_it_was = |e: &crate::media::Entry| now(f).is_some_and(|now| now.same_version(e));
+        let Some(dir) = f.parent().filter(|_| !self.looked.find(f).is_some_and(as_it_was)) else {
             return Ok(false);
         };
-        // Another file given is from this folder, whose list missed this one.
-        let mut files = match self.looked.has(dir) {
-            true => self.looked.entries().iter().filter(|e| e.path.parent() == Some(dir)).cloned().collect(),
-            false => crate::media::scan_folder(dir).entries,
-        };
-        // The file asked for, even if the folder's list missed it (a folder
-        // that cannot be listed).
-        if !files.iter().any(|e| e.path == *f)
-            && let Some(e) = crate::media::entry(f.to_path_buf(), || std::fs::metadata(f).ok())
-        {
-            let at = files.partition_point(|x| crate::media::natural_cmp(&x.path, f).is_lt());
-            files.insert(at, e);
+        let mut files = crate::media::scan_folder(dir).entries;
+        // The files asked for, even if the folder's list missed them (a folder
+        // that cannot be listed), and those asked for before, which a pane may
+        // still show.
+        let before = self.looked.entries().iter().map(|e| &e.path);
+        let asked: Vec<_> = self.files.iter().flatten().chain(before).filter(|p| p.parent() == Some(dir)).collect();
+        for file in asked {
+            if let Err(at) = files.binary_search_by(|e| crate::media::natural_cmp(&e.path, file))
+                && let Some(e) = now(file)
+            {
+                files.insert(at, e);
+            }
         }
         if !files.is_empty() {
             self.looked = self.looked.with(dir.to_path_buf(), crate::library::visit_entries(files));

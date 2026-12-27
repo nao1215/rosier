@@ -215,6 +215,11 @@ pub fn own_dirs() -> Vec<PathBuf> {
     [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
 }
 
+/// Whether `path` is a file with a name starting with ".", which scans leave out.
+pub fn dot_name(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
+}
+
 /// Whether the scan of `root` leaves `path` out, as a hidden folder or file (a
 /// name starting with ".") below the root, or as one of rosier's own folders.
 pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {

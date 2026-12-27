@@ -497,6 +497,8 @@ pub struct Rosier {
     private_sources: Vec<PathBuf>,
     /// The folders looked at that files given in private mode are in.
     private_looked: Vec<PathBuf>,
+    /// The files given in private mode, and not in public since.
+    private_given: Vec<PathBuf>,
     /// Set once they are forgotten, as rosier quits.
     private_forgotten: bool,
     /// The pane under the pointer. The controls and the cursor hide when
@@ -821,6 +823,7 @@ impl Rosier {
             pip_opening: false,
             private_sources: Vec::new(),
             private_looked: Vec::new(),
+            private_given: Vec::new(),
             private_forgotten: false,
             hover_pane: None,
             wheel_rest: 0.0,
@@ -931,8 +934,7 @@ impl Rosier {
             });
         }
         if !files.is_empty() {
-            this.restore = None;
-            this.not_back = this.panes_before.keys().copied().collect();
+            this.leave_last_session();
             this.opening.push(Opening::new(files, 0));
         }
         this.password = crate::lock::read(&this.db_path);
@@ -943,6 +945,14 @@ impl Rosier {
         this.load_library(folders, cx);
         this.show_early(cx);
         this
+    }
+
+    /// Does not put the last session's panes back, as files given open in place of
+    /// them.
+    fn leave_last_session(&mut self) {
+        if self.restore.take().is_some() {
+            self.not_back = self.panes_before.keys().copied().collect();
+        }
     }
 
     /// Shows the picture or book decoded since rosier started (see `Early`)
@@ -1292,10 +1302,14 @@ impl Rosier {
             files.iter().filter(|f| !held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
         if self.private {
             self.private_looked.extend(folders);
+            self.private_given.extend(files.iter().cloned());
         } else {
             self.private_looked.retain(|d| !folders.contains(d));
+            self.private_given.retain(|f| !files.contains(f));
         }
         if !files.is_empty() {
+            // Given while the library is read for the first time.
+            self.leave_last_session();
             let ix = pane.unwrap_or(self.focused);
             // One only looked at is read again when it was written over since.
             let as_it_was = |i: &usize| {
@@ -1353,7 +1367,10 @@ impl Rosier {
     /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
         // A page of a book there is not in the folder itself.
-        let looked = || path.ancestors().skip(1).any(|dir| self.private_looked.iter().any(|d| d == dir));
+        let looked = || {
+            let given = path.ancestors().any(|p| self.private_given.iter().any(|f| f == p));
+            given || path.ancestors().skip(1).any(|dir| self.private_looked.iter().any(|d| d == dir))
+        };
         self.private_sources.iter().any(|dir| path.starts_with(dir)) || (looked() && !self.held(path))
     }
 
@@ -1505,8 +1522,7 @@ impl Rosier {
             _ => {
                 let mut items = self.lib.items_for(&source);
                 // A hidden file opened from outside, which the folder leaves out.
-                let asked = self.panes[ix].asked.as_ref().and_then(|f| self.lib.find(f));
-                if let Some(i) = asked.filter(|&i| self.lib.is_hidden(i))
+                if let Some(i) = self.panes[ix].asked.as_ref().and_then(|f| self.lib.find(f))
                     && let Err(at) = items.binary_search(&i)
                 {
                     items.insert(at, i);
