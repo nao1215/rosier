@@ -5,7 +5,7 @@ use super::prompts::{found, prompted};
 use super::stacks::{names, taken};
 use super::video::{a_long_video, kept_place, stand_at};
 use super::*;
-use crate::library::KindFilter;
+use crate::library::{KindFilter, PaneSource};
 
 fn read_again(h: &mut Harness) {
     h.update(|r, cx| r.rescan(cx));
@@ -654,4 +654,63 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     h.settle();
     assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["img_1.jpg", "img_3.jpg"]);
+}
+
+/// Whether pane `ix`'s column has all it wants.
+fn column_is_whole(h: &mut Harness, ix: usize) -> bool {
+    h.read(|r| {
+        let want = r.strip_wanted(ix).unwrap();
+        want.iter().all(|(e, _)| r.panes[ix].strip.iter().any(|s| s.path == e.path))
+    })
+}
+
+fn column() -> Option<crate::book::Layout> {
+    Some(crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false })
+}
+
+/// A picture hidden in one pane, and shown again, with the same folder as a column in
+/// another. The column has the pages that move up, and the one that is back.
+#[gpui::test]
+fn a_column_beside_fills_up_when_a_picture_is_hidden(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    for k in 5..12 {
+        picture(&trip.join(format!("img_{k:02}.jpg")), 160, 90, k);
+    }
+    read_again(&mut h);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        let find = |r: &Rosier, k: usize| r.lib.items_for(&PaneSource::Folder(trip.clone()))[k];
+        r.play_in_pane(1, find(r, 0), cx);
+        r.set_layout(1, column(), cx);
+        r.play_in_pane(0, find(r, 1), cx);
+    });
+    h.settle();
+    assert!(column_is_whole(&mut h, 1));
+    h.update(|r, cx| r.hide_shown(0, cx));
+    h.settle();
+    assert!(column_is_whole(&mut h, 1), "hidden");
+    h.update(|r, cx| r.unhide_last(cx));
+    h.settle();
+    assert!(column_is_whole(&mut h, 1), "shown again");
+}
+
+/// The JPEG of a RAW file further down a column takes its place, and is read.
+#[gpui::test]
+fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.jpg", at), ("b.CR2", at), ("c.jpg", at)]);
+    h.update(|r, cx| {
+        r.settings.stack_bursts = false;
+        r.reshow();
+        r.open(r.shown[0], cx);
+        r.set_layout(0, column(), cx);
+    });
+    h.settle();
+    assert!(column_is_whole(&mut h, 0));
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    std::fs::write(src.join("b.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    read_again(&mut h);
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
+    assert!(column_is_whole(&mut h, 0));
 }
