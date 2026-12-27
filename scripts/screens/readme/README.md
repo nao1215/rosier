@@ -64,6 +64,8 @@ cut.py makes each file listed in [media.txt](media.txt) from the screenshots and
 python3 scripts/screens/readme/cut.py scripts/screens/readme/media.txt ~/rosier-bench/readme-out/capture docs/images
 ```
 
+names.jpg and names-settings.jpg are parts of a window, cut from screenshots of names.flow at twice the density so that the text can be read.
+
 Look at every frame before committing: a wrong click, an empty pane or a thumbnail still loading means a flow needs another wait or another unrecorded pass.
 
 ## 5. The video wall
