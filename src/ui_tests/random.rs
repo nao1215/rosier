@@ -202,20 +202,14 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     h.update(|r, _| {
         r.save_video_places();
         r.save_session();
-        println!(
-            "saving: chosen {} looked {:?} private {} waits {}",
-            r.split_chosen,
-            r.panes.iter().map(|p| r.looking_at(p)).collect::<Vec<_>>(),
-            r.private,
-            r.panes.len()
-        );
     });
     let looked = h.read(|r| r.panes.iter().any(|p| r.looking_at(p)));
     let before = h.read(|r| kept(r, pages));
     let mut h = h.restart(cx);
     h.update(|r, _| r.hold_glides = true);
-    let Some(before) = before else { return h };
+    // Nothing is saved before the library is read.
     h.wait_for(|r| (!r.indexing && r.loaded).then_some(()));
+    let Some(before) = before else { return h };
     let browse = h.read(|r| r.screen == Screen::Browse);
     // A book opens with its pane, which waits in the library.
     if browse && before.shown.iter().flatten().any(|s| s.page.is_some()) {
@@ -224,8 +218,15 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     let same = |r: &Rosier| {
         let file = |ix: usize| r.panes.get(ix).and_then(|p| r.lib.path(p.current()?)).map(Path::to_path_buf);
         let page = |ix: usize| r.panes.get(ix).filter(|p| p.book.is_some()).map(|p| p.page);
+        // Pictures side by side come back on the first of the two.
+        let beside = |ix: usize, file: &Path| {
+            let two = r.panes.get(ix).filter(|p| p.book.is_none()).and_then(|_| r.book_view(ix));
+            two.is_some_and(|(two, _)| two.iter().any(|e| e.path == file))
+        };
         let shown = |(ix, s): (usize, &Option<Shown>)| {
-            s.as_ref().is_none_or(|s| file(ix).as_ref() == Some(&s.file) && (s.page.is_none() || page(ix) == s.page))
+            s.as_ref().is_none_or(|s| {
+                (file(ix).as_ref() == Some(&s.file) || beside(ix, &s.file)) && (s.page.is_none() || page(ix) == s.page)
+            })
         };
         r.panes.len() == before.panes
             && (looked || r.focused == before.focused)
@@ -236,7 +237,6 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     if h.wait_for(|r| same(r).then_some(())).is_none() {
         let now = h.read(|r| kept(r, pages));
         let session = std::fs::read_to_string(crate::session::file(&h.read(|r| r.db_path.clone())));
-        println!("looked {looked}");
         panic!("started again it shows\n{now:#?}\nand before it was\n{before:#?}\n{session:?}");
     }
     h
@@ -655,7 +655,16 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     }
                 });
             };
+            // A key pressed while a book is still being read goes past it.
+            let wait = |h: &mut Harness, fast: bool| {
+                let ix = h.read(|r| r.focused);
+                let book = |r: &Rosier| r.panes[ix].current().is_some_and(|i| r.lib.entries[i].kind == Kind::Book);
+                if !fast || h.read(book) {
+                    h.wait_for(|r| r.panes[ix].on_screen().then_some(()));
+                }
+            };
             hold(h);
+            wait(h, false);
             let start = h.read(at);
             let mut went = 0;
             let mut way = vec![start.clone()];
@@ -663,10 +672,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let before = h.read(at);
                 h.update(|r, cx| r.step_by_hand(r.focused, 1, cx));
                 hold(h);
-                if !fast {
-                    let ix = h.read(|r| r.focused);
-                    h.wait_frame(ix);
-                }
+                wait(h, fast);
                 if !h.read(fit) {
                     return "on to a file it does not go back from".into();
                 }
@@ -680,10 +686,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             for _ in 0..went {
                 h.update(|r, cx| r.step_by_hand(r.focused, -1, cx));
                 hold(h);
-                if !fast {
-                    let ix = h.read(|r| r.focused);
-                    h.wait_frame(ix);
-                }
+                wait(h, fast);
                 way.push(h.read(at));
             }
             let back = h.read(at);
