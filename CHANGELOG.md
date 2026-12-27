@@ -29,6 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Seeking a video in private mode no longer changes the place it is kept at. Home in a book opened in private mode no longer puts it among the ones opened last.
 - A video replaced while it plays starts from the beginning when its pane comes back. One renamed in case only still has its place kept.
 - Page Up a few seconds into a chapter names the chapter it goes to. It named the one before.
+- A picture dropped from a folder you hid opens at once. It used to open only when you showed the folder again.
+- A hidden folder stays hidden when only the case of its name changes, on Windows and macOS.
+- A file renamed in case only and opened from outside keeps its stars, on Windows and macOS.
+- With two rosier windows open, closing one no longer undoes settings changed in the other, such as the automatic lock.
+- A folder hidden in private mode is no longer named in the sidebar of another rosier window.
+- An animated PNG with a rotation plays upright, as its thumbnail shows it.
+- Holding Ctrl+0 takes the stars from one picture only. In a list of rated pictures it went on to the next ones.
+- Holding Esc closes the open menu and does nothing else.
+- With two pictures side by side, stars no longer go to one that cannot be read.
+- A short last picture below a video or a book can be reached in vertical scroll.
+- When the window grows large enough for a picture at actual size, all of it is in view.
+- Actual size shows a stretched picture in its own shape.
+- Shift+B on the cover moves the pairs in vertical scroll too.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
