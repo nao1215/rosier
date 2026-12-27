@@ -1233,6 +1233,8 @@ impl Rosier {
         // zoom, and a video its tracks and A-B loop. One that failed to
         // open is tried again, and a slideshow plays its one video again.
         let stays = p.items.len() == 1 && p.book.is_none() && !p.auto_step && p.error.is_none();
+        // A book is entered from its first page, or going back from its last.
+        let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
         if let Some((_, n)) = self.strip_at(ix) {
@@ -1249,13 +1251,11 @@ impl Rosier {
             }
             let p = &mut self.panes[ix];
             match (p.book.is_some(), delta > 0) {
-                (true, fwd) => {
-                    self.step_book(ix, delta);
-                    self.panes[ix].page = if fwd { 0 } else { usize::MAX };
-                }
+                (true, _) => self.step_book(ix, delta),
                 (false, true) => p.go_to(0),
                 (false, false) => p.go_to(n - 1),
             }
+            self.panes[ix].page = entered_at;
             self.load_current(ix, cx);
             return;
         }
@@ -1276,20 +1276,24 @@ impl Rosier {
             let p = &mut self.panes[ix];
             match to {
                 Some(s) if in_book => p.page = s,
-                Some(s) => p.go_to(s),
-                // Past either end of a book: the next or previous item,
-                // entered from its first or last page.
+                Some(s) => {
+                    p.go_to(s);
+                    p.page = entered_at;
+                }
+                // Past either end of a book: the next or previous item.
                 None if in_book => {
                     self.step_book(ix, delta);
-                    self.panes[ix].page = if delta < 0 { usize::MAX } else { 0 };
+                    self.panes[ix].page = entered_at;
                 }
                 // Past either end of a folder: around to the other end.
-                None => p.go_to(if delta > 0 { 0 } else { last }),
+                None => {
+                    p.go_to(if delta > 0 { 0 } else { last });
+                    p.page = entered_at;
+                }
             }
         } else {
             p.step(delta, &mut self.rng);
-            // A book too is entered from its first or last page.
-            p.page = if delta < 0 { usize::MAX } else { 0 };
+            p.page = entered_at;
         }
         self.load_current(ix, cx);
     }

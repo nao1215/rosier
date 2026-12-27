@@ -515,7 +515,8 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
 }
 
 /// The same from a picture: past a comic to the picture after it and back is
-/// the comic's last page, in the folder's order and in a random one.
+/// the comic's last page, in the folder's order, in a random one and in book
+/// view.
 #[gpui::test]
 fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -529,7 +530,8 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
         h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
     };
     let (book, photo) = (find(&mut h, "1.cbz"), find(&mut h, "2.png"));
-    for shuffled in [false, true] {
+    let spread = crate::book::Layout { spread: true, ..Default::default() };
+    for (shuffled, layout) in [(false, None), (true, None), (false, Some(spread))] {
         h.update(|r, cx| {
             r.play_in_pane(0, book, cx);
             r.panes[0].shuffle = shuffled;
@@ -544,11 +546,13 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
                 h.update(|r, cx| r.step_by_hand(0, 1, cx));
             }
         }
-        assert_eq!(h.read(|r| r.panes[0].current()), Some(photo), "shuffled {shuffled}");
-        assert!(h.wait_frame(0));
+        assert_eq!(h.read(|r| r.panes[0].current()), Some(photo), "shuffled {shuffled}, {layout:?}");
+        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        h.update(|r, cx| r.set_layout(0, layout, cx));
+        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
         h.update(|r, cx| r.step_by_hand(0, -1, cx));
         assert!(h.wait_for(open).is_some());
-        assert_eq!(h.read(|r| r.panes[0].page), last, "shuffled {shuffled}");
+        assert_eq!(h.read(|r| r.panes[0].page), last, "shuffled {shuffled}, {layout:?}");
     }
 }
 
