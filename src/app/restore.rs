@@ -114,7 +114,7 @@ impl Rosier {
             now.in_player = before.in_player;
             if self.split_chosen {
                 // Each pane left has what was in its place.
-                let was = |p: &Pane| before.panes.get(p.place).cloned().flatten();
+                let was = |p: &Pane| self.panes_before.get(&p.place).cloned();
                 now.panes = self.panes.iter().map(was).collect();
             } else {
                 now.split = before.split;
@@ -122,6 +122,9 @@ impl Rosier {
                 now.focused = before.focused;
                 now.panes = before.panes;
             }
+        } else {
+            let places = self.panes.iter().map(|p| p.place).zip(now.panes.iter().cloned());
+            self.panes_before = places.filter_map(|(place, state)| Some((place, state?))).collect();
         }
         self.write_session(now.to_text());
     }
@@ -153,6 +156,7 @@ impl Rosier {
         self.settings = s.settings;
         self.tell_memory();
         self.split_side = s.split_side;
+        self.panes_before = s.panes.iter().cloned().enumerate().filter_map(|(k, state)| Some((k, state?))).collect();
         self.panes = (0..s.split).map(Pane::at_place).collect();
         self.focused = s.focused.min(s.split - 1);
     }

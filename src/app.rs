@@ -510,6 +510,8 @@ pub struct Rosier {
     pub(crate) split_side: bool,
     /// The user chose how many panes there are in this run.
     pub(crate) split_chosen: bool,
+    /// What each pane showed, by its place, before a file only looked at.
+    pub(crate) panes_before: HashMap<usize, crate::session::PaneState>,
     pub(crate) panes: Vec<Pane>,
     pub(crate) focused: usize,
     pub(crate) rng: Rng,
@@ -780,6 +782,7 @@ impl Rosier {
             interval_repeated: false,
             split_side: false,
             split_chosen: false,
+            panes_before: HashMap::new(),
             panes: vec![Pane::empty()],
             focused: 0,
             rng: Rng::seeded(),
