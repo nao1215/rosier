@@ -108,6 +108,10 @@ fn check(r: &Rosier) {
         // source until the rescan that follows.
         let told = p.source.is_some() && p.error.is_some();
         assert!(told || p.source.is_some() != p.items.is_empty(), "pane {ix} has a source or files, not both");
+        // One no scan lists is there only when asked for.
+        let asked = |f: &Path| p.given || p.asked.as_deref() == Some(f);
+        let dotted = p.items.iter().filter_map(|&i| r.lib.path(i)).find(|f| crate::media::dot_name(f) && !asked(f));
+        assert!(dotted.is_none(), "pane {ix} lists {dotted:?}");
         assert!(p.shown.is_none_or(|i| i < files), "pane {ix} shows a file past the library's");
         assert!(p.book.as_ref().is_none_or(|b| Some(b.entry) == p.current()), "pane {ix} is in another file's book");
         if p.source == Some(PaneSource::Favorites) {
@@ -150,7 +154,7 @@ fn colors(px: &[u8], w: usize, h: usize) -> Vec<[u32; 3]> {
 }
 
 /// Checks that each pane has the picture of the file it is on, and in a book
-/// that of its page. Two side by side, a column and a video are left out.
+/// that of its page, or of both side by side. A column and a video are left out.
 fn right_pictures(h: &mut Harness) {
     let ready = |r: &Rosier, ix: usize| {
         let p = &r.panes[ix];
@@ -165,36 +169,46 @@ fn right_pictures(h: &mut Harness) {
         panic!("panes {waits:?} go on loading, reading the library: {}", h.read(|r| r.indexing));
     }
     let shown = h.read(|r| {
-        let one = |p: &crate::pane::Pane| {
+        let one = |ix: usize| {
+            let p = &r.panes[ix];
             let e = r.lib.entries.get(p.current()?)?;
             let whole = p.video.is_none() && p.error.is_none() && p.sphere.is_none() && !p.partial;
-            let single = p.layout.is_none_or(|l| !l.spread && !l.vertical) && !r.crop_margins && p.fade_from.is_none();
-            let here = std::fs::metadata(&e.path)
-                .is_ok_and(|m| crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e)));
-            if !whole || !single || !here || (p.book.is_none() && p.shown != p.current()) {
+            let plain = p.layout.is_none_or(|l| !l.vertical) && !r.crop_margins && p.fade_from.is_none();
+            let here = |e: &crate::media::Entry| {
+                std::fs::metadata(&e.path).is_ok_and(|m| {
+                    crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e))
+                })
+            };
+            if !whole || !plain || !here(e) || (p.book.is_none() && p.shown != p.current()) {
                 return None;
             }
-            let e = match &p.book {
-                Some(b) => crate::book::page_entry(e, b.pages().get(p.page)?),
-                None if e.kind == Kind::Image => e.clone(),
-                None => return None,
+            let (pages, rtl) = match (r.book_view(ix), &p.book) {
+                (Some(view), _) => view,
+                (None, Some(b)) => (vec![crate::book::page_entry(e, b.pages().get(p.page)?)], false),
+                _ if e.kind == Kind::Image => (vec![e.clone()], false),
+                _ => return None,
             };
-            Some((e, p.frame_long, p.frame.clone()?))
+            if p.book.is_none() && !pages.iter().all(here) {
+                return None;
+            }
+            Some((pages, rtl, p.frame_long, p.frame.clone()?))
         };
-        r.panes.iter().map(one).collect::<Vec<_>>()
+        (0..r.panes.len()).map(one).collect::<Vec<_>>()
     });
-    for (ix, (e, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
-        let Ok(d) = crate::thumb::decode_first(&e, long) else { continue };
-        let want = colors(&d.image.pixels, d.image.width as usize, d.image.height as usize);
-        let size = frame.size(0);
-        let (w, h) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
-        let now = colors(frame.as_bytes(0).unwrap(), w, h);
+    for (ix, (pages, rtl, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
+        let Ok(read) = crate::viewer::decode::decode_pages(&pages, rtl, long, false) else { continue };
+        let of = |frame: &gpui::RenderImage| {
+            let size = frame.size(0);
+            colors(frame.as_bytes(0).unwrap(), i32::from(size.width) as usize, i32::from(size.height) as usize)
+        };
+        let (want, now) = (of(&read.image), of(&frame));
+        let names: Vec<_> = pages.iter().map(|e| e.path.display().to_string()).collect();
         let near = |(a, b): (&[u32; 3], &[u32; 3])| (0..3).all(|k| a[k].abs_diff(b[k]) < 24);
         let same = now.len() == want.len() && now.iter().zip(&want).all(near);
         if std::env::var_os("ROSIER_RANDOM_SHOW").is_some() {
-            println!("compared {}", e.path.display());
+            println!("compared {names:?}");
         }
-        assert!(same, "pane {ix} shows another picture than {}: {now:?}, not {want:?}", e.path.display());
+        assert!(same, "pane {ix} shows another picture than {names:?}: {now:?}, not {want:?}");
     }
 }
 
@@ -472,6 +486,60 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             h.update(|r, cx| r.dropped(std::slice::from_ref(&path), (pane < r.panes.len()).then_some(pane), cx));
             format!("dropped dl_{file} on {pane}")
+        }
+        53 | 54 => {
+            // A camera's RAW file, its JPEG after it, and one of them gone.
+            let raw = src.join(format!("trip/raw_{}.CR2", rng.below(3)));
+            let jpeg = raw.with_extension("JPG");
+            *made += 1;
+            let what = match (raw.exists(), jpeg.exists()) {
+                (false, _) => {
+                    jpeg_picture(&raw, *made as u8);
+                    "a RAW file"
+                }
+                (true, false) => {
+                    jpeg_picture(&jpeg, *made as u8);
+                    "its JPEG"
+                }
+                (true, true) => {
+                    let _ = std::fs::remove_file([&jpeg, &jpeg, &raw][rng.below(3)]);
+                    "one of the two deleted"
+                }
+            };
+            h.update(|r, cx| r.rescan(cx));
+            format!("{what}, {}", raw.display())
+        }
+        55 | 56 => {
+            // From the grid, so that the pane goes through the library's list.
+            let i = rng.below(1000);
+            h.update(|r, cx| {
+                r.go_browse(None, cx);
+                if let Some(&tile) = r.shown.get(i % r.shown.len().max(1)) {
+                    r.open(tile, cx);
+                }
+            });
+            format!("tile {i}")
+        }
+        57 | 58 => {
+            // Outside the library, new or written over, and some hidden by a dot.
+            let n = rng.below(4);
+            let name = [".dot_0.png", ".dot_1.png", "dl_1.png", "dl_new.png"][n];
+            let path = h._dir.0.join("Downloads").join(name);
+            *made += 1;
+            if n > 1 || !path.exists() {
+                picture(&path, 20 + *made as u32 % 40, 30, *made as u8);
+            }
+            let pane = rng.below(5);
+            h.update(|r, cx| r.dropped(std::slice::from_ref(&path), (pane < r.panes.len()).then_some(pane), cx));
+            format!("dropped {name}, just made, on {pane}")
+        }
+        59 => {
+            // One of the library's own, hidden or not.
+            let i = rng.below(1000);
+            let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| e.path.clone()));
+            let Some(file) = file else { return "nothing to drop".into() };
+            h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+            format!("dropped {}", file.display())
         }
         9 => {
             let (pane, delta) = (rng.below(4), if rng.below(2) == 0 { 1.0 } else { -1.0 });
@@ -891,6 +959,13 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             key.into()
         }
     }
+}
+
+/// A JPEG at `path`, also under a RAW file's name.
+fn jpeg_picture(path: &Path, seed: u8) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let img = image::RgbImage::from_pixel(48, 32, image::Rgb([seed.wrapping_mul(53), seed.wrapping_mul(91), 128]));
+    img.save_with_format(path, image::ImageFormat::Jpeg).unwrap();
 }
 
 /// Moves the test's clock on, which stands still otherwise.

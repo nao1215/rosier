@@ -8,7 +8,7 @@
 mod around;
 mod column;
 pub(crate) mod crisp;
-mod decode;
+pub(crate) mod decode;
 pub(crate) mod loupe;
 pub(crate) mod pages;
 mod sync;
