@@ -125,9 +125,8 @@ impl Rosier {
     /// Opens the sidebar folders between `dir` and its source, so `dir` is
     /// listed.
     pub(super) fn reveal_folder(&mut self, dir: &Path) {
-        let Some(src) = self.lib.sources.iter().find(|s| dir.starts_with(&s.path)) else {
-            return;
-        };
+        let Some(si) = crate::db::source_of(&self.lib.sources, dir) else { return };
+        let src = &self.lib.sources[si];
         if dir != src.path {
             self.closed_sources.remove(&src.path);
         }

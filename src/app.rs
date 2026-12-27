@@ -222,6 +222,21 @@ pub(crate) enum Mark {
     Saved(async_channel::Sender<()>),
 }
 
+impl Mark {
+    /// The file of the library it is about, by its number there.
+    fn id(&self) -> Option<i64> {
+        match self {
+            Self::Rating(id, _)
+            | Self::Favorite(id, _)
+            | Self::Hidden(id, _)
+            | Self::Watch(id, _)
+            | Self::Heat(id, _)
+            | Self::Loop(id, _) => Some(*id),
+            _ => None,
+        }
+    }
+}
+
 pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_prefetch_completed: usize,
@@ -241,7 +256,7 @@ pub struct Rosier {
     pub(crate) db_path: PathBuf,
     /// What the user marked or set, for the one writer that saves it in the
     /// order given (see `start_marks`).
-    marks: async_channel::Sender<Mark>,
+    marks: async_channel::Sender<(Mark, Option<PathBuf>)>,
     /// The last save that failed, shown for a while over the viewer too.
     pub(crate) save_error: Option<String>,
     pub(crate) lib: Library,
@@ -869,6 +884,15 @@ impl Rosier {
         // Its folder is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
+        // Asked for what is not there: the library says so, in place of the last
+        // session's pictures.
+        if let Some(gone) = initial.first().filter(|_| !initial.iter().any(|p| p.exists())) {
+            if let Some(s) = &mut this.restore {
+                s.in_player = false;
+            }
+            let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
+            this.sync_note = Some(i18n::tf("status.source_missing", &[("name", name)]));
+        }
         if let Some(f) = file {
             this.restore = None;
             this.not_back = this.panes_before.keys().copied().collect();
@@ -1199,7 +1223,7 @@ impl Rosier {
         }
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
-        let covered = |p: &std::path::Path| self.lib.sources.iter().any(|s| p.starts_with(&s.path));
+        let covered = |p: &std::path::Path| db::covered(&self.lib.sources, p);
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
         // in the library for good. It is shown as far as the library has it.

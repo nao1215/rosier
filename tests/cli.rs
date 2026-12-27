@@ -398,3 +398,16 @@ fn cache_counts_and_read_only_schema_errors() {
     s.run(&["info".as_ref()], 1);
     assert_eq!(c.query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 }
+
+/// A folder a viewer shows in private mode is not in the list, which another
+/// program or person reads.
+#[test]
+fn list_leaves_out_a_private_folder() {
+    let s = Sandbox::new();
+    let (open, secret) = (s.folder("open"), s.folder("secret"));
+    s.run(&["add".as_ref(), open.as_os_str(), secret.as_os_str()], 0);
+    assert!(s.text(&["list".as_ref()], 0).contains("secret"));
+    s.conn().execute("UPDATE source SET private = 1 WHERE CAST(path AS TEXT) LIKE '%secret'", []).unwrap();
+    let list = s.text(&["list".as_ref(), "--json".as_ref()], 0);
+    assert!(list.contains("open") && !list.contains("secret"), "{list}");
+}

@@ -135,7 +135,8 @@ impl Rosier {
             return;
         }
         // The library's own folder stays, empty or not.
-        let Some(source) = self.lib.sources.iter().find(|s| dir.starts_with(&s.path)) else { return };
+        let Some(si) = db::source_of(&self.lib.sources, dir) else { return };
+        let source = &self.lib.sources[si];
         let there = |d: &&Path| *d == source.path || self.lib.holds_folder(d);
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
