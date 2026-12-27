@@ -153,7 +153,15 @@ impl Rosier {
         for mut p in self.panes.split_off(n.min(self.panes.len())) {
             drop_images(p.take_images(), cx);
             let place = p.place;
-            match SetAside::of(p, &self.lib) {
+            // Sought in private mode, it stands where nobody is to know, also after
+            // the mode.
+            let private = self.private && p.video.is_some();
+            match SetAside::of(p, &self.lib).map(|mut aside| {
+                if private {
+                    aside.pane.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
+                }
+                aside
+            }) {
                 Some(aside) => self.set_aside.insert(place, aside),
                 None => self.set_aside.remove(&place),
             };

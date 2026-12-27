@@ -99,6 +99,8 @@ pub struct Pane {
     pub kinds: crate::library::KindFilter,
     /// The item loaded last, as it was then.
     begun: Option<crate::media::Entry>,
+    /// The hidden file it was opened with, which the list of its folder leaves out.
+    pub asked: Option<PathBuf>,
     pub slideshow: bool,
     pub shuffle: bool,
     /// Whether one item plays again and again. This and `stop_at_end` are as in
@@ -466,6 +468,7 @@ impl Pane {
             given: false,
             kinds: crate::library::KindFilter::All,
             begun: None,
+            asked: None,
             queue: Queue::default(),
             slideshow: false,
             shuffle: preferences.shuffle,
@@ -765,7 +768,10 @@ impl Pane {
     /// known then, but is as the same one loads again (cropped, back from being set
     /// aside).
     pub fn begin_with(&mut self, item: Option<&crate::media::Entry>) {
-        let same = self.begun.as_ref().zip(item).is_some_and(|(a, b)| a.path == b.path && a.same_version(b));
+        let same = self.begun.as_ref().zip(item).is_some_and(|(a, b)| {
+            // Renamed in case only it is the same file.
+            (a.path == b.path || (a.id == b.id && crate::library::kept(a.id))) && a.same_version(b)
+        });
         if !same {
             self.forget_begun();
             self.begun = item.cloned();

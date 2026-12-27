@@ -116,7 +116,17 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()
                 conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
             }
         } else {
-            conn.execute("UPDATE item SET missing = 0 WHERE id = ?1", [id])?;
+            // Edited while its drive was out: as in a scan, what was read of it is not
+            // the file's any more.
+            if !was.same_as(e.version()) {
+                for table in ["taken", "shape", "prompt", "watch", "heat", "ab_loop"] {
+                    conn.execute(&format!("DELETE FROM {table} WHERE item_id = ?1"), [id])?;
+                }
+            }
+            conn.execute(
+                "UPDATE item SET missing = 0, size = ?2, mtime = ?3, mtime_ns = ?4 WHERE id = ?1",
+                params![id, e.size as i64, e.mtime as i64, e.mtime_ns],
+            )?;
         }
     }
     conn.execute(
@@ -1258,5 +1268,31 @@ mod tests {
         let items = present_items(&c).unwrap();
         assert_eq!(items.iter().map(|e| e.id).collect::<Vec<_>>(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A file opened from outside whose drive is back, and which was replaced
+    /// meanwhile, keeps its stars and not the place in the one before.
+    #[test]
+    fn a_file_opened_from_a_drive_that_is_back_has_no_old_place() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.mp4"), b"x").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let e = present_items(&c).unwrap().remove(0);
+        set_rating(&c, e.id, 4).unwrap();
+        let w = crate::db::Watch { duration: Some(120.0), position: 30.0, at: 1, finished: false };
+        crate::db::set_position(&c, e.id, &w).unwrap();
+        std::fs::rename(&folder, d.0.join("offline")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::write(d.0.join("offline/a.mp4"), b"another").unwrap();
+        std::fs::rename(d.0.join("offline"), &folder).unwrap();
+        add_file(&c, &e.path).unwrap();
+        let now = crate::db::visible_item(&c, &e.path).unwrap().expect("it can open at once");
+        assert_eq!((now.id, now.size), (e.id, 7));
+        assert_eq!(ratings(&c).unwrap()[&e.id], 4);
+        assert!(!crate::db::watch(&c).unwrap().contains_key(&e.id));
     }
 }

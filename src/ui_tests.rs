@@ -113,6 +113,11 @@ impl Harness {
     /// Quits, and returns the folder with the database.
     fn close(self) -> TempDir {
         let Harness { cx: mut old, _dir: dir, view } = self;
+        // Quitting ends the process, and picture in picture with it. Left open, its
+        // window kept this rosier, which went on saving beside the next.
+        if let Some(pip) = view.update(&mut old, |r, _| r.pip.take()) {
+            let _ = pip.update(&mut old, |_, window, _| window.remove_window());
+        }
         drop(view);
         old.update(|window, _| window.remove_window());
         // What the closing window gave to be saved is written first, as

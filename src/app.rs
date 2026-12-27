@@ -1287,16 +1287,23 @@ impl Rosier {
         let mut read = false;
         // What a folder only looked at holds leaves nothing on the disk, if that was
         // in private mode.
-        let folders = files.iter().filter_map(|f| f.parent()).filter(|d| !covered(d)).map(PathBuf::from);
+        let held = |f: &std::path::Path| crate::library::held_by(&self.lib.sources, &self.lib.excluded, f);
+        let folders: Vec<PathBuf> =
+            files.iter().filter(|f| !held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
         if self.private {
             self.private_looked.extend(folders);
         } else {
-            let folders: Vec<PathBuf> = folders.collect();
             self.private_looked.retain(|d| !folders.contains(d));
         }
         if !files.is_empty() {
             let ix = pane.unwrap_or(self.focused);
-            let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).collect();
+            // One only looked at is read again when it was written over since.
+            let as_it_was = |i: &usize| {
+                let e = &self.lib.entries[*i];
+                let now = || crate::media::entry(e.path.clone(), || std::fs::metadata(&e.path).ok());
+                crate::library::kept(e.id) || now().is_some_and(|now| now.same_version(e))
+            };
+            let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();
             if found.len() == files.len() {
                 self.play_files(ix, found, files.len() > 1, cx);
             } else {
@@ -1336,11 +1343,18 @@ impl Rosier {
         self.private_sources.retain(|d| !add.iter().any(|a| d.starts_with(a)));
     }
 
+    /// Whether the library holds the file at `path`, or the book it is a page of.
+    fn held(&self, path: &std::path::Path) -> bool {
+        crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
+    }
+
     /// Whether the file at `path` is in a folder added in private mode. What is
     /// made of it stays off the disk after the mode too, as the folder is
     /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
-        self.private_sources.iter().chain(&self.private_looked).any(|dir| path.starts_with(dir))
+        // A page of a book there is not in the folder itself.
+        let looked = || path.ancestors().skip(1).any(|dir| self.private_looked.iter().any(|d| d == dir));
+        self.private_sources.iter().any(|dir| path.starts_with(dir)) || (looked() && !self.held(path))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as
@@ -1491,10 +1505,8 @@ impl Rosier {
             _ => {
                 let mut items = self.lib.items_for(&source);
                 // A hidden file opened from outside, which the folder leaves out.
-                let on = current.as_ref().and_then(|p| self.lib.find(p)).filter(|&i| self.lib.is_hidden(i));
-                let of_it =
-                    |i: &usize| self.lib.path(*i).and_then(|p| p.parent()).map(PathBuf::from).map(PaneSource::Folder);
-                if let Some(i) = on.filter(|i| of_it(i).as_ref() == Some(&source))
+                let asked = self.panes[ix].asked.as_ref().and_then(|f| self.lib.find(f));
+                if let Some(i) = asked.filter(|&i| self.lib.is_hidden(i))
                     && let Err(at) = items.binary_search(&i)
                 {
                     items.insert(at, i);
@@ -1560,6 +1572,7 @@ impl Rosier {
             None if from_grid => self.stacks.opened(&self.shown),
             None => self.lib.items_for(&source),
         };
+        let mut asked = None;
         // A hidden file opened from outside: its folder's list leaves it
         // out, but it is the one asked for (folder lists are in path order,
         // as entry indices are).
@@ -1567,6 +1580,7 @@ impl Rosier {
             && let Err(at) = items.binary_search(&i)
             && matches!(source, PaneSource::Folder(_))
         {
+            asked = self.lib.path(i).map(PathBuf::from);
             items.insert(at, i);
         }
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
@@ -1585,6 +1599,7 @@ impl Rosier {
         pane.open_list(items, pos);
         pane.listed = own_list;
         pane.given = is_given;
+        pane.asked = asked;
         pane.kinds = if from_grid { self.kind } else { KindFilter::All };
         pane.forget_begun();
         pane.jump(pos);
