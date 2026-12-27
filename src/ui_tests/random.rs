@@ -173,7 +173,7 @@ fn right_pictures(h: &mut Harness) {
             let p = &r.panes[ix];
             let e = r.lib.entries.get(p.current()?)?;
             let whole = p.video.is_none() && p.error.is_none() && p.sphere.is_none() && !p.partial;
-            let plain = p.layout.is_none_or(|l| !l.vertical) && !r.crop_margins && p.fade_from.is_none();
+            let plain = p.layout.is_none_or(|l| !l.vertical) && p.fade_from.is_none();
             let here = |e: &crate::media::Entry| {
                 std::fs::metadata(&e.path).is_ok_and(|m| {
                     crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e))
@@ -191,13 +191,14 @@ fn right_pictures(h: &mut Harness) {
             if p.book.is_none() && !pages.iter().all(here) {
                 return None;
             }
-            Some((pages, rtl, p.frame_long, p.frame.clone()?))
+            let crop = r.crops(ix) && r.book_view(ix).is_some();
+            Some((pages, rtl, crop, p.frame_long, p.frame.clone()?))
         };
         (0..r.panes.len()).map(one).collect::<Vec<_>>()
     });
     right_columns(h);
-    for (ix, (pages, rtl, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
-        let Ok(read) = crate::viewer::decode::decode_pages(&pages, rtl, long, false) else { continue };
+    for (ix, (pages, rtl, crop, long, frame)) in shown.into_iter().enumerate().filter_map(|(ix, s)| Some((ix, s?))) {
+        let Ok(read) = crate::viewer::decode::decode_pages(&pages, rtl, long, crop) else { continue };
         let of = |frame: &gpui::RenderImage| {
             let size = frame.size(0);
             colors(frame.as_bytes(0).unwrap(), i32::from(size.width) as usize, i32::from(size.height) as usize)
@@ -694,6 +695,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             });
             format!("favorite {i}")
         }
+        62 | 63 => {
+            // The margins of one book, or of all.
+            let one = rng.below(2) == 0;
+            h.update(|r, cx| if one { r.crop_book(r.focused, cx) } else { r.toggle_crop(cx) });
+            format!("margins of {}", if one { "one" } else { "all" })
+        }
         19 => {
             h.update(|r, cx| r.toggle_split_wide(cx));
             "split wide".into()
@@ -1098,6 +1105,17 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     for i in 0..3u8 {
         picture(&dir.0.join(format!("Downloads/dl_{i}.png")), 20, 20, i);
     }
+    // Pages with white margins, of different widths.
+    let framed = |edge: u32| {
+        let page = image::RgbImage::from_fn(60, 90, |x, y| {
+            let inside = (edge..60 - edge).contains(&x) && (edge..90 - edge).contains(&y);
+            image::Rgb(if inside { [40, 90, 160] } else { [255; 3] })
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        page.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    };
+    comic(&src.join("books/three.cbz"), [8, 14, 20, 11].map(framed).into_iter());
     let hushed = dir.0.join("Hushed");
     for (k, name) in ["a.png", "b.png", ".dot.png"].iter().enumerate() {
         picture(&hushed.join(name), 30, 20, k as u8 * 60);

@@ -428,9 +428,12 @@ impl Rosier {
                     keep
                 });
                 let same = self.panes[ix].items.iter().map(|&i| (i, i)).collect();
+                let pair = self.pair_shown(ix);
                 if self.refresh_pane_items(ix, cur, None, kept, &same) {
                     self.panes[ix].shown = None;
                     self.load_current(ix, cx);
+                } else {
+                    self.pair_again(ix, pair, cx);
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.

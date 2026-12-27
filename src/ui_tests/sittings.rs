@@ -714,3 +714,35 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
     assert!(column_is_whole(&mut h, 0));
 }
+
+/// The favorites as a column in one pane and side by side in another. One added or
+/// taken out elsewhere is read there at once.
+#[gpui::test]
+fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let find = |h: &mut Harness, k: usize| {
+        h.read(|r| r.lib.find(&r.lib.sources[0].path.join(format!("trip/img_{k}.jpg"))).unwrap())
+    };
+    let i: Vec<usize> = (0..5).map(|k| find(&mut h, k)).collect();
+    h.update(|r, cx| {
+        r.toggle_favorite(i[0], cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.set_split(2, cx);
+        r.play_in_pane(0, i[0], cx);
+        r.set_layout(0, column(), cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.play_in_pane(1, i[0], cx);
+        r.set_layout(1, Some(crate::book::Layout { vertical: false, spread: true, ..column().unwrap() }), cx);
+    });
+    h.settle();
+    assert!(h.read(|r| r.panes.iter().all(|p| p.source == Some(PaneSource::Favorites))));
+    let alone = h.read(|r| r.panes[1].full);
+    h.update(|r, cx| r.toggle_favorite(i[1], cx));
+    h.settle();
+    assert!(column_is_whole(&mut h, 0), "added");
+    assert_eq!(h.read(|r| r.pair_shown(1).unwrap().len()), 2);
+    assert_ne!(h.read(|r| r.panes[1].full), alone);
+    h.update(|r, cx| r.toggle_favorite(i[1], cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[1].full), alone);
+}
