@@ -299,6 +299,7 @@ fn sync_scan_since(
         let mut rename = tx.prepare("UPDATE item SET path = ?2 WHERE id = ?1")?;
         let mut rename_recent = tx.prepare("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?;
         let mut rename_layout = tx.prepare("UPDATE OR REPLACE book_layout SET path = ?2 WHERE path = ?1")?;
+        let mut rename_colors = tx.prepare("UPDATE OR REPLACE folder_color SET path = ?2 WHERE path = ?1")?;
         for e in scanned {
             let kind = kind_code(e.kind);
             let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -328,6 +329,7 @@ fn sync_scan_since(
                 }
                 for (was, now) in crate::recent::renamed_folders(&blob_path(old.clone()), &e.path) {
                     rename_layout.execute(params![path_blob(was), path_blob(now)])?;
+                    rename_colors.execute(params![path_blob(was), path_blob(now)])?;
                 }
                 stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
                 stats.renamed.push((blob_path(old), e.path.clone()));
@@ -1128,6 +1130,11 @@ mod tests {
         }
         set_layout(&c, &src.path.join("trip"), Some(5)).unwrap();
         set_layout(&c, &src.path.join("all"), Some(6)).unwrap();
+        for (name, color) in [("trip", 1), ("trip", 3), ("all", 2)] {
+            let path = src.path.join(name);
+            c.execute("INSERT INTO folder_color (path, color) VALUES (?1, ?2)", params![path_blob(&path), color])
+                .unwrap();
+        }
         std::fs::rename(folder.join("all"), folder.join("All")).unwrap();
         std::fs::rename(folder.join("trip"), folder.join("Trip")).unwrap();
         std::fs::rename(folder.join("vol.cbz"), folder.join("Vol.cbz")).unwrap();
@@ -1138,5 +1145,12 @@ mod tests {
         // So is the way its pictures were read.
         let kept = [("Trip", 5), ("All", 6)].map(|(name, bits)| (src.path.join(name), bits));
         assert_eq!(layouts(&c).unwrap(), std::collections::HashMap::from(kept));
+        // And its colors.
+        let colors = |name: &str| -> Vec<i64> {
+            let mut of = c.prepare("SELECT color FROM folder_color WHERE path = ?1 ORDER BY color").unwrap();
+            let path = src.path.join(name);
+            of.query_map([path_blob(&path)], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!((colors("Trip"), colors("All"), colors("trip")), (vec![1, 3], vec![2], vec![]));
     }
 }

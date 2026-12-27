@@ -431,12 +431,16 @@ impl Rosier {
         for k in 0..self.panes.len() {
             let Some(book) = self.panes[k].book.as_mut().filter(|o| o.entry == b) else { continue };
             book.peek(None);
-            let before = self.panes[k].orig_page(self.panes[k].page);
+            let (before, scroll) = (self.panes[k].orig_page(self.panes[k].page), self.panes[k].scroll);
             self.cut_again(k);
             self.reload_current(k, cx);
-            // The page that came up instead was seen in this mode.
             let p = &mut self.panes[k];
-            p.opened_private |= self.private && p.orig_page(p.page) != before;
+            if p.orig_page(p.page) == before {
+                p.scroll = scroll;
+            } else {
+                // The page that came up instead was seen in this mode.
+                p.opened_private |= self.private;
+            }
         }
         self.save(crate::app::Mark::Shift(path, shift));
     }

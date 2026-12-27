@@ -623,3 +623,17 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), [Color::Red]);
 }
+
+/// A folder hidden while the keys are on it hands them to a row that shows.
+#[gpui::test]
+fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
+    h.keys("tab");
+    assert_eq!(h.read(|r| r.side_cursor.clone()), Some(Scope::Folder(trip.clone())));
+    h.update(|r, cx| r.set_hidden(trip.clone(), true, cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.excluded.contains(&trip)).then_some(())).is_some());
+    h.settle();
+    assert!(h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.side_cursor.as_ref())), "on no row");
+}

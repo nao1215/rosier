@@ -189,12 +189,10 @@ impl Rosier {
                 .child(icon(Icon::Pip, 16.0, theme::accent()))
                 .child(div().flex_grow_1().child(t("grid.pip_banner")))
                 .child(segmented().children((0..self.panes.len()).map(|k| {
-                    segment(("pip-target", k), self.focused == k).h(px(22.0)).child((k + 1).to_string()).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.set_focus(k);
-                            cx.notify();
-                        }),
-                    )
+                    segment(("pip-target", k), self.focused == k)
+                        .h(px(22.0))
+                        .child((k + 1).to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
                 })))
         });
         let banner = self.picking_for.map(|ix| {

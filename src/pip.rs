@@ -515,6 +515,19 @@ mod x11 {
     }
 }
 
+/// Closes picture in picture when the main `window` is closed, however that is
+/// done. It would be left with no library to go back to.
+pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gpui::App) {
+    let rosier = rosier.downgrade();
+    window.on_window_should_close(cx, move |_, cx| {
+        let pip = rosier.update(cx, |r, _| r.pip.take()).ok().flatten();
+        if let Some(pip) = pip {
+            let _ = pip.update(cx, |_, window, _| window.remove_window());
+        }
+        true
+    });
+}
+
 /// The KWin script that keeps the window titled `title` above the others,
 /// on every desktop and out of the task bar.
 fn kwin_script(title: &str) -> String {

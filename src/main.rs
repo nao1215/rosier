@@ -324,6 +324,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
                     r
                 });
+                pip::closes_with(&view, window, cx);
                 let focus = view.read(cx).focus.clone();
                 window.focus(&focus, cx);
                 #[cfg(feature = "devtools")]
