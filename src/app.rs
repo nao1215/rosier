@@ -25,6 +25,7 @@ mod page_thumbs;
 mod presses;
 pub(crate) mod readers;
 mod recent;
+mod rescan;
 mod restore;
 mod sidebar;
 mod split;
