@@ -535,6 +535,12 @@ impl Archive {
         }
     }
 
+    /// A PDF's outline. None for archives that are not PDFs.
+    pub(crate) fn pdf_contents(&self) -> Option<Vec<crate::contents::Chapter>> {
+        let Inner::Pdf { pdf, .. } = &self.0 else { return None };
+        Some(crate::contents::of_pdf(pdf))
+    }
+
     /// The bytes of file `name`, if it is no larger than `max` bytes.
     pub(crate) fn read(&mut self, name: &str, max: u64) -> Result<Vec<u8>> {
         Ok(self.picture(name, max)?.into_bytes())

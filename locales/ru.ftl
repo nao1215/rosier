@@ -251,6 +251,7 @@ fit-sharp = Повышать резкость при увеличении
 tip-fit = Как снимок заполняет панель
 tip-book = Режим книги
 tip-bookmarks = Закладки
+tip-contents = Содержание
 tip-bookmark = Добавить закладку на эту страницу
 motion-live = LIVE
 book-off = По одному

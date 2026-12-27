@@ -42,13 +42,111 @@ pub fn attr(tag: &str, name: &str) -> Option<String> {
     None
 }
 
+/// A piece of XML, in its order. Names are without the namespace before them.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Part<'a> {
+    /// `<name ...>`, with the tag's text past the name. `<name/>` has a `Close`
+    /// after it too.
+    Open(&'a str, &'a str),
+    Close(&'a str),
+    Text(std::borrow::Cow<'a, str>),
+}
+
+/// The tags of `xml` and the text between them. Comments and declarations are
+/// left out.
+pub fn parts(xml: &str) -> Vec<Part<'_>> {
+    let local = |name: &'_ str| -> usize { name.find(':').map_or(0, |at| at + 1) };
+    let (mut found, mut rest) = (Vec::new(), xml);
+    while !rest.is_empty() {
+        let Some(text) = rest.find('<') else {
+            found.push(Part::Text(unescaped(rest)));
+            break;
+        };
+        if text > 0 {
+            found.push(Part::Text(unescaped(&rest[..text])));
+        }
+        rest = &rest[text..];
+        let end = if rest.starts_with("<!--") { "-->" } else { ">" };
+        let Some(at) = rest.find(end) else { break };
+        let tag = &rest[1..at];
+        rest = &rest[at + end.len()..];
+        if tag.starts_with(['!', '?']) {
+            continue;
+        }
+        if let Some(name) = tag.strip_prefix('/') {
+            let name = name.trim_end();
+            found.push(Part::Close(&name[local(name)..]));
+            continue;
+        }
+        let name = &tag[..tag.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(tag.len())];
+        found.push(Part::Open(&name[local(name)..], &tag[name.len()..]));
+        if tag.ends_with('/') {
+            found.push(Part::Close(&name[local(name)..]));
+        }
+    }
+    found
+}
+
 fn unescape(s: &str) -> String {
-    s.replace("&amp;", "&")
+    unescaped(s).into_owned()
+}
+
+/// `s` with its character references read. One that is not known stays.
+fn unescaped(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('&') {
+        return s.into();
+    }
+    let (mut out, mut rest) = (String::with_capacity(s.len()), s);
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let read = rest.find(';').and_then(|end| Some((character(&rest[1..end])?, end + 1)));
+        let (c, len) = read.unwrap_or(('&', 1));
+        out.push(c);
+        rest = &rest[len..];
+    }
+    out.push_str(rest);
+    out.into()
+}
+
+fn character(name: &str) -> Option<char> {
+    match name {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        "nbsp" => Some('\u{a0}'),
+        _ => {
+            let number = name.strip_prefix('#')?;
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => number.parse(),
+            };
+            char::from_u32(code.ok()?)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gives_tags_and_text_in_order() {
+        let xml = "<?xml?><a:b x='1'>1 &lt; 2 &#x41;&#66; &no; &<!-- <c> --><d/></a:b >";
+        let want = [
+            Part::Open("b", " x='1'"),
+            Part::Text("1 < 2 AB &no; &".into()),
+            Part::Open("d", "/"),
+            Part::Close("d"),
+            Part::Close("b"),
+        ];
+        assert_eq!(parts(xml), want);
+        for torn in ["<", "<a", "</", "<!--", "a&", "&#;", "<:>"] {
+            let _ = parts(torn);
+        }
+    }
 
     #[test]
     fn finds_start_tags_by_their_name() {

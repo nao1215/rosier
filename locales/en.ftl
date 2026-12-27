@@ -250,6 +250,7 @@ fit-sharp = Sharpen when enlarged
 tip-fit = How the picture fits the pane
 tip-book = Book view
 tip-bookmarks = Bookmarks
+tip-contents = Table of contents
 tip-bookmark = Bookmark this page
 motion-live = LIVE
 book-off = One item at a time

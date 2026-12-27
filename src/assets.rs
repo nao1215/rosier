@@ -67,6 +67,7 @@ icons! {
     Chevron => "chevron",
     CircleDashed => "circle-dashed",
     Close => "close",
+    Contents => "contents",
     External => "external",
     Fade => "fade",
     Film => "film",

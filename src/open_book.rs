@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use crate::book::Says;
+use crate::contents::Chapter;
 
 #[derive(Clone, Debug)]
 pub struct OpenBook {
@@ -23,6 +24,8 @@ pub struct OpenBook {
     numbers: Vec<usize>,
     /// What the book says of its layout. What the user chose comes first.
     says: Says,
+    /// Its table of contents, read once it is open. Empty when it has none.
+    contents: Arc<Vec<Chapter>>,
 }
 
 impl OpenBook {
@@ -30,7 +33,8 @@ impl OpenBook {
     pub fn new(entry: usize, pages: Vec<String>, wide: Vec<bool>, says: Says) -> Self {
         let (own, own_wide) = (Arc::new(pages), Arc::new(wide));
         let (pages, wide) = (own.clone(), own_wide.clone());
-        let mut book = OpenBook { entry, own, own_wide, pages, wide, numbers: Vec::new(), says };
+        let mut book =
+            OpenBook { entry, own, own_wide, pages, wide, numbers: Vec::new(), says, contents: Arc::default() };
         book.says.settle(&book.own_wide);
         book
     }
@@ -40,6 +44,22 @@ impl OpenBook {
     pub fn learn_wide(&mut self, wide: Vec<bool>) {
         self.own_wide = Arc::new(wide);
         self.says.settle(&self.own_wide);
+    }
+
+    /// Takes its table of contents.
+    pub fn learn_contents(&mut self, contents: Vec<Chapter>) {
+        self.contents = Arc::new(contents);
+    }
+
+    pub fn contents(&self) -> &Arc<Vec<Chapter>> {
+        &self.contents
+    }
+
+    /// The line of its table that its own page `page` is under, the last that
+    /// starts there or before.
+    pub fn chapter_at(&self, page: usize) -> Option<usize> {
+        let before = self.contents.iter().enumerate().filter(|(_, c)| c.page <= page);
+        before.max_by_key(|&(k, c)| (c.page, k)).map(|(k, _)| k)
     }
 
     /// Has each wide page on screen as its two halves in reading order, or

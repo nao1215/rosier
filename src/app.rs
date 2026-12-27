@@ -361,6 +361,8 @@ pub struct Rosier {
     /// blue over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
     /// Small pictures of bookmarked pages for the book menu, by page path.
+    /// How far the open table of contents is scrolled.
+    pub(crate) contents_scroll: gpui::ScrollHandle,
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
@@ -723,6 +725,7 @@ impl Rosier {
             fade: true,
             show_info: false,
             show_clipping: false,
+            contents_scroll: gpui::ScrollHandle::new(),
             bookmark_thumbs: HashMap::new(),
             sync_view: false,
             sync_settings: false,

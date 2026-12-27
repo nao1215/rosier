@@ -32,6 +32,7 @@ fn is_page(name: &str) -> bool {
 
 use crate::archive::PageSize;
 use crate::archive::{Archive, Picture};
+use crate::contents::Chapter;
 use crate::prefs::{FirstBook, FirstView};
 use crate::xml::{attr, tags};
 
@@ -300,6 +301,36 @@ pub(crate) fn says(path: &Path, comic: Option<&crate::comic_info::ComicInfo>) ->
         // Read again from the start for each file, as a solid 7z, no EPUB is.
         let epub = names.iter().any(|n| n == CONTAINER) && !a.starts_over();
         Ok(epub.then(|| epub_spine(&mut a, &names)).flatten().map_or_default(Spine::says))
+    })
+    .unwrap_or_default()
+}
+
+/// The table of contents of the book at `path`, in its own page numbers. Empty
+/// for a book without one, which goes for all but EPUBs and PDFs.
+pub(crate) fn contents(path: &Path) -> Vec<Chapter> {
+    crate::decoder::guard(path, || {
+        let shared = open(path, None)?;
+        let mut a = lock(&shared)?;
+        if let Some(chapters) = a.pdf_contents() {
+            return Ok(chapters);
+        }
+        let names = a.names();
+        // As in `says`.
+        if !names.iter().any(|n| n == CONTAINER) || a.starts_over() {
+            return Ok(Vec::new());
+        }
+        let Some(spine) = epub_spine(&mut a, &names) else { return Ok(Vec::new()) };
+        let Some((table, xml)) = spine.table.as_ref().and_then(|t| Some((t, read_text(&mut a, t)?))) else {
+            return Ok(Vec::new());
+        };
+        let dir = table.rsplit_once('/').map_or("", |(d, _)| d);
+        let page_of = |link: &str| {
+            let to = join(dir, link);
+            let page = spine.docs.iter().find(|(doc, _)| *doc == to).map(|(_, page)| *page);
+            page.filter(|&page| page < spine.pages.len())
+        };
+        let ncx = table.to_ascii_lowercase().ends_with(".ncx");
+        Ok(if ncx { crate::contents::of_ncx(&xml, page_of) } else { crate::contents::of_nav(&xml, page_of) })
     })
     .unwrap_or_default()
 }
@@ -686,6 +717,11 @@ struct Spine {
     pages: Vec<String>,
     places: Vec<(Option<usize>, Option<Side>)>,
     rtl: Option<bool>,
+    /// Each document with the page it shows, or the next one for one without a
+    /// picture.
+    docs: Vec<(String, usize)>,
+    /// The table of contents, its navigation document or its NCX file.
+    table: Option<String>,
 }
 
 impl Spine {
@@ -730,10 +766,18 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             _ => None,
         })
     };
-    let (mut out, mut places) = (Vec::new(), Vec::new());
+    // The navigation document, before the NCX file kept for old readers.
+    let table = |kind: fn(&str) -> bool| {
+        let href = tags(&opf, "item").find(|item| kind(item)).and_then(|item| attr(item, "href"));
+        href.map(|href| join(base, &href))
+    };
+    let table = table(|item| attr(item, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav")))
+        .or_else(|| table(|item| attr(item, "media-type").is_some_and(|m| m == "application/x-dtbncx+xml")));
+    let (mut out, mut places, mut docs) = (Vec::new(), Vec::new(), Vec::new());
     for itemref in tags(&opf, "itemref") {
         let Some(idref) = attr(itemref, "idref") else { continue };
         let Some((_, href)) = manifest.iter().find(|(id, _)| *id == idref) else { continue };
+        docs.push((href.clone(), out.len()));
         if is_page(href) {
             places.push((Some(out.len()), side(itemref)));
             out.push(href.clone());
@@ -755,7 +799,7 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             None => {}
         }
     }
-    Some(Spine { pages: out, places, rtl })
+    Some(Spine { pages: out, places, rtl, docs, table })
 }
 
 /// A URL path with its percent-escapes ("%20", "caf%C3%A9") decoded. A "%"
@@ -1538,7 +1582,8 @@ pub(crate) mod tests {
                 places.push(((!c.is_uppercase()).then_some(pages), side));
                 pages += usize::from(!c.is_uppercase());
             }
-            let mut says = Spine { pages: vec![String::new(); pages], places, rtl }.says();
+            let mut says =
+                Spine { pages: vec![String::new(); pages], places, rtl, docs: Vec::new(), table: None }.says();
             says.settle(&(0..pages).map(|k| wide.contains(&k)).collect::<Vec<_>>());
             (says.cover, says.alone.iter().copied().collect::<Vec<_>>())
         };
@@ -1601,6 +1646,12 @@ pub(crate) mod tests {
 
     /// The same with `more` in its catalog.
     fn pdf_saying(path: &Path, pages: usize, size: (u32, u32), more: &str) {
+        pdf_with(path, pages, size, more, &[]);
+    }
+
+    /// The same with the objects `extra` too, numbered on from the last page's,
+    /// which is `3 + pages`. The first page is object 4.
+    pub fn pdf_with(path: &Path, pages: usize, size: (u32, u32), more: &str, extra: &[&str]) {
         let (w, h) = size;
         let mut objs: Vec<String> = vec![
             format!("<< /Type /Catalog /Pages 2 0 R {more} >>"),
@@ -1620,6 +1671,7 @@ pub(crate) mod tests {
                  /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>"
             ));
         }
+        objs.extend(extra.iter().map(|o| o.to_string()));
         let mut out = String::from("%PDF-1.4\n");
         let mut offsets = Vec::new();
         for (k, o) in objs.iter().enumerate() {
@@ -1633,6 +1685,76 @@ pub(crate) mod tests {
         }
         out += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1);
         std::fs::write(path, out).unwrap();
+    }
+
+    /// A PDF of ten pages whose outline goes to them in every way there is.
+    pub fn pdf_with_contents(path: &Path) {
+        let extra = [
+            // 14: the outline. 15 to 19: its lines, the third inside the second.
+            "<< /First 15 0 R /Last 19 0 R /Count 5 >>",
+            "<< /Title (Cover) /Next 16 0 R /Dest [4 0 R /Fit] >>",
+            "<< /Title <FEFF7B2C00318A71> /First 17 0 R /Next 18 0 R /A << /S /GoTo /D [6 0 R /XYZ 0 0 0] >> >>",
+            "<< /Title (By name) /Dest (four) >>",
+            "<< /Title (A site) /Next 19 0 R /A << /S /URI /URI (https://example.com) >> >>",
+            // Its next is the first again.
+            "<< /Title (Old name) /Next 15 0 R /Dest /nine >>",
+            // 20: names, as a tree. 21: its leaf.
+            "<< /Kids [21 0 R 20 0 R] >>",
+            "<< /Names [(four) << /D [7 0 R /Fit] >> (none) [99 0 R /Fit]] >>",
+        ];
+        let more = "/Outlines 14 0 R /Names << /Dests 20 0 R >> /Dests << /nine [12 0 R /Fit] >>";
+        pdf_with(path, 10, (60, 90), more, &extra);
+    }
+
+    #[test]
+    fn a_pdf_gives_its_outline() {
+        let dir = TempDir::new("outline");
+        let pdf = dir.join("a.pdf");
+        pdf_with_contents(&pdf);
+        let found = contents(&pdf);
+        let lines: Vec<_> = found.iter().map(|c| (c.title.as_str(), c.page, c.depth)).collect();
+        assert_eq!(lines, [("Cover", 0, 0), ("第1話", 2, 0), ("By name", 3, 1), ("Old name", 8, 0)]);
+        let plain = dir.join("b.pdf");
+        pdf_of(&plain, 2);
+        assert!(contents(&plain).is_empty());
+    }
+
+    #[test]
+    fn an_epub_gives_its_table_of_contents() {
+        let dir = TempDir::new("epubtoc");
+        let container = br#"<container><rootfiles><rootfile full-path="O/c.opf"/></rootfiles></container>"#;
+        let nav = br#"<html><body><nav epub:type="toc"><ol><li><a href="../t/p1.xhtml#x">One</a></li>
+            <li><a href="../t/words.xhtml">Words</a></li><li><a href="../t/gone.xhtml">Gone</a></li></ol></nav></body></html>"#;
+        let ncx = br#"<ncx><navMap><navPoint><navLabel><text>Old</text></navLabel><content src="t/p2.xhtml"/></navPoint></navMap></ncx>"#;
+        for (name, new, want) in [("new", true, vec![("One", 0), ("Words", 1)]), ("old", false, vec![("Old", 1)])] {
+            let item = if new { r#"<item id="n" href="n/nav.xhtml" properties="nav"/>"# } else { "" };
+            let opf = format!(
+                r#"<package><manifest>{item}<item id="x" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                <item id="a" href="t/p1.xhtml"/><item id="w" href="t/words.xhtml"/><item id="b" href="t/p2.xhtml"/></manifest>
+                <spine toc="x"><itemref idref="a"/><itemref idref="w"/><itemref idref="b"/></spine></package>"#
+            );
+            let epub = dir.join(format!("{name}.epub"));
+            zip_of(
+                &epub,
+                &[
+                    (CONTAINER, container),
+                    ("O/c.opf", opf.as_bytes()),
+                    ("O/n/nav.xhtml", nav),
+                    ("O/toc.ncx", ncx),
+                    ("O/t/p1.xhtml", br#"<img src="../i/1.jpg"/>"#),
+                    ("O/t/words.xhtml", b"<p>Only words</p>"),
+                    ("O/t/p2.xhtml", br#"<img src="../i/2.jpg"/>"#),
+                    ("O/i/1.jpg", b"1"),
+                    ("O/i/2.jpg", b"2"),
+                ],
+            );
+            let found = contents(&epub);
+            let lines: Vec<_> = found.iter().map(|c| (c.title.as_str(), c.page)).collect();
+            assert_eq!(lines, want, "{name}");
+        }
+        let zip = dir.join("a.cbz");
+        zip_of(&zip, &[("1.jpg", b"1")]);
+        assert!(contents(&zip).is_empty());
     }
 
     #[test]

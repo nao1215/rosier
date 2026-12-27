@@ -250,6 +250,7 @@ fit-sharp = Beim Vergrößern schärfen
 tip-fit = Wie das Bild den Bereich füllt
 tip-book = Buchansicht
 tip-bookmarks = Lesezeichen
+tip-contents = Inhaltsverzeichnis
 tip-bookmark = Lesezeichen für diese Seite
 motion-live = LIVE
 book-off = Einzeln
