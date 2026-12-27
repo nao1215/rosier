@@ -120,8 +120,11 @@ impl Rosier {
                 now.panes = before.panes;
             }
             before => {
+                self.not_back.retain(|place| !self.panes.iter().any(|p| p.place == *place && p.source.is_some()));
+                let kept: Vec<bool> =
+                    self.panes.iter().zip(&looked).map(|(p, l)| *l || self.not_back.contains(&p.place)).collect();
                 for (ix, p) in self.panes.iter().enumerate() {
-                    if looked[ix] {
+                    if kept[ix] {
                         now.panes[ix] = self.panes_before.get(&p.place).cloned();
                     } else if let Some(state) = now.panes[ix].clone() {
                         self.panes_before.insert(p.place, state);
@@ -130,8 +133,8 @@ impl Rosier {
                     }
                 }
                 if let Some(before) = before {
-                    let others = now.panes.iter().zip(&looked).any(|(state, looked)| state.is_some() && !looked);
-                    now.in_player = before.in_player || (now.in_player && others);
+                    let others = now.panes.iter().zip(&kept).any(|(state, kept)| state.is_some() && !kept);
+                    now.in_player = if others { now.in_player } else { before.in_player };
                 }
             }
         }
@@ -214,7 +217,7 @@ impl Rosier {
             // one it began in is in its own folder.
             if !listed
                 && at(&items).is_none()
-                && let Some(folder) = file.and_then(|i| self.lib.opened_as(i))
+                && let Some(folder) = file.and_then(|i| self.lib.path(i)?.parent())
             {
                 let own = PaneSource::Folder(folder.to_path_buf());
                 let there = self.lib.items_for(&own);

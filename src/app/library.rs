@@ -382,6 +382,7 @@ impl Rosier {
                             this.probe_durations(cx);
                             this.read_taken(cx);
                             this.read_shapes(cx);
+                            this.read_prompts(cx);
                         }
                         if let Some(e) = failed {
                             // Over the count of files, which would hide it.

@@ -236,6 +236,56 @@ fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
     assert_eq!(shown, [Some(trip.join("img_1.jpg")), Some(trip.join("img_2.jpg")), None, None]);
 }
 
+/// Two panes, and rosier started with a file from outside in the first. The
+/// second one is empty then, and what both showed is there at the next start.
+#[gpui::test]
+fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    h.keys("2");
+    for (ix, name) in ["img_1.jpg", "img_2.jpg"].into_iter().enumerate() {
+        let path = trip.join(name);
+        let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+        h.update(|r, cx| r.play_in_pane(ix, i, cx));
+    }
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, _| r.save_session());
+    let file = h._dir.0.join("Downloads/a.png");
+    picture(&file, 20, 20, 1);
+    let mut h = Harness::open_in(cx, h.close(), vec![file]);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes.iter().any(|p| r.looking_at(p))).then_some(())).is_some());
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes[0].current().is_some()).then_some(())).is_some());
+    let shown = h.read(|r| -> Vec<Option<PathBuf>> {
+        r.panes.iter().map(|p| p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).collect()
+    });
+    assert_eq!(shown, [Some(trip.join("img_1.jpg")), Some(trip.join("img_2.jpg"))]);
+    assert_eq!(h.read(|r| r.screen), Screen::Browse, "as rosier was left before the file");
+}
+
+/// Left from the library, rosier starts in it, also with a file from outside
+/// in one pane and a photo of the library in the other.
+#[gpui::test]
+fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.keys("2");
+    let file = h._dir.0.join("Downloads/a.png");
+    picture(&file, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.looking_at(&r.panes[0])).then_some(())).is_some());
+    let i = h.read(|r| r.lib.find(&photo)).unwrap_or(i);
+    h.update(|r, cx| r.play_in_pane(1, i, cx));
+    h.update(|r, _| r.save_session());
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes[1].current().is_some()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+}
+
 /// A folder looked at, then added to the library and scanned, leaves no copy.
 /// Its files are the library's only, so one deleted afterwards is gone from the
 /// lists, not kept by the copy made when it was looked at.

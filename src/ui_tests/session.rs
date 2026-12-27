@@ -431,3 +431,33 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
     let source = crate::pane::PaneSource::Folder(file.parent().unwrap().to_path_buf());
     assert_eq!(h.read(|r| r.panes[0].source.clone()), Some(source));
 }
+
+/// The same for a comic, which counts as a folder of its own.
+#[gpui::test]
+fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let books = h.read(|r| r.lib.sources[0].path.join("zz"));
+    std::fs::create_dir_all(&books).unwrap();
+    comic(&books.join("one.cbz"), (1..=3).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let path = books.join("one.cbz");
+    assert!(h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).is_some());
+    h.keys("end left enter");
+    for _ in 0..20 {
+        if h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(path.as_path())) {
+            break;
+        }
+        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    }
+    assert!(h.read(|r| r.panes[0].listed));
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.save_session();
+    });
+    let mut h = h.restart(cx);
+    h.wait_for(|r| r.panes[0].source.is_some().then_some(()));
+    let on = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(on, Some(path));
+}
