@@ -11,6 +11,15 @@ use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::{db, i18n, watch};
 
+/// Which panes go through what the library lists (see `Rosier::following`).
+#[derive(Default)]
+struct Following {
+    /// What it listed then.
+    scope: Option<Scope>,
+    panes: Vec<usize>,
+    aside: Vec<usize>,
+}
+
 impl Rosier {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
     /// one above it that is still there. It stayed on "Nothing here matches"
@@ -488,6 +497,49 @@ impl Rosier {
         .detach();
     }
 
+    /// The panes that go through what the library lists now, and the places of
+    /// those set aside that do.
+    fn following(&self) -> Following {
+        if !self.panes.iter().any(|p| p.listed) && self.set_aside.is_empty() {
+            return Following::default();
+        }
+        let list = self.stacks.opened(&self.shown);
+        let panes = (0..self.panes.len()).filter(|&ix| self.panes[ix].goes_through(&list)).collect();
+        let aside = self.set_aside.iter().filter(|(_, a)| a.goes_through(&list)).map(|(place, _)| *place).collect();
+        Following { scope: Some(self.scope.clone()), panes, aside }
+    }
+
+    /// Has the panes that went through the library's list take in the files new
+    /// to it. What each shows stays.
+    fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
+        // Its folder went, and the library lists another.
+        if following.scope.as_ref() != Some(&self.scope) {
+            return;
+        }
+        let list = self.stacks.opened(&self.shown);
+        for place in following.aside {
+            if let Some(aside) = self.set_aside.get_mut(&place) {
+                aside.take_in(&list);
+            }
+        }
+        for ix in following.panes {
+            let p = &self.panes[ix];
+            if !p.listed || p.source.is_none() {
+                continue;
+            }
+            let (pair, files) = (self.pair_shown(ix), p.items.len());
+            self.panes[ix].take_in(&list);
+            if self.panes[ix].items.len() == files || self.pair_again(ix, pair, cx) {
+                continue;
+            }
+            if self.strip_at(ix).is_some() {
+                self.fill_strip(ix, cx);
+            } else if self.panes[ix].shown.is_some() {
+                self.prefetch(ix, cx);
+            }
+        }
+    }
+
     /// Applies `update` to the library. The selection and the panes keep
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, update: impl FnOnce(&mut Library), cx: &mut Context<Self>) {
@@ -501,6 +553,7 @@ impl Rosier {
         let old_top = self.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
         let old_scroll = self.scroll_top();
         let old = self.lib.entries.clone();
+        let following = self.following();
         update(&mut self.lib);
         // The file each pane is on, by its name now (it may have been renamed
         // in case only).
@@ -655,6 +708,7 @@ impl Rosier {
         }
         self.leave_gone_folder();
         self.recompute_shown();
+        self.take_in_new(following, cx);
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
         if self.screen == Screen::Split
