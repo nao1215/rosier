@@ -675,88 +675,6 @@ impl Rosier {
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
         let side = self.cell_w - theme::TILE_GAP;
         let (tile_w, px_size) = self.tile_size_of(i);
-        // A video that plays shows in place of its still.
-        let playing = self.tile_frame(i);
-        let thumb = match playing.or(self.thumbs.get(i)) {
-            Some(image) => {
-                // Cover: the shorter side fills the tile and the tile clips
-                // the rest. Sized by hand; object_fit did not constrain.
-                let sz = image.size(0);
-                let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
-                // 2 px over on every side: the GPU samples the outermost
-                // texels of a scaled sprite together with its neighbor in
-                // the texture atlas, which showed as a line of another
-                // picture's color along the tile's edge (and differed from
-                // one Mesa build to the next). The tile clips the overscan.
-                // A book flipping under the pointer shows each page whole,
-                // in either layout: covered, a page as tall as its frame lost
-                // the overscan's 2 px at its edges.
-                let whole = playing.is_some() && entry.kind == Kind::Book;
-                let scale = tile_scale(tile_w, side, w, h, whole);
-                let (iw, ih) = (w * scale, h * scale);
-                let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
-                if self.justified {
-                    // Placed by hand in the middle: flex centering put a
-                    // picture taller than its tile at the top, cropping its
-                    // bottom only. (Square tiles overscan 4 px and keep
-                    // that, so their approved shots stay as they are.)
-                    pic.absolute().left(px((tile_w - iw) / 2.0)).top(px((side - ih) / 2.0)).into_any_element()
-                } else {
-                    pic.into_any_element()
-                }
-            }
-            None if self.thumbs.failed(i) => {
-                div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
-            }
-            None => div().into_any_element(),
-        };
-        // Videos show their length and books their page count once known;
-        // how far a video was watched runs along the bottom edge.
-        let badge = match entry.kind {
-            // A check after it when it was watched to its end.
-            Kind::Video => {
-                Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock)).children(self.finished_check(
-                    i,
-                    &file,
-                    "tip.watched",
-                    cx,
-                )))
-            }
-            // Books: a book mark with the page count once it is known.
-            // A small pink bookmark after it when a page is bookmarked, and a
-            // check when it was read to its end.
-            Kind::Book => Some(
-                tile_badge(
-                    Icon::Book,
-                    12.0,
-                    self.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
-                )
-                .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
-                    d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
-                })
-                .children(self.finished_check(i, &file, "tip.finished", cx)),
-            ),
-            // How many photos of a burst the tile stands for, or that it is
-            // also for a photo's RAW file.
-            Kind::Image => match self.stacks.burst(i) {
-                Some(photos) => Some(tile_badge(Icon::Library, 14.0, Some(crate::i18n::thousands(photos.len())))),
-                None => self.stacks.has_raw(i).then(|| {
-                    // Left of the heart and the eye, also on the smallest tile.
-                    let label = if tile_w < RAW_BADGE_ROOM { "RAW" } else { "RAW + JPEG" };
-                    tile_badge(Icon::Image, 12.0, Some(label.into()))
-                }),
-            },
-        };
-        let progress = self.lib.progress(i).map(|f| {
-            div()
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .w_full()
-                .h(px(3.0))
-                .bg(gpui::rgba(0xffffff40))
-                .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
-        });
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
@@ -778,22 +696,6 @@ impl Rosier {
         });
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
-        // Stars, bottom right, for rated files.
-        let stars = self.lib.rating(i);
-        let rating = (stars > 0).then(|| {
-            div()
-                .absolute()
-                .bottom(px(8.0))
-                .right_2()
-                .px_1()
-                .py_0p5()
-                .flex()
-                .flex_row()
-                .gap_0p5()
-                .rounded(px(theme::R_BADGE))
-                .bg(theme::scrim_light())
-                .children((0..stars).map(|_| icon(Icon::StarFill, 10.0, theme::star())))
-        });
         let selected = self.selected == Some(i);
         div()
             .drawn_as(|| format!("tile-{i}"))
@@ -811,11 +713,11 @@ impl Rosier {
             .rounded(px(theme::R_TILE))
             .bg(theme::raised())
             .cursor_pointer()
-            .child(thumb)
+            .child(self.tile_picture(i, tile_w, side))
             .children(veil)
-            .children(badge)
-            .children(progress)
-            .children(rating)
+            .children(self.tile_mark(i, &file, tile_w, cx))
+            .children(self.tile_progress(i, tile_w))
+            .children(self.tile_stars(i))
             .children(always.into_iter().flatten())
             .child(over)
             .children(selected.then(|| {
@@ -852,6 +754,120 @@ impl Rosier {
                 cx.notify();
             }))
             .into_any_element()
+    }
+
+    /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
+    /// its place.
+    fn tile_picture(&self, i: usize, tile_w: f32, side: f32) -> AnyElement {
+        let entry = &self.lib.entries[i];
+        let playing = self.tile_frame(i);
+        match playing.or(self.thumbs.get(i)) {
+            Some(image) => {
+                // Cover: the shorter side fills the tile and the tile clips
+                // the rest. Sized by hand; object_fit did not constrain.
+                let sz = image.size(0);
+                let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                // 2 px over on every side: the GPU samples the outermost
+                // texels of a scaled sprite together with its neighbor in
+                // the texture atlas, which showed as a line of another
+                // picture's color along the tile's edge (and differed from
+                // one Mesa build to the next). The tile clips the overscan.
+                // A book flipping under the pointer shows each page whole,
+                // in either layout: covered, a page as tall as its frame lost
+                // the overscan's 2 px at its edges.
+                let whole = playing.is_some() && entry.kind == Kind::Book;
+                let scale = tile_scale(tile_w, side, w, h, whole);
+                let (iw, ih) = (w * scale, h * scale);
+                let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
+                if self.justified {
+                    // Placed by hand in the middle: flex centering put a
+                    // picture taller than its tile at the top, cropping its
+                    // bottom only. (Square tiles overscan 4 px and keep
+                    // that, so their approved shots stay as they are.)
+                    pic.absolute().left(px((tile_w - iw) / 2.0)).top(px((side - ih) / 2.0)).into_any_element()
+                } else {
+                    pic.into_any_element()
+                }
+            }
+            None if self.thumbs.failed(i) => {
+                div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
+            }
+            None => div().into_any_element(),
+        }
+    }
+
+    /// The mark at the corner of tile `i`. A video shows its length and a book its page
+    /// count, once known.
+    fn tile_mark(&self, i: usize, file: &std::rc::Rc<Path>, tile_w: f32, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let entry = &self.lib.entries[i];
+        match entry.kind {
+            // A check after it when it was watched to its end.
+            Kind::Video => {
+                Some(tile_badge(Icon::Play, 10.0, self.lib.duration(i).map(clock)).children(self.finished_check(
+                    i,
+                    file,
+                    "tip.watched",
+                    cx,
+                )))
+            }
+            // Books: a book mark with the page count once it is known.
+            // A small pink bookmark after it when a page is bookmarked, and a
+            // check when it was read to its end.
+            Kind::Book => Some(
+                tile_badge(
+                    Icon::Book,
+                    12.0,
+                    self.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
+                )
+                .when(self.lib.bookmarks.contains_key(&entry.path), |d| {
+                    d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
+                })
+                .children(self.finished_check(i, file, "tip.finished", cx)),
+            ),
+            // How many photos of a burst the tile stands for, or that it is
+            // also for a photo's RAW file.
+            Kind::Image => match self.stacks.burst(i) {
+                Some(photos) => Some(tile_badge(Icon::Library, 14.0, Some(crate::i18n::thousands(photos.len())))),
+                None => self.stacks.has_raw(i).then(|| {
+                    // Left of the heart and the eye, also on the smallest tile.
+                    let label = if tile_w < RAW_BADGE_ROOM { "RAW" } else { "RAW + JPEG" };
+                    tile_badge(Icon::Image, 12.0, Some(label.into()))
+                }),
+            },
+        }
+    }
+
+    /// How far the video or book of tile `i` was watched or read, along the bottom.
+    fn tile_progress(&self, i: usize, tile_w: f32) -> Option<gpui::Div> {
+        self.lib.progress(i).map(|f| {
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .w_full()
+                .h(px(3.0))
+                .bg(gpui::rgba(0xffffff40))
+                .child(div().h_full().w(px(tile_w * f)).bg(theme::media_accent()))
+        })
+    }
+
+    /// The stars of a rated file, at the bottom right of tile `i`.
+    fn tile_stars(&self, i: usize) -> Option<gpui::Div> {
+        let stars = self.lib.rating(i);
+        (stars > 0).then(|| {
+            div()
+                .absolute()
+                .bottom(px(8.0))
+                .right_2()
+                .px_1()
+                .py_0p5()
+                .flex()
+                .flex_row()
+                .gap_0p5()
+                .rounded(px(theme::R_BADGE))
+                .bg(theme::scrim_light())
+                .children((0..stars).map(|_| icon(Icon::StarFill, 10.0, theme::star())))
+        })
     }
 }
 
