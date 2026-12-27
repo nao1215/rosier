@@ -104,6 +104,7 @@ impl SetAside {
 
 impl Rosier {
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
+        self.split_chosen = true;
         // The pane it is over may go, or another take its number.
         self.close_loupe(cx);
         // Back to one pane: the one being looked at stays (moved to the
