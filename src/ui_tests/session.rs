@@ -398,3 +398,36 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
     h.settle();
     assert_eq!(h.read(|r| (r.screen, r.selected)), (Screen::Browse, now));
 }
+
+/// A pane went on from the library's list to a file in another folder than the
+/// one it began in, and the library lists something else now. Started again it
+/// is on that file, not on one of the folder it began in.
+#[gpui::test]
+fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let first = h.read(|r| r.shown[0]);
+    let folder = |r: &Rosier, i: usize| r.lib.path(i).unwrap().parent().unwrap().to_path_buf();
+    h.keys("home enter");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    for _ in 0..h.read(|r| r.shown.len()) {
+        if h.read(|r| folder(r, r.panes[0].current().unwrap()) != folder(r, first)) {
+            break;
+        }
+        h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    }
+    let on = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    let (file, began) = h.read(|r| (on(r).unwrap(), folder(r, first)));
+    assert_ne!(file.parent(), Some(began.as_path()));
+    assert!(h.read(|r| r.panes[0].listed));
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.save_session();
+    });
+    let mut h = h.restart(cx);
+    h.wait_for(|r| r.panes[0].source.is_some().then_some(()));
+    assert_eq!(h.read(on), Some(file.clone()));
+    // It goes on through the folder of that file.
+    let source = crate::pane::PaneSource::Folder(file.parent().unwrap().to_path_buf());
+    assert_eq!(h.read(|r| r.panes[0].source.clone()), Some(source));
+}

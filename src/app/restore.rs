@@ -208,7 +208,20 @@ impl Rosier {
             };
             let opened = self.stacks.opened(&self.shown);
             let listed = state.listed && at(&opened).is_some();
-            let items = if listed { opened } else { self.lib.items_for(&state.source) };
+            let mut source = state.source;
+            let mut items = if listed { opened } else { self.lib.items_for(&source) };
+            // Without that list, a file it reached in another folder than the
+            // one it began in is in its own folder.
+            if !listed
+                && at(&items).is_none()
+                && let Some(folder) = file.and_then(|i| self.lib.opened_as(i))
+            {
+                let own = PaneSource::Folder(folder.to_path_buf());
+                let there = self.lib.items_for(&own);
+                if at(&there).is_some() {
+                    (source, items) = (own, there);
+                }
+            }
             if items.is_empty() {
                 continue;
             }
@@ -216,7 +229,7 @@ impl Rosier {
             let pane = &mut self.panes[ix];
             pane.open_list(items, pos);
             pane.listed = listed;
-            pane.source = Some(state.source);
+            pane.source = Some(source);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
             // on launch is a surprise.
