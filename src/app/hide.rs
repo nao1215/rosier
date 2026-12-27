@@ -263,11 +263,15 @@ impl Rosier {
 
     /// Reads the two pages side by side in pane `ix` again when they are no
     /// longer those of `before`, as its list changed and with it what goes
-    /// beside what. Returns whether they are others.
+    /// beside what. Returns whether they are others. A column gets the pages it
+    /// lacks.
     pub(super) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
         let others = before.is_some() && self.pair_shown(ix) != before;
         if others {
             self.reload_current(ix, cx);
+        } else if self.strip_at(ix).is_some() {
+            // Pages that moved up in a column.
+            self.fill_strip(ix, cx);
         }
         others
     }
