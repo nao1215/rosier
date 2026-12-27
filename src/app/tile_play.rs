@@ -49,6 +49,8 @@ pub(crate) struct TilePlay {
     /// What its pictures are blurred to, as the thumbnails are.
     blur: Option<u32>,
     pub video: Option<Video>,
+    /// The size its video's frames are made to fill.
+    frames: (u32, u32),
     pub frame: Option<Arc<RenderImage>>,
     /// The pages decoded so far, by their place among those it flips through.
     pages: Vec<Option<Bgra>>,
@@ -56,8 +58,8 @@ pub(crate) struct TilePlay {
 
 impl TilePlay {
     #[cfg(test)]
-    pub(crate) fn drawn_for(&self) -> (u32, u32) {
-        self.px
+    pub(crate) fn frames(&self) -> (u32, u32) {
+        self.frames
     }
 
     /// The size its pictures are made at. Blurred ones are small, and the GPU
@@ -238,7 +240,7 @@ impl Rosier {
     ///
     /// Made to fit a square twice the tile's height, those of a tall video had
     /// four times the pixels it shows, and a very wide one was drawn enlarged.
-    fn tile_pixels(&self, i: usize) -> (u32, u32) {
+    pub(crate) fn tile_pixels(&self, i: usize) -> (u32, u32) {
         let side = self.cell_w - theme::TILE_GAP;
         let w = self.tile_size_of(i).0;
         let k = self.scale.min(TILE_FRAME_MAX / w.max(side).max(1.0));
@@ -465,16 +467,18 @@ impl Rosier {
         let blur = self.tile_blur();
         for k in 0..self.moving_tiles.plays.len() {
             let p = &self.moving_tiles.plays[k];
-            let px = self.tile_size_of(p.entry).1;
-            if p.px == px || p.blur != blur || p.video.is_none() {
+            if p.blur != blur || p.video.is_none() {
                 continue;
             }
-            let size = if blur.is_some() { None } else { Some(self.tile_pixels(p.entry)) };
+            let (px, size) = (self.tile_size_of(p.entry).1, self.tile_pixels(p.entry));
             let p = &mut self.moving_tiles.plays[k];
             p.px = px;
-            let (w, h) = size.unwrap_or_else(|| p.made_at());
-            if let Some(video) = &p.video {
-                video.set_target(w, h);
+            let size = if blur.is_some() { p.made_at() } else { size };
+            if p.frames != size
+                && let Some(video) = &p.video
+            {
+                video.set_target(size.0, size.1);
+                p.frames = size;
             }
         }
     }
@@ -482,7 +486,17 @@ impl Rosier {
     fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
         self.moving_tiles.ids += 1;
         let (id, since) = (self.moving_tiles.ids, self.ticks);
-        TilePlay { entry, id, since, px, blur: self.tile_blur(), video: None, frame: None, pages: Vec::new() }
+        TilePlay {
+            entry,
+            id,
+            since,
+            px,
+            blur: self.tile_blur(),
+            video: None,
+            frames: (0, 0),
+            frame: None,
+            pages: Vec::new(),
+        }
     }
 
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -547,7 +561,7 @@ impl Rosier {
                 return;
             };
             video.want_glass(false);
-            let kept = this.update(cx, |this, _| this.play_of(id).map(|p| p.video = Some(video)));
+            let kept = this.update(cx, |this, _| this.play_of(id).map(|p| (p.video, p.frames) = (Some(video), size)));
             if !matches!(kept, Ok(Some(()))) {
                 return;
             }

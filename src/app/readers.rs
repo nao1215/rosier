@@ -873,6 +873,8 @@ impl Rosier {
         }
         if last || self.reading.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
             let began = Instant::now();
+            // A file that came is let through now that its shape is known.
+            let following = self.following();
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
             if self.selected == self.shown.first().copied() {
@@ -881,6 +883,7 @@ impl Rosier {
             } else {
                 self.reshow();
             }
+            self.take_in_new(following, cx);
             self.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();
         }
