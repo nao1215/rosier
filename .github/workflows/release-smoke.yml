@@ -10,22 +10,22 @@ name: Release Smoke
 # version (Cargo.toml's version, or a new ## [x.y.z] section in the
 # changelog), so every release pull request is held to them whatever its
 # branch is called, and other pull requests do not wait 10 to 18 minutes.
-# After every merge to main they run as well.
+# On main they run at once after a merge that changes what the archives are made
+# with. A change to the sources alone is built with the others of the day: seven
+# jobs of 10 to 18 minutes after every merge held up the next pull request.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "20 18 * * *"
   push:
     branches: [main]
     paths:
-      - "src/**"
-      - "assets/**"
-      - "locales/**"
       - "third_party/**"
       - "build.rs"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
-      - "CHANGELOG.md"
       - "packaging/**"
       - "about.toml"
       - "about.hbs"
@@ -63,14 +63,17 @@ jobs:
           # The paths changed are all it reads: no file contents.
           filter: blob:none
 
-      - name: Is this a release pull request
+      - name: Is there anything to build
         id: release
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.sha }}
         run: |
-          if [ "${EVENT}" != pull_request ]; then
+          if [ "${EVENT}" = schedule ] && [ -z "$(git log --since='25 hours ago' --format=%h)" ]; then
+            # Nothing was merged since the last one.
+            echo "build=false" >> "${GITHUB_OUTPUT}"
+          elif [ "${EVENT}" != pull_request ]; then
             echo "build=true" >> "${GITHUB_OUTPUT}"
           elif git diff "${BASE}" "${HEAD}" -- Cargo.toml | grep -qE '^[+-]version = ' \
             || git diff "${BASE}" "${HEAD}" -- CHANGELOG.md | grep -qE '^\+## \[[0-9]'; then
