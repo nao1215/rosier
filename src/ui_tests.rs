@@ -431,6 +431,7 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
         full: (8, 8),
         partial: false,
         complete: true,
+        first_missing: false,
     }
 }
 

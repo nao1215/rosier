@@ -1364,7 +1364,8 @@ impl Rosier {
     pub(crate) fn mark_ready(&self, ix: usize) -> bool {
         let Some(p) = self.panes.get(ix) else { return false };
         if self.strip_at(ix).is_none() {
-            return p.on_screen();
+            // Of a pair whose first picture cannot be read, only the other shows.
+            return p.on_screen() && (p.book.is_some() || !p.first_missing);
         }
         if p.book.is_some() {
             return true;

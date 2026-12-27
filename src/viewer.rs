@@ -25,7 +25,7 @@ use gpui::{Context, RenderImage};
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
-use crate::pane::{Note, Pane, PaneError, Ready};
+use crate::pane::{Fit, Note, Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
@@ -582,6 +582,7 @@ impl Rosier {
         pane.frame_long = r.long;
         pane.full = r.full;
         pane.partial = r.partial;
+        pane.first_missing = r.first_missing;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
         pane.shown_gen = pane.generation;
@@ -650,6 +651,7 @@ impl Rosier {
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         p.fit = fit;
+        p.stretched = None;
         p.reset_view();
         self.pane_menu.take_if(|(_, menu)| *menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
@@ -929,6 +931,16 @@ impl Rosier {
     pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.panes[ix].sphere.is_some() {
             self.zoom_sphere(ix, None, cx);
+            return;
+        }
+        // Stretched, a picture has not its own shape at any zoom.
+        let p = &self.panes[ix];
+        if let Some(fit) = p.stretched {
+            return self.set_fit(ix, fit, cx);
+        }
+        if p.fit == Fit::Stretch && p.zoom == 1.0 && p.video.is_none() {
+            self.set_fit(ix, Fit::Actual, cx);
+            self.panes[ix].stretched = Some(Fit::Stretch);
             return;
         }
         if let Some(need) = self.panes[ix].toggle_actual_size() {

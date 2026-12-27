@@ -608,7 +608,7 @@ impl Rosier {
         if shown.len() == 1 && (book.is_wide(start) || !set_alone(book, start, Some(&shift))) {
             let alone = self.alone(ix);
             page = start + 1;
-            while page < n && layout.view_in(page, n, &alone).len() < 2 {
+            while page < n && layout.shown_pages(page, n, &alone).len() < 2 {
                 page += 1;
             }
         }

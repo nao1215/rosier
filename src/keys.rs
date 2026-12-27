@@ -229,12 +229,14 @@ impl Rosier {
         }
         // Keys that turn something on and off act once for each press. Held
         // down they repeat, and flipped it back and forth. Delete held would
-        // hide one file after another.
-        const TOGGLES: [&str; 22] = [
+        // hide one file after another, and stars go to the file that took the
+        // place of one gone from the list. Escape goes one step back.
+        const TOGGLES: [&str; 24] = [
             "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
-            "e", "delete",
+            "e", "delete", "escape", "0",
         ];
-        if ev.is_held && TOGGLES.contains(&key) {
+        let stars = shortcut(mods) && key.parse::<u8>().is_ok();
+        if ev.is_held && (stars || TOGGLES.contains(&key)) {
             return true;
         }
         // The remove dialog takes the keys while it is open: Enter removes,
