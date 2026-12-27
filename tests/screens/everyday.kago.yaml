@@ -76,6 +76,7 @@ scenarios:
       - key: right
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # A move brings the controls up, with the place in the list.
+      - move: [640, 390]
       - move: [640, 400]
       - wait: {delay: 300ms}
       - shot: back-and-forth
@@ -90,11 +91,14 @@ scenarios:
       # The picture on screen is taken away, and the pane goes on to the next.
       # Put back under its name it is in the library again, and opens.
       - exec: {command: 'mv lib/pic_00.jpg pic_00.away', shell: true}
-      - wait: {screen: taken-away, timeout: 30s}
+      # The watcher hears of it within a second or so.
+      - wait: {delay: 3s}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 110]
+      - move: [640, 100]
+      - wait: {delay: 300ms}
       - shot: taken-away
       - exec: {command: 'mv pic_00.away lib/pic_00.jpg', shell: true}
-      # The watcher hears of it within a second or so.
       - wait: {delay: 3s}
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -104,15 +108,17 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 110]
       - move: [640, 100]
       - wait: {delay: 300ms}
       - shot: put-back
       # Closed and started again, it shows the same.
       - restart: {}
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      # In the pane chosen already: Wayland has no title bar, and a click where
+      # it would be chooses the other one.
+      - click: [100, 600]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 110]
       - move: [640, 100]
       - wait: {delay: 300ms}
       - shot: started-again
