@@ -14,10 +14,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - After you open a picture from the library, the arrow keys also reach files that arrive while you look (#435). They go to their place in the library's order, or to the end with shuffle on. You used to have to open a picture from the library again.
+- A library full of moving video tiles stays smooth. The tiles play on while you scroll or change their size. They used to stop. In a library of 300 videos, with 8 threads, scrolling draws 60 frames a second, up from 38.
+- A video plays in its tile at the size of the tile. A very wide one used to be blurred.
 
 ### Fixed
 
 - When rosier starts in the library and you open a picture there, the other panes load too. They used to stay on "Loading".
+- With picture in picture open, the next picture opens in the pane you choose. It used to go to an empty pane.
+- Picture in picture closes with the main window, whichever way you close it.
+- When the folder you are on in the sidebar is hidden or deleted, the keys move to a row you can see.
+- A folder keeps its colors when only the case of its name changes.
+- When a book is replaced, the small pictures of its bookmarks change too. One replaced while it opens shows its new pages.
+- Skipping a page leaves another pane with the same book where it was.
+- Seeking a video in private mode no longer changes the place it is kept at. Home in a book opened in private mode no longer puts it among the ones opened last.
+- A video replaced while it plays starts from the beginning when its pane comes back. One renamed in case only still has its place kept.
+- Page Up a few seconds into a chapter names the chapter it goes to. It named the one before.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.
