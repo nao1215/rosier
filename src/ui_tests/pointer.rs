@@ -243,8 +243,10 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
 /// Presses `key` and holds it until it repeated three times.
 fn hold(h: &mut Harness, key: &'static str) {
     // As in `Harness::keys`.
-    let key = if cfg!(target_os = "macos") { key.replace("ctrl-", "cmd-") } else { key.to_string() };
-    let keystroke = gpui::Keystroke::parse(&key).unwrap();
+    let mut keystroke = gpui::Keystroke::parse(key).unwrap();
+    if cfg!(target_os = "macos") {
+        keystroke.modifiers.platform = std::mem::take(&mut keystroke.modifiers.control);
+    }
     for is_held in [false, true, true, true] {
         h.cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
