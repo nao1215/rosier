@@ -520,16 +520,7 @@ impl Rosier {
                 .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
         };
-        div()
-            .flex()
-            .flex_row()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .h(px(30.0))
-            .rounded_full()
-            .bg(gpui::rgba(0xffffff12))
+        crate::ui::control_group()
             .child(step("slower", Icon::Minus, -1))
             .child(icon(Icon::Timer, 14.0, gpui::rgba(0xffffffb0)))
             .child(div().w(px(36.0)).text_center().child(tf("pane.secs", &[("n", secs.to_string())])))
@@ -673,8 +664,7 @@ impl Rosier {
                 .border_color(theme::glass_edge())
                 .shadow_lg()
                 .children(pane.preview.as_ref().map(|(_, image)| {
-                    let sz = image.size(0);
-                    let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                    let (w, h) = crate::render_images::size_of(image);
                     img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
                 }))
                 .child(div().text_xs().text_color(gpui::white()).child(clock(f64::from(f) * dur)))
@@ -786,16 +776,7 @@ impl Rosier {
                 cx.notify();
             }))
         };
-        div()
-            .flex()
-            .flex_row()
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .h(px(30.0))
-            .rounded_full()
-            .bg(gpui::rgba(0xffffff12))
+        crate::ui::control_group()
             .child(step(false))
             // As wide for the first frame as for the last, so nothing moves.
             .child(div().min_w(px(frames_w(count.unwrap_or(1)))).text_center().child(label))

@@ -488,10 +488,7 @@ impl Rosier {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
         let image = self.page_thumbs.get(&self.lib.entries[book], &pages[k]);
-        let shape = image.map_or(PAGE_GUESS, |image| {
-            let sz = image.size(0);
-            (i32::from(sz.width) as f32, i32::from(sz.height) as f32)
-        });
+        let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
         let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
         let number = own + 1;
@@ -583,8 +580,7 @@ impl Rosier {
         // the drawing and the click.
         let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
         let thumb = self.viewer_thumbs().get(i).map(|image| {
-            let sz = image.size(0);
-            let (iw, ih) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+            let (iw, ih) = crate::render_images::size_of(image);
             let fill = slot.side + 4.0 / slot.zoom;
             let scale = (fill / iw).max(fill / ih);
             img(image.clone()).w(z(iw * scale)).h(z(ih * scale)).flex_none()

@@ -391,9 +391,12 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.update(|r, cx| remove_from_library(r, &src.join("b.png"), cx));
     assert!(h.wait_for(|r| r.panes[0].is_ready(1).then_some(())).is_some());
-    let completed = h.read(|r| r.test_prefetch_completed);
+    let completed = h.read(|r| r.test_decode_completed.get("prefetch").copied().unwrap_or(0));
     tx.close();
-    assert!(h.wait_for(|r| (r.test_prefetch_completed > completed).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.test_decode_completed.get("prefetch").copied().unwrap_or(0) > completed).then_some(()))
+            .is_some()
+    );
     h.keys("right");
     let read = crate::thumb::decode_image(
         &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),

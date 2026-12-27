@@ -37,19 +37,16 @@ impl Rosier {
         let path = self.lib.entries[i].path.clone();
         let generation = p.generation;
         #[cfg(test)]
-        let gate = {
+        {
             self.test_seek_requests += 1;
-            self.test_gates.get("seek").cloned()
-        };
+        }
+        let gate = self.gate("seek");
         cx.spawn(async move |this, cx| {
             let grabbed = cx
                 .background_executor()
                 .spawn(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) })
                 .await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 let Some(ix) = this.pane_of(generation) else { return };
                 let p = &mut this.panes[ix];

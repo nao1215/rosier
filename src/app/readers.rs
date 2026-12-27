@@ -71,6 +71,18 @@ pub(super) async fn read_and_keep<T>(
     values
 }
 
+/// `read_and_keep`, off the UI thread.
+async fn read_and_keep_off<T: Send + 'static>(
+    cx: &gpui::AsyncApp,
+    db_path: &std::path::Path,
+    batch: Vec<Entry>,
+    read: impl Fn(&Entry) -> T + Send + Sync + 'static,
+    keep: impl Fn(&rusqlite::Connection, &Entry, &T) -> anyhow::Result<bool> + Send + Sync + 'static,
+) -> Vec<(Entry, T)> {
+    let db_path = db_path.to_path_buf();
+    cx.background_executor().spawn(async move { read_and_keep(&db_path, batch, read, keep).await }).await
+}
+
 /// Keeps `values` with `keep`, one transaction for all.
 fn keep_values<T>(
     db_path: &std::path::Path,
@@ -360,19 +372,14 @@ impl Rosier {
             let mut sorted: Option<Instant> = None;
             let mut unsorted = false;
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
-                let path = path.clone();
-                let read = cx
-                    .background_executor()
-                    .spawn(async move {
-                        read_and_keep(
-                            &path,
-                            batch,
-                            |e| told(e, crate::camera::taken(&e.path), 0),
-                            |conn, e, at| at.map_or(Ok(false), |at| db::set_taken_if_unchanged(conn, e, at)),
-                        )
-                        .await
-                    })
-                    .await;
+                let read = read_and_keep_off(
+                    cx,
+                    &path,
+                    batch,
+                    |e| told(e, crate::camera::taken(&e.path), 0),
+                    |conn, e, at| at.map_or(Ok(false), |at| db::set_taken_if_unchanged(conn, e, at)),
+                )
+                .await;
                 let alive = this
                     .update(cx, |this, cx| {
                         // Read from the file as it was: a scan that found it
@@ -638,19 +645,14 @@ impl Rosier {
             let mut owed = false;
             for (n, batch) in todo.chunks(512).map(<[Entry]>::to_vec).enumerate() {
                 let last = n + 1 == batches;
-                let path = path.clone();
-                let read = cx
-                    .background_executor()
-                    .spawn(async move {
-                        read_and_keep(
-                            &path,
-                            batch,
-                            |e| told(e, thumb::header_shape(e), (0, 0)),
-                            |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
-                        )
-                        .await
-                    })
-                    .await;
+                let read = read_and_keep_off(
+                    cx,
+                    &path,
+                    batch,
+                    |e| told(e, thumb::header_shape(e), (0, 0)),
+                    |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
+                )
+                .await;
                 let go_on = this
                     .update(cx, |this, cx| {
                         let mut moved = false;
@@ -729,21 +731,17 @@ impl Rosier {
         let path = self.db_path.clone();
         let keep = !self.private;
         cx.spawn(async move |this, cx| {
-            let counted = cx
-                .background_executor()
-                .spawn(async move {
-                    read_and_keep(
-                        &path,
-                        todo,
-                        |e| crate::book::pages(&e.path).map(|pages| pages.len()).map_err(|_| away(e)),
-                        |conn, e, n| match n {
-                            Ok(n) if keep => db::set_duration_if_unchanged(conn, e, *n as f64),
-                            _ => Ok(false),
-                        },
-                    )
-                    .await
-                })
-                .await;
+            let counted = read_and_keep_off(
+                cx,
+                &path,
+                todo,
+                |e| crate::book::pages(&e.path).map(|pages| pages.len()).map_err(|_| away(e)),
+                move |conn, e, n| match n {
+                    Ok(n) if keep => db::set_duration_if_unchanged(conn, e, *n as f64),
+                    _ => Ok(false),
+                },
+            )
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.reading.pages = false;
                 for (e, n) in counted {

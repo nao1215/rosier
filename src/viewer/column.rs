@@ -475,10 +475,10 @@ impl Rosier {
         let generation = p.generation;
         p.strip_loading.push(e.path.clone());
         #[cfg(test)]
-        let gate = {
+        {
             self.test_strip_requests += 1;
-            self.test_gates.get("strip").cloned()
-        };
+        }
+        let gate = self.gate("strip");
         cx.spawn(async move |this, cx| {
             let read = e.clone();
             let turn = crate::turn::of(&e.path);
@@ -493,15 +493,9 @@ impl Rosier {
                     anyhow::Ok(StripPage { path: e.path, long, image, glass, full, animated })
                 })
                 .await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                #[cfg(test)]
-                {
-                    *this.test_decode_completed.entry("strip").or_default() += 1;
-                }
+                this.came_in("strip");
                 // Turned while it was read, it is read again as it is now.
                 if turn != crate::turn::of(&read.path) {
                     drop_images(page.into_iter().map(|page| page.image).collect(), cx);

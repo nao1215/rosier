@@ -34,52 +34,40 @@ impl Rosier {
     /// were not heard over the filmstrip or an open menu, which keep the
     /// pointer from what is under them.
     pub(crate) fn side_buttons(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
-        use gpui::Styled as _;
         let view = cx.entity().downgrade();
-        gpui::canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
-                    let gpui::MouseButton::Navigate(to) = ev.button else { return };
-                    if phase == gpui::DispatchPhase::Bubble {
-                        let forward = to == gpui::NavigationDirection::Forward;
-                        let _ = view.update(app, |this, cx| {
-                            if !this.dialog_open() {
-                                this.nav_button(forward, cx);
-                            }
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+        crate::ui::on_window(move |window| {
+            window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+                let gpui::MouseButton::Navigate(to) = ev.button else { return };
+                if phase == gpui::DispatchPhase::Bubble {
+                    let forward = to == gpui::NavigationDirection::Forward;
+                    let _ = view.update(app, |this, cx| {
+                        if !this.dialog_open() {
+                            this.nav_button(forward, cx);
+                        }
+                    });
+                }
+            });
+        })
     }
 
     /// Listens over the whole window for the magnifier's pointer and for the
     /// right button let go, wherever that is.
     pub(crate) fn loupe_follower(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
-        use gpui::Styled as _;
         let view = cx.entity().downgrade();
-        gpui::canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let moved = view.clone();
-                window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
-                    if phase == gpui::DispatchPhase::Bubble {
-                        let _ = moved
-                            .update(app, |this, cx| this.loupe_moved(ev.position, ev.pressed_button.is_some(), cx));
-                    }
-                });
-                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
-                    if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
-                        let _ = view.update(app, |this, cx| this.loupe_down(HeldBy::Button, cx));
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+        crate::ui::on_window(move |window| {
+            let moved = view.clone();
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
+                if phase == gpui::DispatchPhase::Bubble {
+                    let _ =
+                        moved.update(app, |this, cx| this.loupe_moved(ev.position, ev.pressed_button.is_some(), cx));
+                }
+            });
+            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
+                if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
+                    let _ = view.update(app, |this, cx| this.loupe_down(HeldBy::Button, cx));
+                }
+            });
+        })
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

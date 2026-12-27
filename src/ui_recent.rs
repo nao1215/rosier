@@ -283,8 +283,7 @@ impl Rosier {
             .items_center()
             .justify_center()
             .children(self.recent_page(i).map(|page| {
-                let of = page.size(0);
-                let (w, h) = (i32::from(of.width).max(1) as f32, i32::from(of.height).max(1) as f32);
+                let (w, h) = crate::render_images::size_of(page);
                 let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
             }))

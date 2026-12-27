@@ -119,6 +119,42 @@ pub fn under_pointer(build: impl FnOnce() -> AnyElement + 'static) -> gpui::Canv
     gpui::canvas(made, draw).absolute().top_0().left_0().size_full()
 }
 
+/// Buttons that go together on the glass of the controls, on one dark rounded
+/// ground.
+pub fn control_group() -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .px_1()
+        .h(px(30.0))
+        .rounded_full()
+        .bg(gpui::rgba(0xffffff12))
+}
+
+/// A row of a menu to click, without what it says.
+pub fn menu_item(id: impl Into<ElementId>) -> Stateful<Div> {
+    identified(id)
+        .h(px(theme::ROW_H))
+        .px_2()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .rounded(px(theme::R_SMALL))
+        .text_sm()
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::raised_hover()))
+}
+
+/// An element of no size that has `listen` add its mouse listeners to the whole
+/// window in every frame.
+pub fn on_window(listen: impl FnOnce(&mut Window) + 'static) -> gpui::Canvas<()> {
+    gpui::canvas(|_, _, _| {}, move |_, _, window, _| listen(window)).absolute().size_0()
+}
+
 /// A picture or video frame `w` by `h`, absolutely placed by the caller.
 ///
 /// With `fill` it is drawn over the whole box whatever its shape (the Stretch

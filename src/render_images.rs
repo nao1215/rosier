@@ -13,6 +13,12 @@ pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
+/// Width and height in pixels of `image`, at least one each way to divide by.
+pub(crate) fn size_of(image: &RenderImage) -> (f32, f32) {
+    let size = image.size(0);
+    (i32::from(size.width).max(1) as f32, i32::from(size.height).max(1) as f32)
+}
+
 /// A decoded picture for the renderer, as one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
 fn render_decoded(d: thumb::Decoded) -> Option<Arc<RenderImage>> {
