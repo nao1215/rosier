@@ -212,7 +212,6 @@ info-by = 作者
 info-summary = 简介
 info-prompt = 提示词
 info-negative = 反向提示词
-info-copy = 复制
 info-histogram = 直方图
 info-clipping = 溢出
 info-clipped = 高光 { $high } · 暗部 { $low }

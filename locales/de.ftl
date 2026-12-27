@@ -215,7 +215,6 @@ info-by = Von
 info-summary = Inhalt
 info-prompt = Prompt
 info-negative = Negativer Prompt
-info-copy = Kopieren
 info-histogram = Histogramm
 info-clipping = Beschnitt
 info-clipped = Lichter { $high } · Schatten { $low }

@@ -215,7 +215,6 @@ info-by = Autori
 info-summary = Trama
 info-prompt = Prompt
 info-negative = Prompt negativo
-info-copy = Copia
 info-histogram = Istogramma
 info-clipping = Clipping
 info-clipped = Luci { $high } · Ombre { $low }

@@ -215,7 +215,6 @@ info-by = By
 info-summary = Summary
 info-prompt = Prompt
 info-negative = Negative prompt
-info-copy = Copy
 info-histogram = Histogram
 info-clipping = Show clipping
 info-clipped = Highlights { $high } · Shadows { $low }

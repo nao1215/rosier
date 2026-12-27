@@ -212,7 +212,6 @@ info-by = 작가
 info-summary = 줄거리
 info-prompt = 프롬프트
 info-negative = 네거티브 프롬프트
-info-copy = 복사
 info-histogram = 히스토그램
 info-clipping = 클리핑
 info-clipped = 하이라이트 { $high } · 섀도 { $low }
