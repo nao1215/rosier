@@ -93,8 +93,7 @@ fn keep_values<T>(
 
 /// Reads the prompts of `batch` for the search, and keeps those of `keep`.
 ///
-/// One of a file that could not be opened is None, and is looked for again
-/// after the next start. None is kept once `wanted` is false: they were deleted
+/// One of a file that could not be opened is None. None is kept once `wanted` is false: they were deleted
 /// or are being, and a quit does not wait for this.
 async fn prompts_of(
     db_path: &std::path::Path,
@@ -442,7 +441,7 @@ impl Rosier {
         }
         let load = !std::mem::replace(&mut self.reading.prompts_loaded, true);
         // Those kept are taken first, and leave fewer to look in.
-        let mut todo = if load { Vec::new() } else { self.lib.without_prompt() };
+        let mut todo = if load { Vec::new() } else { self.prompts_to_read() };
         if !load && todo.is_empty() {
             return;
         }
@@ -461,7 +460,7 @@ impl Rosier {
                         }
                         this.lib.take_prompts(kept.unwrap_or_default());
                         this.show_prompts_found(cx);
-                        this.lib.without_prompt()
+                        this.prompts_to_read()
                     })
                     .unwrap_or_default();
             }
@@ -492,8 +491,12 @@ impl Rosier {
                         return;
                     }
                     for (e, text) in read {
-                        if this.lib.unchanged_with_id(&e).is_some() {
-                            this.lib.prompts.insert(e.id, text.unwrap_or_default().into());
+                        if this.lib.unchanged_with_id(&e).is_none() {
+                            continue;
+                        }
+                        match text {
+                            Some(text) => _ = this.lib.prompts.insert(e.id, text.into()),
+                            None => _ = this.reading.failed.away.insert(e.id),
                         }
                     }
                     if shown.elapsed() >= EVERY {
@@ -511,6 +514,14 @@ impl Rosier {
             });
         })
         .detach();
+    }
+
+    /// The pictures to look in for a prompt. One that could not be opened waits
+    /// until the library is read again.
+    fn prompts_to_read(&self) -> Vec<Entry> {
+        let mut todo = self.lib.without_prompt();
+        todo.retain(|e| !self.reading.failed.is_away(e));
+        todo
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
