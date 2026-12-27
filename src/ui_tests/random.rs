@@ -197,14 +197,14 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
 
 /// Quits and starts again, and checks that what was on screen is back.
 fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
-    h.settle();
-    // As the app does when it quits.
-    h.update(|r, _| {
+    // A file deleted just before is found gone first.
+    h.wait_for(|r| (!r.indexing).then_some(()));
+    // Saved as the app does when it quits, and looked at in the same moment.
+    let (looked, before) = h.update(|r, _| {
         r.save_video_places();
         r.save_session();
+        (r.panes.iter().any(|p| r.looking_at(p)), kept(r, pages))
     });
-    let looked = h.read(|r| r.panes.iter().any(|p| r.looking_at(p)));
-    let before = h.read(|r| kept(r, pages));
     let mut h = h.restart(cx);
     h.update(|r, _| r.hold_glides = true);
     // Nothing is saved before the library is read.
