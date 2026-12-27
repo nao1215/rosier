@@ -269,7 +269,7 @@ impl Rosier {
                 .drawn_as(|| format!("chapter-{k}"))
                 .h(px(44.0))
                 .flex_none()
-                .pl(px(6.0 + 14.0 * chapter.depth as f32))
+                .pl(px(6.0))
                 .pr_2()
                 .flex()
                 .flex_row()
@@ -297,7 +297,16 @@ impl Rosier {
                                 .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
                         ),
                 )
-                .child(div().flex_grow_1().min_w(px(0.0)).truncate().child(SharedString::from(chapter.title.clone())))
+                // Only the title of a part of a chapter is set in, so the
+                // pictures stay in one line.
+                .child(
+                    div()
+                        .flex_grow_1()
+                        .min_w(px(0.0))
+                        .pl(px(14.0 * chapter.depth as f32))
+                        .truncate()
+                        .child(SharedString::from(chapter.title.clone())),
+                )
                 .child(div().flex_none().text_color(theme::text_faint()).child((page + 1).to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.pane_menu = None;
