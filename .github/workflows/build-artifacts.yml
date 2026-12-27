@@ -120,7 +120,7 @@ jobs:
       - name: Install the packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dpkg-dev libmpv1
+          sudo apt-get install -y --no-install-recommends dpkg-dev libmpv1 zsync
           cargo install cargo-generate-rpm --version 0.21.1 --locked
 
       # linuxdeploy builds the AppImage (its AppImage plugin is bundled).
@@ -157,6 +157,14 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN=1 "dist/rosier-${TAG}-${TARGET}.AppImage" --version
           (cd "${RUNNER_TEMP}" && "${GITHUB_WORKSPACE}/dist/rosier-${TAG}-${TARGET}.AppImage" --appimage-extract > /dev/null)
           ls "${RUNNER_TEMP}"/squashfs-root/usr/lib/libmpv.so.*
+          # It says where its updates are, and the .zsync file is for this file.
+          want="gh-releases-zsync|nao1215|rosier|latest|rosier-*-${TARGET}.AppImage.zsync"
+          got=$("dist/rosier-${TAG}-${TARGET}.AppImage" --appimage-updateinformation)
+          test "${got}" = "${want}" || { echo "::error::update information: ${got}"; exit 1; }
+          grep -x "X-AppImage-Version=${TAG#v}" "${RUNNER_TEMP}"/squashfs-root/*.desktop
+          grep -a -x "Filename: rosier-${TAG}-${TARGET}.AppImage" "dist/rosier-${TAG}-${TARGET}.AppImage.zsync"
+          sum=$(sha1sum "dist/rosier-${TAG}-${TARGET}.AppImage" | cut -d' ' -f1)
+          grep -a -x "SHA-1: ${sum}" "dist/rosier-${TAG}-${TARGET}.AppImage.zsync"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,6 +175,7 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.AppImage
+            dist/*.AppImage.zsync
           if-no-files-found: error
 
   # Alpine Linux: musl, so rosier is built inside Alpine (linked
