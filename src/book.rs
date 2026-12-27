@@ -797,7 +797,19 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             .find_map(|t| attr(t, "src"))
             .or_else(|| tags(&doc, "image").find_map(|t| attr(t, "xlink:href").or_else(|| attr(t, "href"))));
         let side = side(itemref);
-        match src.map(|src| join(dir, &src)).filter(|p| names.contains(p) && !out.contains(p)) {
+        let src = src.map(|src| join(dir, &src)).filter(|p| names.contains(p));
+        // Twice in a row, a cover and a title page with one picture, it shows once. A
+        // blank page used again further on has its place there.
+        if src.is_some() && src.as_ref() == out.last() {
+            if side.is_some() {
+                places.push((None, side));
+            }
+            if let Some((_, page)) = docs.last_mut() {
+                *page = out.len() - 1;
+            }
+            continue;
+        }
+        match src {
             Some(p) => {
                 places.push((Some(out.len()), side));
                 out.push(p);
@@ -2380,6 +2392,41 @@ pub(crate) mod tests {
             ],
         );
         assert!(pages(&text).is_err());
+    }
+
+    /// A blank page a book uses again and again is there each time, or the pages after
+    /// it would change sides. A cover and a title page with one picture show it once.
+    #[test]
+    fn a_picture_an_epub_uses_again_has_its_page() {
+        let d = dir();
+        let p = d.join("again.epub");
+        let docs = ["cover", "cover", "blank", "one", "blank", "two"];
+        let items: String =
+            docs.iter().enumerate().map(|(k, _)| format!(r#"<item id="d{k}" href="d{k}.xhtml"/>"#)).collect();
+        let refs: String = (0..docs.len()).map(|k| format!(r#"<itemref idref="d{k}"/>"#)).collect();
+        let nav = r#"<html><body><nav epub:type="toc"><ol><li><a href="d1.xhtml">Title</a></li><li><a href="d5.xhtml">Two</a></li></ol></nav></body></html>"#;
+        let opf = format!(
+            r#"<package><manifest>{items}<item id="nav" href="nav.xhtml" properties="nav"/></manifest><spine>{refs}</spine></package>"#
+        );
+        let texts: Vec<(String, String)> = docs
+            .iter()
+            .enumerate()
+            .map(|(k, name)| (format!("d{k}.xhtml"), format!(r#"<html><body><img src="{name}.jpg"/></body></html>"#)))
+            .collect();
+        let mut files: Vec<(&str, &[u8])> = vec![
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#,
+            ),
+            ("c.opf", opf.as_bytes()),
+            ("nav.xhtml", nav.as_bytes()),
+        ];
+        files.extend(texts.iter().map(|(n, t)| (n.as_str(), t.as_bytes())));
+        files.extend(["cover.jpg", "blank.jpg", "one.jpg", "two.jpg"].map(|n| (n, n.as_bytes())));
+        zip_of(&p, &files);
+        assert_eq!(pages(&p).unwrap(), ["cover.jpg", "blank.jpg", "one.jpg", "blank.jpg", "two.jpg"]);
+        let at: Vec<usize> = contents(&p).iter().map(|c| c.page).collect();
+        assert_eq!(at, [0, 4]);
     }
 
     #[test]
