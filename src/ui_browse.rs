@@ -45,176 +45,12 @@ impl Rosier {
     }
 
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let vp = window.viewport_size();
-        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, f32::from(vp.width));
-        let side_w = if self.sidebar_visible { self.sidebar_shown + theme::GUTTER } else { 0.0 };
-        let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
-        let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
-        let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
-        if self.sidebar_drag.is_some() && !self.justified && cols != self.cols {
-            self.anchor_top_left();
-        }
-        (self.cols, self.cell_w) = (cols, cell_w);
-        self.grid_w = avail + theme::TILE_GAP;
-        if self.justified {
-            // Rows as tall as the slider's tile; their widths follow the
-            // pictures.
-            self.cell_w = (self.tile_size + theme::TILE_GAP).round();
-        }
-        // Without a title bar of rosier's the search box takes a row above
-        // the tiles.
-        let search_row = if self.titlebar_h == 0.0 { SEARCH_ROW_H } else { 0.0 };
-        self.grid_h =
-            f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
-        // Thumbnails at least as sharp as the tiles they fill.
-        let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
-        // Justified tiles want the whole picture, not its middle square.
-        let side = if self.justified { side | crate::thumb::WHOLE } else { side };
-        self.set_thumb_side(side, cx);
-        self.ensure_rows();
-        // Rows are laid out after this returns; send their wanted thumbnails
-        // to the workers once the frame is done.
-        let scale = window.scale_factor();
-        let ambient_size = crate::glass::target_size(
-            // Sized to the library under the title bar; stretched over both.
-            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.titlebar_h).max(1.0) * scale),
-            (4096, 4096),
-        );
-        cx.defer_in(window, move |this, _, cx| {
-            // A tile scrolled out of sight gets no pointer-leave: a video
-            // playing or a book flipping there stops here.
-            let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
-            if off(this.tile_hovered) || off(this.tile_play.as_ref().map(|tp| tp.entry)) {
-                this.hover_tile(None, (0, 0), cx);
-            }
-            this.tiles_drawn(cx);
-            this.want_rows_ahead();
-            this.flush_wanted();
-            this.count_pages(cx);
-            this.update_ambient(ambient_size, cx);
-        });
-
+        self.lay_out_grid(window, cx);
+        self.load_after_drawing(window, cx);
         // Rows drawn this frame say which tiles are on screen.
         self.thumbs.begin_frame();
 
-        let view = cx.entity();
-        let grid: AnyElement = if self.loaded && self.shown.is_empty() && !self.indexing {
-            div()
-                .flex_grow_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme::text_faint())
-                .child(t("grid.empty"))
-                .into_any_element()
-        } else {
-            let zoom_view = cx.entity().downgrade();
-            div()
-                .relative()
-                .flex_grow_1()
-                .flex()
-                .flex_col()
-                // Inset from the panel's rounded corners: gpui clips to the
-                // rectangle, so tiles must not reach into the corners.
-                .pt(px(8.0))
-                .pb(px(4.0))
-                .child(
-                    list(self.list.clone(), move |ix, _window, app| {
-                        view.update(app, |this, cx| this.render_row(ix, cx))
-                    })
-                    .flex_grow_1(),
-                )
-                .children(self.scrollbar(cx))
-                .children(self.month_label(cx))
-                // Ctrl + wheel or a pinch resizes tiles. Caught in the capture
-                // phase so the list does not scroll at the same time.
-                .child(
-                    gpui::canvas(
-                        // Hears nothing under a dialog or a menu, which lie over it.
-                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
-                        move |bounds, hitbox: gpui::Hitbox, window, _| {
-                            // Around the tile under the pointer: it stays put.
-                            let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
-                                let _ = zoom_view.update(app, |this, cx| {
-                                    this.resize_tiles(
-                                        factor,
-                                        f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
-                                        f32::from(at.y - bounds.origin.y),
-                                    );
-                                    cx.notify();
-                                });
-                                app.stop_propagation();
-                            };
-                            let resize_by_pinch = resize.clone();
-                            let pinched = hitbox.clone();
-                            window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
-                                if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
-                                    resize_by_pinch(crate::ui_split::pinch_factor(ev.delta), ev.position, app);
-                                }
-                            });
-                            window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
-                                if phase != gpui::DispatchPhase::Capture
-                                    || !crate::keys::shortcut(&ev.modifiers)
-                                    || !hitbox.should_handle_scroll(window)
-                                {
-                                    return;
-                                }
-                                let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                                if dy != 0.0 {
-                                    resize(if dy > 0.0 { 1.08 } else { 1.0 / 1.08 }, ev.position, app);
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_full(),
-                )
-                .into_any_element()
-        };
-
-        // PiP open: files clicked here go to a PiP pane; pick which.
-        let pip_banner = self.pip.is_some().then(|| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px(px(theme::GRID_PAD))
-                .h(px(40.0))
-                .flex_none()
-                .bg(theme::accent_soft())
-                .border_b_1()
-                .border_color(theme::line())
-                .text_sm()
-                .child(icon(Icon::Pip, 16.0, theme::accent()))
-                .child(div().flex_grow_1().child(t("grid.pip_banner")))
-                .child(segmented().children((0..self.panes.len()).map(|k| {
-                    segment(("pip-target", k), self.focused == k)
-                        .h(px(22.0))
-                        .child((k + 1).to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
-                })))
-        });
-        let banner = self.picking_for.map(|ix| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px(px(theme::GRID_PAD))
-                .h(px(40.0))
-                .flex_none()
-                .bg(theme::accent_soft())
-                .text_sm()
-                .child(icon(Icon::Split4, 16.0, theme::accent()))
-                .child(div().flex_grow_1().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
-                .child(
-                    button("pick-cancel")
-                        .child(t("grid.pick_cancel"))
-                        .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
-                )
-        });
-
+        let grid = self.render_grid(cx);
         let grid_panel = div()
             .flex_grow_1()
             .min_h_0()
@@ -225,8 +61,8 @@ impl Rosier {
             .border_1()
             .border_color(theme::glass_edge())
             .overflow_hidden()
-            .children(pip_banner)
-            .children(banner)
+            .children(self.pip_banner(cx))
+            .children(self.pick_banner(cx))
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
             .when(self.titlebar_h == 0.0, |d| {
@@ -260,6 +96,192 @@ impl Rosier {
                     .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
             )
             .into_any_element()
+    }
+
+    /// Fits the columns, or the rows, and the thumbnails' size to the window.
+    fn lay_out_grid(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let vp = window.viewport_size();
+        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, f32::from(vp.width));
+        let side_w = if self.sidebar_visible { self.sidebar_shown + theme::GUTTER } else { 0.0 };
+        let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
+        let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
+        let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
+        if self.sidebar_drag.is_some() && !self.justified && cols != self.cols {
+            self.anchor_top_left();
+        }
+        (self.cols, self.cell_w) = (cols, cell_w);
+        self.grid_w = avail + theme::TILE_GAP;
+        if self.justified {
+            // Rows as tall as the slider's tile; their widths follow the
+            // pictures.
+            self.cell_w = (self.tile_size + theme::TILE_GAP).round();
+        }
+        // Without a title bar of rosier's the search box takes a row above
+        // the tiles.
+        let search_row = if self.titlebar_h == 0.0 { SEARCH_ROW_H } else { 0.0 };
+        self.grid_h =
+            f32::from(vp.height) - self.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
+        // Thumbnails at least as sharp as the tiles they fill.
+        let side = crate::thumb::side_for(self.cell_w * window.scale_factor());
+        // Justified tiles want the whole picture, not its middle square.
+        let side = if self.justified { side | crate::thumb::WHOLE } else { side };
+        self.set_thumb_side(side, cx);
+        self.ensure_rows();
+    }
+
+    /// Has what the tiles drawn now still need read once the frame is done. Their
+    /// rows are laid out after `render_browse` returns.
+    fn load_after_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let vp = window.viewport_size();
+        let scale = window.scale_factor();
+        let ambient_size = crate::glass::target_size(
+            // Sized to the library under the title bar; stretched over both.
+            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.titlebar_h).max(1.0) * scale),
+            (4096, 4096),
+        );
+        cx.defer_in(window, move |this, _, cx| {
+            // A tile scrolled out of sight gets no pointer-leave: a video
+            // playing or a book flipping there stops here.
+            let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
+            if off(this.tile_hovered) || off(this.tile_play.as_ref().map(|tp| tp.entry)) {
+                this.hover_tile(None, (0, 0), cx);
+            }
+            this.tiles_drawn(cx);
+            this.want_rows_ahead();
+            this.flush_wanted();
+            this.count_pages(cx);
+            this.update_ambient(ambient_size, cx);
+        });
+    }
+
+    /// The tiles, with their scrollbar and the month scrolled to.
+    fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        if self.loaded && self.shown.is_empty() && !self.indexing {
+            div()
+                .flex_grow_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme::text_faint())
+                .child(t("grid.empty"))
+                .into_any_element()
+        } else {
+            div()
+                .relative()
+                .flex_grow_1()
+                .flex()
+                .flex_col()
+                // Inset from the panel's rounded corners: gpui clips to the
+                // rectangle, so tiles must not reach into the corners.
+                .pt(px(8.0))
+                .pb(px(4.0))
+                .child(
+                    list(self.list.clone(), move |ix, _window, app| {
+                        view.update(app, |this, cx| this.render_row(ix, cx))
+                    })
+                    .flex_grow_1(),
+                )
+                .children(self.scrollbar(cx))
+                .children(self.month_label(cx))
+                .child(self.resizes_tiles(cx))
+                .into_any_element()
+        }
+    }
+
+    /// Hears Ctrl + wheel and a pinch over the tiles, which resize them. In the
+    /// capture phase, so the list does not scroll at the same time.
+    fn resizes_tiles(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let zoom_view = cx.entity().downgrade();
+        gpui::canvas(
+            // Hears nothing under a dialog or a menu, which lie over it.
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |bounds, hitbox: gpui::Hitbox, window, _| {
+                // Around the tile under the pointer: it stays put.
+                let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
+                    let _ = zoom_view.update(app, |this, cx| {
+                        this.resize_tiles(
+                            factor,
+                            f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
+                            f32::from(at.y - bounds.origin.y),
+                        );
+                        cx.notify();
+                    });
+                    app.stop_propagation();
+                };
+                let resize_by_pinch = resize.clone();
+                let pinched = hitbox.clone();
+                window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
+                    if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
+                        resize_by_pinch(crate::ui_split::pinch_factor(ev.delta), ev.position, app);
+                    }
+                });
+                window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
+                    if phase != gpui::DispatchPhase::Capture
+                        || !crate::keys::shortcut(&ev.modifiers)
+                        || !hitbox.should_handle_scroll(window)
+                    {
+                        return;
+                    }
+                    let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
+                    if dy != 0.0 {
+                        resize(if dy > 0.0 { 1.08 } else { 1.0 / 1.08 }, ev.position, app);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// With picture in picture open, the files clicked here go to one of its panes.
+    /// This picks which.
+    fn pip_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        self.pip.is_some().then(|| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px(px(theme::GRID_PAD))
+                .h(px(40.0))
+                .flex_none()
+                .bg(theme::accent_soft())
+                .border_b_1()
+                .border_color(theme::line())
+                .text_sm()
+                .child(icon(Icon::Pip, 16.0, theme::accent()))
+                .child(div().flex_grow_1().child(t("grid.pip_banner")))
+                .child(segmented().children((0..self.panes.len()).map(|k| {
+                    segment(("pip-target", k), self.focused == k)
+                        .h(px(22.0))
+                        .child((k + 1).to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
+                })))
+        })
+    }
+
+    /// Says that the file clicked next goes to a pane, and offers the way back.
+    fn pick_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        self.picking_for.map(|ix| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px(px(theme::GRID_PAD))
+                .h(px(40.0))
+                .flex_none()
+                .bg(theme::accent_soft())
+                .text_sm()
+                .child(icon(Icon::Split4, 16.0, theme::accent()))
+                .child(div().flex_grow_1().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
+                .child(
+                    button("pick-cancel")
+                        .child(t("grid.pick_cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
+                )
+        })
     }
 
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
