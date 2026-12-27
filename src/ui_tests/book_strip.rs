@@ -475,6 +475,30 @@ fn a_skipped_page_leaves_the_column_again(cx: &mut TestAppContext) {
     assert_eq!((len(&mut h), h.read(|r| r.panes[0].orig_page(r.panes[0].page))), (7, 5));
 }
 
+/// In a column of two pages a row, the rows pair anew when the skipped page
+/// looked at goes. The place stays the start of a row.
+#[gpui::test]
+fn a_column_of_pairs_stands_on_a_row_when_a_skipped_page_goes(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 7, Layout { spread: true, cover: true, ..COLUMN });
+    h.update(|r, cx| r.toggle_skip(0, 2, cx));
+    h.update(|r, cx| r.go_to_strip_page(0, 2, cx));
+    let len = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().unwrap().len());
+    assert_eq!(len(&mut h), 7);
+    for _ in 0..300 {
+        if len(&mut h) == 6 {
+            break;
+        }
+        h.update(|r, cx| r.scroll_strip(0, 40.0, cx));
+    }
+    assert_eq!(len(&mut h), 6, "it went");
+    h.read(|r| {
+        let p = &r.panes[0];
+        let rows = p.layout.unwrap().rows_in(6, &|_| false);
+        assert!(rows.contains(&p.page), "page {} of rows {rows:?}", p.page);
+    });
+}
+
 /// The filmstrip's menu goes with the book it is for, and with the strip.
 /// Skipping another page keeps the half of a wide one on screen.
 #[gpui::test]

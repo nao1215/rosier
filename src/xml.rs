@@ -66,8 +66,16 @@ pub fn parts(xml: &str) -> Vec<Part<'_>> {
             found.push(Part::Text(unescaped(&rest[..text])));
         }
         rest = &rest[text..];
+        // Text as it is, references and all.
+        if let Some(raw) = rest.strip_prefix("<![CDATA[") {
+            let Some(at) = raw.find("]]>") else { break };
+            found.push(Part::Text(raw[..at].into()));
+            rest = &raw[at + 3..];
+            continue;
+        }
         let end = if rest.starts_with("<!--") { "-->" } else { ">" };
-        let Some(at) = rest.find(end) else { break };
+        let at = if rest[1..].starts_with(['!', '?']) { rest.find(end) } else { tag_end(rest) };
+        let Some(at) = at else { break };
         let tag = &rest[1..at];
         rest = &rest[at + end.len()..];
         if tag.starts_with(['!', '?']) {
@@ -85,6 +93,25 @@ pub fn parts(xml: &str) -> Vec<Part<'_>> {
         }
     }
     found
+}
+
+/// Where the tag that `xml` starts with ends. A ">" in the value of an attribute
+/// does not end it.
+fn tag_end(xml: &str) -> Option<usize> {
+    let mut quote = None;
+    xml.bytes().position(|b| match quote {
+        Some(q) => {
+            if b == q {
+                quote = None;
+            }
+            false
+        }
+        None if b == b'"' || b == b'\'' => {
+            quote = Some(b);
+            false
+        }
+        None => b == b'>',
+    })
 }
 
 fn unescape(s: &str) -> String {
@@ -146,7 +173,17 @@ mod tests {
             Part::Close("b"),
         ];
         assert_eq!(parts(xml), want);
-        for torn in ["<", "<a", "</", "<!--", "a&", "&#;", "<:>"] {
+        let xml = "<a t=\"1 > 0\" h='x>\"'>x</a><![CDATA[One &amp; <Two>]]><!DOCTYPE q><b t='>'/>";
+        let want = [
+            Part::Open("a", " t=\"1 > 0\" h='x>\"'"),
+            Part::Text("x".into()),
+            Part::Close("a"),
+            Part::Text("One &amp; <Two>".into()),
+            Part::Open("b", " t='>'/"),
+            Part::Close("b"),
+        ];
+        assert_eq!(parts(xml), want);
+        for torn in ["<", "<a", "</", "<!--", "a&", "&#;", "<:>", "<a b='", "<a b='>", "<![CDATA[", "<![CDATA[a>"] {
             let _ = parts(torn);
         }
     }

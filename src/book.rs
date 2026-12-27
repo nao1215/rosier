@@ -320,7 +320,8 @@ pub(crate) fn contents(path: &Path) -> Vec<Chapter> {
             return Ok(Vec::new());
         }
         let Some(spine) = epub_spine(&mut a, &names) else { return Ok(Vec::new()) };
-        let Some((table, xml)) = spine.table.as_ref().and_then(|t| Some((t, read_text(&mut a, t)?))) else {
+        let Some((table, ncx, xml)) = spine.table.as_ref().and_then(|(t, ncx)| Some((t, *ncx, read_text(&mut a, t)?)))
+        else {
             return Ok(Vec::new());
         };
         // Pages are read meanwhile.
@@ -331,7 +332,6 @@ pub(crate) fn contents(path: &Path) -> Vec<Chapter> {
             let page = spine.docs.iter().find(|(doc, _)| *doc == to).map(|(_, page)| *page);
             page.filter(|&page| page < spine.pages.len())
         };
-        let ncx = table.to_ascii_lowercase().ends_with(".ncx");
         Ok(if ncx { crate::contents::of_ncx(&xml, page_of) } else { crate::contents::of_nav(&xml, page_of) })
     })
     .unwrap_or_default()
@@ -722,8 +722,9 @@ struct Spine {
     /// Each document with the page it shows, or the next one for one without a
     /// picture.
     docs: Vec<(String, usize)>,
-    /// The table of contents, its navigation document or its NCX file.
-    table: Option<String>,
+    /// The table of contents, and whether it is an NCX file. Otherwise it is the
+    /// navigation document.
+    table: Option<(String, bool)>,
 }
 
 impl Spine {
@@ -774,7 +775,11 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
         href.map(|href| join(base, &href))
     };
     let table = table(|item| attr(item, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav")))
-        .or_else(|| table(|item| attr(item, "media-type").is_some_and(|m| m == "application/x-dtbncx+xml")));
+        .map(|nav| (nav, false))
+        .or_else(|| {
+            let ncx = table(|item| attr(item, "media-type").is_some_and(|m| m == "application/x-dtbncx+xml"));
+            ncx.map(|ncx| (ncx, true))
+        });
     let (mut out, mut places, mut docs) = (Vec::new(), Vec::new(), Vec::new());
     for itemref in tags(&opf, "itemref") {
         let Some(idref) = attr(itemref, "idref") else { continue };
@@ -1730,10 +1735,15 @@ pub(crate) mod tests {
         let nav = br#"<html><body><nav epub:type="toc"><ol><li><a href="../t/p1.xhtml#x">One</a></li>
             <li><a href="../t/words.xhtml">Words</a></li><li><a href="../t/gone.xhtml">Gone</a></li></ol></nav></body></html>"#;
         let ncx = br#"<ncx><navMap><navPoint><navLabel><text>Old</text></navLabel><content src="t/p2.xhtml"/></navPoint></navMap></ncx>"#;
-        for (name, new, want) in [("new", true, vec![("One", 0), ("Words", 1)]), ("old", false, vec![("Old", 1)])] {
+        // An NCX is one by what the manifest says, whatever its name.
+        for (name, new, old, want) in [
+            ("new", true, "toc.ncx", vec![("One", 0), ("Words", 1)]),
+            ("old", false, "toc.ncx", vec![("Old", 1)]),
+            ("named", false, "toc.xml", vec![("Old", 1)]),
+        ] {
             let item = if new { r#"<item id="n" href="n/nav.xhtml" properties="nav"/>"# } else { "" };
             let opf = format!(
-                r#"<package><manifest>{item}<item id="x" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                r#"<package><manifest>{item}<item id="x" href="{old}" media-type="application/x-dtbncx+xml"/>
                 <item id="a" href="t/p1.xhtml"/><item id="w" href="t/words.xhtml"/><item id="b" href="t/p2.xhtml"/></manifest>
                 <spine toc="x"><itemref idref="a"/><itemref idref="w"/><itemref idref="b"/></spine></package>"#
             );
@@ -1744,7 +1754,7 @@ pub(crate) mod tests {
                     (CONTAINER, container),
                     ("O/c.opf", opf.as_bytes()),
                     ("O/n/nav.xhtml", nav),
-                    ("O/toc.ncx", ncx),
+                    (&format!("O/{old}"), ncx),
                     ("O/t/p1.xhtml", br#"<img src="../i/1.jpg"/>"#),
                     ("O/t/words.xhtml", b"<p>Only words</p>"),
                     ("O/t/p2.xhtml", br#"<img src="../i/2.jpg"/>"#),

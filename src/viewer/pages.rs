@@ -400,6 +400,10 @@ impl Rosier {
         self.split_book(ix);
         let p = &mut self.panes[ix];
         p.page = p.page_back_at(at);
+        // In a column the pages may pair another way now.
+        if let Some((rows, row, ..)) = self.strip_rows(ix) {
+            self.panes[ix].page = rows.get(row).copied().unwrap_or(0);
+        }
     }
 
     /// Whether pane `ix`'s book skips its own page `page`.
