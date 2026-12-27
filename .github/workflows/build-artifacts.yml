@@ -329,6 +329,11 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${app}/Contents/Info.plist"
           du -sh "${app}"
 
+      # The Finder hands the files over in a way of its own, which only the
+      # app with its Info.plist sees.
+      - name: Open pictures as the Finder does
+        run: packaging/macos/check-open.sh target/release/Rosier.app
+
       - name: Pack
         run: |
           mkdir -p dist

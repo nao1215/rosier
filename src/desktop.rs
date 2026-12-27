@@ -77,6 +77,14 @@ pub fn install() -> anyhow::Result<Vec<PathBuf>> {
     imp::install()
 }
 
+/// The file or folder a `file:` URL names, which is how macOS hands one over.
+pub fn path_of_url(url: &str) -> Option<std::path::PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    // After the host, which is empty or "localhost".
+    let path = &rest[rest.find('/')?..];
+    Some(crate::book::percent_decode(path).into())
+}
+
 /// Whether rosier was added before (so a moved binary can be fixed up).
 pub fn installed() -> bool {
     imp::installed()
@@ -692,5 +700,33 @@ mod open_with_tests {
         assert!(msg.contains("was not registered") && msg.contains("Rosier.lnk") && msg.contains("denied"), "{msg}");
         let both = install_both(|| Ok(lnk.clone()), || Ok(())).unwrap();
         assert_eq!(both, vec![lnk, PathBuf::from(OPEN_WITH_KEY)]);
+    }
+}
+
+#[cfg(test)]
+mod finder_tests {
+    use super::*;
+
+    /// The Finder offers rosier for every file it reads, as Explorer does.
+    #[test]
+    fn the_mac_app_names_every_file_rosier_opens() {
+        let plist = include_str!("../packaging/macos/Info.plist");
+        let missing: Vec<_> = crate::media::open_with_extensions()
+            .into_iter()
+            .filter(|ext| !plist.contains(&format!("<string>{ext}</string>")))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+        // Plain archives are left to the programs that unpack them.
+        assert!(!plist.contains("<string>zip</string>"));
+        assert!(plist.contains("Alternate") && !plist.contains("Owner") && !plist.contains("Default<"));
+    }
+
+    #[test]
+    fn a_file_url_names_its_path() {
+        let path = |url| path_of_url(url).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(path("file:///Users/me/a%20b/%E7%B5%B5.jpg"), Some("/Users/me/a b/絵.jpg".into()));
+        assert_eq!(path("file://localhost/tmp/x.png"), Some("/tmp/x.png".into()));
+        assert_eq!(path("https://example.com/x.png"), None);
+        assert_eq!(path("file://"), None);
     }
 }

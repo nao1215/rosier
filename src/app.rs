@@ -1220,6 +1220,17 @@ impl Rosier {
         .detach();
     }
 
+    /// Opens `paths`, given to the rosier that runs by the system (the Finder's
+    /// "Open With").
+    pub(crate) fn open_given(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        // The first screen asks for folders. A file opens all the same, as one
+        // given at the start does.
+        if self.screen == Screen::Onboarding && !given_files(paths).is_empty() {
+            self.screen = Screen::Browse;
+        }
+        self.dropped(paths, None, cx);
+    }
+
     /// Takes files or folders dropped on the window, or on pane `pane`.
     ///
     /// A folder is shown in the library (added first if it is new). A picture,
