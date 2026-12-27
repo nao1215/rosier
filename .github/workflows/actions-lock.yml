@@ -10,6 +10,12 @@ permissions:
 # After editing any workflow, regenerate actions.lock with
 # `python3 .github/scripts/lock_actions.py` (needs `gh extension install github/gh-actions-lock`).
 # It keeps the full-SHA references that Scorecard reads.
+env:
+  # A fetch from GitHub that stands still for 30 s ends, and the checkout tries
+  # again. It hung until the job was cancelled.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
+
 jobs:
   verify:
     runs-on: ubuntu-latest

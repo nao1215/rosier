@@ -26,6 +26,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # A fetch from GitHub that stands still for 30 s ends, and the checkout tries
+  # again. It hung until the job was cancelled.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "30"
   CARGO_TERM_COLOR: always
   # libjpeg-turbo is built from the source turbojpeg-sys bundles and linked
   # statically, the same way the release binaries are.
