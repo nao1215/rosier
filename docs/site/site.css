@@ -58,6 +58,8 @@ h1, h2 { text-wrap: balance; overflow-wrap: break-word; }
 .w-four  { background-image: url(four.jpg); }
 .w-video { background-image: url(video.jpg); }
 .w-settings { background-image: url(settings.jpg); }
+.w-wall { background-image: url(wall.jpg); }
+.w-wall-ja { background-image: url(wall-ja.jpg); }
 .w-lock { background-image: url(lock.jpg); }
 .w-open-ja { background-image: url(open-ja.jpg); }
 .w-settings-ja { background-image: url(settings-ja.jpg); }
@@ -154,6 +156,8 @@ a:hover { color: var(--ink); }
   font-weight: 600;
   letter-spacing: -.025em;
 }
+.more { margin-top: 84px; }
+.more p { margin-bottom: 28px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .words p { margin-top: 12px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 
 /* Get it */
@@ -251,6 +255,7 @@ body:lang(ja) .line h2 { max-width: 17em; }
   .line h2 { font-size: 36px; }
   .screen { padding-top: 96px; }
   .words { margin-bottom: 28px; }
+  .more { margin-top: 56px; }
   .words h2, .getit h2 { font-size: 28px; }
   .getit { padding-top: 100px; }
   .ways { margin-top: 32px; }

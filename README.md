@@ -115,6 +115,18 @@ More from the same machine:
 
 ### Videos
 
+![About fifty video thumbnails playing at once, each in its own shape, while the library scrolls down and back up](docs/images/video-wall.webp)
+
+To have your library move like this, set "Video thumbnails" to "Move them all" in the settings. Until then, only the video under the pointer plays.
+
+| Video thumbnails | CPU | Memory |
+|:--|:--|:--|
+| Under the pointer (default) | Less than 1 thread | 0.2 GB |
+| Move them all, with 54 videos on screen | 7 threads, 10 while it scrolls | 1.3 GB, 1.6 GB while it scrolls |
+| Move them all, with Less memory on, about 9 at a time | 2 threads | 0.4 GB |
+
+Measured with 1080p videos on a CPU with 32 threads. rosier plays as many at once as your PC can take, and the others wait for their turn. With 8 threads that is about 45.
+
 | Video | The frame under the pointer on the seek bar |
 |:--|:--|
 | <img src="docs/images/video.webp" alt="Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there" width="400"> | <img src="docs/images/seek-preview.webp" alt="Moving the pointer along the seek bar shows the frame and time at each point" width="400"> |
