@@ -1039,25 +1039,13 @@ impl Rosier {
             .collect()
     }
 
-    pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
-        self.ticks = self.ticks.wrapping_add(1);
-        self.lock_when_left(cx);
-        // A page turned or scrolled under the magnifier.
-        self.update_loupe(cx);
-        if self.ticks.is_multiple_of(5) {
-            self.save_session();
-            // A book left open keeps its drive from being ejected.
-            let shown = self.books_on_screen();
-            cx.background_executor().spawn(async move { crate::book::close_unused(Instant::now(), &shown) }).detach();
-        }
-        // A source that is not watched (a drive not plugged in at start, or
-        // taken out since) and is there now is watched from now on, and
-        // read. In the library too, where the user waits for its files.
-        // This looks at each source off this thread, so a network drive
-        // that does not answer does not hold up the window.
-        if self.ticks.is_multiple_of(150)
-            && let Some(check) = self.watch.as_ref().and_then(crate::watch::Watch::missed_one_is_back)
-        {
+    /// A source that is not watched (a drive not plugged in at start, or
+    /// taken out since) and is there now is watched from now on, and
+    /// read. In the library too, where the user waits for its files.
+    /// This looks at each source off this thread, so a network drive
+    /// that does not answer does not hold up the window.
+    fn look_for_missed_source(&self, cx: &mut Context<Self>) {
+        if let Some(check) = self.watch.as_ref().and_then(crate::watch::Watch::missed_one_is_back) {
             cx.spawn(async move |this, cx| {
                 let back = cx.background_executor().spawn(async move { check() }).await;
                 let _ = this.update(cx, |this, cx| {
@@ -1069,31 +1057,12 @@ impl Rosier {
             })
             .detach();
         }
-        self.turn_tiles(cx);
-        let away = self.screen != Screen::Split && self.pip.is_none();
-        for p in self.panes.iter().filter(|p| p.paused || away) {
-            if let Some(v) = &p.video {
-                v.keep_paused();
-            }
-        }
-        if away {
-            return;
-        }
+    }
+
+    /// Takes over where the panes' videos are, and what has been watched of them.
+    /// Tells whether something plays, and whether something shown changed.
+    fn follow_videos(&mut self, now: i64) -> (bool, bool) {
         let mut changed = false;
-        self.end_fades(cx);
-        // Videos blur the strip under the controls only while they show.
-        let shown: Vec<bool> = (0..self.panes.len()).map(|ix| self.controls_visible(ix)).collect();
-        for (p, on) in self.panes.iter().zip(shown) {
-            if let Some(v) = &p.video {
-                v.want_glass(on);
-            }
-        }
-        // A tile preview stops once the library is left.
-        let on_row = self.recent.as_ref().is_some_and(RecentRow::flipping);
-        if self.screen != Screen::Browse && self.tile_play.is_some() && !on_row {
-            self.hover_tile(None, (0, 0), cx);
-        }
-        let now = now_secs();
         // Not one whose last file went.
         let mut runs = self.panes.iter().any(|p| p.slideshow && !p.paused && p.current().is_some());
         for p in &mut self.panes {
@@ -1148,6 +1117,48 @@ impl Rosier {
                 }
             }
         }
+        (runs, changed)
+    }
+
+    pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.lock_when_left(cx);
+        // A page turned or scrolled under the magnifier.
+        self.update_loupe(cx);
+        if self.ticks.is_multiple_of(5) {
+            self.save_session();
+            // A book left open keeps its drive from being ejected.
+            let shown = self.books_on_screen();
+            cx.background_executor().spawn(async move { crate::book::close_unused(Instant::now(), &shown) }).detach();
+        }
+        if self.ticks.is_multiple_of(150) {
+            self.look_for_missed_source(cx);
+        }
+        self.turn_tiles(cx);
+        let away = self.screen != Screen::Split && self.pip.is_none();
+        for p in self.panes.iter().filter(|p| p.paused || away) {
+            if let Some(v) = &p.video {
+                v.keep_paused();
+            }
+        }
+        if away {
+            return;
+        }
+        self.end_fades(cx);
+        // Videos blur the strip under the controls only while they show.
+        let shown: Vec<bool> = (0..self.panes.len()).map(|ix| self.controls_visible(ix)).collect();
+        for (p, on) in self.panes.iter().zip(shown) {
+            if let Some(v) = &p.video {
+                v.want_glass(on);
+            }
+        }
+        // A tile preview stops once the library is left.
+        let on_row = self.recent.as_ref().is_some_and(RecentRow::flipping);
+        if self.screen != Screen::Browse && self.tile_play.is_some() && !on_row {
+            self.hover_tile(None, (0, 0), cx);
+        }
+        let now = now_secs();
+        let (runs, mut changed) = self.follow_videos(now);
         if runs {
             self.used(cx);
         }
