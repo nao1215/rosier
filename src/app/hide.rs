@@ -247,7 +247,7 @@ impl Rosier {
     /// The pictures of a folder read as pages on screen in pane `ix`, two side by side
     /// or one. None when it shows
     /// something else.
-    pub(super) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
+    pub(crate) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
         Some(self.pair_versions(ix)?.into_iter().map(|e| e.path).collect())
     }
 

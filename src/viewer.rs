@@ -68,7 +68,7 @@ const EARLY_LONG: u32 = 1920;
 /// from the moment rosier starts. The window and the library take long enough
 /// that it is usually ready when its pane asks for it.
 pub(crate) struct Early {
-    path: PathBuf,
+    entry: Entry,
     what: EarlyFile,
 }
 
@@ -103,6 +103,7 @@ impl Early {
         let path = args.iter().find(|p| p.is_file())?;
         let path = crate::media::canonical_or_original(path);
         let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
+        let early = entry.clone();
         let long = view_long(&Pane::empty()).max(EARLY_LONG);
         let db_path = db_path.to_path_buf();
         // A picture turned before (Ctrl+R) shows turned at once: the turns
@@ -140,7 +141,7 @@ impl Early {
                     }
                     entry
                 });
-                let book = path.clone();
+                let book = path;
                 std::thread::spawn(move || {
                     let list = crate::book::pages(&book);
                     let name = list.as_ref().ok().and_then(|v| v.first().cloned());
@@ -161,7 +162,12 @@ impl Early {
             }
             Kind::Video => return None,
         };
-        Some(Self { path, what })
+        Some(Self { entry: early, what })
+    }
+
+    /// Whether it was read from the file as `entry` has it.
+    fn is_of(&self, entry: &Entry) -> bool {
+        self.entry.path == entry.path && self.entry.same_version(entry)
     }
 
     /// Tells whether the pane can show it before the library is read. None
@@ -348,7 +354,7 @@ impl Rosier {
         let generation = self.panes[ix].generation;
         let path = entry.path.clone();
         let upto = self.sizes_to_open(ix, entry_ix);
-        let early = match self.early.take_if(|e| e.path == entry.path).map(|e| e.what) {
+        let early = match self.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Book(book)) => {
                 self.early_page = Some(book.first);
                 Some(book.pages)
@@ -423,7 +429,7 @@ impl Rosier {
         let pane = &mut self.panes[ix];
         let generation = pane.generation;
         let long = view_long(pane);
-        let early = match self.early.take().filter(|e| e.path == entry.path).map(|e| e.what) {
+        let early = match self.early.take().filter(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Picture(rx)) => Some(rx),
             _ => None,
         };
@@ -579,6 +585,10 @@ impl Rosier {
             && pane.layout.is_none()
             && r.full.0 == r.full.1 * 2;
         pane.shown = Some(r.entry);
+        // For packaging/macos/check-open.sh.
+        if let Some(path) = self.lib.path(r.entry) {
+            log::info!("shows {}", path.display());
+        }
         pane.decoded_long = r.long;
         pane.frame_long = r.long;
         pane.full = r.full;

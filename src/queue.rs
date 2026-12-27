@@ -300,7 +300,8 @@ impl Queue {
     pub fn follow(&mut self, moved: impl Fn(usize) -> Option<usize>) {
         let next = self.items.iter().skip(self.pos).find_map(|&i| moved(i));
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
-            *list = list.iter().filter_map(|&i| moved(i)).collect();
+            let mut seen = HashSet::new();
+            *list = list.iter().filter_map(|&i| moved(i)).filter(|&k| seen.insert(k)).collect();
         }
         let last = self.items.len().saturating_sub(1);
         self.pos = next.and_then(|on| self.place_of(Some(on))).unwrap_or(last);

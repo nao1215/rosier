@@ -83,19 +83,26 @@ fn kind_code(kind: Kind) -> i64 {
 ///
 /// The scan then finds it known and leaves it alone. Does nothing for a file no
 /// source holds or rosier does not show.
-pub fn add_file(conn: &Connection, path: &Path) -> Result<()> {
-    add_file_with(conn, path, cfg!(any(windows, target_os = "macos")))
+///
+/// Returns whether it is another file than the deleted one of its name, whose marks
+/// went with it.
+pub fn add_file(conn: &Connection, path: &Path) -> Result<bool> {
+    // Another rosier may put the file in meanwhile and give it stars.
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let replaced = add_file_with(&tx, path, cfg!(any(windows, target_os = "macos")))?;
+    tx.commit()?;
+    Ok(replaced)
 }
 
 /// [`add_file`] on a folder whose names ignore case (`ignore_case`) or not.
-fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()> {
+fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bool> {
     let all = sources(conn)?;
-    let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(()) };
-    let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(()) };
+    let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(false) };
+    let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(false) };
     if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
         // Its marks follow it, as in a scan.
         all_or_nothing(conn, || rename_in_case(conn, id, &old, &e.path))?;
-        return Ok(());
+        return Ok(false);
     }
     // One the last scan did not find, back since. As in a scan, another file of the
     // name has none of its marks.
@@ -109,8 +116,10 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()
             Ok((r.get::<_, i64>(0)?, was, r.get::<_, i64>(4)?))
         })
         .optional()?;
+    let mut replaced = false;
     if let Some((id, was, missing)) = away.filter(|(_, _, missing)| *missing != 0) {
         if missing == GONE && !was.same_as(e.version()) {
+            replaced = true;
             conn.execute("DELETE FROM item WHERE id = ?1", [id])?;
             for table in super::OF_THE_FILE {
                 conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
@@ -133,7 +142,7 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<()
         "INSERT OR IGNORE INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
         params![src.id, path_blob(&e.path), kind_code(e.kind), e.size as i64, e.mtime as i64, e.mtime_ns],
     )?;
-    Ok(())
+    Ok(replaced)
 }
 
 /// A path as it is compared where names ignore case.

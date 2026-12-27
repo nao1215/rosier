@@ -57,10 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With a book in two panes, changing how its margins show no longer changes the page it opens at.
 - Two pictures side by side are drawn again when the second is deleted or written over.
 - When a camera's JPEG arrives after its RAW file, it takes the RAW file's place in the list you look at. The photo used to be there twice, and later ones did not join.
+- If you delete a camera's JPEG while you look at it, its RAW file shows in its place. The viewer used to close.
 - A new picture that matches your search by prompt joins the list you look at once its prompt is read.
 - If you open favorites with only pictures shown, a video you add to them later stays out of that list.
 - With a book in two panes and wide pages split, vertical scroll chosen in one shows whole pages in the other too.
 - A hidden picture you open from the file manager stays in the list when other files come in.
+- A file whose name starts with a dot shows only when you open it. Once opened, it used to stay in the list of its folder.
 - Going back from a picture or a video to a book opens the book's last page. It used to open the first.
 - When you quit with a file from outside the library open in one pane, the other panes come back as they were at the next start. rosier used to forget them.
 - The next start shows the file you were on, even if you had gone on to another folder and the library lists something else since. It could show a file from the folder you began in.

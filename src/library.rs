@@ -335,6 +335,10 @@ impl Looked {
         &self.entries
     }
 
+    pub fn find(&self, path: &Path) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.path == path)
+    }
+
     /// Whether this holds every folder `other` holds.
     pub fn covers(&self, other: &Looked) -> bool {
         other.dirs.iter().all(|d| self.has(d))
@@ -986,7 +990,7 @@ impl Library {
     /// The JPEG a camera saved with the RAW file at `i`, of the same name in the
     /// same folder.
     pub fn jpeg_beside(&self, i: usize) -> Option<usize> {
-        self.beside(i, &crate::formats::RAW, &media::JPEG).next()
+        self.beside(i, self.path(i)?, &crate::formats::RAW, &media::JPEG).next()
     }
 
     /// The RAW files saved with the JPEG at `i`. There are two when a camera's
@@ -994,26 +998,34 @@ impl Library {
     ///
     /// With both a .jpg and a .jpeg of the name, they are the first one's.
     pub fn raws_beside(&self, i: usize) -> Vec<usize> {
-        self.beside(i, &media::JPEG, &crate::formats::RAW).filter(|&raw| self.jpeg_beside(raw) == Some(i)).collect()
+        let Some(jpeg) = self.path(i) else { return Vec::new() };
+        let raws = self.beside(i, jpeg, &media::JPEG, &crate::formats::RAW);
+        raws.filter(|&raw| self.jpeg_beside(raw) == Some(i)).collect()
     }
 
-    /// The files named as the one at `i`, one of `from`, but for an extension
-    /// of `to`, in any case.
+    /// The files named as `path`, one of `from` whose place is `i`, but for an
+    /// extension of `to`, in any case.
     ///
     /// Entries are in the order of their names, so they lie next to it. A name
     /// with another number of zeros can lie between.
-    fn beside<'a>(&'a self, i: usize, from: &[&str], to: &'a [&str]) -> impl Iterator<Item = usize> + use<'a> {
+    fn beside<'a>(
+        &'a self,
+        i: usize,
+        path: &'a Path,
+        from: &[&str],
+        to: &'a [&str],
+    ) -> impl Iterator<Item = usize> + use<'a> {
         const NEAR: usize = 16;
         let is = |path: &Path, of: &[&str]| media::ext_lower(path).is_some_and(|e| of.contains(&e.as_str()));
         let stem = |path: &'a Path| {
             let all = path.as_os_str().as_encoded_bytes();
             &all[..all.iter().rposition(|&b| b == b'.').unwrap_or(all.len())]
         };
-        let path = self.entries.get(i).map(|e| e.path.as_path()).filter(|p| is(p, from));
+        let path = Some(path).filter(|p| is(p, from));
         path.into_iter().flat_map(move |path| {
             (i.saturating_sub(NEAR)..(i + NEAR + 1).min(self.entries.len())).filter(move |&k| {
                 let other = &self.entries[k].path;
-                k != i && stem(other) == stem(path) && is(other, to)
+                stem(other) == stem(path) && is(other, to)
             })
         })
     }
@@ -1054,6 +1066,16 @@ impl Library {
             .filter(|&k| self.entries[k].path == was.path)
             .or_else(|| self.find(&was.path))
             .or_else(|| self.case_renamed(was))
+    }
+
+    /// The same, and where a JPEG went that stood for its RAW file, that one.
+    pub fn moved_or_raw(&self, old: &[Entry], i: usize) -> Option<usize> {
+        self.moved(old, i).or_else(|| {
+            let jpeg = &old.get(i)?.path;
+            let at = self.entries.partition_point(|e| media::natural_cmp(&e.path, jpeg).is_lt());
+            self.beside(at, jpeg, &media::JPEG, &crate::formats::RAW)
+                .find(|&raw| self.listed(raw) && self.jpeg_beside(raw).is_none())
+        })
     }
 
     /// Where `was` is if its name changed in case only, which keeps its id.
@@ -1670,9 +1692,11 @@ impl Library {
         self.find(path).filter(|&i| self.listed(i)).into_iter().collect()
     }
 
-    /// Files directly in `dir`, not in its subfolders, in natural order.
+    /// Files directly in `dir`, not in its subfolders, in natural order. One no
+    /// scan lists, which was asked for by itself, is not among them.
     fn own_files(&self, dir: &Path) -> Vec<usize> {
-        self.dirs.get(dir).map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i)).collect())
+        let of_scans = |i: usize| kept(self.entries[i].id) || !media::dot_name(&self.entries[i].path);
+        self.dirs.get(dir).map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && of_scans(i)).collect())
     }
 }
 

@@ -42,17 +42,29 @@ struct PaneBefore {
     pair: Option<Vec<Entry>>,
 }
 
+/// Where file `i` of `old`, in the list of `p`, is in `lib` now. With
+/// `raw_with_jpeg` a RAW file takes over from its JPEG that went.
+pub(super) fn went_to(p: &Pane, lib: &Library, old: &[Entry], i: usize, raw_with_jpeg: bool) -> Option<usize> {
+    // Not among files given together, nor where it is no favorite itself.
+    let of_it = |k: &usize| p.source != Some(PaneSource::Favorites) || lib.is_favorite(*k);
+    lib.moved(old, i).or_else(|| lib.moved_or_raw(old, i).filter(|_| raw_with_jpeg && !p.given).filter(of_it))
+}
+
 impl PaneBefore {
     /// Of pane `p`, which was on `wanted`, now that the library changed from
-    /// `old`.
-    fn of(p: &Pane, wanted: Option<Entry>, lib: &Library, old: &[Entry]) -> Self {
-        let moved = |v: &[usize]| -> Vec<usize> { v.iter().filter_map(|&i| lib.moved(old, i)).collect() };
+    /// `old`. With `raw_with_jpeg`, a RAW file takes over from its JPEG that went.
+    fn of(p: &Pane, wanted: Option<Entry>, lib: &Library, old: &[Entry], raw_with_jpeg: bool) -> Self {
+        let went = |i: usize| went_to(p, lib, old, i, raw_with_jpeg);
+        let moved = |v: &[usize]| -> Vec<usize> {
+            let mut seen = HashSet::new();
+            v.iter().filter_map(|&i| went(i)).filter(|&k| seen.insert(k)).collect()
+        };
         let now = p.current().and_then(|i| lib.moved(old, i)).and_then(|k| lib.path(k));
         PaneBefore {
             current: now.map(PathBuf::from).or_else(|| wanted.as_ref().map(|e| e.path.clone())),
             wanted,
             kept: p.listed.then(|| moved(&p.items)),
-            next: p.items.get(p.pos..).and_then(|rest| rest.iter().find_map(|&i| lib.moved(old, i))),
+            next: p.items.get(p.pos..).and_then(|rest| rest.iter().find_map(|&i| went(i))),
             random: (!p.listed && p.unshuffled.is_some()).then(|| moved(&p.items)),
             unshuffled: p.unshuffled.as_ref().filter(|_| p.listed).map(|order| moved(order)),
             pair: None,
@@ -115,9 +127,12 @@ impl Rosier {
                 continue;
             }
             let swapped = p.current().is_some_and(|i| swaps.contains_key(&i));
+            let pair = self.pair_shown(ix);
             self.panes[ix].swap_items(|k| swaps.get(&k).copied());
             if swapped {
                 self.reload_current(ix, cx);
+            } else {
+                self.pair_again(ix, pair, cx);
             }
             let p = &self.panes[ix];
             let (pair, files) = (self.pair_shown(ix), p.items.len());
@@ -158,11 +173,16 @@ impl Rosier {
         let following = self.following();
         let pairs: Vec<_> = (0..self.panes.len()).map(|ix| self.pair_versions(ix)).collect();
         update(&mut self.lib);
-        let before: Vec<PaneBefore> =
-            self.panes.iter().zip(old_wanted).map(|(p, was)| PaneBefore::of(p, was, &self.lib, &old)).collect();
+        let pairs_raw = self.settings.raw_with_jpeg;
+        let before: Vec<PaneBefore> = self
+            .panes
+            .iter()
+            .zip(old_wanted)
+            .map(|(p, was)| PaneBefore::of(p, was, &self.lib, &old, pairs_raw))
+            .collect();
         let before = before.into_iter().zip(pairs).map(|(was, pair)| PaneBefore { pair, ..was }).collect::<Vec<_>>();
         for aside in self.set_aside.values_mut() {
-            aside.follow(&self.lib, &old);
+            aside.follow(&self.lib, &old, pairs_raw);
         }
         // The tile to keep in place: the one tiles were just resized around,
         // if the rows are still to be built for that, or the topmost.
