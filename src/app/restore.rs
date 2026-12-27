@@ -95,11 +95,10 @@ impl Rosier {
 
     /// Writes the session when it changed since the last write.
     ///
-    /// While a pane shows a folder only looked at, what the panes showed before
-    /// stays for the next start, and only the settings are written, with how many
-    /// panes there are if the user chose that. In private mode
-    /// all else stays as it was before, and only what the settings window sets
-    /// is written.
+    /// A pane that shows a folder only looked at is written with what it showed
+    /// before. Started with a file from outside and fewer panes than before, all
+    /// of them stay as they were until the user chooses how many there are. In
+    /// private mode only what the settings window sets is written.
     pub(crate) fn save_session(&mut self) {
         if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
             return;
@@ -109,22 +108,32 @@ impl Rosier {
             return self.write_session(text);
         }
         let mut now = self.session();
-        if self.panes.iter().any(|p| self.looking_at(p)) {
-            let before = Session::parse(&self.saved_session, self.session());
-            now.in_player = before.in_player;
-            if self.split_chosen {
-                // Each pane left has what was in its place.
-                let was = |p: &Pane| self.panes_before.get(&p.place).cloned();
-                now.panes = self.panes.iter().map(was).collect();
-            } else {
+        let looked: Vec<bool> = self.panes.iter().map(|p| self.looking_at(p)).collect();
+        let before = looked.contains(&true).then(|| Session::parse(&self.saved_session, self.session()));
+        match before {
+            // Started with a file from outside, with fewer panes than before.
+            Some(before) if !self.split_chosen && before.split != self.panes.len() => {
+                now.in_player = before.in_player;
                 now.split = before.split;
                 now.split_side = before.split_side;
                 now.focused = before.focused;
                 now.panes = before.panes;
             }
-        } else {
-            let places = self.panes.iter().map(|p| p.place).zip(now.panes.iter().cloned());
-            self.panes_before = places.filter_map(|(place, state)| Some((place, state?))).collect();
+            before => {
+                for (ix, p) in self.panes.iter().enumerate() {
+                    if looked[ix] {
+                        now.panes[ix] = self.panes_before.get(&p.place).cloned();
+                    } else if let Some(state) = now.panes[ix].clone() {
+                        self.panes_before.insert(p.place, state);
+                    } else {
+                        self.panes_before.remove(&p.place);
+                    }
+                }
+                if let Some(before) = before {
+                    let others = now.panes.iter().zip(&looked).any(|(state, looked)| state.is_some() && !looked);
+                    now.in_player = before.in_player || (now.in_player && others);
+                }
+            }
         }
         self.write_session(now.to_text());
     }
