@@ -8,12 +8,12 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::library::{Library, Scope};
 use crate::media::{Entry, Kind};
-use crate::pane::Pane;
+use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
 
 /// Which panes go through what the library lists (see `Rosier::following`).
 #[derive(Default)]
-struct Following {
+pub(super) struct Following {
     /// What it listed then.
     scope: Option<Scope>,
     panes: Vec<usize>,
@@ -58,19 +58,30 @@ impl PaneBefore {
 impl Rosier {
     /// The panes that go through what the library lists now, and the places of
     /// those set aside that do.
-    fn following(&self) -> Following {
+    pub(super) fn following(&self) -> Following {
         if !self.panes.iter().any(|p| p.listed) && self.set_aside.is_empty() {
             return Following::default();
         }
         let list = self.stacks.opened(&self.shown);
-        let panes = (0..self.panes.len()).filter(|&ix| self.panes[ix].goes_through(&list)).collect();
-        let aside = self.set_aside.iter().filter(|(_, a)| a.goes_through(&list)).map(|(place, _)| *place).collect();
+        // The favorites stay that, whatever lists the same files.
+        let favorites = self.scope == Scope::Favorites;
+        let of_it = |p: &Pane| (p.source == Some(PaneSource::Favorites)) == favorites && p.goes_through(&list);
+        let panes = (0..self.panes.len()).filter(|&ix| of_it(&self.panes[ix])).collect();
+        let aside = self.set_aside.iter().filter(|(_, a)| of_it(&a.pane)).map(|(place, _)| *place).collect();
         Following { scope: Some(self.scope.clone()), panes, aside }
+    }
+
+    /// Whether pane `ix` is on the first picture of those it shows side by side. A
+    /// file new before it moves the pairs along.
+    fn starts_a_view(&self, ix: usize) -> bool {
+        let p = &self.panes[ix];
+        let pairs = p.layout.filter(|l| l.spread && !l.vertical && p.book.is_none() && !p.steps_at_random());
+        pairs.is_none_or(|l| l.view_start_in(p.pos, &self.alone(ix)) == p.pos)
     }
 
     /// Has the panes that went through the library's list take in the files new
     /// to it. What each shows stays.
-    fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
+    pub(super) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
         // Its folder went, and the library lists another.
         if following.scope.as_ref() != Some(&self.scope) {
             return;
@@ -89,6 +100,10 @@ impl Rosier {
             let (pair, files) = (self.pair_shown(ix), p.items.len());
             self.panes[ix].take_in(&list);
             if self.panes[ix].items.len() == files || self.pair_again(ix, pair, cx) {
+                continue;
+            }
+            if !self.starts_a_view(ix) {
+                self.reload_current(ix, cx);
                 continue;
             }
             if self.strip_at(ix).is_some() {

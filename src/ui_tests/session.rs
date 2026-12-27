@@ -489,3 +489,15 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
     let shown = |r: &Rosier| r.panes.iter().all(|p| p.on_screen()).then_some(());
     assert!(h.wait_for(shown).is_some(), "a pane goes on loading");
 }
+
+/// A picture opened in an empty pane is read once.
+#[gpui::test]
+fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(h.read(|r| r.test_loads), 1);
+}

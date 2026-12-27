@@ -229,6 +229,8 @@ pub struct Rosier {
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
     #[cfg(test)]
+    pub(crate) test_loads: usize,
+    #[cfg(test)]
     pub(crate) test_decode_completed: HashMap<&'static str, usize>,
     #[cfg(test)]
     pub(crate) test_strip_requests: usize,
@@ -662,6 +664,8 @@ impl Rosier {
             test_prefetch_completed: 0,
             #[cfg(test)]
             test_recomputed: 0,
+            #[cfg(test)]
+            test_loads: 0,
             #[cfg(test)]
             test_decode_completed: HashMap::new(),
             #[cfg(test)]
@@ -1483,7 +1487,7 @@ impl Rosier {
         self.load_current(ix, cx);
         // The others too, not shown since rosier started in the library.
         if self.screen == Screen::Split {
-            self.load_waiting_panes(cx);
+            self.load_waiting_beside(Some(ix), cx);
         }
         self.note_opened(ix);
         cx.notify();

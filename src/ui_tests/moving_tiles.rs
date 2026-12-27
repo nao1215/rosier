@@ -465,13 +465,13 @@ fn videos_play_on_as_their_tiles_change_size(cx: &mut TestAppContext) {
     let shown = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
     ticks_until(&mut h, "all three play", |r| shown(r) == 3);
     let plays = h.read(|r| r.moving_tiles.last_id());
-    for side in [170.0, 190.0, 210.0] {
+    for side in [170.0, 210.0, 340.0, 420.0] {
         h.update(|r, cx| {
             r.tile_size = side;
             cx.notify();
         });
         ticks(&mut h, 4);
     }
-    assert!(h.read(|r| r.moving_tiles.plays.iter().all(|p| p.drawn_for() == r.tile_size_of(p.entry).1)));
+    assert!(h.read(|r| r.moving_tiles.plays.iter().all(|p| p.frames() == r.tile_pixels(p.entry))));
     assert_eq!(h.read(|r| (shown(r), r.moving_tiles.last_id())), (3, plays), "none was opened again");
 }

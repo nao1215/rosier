@@ -99,11 +99,6 @@ impl SetAside {
         p
     }
 
-    /// See `Pane::goes_through`.
-    pub(super) fn goes_through(&self, list: &[usize]) -> bool {
-        self.pane.goes_through(list)
-    }
-
     /// See `Queue::take_in`.
     pub(super) fn take_in(&mut self, list: &[usize]) {
         self.pane.take_in(list);
