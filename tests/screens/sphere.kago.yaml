@@ -99,4 +99,6 @@ scenarios:
       - drag: [560, 400, 560, 250]
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The video has a frame a second, and the turn shows with the next one.
+      - wait: {delay: 1200ms}
       - shot: vr180-playing
