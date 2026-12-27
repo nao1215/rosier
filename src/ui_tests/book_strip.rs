@@ -404,6 +404,15 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
     h.keys("right");
     assert_eq!(h.read(|r| r.counter(0)), "2-4 / 7");
     assert_eq!(turned(&mut h), ["1 / 7", "2-4 / 7", "5-6 / 7", "7 / 7"]);
+    // From it straight to another page, that page opens with its own pair.
+    show_bars(&mut h);
+    click_page(&mut h, 2);
+    show_bars(&mut h);
+    click_page(&mut h, 4);
+    assert_eq!(h.read(|r| r.counter(0)), "5-6 / 7");
+    // A bookmark on it opens it, not the page after.
+    h.update(|r, cx| r.go_to_orig_page(0, 2, cx));
+    assert_eq!(h.read(|r| r.counter(0)), "3 / 7");
     // Kept, in the database too, and taken away from the menu.
     let db = h.read(|r| r.db_path.clone());
     let kept = h.wait_for(|_| {
@@ -441,8 +450,89 @@ fn skipping_the_page_on_screen_or_the_last_one(cx: &mut TestAppContext) {
         }
         assert!(h.read(|r| r.panes[0].book.as_ref().unwrap().len()) == 1, "one page stays");
         h.update(|r, cx| {
-            (0..4).filter(|&k| r.skips(0, k)).collect::<Vec<_>>().into_iter().for_each(|k| r.toggle_skip(0, k, cx))
+            (0..4).filter(|&k| r.skips(0, k)).collect::<Vec<_>>().into_iter().for_each(|k| r.toggle_skip(0, k, cx));
         });
         assert_eq!(h.read(|r| r.panes[0].book.as_ref().unwrap().len()), 4);
     }
+}
+
+/// Looked at in a column, a skipped page goes once it is scrolled off.
+#[gpui::test]
+fn a_skipped_page_leaves_the_column_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 8, COLUMN);
+    h.update(|r, cx| r.toggle_skip(0, 2, cx));
+    let len = |h: &mut Harness| h.read(|r| r.panes[0].book.as_ref().unwrap().len());
+    assert_eq!(len(&mut h), 7);
+    h.update(|r, cx| r.go_to_strip_page(0, 2, cx));
+    assert_eq!((len(&mut h), h.read(|r| r.panes[0].orig_page(r.panes[0].page))), (8, 2));
+    for _ in 0..200 {
+        if h.read(|r| r.panes[0].orig_page(r.panes[0].page)) >= 5 {
+            break;
+        }
+        h.update(|r, cx| r.scroll_strip(0, 60.0, cx));
+    }
+    assert_eq!((len(&mut h), h.read(|r| r.panes[0].orig_page(r.panes[0].page))), (7, 5));
+}
+
+/// The filmstrip's menu goes with the book it is for, and with the strip.
+/// Skipping another page keeps the half of a wide one on screen.
+#[gpui::test]
+fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("a.cbz"), [(60, 90), (120, 90), (60, 90), (60, 90)].map(|(w, h)| png(w, h, 90)).into_iter());
+    comic(&dir.join("b.cbz"), (0..4).map(|k| png(60, 90, k * 30)));
+    h.update(|r, cx| r.rescan(cx));
+    let [a, b] = ["a.cbz", "b.cbz"].map(|n| h.wait_for(|r| r.lib.find(&dir.join(n).canonicalize().ok()?)).unwrap());
+    let open = |h: &mut Harness, i: usize| {
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|o| o.entry == i).then_some(())).is_some());
+        h.update(|r, cx| r.set_layout(0, Some(Layout { spread: false, ..LTR }), cx));
+        show_bars(h);
+    };
+    open(&mut h, a);
+    h.update(|r, cx| r.toggle_split_wide(cx));
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.toggle_skip(0, 3, cx));
+    assert_eq!(h.read(|r| (r.panes[0].page, r.panes[0].orig_page(2))), (2, 1), "still the second half");
+    let with_menu = |h: &mut Harness| {
+        show_bars(h);
+        h.update(|r, cx| {
+            r.pane_menu = Some((0, PaneMenu::Page));
+            cx.notify();
+        });
+        h.settle();
+        assert!(h.read(|r| r.menu_open()));
+    };
+    with_menu(&mut h);
+    open(&mut h, b);
+    assert_eq!(h.read(|r| r.pane_menu), None);
+    with_menu(&mut h);
+    h.update(|r, cx| {
+        r.settings.filmstrip = false;
+        cx.notify();
+    });
+    h.settle();
+    assert!(h.read(|r| r.pane_menu.is_none() && !r.menu_open()));
+}
+
+/// The page before the last is skipped in private mode, in a comic opened before
+/// it, and the last one shows. The comic is not finished by that.
+#[gpui::test]
+fn skipping_in_private_mode_reads_nothing(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_book(&mut h, 4, Layout { spread: false, ..LTR });
+    let i = h.read(|r| r.panes[0].book.as_ref().unwrap().entry);
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2));
+    h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.toggle_skip(0, 2, cx);
+        r.toggle_private(cx);
+        r.tick(cx);
+    });
+    assert_eq!(h.read(|r| (r.counter(0), r.lib.resume_page(i))), ("4 / 4".to_owned(), Some(2)));
 }

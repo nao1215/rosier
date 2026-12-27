@@ -532,6 +532,9 @@ impl Rosier {
         if self.panes[tix].book.is_none() {
             self.forget_page_thumbs(cx);
         }
+        // The menu of one of its pages goes with it, as with the chosen pane.
+        let gone = strip.is_none();
+        self.pane_menu.take_if(|(ix, menu)| *menu == PaneMenu::Page && (gone || *ix != tix));
         if strip.is_none() {
             self.page_thumbs.rest();
             self.let_go_of_strip();

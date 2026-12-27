@@ -272,6 +272,13 @@ impl Rosier {
         let (pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
         let top = rows.get(pos.top).copied().unwrap_or(0);
         self.move_strip(ix, top, pos.offset, cx);
+        // A skipped page that was looked at goes once it is off the screen.
+        if let Some(book) = self.panes[ix].book.as_ref()
+            && let Some(page) = book.peeked()
+            && self.strip_pages(ix).is_some_and(|(_, shown)| shown.iter().all(|(_, k)| book.own_page(*k) != page))
+        {
+            self.peek_at(ix, None);
+        }
         stopped
     }
 
