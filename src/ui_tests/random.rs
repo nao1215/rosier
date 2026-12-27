@@ -993,6 +993,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let mut way = vec![start.clone()];
             for _ in 0..n {
                 let before = h.read(at);
+                let of_a_series = h.read(|r| in_a_series(r, r.focused));
                 h.update(|r, cx| r.step_by_hand(r.focused, 1, cx));
                 hold(h);
                 wait(h, fast);
@@ -1008,7 +1009,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 }
                 // Past either end of a volume comes the next or the one before,
                 // whatever is listed between them.
-                if now.0 != before.0 && h.read(|r| in_a_series(r, r.focused)) {
+                if now.0 != before.0 && (of_a_series || h.read(|r| in_a_series(r, r.focused))) {
                     return "on to a volume".into();
                 }
                 // One left half read opens there, with pages before it to go
