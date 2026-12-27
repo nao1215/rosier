@@ -8,7 +8,7 @@ use gpui::{Context, RenderImage};
 
 use super::decode::decode_pages;
 use super::page_long;
-use crate::app::Rosier;
+use crate::app::{PaneMenu, Rosier};
 use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
 use crate::pane::{Pane, PaneError};
@@ -375,17 +375,31 @@ impl Rosier {
     /// Goes to page `k` of pane `ix`'s filmstrip. A skipped one shows until
     /// another page does.
     pub(crate) fn go_to_strip_page(&mut self, ix: usize, k: usize, cx: &mut Context<Self>) {
-        let Some(book) = self.panes.get_mut(ix).and_then(|p| p.book.as_mut()) else { return };
-        if let Some(page) = book.at_place(k) {
+        let Some(own) = self.panes.get(ix).and_then(|p| p.book.as_ref()).map(|b| b.own_of_all(k)) else { return };
+        // Without the one looked at before, or the pairs are those with it.
+        self.peek_at(ix, self.skips(ix, own).then_some(own));
+        if let Some(page) = self.panes[ix].book.as_ref().and_then(|b| b.at_place(k)) {
             self.go_to_page(ix, page, cx);
-            return;
         }
-        let own = book.own_of_all(k);
-        book.peek(Some(own));
+    }
+
+    /// Has the skipped page `page` of pane `ix`'s book on screen, or none. What
+    /// shows stays.
+    pub(super) fn peek_at(&mut self, ix: usize, page: Option<usize>) {
+        let Some(book) = self.panes.get_mut(ix).and_then(|p| p.book.as_mut()) else { return };
+        if book.peeked() != page {
+            book.peek(page);
+            self.cut_again(ix);
+        }
+    }
+
+    /// Lists pane `ix`'s pages anew after one was skipped or came back. It stays
+    /// on its page, the second half of a wide one too, or goes to the next.
+    fn cut_again(&mut self, ix: usize) {
+        let at = self.panes[ix].book_at();
         self.split_book(ix);
-        // The half that was pressed.
-        let page = self.panes[ix].book.as_ref().and_then(|b| b.at_place(k));
-        self.go_to_page(ix, page.unwrap_or(0), cx);
+        let p = &mut self.panes[ix];
+        p.page = p.page_back_at(at);
     }
 
     /// Whether pane `ix`'s book skips its own page `page`.
@@ -413,8 +427,12 @@ impl Rosier {
         for k in 0..self.panes.len() {
             let Some(book) = self.panes[k].book.as_mut().filter(|o| o.entry == b) else { continue };
             book.peek(None);
-            self.split_book(k);
+            let before = self.panes[k].orig_page(self.panes[k].page);
+            self.cut_again(k);
             self.reload_current(k, cx);
+            // The page that came up instead was seen in this mode.
+            let p = &mut self.panes[k];
+            p.opened_private |= self.private && p.orig_page(p.page) != before;
         }
         self.save(crate::app::Mark::Shift(path, shift));
     }
@@ -422,8 +440,10 @@ impl Rosier {
     /// Goes to the book's own page `orig` (a bookmark), whichever way its
     /// wide pages are shown.
     pub(crate) fn go_to_orig_page(&mut self, ix: usize, orig: usize, cx: &mut Context<Self>) {
-        let Some(page) = self.panes.get(ix).map(|p| p.shown_page(orig)) else { return };
-        self.go_to_page(ix, page, cx);
+        let place = self.panes.get(ix).and_then(|p| p.book.as_ref()).and_then(|b| b.place_of_own(orig));
+        if let Some(place) = place {
+            self.go_to_strip_page(ix, place, cx);
+        }
     }
 
     /// The small picture of the book's own page `page` of pane `ix` in the
@@ -515,7 +535,7 @@ impl Rosier {
             for k in near {
                 let next = this.update(cx, |this, _| {
                     let book = this.panes.get(ix)?.book.as_ref()?;
-                    if !this.menu_of(ix, crate::app::PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
+                    if !this.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;
@@ -690,9 +710,8 @@ impl Rosier {
         // A skipped page that was looked at goes once another is on screen.
         let p = &mut self.panes[ix];
         let at = p.orig_page(p.page);
-        if let Some(book) = p.book.as_mut().filter(|b| b.peeked().is_some_and(|page| page != at)) {
-            book.peek(None);
-            self.split_book(ix);
+        if p.book.as_ref().and_then(|b| b.peeked()).is_some_and(|page| page != at) {
+            self.peek_at(ix, None);
         }
         let entry = &self.lib.entries[i];
         let p = &mut self.panes[ix];
@@ -701,6 +720,8 @@ impl Rosier {
                 // The pages are listed off the UI thread first.
                 p.close_book();
                 p.layout = None;
+                // Its menus were of the book before.
+                self.pane_menu.take_if(|(k, menu)| *k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
                 return false;
             };
             let (n, says) = (book.len(), book.says().clone());

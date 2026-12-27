@@ -100,7 +100,10 @@ fn unescaped(s: &str) -> std::borrow::Cow<'_, str> {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let read = rest.find(';').and_then(|end| Some((character(&rest[1..end])?, end + 1)));
+        // None is longer. Looked for to the end, a long text of "&" took
+        // minutes.
+        let read =
+            rest.bytes().take(12).position(|b| b == b';').and_then(|end| Some((character(&rest[1..end])?, end + 1)));
         let (c, len) = read.unwrap_or(('&', 1));
         out.push(c);
         rest = &rest[len..];
@@ -146,6 +149,16 @@ mod tests {
         for torn in ["<", "<a", "</", "<!--", "a&", "&#;", "<:>"] {
             let _ = parts(torn);
         }
+    }
+
+    /// References that never end take no longer than other text. Each looked for
+    /// its end through all that is left.
+    #[test]
+    fn unending_references_are_read_at_once() {
+        let text = "&".repeat(1 << 20);
+        let from = std::time::Instant::now();
+        assert_eq!(parts(&text), [Part::Text(text.as_str().into())]);
+        assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
     }
 
     #[test]

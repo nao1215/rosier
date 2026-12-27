@@ -135,6 +135,14 @@ impl OpenBook {
         if self.places.is_empty() { Some(k) } else { self.places.binary_search(&k).ok() }
     }
 
+    /// The first of all pages that is (or is part of) the book's own `page`.
+    pub fn place_of_own(&self, page: usize) -> Option<usize> {
+        let place = if self.all_numbers.is_empty() { page } else { self.all_numbers.binary_search(&page).ok()? };
+        // Of two halves, the first.
+        let place = if place > 0 && self.own_of_all(place - 1) == page { place - 1 } else { place };
+        (place < self.all.len()).then_some(place)
+    }
+
     /// Page `k` of all of them, among the book's own.
     pub fn own_of_all(&self, k: usize) -> usize {
         self.all_numbers.get(k).copied().unwrap_or(k)

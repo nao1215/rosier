@@ -323,6 +323,8 @@ pub(crate) fn contents(path: &Path) -> Vec<Chapter> {
         let Some((table, xml)) = spine.table.as_ref().and_then(|t| Some((t, read_text(&mut a, t)?))) else {
             return Ok(Vec::new());
         };
+        // Pages are read meanwhile.
+        drop(a);
         let dir = table.rsplit_once('/').map_or("", |(d, _)| d);
         let page_of = |link: &str| {
             let to = join(dir, link);
@@ -1695,12 +1697,14 @@ pub(crate) mod tests {
             "<< /Title (Cover) /Next 16 0 R /Dest [4 0 R /Fit] >>",
             "<< /Title <FEFF7B2C00318A71> /First 17 0 R /Next 18 0 R /A << /S /GoTo /D [6 0 R /XYZ 0 0 0] >> >>",
             "<< /Title (By name) /Dest (four) >>",
-            "<< /Title (A site) /Next 19 0 R /A << /S /URI /URI (https://example.com) >> >>",
+            "<< /Title (A site) /First 23 0 R /Next 19 0 R /A << /S /URI /URI (https://example.com) >> >>",
             // Its next is the first again.
             "<< /Title (Old name) /Next 15 0 R /Dest /nine >>",
-            // 20: names, as a tree. 21: its leaf.
+            // 20: names, as a tree. 21: its leaf. 22: a place that is itself.
             "<< /Kids [21 0 R 20 0 R] >>",
-            "<< /Names [(four) << /D [7 0 R /Fit] >> (none) [99 0 R /Fit]] >>",
+            "<< /Names [(four) << /D [7 0 R /Fit] >> (none) [99 0 R /Fit] (ring) 22 0 R] >>",
+            "<< /D 22 0 R >>",
+            "<< /Title (Ring) /Dest (ring) >>",
         ];
         let more = "/Outlines 14 0 R /Names << /Dests 20 0 R >> /Dests << /nine [12 0 R /Fit] >>";
         pdf_with(path, 10, (60, 90), more, &extra);

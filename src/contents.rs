@@ -114,7 +114,7 @@ pub fn of_pdf(pdf: &Pdf) -> Vec<Chapter> {
         if item.obj_id().is_some_and(|id| !seen.insert(id)) || seen.len() > MOST {
             continue;
         }
-        let title = item.get::<PdfString<'_>>("Title").map(|t| text_of(t.as_bytes())).unwrap_or_default();
+        let title = item.get::<PdfString<'_>>("Title").map_or_default(|t| text_of(t.as_bytes()));
         add(&mut found, &title, places.of_item(&item), depth);
         if let Some(next) = item.get::<Dict<'_>>("Next") {
             left.push((next, depth));
@@ -163,23 +163,25 @@ struct Places<'a> {
 impl Places<'_> {
     fn of_item(&self, item: &Dict<'_>) -> Option<usize> {
         if let Some(place) = item.get::<Object<'_>>("Dest") {
-            return self.of(place, true);
+            return self.of(place, 0);
         }
         let action = item.get::<Dict<'_>>("A")?;
         // Not one that opens a site or another file.
-        (action.get::<Name<'_>>("S")?.as_ref() == b"GoTo").then(|| self.of(action.get::<Object<'_>>("D")?, true))?
+        (action.get::<Name<'_>>("S")?.as_ref() == b"GoTo").then(|| self.of(action.get::<Object<'_>>("D")?, 0))?
     }
 
     /// The page of `place`, an array that starts with it, or the name of one.
-    fn of(&self, place: Object<'_>, by_name: bool) -> Option<usize> {
+    /// `steps` led to it. A name goes to a place, maybe in a dictionary, and no
+    /// further. A damaged file can have them go round.
+    fn of(&self, place: Object<'_>, steps: u8) -> Option<usize> {
         match place {
             Object::Array(place) => match place.raw_iter().next()? {
                 MaybeRef::Ref(page) => self.pages.get(&page.into()).copied(),
                 MaybeRef::NotRef(page) => usize::try_from(page.into_i32()?).ok().filter(|&k| k < self.count),
             },
-            Object::Dict(place) => self.of(place.get::<Object<'_>>("D")?, false),
-            Object::Name(name) if by_name => self.of(self.named.get(name.as_ref())?.clone(), false),
-            Object::String(name) if by_name => self.of(self.named.get(name.as_bytes())?.clone(), false),
+            Object::Dict(place) if steps < 3 => self.of(place.get::<Object<'_>>("D")?, steps + 1),
+            Object::Name(name) if steps == 0 => self.of(self.named.get(name.as_ref())?.clone(), 1),
+            Object::String(name) if steps == 0 => self.of(self.named.get(name.as_bytes())?.clone(), 1),
             _ => None,
         }
     }
@@ -206,9 +208,9 @@ fn named_places<'a>(catalog: &Dict<'a>) -> HashMap<Vec<u8>, Object<'a>> {
         left.extend(node.get::<Array<'_>>("Kids").iter().flat_map(|kids| kids.iter::<Dict<'_>>()));
         let pairs: Vec<Object<'_>> =
             node.get::<Array<'_>>("Names").iter().flat_map(|names| names.iter::<Object<'_>>()).collect();
-        for pair in pairs.chunks_exact(2) {
-            if let Object::String(name) = &pair[0] {
-                named.insert(name.as_bytes().to_vec(), pair[1].clone());
+        for [name, place] in pairs.as_chunks::<2>().0 {
+            if let Object::String(name) = name {
+                named.insert(name.as_bytes().to_vec(), place.clone());
             }
         }
     }
