@@ -802,3 +802,56 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.sync_note.clone()).is_some_and(|note| !note.contains("gone")));
 }
+
+/// The names in the list of pane 0, in its order.
+fn given(h: &mut Harness) -> Vec<String> {
+    h.read(|r| {
+        let name = |&i: &usize| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        r.panes[0].items.iter().map(name).collect()
+    })
+}
+
+/// Several files given at once are a list of their own, from any folders, and the
+/// arrow keys go through that alone. Only the first and its folder opened.
+#[gpui::test]
+fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
+    let dir = TempDir::new("several");
+    let src = library(&dir.0);
+    for name in ["a1.png", "a2.png", "a3.png"] {
+        picture(&dir.0.join("A").join(name), 20, 20, 1);
+    }
+    picture(&dir.0.join("B/b1.png"), 20, 20, 2);
+    picture(&dir.0.join("B/b2.png"), 20, 20, 3);
+    let files = ["B/b1.png", "A/a3.png", "A/a1.png", "Pictures/trip/img_1.jpg"].map(|f| dir.0.join(f));
+    let expected = ["a1.png", "a3.png", "b1.png", "img_1.jpg"];
+    // Dropped on the window.
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (!r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some());
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(given(&mut h), expected);
+    assert_eq!(h.read(|r| r.panes[0].pos), 0, "from the first");
+    // They stay as the library is read again.
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.set_hidden(h_none(), false, cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+    assert_eq!(given(&mut h), expected);
+    h.keys("right right");
+    assert_eq!(h.read(|r| r.panes[0].pos), 2);
+    // One alone has its folder again.
+    h.update(|r, cx| r.dropped(&files[..1], None, cx));
+    h.settle();
+    assert_eq!(given(&mut h), ["b1.png", "b2.png"]);
+    // On the command line.
+    let mut h = Harness::open_in(cx, h.close(), files.to_vec());
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(given(&mut h), expected);
+}
+
+/// A folder that is not there. Showing it again has the library read anew.
+fn h_none() -> PathBuf {
+    PathBuf::from("/nowhere/none")
+}
