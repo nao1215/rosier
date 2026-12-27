@@ -748,6 +748,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             std::fs::rename(&a.kept_at, &a.was).unwrap();
             h.update(|r, cx| r.rescan(cx));
+            if h.read(|r| r.lib.excluded.iter().any(|dir| a.was.starts_with(dir))) {
+                return "put back in a hidden folder".into();
+            }
             let back = h.wait_for(|r| {
                 r.lib.find(&a.was).filter(|_| !r.indexing).map(|i| (r.lib.is_favorite(i), stars_of(r, i)))
             });
