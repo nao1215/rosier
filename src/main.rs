@@ -104,6 +104,7 @@ mod ui_remove;
 mod ui_scrollbar;
 mod ui_secret;
 mod ui_settings;
+mod ui_sidebar;
 mod ui_split;
 #[cfg(test)]
 mod ui_tests;
