@@ -1,6 +1,6 @@
 //! Keyboard shortcuts. The full list is in the help sheet (`ui_help`).
 
-use gpui::{Context, KeyDownEvent, Window};
+use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Rosier, Screen};
 use crate::i18n;
@@ -13,11 +13,11 @@ const ARROW_SCROLL: f32 = 0.15;
 /// Whether the key rosier's shortcuts use is held, which is Command on macOS,
 /// as in Mac apps, and Control elsewhere. The help sheet names it
 /// (`ui::shortcut_key`).
-pub(crate) fn shortcut(mods: &gpui::Modifiers) -> bool {
+pub(crate) fn shortcut(mods: &Modifiers) -> bool {
     shortcut_on(mods, cfg!(target_os = "macos"))
 }
 
-fn shortcut_on(mods: &gpui::Modifiers, mac: bool) -> bool {
+fn shortcut_on(mods: &Modifiers, mac: bool) -> bool {
     if mac { mods.platform } else { mods.control }
 }
 
@@ -125,104 +125,7 @@ impl Rosier {
             }
             return;
         }
-        if self.settings_window.is_some() && key != "f11" {
-            self.settings_key(ev, window, cx);
-            return;
-        }
-        if self.screen == Screen::Browse
-            && key == "f"
-            && shortcut(mods)
-            && !self.menu_open()
-            && !self.show_help
-            && self.confirm_remove.is_none()
-            && self.folder_menu.is_none()
-        {
-            self.focus_search(window, cx);
-            return;
-        }
-        // Keys that turn something on and off act once for each press. Held
-        // down they repeat, and flipped it back and forth. Delete held would
-        // hide one file after another.
-        const TOGGLES: [&str; 22] = [
-            "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
-            "e", "delete",
-        ];
-        if ev.is_held && TOGGLES.contains(&key) {
-            return;
-        }
-        // The remove dialog takes the keys while it is open: Enter removes,
-        // Esc keeps the folder, the rest do nothing behind it.
-        if self.confirm_remove.is_some() {
-            match key {
-                "enter" => self.confirm_remove_source(cx),
-                "escape" => self.cancel_remove_source(cx),
-                _ => {}
-            }
-            return;
-        }
-        if key == "f11"
-            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.menu_open() && !self.layout_open)
-        {
-            // A menu may have no place in the other layout.
-            self.close_menus();
-            window.toggle_fullscreen();
-            cx.notify();
-            return;
-        }
-        if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
-            self.toggle_help(cx);
-            return;
-        }
-        // The shortcut sheet covers the screen: the keys stay with it
-        // instead of acting on what is behind. It scrolls with the keys that
-        // page through a list.
-        if self.show_help {
-            if self.scroll_help(key) {
-                cx.notify();
-            }
-            return;
-        }
-        // A menu open: Esc closes it, and only it; the other keys stay with
-        // it rather than moving or opening what is behind it. In the folder
-        // menu they also move through its rows and pick one.
-        if key == "escape" && self.close_menus() {
-            cx.notify();
-            return;
-        }
-        if self.folder_menu.is_some() {
-            self.folder_menu_key(key, cx);
-            return;
-        }
-        // The fit menu shows the key of one of its rows.
-        let of_menu =
-            key == "0" && !mods.modified() && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
-        if self.menu_open() && !of_menu {
-            return;
-        }
-        if key == "," && shortcut(mods) {
-            self.open_settings(cx);
-            return;
-        }
-        // Tab gives the keys to the sidebar. There the arrows, Home, End and
-        // Enter move through its rows, and the rest act as on the tiles.
-        if self.screen == Screen::Browse && !mods.modified() {
-            if key == "tab" {
-                self.toggle_side_focus();
-                cx.notify();
-                return;
-            }
-            if self.side_cursor.is_some() && self.sidebar_visible && self.side_key(key, cx) {
-                cx.notify();
-                return;
-            }
-        }
-        // The library scrolled away from the selection: the first F, Enter
-        // or Ctrl+digit selects a tile in view (as the arrows do), so it
-        // never acts on a file off screen.
-        let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
-            || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
-        if self.screen == Screen::Browse && acts_on_selection && self.select_in_view() {
-            cx.notify();
+        if self.key_over(ev, window, cx) || self.key_on_library(key, mods, cx) {
             return;
         }
         // Ctrl+1 to 5 rate the selected file (or the focused pane's), Ctrl+0
@@ -231,25 +134,7 @@ impl Rosier {
             && let Some(stars) = key.parse::<u8>().ok().filter(|&n| n <= 5)
             && self.screen != Screen::Onboarding
         {
-            let target = match self.screen {
-                Screen::Split => self.mark_target(self.focused),
-                _ => self.selected,
-            };
-            if let Some(i) = target {
-                let had = self.lib.rating(i);
-                self.set_rating(i, stars, cx);
-                // Ctrl+0 is also "actual size" elsewhere: say what it did.
-                if stars == 0 && had > 0 {
-                    let text = match self.lib.path(i).and_then(|p| self.file_name_of(p)) {
-                        Some(name) => i18n::tf("note.unrated", &[("name", name)]),
-                        None => i18n::t("note.unrated-unnamed").to_string(),
-                    };
-                    match self.screen {
-                        Screen::Split => self.note_key(self.focused, text, cx),
-                        _ => self.flash_note(text, cx),
-                    }
-                }
-            }
+            self.rate_by_key(stars, cx);
             return;
         }
         // Private mode, on any screen but the first.
@@ -285,92 +170,253 @@ impl Rosier {
         if held && key.chars().count() == 1 && !(shortcut(mods) && matches!(key, "r" | "z" | "=" | "+" | "-")) {
             return;
         }
-        let f = self.focused;
         // An empty pane plays nothing: what these set went unseen and held
         // for the picture chosen next.
         let plays = matches!(
             key,
             "space" | "s" | "m" | "r" | "z" | "=" | "+" | "-" | "<" | ">" | "," | "." | "backspace" | "[" | "]"
         );
-        if self.screen == Screen::Split && plays && !shortcut(mods) && self.panes[f].current().is_none() {
+        if self.screen == Screen::Split && plays && !shortcut(mods) && self.panes[self.focused].current().is_none() {
             return;
         }
         if self.screen == Screen::Split && !mods.modified() && self.recent_key(key, cx) {
             return;
         }
-        match (self.screen, key) {
-            (Screen::Browse, "right" | "l") => self.step_selection(1),
-            (Screen::Browse, "left" | "h") => self.step_selection(-1),
-            (Screen::Browse, "down" | "j") => self.vertical_selection(1),
-            (Screen::Browse, "up" | "k") => self.vertical_selection(-1),
-            (Screen::Browse, "pagedown") => self.page_selection(self.page_rows() as isize),
-            (Screen::Browse, "pageup") => self.page_selection(-(self.page_rows() as isize)),
-            (Screen::Browse, "home") => self.select_end(false),
-            (Screen::Browse, "end") => self.select_end(true),
-            (Screen::Browse, "enter") => {
-                if let Some(i) = self.selected {
-                    self.open(i, cx);
-                }
-            }
-            (Screen::Browse, "f") if !mods.modified() => {
-                if let Some(i) = self.selected {
-                    self.toggle_favorite(i, cx);
-                }
-            }
-            (Screen::Browse, "escape") => {
-                if self.picking_for.is_some() || self.panes.iter().any(|p| p.source.is_some()) {
-                    self.go_split(cx);
-                }
-            }
-            (_, "1") => self.set_split(1, cx),
-            (_, "2") => {
+        match key {
+            "z" if shortcut(mods) => self.unhide_last(cx),
+            "1" => self.set_split(1, cx),
+            "2" => {
                 // Pressing 2 again flips stacked / side by side.
                 if self.split() == 2 && self.screen == Screen::Split {
                     self.split_side = !self.split_side;
                 }
                 self.set_split(2, cx);
             }
-            (_, "4") => self.set_split(4, cx),
-            (_, "p") => self.toggle_pip(cx),
-            (Screen::Split, "i") => self.toggle_info(cx),
-            (Screen::Split, "o") if !mods.modified() => self.toggle_clipping(cx),
-            (Screen::Split, "y") => self.toggle_sync_view(cx),
-            (Screen::Split, "e") if !mods.modified() => self.toggle_sync_settings(cx),
+            "4" => self.set_split(4, cx),
+            "p" => self.toggle_pip(cx),
+            _ => {
+                let known = match self.screen {
+                    Screen::Split => self.viewer_key(key, mods, window, cx),
+                    _ => self.library_key(key, mods, cx),
+                };
+                if !known {
+                    return;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The keys while something lies over the screen, which keeps them from what
+    /// is behind it, and those that open or close that. Whether `ev` was one.
+    fn key_over(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = ev.keystroke.key.as_str();
+        let mods = &ev.keystroke.modifiers;
+        if self.settings_window.is_some() && key != "f11" {
+            self.settings_key(ev, window, cx);
+            return true;
+        }
+        if self.screen == Screen::Browse
+            && key == "f"
+            && shortcut(mods)
+            && !self.menu_open()
+            && !self.show_help
+            && self.confirm_remove.is_none()
+            && self.folder_menu.is_none()
+        {
+            self.focus_search(window, cx);
+            return true;
+        }
+        // Keys that turn something on and off act once for each press. Held
+        // down they repeat, and flipped it back and forth. Delete held would
+        // hide one file after another.
+        const TOGGLES: [&str; 22] = [
+            "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
+            "e", "delete",
+        ];
+        if ev.is_held && TOGGLES.contains(&key) {
+            return true;
+        }
+        // The remove dialog takes the keys while it is open: Enter removes,
+        // Esc keeps the folder, the rest do nothing behind it.
+        if self.confirm_remove.is_some() {
+            match key {
+                "enter" => self.confirm_remove_source(cx),
+                "escape" => self.cancel_remove_source(cx),
+                _ => {}
+            }
+            return true;
+        }
+        if key == "f11"
+            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.menu_open() && !self.layout_open)
+        {
+            // A menu may have no place in the other layout.
+            self.close_menus();
+            window.toggle_fullscreen();
+            cx.notify();
+            return true;
+        }
+        if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
+            self.toggle_help(cx);
+            return true;
+        }
+        // The shortcut sheet covers the screen: the keys stay with it
+        // instead of acting on what is behind. It scrolls with the keys that
+        // page through a list.
+        if self.show_help {
+            if self.scroll_help(key) {
+                cx.notify();
+            }
+            return true;
+        }
+        // A menu open: Esc closes it, and only it; the other keys stay with
+        // it rather than moving or opening what is behind it. In the folder
+        // menu they also move through its rows and pick one.
+        if key == "escape" && self.close_menus() {
+            cx.notify();
+            return true;
+        }
+        if self.folder_menu.is_some() {
+            self.folder_menu_key(key, cx);
+            return true;
+        }
+        // The fit menu shows the key of one of its rows.
+        let of_menu =
+            key == "0" && !mods.modified() && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
+        if self.menu_open() && !of_menu {
+            return true;
+        }
+        if key == "," && shortcut(mods) {
+            self.open_settings(cx);
+            return true;
+        }
+        false
+    }
+
+    /// Whether `key` went to the sidebar, or picked a tile in view for what acts on
+    /// the selection.
+    fn key_on_library(&mut self, key: &str, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
+        // Tab gives the keys to the sidebar. There the arrows, Home, End and
+        // Enter move through its rows, and the rest act as on the tiles.
+        if self.screen == Screen::Browse && !mods.modified() {
+            if key == "tab" {
+                self.toggle_side_focus();
+                cx.notify();
+                return true;
+            }
+            if self.side_cursor.is_some() && self.sidebar_visible && self.side_key(key, cx) {
+                cx.notify();
+                return true;
+            }
+        }
+        // The library scrolled away from the selection: the first F, Enter
+        // or Ctrl+digit selects a tile in view (as the arrows do), so it
+        // never acts on a file off screen.
+        let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
+            || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
+        if self.screen == Screen::Browse && acts_on_selection && self.select_in_view() {
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    /// Gives the file the keys are for `stars`. 0 takes them away.
+    fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
+        let target = match self.screen {
+            Screen::Split => self.mark_target(self.focused),
+            _ => self.selected,
+        };
+        if let Some(i) = target {
+            let had = self.lib.rating(i);
+            self.set_rating(i, stars, cx);
+            // Ctrl+0 is also "actual size" elsewhere: say what it did.
+            if stars == 0 && had > 0 {
+                let text = match self.lib.path(i).and_then(|p| self.file_name_of(p)) {
+                    Some(name) => i18n::tf("note.unrated", &[("name", name)]),
+                    None => i18n::t("note.unrated-unnamed").to_string(),
+                };
+                match self.screen {
+                    Screen::Split => self.note_key(self.focused, text, cx),
+                    _ => self.flash_note(text, cx),
+                }
+            }
+        }
+    }
+
+    /// The keys of the library. Whether `key` is one.
+    fn library_key(&mut self, key: &str, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
+        match key {
+            "right" | "l" => self.step_selection(1),
+            "left" | "h" => self.step_selection(-1),
+            "down" | "j" => self.vertical_selection(1),
+            "up" | "k" => self.vertical_selection(-1),
+            "pagedown" => self.page_selection(self.page_rows() as isize),
+            "pageup" => self.page_selection(-(self.page_rows() as isize)),
+            "home" => self.select_end(false),
+            "end" => self.select_end(true),
+            "enter" => {
+                if let Some(i) = self.selected {
+                    self.open(i, cx);
+                }
+            }
+            "f" if !mods.modified() => {
+                if let Some(i) = self.selected {
+                    self.toggle_favorite(i, cx);
+                }
+            }
+            "escape" => {
+                if self.picking_for.is_some() || self.panes.iter().any(|p| p.source.is_some()) {
+                    self.go_split(cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The keys of the viewer, for the chosen pane. Whether `key` is one.
+    fn viewer_key(&mut self, key: &str, mods: &Modifiers, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let f = self.focused;
+        match key {
+            "i" => self.toggle_info(cx),
+            "o" if !mods.modified() => self.toggle_clipping(cx),
+            "y" => self.toggle_sync_view(cx),
+            "e" if !mods.modified() => self.toggle_sync_settings(cx),
             // The magnifier, up until X is let go.
-            (Screen::Split, "x") if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
-            (Screen::Split, "v") if !mods.modified() => self.cycle_sphere(self.focused, cx),
-            (Screen::Split, "escape") => self.go_browse(None, cx),
-            (Screen::Split, "tab") => self.set_focus((f + 1) % self.panes.len()),
+            "x" if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
+            "v" if !mods.modified() => self.cycle_sphere(self.focused, cx),
+            "escape" => self.go_browse(None, cx),
+            "tab" => self.set_focus((f + 1) % self.panes.len()),
             // A book read right to left turns its pages the other way.
-            (Screen::Split, "right" | "l") => self.step_by_hand(f, self.screen_step(f, true), cx),
-            (Screen::Split, "left" | "h") => self.step_by_hand(f, self.screen_step(f, false), cx),
+            "right" | "l" => self.step_by_hand(f, self.screen_step(f, true), cx),
+            "left" | "h" => self.step_by_hand(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video and animation: play/pause.
-            (Screen::Split, "space") => self.panes[f].play_pause(),
-            (Screen::Split, "0") => self.toggle_actual_size(f, cx),
-            (Screen::Split, "s") => self.panes[f].toggle_slideshow(),
+            "space" => self.panes[f].play_pause(),
+            "0" => self.toggle_actual_size(f, cx),
+            "s" => self.panes[f].toggle_slideshow(),
             // Ctrl+R turns the picture a quarter clockwise, with Shift back.
-            (Screen::Split, "r") if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
-            (Screen::Split, "r") => self.cycle_play_order(f, cx),
-            (Screen::Split | Screen::Browse, "z") if shortcut(mods) => self.unhide_last(cx),
-            (Screen::Split, "delete") if !mods.modified() => self.hide_shown(f, cx),
-            (Screen::Split, "z") => self.toggle_lock_view(f, cx),
-            (Screen::Split, "b") if mods.shift && !shortcut(mods) => self.shift_pages(f, cx),
-            (Screen::Split, "d") if !mods.modified() => self.toggle_bookmark(f, cx),
-            (Screen::Split, "b") if !shortcut(mods) => self.toggle_book(f, cx),
-            (Screen::Split, "m") => {
+            "r" if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
+            "r" => self.cycle_play_order(f, cx),
+            "delete" if !mods.modified() => self.hide_shown(f, cx),
+            "z" => self.toggle_lock_view(f, cx),
+            "b" if mods.shift && !shortcut(mods) => self.shift_pages(f, cx),
+            "d" if !mods.modified() => self.toggle_bookmark(f, cx),
+            "b" if !shortcut(mods) => self.toggle_book(f, cx),
+            "m" => {
                 self.toggle_mute(f, cx);
                 if self.panes[f].video.is_some() {
                     self.note_volume(f, cx);
                 }
             }
-            (Screen::Split, "f") if !mods.modified() => {
+            "f" if !mods.modified() => {
                 if let Some(i) = self.mark_target(f) {
                     self.toggle_favorite(i, cx);
                 }
             }
             // Vertical scroll: the arrows move the column a little.
-            (Screen::Split, "up" | "down") if self.strip_at(f).is_some() => {
+            "up" | "down" if self.strip_at(f).is_some() => {
                 let step = self.panes[f].rect.3 * ARROW_SCROLL;
                 let at = |p: &crate::pane::Pane| (p.page, p.pos, p.scroll);
                 let before = at(&self.panes[f]);
@@ -384,78 +430,77 @@ impl Rosier {
             // Pictures and books: Page Up/Down step like Left/Right (a
             // screen in vertical scroll), Home/End go to the first or last.
             // A playing video keeps them for chapters.
-            (Screen::Split, "pageup" | "pagedown") if self.panes[f].video.is_none() => {
+            "pageup" | "pagedown" if self.panes[f].video.is_none() => {
                 self.step_by_hand(f, if key == "pagedown" { 1 } else { -1 }, cx);
             }
-            (Screen::Split, "home" | "end") if self.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
+            "home" | "end" if self.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
             // The volume is a video's: over a picture, Up and Down do nothing.
-            (Screen::Split, "up" | "down") if self.panes[f].video.is_some() => {
+            "up" | "down" if self.panes[f].video.is_some() => {
                 let p = &mut self.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
                 self.note_volume(f, cx);
             }
             // Ctrl + plus and minus: a column of pages wider or narrower.
-            (Screen::Split, "=" | "+" | "-") if shortcut(mods) => {
+            "=" | "+" | "-" if shortcut(mods) => {
                 if self.strip_at(f).is_some() {
                     self.zoom_strip(f, if key == "-" { 1.0 / 1.15 } else { 1.15 }, cx);
                 }
             }
-            (Screen::Split, "=" | "+") => self.panes[f].step_interval(1),
-            (Screen::Split, "-") => self.panes[f].step_interval(-1),
+            "=" | "+" => self.panes[f].step_interval(1),
+            "-" => self.panes[f].step_interval(-1),
             // Shifted "," and "." ("<" and ">") change the speed; Backspace
             // goes back to normal. Unshifted, they step one frame.
-            (Screen::Split, "<" | ">" | "," | ".") if mods.shift || key == "<" || key == ">" => {
+            "<" | ">" | "," | "." if mods.shift || key == "<" || key == ">" => {
                 self.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 });
                 self.note_speed(f, cx);
             }
-            (Screen::Split, "backspace") => {
+            "backspace" => {
                 self.panes[f].step_speed(0);
                 self.note_speed(f, cx);
             }
-            (Screen::Split, "," | ".") => self.panes[f].frame_step(key == "."),
-            // A video's chapters; without chapters, the next or previous
-            // file, as over a picture. Until mpv has read the file (no
-            // duration yet), whether it has chapters is unknown: the key
-            // does nothing. A lone video stays (see `advance`), and only the
-            // panes in sync with it go on.
-            (Screen::Split, "pageup" | "pagedown") => {
-                let delta = if key == "pagedown" { 1 } else { -1 };
-                let p = &self.panes[f];
-                let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
-                match &p.video {
-                    Some(v) if !chapters.is_empty() => {
-                        // The chapter it goes to: from the one mpv plays now.
-                        // Guessed from the time shown, a step just before a
-                        // chapter was taken for one a chapter further.
-                        let now = v.chapter().unwrap_or(0) as isize;
-                        // Back from well into a chapter is to its start.
-                        let into = |start: &f64| v.status().0 - start > crate::video::INTO_CHAPTER;
-                        let to_start =
-                            delta < 0 && usize::try_from(now).is_ok_and(|k| chapters.get(k).is_some_and(into));
-                        let to = if to_start { now } else { now + delta };
-                        v.step_chapter(delta as i32);
-                        if (0..chapters.len() as isize).contains(&to) {
-                            let text = i18n::tf(
-                                "note.chapter",
-                                &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())],
-                            );
-                            // A chapter past B leaves the A-B loop, as any
-                            // seek past it does.
-                            self.panes[f].leave_ab_past(chapters[to as usize]);
-                            self.note_key(f, text, cx);
-                        }
-                    }
-                    Some(_) if p.time.1 <= 0.0 => {}
-                    _ => self.step_by_hand(f, delta, cx),
-                }
-            }
-            (Screen::Split, "c" | "a") if self.panes[f].video.is_some() => {
+            "," | "." => self.panes[f].frame_step(key == "."),
+            "pageup" | "pagedown" => self.step_chapter(f, if key == "pagedown" { 1 } else { -1 }, cx),
+            "c" | "a" if self.panes[f].video.is_some() => {
                 self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
-            (Screen::Split, "]" | "[") => self.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
-            _ => return,
+            "]" | "[" => self.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
+            _ => return false,
         }
-        cx.notify();
+        true
+    }
+
+    /// Goes `delta` chapters on in the video of pane `f`.
+    ///
+    /// Without chapters it is the next or previous file, as over a picture. Until
+    /// mpv has read the file (no duration yet), whether it has chapters is
+    /// unknown, and the key does nothing. A lone video stays (see `advance`), and
+    /// only the panes in sync with it go on.
+    fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
+        let p = &self.panes[f];
+        let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
+        match &p.video {
+            Some(v) if !chapters.is_empty() => {
+                // The chapter it goes to: from the one mpv plays now.
+                // Guessed from the time shown, a step just before a
+                // chapter was taken for one a chapter further.
+                let now = v.chapter().unwrap_or(0) as isize;
+                // Back from well into a chapter is to its start.
+                let into = |start: &f64| v.status().0 - start > crate::video::INTO_CHAPTER;
+                let to_start = delta < 0 && usize::try_from(now).is_ok_and(|k| chapters.get(k).is_some_and(into));
+                let to = if to_start { now } else { now + delta };
+                v.step_chapter(delta as i32);
+                if (0..chapters.len() as isize).contains(&to) {
+                    let text =
+                        i18n::tf("note.chapter", &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())]);
+                    // A chapter past B leaves the A-B loop, as any
+                    // seek past it does.
+                    self.panes[f].leave_ab_past(chapters[to as usize]);
+                    self.note_key(f, text, cx);
+                }
+            }
+            Some(_) if p.time.1 <= 0.0 => {}
+            _ => self.step_by_hand(f, delta, cx),
+        }
     }
 }
 
