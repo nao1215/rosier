@@ -984,7 +984,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
 
 /// The `i`th file there is, not one of the folder opened in private mode alone.
 fn any_file(h: &mut Harness, i: usize) -> Option<PathBuf> {
-    let hushed = h._dir.0.join("Hushed");
+    let hushed = h._dir.0.join("Hushed").canonicalize().unwrap();
     let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| e.path.clone()));
     file.filter(|f| !f.starts_with(hushed))
 }
@@ -1052,6 +1052,8 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         std::fs::copy(&clip, hushed.join("d.webm")).unwrap();
     }
+    // As rosier keeps it (/private/var on macOS).
+    let hushed = hushed.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let mut rng = Rng::of(seed);
     let mut log = Steps(seed, Vec::new());
