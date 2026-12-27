@@ -93,40 +93,35 @@ impl Rosier {
     /// the filmstrip or the controls on top of it.
     fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity().downgrade();
-        gpui::canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                let moved = view.clone();
-                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
-                    if phase != gpui::DispatchPhase::Bubble {
-                        return;
+        crate::ui::on_window(move |window| {
+            let moved = view.clone();
+            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let size = window.viewport_size();
+                let size = (f32::from(size.width), f32::from(size.height));
+                let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, size, cx));
+            });
+            let released = view.clone();
+            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
+                if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                    return;
+                }
+                let size = window.viewport_size();
+                let size = (f32::from(size.width), f32::from(size.height));
+                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                let _ = released.update(app, |this, cx| {
+                    // The last moves may not have come before the
+                    // release (two of five on the Windows runner): the
+                    // drag goes on to where the button was let go.
+                    this.drag_to(ix, at, size, cx);
+                    if let Some(p) = this.panes.get_mut(ix) {
+                        p.drag = None;
                     }
-                    let size = window.viewport_size();
-                    let size = (f32::from(size.width), f32::from(size.height));
-                    let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, size, cx));
                 });
-                let released = view.clone();
-                window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                    if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
-                        return;
-                    }
-                    let size = window.viewport_size();
-                    let size = (f32::from(size.width), f32::from(size.height));
-                    let at = (f32::from(ev.position.x), f32::from(ev.position.y));
-                    let _ = released.update(app, |this, cx| {
-                        // The last moves may not have come before the
-                        // release (two of five on the Windows runner): the
-                        // drag goes on to where the button was let go.
-                        this.drag_to(ix, at, size, cx);
-                        if let Some(p) = this.panes.get_mut(ix) {
-                            p.drag = None;
-                        }
-                    });
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+            });
+        })
     }
 
     /// Takes pane `ix`'s drag on to `(x, y)` in a window `window` in size. The
@@ -730,75 +725,58 @@ impl Rosier {
             .child(self.library_bar(narrow, cx))
     }
 
+    /// A place at the top for a bar of its own, seen while the controls or the
+    /// layouts show, or `stays`, and under the pointer.
+    fn corner(&self, stays: bool) -> gpui::Div {
+        div().absolute().top(px(theme::GUTTER)).when(!self.controls_shown && !self.layout_open && !stays, |d| {
+            d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+        })
+    }
+
     /// The button of the file's details, apart at the right. The panel opens below
     /// it. Private mode shows its eye there too, for videos as well.
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
         (picture || self.private).then(|| {
-            div()
-                .absolute()
-                .top(px(theme::GUTTER))
-                .right(px(theme::GUTTER))
-                .when(!self.controls_shown && !self.layout_open && !self.show_info, |d| {
-                    d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-                })
-                .child(
-                    crate::ui::floating_bar(theme::R_PANEL)
-                        .floats_as(|| "private-bar".into())
-                        .flex()
-                        .items_center()
-                        .h(px(theme::TOOLBAR_H - 8.0))
-                        .px_2()
-                        // Private mode: nothing watched here is kept.
-                        .when(self.private, |d| {
-                            d.child(
-                                div()
-                                    .id("private-mark")
-                                    .px_1()
-                                    .tooltip(crate::ui::tip(t("status.private")))
-                                    .child(icon(Icon::EyeOff, 16.0, theme::accent())),
-                            )
-                        })
-                        .when(picture, |d| {
-                            d.child(
-                                button("split-info")
-                                    .tooltip(crate::ui::tip(t("help.info")))
-                                    .child(icon(
-                                        Icon::Info,
-                                        16.0,
-                                        if self.show_info { theme::accent() } else { theme::text_dim() },
-                                    ))
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-                            )
-                        }),
-                )
+            self.corner(self.show_info).right(px(theme::GUTTER)).child(
+                corner_bar("private-bar")
+                    // Private mode: nothing watched here is kept.
+                    .when(self.private, |d| {
+                        d.child(
+                            div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
+                                Icon::EyeOff,
+                                16.0,
+                                theme::accent(),
+                            )),
+                        )
+                    })
+                    .when(picture, |d| {
+                        d.child(
+                            button("split-info")
+                                .tooltip(crate::ui::tip(t("help.info")))
+                                .child(icon(
+                                    Icon::Info,
+                                    16.0,
+                                    if self.show_info { theme::accent() } else { theme::text_dim() },
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                        )
+                    }),
+            )
         })
     }
 
     /// The way back to the library, apart from the settings at the left.
     fn library_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui::Div {
-        div()
-            .absolute()
-            .top(px(theme::GUTTER))
-            .left(px(theme::GUTTER))
-            .when(!self.controls_shown && !self.layout_open, |d| {
-                d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-            })
-            .child(
-                crate::ui::floating_bar(theme::R_PANEL)
-                    .floats_as(|| "details-bar".into())
-                    .flex()
-                    .items_center()
-                    .h(px(theme::TOOLBAR_H - 8.0))
-                    .px_2()
-                    .child(
-                        button("split-back")
-                            .tooltip(crate::ui::tip(t("tool.view.grid")))
-                            .child(icon(Icon::Grid, 16.0, theme::text_dim()))
-                            .when(!narrow, |d| d.child(t("tool.view.grid")))
-                            .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-                    ),
-            )
+        self.corner(false).left(px(theme::GUTTER)).child(
+            corner_bar("details-bar").child(
+                button("split-back")
+                    .tooltip(crate::ui::tip(t("tool.view.grid")))
+                    .child(icon(Icon::Grid, 16.0, theme::text_dim()))
+                    .when(!narrow, |d| d.child(t("tool.view.grid")))
+                    .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
+            ),
+        )
     }
 
     /// The layout button of the top bar. It shows the current layout's icon,
@@ -1430,13 +1408,13 @@ impl Rosier {
             .as_ref()
             .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
             .filter(|(_, t)| *t < 1.0);
-        let sz = frame.size(0);
-        let fit = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
+        let (iw, ih) = crate::render_images::size_of(frame);
+        let fit = pane.base(iw, ih);
         let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
         let opacity = fade.map_or(1.0, |(_, t)| t * t * (3.0 - 2.0 * t));
         if let Some((old, _)) = fade {
-            let sz = old.size(0);
-            let at = pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32);
+            let (iw, ih) = crate::render_images::size_of(old);
+            let at = pane.base(iw, ih);
             // Under a picture that covers it, the one before stays whole
             // while the new one comes in over it. Where the new one does not
             // reach (a wide picture before a tall one), the one before fades
@@ -1472,8 +1450,8 @@ impl Rosier {
         }
         // A motion photo's motion plays over the still, fitted the same way.
         if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
-            let sz = m.size(0);
-            layers.push(layer(Some(m), pane.base(i32::from(sz.width) as f32, i32::from(sz.height) as f32), 1.0));
+            let (iw, ih) = crate::render_images::size_of(m);
+            layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
         }
         (layers, false)
     }
@@ -1519,6 +1497,16 @@ fn focus_ring() -> gpui::Div {
 fn from_pane_center(position: gpui::Point<gpui::Pixels>, rect: (f32, f32, f32, f32), titlebar_h: f32) -> (f32, f32) {
     let (x, y, w, h) = rect;
     (f32::from(position.x) - (x + w / 2.0), f32::from(position.y) - titlebar_h - (y + h / 2.0))
+}
+
+/// The bar of a `corner`, known to the tests as `name`.
+fn corner_bar(name: &'static str) -> gpui::Div {
+    crate::ui::floating_bar(theme::R_PANEL)
+        .floats_as(|| name.into())
+        .flex()
+        .items_center()
+        .h(px(theme::TOOLBAR_H - 8.0))
+        .px_2()
 }
 
 #[cfg(test)]

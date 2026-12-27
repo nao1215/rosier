@@ -374,8 +374,7 @@ impl Rosier {
             }
             _ => None,
         };
-        #[cfg(test)]
-        let gate = self.test_gates.get("book").cloned();
+        let gate = self.gate("book");
         cx.spawn(async move |this, cx| {
             let work_path = path.clone();
             // The sizes that decide which pages show first, too: pairs
@@ -395,10 +394,7 @@ impl Rosier {
                     })
                 })
                 .await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 let Some((ix, entry_ix)) = this.still_showing(generation, &path) else { return };
                 // Written over meanwhile, it has other pages now.
@@ -765,19 +761,12 @@ impl Rosier {
         let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
-        #[cfg(test)]
-        let gate = self.test_gates.remove("prefetch");
+        let gate = self.gate_once("prefetch");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_ready(&read, next, long) }).await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                #[cfg(test)]
-                {
-                    this.test_prefetch_completed += 1;
-                }
+                this.came_in("prefetch");
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
                     && !this.settings.save_memory
@@ -880,23 +869,16 @@ impl Rosier {
                 if pane.full_res_loading != Some(entry) {
                     pane.full_res_loading = Some(entry);
                     let long = crate::pane::full_res_long(pane.full);
-                    #[cfg(test)]
-                    let gate = self.test_gates.remove("full_res");
+                    let gate = self.gate_once("full_res");
                     let read_from = e.clone();
                     cx.spawn(async move |this, cx| {
                         let res = cx
                             .background_executor()
                             .spawn(async move { thumb::decode_image(&e, long).map(|d| d.image) })
                             .await;
-                        #[cfg(test)]
-                        if let Some(gate) = gate {
-                            let _ = gate.recv().await;
-                        }
+                        gate.pass().await;
                         let _ = this.update(cx, |this, cx| {
-                            #[cfg(test)]
-                            {
-                                *this.test_decode_completed.entry("full_res").or_default() += 1;
-                            }
+                            this.came_in("full_res");
                             // The pane may have moved (1 pane kept from a split): found by generation.
                             let Some(ix) = this.pane_of(generation) else { return };
                             // A rescan may have moved the file in the list.
@@ -949,20 +931,13 @@ impl Rosier {
         };
         pane.detail_busy = true;
         pane.detail_again = false;
-        #[cfg(test)]
-        let gate = self.test_gates.remove("detail");
+        let gate = self.gate_once("detail");
         let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { crate::resize::cut(&full, n, size, nearest) }).await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                #[cfg(test)]
-                {
-                    *this.test_decode_completed.entry("detail").or_default() += 1;
-                }
+                this.came_in("detail");
                 let image = res.ok().and_then(to_render_image);
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 let Some(ix) = this.pane_of(generation) else {

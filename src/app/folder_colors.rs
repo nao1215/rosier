@@ -170,20 +170,7 @@ impl Rosier {
             }
         })
         .detach();
-        // (Not in tests: their background tasks only run between steps.)
-        #[cfg(not(test))]
-        {
-            let writer = tx.clone();
-            let app: &mut gpui::App = cx;
-            app.on_app_quit(move |_| {
-                writer.close();
-                let _ = stopped_rx.recv_timeout(std::time::Duration::from_secs(5));
-                async {}
-            })
-            .detach();
-        }
-        #[cfg(test)]
-        let _ = stopped_rx;
+        super::wait_at_quit(tx.clone(), stopped_rx, cx);
         tx
     }
 

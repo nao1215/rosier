@@ -238,49 +238,25 @@ impl Rosier {
     /// This picks which.
     fn pip_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         self.pip.is_some().then(|| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px(px(theme::GRID_PAD))
-                .h(px(40.0))
-                .flex_none()
-                .bg(theme::accent_soft())
-                .border_b_1()
-                .border_color(theme::line())
-                .text_sm()
-                .child(icon(Icon::Pip, 16.0, theme::accent()))
-                .child(div().flex_grow_1().child(t("grid.pip_banner")))
-                .child(segmented().children((0..self.panes.len()).map(|k| {
+            banner(Icon::Pip, t("grid.pip_banner").into()).border_b_1().border_color(theme::line()).child(
+                segmented().children((0..self.panes.len()).map(|k| {
                     segment(("pip-target", k), self.focused == k)
                         .h(px(22.0))
                         .child((k + 1).to_string())
                         .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
-                })))
+                })),
+            )
         })
     }
 
     /// Says that the file clicked next goes to a pane, and offers the way back.
     fn pick_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         self.picking_for.map(|ix| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px(px(theme::GRID_PAD))
-                .h(px(40.0))
-                .flex_none()
-                .bg(theme::accent_soft())
-                .text_sm()
-                .child(icon(Icon::Split4, 16.0, theme::accent()))
-                .child(div().flex_grow_1().child(tf("grid.pick_banner", &[("n", (ix + 1).to_string())])))
-                .child(
-                    button("pick-cancel")
-                        .child(t("grid.pick_cancel"))
-                        .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
-                )
+            banner(Icon::Split4, tf("grid.pick_banner", &[("n", (ix + 1).to_string())])).child(
+                button("pick-cancel")
+                    .child(t("grid.pick_cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
+            )
         })
     }
 
@@ -783,8 +759,7 @@ impl Rosier {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
-                let sz = image.size(0);
-                let (w, h) = (i32::from(sz.width).max(1) as f32, i32::from(sz.height).max(1) as f32);
+                let (w, h) = crate::render_images::size_of(image);
                 // 2 px over on every side: the GPU samples the outermost
                 // texels of a scaled sprite together with its neighbor in
                 // the texture atlas, which showed as a line of another
@@ -1075,4 +1050,21 @@ mod tile_scale_tests {
         let cover = tile_scale(100.0, 200.0, 400.0, 400.0, false);
         assert!(400.0 * cover >= 204.0, "covers the height, 2 px over");
     }
+}
+
+/// The strip over the grid that says what a click there does now, for the caller
+/// to add the way out to.
+fn banner(mark: Icon, says: String) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px(px(theme::GRID_PAD))
+        .h(px(40.0))
+        .flex_none()
+        .bg(theme::accent_soft())
+        .text_sm()
+        .child(icon(mark, 16.0, theme::accent()))
+        .child(div().flex_grow_1().child(says))
 }

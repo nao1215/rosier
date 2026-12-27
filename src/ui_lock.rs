@@ -73,17 +73,12 @@ pub(crate) fn watch_mouse(rosier: WeakEntity<Rosier>) -> impl IntoElement {
             }
         });
     }
-    gpui::canvas(
-        |_, _, _| {},
-        move |_, _, window, _| {
-            watch::<gpui::MouseMoveEvent>(&rosier, window);
-            watch::<gpui::MouseDownEvent>(&rosier, window);
-            watch::<gpui::ScrollEvent>(&rosier, window);
-            watch::<gpui::PinchEvent>(&rosier, window);
-        },
-    )
-    .absolute()
-    .size_0()
+    crate::ui::on_window(move |window| {
+        watch::<gpui::MouseMoveEvent>(&rosier, window);
+        watch::<gpui::MouseDownEvent>(&rosier, window);
+        watch::<gpui::ScrollEvent>(&rosier, window);
+        watch::<gpui::PinchEvent>(&rosier, window);
+    })
 }
 
 /// A key or the mouse was used. One that comes too late, as the first after the

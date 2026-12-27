@@ -16,6 +16,7 @@ use gpui::{
 mod controls;
 mod folder_colors;
 mod follow;
+mod gates;
 pub(crate) mod hide;
 mod library;
 mod marks;
@@ -178,6 +179,31 @@ fn no_backdrop() -> bool {
     false
 }
 
+/// Has quitting wait for what was given to a writer through `given` to be
+/// saved, a few seconds at most, as another program may keep the database busy.
+/// The writer drops the other end of `done` as it ends.
+///
+/// It is registered on the app, not the view, so it runs even when the view is
+/// gone. Not in tests, whose background tasks only run between steps.
+fn wait_at_quit<T: 'static>(
+    given: async_channel::Sender<T>,
+    done: std::sync::mpsc::Receiver<()>,
+    cx: &mut Context<Rosier>,
+) {
+    #[cfg(not(test))]
+    {
+        let app: &mut gpui::App = cx;
+        app.on_app_quit(move |_| {
+            given.close();
+            let _ = done.recv_timeout(Duration::from_secs(5));
+            async {}
+        })
+        .detach();
+    }
+    #[cfg(test)]
+    let _ = (given, done, cx);
+}
+
 pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -278,8 +304,6 @@ impl Mark {
 }
 
 pub struct Rosier {
-    #[cfg(test)]
-    pub(crate) test_prefetch_completed: usize,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
@@ -719,8 +743,6 @@ impl Rosier {
         cx.subscribe(&search, |this, _, ev, cx| this.on_search(ev, cx)).detach();
         Self::watch_keys(cx);
         let mut this = Self {
-            #[cfg(test)]
-            test_prefetch_completed: 0,
             #[cfg(test)]
             test_recomputed: 0,
             #[cfg(test)]
@@ -1266,13 +1288,19 @@ impl Rosier {
 
     /// Shows `note` in the status bar for a few seconds.
     pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
-        self.sync_note = Some(note.clone());
+        self.show_a_while(|r| &mut r.sync_note, note, cx);
+    }
+
+    /// Puts `note` where `place` says for a few seconds, or until another one is
+    /// put there.
+    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Option<String>, note: String, cx: &mut Context<Self>) {
+        *place(self) = Some(note.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(NOTE_SHOWN).await;
             let _ = this.update(cx, |this, cx| {
-                if this.sync_note.as_ref() == Some(&note) {
-                    this.sync_note = None;
+                if place(this).as_ref() == Some(&note) {
+                    *place(this) = None;
                     cx.notify();
                 }
             });

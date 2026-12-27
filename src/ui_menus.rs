@@ -202,19 +202,9 @@ impl Rosier {
             .into_any_element();
         let rows = marks.into_iter().map(|page| {
             let thumb = self.bookmark_thumb(ix, page);
-            div()
-                .id(SharedString::from(format!("bookmark-{ix}-{page}")))
+            crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
                 .h(px(40.0))
-                .px_2()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded(px(theme::R_SMALL))
-                .text_sm()
                 .text_color(theme::text_dim())
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::raised_hover()))
                 .child(
                     div()
                         .size(px(32.0))
@@ -334,19 +324,9 @@ impl Rosier {
     pub(crate) fn page_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let page = self.menu_page.0;
         let (label, mark) = if self.skips(ix, page) { ("page.unskip", Icon::Eye) } else { ("page.skip", Icon::EyeOff) };
-        let row = crate::ui::identified("page-skip")
+        let row = crate::ui::menu_item("page-skip")
             .drawn_as(|| "page-skip".into())
-            .h(px(theme::ROW_H))
-            .px_2()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .rounded(px(theme::R_SMALL))
-            .text_sm()
             .text_color(theme::text())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::raised_hover()))
             .child(icon(mark, 15.0, theme::text_dim()))
             .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -417,17 +397,7 @@ impl Rosier {
 
 /// One choice in a menu, with a check mark when it is the current one.
 pub(crate) fn menu_row(id: SharedString, label: String, on: bool) -> gpui::Stateful<gpui::Div> {
-    crate::ui::identified(id)
-        .h(px(theme::ROW_H))
-        .px_2()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .rounded(px(theme::R_SMALL))
-        .text_sm()
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::raised_hover()))
+    crate::ui::menu_item(id)
         .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
         .child(
             div()

@@ -215,7 +215,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     assert!(h.wait_for(|r| (!r.panes[0].ready.is_empty()).then_some(())).is_some(), "the next one is ready");
-    let ahead = h.read(|r| r.test_prefetch_completed);
+    let ahead = h.read(|r| r.test_decode_completed.get("prefetch").copied().unwrap_or(0));
     h.keys("ctrl-,");
     click(&mut h, "settings-memory-1");
     assert!(h.read(|r| r.settings.save_memory && r.panes[0].ready.is_empty()));
@@ -223,7 +223,10 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.panes[0].shown == r.panes[0].current()).then_some(())).is_some());
     h.keys("right");
     assert!(h.wait_for(|r| (r.panes[0].shown == r.panes[0].current()).then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.test_prefetch_completed, r.panes[0].ready.len())), (ahead, 0));
+    assert_eq!(
+        h.read(|r| (r.test_decode_completed.get("prefetch").copied().unwrap_or(0), r.panes[0].ready.len())),
+        (ahead, 0)
+    );
     session_text(&mut h);
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.loaded && r.restore.is_none()).then_some(())).is_some());

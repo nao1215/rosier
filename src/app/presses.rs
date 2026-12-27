@@ -47,31 +47,24 @@ impl Rosier {
     /// also opened the tile in the middle of the library, and one on a menu's
     /// row made the pane under the menu full screen.
     pub(super) fn second_press(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
-        use gpui::Styled as _;
         let view = cx.entity().downgrade();
-        gpui::canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
-                    if phase != gpui::DispatchPhase::Capture || ev.button != gpui::MouseButton::Left {
-                        return;
+        crate::ui::on_window(move |window| {
+            window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+                if phase != gpui::DispatchPhase::Capture || ev.button != gpui::MouseButton::Left {
+                    return;
+                }
+                let dropped = view.update(app, |this, _| {
+                    if ev.click_count < 2 {
+                        this.recent_clicked = None;
+                        this.pressed_on = Some(this.on_screen());
                     }
-                    let dropped = view.update(app, |this, _| {
-                        if ev.click_count < 2 {
-                            this.recent_clicked = None;
-                            this.pressed_on = Some(this.on_screen());
-                        }
-                        ev.click_count >= 2
-                            && this.pressed_on.as_ref().is_some_and(|before| *before != this.on_screen())
-                    });
-                    if dropped.unwrap_or(false) {
-                        app.stop_propagation();
-                    }
+                    ev.click_count >= 2 && this.pressed_on.as_ref().is_some_and(|before| *before != this.on_screen())
                 });
-            },
-        )
-        .absolute()
-        .size_0()
+                if dropped.unwrap_or(false) {
+                    app.stop_propagation();
+                }
+            });
+        })
     }
 
     /// Listens over the whole window for files dragged in from outside after a
@@ -81,24 +74,15 @@ impl Rosier {
     /// moves, and does not count such a drag as moving it, so the files dropped
     /// were lost.
     pub(super) fn files_after_a_key(&self) -> impl gpui::IntoElement + use<> {
-        use gpui::Styled as _;
-        gpui::canvas(
-            |_, _, _| {},
-            |_, _, window, _| {
-                window.on_mouse_event(|ev: &gpui::MouseMoveEvent, phase, window, app| {
-                    if phase == gpui::DispatchPhase::Capture
-                        && app.has_active_drag()
-                        && window.last_input_was_keyboard()
-                    {
-                        let ev = ev.clone();
-                        window.defer(app, move |window, app| {
-                            window.dispatch_event(gpui::PlatformInput::MouseMove(ev), app);
-                        });
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_0()
+        crate::ui::on_window(|window| {
+            window.on_mouse_event(|ev: &gpui::MouseMoveEvent, phase, window, app| {
+                if phase == gpui::DispatchPhase::Capture && app.has_active_drag() && window.last_input_was_keyboard() {
+                    let ev = ev.clone();
+                    window.defer(app, move |window, app| {
+                        window.dispatch_event(gpui::PlatformInput::MouseMove(ev), app);
+                    });
+                }
+            });
+        })
     }
 }

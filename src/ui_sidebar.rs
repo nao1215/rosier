@@ -375,15 +375,7 @@ impl Rosier {
         .when(self.source_has_folders(si), |row| row.child(self.source_chevron(si, &src.path, cx)))
         .map(|row| self.with_folder_menu(row, &src.path, cx))
         .child(
-            crate::ui::identified(("side-remove", si))
-                .absolute()
-                .right(px(8.0))
-                .p_0p5()
-                .rounded(px(theme::R_BADGE))
-                .opacity(0.0)
-                .group_hover("side-src", |s| s.opacity(1.0))
-                .hover(|s| s.bg(theme::raised_hover()))
-                .child(icon(Icon::Close, 12.0, theme::text_dim()))
+            row_button(("side-remove", si), "side-src", Icon::Close)
                 // Not while its dialog is open: the pointer is still
                 // on the ×, and the tooltip would show over the dialog.
                 .when(self.confirm_remove.is_none(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
@@ -450,20 +442,12 @@ impl Rosier {
         .when(f.has_subfolders, |row| row.child(self.folder_arrow(si, fi, f, indent, cx)))
         .map(|row| self.with_folder_menu(row, &f.path, cx))
         .child(
-            crate::ui::identified(SharedString::from(format!("side-hide-{si}-{fi}")))
-                .absolute()
-                .right(px(8.0))
-                .p_0p5()
-                .rounded(px(theme::R_BADGE))
-                .opacity(0.0)
-                .group_hover("side-sub", |s| s.opacity(1.0))
-                .hover(|s| s.bg(theme::raised_hover()))
+            row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)
                 // An eye, as on a tile: open while the folder
                 // shows, as the tile's is while its file does. It
                 // hides (the hidden list shows it again), unlike
                 // the source's ×, which takes the folder out of
                 // the library.
-                .child(icon(Icon::Eye, 12.0, theme::text_dim()))
                 .tooltip(crate::ui::tip(t("tip.hide-folder")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -664,4 +648,18 @@ impl Rosier {
             .child(self.sidebar_foot(cx))
             .into_any_element()
     }
+}
+
+/// The button at the right end of a folder's row, seen under the pointer over the
+/// row, which is of the group `row`.
+fn row_button(id: impl Into<gpui::ElementId>, row: &'static str, mark: Icon) -> gpui::Stateful<gpui::Div> {
+    crate::ui::identified(id)
+        .absolute()
+        .right(px(8.0))
+        .p_0p5()
+        .rounded(px(theme::R_BADGE))
+        .opacity(0.0)
+        .group_hover(row, |s| s.opacity(1.0))
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(icon(mark, 12.0, theme::text_dim()))
 }

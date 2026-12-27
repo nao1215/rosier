@@ -273,18 +273,14 @@ impl Rosier {
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
         self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
-        #[cfg(test)]
-        let gate = self.test_gates.remove("crisp");
+        let gate = self.gate_once("crisp");
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move {
                 let made = make(&want, &|| !stop.load(Relaxed));
                 (want, made.map(|b| b.and_then(to_render_image)))
             });
             let (want, made) = made.await;
-            #[cfg(test)]
-            if let Some(gate) = gate {
-                let _ = gate.recv().await;
-            }
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 let stopped = this.crisping.take().is_some_and(|m| m.stop.load(Relaxed));
                 let image = made.unwrap_or_else(|e| {

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Mark, NOTE_SHOWN, Rosier, Screen, now_secs};
+use super::{Mark, Rosier, Screen, now_secs};
 use crate::library::Scope;
 use crate::pane::PaneSource;
 use crate::render_images::drop_images;
@@ -331,38 +331,15 @@ impl Rosier {
         // at most, for a database another program keeps busy). Registered
         // after the one above, so it runs after it; and on the app, not the
         // view, so it runs even when the view is gone.
-        // (Not in tests: their background tasks only run between steps.)
-        let marks = tx.clone();
-        #[cfg(not(test))]
-        {
-            let app: &mut gpui::App = cx;
-            app.on_app_quit(move |_| {
-                marks.close();
-                let _ = done_rx.recv_timeout(std::time::Duration::from_secs(5));
-                async {}
-            })
-            .detach();
-        }
-        #[cfg(test)]
-        let _ = (marks, done_rx);
+        super::wait_at_quit(tx.clone(), done_rx, cx);
         tx
     }
 
     /// Says that a save failed, in the library's status bar and over the
     /// viewer.
     pub(super) fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
-        self.save_error = Some(note.clone());
-        self.flash_note(note.clone(), cx);
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTE_SHOWN).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.save_error.as_ref() == Some(&note) {
-                    this.save_error = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.show_a_while(|r| &mut r.save_error, note.clone(), cx);
+        self.flash_note(note, cx);
     }
 
     /// Saves `mark`, unless it is about a file or folder only looked at
