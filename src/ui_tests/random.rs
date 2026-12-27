@@ -480,7 +480,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let own = rng.below(1000);
                 let mut files: Vec<PathBuf> =
                     (0..=file).map(|k| h._dir.0.join(format!("Downloads/dl_{k}.png"))).collect();
-                files.extend(h.read(|r| r.lib.entries.get(own % r.lib.entries.len().max(1)).map(|e| e.path.clone())));
+                files.extend(any_file(h, own));
                 h.update(|r, cx| r.dropped(&files, (pane < r.panes.len()).then_some(pane), cx));
                 return format!("dropped {} files on {pane}", files.len());
             }
@@ -558,8 +558,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         59 => {
             // One of the library's own, hidden or not.
             let i = rng.below(1000);
-            let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| e.path.clone()));
-            let Some(file) = file else { return "nothing to drop".into() };
+            let Some(file) = any_file(h, i) else { return "nothing to drop".into() };
             h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
             format!("dropped {}", file.display())
         }
@@ -981,6 +980,13 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             key.into()
         }
     }
+}
+
+/// The `i`th file there is, not one of the folder opened in private mode alone.
+fn any_file(h: &mut Harness, i: usize) -> Option<PathBuf> {
+    let hushed = h._dir.0.join("Hushed");
+    let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| e.path.clone()));
+    file.filter(|f| !f.starts_with(hushed))
 }
 
 /// A JPEG at `path`, also under a RAW file's name.
