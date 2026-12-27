@@ -811,7 +811,7 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
 
 /// A URL path with its percent-escapes ("%20", "caf%C3%A9") decoded. A "%"
 /// not followed by two hex digits stays as it is.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
