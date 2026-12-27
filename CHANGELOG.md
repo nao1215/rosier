@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - If you choose "Less memory" in the settings, about six 1080p videos play in the library at once and the others take turns. The second test then takes 0.5 GB, down from 1.1 GB.
 - A picture you click in the library shows sooner. rosier starts to read it when the button goes down. In a test, a 12 MP JPEG showed 44 ms after the button was let go, down from 95 ms.
 - In a window 2,560 pixels wide, a 12 MP JPEG is read in about a quarter less time.
+- Large JPEGs and the previews in RAW files are decoded on several threads. With 8 of them, a 50 MP photo takes 26 ms, down from 106 ms. Progressive JPEGs still use one thread.
 - Esc does nothing in the library now. It used to open the viewer again. Press Enter on the picture you came from to go back, with your panes, zoom and slideshow as you left them.
 
 ### Fixed

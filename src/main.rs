@@ -39,6 +39,7 @@ mod grid;
 mod heif;
 mod i18n;
 mod icc;
+mod jpeg_parts;
 mod jxl;
 mod keys;
 mod layered;
