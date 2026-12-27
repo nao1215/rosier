@@ -74,6 +74,14 @@ impl Rosier {
             // changed in public since.
             self.public_scope.get_or_insert_with(|| self.scope.clone());
         }
+        // A video sought in private mode stands where nobody is to know. It is
+        // noted again once it has played on from there.
+        for p in self.panes.iter().filter(|_| self.private) {
+            let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
+            if let (Some(id), Some(video)) = (id, &p.video) {
+                self.dropped_places.insert(id, video.status().0);
+            }
+        }
         self.private = !self.private;
         // What is looked at in private mode leaves no thumbnail on disk.
         self.thumbs.keep = !self.private;

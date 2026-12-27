@@ -56,6 +56,9 @@ const LIGHT: [(&str, &str); 6] = [
     ("demuxer-max-bytes", "4MiB"),
     ("demuxer-max-back-bytes", "0"),
 ];
+/// How far into a chapter, in seconds, mpv goes back to its start and not to the
+/// one before (its `chapter-seek-threshold`).
+pub const INTO_CHAPTER: f64 = 5.0;
 /// The pixels of a frame past which a video in a tile gets the hardware decoder
 /// after all, or every thread.
 const LIGHT_PIXELS: u64 = 2048 * 1152;
