@@ -18,14 +18,17 @@ all-features = true
 # one that cannot be fixed goes in `ignore` as { id = "RUSTSEC-...", reason = "..." }
 # with why it does not reach rosier and when to remove it.
 #
-# Every entry below is an "unmaintained" notice (no known vulnerability) for a
-# crate that a dependency pulls in (gpui, image or rars), so rosier cannot swap
-# it out. Drop each one when an upgrade of that dependency stops depending on
+# Every entry below but RUSTSEC-2026-0724 is an "unmaintained" notice (no known
+# vulnerability) for a crate that a dependency pulls in (gpui, image or rars), so
+# rosier cannot swap it out. Drop each one when an upgrade of that dependency stops depending on
 # it (cargo deny then reports it unused).
 unmaintained = "all"
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2024-0436", reason = "paste: build-time macro, through image's rav1e" },
+    # zbus 5 has no fix. gpui 0.3 uses it for file dialogs, sleep and screen readers on
+    # Linux, and another program on the same computer can stop those until rosier starts
+    # again. It cannot read anything. Remove this once gpui uses zbus 6.9 or newer.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5: through gpui's ashpd and accesskit_unix (Linux), no fixed 5.x" },
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser: gpui's font stack (fontdb, cosmic-text)" },
     { id = "RUSTSEC-2026-0370", reason = "zvariant: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: D-Bus portals through gpui's ashpd and oo7 (Linux)" },
