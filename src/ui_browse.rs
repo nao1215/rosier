@@ -284,11 +284,9 @@ impl Rosier {
         })
     }
 
-    /// The bottom bar. The sidebar toggle and where we are sit on the left,
-    /// and the sort order and tile size on the right.
-    fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // Where we are, as a quiet breadcrumb: source / folder / subfolder.
-        // A folder above the one shown opens on a click.
+    /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
+    /// A folder above the one shown opens on a click.
+    fn status_crumbs(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
@@ -327,24 +325,18 @@ impl Rosier {
                     .child(c),
             );
         }
-        let meta = self.status_meta();
-        let toggle = button("sidebar-toggle")
-            .tooltip(crate::ui::tip(t("help.sidebar")))
-            .h(px(24.0))
-            .px_2()
-            .child(icon(Icon::Sidebar, 16.0, if self.sidebar_visible { theme::text_faint() } else { theme::text() }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                cx.notify();
-            }));
+        title
+    }
+
+    /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
+    fn sort_control(&self, cx: &mut Context<Self>) -> gpui::Div {
         let sorts = [
             (SortBy::Name, t(own_order(&self.scope))),
             (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
         ];
-        // The button sorting now shows which way: ↓ descending, ↑ ascending.
-        let sort_ctl = segmented().children(sorts.into_iter().map(|(s, label)| {
+        segmented().children(sorts.into_iter().map(|(s, label)| {
             let arrow = match self.sort_dir.filter(|_| self.sort == s) {
                 Some(crate::library::Dir::Desc) => " ↓",
                 Some(crate::library::Dir::Asc) => " ↑",
@@ -358,9 +350,12 @@ impl Rosier {
                     this.recompute_shown();
                     cx.notify();
                 }))
-        }));
-        // In a folder: its own files only, or its subfolders' files too.
-        let subfolders_ctl = matches!(self.scope, Scope::Folder(_)).then(|| {
+        }))
+    }
+
+    /// In a folder, whether its own files show alone or with its subfolders'.
+    fn subfolders_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        matches!(self.scope, Scope::Folder(_)).then(|| {
             segmented().children(
                 [
                     (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
@@ -383,9 +378,12 @@ impl Rosier {
                         }))
                 }),
             )
-        });
-        // Square tiles or pictures in shape, packed into rows.
-        let layout_ctl = segmented().children(
+        })
+    }
+
+    /// Square tiles, or pictures in shape packed into rows.
+    fn layout_control(&self, cx: &mut Context<Self>) -> gpui::Div {
+        segmented().children(
             [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
                 .into_iter()
                 .map(|(justified, ic, tip)| {
@@ -401,9 +399,13 @@ impl Rosier {
                             }
                         }))
                 }),
-        );
+        )
+    }
+
+    /// The slider of the tiles' size.
+    fn tile_size_control(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let range = theme::TILE_MAX - theme::TILE_MIN;
-        let size_ctl = div()
+        div()
             .flex()
             .flex_row()
             .flex_none()
@@ -423,7 +425,22 @@ impl Rosier {
                     this.rows_dirty = true;
                 },
             )))
-            .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()));
+            .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))
+    }
+
+    /// The bottom bar. The sidebar toggle and where we are sit on the left,
+    /// and the sort order and tile size on the right.
+    fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let meta = self.status_meta();
+        let toggle = button("sidebar-toggle")
+            .tooltip(crate::ui::tip(t("help.sidebar")))
+            .h(px(24.0))
+            .px_2()
+            .child(icon(Icon::Sidebar, 16.0, if self.sidebar_visible { theme::text_faint() } else { theme::text() }))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sidebar_visible = !this.sidebar_visible;
+                cx.notify();
+            }));
         div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -439,16 +456,16 @@ impl Rosier {
             .text_xs()
             .text_color(theme::text_dim())
             .child(toggle)
-            .child(title)
+            .child(self.status_crumbs(cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
             // Left of the sort buttons, so those and the slider keep their
             // places.
-            .children(subfolders_ctl)
-            .child(layout_ctl)
-            .child(sort_ctl)
-            .child(size_ctl)
+            .children(self.subfolders_control(cx))
+            .child(self.layout_control(cx))
+            .child(self.sort_control(cx))
+            .child(self.tile_size_control(cx))
             .into_any_element()
     }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
-use crate::app::{Fan, Rosier};
+use crate::app::{Fan, RecentRow, Rosier};
 use crate::fan;
 use crate::i18n::t;
 use crate::render_images::{clear_image, to_render_image};
@@ -94,27 +94,14 @@ pub(crate) fn slide_speed(held: f32) -> f32 {
 }
 
 impl Rosier {
-    /// The row for the empty pane `ix`, with the name of the item chosen and
-    /// its menu, placed over the pane at `rect`.
-    pub(crate) fn recent_row(
+    /// The items of `row` in sight, and a little past its ends.
+    fn recent_items(
         &mut self,
-        ix: usize,
-        rect: (f32, f32, f32, f32),
-        window: &mut Window,
+        row: &mut RecentRow,
+        scale: f32,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let (rx, ry, rw, rh) = rect;
-        if rw < MIN_W || rh < MIN_H || !self.ready_recent(ix, rw, cx) {
-            self.close_recent(cx);
-            return None;
-        }
-        let scale = window.scale_factor();
-        if self.tick_recent(scale, cx) {
-            window.request_animation_frame();
-        }
-        let mut row = self.recent.take()?;
-        let track = row.track;
-        let marked = row.marked();
+    ) -> Vec<gpui::Stateful<gpui::Div>> {
+        let (track, marked) = (row.track, row.marked());
         let near = |k: usize| {
             let left = k as f32 * PITCH - row.scroll;
             left + PITCH > -PITCH && left < track.w + PITCH
@@ -170,25 +157,53 @@ impl Rosier {
             );
         }
         self.flush_wanted();
+        items
+    }
+
+    /// The name of the item `k` of `row`, which starts at x `left` in a pane
+    /// `rw` wide.
+    fn recent_name(&self, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
+        let path = &row.items[k];
+        let book = self.lib.find(path).is_some();
+        let name = if book { self.file_name_of(path).unwrap_or_default() } else { self.folder_title(path) };
+        let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
+        // Below its item, as wide as the nearer edge of the pane allows.
+        let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
+        div()
+            .absolute()
+            .left(px(middle - w / 2.0))
+            .bottom(px(6.0))
+            .w(px(w))
+            .text_xs()
+            .text_center()
+            .truncate()
+            .text_color(theme::text_dim())
+            .child(name)
+    }
+
+    /// The row for the empty pane `ix`, with the name of the item chosen and
+    /// its menu, placed over the pane at `rect`.
+    pub(crate) fn recent_row(
+        &mut self,
+        ix: usize,
+        rect: (f32, f32, f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (rx, ry, rw, rh) = rect;
+        if rw < MIN_W || rh < MIN_H || !self.ready_recent(ix, rw, cx) {
+            self.close_recent(cx);
+            return None;
+        }
+        let scale = window.scale_factor();
+        if self.tick_recent(scale, cx) {
+            window.request_animation_frame();
+        }
+        let mut row = self.recent.take()?;
+        let track = row.track;
+        let items = self.recent_items(&mut row, scale, cx);
         let left = (rw - track.w) / 2.0;
-        let name = marked.map(|k| {
-            let path = &row.items[k];
-            let book = self.lib.find(path).is_some();
-            let name = if book { self.file_name_of(path).unwrap_or_default() } else { self.folder_title(path) };
-            let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
-            // Below its item, as wide as the nearer edge of the pane allows.
-            let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
-            div()
-                .absolute()
-                .left(px(middle - w / 2.0))
-                .bottom(px(6.0))
-                .w(px(w))
-                .text_xs()
-                .text_center()
-                .truncate()
-                .text_color(theme::text_dim())
-                .child(name)
-        });
+        let name = row.marked().map(|k| self.recent_name(&row, k, left, rw));
         self.recent = Some(row);
         let origin = rx + left;
         let view = div()
