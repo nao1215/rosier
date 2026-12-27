@@ -194,17 +194,30 @@ fn lock_path(db: &Path) -> Result<PathBuf> {
     Ok(p.into())
 }
 
+/// A lock on a database, given up when dropped.
+///
+/// Closing the file is not enough. A child process started at that moment has the
+/// file open too until it runs its program, and the lock with it.
+#[derive(Debug)]
+pub struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// Takes the lock of the database `db`, shared or for one alone, and fails with
 /// exit code 4 when another rosier holds it.
 ///
-/// Keep the file alive for the whole GUI session or CLI write. Never unlink it.
-pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
+/// Keep the lock for the whole GUI session or CLI write. Never unlink it.
+pub fn database_lock(db: &Path, shared: bool) -> Result<Lock> {
     let path = lock_path(db)?;
     std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
     let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
     let result = if shared { file.try_lock_shared() } else { file.try_lock() };
     match result {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Lock(file)),
         Err(TryLockError::WouldBlock) => Err(failure(4, "close rosier before running this command: lock is held")),
         Err(TryLockError::Error(e)) => Err(e.into()),
     }
@@ -217,7 +230,7 @@ pub fn database_lock(db: &Path, shared: bool) -> Result<File> {
 /// The first viewer on the database also forgets the folders that one before it
 /// added in private mode and left there when it was killed. A second one does
 /// not, as they may be the first's, still shown in it.
-pub fn viewer_lock(db: &Path) -> Option<File> {
+pub fn viewer_lock(db: &Path) -> Option<Lock> {
     let open = || -> Result<File> {
         let path = lock_path(db)?;
         std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
@@ -240,7 +253,7 @@ pub fn viewer_lock(db: &Path) -> Option<File> {
     };
     forget();
     match file.try_lock_shared() {
-        Ok(()) => return Some(file),
+        Ok(()) => return Some(Lock(file)),
         Err(TryLockError::WouldBlock) => eprintln!("rosier: waiting for a running rosier command to finish"),
         Err(TryLockError::Error(e)) => {
             eprintln!("rosier: database lock: {e}");
@@ -252,7 +265,7 @@ pub fn viewer_lock(db: &Path) -> Option<File> {
         let _ = file.unlock();
         forget();
     }
-    file.lock_shared().map(|()| file).map_err(|e| eprintln!("rosier: database lock: {e}")).ok()
+    file.lock_shared().map(|()| Lock(file)).map_err(|e| eprintln!("rosier: database lock: {e}")).ok()
 }
 
 fn gui_running(db: &Path) -> Result<bool> {
@@ -744,15 +757,6 @@ mod tests {
         assert!(crate::thumb::cached(&entry(), crate::thumb::SQUARE_PX).is_none());
     }
 
-    /// Gives a lock up as a quitting process does.
-    ///
-    /// Closing the file is not enough here. A child process another test starts
-    /// at that moment has the file open too until it runs its program, and the
-    /// lock with it.
-    fn release(lock: File) {
-        lock.unlock().unwrap();
-    }
-
     #[cfg(unix)]
     #[test]
     fn dangling_database_symlink_keeps_the_same_lock_after_creation() {
@@ -764,7 +768,7 @@ mod tests {
         std::fs::write(&db, []).unwrap();
         assert!(gui_running(&db).unwrap());
         assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
-        release(guard);
+        drop(guard);
         assert!(!gui_running(&alias).unwrap());
     }
 
@@ -781,7 +785,7 @@ mod tests {
             lock
         });
         assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "waits while the command writes");
-        release(writer);
+        drop(writer);
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         let held = viewer.join().unwrap();
         assert!(held.is_some());
@@ -801,18 +805,18 @@ mod tests {
         let second = viewer_lock(&db).unwrap();
         assert_eq!(crate::db::sources(&conn).unwrap().len(), 1, "the first viewer still shows it");
         // Both gone without quitting: the next start forgets it.
-        release(first);
-        release(second);
+        drop(first);
+        drop(second);
         let next = viewer_lock(&db).unwrap();
         assert!(crate::db::sources(&conn).unwrap().is_empty());
-        release(next);
+        drop(next);
         // Also when a command is writing as it starts.
         crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
         let writer = database_lock(&db, false).unwrap();
         let path = db;
         let waiting = std::thread::spawn(move || viewer_lock(&path));
         std::thread::sleep(std::time::Duration::from_millis(100));
-        release(writer);
+        drop(writer);
         assert!(waiting.join().unwrap().is_some());
         assert!(crate::db::sources(&conn).unwrap().is_empty());
         drop(conn);
