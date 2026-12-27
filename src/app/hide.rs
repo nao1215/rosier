@@ -72,12 +72,12 @@ impl Queue {
 /// `places` in a list that was `before` and took new files in since, as `after`.
 /// Each stays behind the file it was behind.
 fn moved_along(places: &mut [(usize, usize)], before: &[usize], after: &[usize]) {
-    for n in 0..places.len() {
+    for (n, (place, _)) in places.iter_mut().enumerate() {
         // Those hidden with it came before it and are not in the lists.
-        let rest = places[n].0.saturating_sub(n);
+        let rest = place.saturating_sub(n);
         let behind = rest.checked_sub(1).and_then(|k| before.get(k));
         let at = behind.and_then(|file| after.iter().position(|k| k == file)).map_or(0, |k| k + 1);
-        places[n].0 = at + n;
+        *place = at + n;
     }
 }
 
