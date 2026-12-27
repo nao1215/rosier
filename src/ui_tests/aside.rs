@@ -373,3 +373,36 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
     });
     assert_eq!(kept, Some((0.0, 0.7)));
 }
+
+/// With an empty pane waiting for a picture, choosing another one for picture in
+/// picture has the next picture open there.
+#[gpui::test]
+fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    h.keys("2 escape");
+    assert_eq!(h.read(|r| r.picking_for), Some(1));
+    h.update(|r, cx| r.toggle_pip(cx));
+    assert!(h.wait_for(|r| r.pip.is_some().then_some(())).is_some());
+    h.update(|r, cx| r.aim_pip(0, cx));
+    let j = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
+    h.update(|r, cx| r.open(j, cx));
+    assert_eq!(h.read(|r| r.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), [Some(j), None]);
+}
+
+/// Closing the main window closes picture in picture, which would be left with
+/// no library to go back to.
+#[gpui::test]
+fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = h.wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.indexing)).unwrap();
+    let view = h.view.clone();
+    h.cx.update(|window, cx| crate::pip::closes_with(&view, window, cx));
+    h.update(|r, cx| r.open(i, cx));
+    h.update(|r, cx| r.toggle_pip(cx));
+    let pip = h.wait_for(|r| r.pip).unwrap();
+    assert!(h.cx.simulate_close());
+    h.cx.run_until_parked();
+    assert!(h.cx.cx.windows().iter().all(|w| w.window_id() != pip.window_id()), "it is left open");
+}

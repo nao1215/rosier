@@ -600,6 +600,13 @@ impl Rosier {
         let gone = self.thumbs.remap(to);
         log::info!("thumbnails: rescan let {} go", gone.len());
         drop_images(gone, cx);
+        // So do the small pictures of a book's pages.
+        let written_over = |page: &PathBuf| {
+            let was = |book: &Path| old.binary_search_by(|e| crate::media::natural_cmp(&e.path, book)).ok();
+            page.ancestors().skip(1).find_map(was).is_some_and(|i| to(i).is_none())
+        };
+        let pages = self.bookmark_thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image);
+        drop_images(pages.collect(), cx);
         let gone = self.moving_tiles.remap(to);
         drop_images(gone, cx);
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
@@ -707,6 +714,8 @@ impl Rosier {
             }
         }
         self.leave_gone_folder();
+        // The folder the keys are on may have gone, or been hidden.
+        self.settle_side_cursor();
         self.recompute_shown();
         self.take_in_new(following, cx);
         // Every file the viewer showed went and nothing took its place (its

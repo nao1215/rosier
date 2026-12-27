@@ -377,6 +377,13 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 let Some((ix, entry_ix)) = this.still_showing(generation, &path) else { return };
+                // Written over meanwhile, it has other pages now.
+                let now = &this.lib.entries[entry_ix];
+                if !now.same_version(&entry) {
+                    let now = now.clone();
+                    this.read_book(ix, entry_ix, now, cx);
+                    return;
+                }
                 let p = &mut this.panes[ix];
                 match res {
                     Ok((pages, wide, unread, says, comic)) => {
