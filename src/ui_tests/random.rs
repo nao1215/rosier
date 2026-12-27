@@ -183,7 +183,9 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         let i = p.current()?;
         let file = r.lib.path(i)?.to_path_buf();
         let comes = !p.opened_private && !r.looking_at(p) && p.error.is_none() && file.exists() && !r.lib.is_hidden(i);
-        let page = p.book.as_ref().filter(|b| pages && p.page + 2 < b.len()).map(|_| p.page);
+        // A book has one place to go on from, whichever pane it is open in.
+        let twice = r.panes.iter().filter(|q| q.current() == Some(i)).count() > 1;
+        let page = p.book.as_ref().filter(|b| pages && !twice && p.page + 2 < b.len()).map(|_| p.page);
         comes.then_some(Shown { file, page })
     };
     Some(Kept {
@@ -193,6 +195,14 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         side_by_side: r.split_side,
         in_sync: r.sync_settings,
     })
+}
+
+/// Whether pane `ix` is on a book with another one of its folder in the list.
+fn in_a_series(r: &Rosier, ix: usize) -> bool {
+    let p = &r.panes[ix];
+    let folder = |i: usize| r.lib.path(i).and_then(Path::parent);
+    let book = |i: &usize| r.lib.entries[*i].kind == Kind::Book;
+    p.current().filter(book).is_some_and(|on| p.items.iter().any(|&i| i != on && book(&i) && folder(i) == folder(on)))
 }
 
 /// Quits and starts again, and checks that what was on screen is back.
@@ -682,6 +692,11 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let now = h.read(at);
                 if now == before {
                     break;
+                }
+                // Past either end of a volume comes the next or the one before,
+                // whatever is listed between them.
+                if now.0 != before.0 && h.read(|r| in_a_series(r, r.focused)) {
+                    return "on to a volume".into();
                 }
                 // One left half read opens there, with pages before it to go
                 // back through.
