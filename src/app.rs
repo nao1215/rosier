@@ -905,38 +905,11 @@ impl Rosier {
             lock_pick: 0,
             password: None,
         };
-        if let Some(s) = Session::load(&session::file(&this.db_path), this.session()) {
-            this.saved_session = s.to_text();
-            this.apply_view(&s);
-            let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
-            if s.in_player {
-                this.check_session_files(&s, cx);
-            }
-            this.restore = Some(s);
-        }
-        // A file on the command line (a double-click) opens in the viewer
-        // once its folder is indexed, instead of the last session's panes.
-        let files = given_files(&initial);
-        // Its folder is only looked at, unless the library holds it already
+        this.take_last_session(cx);
+        this.take_given(&initial);
+        // A folder given is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
-        // Asked for what is not there: the library says so, in place of the last
-        // session's pictures.
-        if let Some(gone) = initial.first().filter(|_| !initial.iter().any(|p| p.exists())) {
-            if let Some(s) = &mut this.restore {
-                s.in_player = false;
-            }
-            let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
-            this.sync_note = Some(if this.settings.hide_file_names {
-                i18n::t("pane.reason_missing").to_string()
-            } else {
-                i18n::tf("status.source_missing", &[("name", name)])
-            });
-        }
-        if !files.is_empty() {
-            this.leave_last_session();
-            this.opening.push(Opening::new(files, 0));
-        }
         this.password = crate::lock::read(&this.db_path);
         this.check_lock_picture(cx);
         if this.password.is_some() {
@@ -952,6 +925,45 @@ impl Rosier {
     fn leave_last_session(&mut self) {
         if self.restore.take().is_some() {
             self.not_back = self.panes_before.keys().copied().collect();
+        }
+    }
+
+    /// Takes the view and the settings of the last session. Its panes open once
+    /// the library is read.
+    fn take_last_session(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = Session::load(&session::file(&self.db_path), self.session()) {
+            self.saved_session = s.to_text();
+            self.apply_view(&s);
+            let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
+            if s.in_player {
+                self.check_session_files(&s, cx);
+            }
+            self.restore = Some(s);
+        }
+    }
+
+    /// Notes the files given on the command line, or that what was given is not
+    /// there.
+    fn take_given(&mut self, initial: &[PathBuf]) {
+        // A file on the command line (a double-click) opens in the viewer
+        // once its folder is indexed, instead of the last session's panes.
+        let files = given_files(initial);
+        // Asked for what is not there: the library says so, in place of the last
+        // session's pictures.
+        if let Some(gone) = initial.first().filter(|_| !initial.iter().any(|p| p.exists())) {
+            if let Some(s) = &mut self.restore {
+                s.in_player = false;
+            }
+            let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
+            self.sync_note = Some(if self.settings.hide_file_names {
+                i18n::t("pane.reason_missing").to_string()
+            } else {
+                i18n::tf("status.source_missing", &[("name", name)])
+            });
+        }
+        if !files.is_empty() {
+            self.leave_last_session();
+            self.opening.push(Opening::new(files, 0));
         }
     }
 
