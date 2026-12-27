@@ -15,6 +15,7 @@ use gpui::{
 
 mod controls;
 mod folder_colors;
+mod follow;
 pub(crate) mod hide;
 mod library;
 mod marks;
