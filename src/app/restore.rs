@@ -91,10 +91,12 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Whether pane `p` shows a folder only looked at (see `looked`).
+    /// Whether pane `p` shows a folder only looked at (see `looked`), or files given
+    /// together, which the next start does not know of either.
     pub(crate) fn looking_at(&self, p: &Pane) -> bool {
         let file = p.current().and_then(|i| self.lib.entries.get(i));
-        file.is_some_and(|e| !crate::library::kept(e.id))
+        p.given
+            || file.is_some_and(|e| !crate::library::kept(e.id))
             || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
     }
 

@@ -875,3 +875,146 @@ fn a_file_given_by_the_system_opens_over_the_first_screen(cx: &mut TestAppContex
         Some(true)
     );
 }
+
+/// A library of a.png to d.png, and its folder.
+fn four_pictures(cx: &mut TestAppContext, name: &str) -> (Harness, PathBuf) {
+    let dir = TempDir::new(name);
+    let src = dir.0.join("Pictures");
+    for (k, name) in ["a", "b", "c", "d"].iter().enumerate() {
+        picture(&src.join(format!("{name}.png")), 60, 90, k as u8);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.entries.len() == 4).then_some(())).is_some());
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    (h, src)
+}
+
+fn read_again(h: &mut Harness) {
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+}
+
+/// The files given stay the only ones, also when they are all the library shows as
+/// another comes in.
+#[gpui::test]
+fn a_new_file_does_not_join_the_files_given(cx: &mut TestAppContext) {
+    let (mut h, src) = four_pictures(cx, "given-new");
+    let all = ["a", "b", "c", "d"].map(|n| src.join(format!("{n}.png")));
+    h.update(|r, cx| r.dropped(&all, None, cx));
+    h.settle();
+    picture(&src.join("b2.png"), 60, 90, 9);
+    read_again(&mut h);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 5);
+    assert_eq!(given(&mut h), ["a.png", "b.png", "c.png", "d.png"]);
+}
+
+/// When only one of the files given can be read, it is alone. It brought in its
+/// whole folder.
+#[gpui::test]
+fn one_file_left_of_those_given_is_alone(cx: &mut TestAppContext) {
+    let (mut h, _) = four_pictures(cx, "given-one");
+    let out = h._dir.0.join("Out");
+    for name in ["x.png", "y.png", "z.png"] {
+        picture(&out.join(name), 60, 90, 1);
+    }
+    let files = [out.join("x.png"), out.join("z.png")];
+    h.update(|r, cx| {
+        r.dropped(&files, None, cx);
+        std::fs::remove_file(&files[1]).unwrap();
+    });
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(given(&mut h), ["x.png"]);
+}
+
+/// Files dropped on one pane while those of another are still being read. Both open.
+#[gpui::test]
+fn files_dropped_on_two_panes_open_in_both(cx: &mut TestAppContext) {
+    let (mut h, _) = four_pictures(cx, "given-two-panes");
+    let file = |h: &Harness, dir: &str, name: &str| h._dir.0.join(dir).join(name);
+    let (left, right) = (["l1.png", "l2.png"], ["r1.png", "r2.png"]);
+    let left = left.map(|n| file(&h, "Left", n));
+    let right = right.map(|n| file(&h, "Right", n));
+    left.iter().chain(&right).for_each(|f| picture(f, 60, 90, 1));
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.dropped(&left, Some(0), cx);
+        r.dropped(&right, Some(1), cx);
+    });
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| p.items.len() == 2).then_some(())).is_some());
+    h.settle();
+    let names = |h: &mut Harness, ix: usize| {
+        h.read(|r| r.panes[ix].items.iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect::<Vec<_>>())
+    };
+    let ends = |v: Vec<PathBuf>, with: [&str; 2]| assert!(v.iter().zip(with).all(|(p, w)| p.ends_with(w)), "{v:?}");
+    ends(names(&mut h, 0), ["l1.png", "l2.png"]);
+    ends(names(&mut h, 1), ["r1.png", "r2.png"]);
+}
+
+/// A file that was gone at the last scan and is back is one of those given.
+#[gpui::test]
+fn a_file_that_came_back_opens_with_the_others(cx: &mut TestAppContext) {
+    let (mut h, src) = four_pictures(cx, "given-back");
+    let c = src.join("c.png");
+    let bytes = std::fs::read(&c).unwrap();
+    let time = std::fs::metadata(&c).unwrap().modified().unwrap();
+    std::fs::remove_file(&c).unwrap();
+    read_again(&mut h);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 3);
+    std::fs::write(&c, bytes).unwrap();
+    std::fs::File::options().write(true).open(&c).unwrap().set_modified(time).unwrap();
+    h.update(|r, cx| r.dropped(&[src.join("a.png"), c.clone()], None, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(given(&mut h), ["a.png", "c.png"]);
+}
+
+/// Files whose names begin with a dot, which the folder's list leaves out, are all
+/// there when they are given.
+#[gpui::test]
+fn several_dotfiles_given_are_all_there(cx: &mut TestAppContext) {
+    let (mut h, _) = four_pictures(cx, "given-dots");
+    let files = [".a.jpg", ".b.jpg", "c.jpg"].map(|n| h._dir.0.join("Dots").join(n));
+    files.iter().for_each(|f| picture(f, 60, 90, 1));
+    h.update(|r, cx| r.dropped(&files, None, cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(given(&mut h), [".a.jpg", ".b.jpg", "c.jpg"]);
+}
+
+/// The next start has the pane as it was before the files were given, as after a
+/// look at one from outside.
+#[gpui::test]
+fn files_given_are_not_in_the_next_start(cx: &mut TestAppContext) {
+    let (mut h, src) = four_pictures(cx, "given-session");
+    h.update(|r, cx| r.open(r.lib.find(&src.join("d.png")).unwrap(), cx));
+    h.settle();
+    h.update(|r, _| r.save_session());
+    h.update(|r, cx| r.dropped(&[src.join("a.png"), src.join("b.png")], None, cx));
+    h.settle();
+    let mut h = h.restart(cx);
+    h.settle();
+    let on = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(on, Some(src.join("d.png")));
+}
+
+/// Two pictures side by side are drawn again when the second is deleted, or written
+/// over.
+#[gpui::test]
+fn a_pair_follows_its_second_picture(cx: &mut TestAppContext) {
+    let (mut h, src) = four_pictures(cx, "pair-second");
+    h.update(|r, cx| r.open(r.lib.find(&src.join("a.png")).unwrap(), cx));
+    let two = crate::book::Layout { spread: true, cover: false, ..Default::default() };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    h.settle();
+    let drawn = |h: &mut Harness| h.read(|r| (r.panes[0].generation, r.panes[0].full));
+    let before = drawn(&mut h);
+    picture(&src.join("b.png"), 120, 90, 9);
+    read_again(&mut h);
+    let after = drawn(&mut h);
+    assert!(after.0 != before.0 && after.1.0 > before.1.0, "written over: {before:?}, then {after:?}");
+    std::fs::remove_file(src.join("b.png")).unwrap();
+    read_again(&mut h);
+    assert_ne!(drawn(&mut h).0, after.0, "deleted");
+}

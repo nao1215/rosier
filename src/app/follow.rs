@@ -37,6 +37,8 @@ struct PaneBefore {
     random: Option<Vec<usize>>,
     /// A shuffled list's own order, to go back to with shuffle off.
     unshuffled: Option<Vec<usize>>,
+    /// The pictures of a folder it shows side by side.
+    pair: Option<Vec<Entry>>,
 }
 
 impl PaneBefore {
@@ -52,6 +54,7 @@ impl PaneBefore {
             next: p.items.get(p.pos..).and_then(|rest| rest.iter().find_map(|&i| lib.moved(old, i))),
             random: (!p.listed && p.unshuffled.is_some()).then(|| moved(&p.items)),
             unshuffled: p.unshuffled.as_ref().filter(|_| p.listed).map(|order| moved(order)),
+            pair: None,
         }
     }
 }
@@ -138,9 +141,11 @@ impl Rosier {
         let old_scroll = self.scroll_top();
         let old = self.lib.entries.clone();
         let following = self.following();
+        let pairs: Vec<_> = (0..self.panes.len()).map(|ix| self.pair_versions(ix)).collect();
         update(&mut self.lib);
         let before: Vec<PaneBefore> =
             self.panes.iter().zip(old_wanted).map(|(p, was)| PaneBefore::of(p, was, &self.lib, &old)).collect();
+        let before = before.into_iter().zip(pairs).map(|(was, pair)| PaneBefore { pair, ..was }).collect::<Vec<_>>();
         for aside in self.set_aside.values_mut() {
             aside.follow(&self.lib, &old);
         }
@@ -172,7 +177,7 @@ impl Rosier {
         let gone = self.moving_tiles.remap(to);
         drop_images(gone, cx);
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
-        let found = self.found_to_open();
+        let found = self.opening.iter().any(|o| o.found(&self.lib).is_some());
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
             self.follow_in_pane(ix, &old, was, cx);
@@ -186,7 +191,7 @@ impl Rosier {
         // folder is empty now): the library, not a pane loading forever.
         if self.screen == Screen::Split
             && showed_something
-            && found.is_none()
+            && !found
             && self.panes.iter().all(|p| p.current().is_none())
         {
             self.go_browse(None, cx);
@@ -201,31 +206,22 @@ impl Rosier {
             self.read_shapes(cx);
             self.read_new_folder_colors(cx);
         }
-        if let Some((files, ix)) = found {
-            self.open_when_found = None;
-            self.open_with.clear();
-            self.play_files(ix.min(self.panes.len() - 1), files, cx);
+        // Each in its own pane, and the one given last has the keys.
+        let (ready, waiting) =
+            std::mem::take(&mut self.opening).into_iter().partition(|o| o.found(&self.lib).is_some());
+        self.opening = waiting;
+        for o in ready {
+            if let Some(files) = o.found(&self.lib) {
+                self.play_files(o.pane.min(self.panes.len() - 1), files, o.files.len() > 1, cx);
+            }
         }
         cx.notify();
-    }
-
-    /// The files waiting to open, now that the library has them, and their pane.
-    ///
-    /// Several wait for each other while the library is being read for them.
-    fn found_to_open(&self) -> Option<(Vec<usize>, usize)> {
-        let (first, ix) = self.open_when_found.as_ref()?;
-        if self.open_with.len() < 2 {
-            return Some((vec![self.lib.find(first)?], *ix));
-        }
-        let files: Vec<usize> = self.open_with.iter().filter_map(|f| self.lib.find(f)).collect();
-        let all = files.len() == self.open_with.len() || !self.indexing;
-        (all && !files.is_empty()).then_some((files, *ix))
     }
 
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
     fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
-        let PaneBefore { wanted, current, kept, next, random, unshuffled } = was;
+        let PaneBefore { wanted, current, kept, next, random, unshuffled, pair } = was;
         let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
         drop_images(self.panes[ix].clear_ready(), cx);
         // The files shuffle went through, by their new places.
@@ -320,12 +316,14 @@ impl Rosier {
             let pages = p.strip.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
             drop_images(pages, cx);
         }
+        // The second of two side by side went, moved or was written over.
+        let pair_changed = pair.is_some() && self.pair_versions(ix) != pair;
         let p = &mut self.panes[ix];
         if moved {
             // One the user is shown now, in the mode it is now.
             p.shown = None;
             self.load_current(ix, cx);
-        } else if book_again || repaired || (rewritten && p.shown == p.current()) {
+        } else if book_again || repaired || pair_changed || (rewritten && p.shown == p.current()) {
             self.reload_current(ix, cx);
         } else if p.shown.is_some() {
             self.prefetch(ix, cx);
