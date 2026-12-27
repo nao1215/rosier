@@ -173,6 +173,34 @@ fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes.len()), 1);
 }
 
+/// Of four panes the last is kept, over which a file from outside is open. What
+/// it showed before comes back at the next start, however often the session was
+/// saved meanwhile.
+#[gpui::test]
+fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let photo = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("4");
+    h.update(|r, cx| r.play_in_pane(3, i, cx));
+    assert!(h.wait_frame(3));
+    h.update(|r, _| r.save_session());
+    let file = h._dir.0.join("Downloads/a.png");
+    picture(&file, 20, 20, 1);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(3), cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.looking_at(&r.panes[3])).then_some(())).is_some());
+    h.keys("1");
+    for _ in 0..3 {
+        h.update(|r, _| r.save_session());
+    }
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && r.panes[0].current().is_some()).then_some(())).is_some());
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!((h.read(|r| r.panes.len()), shown), (1, Some(photo)));
+}
+
 /// A folder looked at, then added to the library and scanned, leaves no copy.
 /// Its files are the library's only, so one deleted afterwards is gone from the
 /// lists, not kept by the copy made when it was looked at.
