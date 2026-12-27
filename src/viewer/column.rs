@@ -410,7 +410,7 @@ impl Rosier {
     /// The pages pane `ix`'s column needs decoded, the nearest first, each with
     /// the width it is drawn at (a wide page in a column of spreads takes two
     /// places).
-    fn strip_wanted(&self, ix: usize) -> Option<Vec<(Entry, f32)>> {
+    pub(crate) fn strip_wanted(&self, ix: usize) -> Option<Vec<(Entry, f32)>> {
         let (rows, row, _, pw) = self.strip_rows(ix)?;
         let (_, n) = self.strip_at(ix)?;
         let layout = self.panes[ix].layout.unwrap_or_default();
@@ -481,6 +481,7 @@ impl Rosier {
         };
         cx.spawn(async move |this, cx| {
             let read = e.clone();
+            let turn = crate::turn::of(&e.path);
             let page = cx
                 .background_executor()
                 .spawn(async move {
@@ -500,6 +501,15 @@ impl Rosier {
                 #[cfg(test)]
                 {
                     *this.test_decode_completed.entry("strip").or_default() += 1;
+                }
+                // Turned while it was read, it is read again as it is now.
+                if turn != crate::turn::of(&read.path) {
+                    drop_images(page.into_iter().map(|page| page.image).collect(), cx);
+                    if let Some(ix) = this.pane_of(generation) {
+                        this.panes[ix].strip_loading.retain(|q| *q != read.path);
+                        this.fill_strip(ix, cx);
+                    }
+                    return;
                 }
                 this.take_strip_page(generation, &read, page.ok(), cx);
             });

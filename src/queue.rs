@@ -225,12 +225,10 @@ impl Queue {
     /// Takes out the items `keep` says no to. Returns how many before the place
     /// stayed, which is where the item on screen or the one after it is now.
     pub fn retain(&mut self, keep: impl Fn(usize) -> bool) -> usize {
-        let (before, n) = (self.items.iter().take(self.pos).filter(|&&k| keep(k)).count(), self.items.len());
+        let before = self.items.iter().take(self.pos).filter(|&&k| keep(k)).count();
+        let were = self.items.clone();
         self.items.retain(|&k| keep(k));
-        if self.items.len() < n {
-            // Its places are other items' now.
-            self.forget_shuffle();
-        }
+        self.move_way(&were, Some);
         if let Some(order) = &mut self.unshuffled {
             order.retain(|&k| keep(k));
         }
@@ -247,15 +245,29 @@ impl Queue {
     /// once, in the place of the first.
     pub fn swap(&mut self, to: impl Fn(usize) -> Option<usize>) {
         let on = self.items.get(self.pos).map(|&k| to(k).unwrap_or(k));
-        let before = self.items.len();
+        let were = self.items.clone();
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
             let mut seen = HashSet::new();
             list.iter_mut().for_each(|k| *k = to(*k).unwrap_or(*k));
             list.retain(|&k| seen.insert(k));
         }
-        if self.items.len() < before {
+        if self.items.len() < were.len() {
             self.pos = on.and_then(|k| self.place_of(Some(k))).unwrap_or(0);
-            self.forget_shuffle();
+            self.move_way(&were, |k| Some(to(k).unwrap_or(k)));
+        }
+    }
+
+    /// Has the way shuffle took lead through the same items after the list changed
+    /// from `were`. `to` gives the item each is now.
+    fn move_way(&mut self, were: &[usize], to: impl Fn(usize) -> Option<usize>) {
+        if were.len() == self.items.len() {
+            return;
+        }
+        let places: HashMap<usize, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
+        let now = |at: usize| places.get(&to(*were.get(at)?)?).copied();
+        self.upcoming = self.upcoming.and_then(now);
+        for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
+            *way = way.iter().filter_map(|&at| now(at)).collect();
         }
     }
 
@@ -374,5 +386,28 @@ mod tests {
         let at = |at: &usize| q.items[*at];
         assert_eq!((q.current(), q.upcoming.as_ref().map(at)), (Some(30), Some(40)));
         assert_eq!(q.shuffle_back.iter().map(at).collect::<Vec<_>>(), [10, 20]);
+    }
+
+    /// Items that go, or give way to others, leave the rest of the way shuffle took.
+    #[test]
+    fn the_way_back_outlasts_a_change_of_the_list() {
+        let on = |items: &[usize]| {
+            let mut q = Queue::default();
+            q.open(items.to_vec(), 3);
+            (q.shuffle_back, q.shuffle_ahead) = (vec![0, 1, 2], vec![4]);
+            q
+        };
+        let way = |q: &Queue| {
+            let of = |v: &[usize]| v.iter().map(|&at| q.items[at]).collect::<Vec<_>>();
+            (of(&q.shuffle_back), of(&q.shuffle_ahead))
+        };
+        let mut q = on(&[10, 11, 12, 13, 14]);
+        q.retain(|k| k != 11);
+        assert_eq!(way(&q), (vec![10, 12], vec![14]));
+        // 11 is there under the name 12 already.
+        let mut q = on(&[10, 11, 12, 13, 14]);
+        q.swap(|k| (k == 11).then_some(12));
+        assert_eq!((q.items.clone(), q.current()), (vec![10, 12, 13, 14], Some(13)));
+        assert_eq!(way(&q), (vec![10, 12, 12], vec![14]));
     }
 }

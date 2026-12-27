@@ -594,3 +594,64 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     assert_eq!(crate::turn::of(&file), 0);
     assert!(h.wait_for(|r| (r.panes[0].full == (90, 40)).then_some(())).is_some());
 }
+
+/// A picture turned in one pane is turned in the others too, where it is a page of a
+/// column, also below the first, or the second of two side by side.
+#[gpui::test]
+fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let file = trip.join("img_3.jpg");
+    picture(&file, 80, 30, 3);
+    read_again(&mut h);
+    h.update(|r, cx| {
+        r.set_split(4, cx);
+        let first = r.lib.find(&trip.join("img_2.jpg")).unwrap();
+        r.play_in_pane(1, first, cx);
+        r.play_in_pane(2, first, cx);
+        r.play_in_pane(0, r.lib.find(&file).unwrap(), cx);
+    });
+    let layout = |spread, vertical| Some(crate::book::Layout { spread, vertical, rtl: false, cover: false });
+    h.update(|r, cx| {
+        r.set_layout(1, layout(false, true), cx);
+        r.set_layout(2, layout(true, false), cx);
+        r.set_layout(0, None, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.settle();
+    let page = |h: &mut Harness| h.read(|r| r.panes[1].strip.iter().find(|s| s.path == file).map(|s| s.full));
+    let pair = |h: &mut Harness| h.read(|r| r.panes[2].full);
+    let before = pair(&mut h);
+    assert_eq!(page(&mut h), Some((80, 30)));
+    assert!(h.read(|r| r.pair_shown(2)).unwrap().contains(&file));
+    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.panes[0].full), (30, 80));
+    assert_eq!(page(&mut h), Some((30, 80)));
+    assert_ne!(pair(&mut h), before);
+}
+
+/// Favorites opened, then the library back on everything. The next start has the
+/// favorites alone in that pane.
+#[gpui::test]
+fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let files = ["trip/img_1.jpg", "trip/img_3.jpg"];
+    h.update(|r, cx| {
+        for f in files {
+            r.toggle_favorite(r.lib.find(&r.lib.sources[0].path.join(f)).unwrap(), cx);
+        }
+        r.set_scope(Scope::Favorites, cx);
+        r.open(r.shown[0], cx);
+    });
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.set_scope(Scope::All, cx);
+        r.go_split(cx);
+    });
+    h.settle();
+    let mut h = h.restart(cx);
+    h.settle();
+    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), ["img_1.jpg", "img_3.jpg"]);
+}

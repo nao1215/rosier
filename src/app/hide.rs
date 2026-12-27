@@ -252,7 +252,7 @@ impl Rosier {
     }
 
     /// The same, as the files are now.
-    pub(super) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
+    pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
         let p = &self.panes[ix];
         let kind = |i: usize| self.lib.entries.get(i).map(|e| e.kind);
         let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
