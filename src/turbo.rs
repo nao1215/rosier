@@ -140,10 +140,15 @@ pub fn decode_scaled_at_once(data: &[u8], min_long_side: u32) -> Result<Bgra> {
     let (h, w, ht) = Handle::with_header(data)?;
     let num = eighths((w, ht), min_long_side);
     let threads = rayon::current_num_threads().min(MOST_THREADS).min(data.len() / BYTES_A_THREAD);
-    let bands = (threads > 1).then(|| decode_bands(data, (w, ht), num, threads)).flatten();
+    let large = w as u64 * ht as u64 >= LEAST_PIXELS;
+    let bands = (large && threads > 1).then(|| decode_bands(data, (w, ht), num, threads)).flatten();
     bands.map_or_else(|| decode_at(&h, data, (w, ht), num), Ok)
 }
 
+/// A smaller picture takes one thread less than a frame of the screen. With the
+/// pages of a comic on every thread, rosier held 20 MB more and turned them no
+/// sooner.
+const LEAST_PIXELS: u64 = 8_000_000;
 /// Fewer bytes of a JPEG than this are not worth another thread.
 const BYTES_A_THREAD: usize = 200_000;
 const MOST_THREADS: usize = 16;
