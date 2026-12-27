@@ -1024,6 +1024,10 @@ fn written_over(e: &Entry) -> bool {
 #[cfg(test)]
 std::thread_local! { static MADE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) }; }
 
+/// The files with a thumbnail on the disk, for the tests to see that some have none.
+#[cfg(test)]
+pub static KEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
 fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     // Turned while it was made (Ctrl+R), which of the two turns it has is
     // not known: it is not kept, and is made again under the new one.
@@ -1038,6 +1042,8 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     MADE.with_borrow_mut(|f| f.take().map(|f| f()));
     if keep && crate::turn::of(&e.path) == q && !written_over(e) {
         let jpeg = turbo::encode(&b, 82)?;
+        #[cfg(test)]
+        KEPT.lock().unwrap().push(e.path.clone());
         // A failed cache write only costs speed next time.
         let _ = write_cache(&path, &jpeg);
     }

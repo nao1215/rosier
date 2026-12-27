@@ -533,6 +533,28 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| r.dropped(std::slice::from_ref(&path), (pane < r.panes.len()).then_some(pane), cx));
             format!("dropped {name}, just made, on {pane}")
         }
+        60 | 61 => {
+            // From a folder opened in private mode alone, which leaves no trace.
+            let name = ["a.png", "b.png", ".dot.png", "c.cbz", "d.webm"][rng.below(5)];
+            let file = h._dir.0.join("Hushed").join(name);
+            if !file.exists() {
+                return format!("no {name}");
+            }
+            if !h.read(|r| r.private) {
+                h.update(|r, cx| r.toggle_private(cx));
+            }
+            let pane = rng.below(5);
+            h.update(|r, cx| r.dropped(std::slice::from_ref(&file), (pane < r.panes.len()).then_some(pane), cx));
+            if rng.below(2) == 0 {
+                h.settle();
+            }
+            let over = rng.below(2) == 0 && h.read(|r| r.private);
+            if over {
+                h.update(|r, cx| r.toggle_private(cx));
+            }
+            done.pages_unsure = true;
+            format!("dropped {name} in private{}", if over { ", which ended" } else { "" })
+        }
         59 => {
             // One of the library's own, hidden or not.
             let i = rng.below(1000);
@@ -978,6 +1000,18 @@ fn let_time_pass(h: &mut Harness) {
     h.cx.run_until_parked();
 }
 
+/// Checks that nothing kept on the disk is of the folder `dir`, or names it.
+fn no_trace_of(h: &Harness, dir: &Path) {
+    let drawn: Vec<PathBuf> =
+        crate::thumb::KEPT.lock().unwrap().iter().filter(|p| p.starts_with(dir)).cloned().collect();
+    assert!(drawn.is_empty(), "thumbnails of private files: {drawn:?}");
+    let name = dir.file_name().unwrap().as_encoded_bytes();
+    for file in std::fs::read_dir(h._dir.0.join("data")).unwrap().flatten() {
+        let text = std::fs::read(file.path()).unwrap_or_default();
+        assert!(!text.windows(name.len()).any(|w| w == name), "{} names {}", file.path().display(), dir.display());
+    }
+}
+
 fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let dir = TempDir::new("random");
     let src = library(&dir.0);
@@ -1002,6 +1036,15 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     }
     for i in 0..3u8 {
         picture(&dir.0.join(format!("Downloads/dl_{i}.png")), 20, 20, i);
+    }
+    let hushed = dir.0.join("Hushed");
+    for (k, name) in ["a.png", "b.png", ".dot.png"].iter().enumerate() {
+        picture(&hushed.join(name), 30, 20, k as u8 * 60);
+    }
+    comic(&hushed.join("c.cbz"), (0..4).map(|k| png(40, 60, k * 50)));
+    if crate::mpv::can_load() {
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+        std::fs::copy(&clip, hushed.join("d.webm")).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let mut rng = Rng::of(seed);
@@ -1111,6 +1154,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         assert_eq!(loops, crate::db::loops(&conn).unwrap(), "loops");
     }
     h.read(check);
+    no_trace_of(&h, &hushed);
     // Its pictures and videos go now, not with the last seed.
     h.cx.update(|window, _| window.remove_window());
     let_time_pass(&mut h);
