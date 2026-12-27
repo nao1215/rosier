@@ -39,6 +39,8 @@ const READY_MAX: usize = 3;
 /// A decoded picture that can be shown at once.
 pub struct Ready {
     pub complete: bool,
+    /// The first of the pages side by side could not be read.
+    pub first_missing: bool,
     /// Entry index.
     pub entry: usize,
     /// Long side it was decoded at.
@@ -101,6 +103,12 @@ pub struct Pane {
     pub lock_view: bool,
     /// How the picture fills the pane before zoom (the fit menu).
     pub fit: Fit,
+    /// The fit chosen (`Fit::Stretch`) while the picture shows at actual size
+    /// instead. A zoom keeps the shape the fit gives it.
+    pub stretched: Option<Fit>,
+    /// The current item is the one of a pair that could not be read, so it is not
+    /// what is seen.
+    pub first_missing: bool,
     /// The user muted this pane's sound (every pane plays its own).
     pub muted: bool,
     pub interval: Duration,
@@ -455,6 +463,8 @@ impl Pane {
             stop_at_end: preferences.stop_at_end,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
+            stretched: None,
+            first_missing: false,
             muted: preferences.muted,
             interval: preferences.interval,
             paused: false,
@@ -546,7 +556,7 @@ impl Pane {
             repeat_one: self.repeat_one,
             stop_at_end: self.stop_at_end,
             lock_view: self.lock_view,
-            fit: self.fit,
+            fit: self.stretched.unwrap_or(self.fit),
             muted: self.muted,
             interval: self.interval,
             volume: self.volume,
@@ -562,6 +572,7 @@ impl Pane {
         self.stop_at_end = preferences.stop_at_end;
         self.lock_view = preferences.lock_view;
         self.fit = preferences.fit;
+        self.stretched = None;
         self.muted = preferences.muted;
         self.interval = preferences.interval;
         self.volume = preferences.volume;
@@ -745,6 +756,7 @@ impl Pane {
         {
             let r = Ready {
                 complete: true,
+                first_missing: false,
                 entry,
                 // Not what is asked for: a sharper one on the way is
                 // dropped with the step.
@@ -784,6 +796,7 @@ impl Pane {
         // always start fitted.
         if !self.lock_view || video_next {
             self.reset_view();
+            self.fit = self.stretched.take().unwrap_or(self.fit);
         }
         self.drag = None;
         self.scroll = 0.0;
@@ -1741,6 +1754,7 @@ mod tests {
             full: (1, 1),
             partial: false,
             complete: true,
+            first_missing: false,
         }
     }
 

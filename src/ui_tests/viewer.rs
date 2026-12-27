@@ -1377,3 +1377,59 @@ fn the_info_panel_says_copied_of_one_file(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.show_info));
     assert!(!h.cx.update(|window, _| window.is_fullscreen()));
 }
+
+/// A picture moved about at its own size is in the middle again once a wider pane
+/// holds all of it. It stayed where it was, cut off, and could not be moved.
+#[gpui::test]
+fn a_picture_that_fits_after_a_resize_is_all_there(cx: &mut TestAppContext) {
+    let dir = TempDir::new("resized");
+    let file = dir.0.join("Pictures/wide.png");
+    picture(&file, 1600, 300, 5);
+    let mut h = Harness::open_in(cx, dir, vec![file]);
+    h.cx.simulate_resize(gpui::size(px(600.0), px(800.0)));
+    assert!(h.wait_frame(0));
+    h.settle();
+    h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
+    let scale = h.read(|r| r.panes[0].px_size.0 as f32 / r.panes[0].rect.2);
+    h.update(|r, _| {
+        r.panes[0].pan = (150.0 / scale, 0.0);
+        r.panes[0].keep_in_view();
+    });
+    assert!(h.read(|r| r.panes[0].pan.0 > 0.0), "it can be moved");
+    h.cx.simulate_resize(gpui::size(px(1400.0), px(800.0)));
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].can_pan(), r.panes[0].pan)), (false, (0.0, 0.0)));
+}
+
+/// Actual size shows a stretched picture in its own shape, and 0 again stretches
+/// it. The fit chosen stays the one kept, and the next picture has it.
+#[gpui::test]
+fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let dir = TempDir::new("stretched");
+    for k in 1..=2u8 {
+        picture(&dir.0.join(format!("Pictures/p{k}.png")), 600, 600, k);
+    }
+    let file = dir.0.join("Pictures/p1.png");
+    let mut h = Harness::open_in(cx, dir, vec![file]);
+    assert!(h.wait_frame(0));
+    let size = |h: &mut Harness| {
+        h.read(|r| {
+            let p = &r.panes[0];
+            let scale = p.px_size.0 as f32 / p.rect.2;
+            let (_, _, w, h) = p.placement();
+            ((w * scale).round(), (h * scale).round())
+        })
+    };
+    h.update(|r, cx| r.set_fit(0, Fit::Stretch, cx));
+    let stretched = size(&mut h);
+    assert_ne!(stretched.0, stretched.1);
+    h.keys("0");
+    assert_eq!(size(&mut h), (600.0, 600.0));
+    assert_eq!(h.read(|r| r.panes[0].preferences().fit), Fit::Stretch);
+    h.keys("0");
+    assert_eq!(size(&mut h), stretched);
+    h.keys("0 right");
+    assert!(h.wait_frame(0));
+    assert_eq!(size(&mut h), stretched, "the next picture");
+}

@@ -174,14 +174,20 @@ impl Rosier {
         let Some((rows, _, _, pw)) = self.strip_rows(ix) else { return };
         let end = crate::strip::end(rows.len(), self.panes[ix].rect.3, |r| self.row_height(ix, rows[r], pw));
         let last = rows.len().saturating_sub(1);
-        let opens = |r: &usize| self.panes[ix].book.is_none() && !self.is_picture(ix, rows[*r]);
-        let (top, offset) = (end.top..last).rev().find(opens).map_or((end.top, end.offset), |r| (r + 1, 0.0));
+        let opens = self.last_that_opens(ix, &rows, end.top..last);
+        let (top, offset) = opens.map_or((end.top, end.offset), |r| (r + 1, 0.0));
         let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.scroll)));
         let (was, before) = (self.panes[ix].opened_private, place(&self.panes[ix]));
         self.move_strip(ix, rows.get(top).copied().unwrap_or(0), offset, cx);
         let p = &mut self.panes[ix];
         p.opened_private = if place(p) == before { was } else { private };
         p.note_end(private);
+    }
+
+    /// The last of the column's rows `among` that is no picture but a video or a book
+    /// of the folder, which opens in place of the column once it is at the top.
+    fn last_that_opens(&self, ix: usize, rows: &[usize], among: std::ops::Range<usize>) -> Option<usize> {
+        among.rev().find(|&r| self.panes[ix].book.is_none() && !self.is_picture(ix, rows[r]))
     }
 
     /// Whether item `k` of pane `ix` is a picture.
@@ -273,7 +279,14 @@ impl Rosier {
         let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return true };
         let h = self.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
-        let (pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        let (mut pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        // The end of a column whose last picture is short has the item before at
+        // the top. A video or a book there would open in place of the column.
+        if dy >= 0.0
+            && let Some(r) = self.last_that_opens(ix, &rows, pos.top..row)
+        {
+            pos = crate::strip::Pos { top: r + 1, offset: 0.0 };
+        }
         let top = rows.get(pos.top).copied().unwrap_or(0);
         self.move_strip(ix, top, pos.offset, cx);
         // A skipped page that was looked at goes once it is off the screen.
