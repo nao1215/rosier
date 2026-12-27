@@ -81,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video opened while it is still being copied or recorded keeps its place and its A-B loop.
 - A slideshow in order ends in a folder with books and other files sorted from the last name down. It used to go round forever.
 - A book is not marked as finished while its last page cannot be read.
+- If the database is busy when you give a star or a favorite, it is saved once the database is free. It used to be lost.
 - In a folder read as pages, a video plays on when you turn shuffle on or off. It used to start again and lose its tracks and A-B loop.
 
 ## [0.23.1] - 2026-12-27

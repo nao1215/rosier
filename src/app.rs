@@ -31,6 +31,7 @@ mod sidebar;
 mod split;
 pub(crate) mod tile_play;
 mod tiles;
+mod writer;
 
 use marks::{note_place, plays_listed};
 pub(crate) use menus::PaneMenu;
@@ -221,8 +222,10 @@ pub(crate) enum Mark {
     ForgetPrivate(Vec<PathBuf>),
     /// Every prompt kept for the search.
     ForgetPrompts,
-    /// Nothing to save. Says that all given before it is.
+    /// Nothing to save. Says that all given before it is, or failed.
     Saved(async_channel::Sender<()>),
+    /// Nothing to save. Has those that failed tried again.
+    Again,
 }
 
 /// Files given from outside that open in a pane once the library has them.
