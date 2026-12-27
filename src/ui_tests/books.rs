@@ -556,6 +556,37 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
     }
 }
 
+/// The same up a column of the folder's pictures, past the top of the first
+/// picture after the comic.
+#[gpui::test]
+fn going_up_a_column_into_a_book_lands_on_its_end(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/mixed");
+    std::fs::create_dir_all(&dir).unwrap();
+    comic(&dir.join("1.cbz"), (1..=5).map(|k| png(60, 90, k * 20)));
+    picture(&dir.join("2.png"), 40, 300, 9);
+    h.update(|r, cx| r.rescan(cx));
+    let (book, photo) = (dir.join("1.cbz"), dir.join("2.png"));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    let book = h.read(|r| r.lib.find(&book)).unwrap();
+    h.update(|r, cx| {
+        r.play_in_pane(0, i, cx);
+        r.set_layout(0, Some(crate::book::Layout { vertical: true, ..Default::default() }), cx);
+    });
+    assert!(h.wait_for(|r| (r.strip_at(0).is_some() && !r.panes[0].strip.is_empty()).then_some(())).is_some());
+    for _ in 0..12 {
+        if h.read(|r| r.panes[0].current()) == Some(book) {
+            break;
+        }
+        h.update(|r, cx| r.step_by_hand(0, -1, cx));
+    }
+    let open = |r: &Rosier| r.panes[0].book.as_ref().is_some_and(|b| b.entry == book).then_some(());
+    assert!(h.wait_for(open).is_some());
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let (page, pages) = h.read(|r| (r.panes[0].page, r.panes[0].book.as_ref().unwrap().len()));
+    assert!(page + 2 >= pages, "page {page} of {pages}");
+}
+
 /// Going on from volume 1 to 2 is not a step round the list when volume 2 is
 /// listed first (larger, sorted by size).
 ///

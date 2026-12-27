@@ -169,10 +169,11 @@ fn a_picture_that_could_not_be_opened_is_looked_in_again(cx: &mut TestAppContext
     turn(&mut h, true);
     assert!(found(&mut h, "fox").is_empty());
     assert_eq!(found(&mut h, "dusk"), ["002.png"], "the others are looked in");
+    // The search stays as it is, and nothing else changes in the library.
+    assert!(found(&mut h, "fox").is_empty());
     may_read(0o644);
-    prompted(&src.join("004.png"), "an owl");
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == 4).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.shown.len() == 1 && r.reading.prompts.is_none()).then_some(())).is_some());
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
-    assert_eq!(kept(&mut h), 4);
+    assert_eq!(kept(&mut h), 3);
 }

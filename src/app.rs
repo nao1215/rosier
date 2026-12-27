@@ -517,6 +517,9 @@ pub struct Rosier {
     pub(crate) split_chosen: bool,
     /// What each pane showed, by its place, before a file only looked at.
     pub(crate) panes_before: HashMap<usize, crate::session::PaneState>,
+    /// The places of the panes that stayed empty as rosier started with a file
+    /// to open, which are saved with what they showed the last time.
+    pub(crate) not_back: HashSet<usize>,
     pub(crate) panes: Vec<Pane>,
     pub(crate) focused: usize,
     pub(crate) rng: Rng,
@@ -790,6 +793,7 @@ impl Rosier {
             split_side: false,
             split_chosen: false,
             panes_before: HashMap::new(),
+            not_back: HashSet::new(),
             panes: vec![Pane::empty()],
             focused: 0,
             rng: Rng::seeded(),
@@ -858,6 +862,7 @@ impl Rosier {
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
         if let Some(f) = file {
             this.restore = None;
+            this.not_back = this.panes_before.keys().copied().collect();
             this.open_when_found = Some((f, 0));
         }
         this.password = crate::lock::read(&this.db_path);

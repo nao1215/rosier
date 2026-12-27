@@ -137,6 +137,7 @@ impl Rosier {
     fn move_strip(&mut self, ix: usize, top: usize, offset: f32, cx: &mut Context<Self>) {
         let place = |p: &Pane| (p.current(), p.page, p.scroll);
         let (before, page, scroll) = place(&self.panes[ix]);
+        let from = self.panes[ix].pos;
         self.panes[ix].put_at_top(top, offset);
         let p = &mut self.panes[ix];
         // Another picture at the top is one the user went to now: kept out
@@ -148,6 +149,9 @@ impl Rosier {
         }
         // A video or a book among a folder's pictures: shown as itself.
         if self.strip_at(ix).is_none() {
+            // A book is entered from its first page, or going up from its last.
+            let p = &mut self.panes[ix];
+            p.page = if p.pos < from { usize::MAX } else { 0 };
             self.load_current(ix, cx);
             return;
         }
