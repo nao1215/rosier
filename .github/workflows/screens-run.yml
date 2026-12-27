@@ -236,7 +236,7 @@ jobs:
             exit 1
           fi
 
-      # Two scenarios at a time on Linux, each on a compositor of its own. On
+      # Three scenarios at a time on Linux, each on a compositor of its own. On
       # Windows and macOS there is one desktop, so one at a time.
       # On macOS since gpui 0.3, input sometimes changes nothing and a
       # different scenario fails each run (#284), so a macOS failure only
@@ -256,7 +256,7 @@ jobs:
         run: |
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 2 --display "${DISPLAY_KIND}"); fi
+          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 3 --display "${DISPLAY_KIND}"); fi
           # macOS failed now and then as if a key had come seconds late
           # (2026-12-18: bookresume, overwritten, sphere): every step's
           # timeline is kept, so the next failure shows when each key went
@@ -282,7 +282,7 @@ jobs:
         run: |
           read -ra specs <<< "${SPECS}"
           args=(--parallel 1)
-          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 2 --display "${DISPLAY_KIND}"); fi
+          if [ "${RUNNER_OS}" = Linux ]; then args=(--parallel 3 --display "${DISPLAY_KIND}"); fi
           status=0
           kago snapshot update "${args[@]}" --artifacts-dir screens "${specs[@]}" || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" snapshot update "${args[@]}" -- "${specs[@]}"
