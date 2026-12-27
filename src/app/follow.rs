@@ -277,10 +277,11 @@ impl Rosier {
         let p = &mut self.panes[ix];
         let now = p.current().and_then(|i| self.lib.entries.get(i));
         let (Some(was), Some(now), Some(tail)) = (&p.video_of, now, p.video_tail) else { return };
-        if was.path != now.path || was.same_version(now) {
+        if was.same_version(now) {
             return;
         }
-        if now.size < tail.size {
+        // Renamed in case only and written over at once, it counts as another.
+        if was.path != now.path || now.size < tail.size {
             p.ab_off = None;
             return;
         }
@@ -418,8 +419,7 @@ impl Rosier {
         }
         // Pages skipped, or shown again, in another rosier.
         if self.panes[ix].book.is_some() && !self.is_cut_as_set(ix) {
-            self.cut_again(ix);
-            self.reload_current(ix, cx);
+            self.cut_again_in_place(ix, cx);
         }
         // Those that could not be read are tried again too.
         if self.strip_at(ix).is_some() {

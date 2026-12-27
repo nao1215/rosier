@@ -97,7 +97,8 @@ impl Rosier {
         let file = p.current().and_then(|i| self.lib.entries.get(i));
         p.given
             || file.is_some_and(|e| !crate::library::kept(e.id))
-            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d))
+            // One of the library's own files is not, though another there is.
+            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looked.has(d) && !self.held(d))
     }
 
     /// Writes the session when it changed since the last write.

@@ -1342,20 +1342,31 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
         r.panes[0].open_list(list.clone(), 0);
         r.panes[0].stop_at_end = true;
     });
-    let mut seen = vec![h.read(|r| r.panes[0].pos)];
-    for _ in 0..6 {
-        h.wait_for(|r| r.panes[0].on_screen().then_some(()));
+    for vertical in [false, true] {
         h.update(|r, cx| {
-            r.panes[0].auto_step_next = true;
-            r.advance(0, 1, cx);
+            r.set_layout(0, Some(crate::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
+            r.panes[0].open_list(list.clone(), 0);
+            (r.panes[0].paused, r.panes[0].stop_at_end) = (false, true);
+            r.load_current(0, cx);
         });
-        h.settle();
-        seen.push(h.read(|r| r.panes[0].pos));
-        if h.read(|r| r.panes[0].paused) {
-            break;
+        let mut seen = vec![0];
+        for _ in 0..12 {
+            // A column has its pages in the strip.
+            h.wait_for(|r| (vertical || r.panes[0].on_screen()).then_some(()));
+            h.update(|r, cx| {
+                r.panes[0].auto_step_next = true;
+                r.advance(0, 1, cx);
+            });
+            h.settle();
+            seen.push(h.read(|r| r.panes[0].pos));
+            if h.read(|r| r.panes[0].paused) {
+                break;
+            }
         }
+        assert!(h.read(|r| r.panes[0].paused), "vertical {vertical}: {seen:?}");
+        seen.dedup();
+        assert_eq!(seen, [0, 1, 3], "3, 2, 0 and there it stays, vertical {vertical}");
     }
-    assert_eq!(seen, [0, 1, 3, 3], "3, 2, 0 and there it stays");
 }
 
 /// The filter for books shows in a library that has some. A book read to its

@@ -715,12 +715,26 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         assert_eq!(at_once, Some((Screen::Split, Some(file.clone()))), "outside {outside}");
         let view = window.root(cx).unwrap();
         let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+        // Marked before the library is read, it keeps that.
+        h.update(|r, cx| {
+            let i = r.panes[0].current().unwrap();
+            assert!(!r.loaded && !crate::library::kept(r.lib.entries[i].id));
+            r.set_rating(i, 5, cx);
+            r.toggle_favorite(i, cx);
+        });
         assert!(h.wait_frame(0));
         let around = h.wait_for(|r| (!r.indexing && r.loaded && r.panes[0].items.len() >= 3).then_some(()));
         assert!(around.is_some(), "the rest of the folder comes");
         let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
         assert_eq!(shown, Some(file.clone()));
-        assert_eq!(h.read(|r| r.lib.rating(r.lib.find(&file).unwrap())), if outside { 0 } else { 4 });
+        let i = h.read(|r| r.lib.find(&file).unwrap());
+        assert_eq!(h.read(|r| (r.lib.rating(i), r.lib.is_favorite(i))), (5, true));
+        let (id, db_path) = h.read(|r| (r.lib.entries[i].id, r.db_path.clone()));
+        assert_eq!(crate::library::kept(id), !outside);
+        let saved = h.read(|r| r.saved());
+        assert!(h.wait_for(|_| saved.try_recv().ok()).is_some());
+        let conn = crate::db::open(&db_path).unwrap();
+        assert_eq!(crate::db::ratings(&conn).unwrap().get(&id).copied(), (!outside).then_some(5));
     }
 }
 
@@ -1046,4 +1060,8 @@ fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) 
         let twice = h.read(|r| r.lib.entries.iter().filter(|e| e.path == dir.join("b.jpg")).count());
         assert_eq!(twice, 1);
     }
+    // The next start brings back one of the library's own from there.
+    assert!(h.read(|r| r.looking_at(&r.panes[0])));
+    h.update(|r, cx| r.play_in_pane(0, r.lib.find(&dir.join("b.jpg")).unwrap(), cx));
+    assert!(!h.read(|r| r.looking_at(&r.panes[0])));
 }

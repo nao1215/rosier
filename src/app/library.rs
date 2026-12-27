@@ -267,6 +267,28 @@ impl Rosier {
         }
     }
 
+    /// The stars and favorites of files only looked at, or shown before the library
+    /// said which it has.
+    fn marks_on_looked_at(&self) -> Vec<(PathBuf, u8, bool)> {
+        let looked_at = self.lib.entries.iter().enumerate().filter(|(_, e)| !crate::library::kept(e.id));
+        looked_at.map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i))).collect()
+    }
+
+    /// Gives the library's own files the `marks` made before it was read.
+    fn mark_again(&mut self, marks: Vec<(PathBuf, u8, bool)>, cx: &mut Context<Self>) {
+        for (file, stars, favorite) in marks {
+            let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries[i].id)) else {
+                continue;
+            };
+            if stars > 0 {
+                self.set_rating(i, stars, cx);
+            }
+            if favorite && !self.lib.is_favorite(i) {
+                self.toggle_favorite(i, cx);
+            }
+        }
+    }
+
     /// Shows the library that was read, and has its folders read again. `files` waited
     /// to open as the read began.
     fn show_library(
@@ -298,7 +320,9 @@ impl Rosier {
                     self.screen = Screen::Onboarding;
                     self.restore = None;
                 }
+                let early = if first { self.marks_on_looked_at() } else { Vec::new() };
                 self.replace_library(|lib| lib.apply(snapshot), cx);
+                self.mark_again(early, cx);
                 self.restore_panes(cx);
                 self.watch_sources(cx);
                 self.rescan(cx);

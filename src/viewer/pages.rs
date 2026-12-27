@@ -406,6 +406,20 @@ impl Rosier {
         }
     }
 
+    /// Cuts pane `ix`'s book again and reads what is on screen. Says whether that is
+    /// the page of before, which then stays scrolled as it was.
+    pub(crate) fn cut_again_in_place(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let (before, scroll) = (self.panes[ix].orig_page(self.panes[ix].page), self.panes[ix].scroll);
+        self.cut_again(ix);
+        self.reload_current(ix, cx);
+        let p = &mut self.panes[ix];
+        let same = p.orig_page(p.page) == before;
+        if same {
+            p.scroll = scroll;
+        }
+        same
+    }
+
     /// Whether the pages pane `ix` goes through leave out those skipped in its book
     /// now.
     pub(crate) fn is_cut_as_set(&self, ix: usize) -> bool {
@@ -439,15 +453,9 @@ impl Rosier {
         for k in 0..self.panes.len() {
             let Some(book) = self.panes[k].book.as_mut().filter(|o| o.entry == b) else { continue };
             book.peek(None);
-            let (before, scroll) = (self.panes[k].orig_page(self.panes[k].page), self.panes[k].scroll);
-            self.cut_again(k);
-            self.reload_current(k, cx);
-            let p = &mut self.panes[k];
-            if p.orig_page(p.page) == before {
-                p.scroll = scroll;
-            } else {
+            if !self.cut_again_in_place(k, cx) {
                 // The page that came up instead was seen in this mode.
-                p.opened_private |= self.private;
+                self.panes[k].opened_private |= self.private;
             }
         }
         self.save(crate::app::Mark::Shift(path, was, shift));
