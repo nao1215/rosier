@@ -247,6 +247,7 @@ fit-sharp = 拡大時にシャープ
 tip-fit = 画像の合わせ方
 tip-book = 本の表示
 tip-bookmarks = 栞
+tip-contents = 目次
 tip-bookmark = このページに栞を挟む
 motion-live = LIVE
 book-off = 1 枚ずつ

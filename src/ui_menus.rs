@@ -250,6 +250,73 @@ impl Rosier {
         vec![heading, list]
     }
 
+    /// The table of contents of pane `ix`'s book, above the page number that opens
+    /// it, in a pane `w` wide.
+    ///
+    /// Each line has its first page's picture, its title and the page number, and
+    /// goes there. The chapter being read has a check.
+    pub(crate) fn contents_menu_el(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> AnyElement {
+        let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return div().into_any_element() };
+        let at = self.chapter_shown(ix);
+        let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
+            let on = at == Some(k);
+            let page = chapter.page;
+            div()
+                .id(("chapter", k))
+                .drawn_as(|| format!("chapter-{k}"))
+                .h(px(44.0))
+                .flex_none()
+                .pl(px(6.0 + 14.0 * chapter.depth as f32))
+                .pr_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .rounded(px(theme::R_SMALL))
+                .text_sm()
+                .text_color(if on { theme::text() } else { theme::text_dim() })
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
+                .child(div().w(px(14.0)).flex_none().children(on.then(|| icon(Icon::Check, 14.0, theme::accent()))))
+                .child(
+                    div()
+                        .w(px(28.0))
+                        .h(px(38.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(theme::R_SMALL / 2.0))
+                        .overflow_hidden()
+                        .bg(theme::raised_hover())
+                        .children(
+                            self.bookmark_thumb(ix, page)
+                                .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
+                        ),
+                )
+                .child(div().flex_grow_1().min_w(px(0.0)).truncate().child(SharedString::from(chapter.title.clone())))
+                .child(div().flex_none().text_color(theme::text_faint()).child((page + 1).to_string()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pane_menu = None;
+                    this.go_to_orig_page(ix, page, cx);
+                }))
+        });
+        let list = div()
+            .id(("chapters", ix))
+            .track_scroll(&self.contents_scroll)
+            .max_h(self.list_max_h(ix) - px(28.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .children(rows);
+        self.menu_panel(PaneMenu::Contents, ix, (w - 32.0).min(330.0), cx)
+            .right_auto()
+            .left(px(96.0_f32.min((w - 32.0 - 330.0).max(0.0))))
+            .child(div().px_2().pt_1().pb_1().text_xs().text_color(theme::text_faint()).child(t("tip.contents")))
+            .child(list)
+            .into_any_element()
+    }
+
     /// The speeds a video plays at, above the controls.
     pub(crate) fn speed_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };

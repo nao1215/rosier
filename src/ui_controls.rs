@@ -331,15 +331,38 @@ impl Rosier {
                     .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
                     .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
             };
-            core.push(
-                div()
-                    .flex_none()
-                    .min_w(px(48.0))
-                    .px_2()
-                    .text_color(gpui::rgba(0xffffffd0))
-                    .child(self.counter(ix))
-                    .into_any_element(),
-            );
+            if self.has_contents(ix) {
+                // The page number opens the table of contents.
+                let open = self.menu_of(ix, PaneMenu::Contents);
+                core.push(
+                    text_button(("contents", ix))
+                        .drawn_as(|| "contents-button".into())
+                        .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
+                        .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
+                        .gap(px(5.0))
+                        .text_xs()
+                        .text_color(gpui::rgba(0xffffffd0))
+                        .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
+                        .child(self.counter(ix))
+                        .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                            this.toggle_menu(ev, ix, PaneMenu::Contents, cx);
+                            if this.menu_of(ix, PaneMenu::Contents) {
+                                this.open_contents(ix, cx);
+                            }
+                        }))
+                        .into_any_element(),
+                );
+            } else {
+                core.push(
+                    div()
+                        .flex_none()
+                        .min_w(px(48.0))
+                        .px_2()
+                        .text_color(gpui::rgba(0xffffffd0))
+                        .child(self.counter(ix))
+                        .into_any_element(),
+                );
+            }
             slides.push(
                 div()
                     .flex()
@@ -455,7 +478,7 @@ impl Rosier {
 
         // What a narrow bar has no room for goes into the "…" menu at its
         // end, so every control can still be reached.
-        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w);
+        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w - contents_w(self.has_contents(ix)));
         let mut row_items = core;
         let mut more: Vec<AnyElement> = Vec::new();
         if keep_marks {
@@ -524,6 +547,11 @@ impl Rosier {
             .child(row)
             .children((self.menu_of(ix, PaneMenu::Tracks) && is_video).then(|| self.track_menu_el(ix, cx)))
             .children((self.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
+            // Over the filmstrip, which is drawn after the bar.
+            .children(
+                (self.menu_of(ix, PaneMenu::Contents) && !moves)
+                    .then(|| gpui::deferred(self.contents_menu_el(ix, w, cx))),
+            )
             .children(more_menu);
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
@@ -1023,7 +1051,13 @@ fn has_tracks(pane: &crate::pane::Pane) -> bool {
 /// Whether the player bar of `pane` leaves something for its "…" menu.
 pub(crate) fn bar_has_more(pane: &crate::pane::Pane) -> bool {
     let moves = pane.video.is_some() || pane.is_animation();
-    bar_fits(moves, has_tracks(pane), pane.rect.2) != (true, true)
+    let contents = pane.book.as_ref().is_some_and(|b| !b.contents().is_empty());
+    bar_fits(moves, has_tracks(pane), pane.rect.2 - contents_w(contents)) != (true, true)
+}
+
+/// What the mark of a table of contents adds to the page number, if there is one.
+fn contents_w(has: bool) -> f32 {
+    if has { 20.0 } else { 0.0 }
 }
 
 /// Which parts of the player bar fit a pane `w` wide, as the slideshow's (and a

@@ -392,6 +392,7 @@ impl Rosier {
                         // Same item: keep the generation, show it now.
                         this.open_book(ix, entry_ix);
                         this.show_book(ix, generation, cx);
+                        this.read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
                             this.read_wide_pages(path.clone(), pages, known, cx);
                         }

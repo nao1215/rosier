@@ -247,6 +247,7 @@ fit-sharp = 확대할 때 선명하게
 tip-fit = 사진을 창에 맞추는 방식
 tip-book = 책 보기
 tip-bookmarks = 책갈피
+tip-contents = 목차
 tip-bookmark = 이 쪽에 책갈피
 motion-live = LIVE
 book-off = 한 장씩

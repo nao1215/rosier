@@ -250,6 +250,7 @@ fit-sharp = Nitidezza quando ingrandita
 tip-fit = Come l'immagine riempie il riquadro
 tip-book = Vista libro
 tip-bookmarks = Segnalibri
+tip-contents = Indice
 tip-bookmark = Aggiungi un segnalibro a questa pagina
 motion-live = LIVE
 book-off = Uno alla volta

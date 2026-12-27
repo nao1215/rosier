@@ -417,6 +417,84 @@ impl Rosier {
         .detach();
     }
 
+    /// Reads the table of contents of the book at `path`, open with its own
+    /// `pages`, in the background. The first page does not wait for it.
+    pub(super) fn read_contents(&mut self, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let found = cx.background_executor().spawn(async move { crate::book::contents(&path) }).await;
+            if found.is_empty() {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                // Every pane with this very reading of the book open.
+                for p in &mut this.panes {
+                    if let Some(book) = p.book.as_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
+                        book.learn_contents(found.clone());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether pane `ix` shows a book with a table of contents.
+    pub(crate) fn has_contents(&self, ix: usize) -> bool {
+        self.panes.get(ix).and_then(|p| p.book.as_ref()).is_some_and(|b| !b.contents().is_empty())
+    }
+
+    /// The line of its table of contents that pane `ix`'s book is at, by the last
+    /// page on screen.
+    pub(crate) fn chapter_shown(&self, ix: usize) -> Option<usize> {
+        let p = self.panes.get(ix)?;
+        let (book, layout) = (p.book.as_ref()?, p.layout?);
+        let shown = layout.shown_pages(p.page, book.len(), &self.alone(ix));
+        book.chapter_at(book.own_page(shown.into_iter().max()?))
+    }
+
+    /// Has the table of contents of pane `ix`, just opened, show the chapter
+    /// being read, and makes the small pictures of its pages, the nearest to it
+    /// first, for as long as it is open.
+    pub(crate) fn open_contents(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let at = self.chapter_shown(ix).unwrap_or(0);
+        self.contents_scroll.scroll_to_item(at);
+        let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
+        let mut near: Vec<usize> = (0..book.contents().len()).collect();
+        near.sort_by_key(|k| k.abs_diff(at));
+        let contents = book.contents().clone();
+        cx.spawn(async move |this, cx| {
+            for k in near {
+                let next = this.update(cx, |this, _| {
+                    let book = this.panes.get(ix)?.book.as_ref()?;
+                    if !this.menu_of(ix, crate::app::PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
+                        return None;
+                    }
+                    let name = book.own_pages().get(contents[k].page)?;
+                    let page = crate::book::page_entry(this.lib.entries.get(book.entry)?, name);
+                    let new = !this.bookmark_thumbs.contains_key(&page.path);
+                    if new {
+                        this.bookmark_thumbs.insert(page.path.clone(), None);
+                    }
+                    Some(new.then_some(page))
+                });
+                let page = match next {
+                    Ok(Some(Some(page))) => page,
+                    Ok(Some(None)) => continue,
+                    _ => return,
+                };
+                let work = page.clone();
+                // Not kept on disk: there can be hundreds.
+                let made = async move { crate::thumb::make_kept(&work, 96, false).ok() };
+                let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
+                let _ = this.update(cx, |this, cx| {
+                    this.bookmark_thumbs.insert(page.path, image);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Whether pane `ix`'s book has a page set alone.
     pub(crate) fn book_shifted(&self, ix: usize) -> bool {
         self.book_shift(ix).is_some_and(|s| !s.pages.is_empty() || !s.paired.is_empty())

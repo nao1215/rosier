@@ -247,6 +247,7 @@ fit-sharp = 放大时锐化
 tip-fit = 图片如何适应窗格
 tip-book = 书本视图
 tip-bookmarks = 书签
+tip-contents = 目录
 tip-bookmark = 为此页添加书签
 motion-live = LIVE
 book-off = 逐张

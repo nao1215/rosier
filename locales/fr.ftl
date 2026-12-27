@@ -250,6 +250,7 @@ fit-sharp = Accentuer à l’agrandissement
 tip-fit = Comment l'image remplit le panneau
 tip-book = Vue livre
 tip-bookmarks = Signets
+tip-contents = Table des matières
 tip-bookmark = Marquer cette page
 motion-live = LIVE
 book-off = Un à la fois
