@@ -210,6 +210,15 @@ impl Rosier {
             drop_images(p.clear(), cx);
             return;
         }
+        // Renamed in case only, the file that plays has its place kept under its
+        // new name.
+        let on = p.current().and_then(|i| self.lib.entries.get(i));
+        if let (Some(was), Some(now)) = (&mut p.video_of, on)
+            && was.id == now.id
+            && was.same_version(now)
+        {
+            was.path.clone_from(&now.path);
+        }
         // Pages of a column that were written over are read again.
         let rewritten = |path: &Path| {
             let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();

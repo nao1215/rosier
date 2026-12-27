@@ -428,8 +428,12 @@ impl Rosier {
                         // Guessed from the time shown, a step just before a
                         // chapter was taken for one a chapter further.
                         let now = v.chapter().unwrap_or(0) as isize;
+                        // Back from well into a chapter is to its start.
+                        let into = |start: &f64| v.status().0 - start > crate::video::INTO_CHAPTER;
+                        let to_start =
+                            delta < 0 && usize::try_from(now).is_ok_and(|k| chapters.get(k).is_some_and(into));
+                        let to = if to_start { now } else { now + delta };
                         v.step_chapter(delta as i32);
-                        let to = now + delta;
                         if (0..chapters.len() as isize).contains(&to) {
                             let text = i18n::tf(
                                 "note.chapter",
