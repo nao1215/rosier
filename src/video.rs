@@ -118,7 +118,8 @@ impl Video {
 
     /// Plays a video over and over without its sound track, for a tile.
     ///
-    /// Its frames fit `target`, from the first on, and are blurred with `soft`.
+    /// Its frames fill `target`, from the first on. With `soft` they fit it, and
+    /// are blurred.
     pub fn start_silent(
         path: &Path,
         start: f64,
@@ -554,7 +555,10 @@ fn run(
             let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
             let t = target.load(Relaxed);
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
-            let scale = (f64::from(tw) / f64::from(vw)).min(f64::from(th) / f64::from(vh));
+            let (across, down) = (f64::from(tw) / f64::from(vw), f64::from(th) / f64::from(vh));
+            // A tile is filled, and cuts off what is over. It is not worth more
+            // pixels than the video has.
+            let scale = if *light && !*soft { across.max(down).min(1.0) } else { across.min(down) };
             let (w, h) =
                 (((f64::from(vw) * scale).round() as u32).max(2), ((f64::from(vh) * scale).round() as u32).max(2));
             let (w, h) = crate::mpv::stored_shape((w, h), rotation);

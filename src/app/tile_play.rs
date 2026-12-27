@@ -25,9 +25,11 @@ use crate::{theme, thumb};
 pub(crate) const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
 /// How long each page shows while a book's tile flips through it.
 pub(crate) const TILE_FLIP_PAGE: Duration = Duration::from_millis(800);
-/// How long the grid rests before its tiles start to move, in ticks of the
+/// How long the grid rests before more of its tiles start to move, in ticks of the
 /// clock (five a second).
 pub(crate) const TILES_REST: u32 = 2;
+/// The most pixels on the longer side of a frame that plays in a tile.
+const TILE_FRAME_MAX: f32 = 960.0;
 /// How many books are read at once for tiles that move by themselves.
 const BOOK_READS: usize = 2;
 /// The most memory in bytes the pages of flipping tiles take together. One past
@@ -79,8 +81,6 @@ pub(crate) struct MovingTiles {
     pointed: Option<usize>,
     /// How far down the grid was scrolled last, and the tick it moved at.
     scroll: (f32, u32),
-    /// The videos are paused and no page is turned, as the grid scrolls.
-    paused: bool,
     /// Counts what played, for `TilePlay::id`.
     ids: u64,
     /// How much moves at once.
@@ -102,7 +102,6 @@ impl Default for MovingTiles {
             still: HashSet::new(),
             pointed: None,
             scroll: (0.0, 0),
-            paused: false,
             ids: 0,
             room: Room::on(
                 std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
@@ -139,14 +138,6 @@ impl Drop for Reading {
     fn drop(&mut self) {
         _ = self.0.try_send(());
     }
-}
-
-/// What a flipping book does next.
-enum Flip {
-    Go,
-    /// The grid is being scrolled.
-    Wait,
-    Stopped,
 }
 
 /// Pages a book's tile flips through at most, spread over the book.
@@ -230,6 +221,17 @@ impl Rosier {
         let w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
         let k = 2.0f32.min(640.0 / w.max(side).max(1.0));
         (w, ((w * k) as u32, (side * k) as u32))
+    }
+
+    /// The pixels tile `i` has on the screen, and so its video's frames.
+    ///
+    /// Made to fit a square twice the tile's height, those of a tall video had
+    /// four times the pixels it shows, and a very wide one was drawn enlarged.
+    fn tile_pixels(&self, i: usize) -> (u32, u32) {
+        let side = self.cell_w - theme::TILE_GAP;
+        let w = self.tile_size_of(i).0;
+        let k = self.scale.min(TILE_FRAME_MAX / w.max(side).max(1.0));
+        (((w * k).ceil() as u32).max(2), ((side * k).ceil() as u32).max(2))
     }
 
     /// Takes note that the pointer is on tile `i` (None: on none), drawn `px`
@@ -355,12 +357,11 @@ impl Rosier {
     }
 
     /// Takes note of where the grid was drawn. The tiles that left the screen
-    /// stop, and while it scrolls the others hold still.
+    /// stop, and those still there go on as it scrolls.
     pub(crate) fn tiles_drawn(&mut self, cx: &mut Context<Self>) {
         let top = self.scroll_top();
         if top != self.moving_tiles.scroll.0 {
             self.moving_tiles.scroll = (top, self.ticks);
-            self.pause_tiles(true);
         }
         if !self.moving_tiles.plays.is_empty() {
             let shown = self.tiles_on_screen(0.0);
@@ -373,15 +374,6 @@ impl Rosier {
         self.ticks.wrapping_sub(self.moving_tiles.scroll.1) >= TILES_REST
     }
 
-    fn pause_tiles(&mut self, paused: bool) {
-        if std::mem::replace(&mut self.moving_tiles.paused, paused) == paused {
-            return;
-        }
-        for v in self.moving_tiles.plays.iter().filter_map(|p| p.video.as_ref()) {
-            v.set_paused(paused);
-        }
-    }
-
     /// Has the next tile play or flip in the library where all of them are to.
     /// The clock calls it. All there is room for start together, as one after
     /// the other looked slow.
@@ -391,7 +383,6 @@ impl Rosier {
         if !self.tiles_move() || self.rows_dirty || !self.tiles_rest() {
             return;
         }
-        self.pause_tiles(false);
         let now = self.ticks;
         let age = |p: &TilePlay| now.wrapping_sub(p.since);
         // Nothing to show for so long: the next one has its place.
@@ -508,32 +499,23 @@ impl Rosier {
     }
 
     fn start_tile_play(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, side, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at().1, p.blur.is_some())) else {
+        let Some((i, made_at, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
             return;
         };
+        let size = if soft { made_at } else { self.tile_pixels(i) };
         let path = self.lib.entries[i].path.clone();
         // From where the tile's still was taken, so the picture moves on.
         let start = self.lib.duration(i).map_or(0.0, |d| d * 0.1);
         cx.spawn(async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
-            let started = cx
-                .background_executor()
-                .spawn(async move { Video::start_silent(&path, start, (side, side), soft) })
-                .await;
+            let started =
+                cx.background_executor().spawn(async move { Video::start_silent(&path, start, size, soft) }).await;
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
                 return;
             };
             video.want_glass(false);
-            let kept = this.update(cx, |this, _| {
-                let still = this.moving_tiles.paused && this.moving_tiles.plays.iter().any(|p| p.id == id);
-                this.play_of(id).map(|p| {
-                    if still {
-                        video.set_paused(true);
-                    }
-                    p.video = Some(video);
-                })
-            });
+            let kept = this.update(cx, |this, _| this.play_of(id).map(|p| p.video = Some(video)));
             if !matches!(kept, Ok(Some(()))) {
                 return;
             }
@@ -568,14 +550,6 @@ impl Rosier {
             let may_read = async || match &reads {
                 Some((done, free)) => free.recv().await.ok().map(|()| Reading(done.clone())),
                 None => None,
-            };
-            let next = |this: &mut Self| {
-                let paused = !alone && this.moving_tiles.paused;
-                match this.play_of(id) {
-                    None => Flip::Stopped,
-                    Some(_) if paused => Flip::Wait,
-                    Some(_) => Flip::Go,
-                }
             };
             let path = book.path.clone();
             let reading = may_read().await;
@@ -643,13 +617,8 @@ impl Rosier {
             }
             let mut k = 0;
             loop {
-                match this.update(cx, |this, _| next(this)).unwrap_or(Flip::Stopped) {
-                    Flip::Go => {}
-                    Flip::Wait => {
-                        cx.background_executor().timer(TILE_FLIP_PAGE / 4).await;
-                        continue;
-                    }
-                    Flip::Stopped => return,
+                if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                    return;
                 }
                 if unreadable.iter().all(|&u| u) {
                     let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));

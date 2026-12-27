@@ -323,6 +323,9 @@ fn a_press_anywhere_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) 
         let search = h.read(|r| r.search.clone());
         h.cx.update(|window, cx| search.read(cx).is_focused(window))
     };
+    let i = h.read(|r| r.shown[0]);
+    h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
+    h.settle();
     let heart = floating().into_iter().find(|(name, _)| name.starts_with("tile-fav")).expect("a heart").1;
     let bar = h.read(|r| point(px(r.sidebar_shown + 90.0), px(r.titlebar_h + 150.0)));
     for at in [heart.center(), bar] {
