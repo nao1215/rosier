@@ -300,6 +300,145 @@ fn sync_scan(
     sync_scan_since(conn, src, ignore_case, newest, scan, own_device)
 }
 
+/// What the index knows of a source's files: the id, the version and how it is
+/// missing, by path.
+type Known = HashMap<Vec<u8>, (i64, media::Version, i64)>;
+
+/// Writes the files `scan` found, new, edited or back, and takes them out of
+/// `known`.
+fn note_found(
+    tx: &Connection,
+    src: &Source,
+    ignore_case: bool,
+    scan: &media::Scan,
+    known: &mut Known,
+    stats: &mut SyncStats,
+) -> Result<()> {
+    let scanned = &scan.entries;
+    // Where names ignore case, a file renamed in case only ("Photo.jpg" to
+    // "PHOTO.jpg") is the same file, found by its name folded.
+    let mut folded: HashMap<String, Vec<u8>> =
+        if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
+    // A name still on disk as it was is that file's own, even where a
+    // volume tells case apart after all (case-sensitive APFS).
+    let on_disk: HashSet<&[u8]> =
+        if ignore_case { scanned.iter().map(|e| path_blob(&e.path)).collect() } else { HashSet::new() };
+    let mut insert = tx.prepare(
+        "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+    )?;
+    let mut update =
+        tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
+    let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
+    let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
+    let mut forget_prompt = tx.prepare("DELETE FROM prompt WHERE item_id = ?1")?;
+    let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
+    let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
+    let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
+    let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
+    for e in scanned {
+        let kind = kind_code(e.kind);
+        let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
+        let mut found = known.remove(path_blob(&e.path));
+        if found.is_none()
+            && ignore_case
+            && let key = fold(path_blob(&e.path))
+            && folded
+                .get(&key)
+                .is_some_and(|old| !on_disk.contains(old.as_slice()) && !scan.unseen(&blob_path(old.clone())))
+            && let Some(old) = folded.remove(&key)
+            && let Some(was) = known.remove(&old)
+        {
+            rename_in_case(tx, was.0, &blob_path(old.clone()), &e.path)?;
+            stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
+            stats.renamed.push((blob_path(old), e.path.clone()));
+            found = Some(was);
+        }
+        // Deleted while its folder was there, and another file under
+        // its name now (an image generator counting from 1 again): a new
+        // file, without the old one's favourite, stars or place.
+        if let Some((id, was, GONE)) = &found
+            && !was.same_as(e.version())
+        {
+            forget_item.execute([id])?;
+            for table in super::OF_THE_FILE {
+                tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
+            }
+            stats.replaced.push(e.path.clone());
+            stats.replaced_ids.push(*id);
+            found = None;
+        }
+        match found {
+            None => {
+                insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
+                stats.added += 1;
+            }
+            Some((id, was, missing)) => {
+                let missing = missing != 0;
+                let edited = !was.same_as(e.version());
+                if edited || missing {
+                    update.execute(params![id, kind, size, mtime, ns])?;
+                    stats.changed += 1;
+                } else if was.mtime_ns != e.mtime_ns {
+                    // Indexed before the nanoseconds were kept.
+                    update.execute(params![id, kind, size, mtime, ns])?;
+                    stats.backfilled += 1;
+                }
+                // Edited (not only back from a drive taken out): the date
+                // taken it had may not be the file's any more, nor a
+                // video's length or where the user stopped in it.
+                if edited {
+                    forget_taken.execute([id])?;
+                    forget_shape.execute([id])?;
+                    forget_prompt.execute([id])?;
+                    forget_watch.execute([id])?;
+                    forget_heat.execute([id])?;
+                    forget_loop.execute([id])?;
+                    stats.changed_ids.push(id);
+                    stats.gone.push(as_it_was(id, e.path.clone(), was));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Marks what is left in `known`, which this scan did not find, as deleted or,
+/// where `is_out`, as away with its drive.
+fn note_away(
+    tx: &Connection,
+    scan: &media::Scan,
+    newest: i64,
+    known: Known,
+    is_out: impl Fn(&Path) -> bool,
+    stats: &mut SyncStats,
+) -> Result<()> {
+    let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
+    for (path, (id, was, missing)) in known {
+        let path = blob_path(path);
+        // Not read this time (no permission, an I/O error) is not gone.
+        if scan.unseen(&path) {
+            continue;
+        }
+        // Added by another rosier since this scan began. It may be newer
+        // than the scan of its folder.
+        if id > newest {
+            continue;
+        }
+        let how = if is_out(&path) { OUT } else { GONE };
+        if missing == 0 {
+            gone.execute([id, how])?;
+            stats.missing += 1;
+        } else if missing == OUT && how == GONE {
+            // Its drive is back without it: deleted meanwhile.
+            gone.execute([id, GONE])?;
+        }
+        if how == GONE && missing != GONE {
+            stats.gone.push(as_it_was(id, path, was));
+        }
+    }
+    Ok(())
+}
+
 /// Reconciles the index with what `scan` found in `src`. `own_device` tells
 /// whether a folder is a mount point with its drive in, and `newest` is the
 /// highest id a file had before the scan.
@@ -342,7 +481,7 @@ fn sync_scan_since(
     if still.is_none_or(|p| p != path_blob(&src.path)) {
         return Ok(SyncStats::default());
     }
-    let mut known: HashMap<Vec<u8>, (i64, media::Version, i64)> = {
+    let mut known: Known = {
         let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
         let rows = st.query_map([src.id], |r| {
             let was = media::Version {
@@ -380,118 +519,9 @@ fn sync_scan_since(
     }
     let drives_out = drives_out(&tx, src, &scan, &own_device, &away)?;
     let mut stats = SyncStats::default();
-    // Where names ignore case, a file renamed in case only ("Photo.jpg" to
-    // "PHOTO.jpg") is the same file, found by its name folded.
-    let mut folded: HashMap<String, Vec<u8>> =
-        if ignore_case { known.keys().map(|k| (fold(k), k.clone())).collect() } else { HashMap::new() };
-    // A name still on disk as it was is that file's own, even where a
-    // volume tells case apart after all (case-sensitive APFS).
-    let on_disk: HashSet<&[u8]> =
-        if ignore_case { scanned.iter().map(|e| path_blob(&e.path)).collect() } else { HashSet::new() };
-    {
-        let mut insert = tx.prepare(
-            "INSERT INTO item (source_id, path, kind, size, mtime, mtime_ns, missing) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
-        )?;
-        let mut update =
-            tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
-        let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
-        let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
-        let mut forget_prompt = tx.prepare("DELETE FROM prompt WHERE item_id = ?1")?;
-        let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
-        let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
-        let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
-        let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
-        for e in scanned {
-            let kind = kind_code(e.kind);
-            let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
-            let mut found = known.remove(path_blob(&e.path));
-            if found.is_none()
-                && ignore_case
-                && let key = fold(path_blob(&e.path))
-                && folded
-                    .get(&key)
-                    .is_some_and(|old| !on_disk.contains(old.as_slice()) && !scan.unseen(&blob_path(old.clone())))
-                && let Some(old) = folded.remove(&key)
-                && let Some(was) = known.remove(&old)
-            {
-                rename_in_case(&tx, was.0, &blob_path(old.clone()), &e.path)?;
-                stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
-                stats.renamed.push((blob_path(old), e.path.clone()));
-                found = Some(was);
-            }
-            // Deleted while its folder was there, and another file under
-            // its name now (an image generator counting from 1 again): a new
-            // file, without the old one's favourite, stars or place.
-            if let Some((id, was, GONE)) = &found
-                && !was.same_as(e.version())
-            {
-                forget_item.execute([id])?;
-                for table in super::OF_THE_FILE {
-                    tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
-                }
-                stats.replaced.push(e.path.clone());
-                stats.replaced_ids.push(*id);
-                found = None;
-            }
-            match found {
-                None => {
-                    insert.execute(params![src.id, path_blob(&e.path), kind, size, mtime, ns])?;
-                    stats.added += 1;
-                }
-                Some((id, was, missing)) => {
-                    let missing = missing != 0;
-                    let edited = !was.same_as(e.version());
-                    if edited || missing {
-                        update.execute(params![id, kind, size, mtime, ns])?;
-                        stats.changed += 1;
-                    } else if was.mtime_ns != e.mtime_ns {
-                        // Indexed before the nanoseconds were kept.
-                        update.execute(params![id, kind, size, mtime, ns])?;
-                        stats.backfilled += 1;
-                    }
-                    // Edited (not only back from a drive taken out): the date
-                    // taken it had may not be the file's any more, nor a
-                    // video's length or where the user stopped in it.
-                    if edited {
-                        forget_taken.execute([id])?;
-                        forget_shape.execute([id])?;
-                        forget_prompt.execute([id])?;
-                        forget_watch.execute([id])?;
-                        forget_heat.execute([id])?;
-                        forget_loop.execute([id])?;
-                        stats.changed_ids.push(id);
-                        stats.gone.push(as_it_was(id, e.path.clone(), was));
-                    }
-                }
-            }
-        }
-        // Whatever is left in `known` was not found on disk this time.
-        let mut gone = tx.prepare("UPDATE item SET missing = ?2 WHERE id = ?1")?;
-        for (path, (id, was, missing)) in known {
-            let path = blob_path(path);
-            // Not read this time (no permission, an I/O error) is not gone.
-            if scan.unseen(&path) {
-                continue;
-            }
-            // Added by another rosier since this scan began. It may be newer
-            // than the scan of its folder.
-            if id > newest {
-                continue;
-            }
-            let out = !source_there || drives_out.iter().any(|d| path.starts_with(d));
-            let how = if out { OUT } else { GONE };
-            if missing == 0 {
-                gone.execute([id, how])?;
-                stats.missing += 1;
-            } else if missing == OUT && how == GONE {
-                // Its drive is back without it: deleted meanwhile.
-                gone.execute([id, GONE])?;
-            }
-            if how == GONE && missing != GONE {
-                stats.gone.push(as_it_was(id, path, was));
-            }
-        }
-    }
+    note_found(&tx, src, ignore_case, &scan, &mut known, &mut stats)?;
+    let is_out = |path: &Path| !source_there || drives_out.iter().any(|d| path.starts_with(d));
+    note_away(&tx, &scan, newest, known, is_out, &mut stats)?;
     tx.commit()?;
     stats.unreadable = scan.unreadable.len();
     Ok(stats)

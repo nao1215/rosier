@@ -10,7 +10,7 @@ use gpui::{Context, RenderImage};
 use super::cannot_open;
 use crate::app::Rosier;
 use crate::media::{Entry, Kind};
-use crate::pane::Pane;
+use crate::pane::{Pane, StripPage};
 use crate::render_images::{drop_images, to_render_image};
 use crate::{glass, thumb};
 
@@ -19,7 +19,7 @@ use crate::{glass, thumb};
 pub(crate) type StripShown = (f32, f32, f32, f32, Option<Arc<RenderImage>>);
 
 /// The place of a page of the column (x, y, width, height) and its number.
-pub(super) type StripPage = ((f32, f32, f32, f32), usize);
+pub(super) type PlacedPage = ((f32, f32, f32, f32), usize);
 
 /// The long side to decode a vertical-scroll page at. That is the column's
 /// width in pixels times the page's height-to-width ratio.
@@ -243,7 +243,7 @@ impl Rosier {
 
     /// Where the pages of the column in pane `ix` are now, with their
     /// numbers, and the column's width.
-    pub(super) fn strip_pages(&self, ix: usize) -> Option<(f32, Vec<StripPage>)> {
+    pub(super) fn strip_pages(&self, ix: usize) -> Option<(f32, Vec<PlacedPage>)> {
         let (rows, row, cw, pw) = self.strip_rows(ix)?;
         let (_, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
@@ -372,10 +372,49 @@ impl Rosier {
     /// column, lets go of the others, and puts the top page under the glass
     /// controls.
     pub(crate) fn fill_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return };
-        let Some((_, n)) = self.strip_at(ix) else { return };
+        let Some(want) = self.strip_wanted(ix) else { return };
+        self.trim_strip(ix, &want, cx);
+        // Pages known to be broken and nothing else around here: said again,
+        // as reading a page elsewhere took the error away.
+        let p = &mut self.panes[ix];
+        if let Some((e, _)) = want.first()
+            && p.strip.is_empty()
+            && p.strip_loading.is_empty()
+            && want.iter().all(|(e, _)| p.strip_failed.contains(&e.path))
+        {
+            p.error = Some(cannot_open(&e.path));
+        }
+        let px_scale = p.px_size.0 as f32 / p.rect.2.max(1.0);
+        for (e, width) in want {
+            let p = &self.panes[ix];
+            // Wide enough for the column; a tall page needs a longer side.
+            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
+            let long = strip_long(width * px_scale, aspect);
+            // A page decoded before its shape was known (at the guessed
+            // aspect) is decoded again once it turns out taller.
+            // A memory-limited decode may stay smaller than requested;
+            // retry only for a larger request. Allow decoder rounding too.
+            let sharp = |s: &StripPage| {
+                s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
+            };
+            if e.kind == Kind::Image
+                && !p.strip.iter().any(|s| s.path == e.path && sharp(s))
+                && !p.strip_loading.contains(&e.path)
+                && !p.strip_failed.contains(&e.path)
+            {
+                self.read_strip_page(ix, e, long, cx);
+            }
+        }
+    }
+
+    /// The pages pane `ix`'s column needs decoded, the nearest first, each with
+    /// the width it is drawn at (a wide page in a column of spreads takes two
+    /// places).
+    fn strip_wanted(&self, ix: usize) -> Option<Vec<(Entry, f32)>> {
+        let (rows, row, _, pw) = self.strip_rows(ix)?;
+        let (_, n) = self.strip_at(ix)?;
         let layout = self.panes[ix].layout.unwrap_or_default();
-        let (_, _, w, h) = self.panes[ix].rect;
+        let h = self.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
         let last =
             crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw)).last().map_or(row, |v| v.0);
@@ -385,21 +424,21 @@ impl Rosier {
             if self.settings.save_memory { (0, 1) } else { (crate::strip::BEHIND, crate::strip::AHEAD) };
         let lo = row.saturating_sub(behind);
         let hi = (last + ahead).min(rows.len().saturating_sub(1));
-        // Nearest first: the top row, the rest on screen, then ahead; the
-        // top row's first page in reading order first of all.
-        // Each with the width it is drawn at (a wide page in a column of
-        // spreads takes two places).
-        let want: Vec<(Entry, f32)> = {
-            let alone = self.alone(ix);
-            let mut top_pages = layout.row_pages_in(rows[row], n, &alone);
-            top_pages.sort_unstable();
-            top_pages
-                .into_iter()
-                .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows[r], n, &alone)))
-                .filter_map(|k| Some((self.strip_entry(ix, k)?, self.strip_width(ix, k, pw))))
-                .collect()
-        };
-        let px_scale = self.panes[ix].px_size.0 as f32 / w.max(1.0);
+        // The top row, the rest on screen, then ahead; the top row's first page
+        // in reading order first of all.
+        let alone = self.alone(ix);
+        let mut top_pages = layout.row_pages_in(rows[row], n, &alone);
+        top_pages.sort_unstable();
+        let pages = top_pages
+            .into_iter()
+            .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows[r], n, &alone)))
+            .filter_map(|k| Some((self.strip_entry(ix, k)?, self.strip_width(ix, k, pw))));
+        Some(pages.collect())
+    }
+
+    /// Lets go of the pages of pane `ix`'s column that are not in `want`, and
+    /// puts the first of `want` under the glass controls.
+    fn trim_strip(&mut self, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();
         p.strip.retain(|s| {
@@ -409,8 +448,8 @@ impl Rosier {
             }
             keep
         });
-        // The top page under the glass controls. Scrolling within that page
-        // reuses the uploaded backdrop; only a different frame needs expansion.
+        // Scrolling within the top page reuses the uploaded backdrop; only a
+        // different frame needs expansion.
         let mut glass_changed = false;
         if let Some(s) = want.first().and_then(|(e, _)| p.strip.iter().find(|s| s.path == e.path))
             && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image))
@@ -422,124 +461,101 @@ impl Rosier {
                 gone.push(old);
             }
         }
-        let p = &self.panes[ix];
         gone.retain(|g| !p.retains_image(g));
         drop_images(gone, cx);
         if glass_changed {
             self.refresh_glass(ix, cx);
         }
-        // Pages known to be broken and nothing else around here: said again,
-        // as reading a page elsewhere took the error away.
+    }
+
+    /// Reads the page `e` for pane `ix`'s column in the background, `long`
+    /// pixels on its longer side.
+    fn read_strip_page(&mut self, ix: usize, e: Entry, long: u32, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
-        if let Some((e, _)) = want.first()
-            && p.strip.is_empty()
-            && p.strip_loading.is_empty()
-            && want.iter().all(|(e, _)| p.strip_failed.contains(&e.path))
-        {
-            p.error = Some(cannot_open(&e.path));
-        }
-        for (e, kw) in want {
-            let p = &mut self.panes[ix];
-            // Wide enough for the column; a tall page needs a longer side.
-            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
-            let long = strip_long(kw * px_scale, aspect);
-            // A page decoded before its shape was known (at the guessed
-            // aspect) is decoded again once it turns out taller.
-            // A memory-limited decode may stay smaller than requested;
-            // retry only for a larger request. Allow decoder rounding too.
-            let sharp = |s: &crate::pane::StripPage| {
-                s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
-            };
-            if e.kind != Kind::Image
-                || p.strip.iter().any(|s| s.path == e.path && sharp(s))
-                || p.strip_loading.contains(&e.path)
-                || p.strip_failed.contains(&e.path)
-            {
-                continue;
-            }
-            let generation = p.generation;
-            p.strip_loading.push(e.path.clone());
+        let generation = p.generation;
+        p.strip_loading.push(e.path.clone());
+        #[cfg(test)]
+        let gate = {
+            self.test_strip_requests += 1;
+            self.test_gates.get("strip").cloned()
+        };
+        cx.spawn(async move |this, cx| {
+            let read = e.clone();
+            let page = cx
+                .background_executor()
+                .spawn(async move {
+                    let d = thumb::decode_image(&e, long)?;
+                    let glass = glass::strip(&d.image);
+                    let (full, animated) = (d.full, d.more || !d.frames.is_empty());
+                    let image = to_render_image(crate::resize::roomy(d.image, d.full, long))
+                        .ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
+                    anyhow::Ok(StripPage { path: e.path, long, image, glass, full, animated })
+                })
+                .await;
             #[cfg(test)]
-            let gate = {
-                self.test_strip_requests += 1;
-                self.test_gates.get("strip").cloned()
-            };
-            cx.spawn(async move |this, cx| {
-                let path = e.path.clone();
-                let read = e.clone();
-                let res = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let d = thumb::decode_image(&e, long)?;
-                        let glass = glass::strip(&d.image);
-                        let (full, animated) = (d.full, d.more || !d.frames.is_empty());
-                        let image = to_render_image(crate::resize::roomy(d.image, d.full, long))
-                            .ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
-                        anyhow::Ok(crate::pane::StripPage { path: e.path, long, image, glass, full, animated })
-                    })
-                    .await;
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
+            let _ = this.update(cx, |this, cx| {
                 #[cfg(test)]
-                if let Some(gate) = gate {
-                    let _ = gate.recv().await;
+                {
+                    *this.test_decode_completed.entry("strip").or_default() += 1;
                 }
-                let _ = this.update(cx, |this, cx| {
-                    #[cfg(test)]
-                    {
-                        *this.test_decode_completed.entry("strip").or_default() += 1;
-                    }
-                    // The pane may have moved (1 pane kept from a split): found by generation.
-                    let Some(ix) = this.pane_of(generation) else {
-                        if let Ok(page) = res {
-                            drop_images(vec![page.image], cx);
-                        }
-                        return;
-                    };
-                    let p = &mut this.panes[ix];
-                    p.strip_loading.retain(|q| *q != path);
-                    // Written over meanwhile: read again as it is now.
-                    if this.lib.rewritten(&read) {
-                        drop_images(res.into_iter().map(|page| page.image).collect(), cx);
-                        this.fill_strip(ix, cx);
-                        return;
-                    }
-                    let p = &mut this.panes[ix];
-                    let Ok(page) = res else {
-                        p.strip_failed.push(path.clone());
-                        // Nothing to show around here: the pane says why
-                        // it is black, until a page further on is read.
-                        if p.strip.is_empty() && p.strip_loading.is_empty() {
-                            p.error = Some(cannot_open(&path));
-                            cx.notify();
-                        }
-                        return;
-                    };
-                    p.error = None;
-                    let end = p.at_end_since();
-                    p.aspects.insert(path, page.full.1 as f32 / page.full.0.max(1) as f32);
-                    if this.strip_at(ix).is_none() {
-                        drop_images(vec![page.image], cx);
-                        return;
-                    }
-                    let strip = &mut this.panes[ix].strip;
-                    match strip.iter_mut().find(|s| s.path == page.path) {
-                        // A sharper decode of a page already shown.
-                        Some(s) => {
-                            let old = std::mem::replace(s, page).image;
-                            if !this.panes[ix].retains_image(&old) {
-                                drop_images(vec![old], cx);
-                            }
-                        }
-                        None => strip.push(page),
-                    }
-                    if let Some(private) = end {
-                        this.strip_to_end(ix, private, cx);
-                    }
-                    this.fill_strip(ix, cx);
-                    cx.notify();
-                });
-            })
-            .detach();
+                this.take_strip_page(generation, &read, page.ok(), cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Puts the page `read` in the column it was read for, or says that it
+    /// could not be read.
+    fn take_strip_page(&mut self, generation: u64, read: &Entry, page: Option<StripPage>, cx: &mut Context<Self>) {
+        // The pane may have moved (1 pane kept from a split): found by generation.
+        let Some(ix) = self.pane_of(generation) else {
+            drop_images(page.into_iter().map(|page| page.image).collect(), cx);
+            return;
+        };
+        self.panes[ix].strip_loading.retain(|q| *q != read.path);
+        // Written over meanwhile: read again as it is now.
+        if self.lib.rewritten(read) {
+            drop_images(page.into_iter().map(|page| page.image).collect(), cx);
+            self.fill_strip(ix, cx);
+            return;
         }
+        let p = &mut self.panes[ix];
+        let Some(page) = page else {
+            p.strip_failed.push(read.path.clone());
+            // Nothing to show around here: the pane says why
+            // it is black, until a page further on is read.
+            if p.strip.is_empty() && p.strip_loading.is_empty() {
+                p.error = Some(cannot_open(&read.path));
+                cx.notify();
+            }
+            return;
+        };
+        p.error = None;
+        let end = p.at_end_since();
+        p.aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
+        if self.strip_at(ix).is_none() {
+            drop_images(vec![page.image], cx);
+            return;
+        }
+        let p = &mut self.panes[ix];
+        match p.strip.iter_mut().find(|s| s.path == page.path) {
+            // A sharper decode of a page already shown.
+            Some(s) => {
+                let old = std::mem::replace(s, page).image;
+                if !p.retains_image(&old) {
+                    drop_images(vec![old], cx);
+                }
+            }
+            None => p.strip.push(page),
+        }
+        if let Some(private) = end {
+            self.strip_to_end(ix, private, cx);
+        }
+        self.fill_strip(ix, cx);
+        cx.notify();
     }
 
     /// Lets go of the pages decoded for vertical scroll.
