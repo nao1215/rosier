@@ -46,7 +46,7 @@ pub struct Video {
 /// Sixty 1080p videos showed their first pictures within 0.8 s this way and took
 /// 2.6 GB, against 1.3 s and 3.7 GB with the hardware decoder, which they wait
 /// for. The deblocking left out does not show in a picture that small.
-const LIGHT: [(&str, &str); 7] = [
+const LIGHT: [(&str, &str); 8] = [
     // Without a sound track. A muted one still opens the sound card and shows
     // in the system's mixer.
     ("audio", "no"),
@@ -56,6 +56,9 @@ const LIGHT: [(&str, &str); 7] = [
     // Scaling to a tile on four threads took no less time, and each held a part of
     // the frame at its full width. Of the 38 MB of a 1080p video 10 were theirs.
     ("zimg-threads", "1"),
+    // From the frame its still shows, a key frame. To the exact place, up to ten
+    // seconds were decoded first, and the picture jumped as it began to move.
+    ("hr-seek", "no"),
     ("demuxer-max-bytes", "4MiB"),
     ("demuxer-max-back-bytes", "0"),
 ];
