@@ -561,7 +561,7 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
 #[gpui::test]
 fn going_up_a_column_into_a_book_lands_on_its_end(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h._dir.0.join("Pictures/mixed");
+    let dir = h.read(|r| r.lib.sources[0].path.join("mixed"));
     std::fs::create_dir_all(&dir).unwrap();
     comic(&dir.join("1.cbz"), (1..=5).map(|k| png(60, 90, k * 20)));
     picture(&dir.join("2.png"), 40, 300, 9);
