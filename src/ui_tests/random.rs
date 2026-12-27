@@ -157,8 +157,12 @@ fn right_pictures(h: &mut Harness) {
         p.current().is_none() || p.on_screen() || p.layout.is_some_and(|l| l.vertical)
     };
     let settled = |r: &Rosier| (0..r.panes.len()).all(|ix| ready(r, ix)) && !r.indexing;
-    if h.read(|r| r.screen != Screen::Split) || h.wait_for(|r| settled(r).then_some(())).is_none() {
+    if h.read(|r| r.screen != Screen::Split) {
         return;
+    }
+    if h.wait_for(|r| settled(r).then_some(())).is_none() {
+        let waits = h.read(|r| (0..r.panes.len()).filter(|&ix| !ready(r, ix)).collect::<Vec<_>>());
+        panic!("panes {waits:?} go on loading, reading the library: {}", h.read(|r| r.indexing));
     }
     let shown = h.read(|r| {
         let one = |p: &crate::pane::Pane| {
