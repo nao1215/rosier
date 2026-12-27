@@ -25,9 +25,17 @@ use crate::{theme, thumb};
 pub(crate) const TILE_PLAY_DELAY: Duration = Duration::from_millis(450);
 /// How long each page shows while a book's tile flips through it.
 pub(crate) const TILE_FLIP_PAGE: Duration = Duration::from_millis(800);
-/// How long the grid rests before more of its tiles start to move, in ticks of the
+/// How long the grid rests before its books start to flip, and videos after it
+/// scrolled fast, in ticks of the
 /// clock (five a second).
 pub(crate) const TILES_REST: u32 = 2;
+/// Scrolled no further than this part of its height a tick, the grid has videos
+/// start as they come into view. Each is there for over a second then. Further,
+/// most would be gone before they start.
+const SLOW_SCROLL: f32 = 0.125;
+/// How many ticks ahead of the scrolling videos start, so that they play as they
+/// come into view.
+const SCROLL_AHEAD: f32 = 2.0;
 /// The most pixels on the longer side of a frame that plays in a tile.
 const TILE_FRAME_MAX: f32 = 960.0;
 /// How many books are read at once for tiles that move by themselves.
@@ -88,6 +96,8 @@ pub(crate) struct MovingTiles {
     pointed: Option<usize>,
     /// How far down the grid was scrolled last, and the tick it moved at.
     scroll: (f32, u32),
+    /// Where the grid was at the last tick, and how far it scrolled in it.
+    ticked: (f32, f32),
     /// Counts what played, for `TilePlay::id`.
     ids: u64,
     /// How much moves at once.
@@ -109,6 +119,7 @@ impl Default for MovingTiles {
             still: HashSet::new(),
             pointed: None,
             scroll: (0.0, 0),
+            ticked: (0.0, 0.0),
             ids: 0,
             room: Room::on(
                 std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
@@ -383,7 +394,8 @@ impl Rosier {
             self.moving_tiles.scroll = (top, self.ticks);
         }
         if !self.moving_tiles.plays.is_empty() {
-            let shown = self.tiles_on_screen(0.0);
+            let mut shown = self.tiles_on_screen(0.0);
+            shown.extend(self.tiles_ahead(self.moving_tiles.ticked.1 * SCROLL_AHEAD));
             self.keep_tiles(|_, p| shown.contains(&p.entry), cx);
         }
     }
@@ -398,8 +410,12 @@ impl Rosier {
     /// the other looked slow.
     pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
         self.stop_unwanted_tiles(cx);
+        let (top, rest) = (self.scroll_top(), self.tiles_rest());
+        let by = top - self.moving_tiles.ticked.0;
+        let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;
+        self.moving_tiles.ticked = (top, if slow { by } else { 0.0 });
         // Rows still to be built have other files in their tiles.
-        if !self.tiles_move() || self.rows_dirty || !self.tiles_rest() {
+        if !self.tiles_move() || self.rows_dirty || !(rest || slow) {
             return;
         }
         let now = self.ticks;
@@ -418,9 +434,12 @@ impl Rosier {
             cx,
         );
 
-        let shown = self.tiles_on_screen(0.5);
+        let mut shown = self.tiles_on_screen(if rest { 0.5 } else { 0.0 });
+        shown.extend(self.tiles_ahead(self.moving_tiles.ticked.1 * SCROLL_AHEAD));
         self.moving_tiles.ended.retain(|i, _| shown.contains(i));
-        for kind in [Kind::Video, Kind::Book] {
+        // A book is read before it flips, so that waits until the grid rests.
+        let kinds: &[Kind] = if rest { &[Kind::Video, Kind::Book] } else { &[Kind::Video] };
+        for &kind in kinds {
             while self.moves_by_itself(kind) && self.turn_tiles_of(kind, &shown, cx) {}
         }
     }

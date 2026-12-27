@@ -495,3 +495,42 @@ fn videos_play_on_as_their_tiles_change_size(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.moving_tiles.plays.iter().all(|p| p.frames() == r.tile_pixels(p.entry))));
     assert_eq!(h.read(|r| (shown(r), r.moving_tiles.last_id())), (3, plays), "none was opened again");
 }
+
+/// Scrolled slowly, the library has its videos start before they come into view.
+/// Scrolled fast, it waits until it rests.
+#[gpui::test]
+fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..60).map(|k| format!("c{k:02}.webm")).collect();
+    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
+    let Some(mut h) = videos_that_move(cx, "tiles-ahead", &clips, 60 * HD) else { return };
+    h.update(|r, cx| {
+        r.kind = KindFilter::Videos;
+        r.recompute_keeping_place();
+        cx.notify();
+    });
+    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.thumbs.pending == 0);
+    let (row_h, view_h) = h.read(|r| (r.cell_w, r.rows_view_h()));
+    let to = |h: &mut Harness, top: f32| {
+        h.update(|r, cx| {
+            let (item_ix, offset) = crate::grid::row_offset(top, r.cell_w);
+            r.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+            cx.notify();
+        });
+        ticks(h, 1);
+    };
+    let below = |r: &Rosier| {
+        let last = r.tiles_on_screen(0.0).last().copied().unwrap();
+        moving(r).iter().any(|&i| r.rows.position(i) > r.rows.position(last))
+    };
+    assert!(!h.read(below));
+    for k in 1..=3 {
+        to(&mut h, k as f32 * row_h * 0.3);
+        assert!(h.read(below), "step {k}");
+    }
+    // At rest none plays out of sight.
+    ticks(&mut h, 3);
+    assert!(!h.read(below));
+    let before = h.read(moving);
+    to(&mut h, row_h * 0.9 + view_h * 1.5);
+    assert!(h.read(moving).iter().all(|i| before.contains(i)), "none started in a jump");
+}

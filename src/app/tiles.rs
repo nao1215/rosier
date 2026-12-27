@@ -463,6 +463,15 @@ impl Rosier {
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
     }
 
+    /// The height the grid's rows show in. A banner above them takes some of the
+    /// grid's.
+    pub(crate) fn rows_view_h(&self) -> f32 {
+        match f32::from(self.list.viewport_bounds().size.height) {
+            h if h > 0.0 => h,
+            _ => self.grid_h,
+        }
+    }
+
     /// The grid's rows on screen, each with how much of its height shows, 0 to
     /// 1.
     ///
@@ -471,11 +480,7 @@ impl Rosier {
     fn rows_on_screen(&self) -> Vec<(usize, f32)> {
         let n = self.rows.rows.len();
         let row_h = self.cell_w.max(1.0);
-        // The list's own height (a banner above it takes some of the grid's).
-        let view_h = match f32::from(self.list.viewport_bounds().size.height) {
-            h if h > 0.0 => h,
-            _ => self.grid_h,
-        };
+        let view_h = self.rows_view_h();
         if n == 0 || view_h <= 0.0 {
             return Vec::new();
         }
@@ -492,9 +497,19 @@ impl Rosier {
 
     /// The tiles of which more than `part` of the height is on screen, in the
     /// grid's order.
-    pub(super) fn tiles_on_screen(&self, part: f32) -> Vec<usize> {
+    pub(crate) fn tiles_on_screen(&self, part: f32) -> Vec<usize> {
         let rows = self.rows_on_screen().into_iter().filter(|&(_, shown)| shown > part);
         rows.flat_map(|(r, _)| self.rows.rows[r].iter().copied()).collect()
+    }
+
+    /// The tiles that come into view next when the grid scrolls on by `by` points.
+    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<usize> {
+        let on = self.rows_on_screen();
+        let (Some(&(first, _)), Some(&(last, _))) = (on.first(), on.last()) else { return Vec::new() };
+        let n = (by.abs() / self.cell_w.max(1.0)).ceil() as usize;
+        let rows =
+            if by > 0.0 { last + 1..(last + 1 + n).min(self.rows.rows.len()) } else { first.saturating_sub(n)..first };
+        rows.flat_map(|r| self.rows.rows[r].iter().copied()).collect()
     }
 
     /// Selects the first tile on screen when the selection is off it (the grid

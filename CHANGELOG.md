@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - After you open a picture from the library, the arrow keys also reach files that arrive while you look (#435). The library has to show the same list still. They go to their place in the library's order, or to the end with shuffle on. You used to have to open a picture from the library again.
 - A library full of moving video tiles stays smooth. The tiles play on while you scroll or change their size. They used to stop. In a library of 300 videos, with 8 threads, scrolling draws 60 frames a second, up from 38.
+- When all videos in the library are set to move, those that come into view as you scroll are already moving. They used to wait until you stopped. If you scroll fast, they still do.
+- A video tile starts to move from the picture it shows. It used to jump ahead first.
 - A video plays in its tile at the size of the tile. A very wide one used to be blurred.
 - Over the seek bar, the parts of a video you watched most are a smooth curve. They used to be steps.
 - Moving video tiles take less memory on Linux. With 300 videos in the library, scrolling takes 2.2 GB, down from 2.6 GB.
