@@ -855,3 +855,23 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
 fn h_none() -> PathBuf {
     PathBuf::from("/nowhere/none")
 }
+
+/// A file the system gives to the rosier that runs opens, also over the first
+/// screen, which asks for folders.
+#[gpui::test]
+fn a_file_given_by_the_system_opens_over_the_first_screen(cx: &mut TestAppContext) {
+    let dir = TempDir::new("finder");
+    let files = ["A/one.png", "A/two.png"].map(|f| dir.0.join(f));
+    files.iter().for_each(|f| picture(f, 20, 20, 1));
+    let mut h = Harness::open_in(cx, dir, vec![]);
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
+    h.update(|r, cx| r.open_given(&files[1..], cx));
+    assert!(h.wait_frame(0));
+    h.settle();
+    assert_eq!(h.read(|r| r.screen), Screen::Split);
+    assert_eq!(
+        h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(|p| p.ends_with("two.png"))),
+        Some(true)
+    );
+}

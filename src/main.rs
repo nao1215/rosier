@@ -288,7 +288,17 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     let app = gpui::Application::with_platform(platform.clone())
         .with_assets(assets::Assets)
         .with_quit_mode(gpui::QuitMode::LastWindowClosed);
+    // The Finder's "Open With" and a drop on the Dock icon. macOS hands the files
+    // over as a start goes on, or later to the rosier that runs.
+    let (tell_given, given) = async_channel::unbounded();
+    app.on_open_urls(move |urls| {
+        let _ = tell_given.try_send(urls.iter().filter_map(|url| desktop::path_of_url(url)).collect::<Vec<_>>());
+    });
     app.run(move |cx: &mut App| {
+        let mut initial = initial;
+        while let Ok(files) = given.try_recv() {
+            initial.extend(files);
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         color_scheme::watch(cx);
         pointer::init(platform, cx);
@@ -324,6 +334,15 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
                     r
                 });
+                let opens = view.downgrade();
+                cx.spawn(async move |cx| {
+                    while let Ok(files) = given.recv().await {
+                        if opens.update(cx, |r, cx| r.open_given(&files, cx)).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
                 pip::closes_with(&view, window, cx);
                 let focus = view.read(cx).focus.clone();
                 window.focus(&focus, cx);
