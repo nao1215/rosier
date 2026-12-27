@@ -128,6 +128,31 @@ fn live_right(w: f32, info: bool) -> Option<f32> {
 /// The width LIVE takes, in any language, with a gutter.
 const LIVE_ROOM: f32 = 80.0;
 
+/// A button of the bar. Its tooltip is there only while the bar is on screen
+/// (`shown`), as one left over from a pointer that stopped on a button would
+/// float over a faded bar.
+fn bar_button(shown: bool, id: SharedString, ic: Icon, size: f32, tip: &'static str) -> gpui::Stateful<gpui::Div> {
+    crate::ui::round_button(id, 32.0)
+        .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
+        .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+        .child(icon(ic, size, gpui::white()))
+}
+
+/// The same for what is on or off, which is lit while it is on.
+fn bar_toggle(
+    shown: bool,
+    id: SharedString,
+    ic: Icon,
+    on: bool,
+    tip: Option<&'static str>,
+) -> gpui::Stateful<gpui::Div> {
+    crate::ui::round_button(id, 32.0)
+        .when_some(tip.filter(|_| shown), |d, tip| d.tooltip(crate::ui::tip(t(tip))))
+        .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
+        .hover(|s| s.bg(gpui::rgba(0xffffff30)))
+        .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
+}
+
 impl Rosier {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
@@ -206,274 +231,35 @@ impl Rosier {
     /// volume (video), and toggles.
     pub(crate) fn glass_controls(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
-        let (pill_top, pill_w) = pill_geometry(w, h);
         let is_video = pane.video.is_some();
         // An animated picture has a video's bar, with its frames for the time.
         let moves = is_video || pane.is_animation();
-
-        // Tooltips only while the bar is on screen: one left over from a
-        // pointer that stopped on a button would float over a faded bar.
-        let shown = self.bar_visible(ix);
-        let round_btn = |id: SharedString, ic: Icon, size: f32, tip: &'static str| {
-            crate::ui::round_button(id, 32.0)
-                .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
-                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-                .child(icon(ic, size, gpui::white()))
-        };
-        let toggle_btn = |id: SharedString, ic: Icon, on: bool, tip: Option<&'static str>| {
-            crate::ui::round_button(id, 32.0)
-                .when_some(tip.filter(|_| shown), |d, tip| d.tooltip(crate::ui::tip(t(tip))))
-                .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
-                .hover(|s| s.bg(gpui::rgba(0xffffff30)))
-                .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
-        };
-
-        let playing = pane.playing();
+        let has_tracks = has_tracks(pane);
         // The bar's parts, in groups: what always stays, and what a pane too
         // narrow for all of it leaves out (first the slideshow's, then
         // favourite and stars).
-        // Read right to left, the left button goes on and the right one back.
-        let rtl = self.reads_rtl(ix);
-        let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
-        let mut core: Vec<AnyElement> = vec![
-            round_btn(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
-                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx)))
-                .into_any_element(),
-            round_btn(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let Some(p) = this.panes.get_mut(ix) else { return };
-                    p.play_pause();
-                    cx.notify();
-                }))
-                .into_any_element(),
-            round_btn(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
-                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, true), cx)))
-                .into_any_element(),
-        ];
+        let mut core = self.transport(ix, cx);
+        let marks = self.mark_buttons(ix, cx);
         let mut slides: Vec<AnyElement> = Vec::new();
-        let mut marks: Vec<AnyElement> = Vec::new();
         let mut sound: Vec<AnyElement> = Vec::new();
-
-        let has_tracks = has_tracks(pane);
         if is_video {
-            let (pos, dur) = pane.time;
-            core.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
-            core.push(self.seek_bar(ix, cx));
-            core.push(
-                div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element(),
-            );
-            // A-B loop, right of the length: on (A and B marks on the seek
-            // bar to drag), then off. Lit while on.
-            let on = pane.ab.is_some();
-            core.push(
-                text_button(("ab", ix))
-                    .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.ab"))))
-                    .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
-                    .child("A-B")
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
-                    .into_any_element(),
-            );
-            // The speed: a button opening the speeds where there is room
-            // (with the sound's controls), else only when it is not normal.
-            if pane.speed != 1.0 && !bar_fits(is_video, has_tracks, w).0 {
-                core.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
-            }
+            core.extend(self.video_time(ix, w, cx));
+            core.push(self.speaker(ix, cx));
         } else if moves {
             core.push(self.frame_bar(ix, cx));
-            core.push(self.frame_steps(ix, shown, cx));
-        }
-        if moves {
-            let open = self.menu_of(ix, PaneMenu::Speed);
-            sound.push(
-                text_button(("speed", ix))
-                    .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
-                    .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
-                    .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
-                    .child(format!("{}×", pane.speed))
-                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.toggle_menu(ev, ix, PaneMenu::Speed, cx);
-                    }))
-                    .into_any_element(),
-            );
+            core.push(self.frame_steps(ix, self.bar_visible(ix), cx));
         } else {
-            // Position, then the slideshow interval with -/+ right beside it.
-            let secs = pane.interval.as_secs();
-            let step_btn = |id: SharedString, ic: Icon, tip: &'static str| {
-                div()
-                    .id(id)
-                    .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
-                    .size(px(24.0))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-                    .child(icon(ic, 14.0, gpui::rgba(0xffffffd0)))
-            };
-            let step = |name: &str, ic: Icon, dir: i32| {
-                step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        // A press that repeated has stepped enough.
-                        if !this.interval_repeated
-                            && let Some(p) = this.panes.get_mut(ix)
-                        {
-                            p.step_interval(dir);
-                        }
-                        cx.notify();
-                    }))
-                    // Held down: keeps stepping (see hold_interval).
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| this.hold_interval(ix, dir, cx)),
-                    )
-                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
-                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
-            };
-            if self.has_contents(ix) {
-                // The page number opens the table of contents.
-                let open = self.menu_of(ix, PaneMenu::Contents);
-                core.push(
-                    text_button(("contents", ix))
-                        .drawn_as(|| "contents-button".into())
-                        .when(shown && !open, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
-                        .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
-                        .gap(px(5.0))
-                        .text_xs()
-                        .text_color(gpui::rgba(0xffffffd0))
-                        .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
-                        .child(self.counter(ix))
-                        .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                            this.toggle_menu(ev, ix, PaneMenu::Contents, cx);
-                            if this.menu_of(ix, PaneMenu::Contents) {
-                                this.open_contents(ix, cx);
-                            }
-                        }))
-                        .into_any_element(),
-                );
-            } else {
-                core.push(
-                    div()
-                        .flex_none()
-                        .min_w(px(48.0))
-                        .px_2()
-                        .text_color(gpui::rgba(0xffffffd0))
-                        .child(self.counter(ix))
-                        .into_any_element(),
-                );
-            }
-            slides.push(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_none()
-                    .items_center()
-                    .gap_1()
-                    .px_1()
-                    .h(px(30.0))
-                    .rounded_full()
-                    .bg(gpui::rgba(0xffffff12))
-                    .child(step("slower", Icon::Minus, -1))
-                    .child(icon(Icon::Timer, 14.0, gpui::rgba(0xffffffb0)))
-                    .child(div().w(px(36.0)).text_center().child(tf("pane.secs", &[("n", secs.to_string())])))
-                    .child(step("faster", Icon::Plus, 1))
-                    .into_any_element(),
-            );
+            core.push(self.page_number(ix, cx));
+            slides.push(self.interval_steps(ix, cx));
         }
-
-        let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
-        marks.push(
-            toggle_btn(
-                format!("fav-{ix}").into(),
-                if fav { Icon::HeartFill } else { Icon::Heart },
-                fav,
-                Some("help.fav"),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(i) = this.mark_target(ix) {
-                    this.toggle_favorite(i, cx);
-                }
-            }))
-            .into_any_element(),
-        );
-        if let Some(i) = pane.current() {
-            marks.push(self.star_row(ix, self.lib.rating(i), cx));
-        }
-        // The play order, one button through them in turn: in order, shuffled,
-        // round and round, and for a video that one again and again. Play
-        // starts and stops the pictures.
-        // None of the three is "on": its icon says which it is, unlit.
-        let (order_icon, order_tip) = match pane.mode(is_video) {
-            crate::pane::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
-            crate::pane::PlayOrder::Shuffle => (Icon::Shuffle, "help.shuffle"),
-            crate::pane::PlayOrder::Loop => (Icon::Repeat, "help.order"),
-            crate::pane::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
-        };
-        slides.push(
-            toggle_btn(format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.cycle_play_order(ix, cx);
-                }))
-                .into_any_element(),
-        );
-        if !moves {
-            slides.push(
-                toggle_btn(format!("fade-{ix}").into(), Icon::Fade, self.fade, Some("tip.fade"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.fade ^= true;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+        slides.push(self.order_button(ix, cx));
+        if moves {
+            sound.push(self.speed_button(ix, cx));
+        } else {
+            slides.push(self.fade_button(ix, cx));
         }
         if is_video && has_tracks {
-            let open = self.menu_of(ix, PaneMenu::Tracks);
-            sound.push(
-                toggle_btn(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
-                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.toggle_menu(ev, ix, PaneMenu::Tracks, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if is_video {
-            // The speaker: a click mutes; resting on it brings up the volume
-            // above it (see volume_column), and the wheel over either turns
-            // it up or down.
-            let muted = pane.muted || pane.volume <= 0.0;
-            core.push(
-                div()
-                    .id(("speaker", ix))
-                    .relative()
-                    .flex_none()
-                    // Moving over it is not moving over the pane, which would
-                    // close the volume (see pointer_moved).
-                    .occlude()
-                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        // Not under an open menu of the bar, which would cover it.
-                        let menu = this.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
-                        if *hovered && !menu && this.vol_open != Some(ix) {
-                            this.vol_open = Some(ix);
-                            cx.notify();
-                        }
-                    }))
-                    .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
-                    .child(
-                        toggle_btn(
-                            format!("mute-{ix}").into(),
-                            if muted { Icon::Mute } else { Icon::Volume },
-                            false,
-                            // The volume above it says what it is; the tip
-                            // would cover the seek bar under it.
-                            (self.vol_open != Some(ix)).then_some("help.mute"),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
-                    )
-                    .children((self.vol_open == Some(ix)).then(|| self.volume_column(ix, cx)))
-                    .into_any_element(),
-            );
+            sound.push(self.tracks_button(ix, cx));
         }
 
         // What a narrow bar has no room for goes into the "…" menu at its
@@ -496,7 +282,7 @@ impl Rosier {
         let more_open = self.menu_of(ix, PaneMenu::More) && !more.is_empty();
         if !more.is_empty() {
             row_items.push(
-                toggle_btn(format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
+                bar_toggle(self.bar_visible(ix), format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.toggle_menu(ev, ix, PaneMenu::More, cx);
                     }))
@@ -504,6 +290,22 @@ impl Rosier {
             );
         }
         let more_menu = more_open.then(|| self.more_menu_el(ix, (w - 16.0).min(320.0), more, cx));
+        self.bar_glass(ix, (w, h), moves, row_items, more_menu, cx)
+    }
+
+    /// The glass of the bar over pane `ix` with `items` in it, and the menu
+    /// that is open above it.
+    fn bar_glass(
+        &self,
+        ix: usize,
+        (w, h): (f32, f32),
+        moves: bool,
+        items: Vec<AnyElement>,
+        more_menu: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pane = &self.panes[ix];
+        let (pill_top, pill_w) = pill_geometry(w, h);
         let row = div()
             .relative()
             .h_full()
@@ -517,7 +319,7 @@ impl Rosier {
             .px_2()
             .text_xs()
             .text_color(gpui::white())
-            .children(row_items);
+            .children(items);
 
         let pill = crate::ui::media_glass(pane.blur_under_bars(), crate::ui::GlassShape::Pill)
             .id(("pill", ix))
@@ -545,7 +347,7 @@ impl Rosier {
             .h(px(PILL_H))
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
-            .children((self.menu_of(ix, PaneMenu::Tracks) && is_video).then(|| self.track_menu_el(ix, cx)))
+            .children((self.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some()).then(|| self.track_menu_el(ix, cx)))
             .children((self.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
             // Over the filmstrip, which is drawn after the bar.
             .children(
@@ -555,6 +357,272 @@ impl Rosier {
             .children(more_menu);
         // Centred across the area: grows to both sides alike.
         div().absolute().left_0().top(px(pill_top)).w(px(w)).flex().justify_center().child(pill).into_any_element()
+    }
+
+    /// Back, play or pause, and on.
+    fn transport(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let shown = self.bar_visible(ix);
+        let playing = self.panes[ix].playing();
+        // Read right to left, the left button goes on and the right one back.
+        let rtl = self.reads_rtl(ix);
+        let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
+        vec![
+            bar_button(shown, format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx)))
+                .into_any_element(),
+            bar_button(
+                shown,
+                format!("play-{ix}").into(),
+                if playing { Icon::Pause } else { Icon::Play },
+                18.0,
+                "help.play",
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let Some(p) = this.panes.get_mut(ix) else { return };
+                p.play_pause();
+                cx.notify();
+            }))
+            .into_any_element(),
+            bar_button(shown, format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.step_by_hand(ix, this.screen_step(ix, true), cx)))
+                .into_any_element(),
+        ]
+    }
+
+    /// The time of the video in pane `ix`, its seek bar and length, and the A-B loop.
+    fn video_time(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let mut out: Vec<AnyElement> = Vec::new();
+        let (pos, dur) = pane.time;
+        out.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
+        out.push(self.seek_bar(ix, cx));
+        out.push(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element());
+        // A-B loop, right of the length: on (A and B marks on the seek
+        // bar to drag), then off. Lit while on.
+        let on = pane.ab.is_some();
+        out.push(
+            text_button(("ab", ix))
+                .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.ab"))))
+                .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
+                .child("A-B")
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
+                .into_any_element(),
+        );
+        // The speed: a button opening the speeds where there is room
+        // (with the sound's controls), else only when it is not normal.
+        if pane.speed != 1.0 && !bar_fits(true, has_tracks(pane), w).0 {
+            out.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
+        }
+        out
+    }
+
+    /// The speed of what moves, which opens the speeds.
+    fn speed_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let open = self.menu_of(ix, PaneMenu::Speed);
+        text_button(("speed", ix))
+            .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
+            .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
+            .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
+            .child(format!("{}×", pane.speed))
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                this.toggle_menu(ev, ix, PaneMenu::Speed, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The page number of pane `ix`. In a book with a table of contents it opens that.
+    fn page_number(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.bar_visible(ix);
+        if self.has_contents(ix) {
+            // The page number opens the table of contents.
+            let open = self.menu_of(ix, PaneMenu::Contents);
+            return text_button(("contents", ix))
+                .drawn_as(|| "contents-button".into())
+                .when(shown && !open, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
+                .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
+                .gap(px(5.0))
+                .text_xs()
+                .text_color(gpui::rgba(0xffffffd0))
+                .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
+                .child(self.counter(ix))
+                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                    this.toggle_menu(ev, ix, PaneMenu::Contents, cx);
+                    if this.menu_of(ix, PaneMenu::Contents) {
+                        this.open_contents(ix, cx);
+                    }
+                }))
+                .into_any_element();
+        }
+        div()
+            .flex_none()
+            .min_w(px(48.0))
+            .px_2()
+            .text_color(gpui::rgba(0xffffffd0))
+            .child(self.counter(ix))
+            .into_any_element()
+    }
+
+    /// The seconds a picture stays in the slideshow, with - and + beside them.
+    fn interval_steps(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let secs = pane.interval.as_secs();
+        let step_btn = |id: SharedString, ic: Icon, tip: &'static str| {
+            div()
+                .id(id)
+                .when(shown, |d| d.tooltip(crate::ui::tip(t(tip))))
+                .size(px(24.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+                .child(icon(ic, 14.0, gpui::rgba(0xffffffd0)))
+        };
+        let step = |name: &str, ic: Icon, dir: i32| {
+            step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    // A press that repeated has stepped enough.
+                    if !this.interval_repeated
+                        && let Some(p) = this.panes.get_mut(ix)
+                    {
+                        p.step_interval(dir);
+                    }
+                    cx.notify();
+                }))
+                // Held down: keeps stepping (see hold_interval).
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.hold_interval(ix, dir, cx)))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
+        };
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .h(px(30.0))
+            .rounded_full()
+            .bg(gpui::rgba(0xffffff12))
+            .child(step("slower", Icon::Minus, -1))
+            .child(icon(Icon::Timer, 14.0, gpui::rgba(0xffffffb0)))
+            .child(div().w(px(36.0)).text_center().child(tf("pane.secs", &[("n", secs.to_string())])))
+            .child(step("faster", Icon::Plus, 1))
+            .into_any_element()
+    }
+
+    /// The heart and the stars.
+    fn mark_buttons(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
+        let mut marks = vec![
+            bar_toggle(
+                shown,
+                format!("fav-{ix}").into(),
+                if fav { Icon::HeartFill } else { Icon::Heart },
+                fav,
+                Some("help.fav"),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(i) = this.mark_target(ix) {
+                    this.toggle_favorite(i, cx);
+                }
+            }))
+            .into_any_element(),
+        ];
+        if let Some(i) = pane.current() {
+            marks.push(self.star_row(ix, self.lib.rating(i), cx));
+        }
+        marks
+    }
+
+    /// The play order, one button through them in turn: in order, shuffled,
+    /// round and round, and for a video that one again and again. Play
+    /// starts and stops the pictures.
+    /// None of the three is "on": its icon says which it is, unlit.
+    fn order_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let (order_icon, order_tip) = match pane.mode(pane.video.is_some()) {
+            crate::pane::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
+            crate::pane::PlayOrder::Shuffle => (Icon::Shuffle, "help.shuffle"),
+            crate::pane::PlayOrder::Loop => (Icon::Repeat, "help.order"),
+            crate::pane::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
+        };
+        bar_toggle(shown, format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.cycle_play_order(ix, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// Whether one picture fades into the next.
+    fn fade_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.bar_visible(ix);
+        bar_toggle(shown, format!("fade-{ix}").into(), Icon::Fade, self.fade, Some("tip.fade"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.fade ^= true;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// Opens the video's sound and subtitle tracks.
+    fn tracks_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.bar_visible(ix);
+        let open = self.menu_of(ix, PaneMenu::Tracks);
+        bar_toggle(shown, format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                this.toggle_menu(ev, ix, PaneMenu::Tracks, cx);
+            }))
+            .into_any_element()
+    }
+
+    /// The speaker: a click mutes; resting on it brings up the volume
+    /// above it (see volume_column), and the wheel over either turns
+    /// it up or down.
+    fn speaker(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let shown = self.bar_visible(ix);
+        let muted = pane.muted || pane.volume <= 0.0;
+        div()
+            .id(("speaker", ix))
+            .relative()
+            .flex_none()
+            // Moving over it is not moving over the pane, which would
+            // close the volume (see pointer_moved).
+            .occlude()
+            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                // Not under an open menu of the bar, which would cover it.
+                let menu = this.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
+                if *hovered && !menu && this.vol_open != Some(ix) {
+                    this.vol_open = Some(ix);
+                    cx.notify();
+                }
+            }))
+            .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+            .child(
+                bar_toggle(
+                    shown,
+                    format!("mute-{ix}").into(),
+                    if muted { Icon::Mute } else { Icon::Volume },
+                    false,
+                    // The volume above it says what it is; the tip
+                    // would cover the seek bar under it.
+                    (self.vol_open != Some(ix)).then_some("help.mute"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
+            )
+            .children((self.vol_open == Some(ix)).then(|| self.volume_column(ix, cx)))
+            .into_any_element()
     }
 
     /// The seek bar of video pane `ix`, with what was watched most, the
