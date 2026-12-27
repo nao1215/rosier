@@ -125,7 +125,7 @@ To have your library move like this, set "Video thumbnails" to "Move them all" i
 | Move them all, with 54 videos on screen | 7 threads, 10 while it scrolls | 1.3 GB, 1.6 GB while it scrolls |
 | Move them all, with Less memory on, about 9 at a time | 2 threads | 0.4 GB |
 
-Measured with 1080p videos on a CPU with 32 threads. rosier plays as many at once as your PC can take, and the others wait for their turn. With 8 threads that is about 45.
+This was measured with videos of about 1300x900 on a CPU with 32 threads. rosier plays as many at once as your PC can take, which is 20 full HD videos with 8 threads. The others wait for their turn.
 
 | Video | The frame under the pointer on the seek bar |
 |:--|:--|
