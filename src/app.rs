@@ -508,6 +508,8 @@ pub struct Rosier {
     pub(crate) interval_repeated: bool,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
+    /// The user chose how many panes there are in this run.
+    pub(crate) split_chosen: bool,
     pub(crate) panes: Vec<Pane>,
     pub(crate) focused: usize,
     pub(crate) rng: Rng,
@@ -777,6 +779,7 @@ impl Rosier {
             interval_held: None,
             interval_repeated: false,
             split_side: false,
+            split_chosen: false,
             panes: vec![Pane::empty()],
             focused: 0,
             rng: Rng::seeded(),

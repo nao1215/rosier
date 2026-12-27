@@ -95,8 +95,9 @@ impl Rosier {
 
     /// Writes the session when it changed since the last write.
     ///
-    /// While a pane shows a folder only looked at, the panes from before stay
-    /// for the next start, and only the settings are written. In private mode
+    /// While a pane shows a folder only looked at, what the panes showed before
+    /// stays for the next start, and only the settings are written, with how many
+    /// panes there are if the user chose that. In private mode
     /// all else stays as it was before, and only what the settings window sets
     /// is written.
     pub(crate) fn save_session(&mut self) {
@@ -110,11 +111,17 @@ impl Rosier {
         let mut now = self.session();
         if self.panes.iter().any(|p| self.looking_at(p)) {
             let before = Session::parse(&self.saved_session, self.session());
-            now.split = before.split;
-            now.split_side = before.split_side;
             now.in_player = before.in_player;
-            now.focused = before.focused;
-            now.panes = before.panes;
+            if self.split_chosen {
+                // Each pane left has what was in its place.
+                let was = |p: &Pane| before.panes.get(p.place).cloned().flatten();
+                now.panes = self.panes.iter().map(was).collect();
+            } else {
+                now.split = before.split;
+                now.split_side = before.split_side;
+                now.focused = before.focused;
+                now.panes = before.panes;
+            }
         }
         self.write_session(now.to_text());
     }
