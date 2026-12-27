@@ -456,3 +456,22 @@ fn the_tiles_start_together(cx: &mut TestAppContext) {
     }
     panic!("they never start");
 }
+
+/// Videos play on while their tiles change size, and their frames take the new
+/// one. Each change opened all of them again.
+#[gpui::test]
+fn videos_play_on_as_their_tiles_change_size(cx: &mut TestAppContext) {
+    let Some(mut h) = videos_that_move(cx, "tiles-resized", &CLIPS, 3 * HD) else { return };
+    let shown = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
+    ticks_until(&mut h, "all three play", |r| shown(r) == 3);
+    let plays = h.read(|r| r.moving_tiles.last_id());
+    for side in [170.0, 190.0, 210.0] {
+        h.update(|r, cx| {
+            r.tile_size = side;
+            cx.notify();
+        });
+        ticks(&mut h, 4);
+    }
+    assert!(h.read(|r| r.moving_tiles.plays.iter().all(|p| p.drawn_for() == r.tile_size_of(p.entry).1)));
+    assert_eq!(h.read(|r| (shown(r), r.moving_tiles.last_id())), (3, plays), "none was opened again");
+}
