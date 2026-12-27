@@ -891,7 +891,11 @@ impl Rosier {
                 s.in_player = false;
             }
             let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
-            this.sync_note = Some(i18n::tf("status.source_missing", &[("name", name)]));
+            this.sync_note = Some(if this.settings.hide_file_names {
+                i18n::t("pane.reason_missing").to_string()
+            } else {
+                i18n::tf("status.source_missing", &[("name", name)])
+            });
         }
         if let Some(f) = file {
             this.restore = None;
@@ -1223,7 +1227,7 @@ impl Rosier {
         }
         let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let file = paths.iter().find(|p| p.is_file() && crate::media::kind_of(p).is_some());
-        let covered = |p: &std::path::Path| db::covered(&self.lib.sources, p);
+        let covered = |p: &std::path::Path| db::source_of(&self.lib.sources, p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
         // in the library for good. It is shown as far as the library has it.
