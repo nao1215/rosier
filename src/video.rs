@@ -636,11 +636,11 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm");
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         let frame = |threads: &str| {
             let opts: Vec<_> =
                 LIGHT.iter().map(|&(k, v)| if k == "zimg-threads" { (k, threads) } else { (k, v) }).collect();
-            let (video, rx) = Video::open(&clip, true, 1.0, &opts, (150, 90), (true, false)).unwrap();
+            let (video, rx) = Video::open(&clip, true, 1.0, &opts, (48, 30), (true, false)).unwrap();
             video.set_paused(true);
             loop {
                 if let Msg::Frame { image, .. } = rx.recv_blocking().unwrap() {
@@ -649,7 +649,9 @@ mod tests {
             }
         };
         let (one, four) = (frame("1"), frame("4"));
-        assert_eq!((one.width, one.height), (four.width, four.height));
+        // Half the video's size, with its shape.
+        assert_eq!((one.width, one.height, four.width, four.height), (48, 32, 48, 32));
+        assert!(one.pixels.iter().max() > one.pixels.iter().min(), "it has something to compare");
         assert!(one.pixels == four.pixels);
     }
 
