@@ -390,9 +390,15 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
             let two = r.panes.get(ix).filter(|p| p.book.is_none()).and_then(|_| r.book_view(ix));
             two.is_some_and(|(two, _)| two.iter().any(|e| e.path == file))
         };
+        // A RAW file is under its JPEG then, if that came since it was opened.
+        let its_jpeg = |ix: usize, raw: &Path| {
+            let raw = r.lib.find(raw).filter(|_| r.settings.raw_with_jpeg);
+            raw.and_then(|i| r.lib.jpeg_beside(i)).is_some_and(|jpeg| r.panes[ix].current() == Some(jpeg))
+        };
         let shown = |(ix, s): (usize, &Option<Shown>)| {
             s.as_ref().is_none_or(|s| {
-                (file(ix).as_ref() == Some(&s.file) || beside(ix, &s.file)) && (s.page.is_none() || page(ix) == s.page)
+                (file(ix).as_ref() == Some(&s.file) || beside(ix, &s.file) || its_jpeg(ix, &s.file))
+                    && (s.page.is_none() || page(ix) == s.page)
             })
         };
         r.panes.len() == before.panes
@@ -966,7 +972,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let ix = h.read(|r| r.focused);
                 let book = |r: &Rosier| r.panes[ix].current().is_some_and(|i| r.lib.entries[i].kind == Kind::Book);
                 if !fast || h.read(book) {
-                    h.wait_for(|r| r.panes[ix].on_screen().then_some(()));
+                    h.wait_for(|r| (r.panes[ix].on_screen() || r.strip_at(ix).is_some()).then_some(()));
                 }
             };
             hold(h);
