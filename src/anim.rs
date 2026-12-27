@@ -42,20 +42,26 @@ pub fn decode(data: &[u8], max_long: u32) -> Result<Option<Animation>> {
 /// The viewer shows it while the rest is decoded. One frame past it is read, to
 /// tell an animation from a still.
 pub fn first(data: &[u8], max_long: u32) -> Result<Option<(Bgra, (u32, u32))>> {
-    let Some((mut frames, _)) = frames_of(data)? else { return Ok(None) };
+    let Some((mut frames, _, turned)) = frames_of(data)? else { return Ok(None) };
     let Some(frame) = frames.next() else { return Ok(None) };
     let buf = frame?.into_buffer();
     if frames.next().is_none() {
         return Ok(None);
     }
-    let full = buf.dimensions();
-    let b = Bgra::from_rgba(full.0, full.1, buf.into_raw());
+    let (w, h) = buf.dimensions();
+    let b = crate::orient::apply(Bgra::from_rgba(w, h, buf.into_raw()), turned);
+    let full = (b.width, b.height);
     Ok(Some((fit(b, max_long.min(full.0.max(full.1)))?, full)))
 }
 
-/// The frames of an animated GIF, WebP or PNG, and the delay in ms under which
-/// a frame plays at 100 ms. None for other formats and for a still WebP or PNG.
-fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
+/// The EXIF orientation the picture is stored with, or 1.
+fn orientation(d: &mut impl image::ImageDecoder) -> u8 {
+    d.orientation().map_or(1, image::metadata::Orientation::to_exif)
+}
+
+/// The frames of an animated GIF, WebP or PNG, the delay in ms under which a
+/// frame plays at 100 ms, and the EXIF orientation they are stored with. None for other formats and for a still WebP or PNG.
+fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64, u8)>> {
     use image::ImageDecoder as _;
     // The screen and one frame, which a GIF can say is larger than that.
     let mut limits = image::Limits::no_limits();
@@ -72,28 +78,30 @@ fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64)>> {
                 return Ok(None);
             }
             d.set_limits(limits)?;
-            (d.into_frames(), GIF_FLOOR_MS)
+            (d.into_frames(), GIF_FLOOR_MS, 1)
         }
         Ok(image::ImageFormat::WebP) => {
-            let d = image::codecs::webp::WebPDecoder::new(cursor)?;
+            let mut d = image::codecs::webp::WebPDecoder::new(cursor)?;
             if !d.has_animation() || over(d.dimensions()) {
                 return Ok(None);
             }
-            (d.into_frames(), GIF_FLOOR_MS)
+            let turned = orientation(&mut d);
+            (d.into_frames(), GIF_FLOOR_MS, turned)
         }
         Ok(image::ImageFormat::Png) => {
-            let d = image::codecs::png::PngDecoder::new(cursor)?;
+            let mut d = image::codecs::png::PngDecoder::new(cursor)?;
             if over(d.dimensions()) || !d.is_apng()? {
                 return Ok(None);
             }
-            (d.apng()?.into_frames(), APNG_FLOOR_MS)
+            let turned = orientation(&mut d);
+            (d.apng()?.into_frames(), APNG_FLOOR_MS, turned)
         }
         _ => return Ok(None),
     }))
 }
 
 fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Animation>> {
-    let Some((frames, floor_ms)) = frames_of(data)? else { return Ok(None) };
+    let Some((frames, floor_ms, turned)) = frames_of(data)? else { return Ok(None) };
     let mut out: Vec<(Bgra, Duration)> = Vec::new();
     let (mut long, mut bytes, mut full) = (max_long, 0, (0, 0));
     for frame in frames.take(MAX_FRAMES) {
@@ -106,8 +114,9 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
         };
         let delay = shown_for(frame.delay(), floor_ms);
         let buf = frame.into_buffer();
-        full = buf.dimensions();
-        let b = Bgra::from_rgba(full.0, full.1, buf.into_raw());
+        let (w, h) = buf.dimensions();
+        let b = crate::orient::apply(Bgra::from_rgba(w, h, buf.into_raw()), turned);
+        full = (b.width, b.height);
         long = long.min(full.0.max(full.1));
         let b = fit(b, long)?;
         bytes += b.pixels.len();
@@ -370,5 +379,26 @@ pub(crate) mod tests {
         assert_eq!(ms(20, 1), 20.0);
         assert_eq!(ms(39, 2), 100.0);
         assert_eq!(ms(0, 1), 100.0);
+    }
+
+    /// An animated PNG that says how to turn it plays upright, as its thumbnail
+    /// shows it.
+    #[test]
+    fn an_animated_png_plays_upright() {
+        let mut data = apng(2, 40, 20, 50);
+        let exif = b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        let mut chunk = (exif.len() as u32).to_be_bytes().to_vec();
+        chunk.extend_from_slice(b"eXIf");
+        chunk.extend_from_slice(exif);
+        let mut crc = flate2::Crc::new();
+        crc.update(&chunk[4..]);
+        chunk.extend_from_slice(&crc.sum().to_be_bytes());
+        // Right after the header.
+        data.splice(33..33, chunk);
+        let a = decode(&data, 1000).unwrap().unwrap();
+        assert_eq!((a.full, a.frames.len()), ((20, 40), 2));
+        assert!(a.frames.iter().all(|(b, _)| (b.width, b.height) == (20, 40)));
+        let (b, full) = first(&data, 1000).unwrap().unwrap();
+        assert_eq!((b.width, b.height, full), (20, 40, (20, 40)));
     }
 }

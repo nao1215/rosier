@@ -1334,6 +1334,7 @@ impl Rosier {
             self.scope = Scope::All;
         }
         let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
+        let dir_asked = dir.clone();
         let gone = move |this: &mut Self, files: Vec<crate::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
@@ -1347,7 +1348,12 @@ impl Rosier {
             this.watch_unsaved.retain(|id, _| !ids.contains(id));
             this.heat_unsaved.retain(|id| !ids.contains(id));
         };
-        self.change_db(move |conn| db::remove_source(conn, id), gone, cx);
+        // Another rosier may have taken it out, and added one that has its number.
+        let same = move |s: &db::Source| s.id == id && dir_asked.as_ref() == Some(&s.path);
+        let remove = move |conn: &rusqlite::Connection| {
+            if db::sources(conn)?.iter().any(same) { db::remove_source(conn, id) } else { Ok(Vec::new()) }
+        };
+        self.change_db(remove, gone, cx);
     }
 
     /// Whether pane `ix` shows its current item, so stars and favorites given

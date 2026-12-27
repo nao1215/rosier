@@ -637,3 +637,22 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.side_cursor.as_ref())), "on no row");
 }
+
+/// The answer to "remove this folder?" is about that folder, though another
+/// rosier took it out meanwhile and added one that has its number now.
+#[gpui::test]
+fn removing_a_folder_leaves_one_with_its_number_alone(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (id, path) = h.read(|r| (r.lib.sources[0].id, r.lib.sources[0].path.clone()));
+    let other = h._dir.0.join("other");
+    picture(&other.join("a.png"), 20, 20, 1);
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    crate::db::remove_source(&conn, id).unwrap();
+    crate::db::add_source(&conn, &other).unwrap();
+    let now = crate::db::sources(&conn).unwrap();
+    assert!(now.len() == 1 && now[0].id == id && now[0].path != path, "{now:?}");
+    h.update(|r, cx| r.remove_source(id, cx));
+    h.settle();
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!(crate::db::sources(&conn).unwrap().len(), 1);
+}

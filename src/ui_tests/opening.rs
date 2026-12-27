@@ -744,3 +744,29 @@ fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppCon
     assert_eq!(h.read(|r| shown(r, 0)), Some(first), "pane 1 still shows its picture");
     assert_eq!(h.read(|r| shown(r, 1)), Some(other.canonicalize().unwrap()));
 }
+
+/// A picture in a folder hidden from the library opens when it is dropped. The
+/// drop used to wait, and opened it once the folder was shown again.
+#[gpui::test]
+fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let pngs = h.read(|r| r.lib.sources[0].path.join("pngs"));
+    let file = h.read(|r| r.lib.entries.iter().find(|e| e.path.starts_with(&pngs)).unwrap().path.clone());
+    h.update(|r, cx| r.set_hidden(pngs.clone(), true, cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.excluded.len() == 1).then_some(())).is_some());
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
+    assert!(h.wait_frame(0));
+    let shown = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    assert_eq!(h.read(shown), Some(file.clone()));
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(shown), Some(file.clone()), "still shown after the scan");
+    // Shown in the library again, it is there once.
+    h.update(|r, cx| r.set_hidden(pngs.clone(), false, cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.excluded.is_empty()).then_some(())).is_some());
+    h.settle();
+    assert_eq!(h.read(shown), Some(file.clone()));
+    assert_eq!(h.read(|r| r.lib.entries.iter().filter(|e| e.path == file).count()), 1);
+    assert_eq!(h.read(|r| r.lib.entries.len()), 11);
+}

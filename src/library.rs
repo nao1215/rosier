@@ -383,13 +383,10 @@ impl Looked {
         Looked { dirs: self.dirs.iter().filter(|d| dirs.contains(d)).cloned().collect(), entries: Arc::new(entries) }
     }
 
-    /// Without the folders that `sources` hold. Once a scan of those took
+    /// Without the folders that `sources` hold and `hidden` does not. Once a scan of those took
     /// their files in, the library's own entries are the ones to show.
-    pub fn without_held(&self, sources: &[Source]) -> Looked {
-        // A folder the library's scan leaves out (hidden, rosier's own) stays
-        // looked at: the scan did not read it.
-        let held =
-            |d: &Path| sources.iter().any(|s| d.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, d));
+    pub fn without_held(&self, sources: &[Source], hidden: &[PathBuf]) -> Looked {
+        let held = |d: &Path| held_by(sources, hidden, d);
         if !self.dirs.iter().any(|d| held(d)) {
             return self.clone();
         }
@@ -397,6 +394,14 @@ impl Looked {
         let entries = self.entries.iter().filter(|e| e.path.parent().is_some_and(|p| !held(p))).cloned().collect();
         Looked { dirs, entries: Arc::new(entries) }
     }
+}
+
+/// Whether one of `sources` holds `path` and shows it. Not one the scan leaves
+/// out (its name begins with a dot, or it is rosier's own), nor one in a folder
+/// the user hid (`hidden`). Those are looked at.
+pub fn held_by(sources: &[Source], hidden: &[PathBuf], path: &Path) -> bool {
+    !hidden.iter().any(|x| path.starts_with(x))
+        && sources.iter().any(|s| path.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, path))
 }
 
 /// Gives the files of a folder looked at their ids (see `with_visit`).
@@ -1791,9 +1796,9 @@ pub(crate) mod tests {
         // that one stays looked at.
         let ab = ab.with(dir("b/.kept"), files(&["b/.kept/1.jpg"]));
         let source = |p: PathBuf| vec![Source { id: 1, path: p }];
-        holds(&ab.without_held(&source(dir("b"))), &["a", "b/.kept"], &["a/1.jpg", "b/.kept/1.jpg"]);
+        holds(&ab.without_held(&source(dir("b")), &[]), &["a", "b/.kept"], &["a/1.jpg", "b/.kept/1.jpg"]);
         holds(
-            &ab.without_held(&source(dir("z"))),
+            &ab.without_held(&source(dir("z")), &[]),
             &["a", "b", "b/.kept"],
             &["a/1.jpg", "b/.kept/1.jpg", "b/1.jpg", "b/2.jpg"],
         );

@@ -81,12 +81,11 @@ impl Rosier {
                 let elsewhere = db::private_elsewhere(&conn, &own)?;
                 let shown_here = |p: &std::path::Path| !elsewhere.iter().any(|d| p.starts_with(d));
                 // A file no library folder holds is only looked at, with
-                // the rest of its folder. So is one the library's scan leaves
-                // out (a hidden folder, rosier's own): put in, it was gone
-                // again after the scan.
-                let held = |f: &std::path::Path, sources: &[db::Source]| {
-                    sources.iter().any(|s| f.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, f))
-                };
+                // the rest of its folder. So is one the library leaves out (a
+                // folder the user hid, one with a dot, rosier's own): put in,
+                // it was gone again after the scan.
+                let hidden = db::excluded_here(&conn, &elsewhere)?;
+                let held = |f: &std::path::Path, sources: &[db::Source]| crate::library::held_by(sources, &hidden, f);
                 let mut looked = looked;
                 if let Some(f) = &file {
                     let mut sources = db::sources(&conn)?;
@@ -95,7 +94,7 @@ impl Rosier {
                         db::add_file(&conn, f)?;
                         if let Some(e) = db::visible_item(&conn, f)?.filter(|e| e.kind == Kind::Image) {
                             let index = Index::build(&sources, vec![e]);
-                            let early = (sources, index, db::favorites(&conn)?, db::excluded(&conn)?, None);
+                            let early = (sources, index, db::favorites(&conn)?, hidden.clone(), None);
                             let _ = first_tx.send(early).await;
                         }
                     } else if let Some(dir) = f.parent().filter(|_| !looked.entries().iter().any(|e| e.path == *f)) {
@@ -111,8 +110,7 @@ impl Rosier {
                         if !files.is_empty() {
                             looked = looked.with(dir.to_path_buf(), crate::library::visit_entries(files));
                             let index = Index::build(&sources, looked.entries().to_vec());
-                            let early =
-                                (sources, index, db::favorites(&conn)?, db::excluded(&conn)?, Some(looked.clone()));
+                            let early = (sources, index, db::favorites(&conn)?, hidden.clone(), Some(looked.clone()));
                             let _ = first_tx.send(early).await;
                         }
                     }
@@ -143,7 +141,7 @@ impl Rosier {
                     sources,
                     index,
                     favorites: db::favorites(&conn)?,
-                    excluded: db::excluded(&conn)?,
+                    excluded: db::excluded_here(&conn, &elsewhere)?,
                     hidden: db::hidden_items(&conn)?,
                     watch,
                     heat,
