@@ -451,9 +451,9 @@ impl Rosier {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
         self.save(Mark::Hidden(id, on));
         // A pane it was asked for in while hidden has it as any other now.
-        let path = self.lib.path(i);
+        let path = self.lib.path(i).filter(|_| crate::library::kept(id));
         let panes = self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane));
-        for p in panes.filter(|p| p.asked.as_deref() == path) {
+        for p in panes.filter(|p| path.is_some() && p.asked.as_deref() == path) {
             p.asked = None;
         }
         for raw in self.raws_with(i) {
