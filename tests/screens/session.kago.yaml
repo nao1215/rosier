@@ -90,3 +90,39 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1500ms}
       - shot: after-restart
+
+  # Two pictures side by side, left from the library. Started again rosier is
+  # in the library, and a picture opened there comes up beside the other one.
+  - name: resume-beside
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: home
+      - key: right
+      - key: right
+      - key: enter
+      - key: '2'
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The second pane waits for a picture and takes the next one.
+      - key: right
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - restart: {}
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: end
+      - key: left
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 110]
+      - move: [640, 100]
+      - wait: {delay: 300ms}
+      - shot: opened-beside
