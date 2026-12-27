@@ -55,6 +55,22 @@ fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
     .collect()
 }
 
+/// A note over a pane `w` wide, below the top bar.
+fn note_label(note: impl IntoElement, w: f32) -> gpui::Div {
+    div().absolute().left_0().top(px(72.0)).w(px(w)).flex().justify_center().child(
+        div()
+            .max_w(px((w - 32.0).max(80.0)))
+            .px_3()
+            .py_1()
+            .rounded(px(theme::RADIUS))
+            .bg(gpui::rgba(0x000000b0))
+            .text_sm()
+            .text_color(gpui::white())
+            .truncate()
+            .child(note),
+    )
+}
+
 impl Rosier {
     /// Makes pane `ix`'s picture `factor` times as large around `at` in the
     /// window, for Ctrl + wheel or a pinch. A video stays as it is.
@@ -952,10 +968,68 @@ impl Rosier {
             crate::pointer::hide(cx);
         }
         let pane = &self.panes[ix];
-        let group: SharedString = format!("pane-{ix}").into();
         let focused = ix == self.focused && self.panes.len() > 1;
+        let mut root = self.pane_frame(ix, w, h, cx);
 
-        let mut root = div()
+        if pane.source.is_none() {
+            return root
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    primary_button(("pane-pick", ix), t("pane.empty.pick"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
+                )
+                .children(self.hidden_note(ix, w, cx))
+                .children(focused.then(focus_ring))
+                .into_any_element();
+        }
+
+        // Media, fitted and centered; a column of pages for vertical scroll.
+        let (layers, column) = self.pane_layers(ix, w, h);
+        // A video frame that waited for this one to be drawn goes up next.
+        if let Some(generation) = pane.frame_to_put_up() {
+            Self::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
+        }
+        if column || !layers.is_empty() {
+            root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
+            if !column && pane.has_motion {
+                root = root.children(self.live_chip(ix, cx));
+            }
+            root = root.children(self.ribbon(ix, w, &layers, column, cx));
+        } else {
+            // Can't open it: why, and which file (or, still loading, that).
+            root = root.child(
+                div().absolute().size_full().flex().items_center().justify_center().child(self.why_empty(ix, w)),
+            );
+        }
+
+        if let Some((image, b)) = self.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
+            root = root.child(magnifier(image, *b));
+        }
+
+        // Where a step by hand landed, for a moment: below the top bar, so
+        // it shows whether or not the bars are out.
+        if let Some(note) = self.hidden_note(ix, w, cx) {
+            root = root.child(note);
+        } else if let Some(note) = self.note_over(ix) {
+            root = root.child(note_label(note, w));
+        }
+        if let Some(panel) = self.info_panel(ix, w, cx) {
+            root = root.child(panel);
+        }
+        if self.panes.len() == 1 && self.bar_visible(ix) {
+            root = root.child(self.glass_controls(ix, w, h, cx));
+        }
+        root.children(focused.then(focus_ring)).into_any_element()
+    }
+
+    /// The frame of pane `ix`, which hears the pointer over it.
+    fn pane_frame(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let pane = &self.panes[ix];
+        let group: SharedString = format!("pane-{ix}").into();
+
+        div()
             .id(("pane", ix))
             .group(group)
             // A file dropped on a pane plays there.
@@ -1046,140 +1120,87 @@ impl Rosier {
             // button let go anywhere ends it: over the filmstrip or the
             // controls, which keep the pointer from the pane, the picture
             // stopped and the drag stayed held.
-            .child(self.pan_drag_follower(ix, cx));
+            .child(self.pan_drag_follower(ix, cx))
+    }
 
-        if pane.source.is_none() {
-            return root
+    /// A book's bookmark, as in Kindle: a ribbon hanging from the
+    /// top edge of the pages, at the corner the book opens from (the
+    /// left reading right to left). It shows with the bars only, so
+    /// reading and a slideshow have the page to themselves: white
+    /// with an outline, a click sets it; pink once set. Both let a
+    /// little of the page through.
+    fn ribbon(&self, ix: usize, w: f32, layers: &[Layer], column: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pane = &self.panes[ix];
+        if pane.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
+            return None;
+        }
+        let marked = self.view_bookmarked(ix);
+        let rtl = pane.layout.is_some_and(|l| l.rtl);
+        // In vertical scroll, the column's top corner.
+        let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
+            Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+            None => (
+                layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+                layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+            ),
+        };
+        let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
+        let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
+        let shape = |ic: Icon, color: gpui::Rgba| {
+            icon(ic, RIBBON_H, color).w(px(RIBBON_W)).h(px(RIBBON_H)).absolute().top_0().left_0()
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("ribbon-{ix}")))
+                .floats_as(|| "ribbon".into())
+                .absolute()
+                .left(px(x))
+                .top(px(top))
+                .w(px(RIBBON_W))
+                .h(px(RIBBON_H))
+                .cursor_pointer()
+                // Not occluded: that takes the hover from the
+                // pane, whose bars (and this ribbon) then went
+                // away before the click. The press and the click
+                // stay here instead, so they turn no page.
+                .keeps_presses()
+                .tooltip(crate::ui::tip(t(tip)))
+                .opacity(RIBBON_OPACITY)
+                .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
+                .when(!marked, |d| {
+                    d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
+                        .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_bookmark(ix, cx);
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// Why pane `ix` shows nothing, and which file that is, or that it is loading.
+    fn why_empty(&self, ix: usize, w: f32) -> gpui::Div {
+        let pane = &self.panes[ix];
+        match &pane.error {
+            Some(error) => div()
                 .flex()
+                .flex_col()
                 .items_center()
-                .justify_center()
-                .child(
-                    primary_button(("pane-pick", ix), t("pane.empty.pick"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
-                )
-                .children(self.hidden_note(ix, w, cx))
-                .children(focused.then(focus_ring))
-                .into_any_element();
-        }
-
-        // Media, fitted and centered; a column of pages for vertical scroll.
-        let (layers, column) = self.pane_layers(ix, w, h);
-        // A video frame that waited for this one to be drawn goes up next.
-        if let Some(generation) = pane.frame_to_put_up() {
-            Self::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
-        }
-        if column || !layers.is_empty() {
-            root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
-            if !column && pane.has_motion {
-                root = root.children(self.live_chip(ix, cx));
-            }
-            // A book's bookmark, as in Kindle: a ribbon hanging from the
-            // top edge of the pages, at the corner the book opens from (the
-            // left reading right to left). It shows with the bars only, so
-            // reading and a slideshow have the page to themselves: white
-            // with an outline, a click sets it; pink once set. Both let a
-            // little of the page through.
-            if pane.book.is_some() {
-                let marked = self.view_bookmarked(ix);
-                if self.bar_visible(ix) || self.controls_visible(ix) {
-                    let rtl = pane.layout.is_some_and(|l| l.rtl);
-                    // In vertical scroll, the column's top corner.
-                    let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
-                        Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
-                        None => (
-                            layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
-                            layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
-                            layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
-                        ),
-                    };
-                    let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
-                    let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
-                    let shape = |ic: Icon, color: gpui::Rgba| {
-                        icon(ic, RIBBON_H, color).w(px(RIBBON_W)).h(px(RIBBON_H)).absolute().top_0().left_0()
-                    };
-                    root = root.child(
-                        div()
-                            .id(SharedString::from(format!("ribbon-{ix}")))
-                            .floats_as(|| "ribbon".into())
-                            .absolute()
-                            .left(px(x))
-                            .top(px(top))
-                            .w(px(RIBBON_W))
-                            .h(px(RIBBON_H))
-                            .cursor_pointer()
-                            // Not occluded: that takes the hover from the
-                            // pane, whose bars (and this ribbon) then went
-                            // away before the click. The press and the click
-                            // stay here instead, so they turn no page.
-                            .keeps_presses()
-                            .tooltip(crate::ui::tip(t(tip)))
-                            .opacity(RIBBON_OPACITY)
-                            .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
-                            .when(!marked, |d| {
-                                d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
-                                    .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_bookmark(ix, cx);
-                            })),
-                    );
-                }
-            }
-        } else {
-            // Can't open it: why, and which file (or, still loading, that).
-            let body = match &pane.error {
-                Some(error) => div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .max_w(px((w - 32.0).max(120.0)))
-                    .child(div().text_color(theme::danger()).child(t("pane.error")))
-                    .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
-                    .children(
-                        error
-                            .name
-                            .clone()
-                            .filter(|_| !self.settings.hide_file_names)
-                            .map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
-                    ),
-                None => div().text_color(theme::text_faint()).child(t("pane.loading")),
-            };
-            root = root.child(div().absolute().size_full().flex().items_center().justify_center().child(body));
-        }
-
-        if let Some((image, b)) = self.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
-            root = root.child(magnifier(image, *b));
-        }
-
-        // Where a step by hand landed, for a moment: below the top bar, so
-        // it shows whether or not the bars are out.
-        if let Some(note) = self.hidden_note(ix, w, cx) {
-            root = root.child(note);
-        } else if let Some(note) = self.note_over(ix) {
-            root = root.child(
-                div().absolute().left_0().top(px(72.0)).w(px(w)).flex().justify_center().child(
-                    div()
-                        .max_w(px((w - 32.0).max(80.0)))
-                        .px_3()
-                        .py_1()
-                        .rounded(px(theme::RADIUS))
-                        .bg(gpui::rgba(0x000000b0))
-                        .text_sm()
-                        .text_color(gpui::white())
-                        .truncate()
-                        .child(note),
+                .gap_1()
+                .max_w(px((w - 32.0).max(120.0)))
+                .child(div().text_color(theme::danger()).child(t("pane.error")))
+                .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
+                .children(
+                    error
+                        .name
+                        .clone()
+                        .filter(|_| !self.settings.hide_file_names)
+                        .map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
                 ),
-            );
+            None => div().text_color(theme::text_faint()).child(t("pane.loading")),
         }
-        if let Some(panel) = self.info_panel(ix, w, cx) {
-            root = root.child(panel);
-        }
-        if self.panes.len() == 1 && self.bar_visible(ix) {
-            root = root.child(self.glass_controls(ix, w, h, cx));
-        }
-        root.children(focused.then(focus_ring)).into_any_element()
     }
 }
 
