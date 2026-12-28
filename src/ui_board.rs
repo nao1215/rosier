@@ -180,17 +180,6 @@ impl BoardView {
         }
     }
 
-    /// Whether a note, a heading or a name is being written.
-    #[cfg(test)]
-    pub(crate) fn writes(&self) -> bool {
-        self.writing.is_some()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn focus_handle(&self) -> FocusHandle {
-        self.focus.clone()
-    }
-
     fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.says = Some((key, Instant::now()));
         cx.notify();

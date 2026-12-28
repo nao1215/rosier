@@ -428,7 +428,7 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     std::fs::remove_file(&file).unwrap();
     b.h.update(|r, cx| {
         let turn = r.boards.turn;
-        r.board_file_found((1, turn), &away, cx)
+        r.board_file_found((1, turn), &away, cx);
     });
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
     let now = b.items()[0].clone();
@@ -550,4 +550,463 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         let mut b = b.restart(cx);
         assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done:?}");
     }
+}
+
+/// Puts more pictures in the library, `trip/img_6.jpg` to `img_9.jpg` and `other.png`.
+fn more(b: &mut Open) {
+    let dir = b.h.read(|r| r.lib.sources[0].path.clone());
+    for k in 6..10u8 {
+        picture(&dir.join(format!("trip/img_{k}.jpg")), 60, 48, k * 20);
+    }
+    picture(&dir.join("other.png"), 50, 40, 7);
+    b.h.update(|r, cx| r.rescan(cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&dir.join("other.png")).filter(|_| !r.indexing)).is_some());
+}
+
+fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
+    let book = b.h.read(|r| r.lib.sources[0].path.join(name));
+    let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
+    crate::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
+    b.h.update(|r, cx| r.rescan(cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
+    let sources: Vec<Source> = pages.iter().map(|&p| Source { path: book.clone(), page: Some(p) }).collect();
+    let n = b.items().len() + pages.len();
+    b.h.update(|r, cx| r.put_on_board(sources, None, cx));
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == n).then_some(())).is_some());
+    b.settle();
+    book
+}
+
+/// The names of what the panes show, with the pages of books.
+fn in_panes(r: &Rosier) -> Vec<Vec<String>> {
+    let name = |s: &Source| {
+        let name = s.path.file_name().unwrap().to_string_lossy();
+        s.page.map_or(name.to_string(), |p| format!("{name}#{p}"))
+    };
+    (0..r.panes.len()).map(|ix| r.sources_of_pane(ix).iter().map(name).collect()).collect()
+}
+
+fn wait_panes(b: &mut Open, want: &[&[&str]]) {
+    let want: Vec<Vec<String>> = want.iter().map(|p| p.iter().map(|s| s.to_string()).collect()).collect();
+    for _ in 0..300 {
+        b.h.update(|r, cx| r.tick(cx));
+        if b.h.read(in_panes) == want {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(b.h.read(in_panes), want);
+}
+
+fn play(b: &mut Open, ix: usize, name: &str) {
+    let i = b.h.read(|r| r.lib.find(&r.lib.sources[0].path.join(name)).unwrap());
+    b.h.update(|r, cx| r.play_in_pane(ix, i, cx));
+    b.settle();
+}
+
+/// A comic is read at page 12. Two pages of one spread and one that is skipped are
+/// compared, each in a pane of its own. Then the comic is where it was, and so is what
+/// is remembered of it.
+#[gpui::test]
+fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let book = put_pages(&mut b, "long.cbz", &[7, 8, 20]);
+    play(&mut b, 0, "long.cbz");
+    assert!(b.h.wait_for(|r| r.panes[0].book.as_ref().map(|_| ())).is_some());
+    b.h.update(|r, cx| r.go_to_page(0, 11, cx));
+    wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
+    b.h.update(|r, cx| {
+        r.note_book_pages(super::super::app::now_secs());
+        r.toggle_skip(0, 20, cx);
+    });
+    let place = |r: &Rosier| r.lib.resume_page(r.lib.find(&book).unwrap());
+    let was = b.h.read(place);
+    assert!(was.is_some());
+    for picks in [[1, 2, 3], [3, 1, 2]] {
+        b.h.update(|r, _| r.boards.picked = HashSet::from(picks));
+        b.click("board-panes");
+        wait_panes(&mut b, &[&["long.cbz#7"], &["long.cbz#8"], &["long.cbz#20"], &[]]);
+        b.h.update(|r, cx| {
+            r.note_book_pages(super::super::app::now_secs());
+            r.tick(cx);
+        });
+        assert_eq!(b.h.read(place), was, "comparing is not reading");
+    }
+    b.h.update(|r, cx| r.back_from_board(cx));
+    wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
+    assert_eq!(b.h.read(place), was);
+}
+
+/// Four panes, looked at alone in one, then three pictures compared. All four come
+/// back as they were, and the empty pane beside the three holds nothing old.
+#[gpui::test]
+fn the_panes_come_back_whole(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    more(&mut b);
+    b.h.update(|r, cx| r.set_split(4, cx));
+    for (ix, n) in ["img_0", "img_1", "img_2", "img_3"].iter().enumerate() {
+        play(&mut b, ix, &format!("trip/{n}.jpg"));
+    }
+    let four: &[&[&str]] = &[&["img_0.jpg"], &["img_1.jpg"], &["img_2.jpg"], &["img_3.jpg"]];
+    wait_panes(&mut b, four);
+    b.h.update(|r, cx| {
+        r.set_focus(2);
+        r.set_split(1, cx);
+    });
+    wait_panes(&mut b, &[&["img_2.jpg"]]);
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg", "trip/img_6.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"], &["img_6.jpg"], &[]]);
+    // Adding all panes adds nothing that is not seen, and other numbers of panes
+    // bring nothing old.
+    let before = b.items().len();
+    b.h.update(|r, cx| {
+        r.panes_to_board(cx);
+        r.set_split(1, cx);
+        r.set_split(4, cx);
+    });
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"], &["img_6.jpg"], &[]]);
+    assert_eq!(b.items().len(), before);
+    // Closed now, rosier starts with what was there before.
+    b.h.update(|r, _| r.save_session());
+    b.h.update(|r, cx| {
+        r.set_focus(1);
+        r.back_from_board(cx);
+    });
+    wait_panes(&mut b, &[&["img_2.jpg"]]);
+    b.h.update(|r, cx| r.set_split(4, cx));
+    wait_panes(&mut b, four);
+}
+
+/// Closed while pictures of the board have the panes, rosier starts with what was
+/// there before.
+#[gpui::test]
+fn a_restart_while_comparing_brings_back_the_panes(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    play(&mut b, 0, "trip/img_3.jpg");
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
+    b.h.update(|r, _| r.save_session());
+    let mut b = b.restart(cx);
+    wait_panes(&mut b, &[&["img_3.jpg"]]);
+}
+
+/// Something opened from the library while comparing stays, as Back would take it away.
+#[gpui::test]
+fn opening_another_file_ends_the_comparison(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    more(&mut b);
+    play(&mut b, 0, "trip/img_3.jpg");
+    b.put(&["trip/img_4.jpg"]);
+    b.keys("p");
+    wait_panes(&mut b, &[&["img_4.jpg"]]);
+    play(&mut b, 0, "trip/img_7.jpg");
+    assert!(b.h.read(|r| r.boards.before.is_none()));
+    b.h.update(|r, _| r.save_session());
+    let mut b = b.restart(cx);
+    wait_panes(&mut b, &[&["img_7.jpg"]]);
+}
+
+/// What private mode's board put in the panes goes with the mode, and is in no file.
+#[gpui::test]
+fn a_private_comparison_leaves_nothing(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    play(&mut b, 0, "trip/img_3.jpg");
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    wait_panes(&mut b, &[&["img_3.jpg"]]);
+    b.h.update(|r, _| r.save_session());
+    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(&r.db_path)).unwrap());
+    assert!(!file.contains("img_4") && !file.contains("img_5"), "{file}");
+}
+
+/// A note begun on private mode's board is not written on the usual one, and a
+/// board deleted as the mode begins does not bring the usual one in.
+#[gpui::test]
+fn what_private_mode_began_stays_there(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let usual = b.items();
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    b.put(&["trip/img_1.jpg"]);
+    b.keys("n");
+    b.board.simulate_input("nobody is to read this");
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    b.draw();
+    b.keys("enter");
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    b.settle();
+    assert_eq!(b.items(), usual);
+    b.h.update(|r, cx| {
+        r.new_board(cx);
+        r.delete_board(cx);
+        r.toggle_private(cx);
+    });
+    b.settle();
+    assert!(b.h.read(|r| r.boards.private() && r.boards.board.items().is_empty()));
+    b.put(&["trip/img_2.jpg"]);
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    assert_eq!(b.items(), usual);
+}
+
+/// Each board keeps what can be undone on it while another shows, and the padlock
+/// keeps the board from being deleted.
+#[gpui::test]
+fn each_board_has_its_own_undo(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg", "trip/img_1.jpg"]);
+    let (first, was) = (b.h.read(|r| r.boards.current().unwrap()), b.items());
+    b.h.update(|r, cx| r.on_board(|b| b.board.empty(), cx));
+    b.h.update(|r, cx| r.new_board(cx));
+    b.put(&["trip/img_2.jpg"]);
+    b.h.update(|r, cx| r.show_board(first, cx));
+    b.settle();
+    assert!(b.items().is_empty());
+    b.keys("ctrl-z");
+    assert_eq!(b.items(), was);
+    b.keys("z");
+    b.h.update(|r, cx| r.delete_board(cx));
+    assert_eq!(b.h.read(|r| r.boards.list.len()), 2);
+}
+
+/// A drop goes to the board it was dropped on, also when another shows before its
+/// files are read.
+#[gpui::test]
+fn a_drop_stays_with_its_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let first = b.h.read(|r| r.boards.current().unwrap());
+    let dir = b.h.read(|r| r.lib.sources[0].path.clone());
+    let new = (1..6).map(|k| Source { path: dir.join(format!("trip/img_{k}.jpg")), page: None }).collect();
+    b.h.update(|r, cx| {
+        r.put_on_board(new, None, cx);
+        r.new_board(cx);
+    });
+    b.settle();
+    assert!(b.items().is_empty());
+    b.h.update(|r, cx| r.show_board(first, cx));
+    b.settle();
+    assert_eq!(b.items().len(), 6);
+    let order: Vec<_> = b.items().iter().map(|i| i.source.clone().unwrap().path).collect();
+    assert!(order.is_sorted(), "{order:?}");
+    let mut b = b.restart(cx);
+    assert_eq!(b.items().len(), 6);
+}
+
+/// With the database out of reach nothing can be put on a board that would be lost.
+/// Once it is back, so is the board. One deleted while it was away can still be
+/// brought back after.
+#[gpui::test]
+fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let was = b.items();
+    let (db, away) = b.h.read(|r| (r.db_path.clone(), r.db_path.with_extension("away")));
+    b.h.update(|r, cx| r.delete_board(cx));
+    b.h.settle();
+    b.h.update(|r, cx| {
+        r.db_path = away.join("no").join("r.db");
+        std::fs::write(&away, "").unwrap();
+        r.bring_board_back(cx);
+        assert!(r.boards.deleted.is_some(), "it is still there to bring back");
+        r.db_path.clone_from(&db);
+        r.bring_board_back(cx);
+    });
+    b.settle();
+    assert_eq!(b.items(), was);
+    b.h.update(|r, cx| {
+        r.board_goes_private(cx);
+        (r.boards, r.db_path) = (Default::default(), away.join("no").join("r.db"));
+        r.have_board();
+        assert!(r.boards.unread);
+        r.put_on_board(vec![Source { path: "/x.png".into(), page: None }], None, cx);
+        r.on_board(|b| b.board.add_heading("lost", (0.0, 0.0), (9.0, 9.0)).is_some(), cx);
+        assert!(r.boards.board.items().is_empty());
+        r.db_path = db;
+        r.look_after_board(cx);
+        assert!(!r.boards.unread);
+    });
+    assert_eq!(b.items(), was);
+}
+
+/// A picture hidden in the library shows nowhere on the board, nor its note, and does
+/// not open from there.
+#[gpui::test]
+fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    more(&mut b);
+    b.put(&["trip/img_0.jpg", "other.png"]);
+    b.h.update(|r, cx| r.on_board(|b| b.board.set_note(1, "hands", 0.0), cx));
+    b.settle();
+    let dir = b.h.read(|r| r.lib.sources[0].path.join("trip"));
+    b.h.update(|r, cx| {
+        r.lib.excluded.push(dir);
+        cx.notify();
+    });
+    b.settle();
+    b.draw();
+    assert!(b.h.read(|r| !r.boards.pictures.contains_key(&1)));
+    assert!(!crate::ui::floating().iter().any(|(n, _)| n == "board-note-1"));
+    b.h.update(|r, _| r.boards.picked = HashSet::from([1]));
+    b.keys("enter p");
+    assert!(b.h.read(|r| r.boards.looking.is_none() && r.boards.before.is_none()));
+    // Going through the others leaves it out.
+    b.h.update(|r, _| r.boards.picked = HashSet::from([2]));
+    b.keys("enter right right");
+    assert_eq!(b.h.read(|r| r.boards.looking), Some(2));
+}
+
+/// Looking closer, the keys do nothing to what is not on screen.
+#[gpui::test]
+fn looking_closer_changes_nothing_unseen(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg", "trip/img_1.jpg"]);
+    let was = b.items();
+    b.keys("tab enter");
+    assert_eq!(b.h.read(|r| r.boards.looking), Some(1));
+    b.keys("ctrl-a delete ctrl-z backspace");
+    b.put(&["trip/img_2.jpg"]);
+    b.keys("delete escape");
+    assert_eq!(b.items()[..2], was[..]);
+    assert_eq!(b.items().len(), 3);
+}
+
+/// Files that go, come back or are written over while the board shows are seen.
+/// Undoing a found file shows the old one.
+#[gpui::test]
+fn the_board_follows_its_files(cx: &mut TestAppContext) {
+    use crate::app::boards::Shows;
+    let mut b = open(cx);
+    let (file, away) = (b.h._dir.0.join("Out/a.png"), b.h._dir.0.join("away.png"));
+    picture(&file, 40, 30, 1);
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], None, cx));
+    let wait = |b: &mut Open, want: Shows| {
+        b.h.update(|r, cx| r.look_after_board(cx));
+        let shows = |r: &Rosier| r.boards.pictures.get(&1).filter(|p| p.shows == want).map(|_| ());
+        for _ in 0..100 {
+            b.settle();
+            if b.h.read(shows).is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("{want:?}: {:?}", b.h.read(|r| r.boards.pictures.get(&1).map(|p| p.shows)));
+    };
+    wait(&mut b, Shows::Picture);
+    std::fs::rename(&file, &away).unwrap();
+    wait(&mut b, Shows::Missing);
+    b.keys("p");
+    assert!(b.h.read(|r| r.boards.before.is_none()));
+    std::fs::rename(&away, &file).unwrap();
+    wait(&mut b, Shows::Picture);
+    std::fs::rename(&file, &away).unwrap();
+    picture(&file, 44, 30, 9);
+    wait(&mut b, Shows::Another);
+    b.keys("p");
+    assert!(b.h.read(|r| r.boards.before.is_none()), "it was not asked for");
+    let found = |b: &mut Open, path: &std::path::Path| {
+        b.h.update(|r, cx| {
+            let turn = r.boards.turn;
+            r.board_file_found((1, turn), path, cx);
+        });
+        b.settle();
+    };
+    found(&mut b, &away);
+    wait(&mut b, Shows::Picture);
+    b.keys("ctrl-z");
+    wait(&mut b, Shows::Another);
+    // One that is on the board already is not there twice.
+    b.put(&["trip/img_0.jpg"]);
+    let there = b.items()[1].source.clone().unwrap().path;
+    found(&mut b, &there);
+    assert_eq!(b.items()[0].source.as_ref().unwrap().path, file.canonicalize().unwrap());
+}
+
+/// Another rosier changes the board that shows here. Both keep what each did.
+#[gpui::test]
+fn two_rosiers_share_a_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg", "trip/img_1.jpg"]);
+    let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    let id = b.h.read(|r| r.boards.current().unwrap());
+    let (mut other, known) = crate::db::boards::load(&conn, id).unwrap().unwrap();
+    other.set_note(1, "from the other", 0.0);
+    crate::db::boards::save(&conn, id, &other, &known).unwrap();
+    // Looked around here before the other's change is seen.
+    b.keys("+ +");
+    let view = b.h.read(|r| r.boards.board.view);
+    b.h.update(|r, _| r.save_board_view());
+    b.h.settle();
+    b.h.update(|r, cx| r.look_after_board(cx));
+    b.settle();
+    assert_eq!(b.items()[0].note, "from the other");
+    assert_eq!(b.h.read(|r| r.boards.board.view), view);
+    // Deleted there, another board shows here.
+    crate::db::boards::delete(&conn, id).unwrap();
+    b.h.update(|r, cx| r.look_after_board(cx));
+    b.settle();
+    assert!(b.items().is_empty());
+    assert_ne!(b.h.read(|r| r.boards.current()), Some(id));
+    b.put(&["trip/img_2.jpg"]);
+    let mut b = b.restart(cx);
+    assert_eq!(b.items().len(), 1);
+}
+
+/// The picture taken hold of stays under the pointer while the wheel zooms.
+#[gpui::test]
+fn a_dragged_picture_stays_under_the_pointer(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let from = b.at(1);
+    let to = from + point(px(100.0), px(40.0));
+    b.board.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    b.board.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::none());
+    b.board.simulate_event(gpui::ScrollEvent {
+        position: to,
+        delta: gpui::ScrollDelta::Lines(point(0.0, 4.0)),
+        ..Default::default()
+    });
+    b.board.simulate_mouse_move(to + point(px(1.0), px(0.0)), gpui::MouseButton::Left, Modifiers::none());
+    b.board.simulate_mouse_up(to + point(px(1.0), px(0.0)), gpui::MouseButton::Left, Modifiers::none());
+    let now = b.at(1);
+    assert!(close(f32::from(now.x), f32::from(to.x) + 1.0) && close(f32::from(now.y), f32::from(to.y)), "{now:?}");
+}
+
+/// Show in library selects the tile, also when a search hid it.
+#[gpui::test]
+fn show_in_library_clears_the_search(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let i = b.h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
+    let search = b.h.read(|r| r.search.clone());
+    b.h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("shot", cx)));
+    b.settle();
+    assert!(b.h.read(|r| !r.shown.contains(&i)));
+    b.click("board-in-library");
+    assert_eq!(b.h.read(|r| (r.shown.contains(&i), r.selected)), (true, Some(i)));
+}
+
+/// Ctrl+Z in the box takes back what was written there, and Done keeps what the IME
+/// still composes.
+#[gpui::test]
+fn a_note_has_its_own_undo(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("n");
+    b.board.simulate_input("ab");
+    b.keys("ctrl-z ctrl-z ctrl-z");
+    assert_eq!(b.items().len(), 1, "the board was undone");
+    b.board.simulate_input("hands");
+    b.keys("enter");
+    assert_eq!(b.items()[0].note, "hands");
 }
