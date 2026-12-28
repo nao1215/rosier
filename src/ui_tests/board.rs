@@ -91,13 +91,6 @@ impl Open {
     }
 
     fn keys(&mut self, keys: &str) {
-        let view = self.view.clone();
-        self.board.update(|window, cx| {
-            let (writes, focus) = (view.read(cx).writes(), view.read(cx).focus_handle());
-            if !writes {
-                window.focus(&focus, cx);
-            }
-        });
         self.board.simulate_keystrokes(keys);
         self.settle();
     }

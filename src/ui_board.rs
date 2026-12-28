@@ -1632,7 +1632,11 @@ pub fn open(
         },
         |window, cx| {
             window.set_window_title(TITLE);
-            cx.new(|cx| BoardView::new(rosier, cx))
+            let view = cx.new(|cx| BoardView::new(rosier, cx));
+            // The keys work as soon as the window has them, without a click first.
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            view
         },
     );
     cx.spawn(async move |cx| {
