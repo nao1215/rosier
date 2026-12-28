@@ -2,6 +2,7 @@
 //! them under a folder, ordering paths naturally and showing them to the user.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 pub(crate) use crate::exts::{JPEG, ext_lower};
@@ -212,7 +213,24 @@ pub fn scan(root: &Path) -> Scan {
 /// a library that holds the profile would take them in as photos and make
 /// thumbnails of them in turn.
 pub fn own_dirs() -> Vec<PathBuf> {
-    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
+    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].into_iter().map(canonical_once).collect()
+}
+
+/// `dir` in its canonical form, asked of the system once. A board asks for each of its
+/// pictures every time it is drawn. One that is not there yet is asked for again.
+fn canonical_once(dir: PathBuf) -> PathBuf {
+    static KNOWN: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, canonical)) = known.iter().find(|(d, _)| *d == dir) {
+        return canonical.clone();
+    }
+    match dir.canonicalize() {
+        Ok(canonical) => {
+            known.push((dir, canonical.clone()));
+            canonical
+        }
+        Err(_) => dir,
+    }
 }
 
 /// Whether `path` is a file with a name starting with ".", which scans leave out.
@@ -226,7 +244,10 @@ pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
     let hidden = path
         .strip_prefix(root)
         .is_ok_and(|rel| rel.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")));
-    hidden || (!in_own_dirs(root, &own_dirs()) && in_own_dirs(path, &own_dirs()))
+    hidden || {
+        let own = own_dirs();
+        in_own_dirs(path, &own) && !in_own_dirs(root, &own)
+    }
 }
 
 /// Whether `path` lies in one of `own` (see [`own_dirs`]).

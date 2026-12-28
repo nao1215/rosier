@@ -109,8 +109,8 @@ impl Rosier {
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
         put.board.add(new, None, at);
-        let board = put.board.clone();
-        self.save_put(id, &board);
+        let kept = Boards::to_keep(&put.board);
+        self.save_kept(id, kept);
     }
 
     /// The pictures that tile `i` stands for. A burst is all its photos.

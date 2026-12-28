@@ -186,6 +186,8 @@ pub struct BoardView {
     /// A line that says why something was not done.
     says: Option<(&'static str, Instant)>,
     awake: Instant,
+    /// The buttons were not faded yet when it was drawn last.
+    drawn_awake: bool,
 }
 
 fn point_of(p: gpui::Point<Pixels>) -> (f32, f32) {
@@ -221,11 +223,7 @@ impl BoardView {
                     }
                     this.boards.window = None;
                     // Closed in the middle of a drag, or as a note was written.
-                    this.boards.board.drag_dropped();
-                    this.keep_draft(cx);
-                    this.save_board_view();
-                    this.drop_board_pictures(cx);
-                    this.drop_tiny_boards(cx);
+                    this.board_leaves_the_screen(cx);
                     cx.notify();
                 });
             });
@@ -237,8 +235,8 @@ impl BoardView {
             for k in 1u32.. {
                 cx.background_executor().timer(Duration::from_millis(500)).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.awake.elapsed() >= awake_for() || this.says.is_some() {
-                        this.says.take_if(|(_, at)| at.elapsed() >= awake_for());
+                    let sleeps = this.drawn_awake && this.awake.elapsed() >= awake_for();
+                    if this.says.take_if(|(_, at)| at.elapsed() >= awake_for()).is_some() || sleeps {
                         cx.notify();
                     }
                     if this.rosier.update(cx, |r, _| r.look_if_boards_are_saved()) {
@@ -275,6 +273,7 @@ impl BoardView {
             turn: 0,
             says: None,
             awake: Instant::now(),
+            drawn_awake: true,
         }
     }
 
@@ -422,6 +421,12 @@ impl BoardView {
     fn item_at(&self, at: (f32, f32), cx: &App) -> Option<u64> {
         let b = &self.rosier.read(cx).boards;
         b.board.at(b.board.view.on_board(at), !b.notes_hidden)
+    }
+
+    /// Nothing was done here since `then`, for the tests.
+    #[cfg(test)]
+    pub(crate) fn sleep_since(&mut self, then: Instant) {
+        self.awake = then;
     }
 
     fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -843,9 +848,13 @@ impl Render for BoardView {
             }
             r.boards.plane = Some(plane);
         });
+        if !self.menu {
+            self.rosier.update(cx, |r, cx| r.drop_tiny_boards(cx));
+        }
+        self.drawn_awake = self.awake.elapsed() < awake_for();
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let awake = self.awake.elapsed() < awake_for()
+        let awake = self.drawn_awake
             || self.drag.is_some()
             || self.menu
             || self.writing.is_some()

@@ -2191,3 +2191,80 @@ fn nothing_is_done_behind_the_more_menu(cx: &mut TestAppContext) {
     b.keys("escape r");
     assert_eq!(b.items()[0].turn, 1);
 }
+
+/// A board that nobody touches is not drawn over and over, once its buttons have faded.
+#[gpui::test]
+fn an_idle_board_is_not_drawn(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.draw();
+    let view = b.view.clone();
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counts = count.clone();
+    let _heard = b.board.update(|_, cx| cx.observe(&view, move |_, _| counts.set(counts.get() + 1)));
+    let old = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+    b.board.update(|_, cx| view.update(cx, |v, _| v.sleep_since(old)));
+    let pass = |b: &mut Open| {
+        b.h.cx.executor().advance_clock(Duration::from_millis(500));
+        b.settle();
+        b.draw();
+    };
+    // The fading itself.
+    (0..3).for_each(|_| pass(&mut b));
+    let faded = count.get();
+    assert!(faded > 0);
+    (0..8).for_each(|_| pass(&mut b));
+    assert_eq!(count.get(), faded);
+}
+
+/// Only the nearest of the pictures out of view are kept in memory, and one that comes into
+/// view is read again.
+#[gpui::test]
+fn few_pictures_out_of_view_are_kept(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let dir = b.root().join("Pictures/many");
+    let files: Vec<_> = (0..300u32).map(|k| dir.join(format!("{k:03}.png"))).collect();
+    for (k, f) in files.iter().enumerate() {
+        picture(f, 40, 40, k as u8);
+    }
+    b.h.update(|r, cx| {
+        r.put_on_board(files.iter().map(|f| Source { path: f.clone(), page: None }).collect(), cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 300).then_some(())).is_some());
+    let kept = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count();
+    // Far from all of them.
+    b.h.update(|r, cx| {
+        (r.boards.board.view.x, r.boards.board.view.y) = (1e6, 1e6);
+        r.board_view_moved(cx);
+    });
+    for _ in 0..400 {
+        b.draw();
+        b.settle();
+        if b.h.read(|r| kept(r) >= 256 && !r.boards.busy()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(b.h.read(kept), 256);
+    b.h.update(|r, cx| {
+        let i = r.boards.board.items()[299].clone();
+        (r.boards.board.view.x, r.boards.board.view.y) = (i.x, i.y);
+        r.board_view_moved(cx);
+    });
+    let last = b.items()[299].id;
+    b.draw();
+    assert!(b.h.wait_for(|r| r.boards.pictures.get(&last)?.image.as_ref().map(|_| ())).is_some());
+}
+
+/// The small boards in the list are let go of with it, however it closes.
+#[gpui::test]
+fn the_list_of_boards_keeps_no_pictures(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.click("board-name");
+    b.draw();
+    assert!(b.h.wait_for(|r| (!r.boards.tiny.is_empty()).then_some(())).is_some());
+    b.keys("escape");
+    b.draw();
+    assert!(b.h.read(|r| r.boards.tiny.is_empty()));
+}

@@ -4,6 +4,8 @@ use super::*;
 
 /// How many pictures of a board are read at once.
 const READS: usize = 4;
+/// How many pictures out of view are kept, which is up to 64 MiB of them.
+const OUT_OF_VIEW: usize = 256;
 
 /// The longest side a picture out of view is kept at.
 pub(super) const SMALL: u32 = 256;
@@ -38,7 +40,7 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     if !stamp.is_none_or(|was| same_stamp(was, stamp_of(&file))) {
         return nothing(Shows::Another);
     }
-    let Some(e) = entry_of(source) else { return nothing(Shows::Broken) };
+    let Some((e, pages)) = entry_of(source, file) else { return nothing(Shows::Broken) };
     let image = if e.kind == Kind::Video {
         thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
     } else {
@@ -47,7 +49,6 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     let by = crate::turn::between(super::viewer_turn(&e), turn);
     let image = image.and_then(|i| if by == 0 { Some(i) } else { crate::render_images::turned(&i, by) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
-    let pages = source.page.map_or(0, |_| crate::book::pages(&source.path).map_or(0, |p| p.len()));
     Read { image, shows, seen, pages }
 }
 
@@ -91,7 +92,7 @@ impl Rosier {
             board.or(self.boards.kept.get(&id).map(|put| &put.board)).map(|b| b.items().to_vec())
         };
         let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
-        self.boards.tinies += 1;
+        (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
         let (db_path, this_time) = (self.db_path.clone(), self.boards.tinies);
         let hidden = self.lib.excluded.clone();
         cx.spawn(async move |this, cx| {
@@ -120,7 +121,11 @@ impl Rosier {
         .detach();
     }
 
+    /// Lets go of what the list of boards showed, and reads no more for it.
     pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.boards.lists) {
+            return;
+        }
         self.boards.tinies += 1;
         let images = self.boards.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
         drop_images(images, cx);
@@ -176,16 +181,17 @@ impl Rosier {
         if !gone.is_empty() {
             self.end_board_plays(|p| gone.contains(&p.number), cx);
         }
-        let hidden: HashSet<u64> = {
+        self.boards.blank = {
             let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(s));
             self.boards.board.items().iter().filter(|i| of(i)).map(|i| i.id).collect()
         };
         let b = &mut self.boards;
+        let mut far = Vec::new();
         let view = b.board.view;
         let mut wanted: Vec<(f32, u64, u32, u8)> = Vec::new();
         for i in b.board.items() {
             let Some(source) = &i.source else { continue };
-            if hidden.contains(&i.id) {
+            if b.blank.contains(&i.id) {
                 let_go.extend(b.pictures.remove(&i.id).and_then(|p| p.image));
                 continue;
             }
@@ -196,11 +202,11 @@ impl Rosier {
                 let of = |n: f32| (n * by).clamp(64.0, 3840.0) as u32;
                 let now = (of(w), of(h));
                 // Not at every step of a zoom.
-                let far = |a: u32, b: u32| a.abs_diff(b) * 5 > b;
-                if let Some(v) = p.video.as_ref().filter(|_| far(now.0, p.size.0)) {
+                let differs = |a: u32, b: u32| a.abs_diff(b) * 5 > b;
+                if let Some(v) = p.video.as_ref().filter(|_| differs(now.0, p.width)) {
                     let (w, h) = crate::turn::size(now, i.turn);
                     v.set_target(w, h);
-                    p.size = now;
+                    p.width = now.0;
                 }
             }
             let near = |at: f32, long: f32, room: f32| at < room * 1.5 && at + long > -room * 0.5;
@@ -217,10 +223,17 @@ impl Rosier {
                     let_go.extend(last);
                 }
             }
+            // A video has one still, whatever the size.
+            let still = source.is_video();
             let drawn = if looked_at { size.0.max(size.1) } else { w.max(h) } * scale;
-            let long = if in_view { (drawn.max(1.0) as u32).next_power_of_two().clamp(SMALL, 8192) } else { SMALL };
+            let long =
+                if in_view && !still { (drawn.max(1.0) as u32).next_power_of_two().clamp(SMALL, 8192) } else { SMALL };
             if p.reading.is_some() {
                 continue;
+            }
+            let (dx, dy) = (x + w / 2.0 - size.0 / 2.0, y + h / 2.0 - size.1 / 2.0);
+            if !in_view {
+                far.push((dx * dx + dy * dy, i.id));
             }
             if !in_view && p.long > 2 * SMALL {
                 let_go.extend(p.image.take());
@@ -229,12 +242,22 @@ impl Rosier {
             let settled = matches!(p.shows, Shows::Missing | Shows::Another | Shows::Broken);
             let much_larger = in_view && p.long >= 4 * long;
             if !settled && (p.long < long || much_larger) {
-                let (dx, dy) = (x + w / 2.0 - size.0 / 2.0, y + h / 2.0 - size.1 / 2.0);
                 let first = if looked_at { -1.0 } else { dx * dx + dy * dy };
                 // One with nothing to show yet comes before one to sharpen, and that
                 // before one to make smaller.
                 let after = if much_larger { 1e15 } else { 1e12 };
                 wanted.push((first + if p.image.is_some() { after } else { 0.0 }, i.id, long, i.turn));
+            }
+        }
+        // Of those out of view only the nearest are kept, as a board can have thousands.
+        if far.len() > OUT_OF_VIEW {
+            far.select_nth_unstable_by(OUT_OF_VIEW, |a, b| a.0.total_cmp(&b.0));
+            let too_far: HashSet<u64> = far.drain(OUT_OF_VIEW..).map(|(_, id)| id).collect();
+            wanted.retain(|w| !too_far.contains(&w.1));
+            let shown = |(id, p): &(&u64, &mut Picture)| p.shows == Shows::Picture && too_far.contains(id);
+            for (_, p) in b.pictures.iter_mut().filter(shown) {
+                let_go.extend(p.image.take());
+                (p.long, p.shows) = (0, Shows::Nothing);
             }
         }
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -282,14 +305,14 @@ impl Rosier {
     /// longer.
     fn turn_images(&mut self, cx: &mut Context<Self>) {
         let b = &self.boards;
-        let turn_of = |id: u64| b.board.item(id).map(|i| i.turn);
-        let pictures = b.pictures.iter().map(|(id, p)| (*id, p.image.as_ref(), p.turn));
-        let plays = b.plays.iter().map(|p| (p.id, p.frame.as_ref(), p.turn));
         let mut old = Vec::new();
-        for (id, image, has) in pictures.chain(plays) {
-            let (Some(image), Some(to)) = (image, turn_of(id)) else { continue };
-            if has != to && !b.turning.contains(&image.id) {
-                old.push((id, image.clone(), has, to));
+        for i in b.board.items() {
+            let picture = b.pictures.get(&i.id).map(|p| (p.image.as_ref(), p.turn));
+            let play = b.plays.iter().find(|p| p.id == i.id).map(|p| (p.frame.as_ref(), p.turn));
+            for (image, has) in [picture, play].into_iter().flatten() {
+                if let Some(image) = image.filter(|image| has != i.turn && !b.turning.contains(&image.id)) {
+                    old.push((i.id, image.clone(), has, i.turn));
+                }
             }
         }
         for (id, image, has, to) in old {

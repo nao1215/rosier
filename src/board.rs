@@ -33,6 +33,12 @@ pub struct Source {
     pub page: Option<usize>,
 }
 
+impl Source {
+    pub fn is_video(&self) -> bool {
+        self.page.is_none() && crate::media::kind_of(&self.path) == Some(crate::media::Kind::Video)
+    }
+}
+
 /// The size, the time in seconds and its nanoseconds of a file when it was put on a
 /// board. Another file under its name has others.
 pub type Stamp = (u64, u64, u32);
@@ -78,6 +84,19 @@ impl Item {
 
     fn middle(&self) -> (f32, f32) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    /// Takes the shape of a file of `pixels`, turned as it is here, around its middle and as
+    /// large as before. Returns whether it had another.
+    fn take_shape(&mut self, pixels: (u32, u32)) -> bool {
+        let shape = shape_of(crate::turn::size(pixels, self.turn));
+        let ill = (self.w / self.h / shape - 1.0).abs() > 0.02;
+        if ill {
+            let (mx, my) = self.middle();
+            (self.w, self.h) = sides(self.w * self.h, shape);
+            (self.x, self.y) = (mx - self.w / 2.0, my - self.h / 2.0);
+        }
+        ill
     }
 
     fn contains(&self, (x, y): (f32, f32)) -> bool {
@@ -642,15 +661,7 @@ impl Board {
     /// have the page in its old shape, and get the right one too.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
         let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
-        let shape_it = |i: &mut Item| {
-            let shape = shape_of(crate::turn::size(pixels, i.turn));
-            let ill = i.id == id && i.source == source && i.stamp == stamp && (i.w / i.h / shape - 1.0).abs() > 0.02;
-            if ill {
-                let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
-                (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
-            }
-            ill
-        };
+        let shape_it = |i: &mut Item| i.id == id && i.source == source && i.stamp == stamp && i.take_shape(pixels);
         let steps = self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.before_drag);
         steps.flatten().for_each(|i| _ = shape_it(i));
         self.items.iter_mut().any(shape_it)
@@ -716,11 +727,7 @@ impl Board {
         }
         self.change(|items| {
             let Some(i) = items.iter_mut().find(|i| i.id == id && i.source.is_some()) else { return };
-            let shape = shape_of(crate::turn::size(new.pixels, i.turn));
-            if (i.w / i.h / shape - 1.0).abs() > 0.02 {
-                let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
-                (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
-            }
+            i.take_shape(new.pixels);
             (i.source, i.stamp) = (Some(new.source), new.stamp);
         })
     }
