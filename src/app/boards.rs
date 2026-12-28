@@ -9,7 +9,7 @@ mod plays;
 mod put;
 mod window;
 
-pub(crate) use list::Face;
+pub(crate) use list::{At, Face};
 pub(crate) use panes::Before;
 use pictures::{SMALL, same_stamp, stamp_now};
 pub(crate) use plays::Play;
@@ -229,10 +229,14 @@ pub(crate) struct Boards {
     /// The boards in the list that has the library's place, while that is shown.
     pub(crate) faces: HashMap<i64, Face>,
     face_reading: bool,
+    /// Counts the times a file of the library may have been hidden or shown again.
+    pub(crate) library: u64,
+    /// It was read which boards there are.
+    counted: bool,
     /// Counts the times the list was left.
     face_time: u64,
-    /// The board there that the keys are on, and whether they just moved.
-    pub(crate) at: Option<i64>,
+    /// The tile there that the keys are on, and whether they just moved.
+    pub(crate) at: Option<At>,
     pub(crate) at_moved: bool,
     /// How many are side by side.
     pub(crate) cols: usize,
@@ -267,7 +271,7 @@ impl Boards {
     /// Whether pictures or the window are still to come, for the E2E tests.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn busy(&self) -> bool {
-        self.opening || self.reading > 0 || self.measuring > 0 || !self.turning.is_empty()
+        self.opening || self.reading > 0 || self.measuring > 0 || !self.turning.is_empty() || self.face_reading
     }
 
     /// How many files are read that are not on a board yet, for the tests.
@@ -433,7 +437,9 @@ impl Rosier {
 
     /// Finds where the boards have their folders.
     fn find_home(&mut self) {
-        self.boards.home = self.db_path.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
+        // `ROSIER_DB` may be a name in the current folder.
+        let db = std::path::absolute(&self.db_path).unwrap_or_else(|_| self.db_path.clone());
+        self.boards.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
     /// Leaves the boards to another rosier once this one shows none and all is saved.

@@ -13,6 +13,16 @@ const DRAWN: usize = 150;
 pub(crate) struct Face {
     pub(crate) items: Vec<Arc<crate::board::Item>>,
     pub(crate) images: HashMap<u64, Arc<RenderImage>>,
+    /// Which list of the library it was read with, if a picture was hidden from that.
+    blank_in: Option<u64>,
+}
+
+/// A tile of the list, for the keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum At {
+    Board(i64),
+    /// The one that makes a new board.
+    New,
 }
 
 impl Face {
@@ -52,12 +62,12 @@ impl Rosier {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
     pub(crate) fn list_boards(&mut self) {
-        if self.boards.loaded || self.private {
+        if self.boards.loaded || self.boards.counted || self.private {
             return;
         }
         self.find_home();
         match db::open(&self.db_path).and_then(|conn| boards::list(&conn)) {
-            Ok(list) => self.boards.list = list,
+            Ok(list) => (self.boards.list, self.boards.counted) = (list, true),
             Err(e) => log::warn!("listing the boards: {e:#}"),
         }
     }
@@ -71,6 +81,8 @@ impl Rosier {
             return drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
         }
         let stale = |id: &i64| match (b.faces.get(id), b.items_of(*id)) {
+            // What was hidden may be shown again.
+            (Some(face), _) if face.blank_in.is_some_and(|list| list != b.library) => true,
             (None, _) => true,
             (Some(face), Some(items)) => !face.is_of(items),
             (Some(_), None) => false,
@@ -83,21 +95,26 @@ impl Rosier {
         let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.faces.remove(&id).unwrap_or_default());
         let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
         // It goes on showing what it did.
-        b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone() });
+        b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (self.db_path.clone(), self.known(), self.boards.face_time);
+        let library = self.boards.library;
         cx.spawn(async move |this, cx| {
             let face = cx.background_executor().spawn(async move {
                 let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.items().to_vec());
                 let items = items.or_else(kept).unwrap_or_default();
                 let mut largest: Vec<_> = items.iter().filter(|i| i.source.is_some()).collect();
                 largest.sort_by(|a, b| (b.w * b.h).total_cmp(&(a.w * a.h)));
-                let mut images = HashMap::new();
+                let (mut images, mut blank) = (HashMap::new(), false);
                 for i in largest.into_iter().take(DRAWN) {
-                    let Some(source) = i.source.as_ref().filter(|s| !known.is_hidden(&s.path)) else { continue };
+                    let Some(source) = &i.source else { continue };
+                    if known.is_hidden(&source.path) {
+                        blank = true;
+                        continue;
+                    }
                     let image = was.image_for(i).or_else(|| read(source, i.stamp, LONG, i.turn).image);
                     images.extend(image.map(|image| (i.id, image)));
                 }
-                Face { items, images }
+                Face { items, images, blank_in: blank.then_some(library) }
             });
             let face = face.await;
             let _ = this.update(cx, |this, cx| {
@@ -117,21 +134,25 @@ impl Rosier {
         .detach();
     }
 
-    /// Lets go of the pictures of the boards in the list, which is left.
+    /// Lets go of the pictures of the boards in the list, which is not on screen any more.
     pub(crate) fn drop_faces(&mut self, cx: &mut Context<Self>) {
+        if self.boards.faces.is_empty() {
+            return;
+        }
         self.boards.face_time += 1;
-        self.boards.at = None;
         let images = self.boards.faces.drain().flat_map(|(_, f)| f.images.into_values()).collect();
         drop_images(images, cx);
     }
 
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
+        // One clicked takes the keys from the sidebar.
+        self.side_cursor = None;
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
-        self.boards.at = Some(id);
+        self.boards.at = Some(At::Board(id));
         self.show_board(id, cx);
         self.bring_board(cx);
         cx.notify();
@@ -139,6 +160,7 @@ impl Rosier {
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
+        self.side_cursor = None;
         // The first one is made as a board is looked for.
         let first = self.boards.list.is_empty();
         self.have_board();
@@ -148,20 +170,24 @@ impl Rosier {
         if !first {
             self.new_board(cx);
         }
-        self.boards.at = self.boards.id;
+        self.boards.at = self.boards.id.map(At::Board);
         self.bring_board(cx);
         cx.notify();
     }
 
     /// The keys of the list of boards, which has `cols` columns. Whether `key` is one.
     pub(crate) fn board_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let all = self.boards.listed();
-        let at = self.boards.at.and_then(|id| all.iter().position(|b| b.id == id));
-        let last = all.len().saturating_sub(1);
+        let mut all: Vec<At> = self.boards.listed().iter().map(|b| At::Board(b.id)).collect();
+        all.push(At::New);
+        let at = self.boards.at.and_then(|at| all.iter().position(|a| *a == at));
+        let last = all.len() - 1;
         let cols = self.boards.cols.max(1);
         let to = match (key, at) {
             ("enter", Some(at)) => {
-                self.open_listed(all[at].id, cx);
+                match all[at] {
+                    At::Board(id) => self.open_listed(id, cx),
+                    At::New => self.new_listed(cx),
+                }
                 return true;
             }
             ("right" | "l" | "left" | "h" | "down" | "j" | "up" | "k", None) => 0,
@@ -173,7 +199,7 @@ impl Rosier {
             ("end", _) => last,
             _ => return false,
         };
-        self.boards.at = all.get(to.min(last)).map(|b| b.id);
+        self.boards.at = Some(all[to.min(last)]);
         self.boards.at_moved = true;
         true
     }

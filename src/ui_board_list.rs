@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 
 use crate::app::Rosier;
-use crate::app::boards::Face;
+use crate::app::boards::{At, Face};
 use crate::assets::Icon;
 use crate::board::Item;
 use crate::i18n::t;
@@ -30,8 +30,9 @@ impl Rosier {
         let w = ((room + GAP) / cols as f32 - GAP).floor();
         let all = self.boards.listed();
         if std::mem::take(&mut self.boards.at_moved)
-            && let Some(at) = all.iter().position(|b| Some(b.id) == self.boards.at)
+            && let Some(at) = self.boards.at
         {
+            let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
             self.boards.scroll.scroll_to_item(at / cols);
         }
         let mut tiles: Vec<Div> = all.iter().map(|b| self.listed_tile(b.id, &b.name, w, cx)).collect();
@@ -59,7 +60,7 @@ impl Rosier {
         let b = &self.boards;
         let face = b.faces.get(&id);
         let pictures = face.map_or(0, |f| f.items.iter().filter(|i| i.source.is_some()).count());
-        let edge = if b.at == Some(id) {
+        let edge = if b.at == Some(At::Board(id)) {
             theme::accent()
         } else if b.current_listed() == Some(id) {
             theme::text_faint()
@@ -112,7 +113,7 @@ impl Rosier {
             .gap_2()
             .rounded(px(theme::R_PANEL))
             .border_1()
-            .border_color(theme::line())
+            .border_color(if self.boards.at == Some(At::New) { theme::accent() } else { theme::line() })
             .text_sm()
             .text_color(theme::text_dim())
             .hover(|s| s.bg(theme::raised_hover()))
