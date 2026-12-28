@@ -1164,7 +1164,7 @@ impl BoardView {
                             .max_w_full()
                             .px_1p5()
                             .rounded(px(theme::R_BADGE))
-                            .bg(gpui::Rgba { a: 0.72, ..theme::stage() })
+                            .bg(gpui::Rgba { a: 0.72, ..theme::board() })
                             .text_sm()
                             .truncate()
                             .text_color(theme::text())
@@ -1321,7 +1321,7 @@ impl BoardView {
             .top_0()
             .left_0()
             .size_full()
-            .bg(theme::stage())
+            .bg(theme::board())
             .floats_as(|| "board-closer".into())
             .children(shown)
             .child(
@@ -1461,6 +1461,7 @@ impl Render for BoardView {
                 let in_view = x >= 0.0 && y >= 0.0 && x + w <= plane.0 && y + h <= plane.1;
                 if !in_view && let Some(all) = b.board.bounds(None) {
                     b.board.view.show(all, plane);
+                    b.view_unsaved = true;
                 }
             }
             r.read_board_pictures(plane, scale, cx);
@@ -1556,7 +1557,7 @@ impl Render for BoardView {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(theme::stage())
+            .bg(theme::board())
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // The box itself empties with the first Esc.
                 if ev.keystroke.key == "escape" && this.writing.is_some() {

@@ -1,0 +1,364 @@
+# The board (#456), a window of its own where pictures lie anywhere at any size.
+# Each scenario is something people do with one.
+#
+# The window opens in the middle of the screen, 900 x 680 at (190, 60), and covers
+# all but the last column of the library.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: board
+app:
+  command: '{ [ -d lib ] || cp -R "${specdir}/library" lib; } && "${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  # Someone collects references, lays them out by hand, sizes one, writes what
+  # it is for, and keeps them so with the padlock. They are there again after a
+  # restart.
+  - name: board-references
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: empty
+      # The last tile of each row is beside the board's window.
+      - move: [1200, "${top} + 150"]
+      - click: [1243, "${top} + 63"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 399"]
+      - click: [1243, "${top} + 312"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 648"]
+      - click: [1243, "${top} + 561"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # G gives the keys to the board's window again.
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: added
+      # One is moved over another, and comes in front of it.
+      - click: [590, 500]
+        window: active
+      - drag: [590, 500, 540, 420]
+        window: active
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: moved
+      # Its corner makes it larger.
+      - drag: [711, 532, 800, 590]
+        window: active
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: sized
+      - key: n
+        window: active
+      - type: "hands like this"
+        window: active
+      - key: enter
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: note
+      - key: z
+        window: active
+      # With the padlock closed a drag moves the view, and Delete does nothing.
+      - drag: [300, 300, 260, 280]
+        window: active
+      - key: delete
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: padlock
+      - restart: {}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: after-restart
+
+  # Someone picks candidates, compares them in the panes and goes back to the
+  # board to swap one.
+  - name: board-compare
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The last tile of each row is beside the board's window.
+      - move: [1200, "${top} + 150"]
+      - click: [1243, "${top} + 63"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 399"]
+      - click: [1243, "${top} + 312"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 648"]
+      - click: [1243, "${top} + 561"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # G gives the keys to the board's window again.
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [590, 500]
+        window: active
+      - key: ctrl-a
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [66, 648]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: panes
+      # Back is in the main window, under its top bar.
+      - click: [690, "${top} + 78"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: back
+
+  # Files are moved away, replaced and brought back while the board is kept.
+  - name: board-files
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The last tile of each row is beside the board's window.
+      - move: [1200, "${top} + 150"]
+      - click: [1243, "${top} + 63"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 399"]
+      - click: [1243, "${top} + 312"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 648"]
+      - click: [1243, "${top} + 561"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # G gives the keys to the board's window again.
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - exec: {command: 'mv lib/pic_01.jpg away.jpg; cp lib/pic_05.jpg lib/pic_09.jpg', shell: true}
+      - restart: {}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: missing
+      - exec: {command: 'mv away.jpg lib/pic_01.jpg', shell: true}
+      # It looks again every few seconds.
+      - wait: {delay: 7s}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: found
+
+  # Tidy up, undo, look closer, another board, and the first one again.
+  - name: board-boards
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The last tile of each row is beside the board's window.
+      - move: [1200, "${top} + 150"]
+      - click: [1243, "${top} + 63"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 399"]
+      - click: [1243, "${top} + 312"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 648"]
+      - click: [1243, "${top} + 561"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # G gives the keys to the board's window again.
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [590, 500]
+        window: active
+      - drag: [590, 500, 540, 420]
+        window: active
+      - click: [750, 21]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: tidy
+      - key: ctrl-z
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: undone
+      - click: [590, 500]
+        window: active
+      - key: enter
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: closer
+      - key: right
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: next
+      - key: esc
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [45, 21]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: menu
+      # New board.
+      - click: [100, 105]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: new-board
+      - click: [45, 21]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [100, 95]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: first-again
+
+  # Q takes the board away with everything else. Private mode has an empty one.
+  - name: board-hidden
+    steps:
+      # The window takes input once it has been clicked. y 12 is the title
+      # bar under X11 and the panel's margin under Wayland, safe on both.
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The last tile of each row is beside the board's window.
+      - move: [1200, "${top} + 150"]
+      - click: [1243, "${top} + 63"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 399"]
+      - click: [1243, "${top} + 312"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1200, "${top} + 648"]
+      - click: [1243, "${top} + 561"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # G gives the keys to the board's window again.
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: q
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: locked
+      - key: q
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [450, 20]
+        window: active
+      - move: [452, 22]
+        window: active
+      - wait: {delay: 300ms}
+      - shot: unlocked
+      - click: [900, 12]
+      - key: ctrl-shift-n
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: private
+      - click: [900, 12]
+      - key: ctrl-shift-n
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: usual-again
