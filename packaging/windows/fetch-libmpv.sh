@@ -1,23 +1,37 @@
 #!/usr/bin/env bash
-# Downloads libmpv-2.dll from shinchiro/mpv-winbuild-cmake (the "mpv-dev-x86_64"
-# build, not the x86-64-v3 one, so it runs on every x86_64 CPU) into <outdir>,
-# with LIBMPV.txt naming the build and its SHA-256.
+# Puts the libmpv-2.dll of one fixed build into <outdir>, with LIBMPV.txt naming
+# the build, its SHA-256 and its source.
 #
-#   GH_TOKEN=... packaging/windows/fetch-libmpv.sh <outdir> [release-tag]
+#   GH_TOKEN=... packaging/windows/fetch-libmpv.sh <outdir>
 #
 # MPV_ARCH picks the build: x86_64 (the default) or aarch64.
 #
-# Without a release tag it takes the latest release. shinchiro keeps only
-# about the last 30 daily builds, so a fixed tag stops resolving within weeks;
-# the archive is instead checked against the SHA-256 GitHub records for the
-# release asset, and LIBMPV.txt keeps which build went into the zip.
+# The build is from shinchiro/mpv-winbuild-cmake (the "mpv-dev-x86_64" one, not
+# x86-64-v3, so it runs on every x86_64 CPU). Its releases are deleted after a
+# few weeks, so a copy is kept in the release libmpv-<build> of this repository.
+#
+# To move to a newer build, make a release libmpv-<build> with the two archives
+# (gh release create --latest=false), then change the values below. The FFmpeg
+# commit is in the name of the ffmpeg-x86_64 archive beside them, and the
+# scripts commit is the last one before that release was published.
 # Needs gh, 7z and sha256sum (all present on the GitHub Windows runners).
 set -euo pipefail
 
+build=20261210
+mpv_commit=afd386480c
+ffmpeg_commit=a08586ab6
+scripts_commit=75033c1e5b207aee88d0c44a5839331ba64dfb5d
+
 out=$1
-tag=${2:-}
-repo=shinchiro/mpv-winbuild-cmake
+upstream=shinchiro/mpv-winbuild-cmake
+copies=nao1215/rosier
 arch=${MPV_ARCH:-x86_64}
+case "$arch" in
+  x86_64) want=9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5 ;;
+  aarch64) want=2d6c2be4386b90a7f93340df0382272b16769849e1002a055a85dbc7a31786d9 ;;
+  *) echo "no libmpv build for $arch" >&2; exit 1 ;;
+esac
+asset=mpv-dev-$arch-$build-git-$mpv_commit.7z
 
 # Runs a network command up to 5 times, waiting 5, 10, 20 and 40 s between
 # tries: GitHub's API and the source hosts time out now and then, and one
@@ -36,49 +50,24 @@ retry() {
   done
 }
 
-if [ -z "$tag" ]; then
-  tag=$(retry gh release view --repo "$repo" --json tagName --jq .tagName)
-fi
 # 7z is a native Windows program: hand it Windows paths.
 winpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
-asset='' digest=''
-read -r asset digest < <(
-  retry gh release view "$tag" --repo "$repo" --json assets --jq '.assets[] | "\(.name) \(.digest)"' |
-    grep -E "^mpv-dev-${arch}-[0-9]{8}-git-[0-9a-f]+\.7z "
-) || true
-if [ -z "$asset" ] || [[ "$digest" != sha256:* ]]; then
-  echo "no mpv-dev-${arch} asset with a SHA-256 digest in $repo $tag" >&2
-  exit 1
-fi
-want=${digest#sha256:}
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-retry gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$work"
+retry gh release download "libmpv-$build" --repo "$copies" --pattern "$asset" --dir "$work"
 got=$(sha256sum "$work/$asset" | cut -d' ' -f1)
 if [ "$got" != "$want" ]; then
-  echo "SHA-256 mismatch for $asset: got $got, GitHub lists $want" >&2
+  echo "SHA-256 mismatch for $asset: got $got, expected $want" >&2
   exit 1
 fi
 
-# Where the source of this build is: mpv and FFmpeg at the commits the
-# archive names carry, and the build scripts as they were on the release
-# date (they name every other library and its version). Commit links are
-# used because shinchiro's releases are deleted after a few weeks.
-mpv_commit=${asset##*-git-}
-mpv_commit=${mpv_commit%.7z}
-ffmpeg_commit=$(retry gh release view "$tag" --repo "$repo" --json assets \
-  --jq '.assets[].name | select(test("^ffmpeg-x86_64-git-[0-9a-f]+\\.7z$")) | sub("^ffmpeg-x86_64-git-"; "") | sub("\\.7z$"; "")' | head -n 1)
-published=$(retry gh release view "$tag" --repo "$repo" --json publishedAt --jq .publishedAt)
-scripts_commit=$(retry gh api "repos/$repo/commits?until=$published&per_page=1" --jq '.[0].sha')
+# Where the source of this build is: mpv and FFmpeg at the commits it was made
+# from, and the build scripts as they were on the release date (they name every
+# other library and its version).
 sources="https://github.com/mpv-player/mpv/tree/$mpv_commit
 https://github.com/FFmpeg/FFmpeg/tree/$ffmpeg_commit
-https://github.com/$repo/tree/$scripts_commit"
-if [ -z "$ffmpeg_commit" ] || [ -z "$scripts_commit" ]; then
-  echo "cannot tell which FFmpeg or build scripts $repo $tag used" >&2
-  exit 1
-fi
+https://github.com/$upstream/tree/$scripts_commit"
 # Every source link must open now, or the release stops here.
 for url in $sources; do
   code=$(curl -sSL --retry 4 --retry-all-errors --retry-delay 5 -o /dev/null -w '%{http_code}' "$url")
@@ -94,11 +83,12 @@ cp "$work/x/libmpv-2.dll" "$out/libmpv-2.dll"
 cat > "$out/LIBMPV.txt" <<EOF
 libmpv-2.dll is libmpv from the mpv project (https://mpv.io/,
 source: https://github.com/mpv-player/mpv), as built by
-https://github.com/$repo.
+https://github.com/$upstream.
 
-Release: $tag
+Release: $build
 Archive: $asset
 SHA-256 of the archive: $want
+Copy: https://github.com/$copies/releases/tag/libmpv-$build
 
 This build of mpv and FFmpeg is licensed under the GNU GPL v2 or later (the
 texts are in third_party/licenses/). Its source:
@@ -109,4 +99,4 @@ The first two are mpv and FFmpeg at the commits this build was made from;
 the third is the build scripts, which name every other library it contains
 and where its source is.
 EOF
-echo "libmpv-2.dll from $repo $tag ($asset)"
+echo "libmpv-2.dll from $asset"

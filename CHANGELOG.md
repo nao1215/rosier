@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A picture you turn while the viewer is still reading it ahead is shown turned.
+
 ## [0.25.1] - 2026-12-29
 
 ### Fixed
