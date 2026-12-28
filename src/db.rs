@@ -77,6 +77,11 @@ CREATE TABLE IF NOT EXISTS drive (
     path      BLOB NOT NULL,
     PRIMARY KEY (source_id, path)
 );
+-- Folders inside one added in private mode that the user added for good. They
+-- become sources when that one is forgotten.
+CREATE TABLE IF NOT EXISTS kept_folder (
+    path BLOB PRIMARY KEY
+);
 -- Seconds watched in each stretch of a video (little-endian f32s).
 CREATE TABLE IF NOT EXISTS heat (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
@@ -414,9 +419,13 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let existing = sources(&tx)?;
-    if source_of(&existing, &path).is_some() {
+    if let Some(si) = source_of(&existing, &path) {
         if !private {
             tx.execute("UPDATE source SET private = 0 WHERE path = ?1", [path_blob(&path)])?;
+            // The rest of the private folder still goes (see `forget_private_source`).
+            if is_private(&tx, existing[si].id) {
+                tx.execute("INSERT OR IGNORE INTO kept_folder (path) VALUES (?1)", [path_blob(&path)])?;
+            }
             tx.commit()?;
         }
         return Ok(());
@@ -1073,7 +1082,7 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
 /// A folder removed by hand keeps those for when it is added again, but one
 /// looked at in private mode leaves nothing. A folder that is the library's by
 /// now (added in another rosier, or a folder around it or in it was) stays as
-/// it is.
+/// it is. Folders in it that were added for good become sources of their own.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     // Together with the source: the next start finds what is left to forget
     // by the source's row alone.
@@ -1082,9 +1091,38 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
         if sources(conn)?.iter().any(|s| touches(s) && !is_private(conn, s.id)) {
             return Ok(());
         }
+        keep_folders_in(conn, path)?;
         forget_source(conn, path)?;
         forget_kept_by_path(conn, path)
     })
+}
+
+/// Makes the folders in the source at `path` that were added for good (see
+/// `add_source_in`) sources of their own, with their files.
+fn keep_folders_in(conn: &Connection, path: &Path) -> Result<()> {
+    let Some(from) = sources(conn)?.into_iter().find(|s| s.path == path) else { return Ok(()) };
+    let mut kept = paths_in(conn, "kept_folder", path)?;
+    // The outer one first. It holds those in it.
+    kept.sort();
+    let mut done: Vec<PathBuf> = Vec::new();
+    for folder in kept {
+        if done.iter().any(|d| folder.starts_with(d)) {
+            continue;
+        }
+        conn.execute("INSERT INTO source (path, added) VALUES (?1, ?2)", params![path_blob(&folder), now()])?;
+        let to = conn.last_insert_rowid();
+        for table in ["item", "drive"] {
+            conn.execute(
+                &format!(
+                    "UPDATE {table} SET source_id = ?1
+                     WHERE source_id = ?2 AND (path = ?3 OR substr(path, 1, length(?4)) = ?4)"
+                ),
+                params![to, from.id, path_blob(&folder), path_blob(&folder.join(""))],
+            )?;
+        }
+        done.push(folder);
+    }
+    Ok(())
 }
 
 /// The tables of what the user set for a file and is kept by its path (see
@@ -1105,9 +1143,26 @@ fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The paths `table` has of the folder at `path` and of all in it.
+fn paths_in(conn: &Connection, table: &'static str, path: &Path) -> Result<Vec<PathBuf>> {
+    let mut st = conn
+        .prepare(&format!("SELECT DISTINCT path FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"))?;
+    let rows = st.query_map(params![path_blob(path), path_blob(&path.join(""))], |r| Ok(blob_path(r.get(0)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Deletes what `table` keeps for the folder at `path` and for all in it,
-/// whose paths go on after its own and a separator.
+/// whose paths go on after its own and a separator. A source in it, which
+/// `keep_folders_in` made, keeps its own.
 fn delete_in(conn: &Connection, table: &'static str, path: &Path) -> Result<()> {
+    let inside: Vec<Source> =
+        sources(conn)?.into_iter().filter(|s| s.path != path && s.path.starts_with(path)).collect();
+    if !inside.is_empty() {
+        for p in paths_in(conn, table, path)?.iter().filter(|p| source_of(&inside, p).is_none()) {
+            conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(p)])?;
+        }
+        return Ok(());
+    }
     conn.execute(
         &format!("DELETE FROM {table} WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2"),
         params![path_blob(path), path_blob(&path.join(""))],
@@ -1148,6 +1203,10 @@ fn forget_source(conn: &Connection, path: &Path) -> Result<()> {
             // Its hidden folders too. The sidebar lists them, and adding the
             // folder again would find them still hidden.
             delete_in(conn, "excluded", path)?;
+            conn.execute(
+                "DELETE FROM kept_folder WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
+                params![path_blob(path), path_blob(&path.join(""))],
+            )?;
         }
         Ok(())
     })
