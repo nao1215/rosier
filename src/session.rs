@@ -246,6 +246,7 @@ impl Session {
         match &self.scope {
             Scope::All => put("scope", "all"),
             Scope::Favorites => put("scope", "favorites"),
+            Scope::Boards => put("scope", "boards"),
             Scope::Rated => put("scope", "rated"),
             Scope::Unfinished => put("scope", "unfinished"),
             Scope::Continue => put("scope", "continue"),
@@ -316,6 +317,7 @@ impl Session {
             match (k, v) {
                 ("scope", "all") => s.scope = Scope::All,
                 ("scope", "favorites") => s.scope = Scope::Favorites,
+                ("scope", "boards") => s.scope = Scope::Boards,
                 ("scope", "rated") => s.scope = Scope::Rated,
                 ("scope", "unfinished") => s.scope = Scope::Unfinished,
                 ("scope", "continue") => s.scope = Scope::Continue,
@@ -692,7 +694,15 @@ mod tests {
 
     #[test]
     fn every_scope_filter_and_sort_comes_back() {
-        for scope in [Scope::All, Scope::Favorites, Scope::Unfinished, Scope::Rated, Scope::Continue, Scope::Hidden] {
+        for scope in [
+            Scope::All,
+            Scope::Favorites,
+            Scope::Boards,
+            Scope::Unfinished,
+            Scope::Rated,
+            Scope::Continue,
+            Scope::Hidden,
+        ] {
             for (kind, sort, sort_dir) in [
                 (KindFilter::All, SortBy::Name, None),
                 (KindFilter::All, SortBy::Name, Some(Dir::Asc)),

@@ -18,6 +18,7 @@ search-placeholder = Cerca
 side-library = Libreria
 side-all = Tutti i contenuti
 side-favorites = Preferiti
+side-boards = Bacheche
 side-unfinished = Da finire
 side-rated = 3 stelle o più
 side-continue = Continua a guardare

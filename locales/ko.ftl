@@ -18,6 +18,7 @@ search-placeholder = 검색
 side-library = 보관함
 side-all = 모든 미디어
 side-favorites = 즐겨찾기
+side-boards = 보드
 side-unfinished = 다 보지 않음
 side-rated = 별 3개 이상
 side-continue = 이어 보기

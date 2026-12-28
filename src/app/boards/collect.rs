@@ -107,7 +107,7 @@ impl Known {
         crate::library::held_by(&self.sources, &self.excluded, path)
     }
 
-    fn is_hidden(&self, path: &Path) -> bool {
+    pub(super) fn is_hidden(&self, path: &Path) -> bool {
         self.hidden.contains(path) || self.excluded.iter().any(|x| path.starts_with(x))
     }
 

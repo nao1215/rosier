@@ -6,6 +6,7 @@
 //! everything that has a key has a button too.
 
 mod bars;
+pub(crate) use items::{note_says, sticky};
 mod items;
 mod writing;
 
@@ -230,7 +231,7 @@ fn apart(a: (f32, f32), b: (f32, f32)) -> f32 {
 }
 
 /// How large the text of notes is drawn at `zoom`. It can be read in the smallest view.
-fn note_zoom(zoom: f32) -> f32 {
+pub(crate) fn note_zoom(zoom: f32) -> f32 {
     zoom.max(0.2)
 }
 

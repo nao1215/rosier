@@ -112,6 +112,9 @@ impl Rosier {
             self.settle_side_cursor();
         }
         if self.scope != scope {
+            if self.scope == Scope::Boards {
+                self.drop_faces(cx);
+            }
             self.scope = scope;
             self.subfolders = Subfolders::Included;
             if !self.private {
