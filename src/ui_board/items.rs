@@ -320,21 +320,29 @@ impl BoardView {
         Some(edge.border_2().border_color(theme::media_accent()))
     }
 
-    /// The frames of the picked items, over everything on the board, with the corners of
-    /// a single picture to take hold of.
-    pub(super) fn frames(&self, cx: &App) -> Vec<Div> {
+    /// The frame of item `i` when it is picked. What lies over the item lies over that too.
+    pub(super) fn frame(&self, i: &Item, cx: &App) -> Option<AnyElement> {
+        let b = &self.rosier.read(cx).boards;
+        if !b.picked.contains(&i.id) || b.looking.is_some() || i.source.is_none() && b.notes_hidden {
+            return None;
+        }
+        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
+        Some(frame.border_2().border_color(theme::media_accent()).into_any_element())
+    }
+
+    /// The corners of the only item picked, which it is sized by. They are over all others.
+    pub(super) fn corners(&self, cx: &App) -> Vec<Div> {
         let b = &self.rosier.read(cx).boards;
         let mut out = Vec::new();
+        if b.picked.len() > 1 || b.board.locked || b.looking.is_some() {
+            return out;
+        }
         for i in b.board.items().iter().filter(|i| b.picked.contains(&i.id)) {
             if i.source.is_none() && b.notes_hidden {
                 continue;
             }
             let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
-            let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
-            out.push(frame.border_2().border_color(theme::media_accent()));
-            if b.picked.len() > 1 || b.board.locked {
-                continue;
-            }
             out.extend(CORNERS.map(|c| {
                 let at = (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
                 div()

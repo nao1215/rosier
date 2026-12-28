@@ -832,7 +832,8 @@ impl Render for BoardView {
             let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
             x < plane.0 && y < plane.1 && x + w > 0.0 && y + h > 0.0
         };
-        let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(|i| self.item(i, cx)).collect();
+        let drawn = |i: &Item| self.item(i, cx).into_iter().chain(self.frame(i, cx));
+        let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(drawn).collect();
         let band = match &self.drag {
             Some(Drag::Band { from, now, .. }) => {
                 let (x, y, w, h) = b.board.view.on_screen(between(*from, *now));
@@ -944,7 +945,7 @@ impl Render for BoardView {
                     .on_drop(cx.listener(|this, _: &ExternalPaths, _, cx| this.say("board.only-library", cx)))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)
-                    .children((b.looking.is_none()).then(|| self.frames(cx)).into_iter().flatten())
+                    .children(self.corners(cx))
                     .children(band)
                     // A tile dragged here from the main window.
                     .children(b.over.map(|(x, y)| {
