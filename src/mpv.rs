@@ -1008,13 +1008,18 @@ pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
 }
 
 fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> {
+    probe(kept, path, |p| p.get_f64("duration").filter(|d| *d > 0.0))
+}
+
+/// Opens `path` without playing it and waits until `read` has an answer.
+fn probe<T>(kept: &mut Kept, path: &std::path::Path, read: impl Fn(&Player) -> Option<T>) -> Result<T> {
     let p = kept.take(&[])?;
     p.load_file(path)?;
     let deadline = Instant::now() + PROBE_WAIT;
     while Instant::now() < deadline {
-        if let Some(d) = p.get_f64("duration").filter(|d| *d > 0.0) {
+        if let Some(found) = read(&p) {
             kept.put_back(p);
-            return Ok(d);
+            return Ok(found);
         }
         if matches!(
             p.wait_event(Duration::from_millis(50)),
@@ -1023,7 +1028,7 @@ fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> 
             bail!("mpv could not open the file");
         }
     }
-    bail!("timed out reading the duration")
+    bail!("timed out reading the file")
 }
 
 /// The size of the video at `path` the right way up, read without decoding.
@@ -1032,39 +1037,26 @@ pub fn probe_size(path: &std::path::Path) -> Result<(u32, u32)> {
 }
 
 fn probe_size_inner(kept: &mut Kept, path: &std::path::Path) -> Result<(u32, u32)> {
-    let p = kept.take(&[])?;
-    p.load_file(path)?;
-    let deadline = Instant::now() + PROBE_WAIT;
-    while Instant::now() < deadline {
-        let tracks = p.get_i64("track-list/count").unwrap_or(0);
-        if tracks > 0 {
-            let of = |i: i64, name: &str| p.get_i64(&format!("track-list/{i}/{name}"));
-            let is_video = |&i: &i64| {
-                p.get_string(&format!("track-list/{i}/type")).as_deref() == Some("video")
-                    && !p.get_flag(&format!("track-list/{i}/albumart")).unwrap_or(false)
-            };
-            let videos: Vec<i64> = (0..tracks).filter(is_video).collect();
-            // With more than one, which plays is not known before it does. The
-            // pixels of an old video may not be square.
-            let size = videos.first().filter(|_| videos.len() == 1).and_then(|&i| {
-                let (w, h) = (of(i, "demux-w")?, of(i, "demux-h")?);
-                let wide = p.get_f64(&format!("track-list/{i}/demux-par")).filter(|par| *par > 0.0).unwrap_or(1.0);
-                let w = (w as f64 * wide).round() as i64;
-                let turned = of(i, "demux-rotation").is_some_and(|r| r % 180 == 90);
-                (w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
-            });
-            kept.put_back(p);
-            let (w, h) = size.ok_or_else(|| anyhow::anyhow!("the container does not say the size"))?;
-            return Ok((u32::try_from(w)?, u32::try_from(h)?));
-        }
-        if matches!(
-            p.wait_event(Duration::from_millis(50)),
-            Event::Ended | Event::Failed | Event::NothingLeft | Event::Shutdown
-        ) {
-            bail!("mpv could not open the file");
-        }
-    }
-    bail!("timed out reading the size")
+    let size = probe(kept, path, |p| {
+        let tracks = p.get_i64("track-list/count").filter(|n| *n > 0)?;
+        let of = |i: i64, name: &str| p.get_i64(&format!("track-list/{i}/{name}"));
+        let is_video = |&i: &i64| {
+            p.get_string(&format!("track-list/{i}/type")).as_deref() == Some("video")
+                && !p.get_flag(&format!("track-list/{i}/albumart")).unwrap_or(false)
+        };
+        let videos: Vec<i64> = (0..tracks).filter(is_video).collect();
+        // With more than one, which plays is not known before it does. The
+        // pixels of an old video may not be square.
+        Some(videos.first().filter(|_| videos.len() == 1).and_then(|&i| {
+            let (w, h) = (of(i, "demux-w")?, of(i, "demux-h")?);
+            let wide = p.get_f64(&format!("track-list/{i}/demux-par")).filter(|par| *par > 0.0).unwrap_or(1.0);
+            let w = (w as f64 * wide).round() as i64;
+            let turned = of(i, "demux-rotation").is_some_and(|r| r % 180 == 90);
+            (w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
+        }))
+    })?;
+    let (w, h) = size.ok_or_else(|| anyhow::anyhow!("the container does not say the size"))?;
+    Ok((u32::try_from(w)?, u32::try_from(h)?))
 }
 
 /// The audio outputs mpv may try when its own order could hang, as lists to try

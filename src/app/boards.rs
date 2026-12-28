@@ -6,6 +6,7 @@ mod list;
 mod panes;
 mod pictures;
 mod plays;
+mod preview;
 mod put;
 mod window;
 
@@ -166,7 +167,7 @@ pub(crate) struct Boards {
     /// The board is to be shown beside the library once that is read.
     pub(crate) dock_waits: bool,
     opening: bool,
-    /// None is private mode's, which is kept nowhere, or none was read yet.
+    /// None is private mode's, which is kept nowhere, or none was read yet (see `loaded`).
     id: Option<i64>,
     /// Where each board has a folder for what was put on it from elsewhere (see `collect`).
     home: Option<PathBuf>,
@@ -259,7 +260,7 @@ pub(crate) struct Boards {
 
 impl Boards {
     pub(crate) fn private(&self) -> bool {
-        self.id.is_none() && self.unread.is_none()
+        self.loaded && self.id.is_none() && self.unread.is_none()
     }
 
     /// Whether something is still to be saved, for the tests.

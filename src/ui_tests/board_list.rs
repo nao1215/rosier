@@ -191,3 +191,69 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.screen == Screen::Split && r.picking_for.is_none()));
 }
+
+/// After a start, before a board was opened, a picture of a folder that is no longer in the
+/// library is as blank in the list as it is on the board.
+#[gpui::test]
+fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let other = b.root().join("Other");
+    picture(&other.join("a.png"), 20, 30, 1);
+    let other = other.canonicalize().unwrap();
+    b.h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
+    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    let file = other.join("a.png");
+    b.put(&[file.to_str().unwrap()]);
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    h.update(|r, cx| {
+        r.set_board_apart(false, cx);
+        r.toggle_board(cx);
+        let id = r.lib.sources.iter().find(|s| s.path == other).unwrap().id;
+        r.remove_source(id, cx);
+        r.set_scope(Scope::Boards, cx);
+    });
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 1 && !r.indexing).then_some(())).is_some());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (!r.indexing && !r.boards.faces.is_empty()).then_some(())).is_some());
+    let blank = |r: &Rosier| {
+        let item = r.boards.faces.values().next().unwrap().items.first().cloned();
+        item.map(|i| r.hidden_on_board(i.source.as_ref().unwrap()))
+    };
+    assert_eq!(h.wait_for(blank), Some(true));
+    assert!(!h.read(|r| r.boards.board_loaded()), "no board was opened");
+}
+
+/// With the thumbnails blurred the small pictures of the boards are too, in the list and in
+/// the menu of the board, and from the moment that is set.
+#[gpui::test]
+fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let bars = b.root().join("Pictures/trip/bars.png");
+    image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
+        .save(&bars)
+        .unwrap();
+    b.h.update(|r, cx| r.rescan(cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.indexing)).is_some());
+    b.put(&["trip/bars.png"]);
+    let face = |r: &Rosier| {
+        let f = r.boards.faces.values().next()?;
+        f.images.values().next().and_then(|i| super::lock::lines(i))
+    };
+    let tiny = |r: &Rosier| {
+        let of = r.boards.tiny.values().next()?;
+        of.first()?.image.as_ref().and_then(|i| super::lock::lines(i))
+    };
+    b.h.update(|r, cx| {
+        r.set_scope(Scope::Boards, cx);
+        r.read_tiny_boards(cx);
+    });
+    let sharp = (b.h.wait_for(face).unwrap(), b.h.wait_for(tiny).unwrap());
+    b.h.update(|r, cx| {
+        r.settings.blur_thumbs = true;
+        cx.notify();
+    });
+    b.settle();
+    let blurred = (b.h.wait_for(face).unwrap(), b.h.wait_for(tiny).unwrap());
+    assert!(blurred.0 * 4 < sharp.0 && blurred.1 * 4 < sharp.1, "{blurred:?} against {sharp:?}");
+}

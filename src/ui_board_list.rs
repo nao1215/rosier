@@ -125,12 +125,9 @@ impl Rosier {
 
     /// What lies on a board, fitted into `room`.
     fn face(&self, room: (f32, f32), face: &Face) -> Div {
-        let ends = |i: &Arc<Item>| (i.x, i.y, i.x + i.w, i.y + i.h);
-        let all = face.items.iter().map(ends);
-        let around = all.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
-        let Some((l, t, r, d)) = around else { return div() };
-        let by = ((room.0 - 2.0 * AROUND) / (r - l)).min((room.1 - 2.0 * AROUND) / (d - t)).min(LARGER);
-        let (x, y) = ((room.0 - (r - l) * by) / 2.0, (room.1 - (d - t) * by) / 2.0);
+        let Some((l, t, w, h)) = crate::board::around(&face.items) else { return div() };
+        let by = ((room.0 - 2.0 * AROUND) / w).min((room.1 - 2.0 * AROUND) / h).min(LARGER);
+        let (x, y) = ((room.0 - w * by) / 2.0, (room.1 - h * by) / 2.0);
         div().absolute().inset_0().children(face.items.iter().map(|i| {
             let (w, h) = (i.w * by, i.h * by);
             let at = (x + (i.x - l) * by, y + (i.y - t) * by, w, h);
