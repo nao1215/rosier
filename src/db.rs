@@ -1193,6 +1193,26 @@ const BY_PATH: [&str; 5] = ["turn", "bookmark", "book_layout", "book_shift", "bo
 /// carry the file's size and time, and count for that file only.
 const OF_THE_FILE: [&str; 3] = ["turn", "bookmark", "book_crop"];
 
+/// What is kept by a file's id and was read from it, or is a place in it.
+const OF_THE_CONTENT: [&str; 6] = ["taken", "shape", "prompt", "watch", "heat", "ab_loop"];
+
+/// Forgets what file `id` had that is not so any more once it is edited. It keeps its marks.
+fn forget_content(conn: &Connection, id: i64) -> Result<()> {
+    for table in OF_THE_CONTENT {
+        conn.prepare_cached(&format!("DELETE FROM {table} WHERE item_id = ?1"))?.execute([id])?;
+    }
+    Ok(())
+}
+
+/// Forgets file `id`, deleted, as another has its name `path` now.
+fn forget_replaced(conn: &Connection, id: i64, path: &Path) -> Result<()> {
+    conn.prepare_cached("DELETE FROM item WHERE id = ?1")?.execute([id])?;
+    for table in OF_THE_FILE {
+        conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(path)])?;
+    }
+    Ok(())
+}
+
 /// Deletes what is kept by path of the folder at `path` and of all in it.
 fn forget_kept_by_path(conn: &Connection, path: &Path) -> Result<()> {
     for table in BY_PATH {

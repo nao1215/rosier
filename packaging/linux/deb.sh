@@ -20,12 +20,9 @@ esac
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-install -Dm0755 "$bin" "$root/usr/bin/rosier"
-packaging/linux/desktop-files.sh "$root" "$bin"
+packaging/linux/stage.sh "$root" "$bin"
 doc="$root/usr/share/doc/rosier"
-install -Dm0644 LICENSE "$doc/copyright"
-install -Dm0644 THIRD_PARTY_LICENSES.html "$doc/THIRD_PARTY_LICENSES.html"
-cp -R third_party "$doc/third_party"
+mv "$doc/LICENSE" "$doc/copyright"
 gzip -9n -c CHANGELOG.md > "$doc/changelog.gz"
 
 # Libraries the binary links (dpkg-shlibdeps reads them from the ELF).

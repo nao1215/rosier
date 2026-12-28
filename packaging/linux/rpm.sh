@@ -19,13 +19,9 @@ esac
 
 root=target/rpmroot
 rm -rf "$root"
-install -Dm0755 "$bin" "$root/usr/bin/rosier"
-packaging/linux/desktop-files.sh "$root" "$bin"
+packaging/linux/stage.sh "$root" "$bin"
 doc="$root/usr/share/doc/rosier"
-install -Dm0644 LICENSE "$doc/LICENSE"
 install -Dm0644 CHANGELOG.md "$doc/CHANGELOG.md"
-install -Dm0644 THIRD_PARTY_LICENSES.html "$doc/THIRD_PARTY_LICENSES.html"
-cp -R third_party "$doc/third_party"
 
 mkdir -p dist
 out="dist/rosier-${tag}-${target}.rpm"

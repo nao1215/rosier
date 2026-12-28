@@ -2196,10 +2196,7 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
             h.update(|r, _| r.save_watch());
             h.settle();
         }
-        let Harness { cx: mut old, _dir: dir, view } = h;
-        drop(view);
-        old.update(|window, _| window.remove_window());
-        old.run_until_parked();
+        let dir = h.close();
         let db_path = dir.0.join("data/rosier.db");
         let args = vec![file.clone()];
         let early = crate::viewer::Early::start(&args, &db_path);

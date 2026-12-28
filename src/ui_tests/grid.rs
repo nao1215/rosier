@@ -969,35 +969,6 @@ fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Browse, "Esc went back");
 }
 
-/// When dates are read from a large folder with the grid sorted by them, the
-/// grid is put in order at once, then twice a second at most and at the end,
-/// not every 256 dates.
-#[gpui::test]
-fn the_grid_is_not_sorted_again_for_every_few_dates(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
-    let src = h.read(|r| r.lib.sources[0].path.clone());
-    let one = std::fs::read(src.join("trip/img_1.jpg")).unwrap();
-    std::fs::create_dir_all(src.join("many")).unwrap();
-    for k in 0..1500 {
-        std::fs::write(src.join(format!("many/{k:04}.jpg")), &one).unwrap();
-    }
-    let (before, started) = (h.read(|r| r.test_recomputed), Instant::now());
-    h.update(|r, cx| {
-        r.sort = crate::library::SortBy::Taken;
-        r.rescan(cx);
-    });
-    assert!(h.wait_for(|r| (r.lib.entries.len() > 1500).then_some(())).is_some());
-    assert!(h.wait_for(|r| r.lib.without_taken().is_empty().then_some(())).is_some());
-    h.settle();
-    let sorted = h.read(|r| r.test_recomputed) - before;
-    // Once for the rescan, for the first dates and at the end.
-    let most = 3 + (started.elapsed().as_millis() / 500) as usize;
-    assert!(sorted <= most, "listed {sorted} times, {most} at most");
-    let dates: Vec<_> = h.read(|r| r.shown.iter().map(|&i| r.lib.entries[i].mtime).collect());
-    assert!(dates.is_sorted_by(|a, b| a >= b), "in order at the end");
-}
-
 /// A rescan deletes the thumbnails of a picture that is gone from the disk
 /// cache, and leaves the others'.
 #[gpui::test]

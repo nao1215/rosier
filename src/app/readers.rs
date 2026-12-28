@@ -228,6 +228,30 @@ fn away(e: &Entry) -> bool {
     std::fs::File::open(&e.path).is_err()
 }
 
+/// When the grid, sorted by date taken or with bursts, is listed again as the dates come.
+///
+/// It is at once, then at most twice a second, and the rest at the end. Every 256 dates, a
+/// large folder being read sorted the whole library hundreds of times.
+#[derive(Default)]
+struct Relist {
+    /// Dates came since it was listed.
+    due: bool,
+    last: Option<Instant>,
+}
+
+impl Relist {
+    const EVERY: Duration = Duration::from_millis(500);
+
+    /// Whether it is to be listed at `now`, which then counts as done.
+    fn now(&mut self, now: Instant) -> bool {
+        let list = self.due && self.last.is_none_or(|t| now.duration_since(t) >= Self::EVERY);
+        if list {
+            *self = Relist { due: false, last: Some(now) };
+        }
+        list
+    }
+}
+
 impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
@@ -365,12 +389,7 @@ impl Rosier {
         self.reading.taken = true;
         let path = self.db_path.clone();
         cx.spawn(async move |this, cx| {
-            // Sorted by date taken or with bursts, the grid is listed again at most
-            // twice a second and once at the end. Every 256 dates, a large
-            // folder being read sorted the whole library hundreds of times.
-            const EVERY: Duration = Duration::from_millis(500);
-            let mut sorted: Option<Instant> = None;
-            let mut unsorted = false;
+            let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
                 let read = read_and_keep_off(
                     cx,
@@ -395,12 +414,10 @@ impl Rosier {
                             };
                             this.lib.taken.insert(e.id, at);
                             // One without a date changes nothing.
-                            unsorted |= at != 0;
+                            relist.due |= at != 0;
                         }
-                        if unsorted && this.lists_by_taken() && sorted.is_none_or(|t| t.elapsed() >= EVERY) {
+                        if this.lists_by_taken() && relist.now(Instant::now()) {
                             this.reshow();
-                            sorted = Some(Instant::now());
-                            unsorted = false;
                         }
                         cx.notify();
                     })
@@ -411,7 +428,7 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.reading.taken = false;
-                if unsorted && this.lists_by_taken() {
+                if relist.due && this.lists_by_taken() {
                     this.reshow();
                     cx.notify();
                 }
@@ -893,6 +910,22 @@ impl Rosier {
 
 #[cfg(test)]
 mod tests {
+    use super::{Duration, Instant, Relist};
+
+    #[test]
+    fn the_grid_is_not_listed_again_for_every_few_dates() {
+        let start = Instant::now();
+        let mut relist = Relist::default();
+        assert!(!relist.now(start), "no dates yet");
+        // Dates every 100 ms, but for the ninth.
+        let listed = |k: u64| {
+            relist.due |= k != 9;
+            relist.now(start + Duration::from_millis(100 * k)).then_some(k)
+        };
+        assert_eq!((1..=13).filter_map(listed).collect::<Vec<_>>(), [1, 6, 11]);
+        assert!(relist.due, "the rest at the end");
+    }
+
     use std::cell::Cell;
 
     use super::{Failed, Kind, Part, db, probe_with_retry, prompts_of};

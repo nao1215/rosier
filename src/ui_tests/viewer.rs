@@ -1469,8 +1469,8 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.sync_settings = true;
-        for ix in 0..2 {
-            r.play_in_pane(ix, tiles[ix], cx);
+        for (ix, &tile) in tiles[..2].iter().enumerate() {
+            r.play_in_pane(ix, tile, cx);
         }
     });
     assert!(h.wait_frame(0) && h.wait_frame(1));

@@ -2112,7 +2112,8 @@ impl Rosier {
                     // It says why.
                     Some(_) => {}
                     None => {
-                        self.panes[ix].error = Some(crate::pane::PaneError { reason: "pane.reason_format", name: None })
+                        self.panes[ix].error =
+                            Some(crate::pane::PaneError { reason: "pane.reason_format", name: None });
                     }
                 }
                 let p = &mut self.panes[ix];

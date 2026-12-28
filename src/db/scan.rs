@@ -120,17 +120,12 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bo
     if let Some((id, was, missing)) = away.filter(|(_, _, missing)| *missing != 0) {
         if missing == GONE && !was.same_as(e.version()) {
             replaced = true;
-            conn.execute("DELETE FROM item WHERE id = ?1", [id])?;
-            for table in super::OF_THE_FILE {
-                conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
-            }
+            super::forget_replaced(conn, id, &e.path)?;
         } else {
             // Edited while its drive was out: as in a scan, what was read of it is not
             // the file's any more.
             if !was.same_as(e.version()) {
-                for table in ["taken", "shape", "prompt", "watch", "heat", "ab_loop"] {
-                    conn.execute(&format!("DELETE FROM {table} WHERE item_id = ?1"), [id])?;
-                }
+                super::forget_content(conn, id)?;
             }
             conn.execute(
                 "UPDATE item SET missing = 0, size = ?2, mtime = ?3, mtime_ns = ?4 WHERE id = ?1",
@@ -340,13 +335,6 @@ fn note_found(
     let mut insert = tx.prepare(&insert_item("INSERT"))?;
     let mut update =
         tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
-    let mut forget_taken = tx.prepare("DELETE FROM taken WHERE item_id = ?1")?;
-    let mut forget_shape = tx.prepare("DELETE FROM shape WHERE item_id = ?1")?;
-    let mut forget_prompt = tx.prepare("DELETE FROM prompt WHERE item_id = ?1")?;
-    let mut forget_watch = tx.prepare("DELETE FROM watch WHERE item_id = ?1")?;
-    let mut forget_heat = tx.prepare("DELETE FROM heat WHERE item_id = ?1")?;
-    let mut forget_loop = tx.prepare("DELETE FROM ab_loop WHERE item_id = ?1")?;
-    let mut forget_item = tx.prepare("DELETE FROM item WHERE id = ?1")?;
     for e in scanned {
         let kind = kind_code(e.kind);
         let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -373,10 +361,7 @@ fn note_found(
         if let Some((id, was, GONE)) = &found
             && !was.same_as(e.version())
         {
-            forget_item.execute([id])?;
-            for table in super::OF_THE_FILE {
-                tx.execute(&format!("DELETE FROM {table} WHERE path = ?1"), [path_blob(&e.path)])?;
-            }
+            super::forget_replaced(tx, *id, &e.path)?;
             stats.replaced.push(e.path.clone());
             stats.replaced_ids.push(*id);
             found = None;
@@ -404,12 +389,7 @@ fn note_found(
                 // taken it had may not be the file's any more, nor a
                 // video's length or where the user stopped in it.
                 if edited {
-                    forget_taken.execute([id])?;
-                    forget_shape.execute([id])?;
-                    forget_prompt.execute([id])?;
-                    forget_watch.execute([id])?;
-                    forget_heat.execute([id])?;
-                    forget_loop.execute([id])?;
+                    super::forget_content(tx, id)?;
                     stats.changed_ids.push(id);
                     stats.gone.push(as_it_was(id, e.path.clone(), was));
                 }

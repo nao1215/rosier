@@ -501,6 +501,9 @@ fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Sou
     Ok(selected)
 }
 
+/// What `scan` says of each folder.
+const SCANNED: [&str; 6] = ["path", "added", "changed", "missing", "unreadable", "error"];
+
 fn execute(command: &Command, path: &Path) -> Result<Output> {
     if command.name == "info" {
         return info(path);
@@ -534,7 +537,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
     let _lock = database_lock(path)?;
     if command.name != "add" && !path.try_exists()? {
         if command.name == "scan" && paths.is_empty() {
-            return Ok(Output::new(&["path", "added", "changed", "missing", "error"]));
+            return Ok(Output::new(&SCANNED));
         }
         return Err(failure(3, "database not created"));
     }
@@ -570,7 +573,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         }
         "scan" => {
             let sources = targets(&conn, &paths)?;
-            let mut out = Output::new(&["path", "added", "changed", "missing", "unreadable", "error"]);
+            let mut out = Output::new(&SCANNED);
             for s in sources {
                 match db::sync_source(&mut conn, &s) {
                     Ok(stats) => out.rows.push({
