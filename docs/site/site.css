@@ -340,6 +340,7 @@ body:lang(ja) .can li { word-break: auto-phrase; }
 .support .note { margin-top: 12px; font-size: 16px; color: var(--quiet); }
 .asks > div { grid-template-columns: 340px minmax(0, 1fr); scroll-margin-top: 20px; }
 .asks > div:target dt { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 6px; }
+.asks dt { word-break: auto-phrase; text-wrap: balance; }
 .asks p { font-size: 17px; color: var(--ink); line-height: 1.7; }
 .asks p + p { margin-top: 10px; }
 .asks p a { text-decoration-color: var(--faint); text-underline-offset: 4px; }
