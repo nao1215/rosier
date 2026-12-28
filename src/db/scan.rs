@@ -194,7 +194,7 @@ fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<
         follow("recent", was, now)?;
     }
     for (was, now) in crate::recent::renamed_folders(old, new) {
-        for table in ["book_layout", "folder_color", "excluded"] {
+        for table in ["book_layout", "folder_color", "excluded", "kept_folder"] {
             follow(table, was, now)?;
         }
     }

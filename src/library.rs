@@ -605,6 +605,9 @@ pub struct Library {
     /// their marks are read, so a place noted then says nothing about their
     /// stars.
     noted: HashSet<i64>,
+    /// Files at their end now that were given to save as finished. The mark here
+    /// may be from before, and taken off in another rosier since.
+    ended: HashSet<i64>,
     /// How many database reads are under way.
     reads: usize,
     /// When pictures were taken (0: no date in the file), by item id.
@@ -692,6 +695,14 @@ impl KindFilter {
             KindFilter::Books => kind == Kind::Book,
         }
     }
+}
+
+/// Notes in `ended` whether file `id` is at its end. Returns true as it gets there.
+fn note_end(ended: &mut HashSet<i64>, id: i64, at_end: bool) -> bool {
+    if !at_end {
+        ended.remove(&id);
+    }
+    at_end && ended.insert(id)
 }
 
 impl Library {
@@ -855,6 +866,7 @@ impl Library {
             self.prompts.remove(id);
             self.shapes.remove(id);
             self.watch.remove(id);
+            self.ended.remove(id);
             self.heat.remove(id);
             self.loops.remove(id);
         }
@@ -1412,9 +1424,9 @@ impl Library {
         }
         let near_end = dur > 0.0 && pos >= dur - RESUME_MARGIN || at_video_end(pos, dur);
         let position = if pos < RESUME_MARGIN || near_end { 0.0 } else { pos };
-        let was = w.finished;
         w.finished |= finished;
-        if position == 0.0 && w.position == 0.0 && w.finished == was {
+        let ended = note_end(&mut self.ended, id, finished);
+        if position == 0.0 && w.position == 0.0 && !ended {
             return None;
         }
         w.position = position;
@@ -1465,9 +1477,9 @@ impl Library {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
         let position = if page >= last { 0.0 } else { page as f64 };
-        let was = w.finished;
         w.finished |= finished;
-        if w.position == position && w.finished == was && (position == 0.0 || w.duration == Some(pages as f64)) {
+        let ended = note_end(&mut self.ended, id, finished);
+        if w.position == position && !ended && (position == 0.0 || w.duration == Some(pages as f64)) {
             return None;
         }
         w.duration = Some(pages as f64);
@@ -1488,6 +1500,7 @@ impl Library {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
         w.finished = false;
+        self.ended.remove(&id);
         self.noted.insert(id);
         Some((id, *w))
     }

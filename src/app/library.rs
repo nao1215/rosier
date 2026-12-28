@@ -153,7 +153,7 @@ impl Reading {
 }
 
 /// The library folders, but for those another rosier shows in private mode.
-fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
+pub(super) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
     let mut sources = db::sources(conn)?;
     sources.retain(|s| !elsewhere.iter().any(|d| s.path.starts_with(d)));
     Ok(sources)

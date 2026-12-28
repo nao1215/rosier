@@ -36,8 +36,14 @@ struct ReadBack {
     index: Option<(Index, db::Stamp, Vec<std::path::PathBuf>)>,
     /// The library folders that are not there or partly unreadable.
     issues: HashMap<i64, SourceIssue>,
+    /// Another rosier added a folder to the library or took one out.
+    other_sources: bool,
     /// Why the changes of one could not be saved.
     failed: Option<anyhow::Error>,
+}
+
+fn same_sources(a: &[db::Source], b: &[db::Source]) -> bool {
+    a.iter().map(|s| (s.id, &s.path)).eq(b.iter().map(|s| (s.id, &s.path)))
 }
 
 fn rescan_error(e: &anyhow::Error) -> String {
@@ -94,7 +100,8 @@ impl ReadAgain {
             let own: HashSet<i64> = total.changed_ids.iter().copied().collect();
             let was: HashMap<i64, &Entry> = entries.iter().map(|e| (e.id, e)).collect();
             let written_over = |e: &&Entry| {
-                !own.contains(&e.id) && was.get(&e.id).is_some_and(|w| w.path == e.path && !w.same_version(e))
+                !own.contains(&e.id)
+                    && was.get(&e.id).is_some_and(|w| db::same_but_case(&w.path, &e.path) && !w.same_version(e))
             };
             let over: Vec<&Entry> = items.iter().filter(written_over).collect();
             // One with no marks at all in the database may be a
@@ -108,6 +115,17 @@ impl ReadAgain {
                 }
             }
             total.changed_ids.extend(over.iter().map(|e| e.id));
+            // One it found deleted and made anew has a new number. What is
+            // kept here by path was the old one's.
+            let known: HashSet<PathBuf> = total.replaced.iter().cloned().collect();
+            let new: HashMap<&std::path::Path, &Entry> =
+                items.iter().filter(|e| !was.contains_key(&e.id)).map(|e| (e.path.as_path(), e)).collect();
+            for w in entries.iter().filter(|w| crate::library::kept(w.id) && !known.contains(&w.path)) {
+                if new.get(w.path.as_path()).is_some_and(|e| !w.same_version(e)) {
+                    total.replaced_ids.push(w.id);
+                    total.replaced.push(w.path.clone());
+                }
+            }
             // Those the other rosier found renamed in case take along what is
             // kept here by path. Saved under the old name, it was lost.
             let known: HashSet<PathBuf> = total.renamed.iter().map(|(_, to)| to.clone()).collect();
@@ -129,7 +147,9 @@ impl ReadAgain {
             entries.iter().filter(|e| edited.contains(&e.id)).for_each(crate::thumb::forget);
         }
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
-        Ok(ReadBack { total, index, issues, failed })
+        let now = super::library::shown_sources(&conn, &db::private_elsewhere(&conn, &own)?)?;
+        let other_sources = !same_sources(&now, &sources);
+        Ok(ReadBack { total, index, issues, other_sources, failed })
     }
 }
 
@@ -191,11 +211,14 @@ impl Rosier {
     /// Takes in what a read of `sources` found. `looked` are the folders only
     /// looked at as it began.
     fn show_read_back(&mut self, back: ReadBack, sources: &[db::Source], looked: &Looked, cx: &mut Context<Self>) {
-        let ReadBack { total, index, issues, failed } = back;
+        let ReadBack { total, index, issues, other_sources, failed } = back;
         if !total.changed_ids.is_empty() {
             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
         }
         self.lib.apply_sync(&total);
+        for (from, to) in total.renamed.iter().flat_map(|(from, to)| crate::recent::renamed_folders(from, to)) {
+            self.kept_in_private.iter_mut().filter(|k| *k == from).for_each(|k| *k = to.to_path_buf());
+        }
         // The A and B marks were in the video written over.
         for p in &mut self.panes {
             let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
@@ -258,8 +281,7 @@ impl Rosier {
         // Otherwise what self one found shows now, even with
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
-        let same = |(a, b): (&db::Source, &db::Source)| a.id == b.id && a.path == b.path;
-        let same_sources = self.lib.sources.len() == sources.len() && self.lib.sources.iter().zip(sources).all(same);
+        let same_sources = same_sources(&self.lib.sources, sources);
         // A file was opened from outside while self ran. This
         // list lacks its folder, and the next one has it.
         if !looked.covers(&self.looked) {
@@ -279,6 +301,10 @@ impl Rosier {
                 };
                 self.replace_library(index, cx);
             }
+        }
+        // A mark for a file in a folder this one does not know was not saved.
+        if other_sources && same_sources {
+            self.load_library(Vec::new(), cx);
         }
         // With names hidden, by the number it has now.
         if let Some((s, issue)) = unsaid {
