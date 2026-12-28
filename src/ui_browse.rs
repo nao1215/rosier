@@ -164,12 +164,12 @@ impl Rosier {
     /// The buttons that show the sidebar and the board or put them away, at the right of
     /// the title bar. Which side is filled says which it is.
     pub(crate) fn panel_buttons(&self, cx: &mut Context<Self>) -> Div {
-        let one = |id: &'static str, ic: Icon, on: bool, hint: String| {
+        let one = |id: &'static str, ic: Icon, hint: String| {
             crate::ui::round_button(id, 26.0)
                 .tooltip(crate::ui::tip(hint))
                 .hover(|s| s.bg(theme::raised_hover()))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(icon(ic, 16.0, if on { theme::accent() } else { theme::text_dim() }))
+                .child(icon(ic, 16.0, theme::text_dim()))
         };
         let (side, board) = (self.sidebar_visible, self.board_open());
         div()
@@ -181,7 +181,6 @@ impl Rosier {
                 one(
                     "sidebar-toggle",
                     if side { Icon::PanelLeft } else { Icon::PanelLeftOff },
-                    false,
                     t("help.sidebar").to_string(),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -195,7 +194,6 @@ impl Rosier {
                     one(
                         "board-open",
                         if board { Icon::PanelRight } else { Icon::PanelRightOff },
-                        board,
                         format!("{} (G)", t("board.title")),
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_board(cx))),
@@ -790,6 +788,7 @@ impl Rosier {
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
         let selected = self.selected == Some(i);
+        let picked = self.tiles_picked.contains(&entry.path);
         div()
             .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i))
@@ -813,6 +812,16 @@ impl Rosier {
             .children(self.tile_stars(i))
             .children(always.into_iter().flatten())
             .children((board == Some(true)).then(|| board_mark(i)))
+            .children(picked.then(|| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(px(theme::R_TILE))
+                    .bg(theme::media_accent())
+                    .opacity(0.35)
+            }))
             .child(over)
             .children(selected.then(|| {
                 div()
@@ -846,7 +855,7 @@ impl Rosier {
                 }),
             )
             .when(board.is_some(), |d| self.tile_drag(d, i, &file, cx))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_tile(&file, cx)))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.tile_clicked(&file, ev.modifiers(), cx)))
             .into_any_element()
     }
 
@@ -861,19 +870,59 @@ impl Rosier {
     ) -> gpui::Stateful<Div> {
         const SLIP: f32 = 10.0;
         let (image, view) = (self.thumbs.get(i).cloned(), cx.entity().downgrade());
-        let (path, own) = (file.to_path_buf(), file.clone());
-        d.on_drag(TileDrag { path }, move |tile, _, window, app| {
-            let dragged = (tile.path.clone(), image.clone());
+        let own = file.clone();
+        let paths = self.dragged_with(file);
+        let many = paths.len();
+        d.on_drag(TileDrag { own: file.to_path_buf(), paths }, move |tile, _, window, app| {
+            let dragged = (tile.paths.clone(), image.clone());
             let _ = view.update(app, |this, _| this.boards.dragged = Some(dragged));
-            app.new(|_| TileGhost { image: image.clone(), of: window.window_handle().window_id() })
+            app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id() })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
             let by = window.mouse_position() - this.tile_pressed_at;
-            if *tile.path == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
+            if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
                 this.open_tile(&own, cx);
             }
         }))
+    }
+
+    /// What is dragged with the tile of `file`, which is all picked when it is one of
+    /// them. They come in the order of the library.
+    fn dragged_with(&self, file: &Path) -> Vec<std::path::PathBuf> {
+        if self.tiles_picked.contains(file) { self.picked_tiles() } else { vec![file.to_path_buf()] }
+    }
+
+    /// The files of the tiles picked that are shown, in their order.
+    pub(crate) fn picked_tiles(&self) -> Vec<std::path::PathBuf> {
+        let of = |i: &usize| self.lib.path(*i).filter(|p| self.tiles_picked.contains(*p)).map(Path::to_path_buf);
+        self.shown.iter().filter_map(of).collect()
+    }
+
+    /// A tile was clicked. With Ctrl it is picked with others or no more, with Shift
+    /// all from the last one to it are. Else it opens.
+    fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
+        let at = |p: &Path| self.shown.iter().position(|&i| self.lib.path(i) == Some(p));
+        if m.shift {
+            let selected = self.selected.and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
+            let from = self.tiles_from.clone().or(selected);
+            if let (Some(a), Some(b)) = (from.as_deref().and_then(at), at(file)) {
+                let range = self.shown[a.min(b)..=a.max(b)].iter();
+                let new: Vec<_> = range.filter_map(|&i| self.lib.path(i)).map(Path::to_path_buf).collect();
+                self.tiles_picked.extend(new);
+            }
+        } else if crate::keys::shortcut(&m) {
+            if !self.tiles_picked.remove(file) {
+                self.tiles_picked.insert(file.to_path_buf());
+            }
+            self.tiles_from = Some(file.to_path_buf());
+        } else {
+            self.tiles_picked.clear();
+            self.tiles_from = None;
+            return self.open_tile(file, cx);
+        }
+        self.selected = self.lib.find(file);
+        cx.notify();
     }
 
     /// Plays `file` in the pane being picked for, or else in the focused pane.
