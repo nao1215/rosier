@@ -282,11 +282,15 @@ impl Board {
         true
     }
 
-    /// Moves `ids` to `(dx, dy)` from where they were as the drag began.
+    /// Moves `ids` to `(dx, dy)` from where they were as the drag began. They come in
+    /// front of the others, so that none is lost behind one it is put on.
     pub fn drag_to(&mut self, ids: &HashSet<u64>, (dx, dy): (f32, f32)) {
         let Some(before) = &self.before_drag else { return };
-        for (i, was) in self.items.iter_mut().zip(before).filter(|(i, _)| ids.contains(&i.id)) {
-            (i.x, i.y) = (was.x + dx, was.y + dy);
+        self.items.sort_by_key(|i| ids.contains(&i.id));
+        for i in self.items.iter_mut().filter(|i| ids.contains(&i.id)) {
+            if let Some(was) = before.iter().find(|was| was.id == i.id) {
+                (i.x, i.y) = (was.x + dx, was.y + dy);
+            }
         }
     }
 
@@ -577,14 +581,14 @@ mod tests {
             b.drag_to(&one(1), ((second.x - first.x) * part, (second.y - first.y) * part));
         }
         assert!(b.drag_ended() && !apart(&b));
-        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(2), "the later one is in front");
-        assert!(b.restack(&one(1), true));
-        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(1));
+        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(1), "the one moved is in front");
+        assert!(b.restack(&one(1), false));
+        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(2));
         assert!(b.undo() && b.undo());
         assert_eq!(b.item(1), Some(&first));
         b.drag_began();
-        b.drag_to(&one(1), (5.0, 0.0));
-        b.drag_to(&one(1), (0.0, 0.0));
+        b.drag_to(&one(3), (5.0, 0.0));
+        b.drag_to(&one(3), (0.0, 0.0));
         assert!(!b.drag_ended());
         b.drag_began();
         b.drag_to(&one(1), (5.0, 0.0));
