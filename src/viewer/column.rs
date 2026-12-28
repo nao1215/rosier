@@ -9,6 +9,7 @@ use gpui::{Context, RenderImage};
 
 use super::cannot_open;
 use crate::app::Rosier;
+use crate::book::Rows;
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, StripPage};
 use crate::render_images::{drop_images, to_render_image};
@@ -57,13 +58,13 @@ impl Rosier {
 
     /// The rows of pane `ix`'s column (their first pages), the row the top page
     /// is in, the column's width and a page's width in it.
-    pub(super) fn strip_rows(&self, ix: usize) -> Option<(Vec<usize>, usize, f32, f32)> {
+    pub(super) fn strip_rows(&self, ix: usize) -> Option<(Rows, usize, f32, f32)> {
         let (top, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
         let layout = p.layout?;
         let (_, _, w, h) = p.rect;
         let rows = layout.rows_in(n, &self.alone(ix));
-        let row = rows.partition_point(|&r| r <= top).saturating_sub(1);
+        let row = rows.holding(top);
         let (cw, pw) = Self::strip_base(layout, w, h);
         let s = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, Self::strip_max(w, cw));
         Some((rows, row, cw * s, pw * s))
@@ -119,14 +120,14 @@ impl Rosier {
             pos,
             rows.len(),
             h,
-            |r| self.row_height(ix, rows[r], pw * now),
-            |r| self.row_height(ix, rows[r], pw * to),
+            |r| self.row_height(ix, rows.start(r), pw * now),
+            |r| self.row_height(ix, rows.start(r), pw * to),
         );
         // As in `scroll_strip`.
         if let Some(r) = self.last_that_opens(ix, &rows, pos.top..row) {
             pos = crate::strip::Pos { top: r + 1, offset: 0.0 };
         }
-        let top = rows.get(pos.top).copied().unwrap_or(0);
+        let top = rows.start(pos.top);
         // The same place, only larger, is not reading on.
         let (item, private) = (self.panes[ix].current(), self.panes[ix].opened_private);
         self.move_strip(ix, top, pos.offset, cx);
@@ -176,13 +177,13 @@ impl Rosier {
     /// open in place of the column.
     pub(crate) fn strip_to_end(&mut self, ix: usize, private: bool, cx: &mut Context<Self>) {
         let Some((rows, _, _, pw)) = self.strip_rows(ix) else { return };
-        let end = crate::strip::end(rows.len(), self.panes[ix].rect.3, |r| self.row_height(ix, rows[r], pw));
+        let end = crate::strip::end(rows.len(), self.panes[ix].rect.3, |r| self.row_height(ix, rows.start(r), pw));
         let last = rows.len().saturating_sub(1);
         let opens = self.last_that_opens(ix, &rows, end.top..last);
         let (top, offset) = opens.map_or((end.top, end.offset), |r| (r + 1, 0.0));
         let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.scroll)));
         let (was, before) = (self.panes[ix].opened_private, place(&self.panes[ix]));
-        self.move_strip(ix, rows.get(top).copied().unwrap_or(0), offset, cx);
+        self.move_strip(ix, rows.start(top), offset, cx);
         let p = &mut self.panes[ix];
         p.opened_private = if place(p) == before { was } else { private };
         p.note_end(private);
@@ -190,8 +191,8 @@ impl Rosier {
 
     /// The last of the column's rows `among` that is no picture but a video or a book
     /// of the folder, which opens in place of the column once it is at the top.
-    fn last_that_opens(&self, ix: usize, rows: &[usize], among: std::ops::Range<usize>) -> Option<usize> {
-        among.rev().find(|&r| self.panes[ix].book.is_none() && !self.is_picture(ix, rows[r]))
+    fn last_that_opens(&self, ix: usize, rows: &Rows, among: std::ops::Range<usize>) -> Option<usize> {
+        among.rev().find(|&r| self.panes[ix].book.is_none() && !self.is_picture(ix, rows.start(r)))
     }
 
     /// Whether item `k` of pane `ix` is a picture.
@@ -250,10 +251,10 @@ impl Rosier {
         let layout = p.layout?;
         let (_, _, w, h) = p.rect;
         let pos = crate::strip::Pos { top: row, offset: p.scroll };
-        let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
         let mut pages = Vec::new();
         for (r, y, _) in shown {
-            let in_row = layout.row_pages_in(rows[r], n, &self.alone(ix));
+            let in_row = layout.row_pages_in(rows.start(r), n, &self.alone(ix));
             // A row of one (the cover, a last odd page) sits in the middle.
             let row_w: f32 = in_row.iter().map(|&k| self.strip_width(ix, k, pw)).sum();
             let mut x = (w - row_w) / 2.0;
@@ -273,7 +274,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let pos = crate::strip::Pos { top: row, offset: p.scroll };
         let (after, stopped) =
-            crate::strip::scroll(pos, 1.0, rows.len(), p.rect.3, |r| self.row_height(ix, rows[r], pw));
+            crate::strip::scroll(pos, 1.0, rows.len(), p.rect.3, |r| self.row_height(ix, rows.start(r), pw));
         stopped && after.top == pos.top && after.offset <= pos.offset
     }
 
@@ -283,7 +284,8 @@ impl Rosier {
         let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return true };
         let h = self.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
-        let (mut pos, stopped) = crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows[r], pw));
+        let (mut pos, stopped) =
+            crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
         // The end of a column whose last picture is short has the item before at
         // the top. A video or a book there would open in place of the column.
         if dy >= 0.0
@@ -291,7 +293,7 @@ impl Rosier {
         {
             pos = crate::strip::Pos { top: r + 1, offset: 0.0 };
         }
-        let top = rows.get(pos.top).copied().unwrap_or(0);
+        let top = rows.start(pos.top);
         self.move_strip(ix, top, pos.offset, cx);
         // A skipped page that was looked at goes once it is off the screen.
         if let Some(book) = self.panes[ix].book.as_ref()
@@ -416,8 +418,9 @@ impl Rosier {
         let layout = self.panes[ix].layout.unwrap_or_default();
         let h = self.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
-        let last =
-            crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows[r], pw)).last().map_or(row, |v| v.0);
+        let last = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw))
+            .last()
+            .map_or(row, |v| v.0);
         // One ahead while memory comes before speed, as a row would come up
         // empty without it.
         let (behind, ahead) =
@@ -427,11 +430,11 @@ impl Rosier {
         // The top row, the rest on screen, then ahead; the top row's first page
         // in reading order first of all.
         let alone = self.alone(ix);
-        let mut top_pages = layout.row_pages_in(rows[row], n, &alone);
+        let mut top_pages = layout.row_pages_in(rows.start(row), n, &alone);
         top_pages.sort_unstable();
         let pages = top_pages
             .into_iter()
-            .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows[r], n, &alone)))
+            .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows.start(r), n, &alone)))
             .filter_map(|k| Some((self.strip_entry(ix, k)?, self.strip_width(ix, k, pw))));
         Some(pages.collect())
     }
