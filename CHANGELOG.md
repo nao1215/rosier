@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-29
+
 ### Added
 
 - A board to lay pictures out on and compare them (#456). G opens it beside the library. Drag pictures, videos and books onto it, move them anywhere and size them by a corner. Sticky notes come in five colors or as text alone, and move with the picture they are on. Videos play on the board, and comics and PDFs turn their pages there.
@@ -21,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The menus in the viewer's top bar have a small drawing on every line, and the chosen one is colored.
 - The button for the sidebar is at the top right of the window, beside the one for the board.
-
 - The info panel gives the settings of an AI-generated picture a line each (#422). They are the model, LoRAs, seed, steps, CFG and sampler, and a click copies a line. They used to be one block of text.
 - The histogram in the info panel can be closed, and stays closed for every picture. It is in the same place in each now, as the camera's details moved below it.
 - The info panel names the LoRAs of a ComfyUI picture, and a model that was loaded without a checkpoint, as Flux often is.
@@ -964,7 +965,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/nao1215/rosier/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/nao1215/rosier/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/nao1215/rosier/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/nao1215/rosier/compare/v0.22.0...v0.23.0
