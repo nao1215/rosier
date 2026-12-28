@@ -80,6 +80,14 @@ pub(super) fn note_place(
     lib.record(i, pos, dur, finished, now)
 }
 
+/// Puts what was noted with what is not saved yet. A file seen to its end since the
+/// last save is finished, wherever it is now.
+pub(crate) fn to_save(unsaved: &mut HashMap<i64, db::Watch>, noted: Option<(i64, db::Watch)>) {
+    let Some((id, w)) = noted else { return };
+    let finished = w.finished || unsaved.get(&id).is_some_and(|w| w.finished);
+    unsaved.insert(id, db::Watch { finished, ..w });
+}
+
 impl Rosier {
     /// Gives the writer the places and watched parts not saved yet, after the
     /// stars and favorites given before them.
@@ -147,7 +155,8 @@ impl Rosier {
     pub(crate) fn note_video_place(&mut self, ix: usize, now: i64) {
         let Some(p) = self.panes.get_mut(ix).filter(|_| !self.private) else { return };
         let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
-        self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
+        let noted = note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now);
+        to_save(&mut self.watch_unsaved, noted);
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -186,7 +195,7 @@ impl Rosier {
                 continue;
             }
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
-                self.watch_unsaved.insert(id, w);
+                to_save(&mut self.watch_unsaved, Some((id, w)));
                 noted = true;
             }
         }
@@ -497,8 +506,8 @@ impl Rosier {
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some((id, w)) = self.lib.forget_place(i) else { return };
-        self.watch_unsaved.remove(&id);
+        let Some((id, mut w)) = self.lib.forget_place(i) else { return };
+        w.finished = self.watch_unsaved.remove(&id).is_some_and(|w| w.finished);
         self.narrowed_stale = true;
         // Where the panes holding it stand, so none of those places is noted again.
         for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {

@@ -34,6 +34,7 @@ pub(crate) mod tile_play;
 mod tiles;
 mod writer;
 
+pub(crate) use marks::to_save;
 use marks::{note_place, plays_listed};
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
@@ -1157,7 +1158,8 @@ impl Rosier {
                 if self.private {
                     p.video_finished(pos, dur);
                 } else {
-                    self.watch_unsaved.extend(note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now));
+                    let noted = note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now);
+                    to_save(&mut self.watch_unsaved, noted);
                 }
             }
         }
@@ -2000,7 +2002,7 @@ impl Rosier {
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {
-                    self.watch_unsaved.insert(id, w);
+                    to_save(&mut self.watch_unsaved, Some((id, w)));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
                 self.panes[ix].auto_step_next = true;
