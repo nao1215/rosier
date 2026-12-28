@@ -326,7 +326,12 @@ pub fn raw_preview(data: &[u8]) -> Option<(&[u8], u8)> {
     if is_raf(data) {
         return raf_preview(data).and_then(|j| Some((data.get(j)?, 1)));
     }
-    let (named, orientation) = tiff_preview(data).unwrap_or((None, 1));
+    let main = is_cr3(data).then(|| data.get(canon_box(data, b"CMT1")?)).flatten();
+    let (named, orientation) = match main {
+        // Its main directory is a TIFF of its own, whose offsets do not lead to a preview.
+        Some(main) => (None, tiff_preview(main).map_or(1, |(_, orientation)| orientation)),
+        None => tiff_preview(data).unwrap_or((None, 1)),
+    };
     let named = named.and_then(|j| data.get(j));
     let size = |j: &[u8]| extent(j).map_or(0, |e| u64::from(e.0) * u64::from(e.1));
     // A named preview as large as a screen is the one. Otherwise the
@@ -363,6 +368,35 @@ fn fills_a_screen(j: &[u8]) -> bool {
 
 fn is_raf(data: &(impl Bytes + ?Sized)) -> bool {
     data.at(0).is_some_and(|b: [u8; 15]| b == *b"FUJIFILMCCD-RAW")
+}
+
+pub fn is_cr3(data: &(impl Bytes + ?Sized)) -> bool {
+    data.at(4).is_some_and(|b: [u8; 8]| b == *b"ftypcrx ")
+}
+
+/// Where a Canon CR3 has the box `name` of its own, with a TIFF of its directories
+/// (CMT1 the main one, CMT2 the Exif one).
+pub fn canon_box(data: &(impl Bytes + ?Sized), name: &[u8; 4]) -> Option<Range<usize>> {
+    let canon = find_box(data, find_box(data, 0..usize::MAX, b"moov")?, b"uuid")?;
+    // After the box's id.
+    find_box(data, canon.start + 16..canon.end, name)
+}
+
+/// What the first box called `name` holds, among the boxes in `within`.
+fn find_box(file: &(impl Bytes + ?Sized), within: Range<usize>, name: &[u8; 4]) -> Option<Range<usize>> {
+    let mut at = within.start;
+    // Bounded, as a broken file could be all small boxes.
+    for _ in 0..256 {
+        let size = u32::from_be_bytes(file.at(at)?) as usize;
+        let kind: [u8; 4] = file.at(at + 4)?;
+        let (head, size) = if size == 1 { (16, u64::from_be_bytes(file.at(at + 8)?) as usize) } else { (8, size) };
+        let end = at.checked_add(size).filter(|&end| size >= head && end <= within.end)?;
+        if kind == *name {
+            return Some(at + head..end);
+        }
+        at = end;
+    }
+    None
 }
 
 /// Where the header of a Fujifilm RAF says its preview is. None for another
@@ -731,6 +765,16 @@ pub(crate) mod tests {
         boxes.extend_from_slice(&large);
         boxes.extend_from_slice(&[9; 40]);
         assert_eq!(raw_preview(&boxes), Some((&large[..], 1)));
+        // A CR3 says how it is turned in the main directory it has in a box.
+        let boxed = |name: &[u8], inside: &[u8]| [&(inside.len() as u32 + 8).to_be_bytes()[..], name, inside].concat();
+        let canon = [&[7; 16][..], &boxed(b"CMT1", &tiff(&[(0x0112, 3, 1, 6)], &[], &[]))].concat();
+        let cr3 = [
+            boxed(b"ftyp", b"crx \0\0\0\x01"),
+            boxed(b"moov", &boxed(b"uuid", &canon)),
+            boxed(b"mdat", &[&small[..], &large, &[9; 40]].concat()),
+        ]
+        .concat();
+        assert_eq!(raw_preview(&cr3), Some((&large[..], 6)));
         // A RAF whose offsets run past the end, and a cut JPEG, give none.
         assert_eq!(raw_preview(&raf[..120]), None);
         assert_eq!(raw_preview(&boxes[..30]), None);
