@@ -1,7 +1,7 @@
 //! What rosier does with the boards (#456). They are kept here, and `ui_board` is
 //! the window that shows one of them.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::{Bounds, Context, Pixels, RenderImage, WindowHandle};
 
 use super::{Rosier, Screen};
-use crate::board::{Board, New, Place, Source, Stamp};
+use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::library::Scope;
 use crate::media::{self, Entry, Kind};
@@ -28,13 +28,8 @@ pub(crate) const REGRET: Duration = Duration::from_secs(8);
 const SMALL: u32 = 256;
 /// How long a change may take to be saved before the board says that it is not.
 const SAVED_IN: Duration = Duration::from_secs(3);
-/// How long the files of a drop wait for a slow one among them, to come in the order
-/// they were given.
-const IN_ORDER: Duration = Duration::from_secs(1);
 /// What is said when another rosier has the boards.
 const ELSEWHERE: &str = "board.elsewhere";
-/// How often those that were read are put on the board.
-const STEP: Duration = Duration::from_millis(60);
 
 /// How far a picture on the board has come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,9 +142,7 @@ pub(crate) struct Boards {
     reading: usize,
     /// Numbers the reads.
     reads: u64,
-    /// Numbers the drops.
-    drops: u64,
-    /// How many drops are being looked at, to be put on a board.
+    /// How many times files are being looked at, to be put on a board.
     measuring: usize,
     /// The board whose files are being looked at, for what changed (see `turn`).
     looking_after: Option<u64>,
@@ -416,10 +409,27 @@ impl Rosier {
         }
     }
 
-    /// Whether `source` is hidden from the library, itself or with its folder.
+    /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
+    /// folder of the library has it any more.
+    pub(crate) fn kept_off_board(&self, source: &Source) -> Option<&'static str> {
+        // What is hidden is not known before the library is.
+        let hidden = !self.loaded
+            || self.lib.excluded.iter().any(|x| source.path.starts_with(x))
+            || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i));
+        if hidden {
+            return Some("board.hidden");
+        }
+        db::source_of(&self.lib.sources, &source.path).is_none().then_some("board.outside")
+    }
+
     pub(crate) fn hidden_on_board(&self, source: &Source) -> bool {
-        self.lib.excluded.iter().any(|x| source.path.starts_with(x))
-            || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i))
+        self.kept_off_board(source).is_some()
+    }
+
+    /// Whether the file at `path` may go on a board, which has pictures of the library
+    /// alone. One that is only looked at would be forgotten by all but the board.
+    fn may_go_on_board(&self, path: &Path) -> bool {
+        crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
     }
 
     /// Whether item `id` of the board is a picture hidden from the library.
@@ -840,24 +850,27 @@ impl Rosier {
         }
     }
 
-    /// Puts `sources` on the board, near `near` or beside the others.
+    /// Puts `sources` on the board, where it is seen, as one step to undo.
     ///
-    /// Outside private mode a file that only that mode knows is left out, as the
-    /// board is kept. They come as each is read, all to the board that is on screen
-    /// now, and are one step to undo.
-    pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, near: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    /// Only pictures of the library go there. Outside private mode a file that only
+    /// that mode knows is left out, as the board is kept.
+    pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
-        let all = sources.len();
-        let sources: Vec<Source> =
-            sources.into_iter().filter(|s| self.boards.private() || !self.in_private_source(&s.path)).collect();
-        if sources.len() < all {
+        let (mut of_library, outside): (Vec<_>, Vec<_>) =
+            sources.into_iter().partition(|s| self.may_go_on_board(&s.path));
+        if !outside.is_empty() {
+            self.board_note("board.only-library", cx);
+        }
+        let all = of_library.len();
+        of_library.retain(|s| self.boards.private() || !self.in_private_source(&s.path));
+        if of_library.len() < all {
             self.board_note("board.only-private", cx);
         }
         // Those there already are shown where they are.
-        let (there, new): (Vec<_>, Vec<_>) = sources.into_iter().partition(|s| self.boards.board.find(s).is_some());
+        let (there, new): (Vec<_>, Vec<_>) = of_library.into_iter().partition(|s| self.boards.board.find(s).is_some());
         let there: HashSet<u64> = there.iter().filter_map(|s| self.boards.board.find(s)).collect();
         if new.is_empty() {
             if !there.is_empty() {
@@ -867,103 +880,63 @@ impl Rosier {
             }
             return;
         }
-        self.boards.drops += 1;
         self.boards.measuring += 1;
-        let (drop, on) = (self.boards.drops, (self.boards.id, self.boards.turn));
+        let on = (self.boards.id, self.boards.turn);
         cx.spawn(async move |this, cx| {
-            let total = new.len();
-            let (tx, rx) = async_channel::unbounded();
-            cx.background_executor()
-                .spawn(async move {
-                    use rayon::prelude::*;
-                    new.into_par_iter().enumerate().for_each(|(k, source)| _ = tx.try_send((k, measured(source))));
-                })
-                .detach();
-            let (mut came, mut next, mut left) = (BTreeMap::new(), 0, total);
-            let (mut added, mut failed, mut slow) = (there, false, Duration::ZERO);
-            while left > 0 || !came.is_empty() {
-                if left == total {
-                    let Ok((k, new)) = rx.recv().await else { break };
-                    came.insert(k, new);
-                    left -= 1;
-                }
-                while let Ok((k, new)) = rx.try_recv() {
-                    came.insert(k, new);
-                    left -= 1;
-                }
-                let mut ready = Vec::new();
-                while let Some(first) = came.first_entry().filter(|e| *e.key() <= next || slow >= IN_ORDER) {
-                    next = next.max(first.key() + 1);
-                    ready.push(first.remove());
-                }
-                slow = if ready.is_empty() { slow + STEP } else { Duration::ZERO };
-                failed |= ready.iter().any(Option::is_none);
-                let ready: Vec<New> = ready.into_iter().flatten().collect();
-                let goes_on = ready.is_empty()
-                    || this
-                        .update(cx, |this, cx| this.came_to_board(on, ready, (near, total == 1), drop, &mut added, cx))
-                        .unwrap_or(false);
-                if !goes_on {
-                    break;
-                }
-                if left > 0 || !came.is_empty() {
-                    cx.background_executor().timer(STEP).await;
-                }
-            }
+            let all = new.len();
+            let measured = cx.background_executor().spawn(async move {
+                use rayon::prelude::*;
+                new.into_par_iter().filter_map(measured).collect::<Vec<_>>()
+            });
+            let new = measured.await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
-                if failed {
+                if new.len() < all {
                     this.board_note("board.unreadable", cx);
                 }
+                this.came_to_board(on, new, there, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Puts what was read of drop `drop` on the board it was for. False when that is
-    /// not there any more.
+    /// Puts what was read on the board it was for, also when another shows now.
     fn came_to_board(
         &mut self,
         (id, turn): (Option<i64>, u64),
         new: Vec<New>,
-        (near, alone): (Option<(f32, f32)>, bool),
-        drop: u64,
-        added: &mut HashSet<u64>,
+        mut added: HashSet<u64>,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
+        if new.is_empty() {
+            return;
+        }
         let id = id.map(|id| self.boards.became.get(&id).copied().unwrap_or(id));
         if self.boards.id == id && (id.is_some() || self.boards.turn == turn) {
-            self.on_board(
+            return self.on_board(
                 |b| {
                     let before = b.board.items().len();
-                    let place = match (near, b.plane) {
-                        (Some(at), _) => Place::At { at, alone },
-                        (None, Some(plane)) => Place::Seen { part: b.board.view.seen(clear(plane)), alone },
-                        (None, None) => Place::Beside,
-                    };
-                    added.extend(b.board.add(new, place, drop));
+                    let seen = b.plane.map(|plane| b.board.view.seen(clear(plane)));
+                    added.extend(b.board.add(new, seen));
                     // One is picked, to be moved or sized next. Several are not, as
                     // a drag of one would take the others along. What is looked at or
                     // dragged now stays what is picked.
                     if b.looking.is_none() && !b.board.dragging() {
                         b.picked = if added.len() == 1 { added.clone() } else { HashSet::new() };
                     }
-                    b.show = Some(added.clone());
+                    b.show = Some(added);
                     b.board.items().len() > before
                 },
                 cx,
             );
-            return true;
         }
-        // Another board is on screen now.
-        let Some(id) = id else { return false };
+        let Some(id) = id else { return };
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
-        let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return false };
-        put.board.add(new, near.map_or(Place::Beside, |at| Place::At { at, alone }), drop);
+        let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
+        put.board.add(new, None);
         let board = put.board.clone();
         self.save_put(id, &board);
-        true
     }
 
     /// A note in both windows.
@@ -989,7 +962,7 @@ impl Rosier {
     pub(crate) fn toggle_tile_on_board(&mut self, i: usize, cx: &mut Context<Self>) {
         let sources = self.sources_of_tile(i);
         if !self.tile_on_board(i) {
-            return self.put_on_board(sources, None, cx);
+            return self.put_on_board(sources, cx);
         }
         if self.boards.board.locked {
             return self.board_note("board.closed", cx);
@@ -1000,7 +973,7 @@ impl Rosier {
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.put_on_board(self.sources_of_tile(i), None, cx);
+        self.put_on_board(self.sources_of_tile(i), cx);
         if self.boards.window.is_none() {
             self.open_board(cx);
         }
@@ -1012,7 +985,7 @@ impl Rosier {
         if sources.is_empty() {
             return;
         }
-        self.put_on_board(sources, None, cx);
+        self.put_on_board(sources, cx);
         if self.boards.window.is_none() {
             self.open_board(cx);
         }
@@ -1052,7 +1025,7 @@ impl Rosier {
     pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
         let all: Vec<Source> = (0..self.panes.len()).flat_map(|ix| self.sources_of_pane(ix)).collect();
         if !all.is_empty() {
-            self.put_on_board(all, None, cx);
+            self.put_on_board(all, cx);
         }
         if self.boards.window.is_none() {
             self.open_board(cx);
@@ -1169,7 +1142,10 @@ impl Rosier {
     /// of its own.
     pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
         let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
-        let source = Source { path: path.to_path_buf(), page: was.page };
+        let source = Source { path: media::canonical_or_original(path), page: was.page };
+        if !self.may_go_on_board(&source.path) {
+            return self.board_note("board.only-library", cx);
+        }
         // The board waits for it, also with its window closed.
         self.boards.measuring += 1;
         cx.spawn(async move |this, cx| {
