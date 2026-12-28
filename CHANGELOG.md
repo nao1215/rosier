@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Blur thumbnails also blurs the small pictures of your boards, in the sidebar's list and in the board's menu.
+- After a start, the list of boards no longer shows a picture from a folder you removed from the library.
+- The log no longer names files seen in private mode or keys typed into a text box.
+- A video that plays on the board keeps rosier from locking, as one in the viewer does.
+- A video compared to its end keeps the place where you stopped watching it.
+- Show in library selects the right tile when the picture is in a burst and a search was on.
+- When the same animation is in two panes, turning or mirroring it in one leaves the other at the frame where you paused it.
+- A comic in several RAR volumes is copied to a board once, even when it is dropped again before the first copy is done.
+
 ## [0.25.0] - 2026-12-29
 
 ### Added
