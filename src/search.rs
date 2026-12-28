@@ -669,8 +669,10 @@ impl Render for SearchInput {
             // A press anywhere else gives the keys back. The view under the
             // box did that, but does not hear of a press that a heart, a
             // slider or the scrollbar keeps.
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                if this.focus.is_focused(window) {
+            // A name that is written is not done with by another button than the left one.
+            .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                let done = !this.writes || ev.button == MouseButton::Left;
+                if done && this.focus.is_focused(window) {
                     window.focus(&this.back, cx);
                 }
             }))

@@ -208,6 +208,64 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
     }
 }
 
+/// A name that is written goes on when another button is pressed on the bar around it.
+#[gpui::test]
+fn a_name_keeps_the_keys(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    h.settle();
+    h.cx.simulate_click(middle("board-name"), Modifiers::none());
+    h.settle();
+    h.cx.simulate_click(middle("board-rename"), Modifiers::none());
+    h.settle();
+    let at = middle("board-help");
+    for button in [Middle, gpui::MouseButton::Right] {
+        h.cx.simulate_mouse_down(at, button, Modifiers::none());
+        h.cx.simulate_mouse_up(at, button, Modifiers::none());
+        h.settle();
+    }
+    h.keys("ctrl-a");
+    h.cx.simulate_input("Owls");
+    h.keys("enter");
+    assert_eq!(h.read(|r| r.boards.name.clone()), "Owls");
+
+    // Nor does the edge of its box take the keys away.
+    h.cx.simulate_click(middle("board-name"), Modifiers::none());
+    h.settle();
+    h.cx.simulate_click(middle("board-rename"), Modifiers::none());
+    h.settle();
+    let edge = crate::ui::floating().into_iter().find(|(n, _)| n == "board-name-box").unwrap().1.origin;
+    h.cx.simulate_click(edge + point(px(2.0), px(8.0)), Modifiers::none());
+    h.settle();
+    h.keys("ctrl-a");
+    h.cx.simulate_input("Finches");
+    h.keys("enter");
+    assert_eq!(h.read(|r| r.boards.name.clone()), "Finches");
+
+    // A press on a button is the end of it, and its Cancel is still one.
+    put_in_dock(&mut h, 1);
+    for (button, name) in [("board-look", "Hawks"), ("board-cancel", "Hawks")] {
+        let write = |h: &mut Harness, text: &str| {
+            h.cx.simulate_click(middle("board-name"), Modifiers::none());
+            h.settle();
+            h.cx.simulate_click(middle("board-rename"), Modifiers::none());
+            h.settle();
+            h.keys("ctrl-a");
+            h.cx.simulate_input(text);
+            h.settle();
+        };
+        if button == "board-look" {
+            h.cx.simulate_click(middle("board-item-1"), Modifiers::none());
+            h.settle();
+        }
+        write(&mut h, if button == "board-look" { "Hawks" } else { "Crows" });
+        h.cx.simulate_click(middle(button), Modifiers::none());
+        h.settle();
+        assert_eq!(h.read(|r| r.boards.name.clone()), name, "{button}");
+        let dock = h.read(|r| r.boards.dock.clone().unwrap());
+        assert!(h.cx.update(|w, app| !dock.read(app).writes() && dock.read(app).has_keys(w, app)), "{button}");
+    }
+}
+
 /// What is typed in the library stays there when the board ends a note by itself.
 #[gpui::test]
 fn a_note_that_ends_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
@@ -506,8 +564,11 @@ impl Rough {
     }
 
     fn down(&mut self, button: gpui::MouseButton, times: usize, modifiers: Modifiers) {
+        // No mouse presses one that is down.
+        if self.held.contains(&button) {
+            self.up(button);
+        }
         let position = self.at;
-        self.held.retain(|b| *b != button);
         self.held.push(button);
         let ev = gpui::MouseDownEvent { button, position, modifiers, click_count: times, first_mouse: false };
         self.there(|cx| cx.simulate_event(ev));
@@ -736,7 +797,12 @@ impl Rough {
             return;
         }
         let lost = self.there(|cx| cx.update(|window, app| board.read(app).loses_keys(window)));
-        assert!(!lost, "the keys go nowhere\n{done}");
+        if lost {
+            self.draw();
+            let all = crate::ui::drawn().into_iter().chain(crate::ui::floating());
+            let under: Vec<_> = all.filter(|(_, b)| b.contains(&self.at)).map(|(n, _)| n).collect();
+            panic!("the keys go nowhere at {:?} on {under:?}\n{done}", self.at);
+        }
         let nobody = self.there(|cx| cx.update(|window, app| window.focused(app).is_none()));
         assert!(!nobody, "nothing has the keys\n{done}");
         let drags = self.h.cx.update(|_, app| board.read(app).drags());

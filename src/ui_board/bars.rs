@@ -582,7 +582,17 @@ impl BoardView {
             .items_center()
             .gap_0p5()
             .p_1()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.leaves_name = false))
+            // Its edge is still the box.
+            .on_mouse_down(MouseButton::Left, {
+                let input = input.clone();
+                move |_, window, cx| {
+                    input.update(cx, |input, cx| input.focus(window, cx));
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            })
+            .floats_as(|| "board-name-box".into())
             .child(div().w(px(w)).child(input.clone()))
             .child(self.tool(
                 "board-done",
