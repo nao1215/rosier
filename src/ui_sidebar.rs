@@ -423,7 +423,8 @@ impl Rosier {
             return None;
         }
         let (view, step) = (cx.entity(), px(theme::ROW_H + ROW_GAP));
-        let height = step * folders.len() as f32;
+        // The room under the last one is a margin, as under the other rows.
+        let height = step * folders.len() as f32 - px(ROW_GAP);
         let rows = gpui::canvas(
             move |bounds, window, app| {
                 let seen = window.content_mask().bounds;
@@ -443,7 +444,7 @@ impl Rosier {
             },
             |_, rows, window, app| rows.into_iter().for_each(|(_, mut row)| row.paint(window, app)),
         );
-        Some(rows.w_full().h(height).into_any_element())
+        Some(rows.w_full().h(height).mb(px(ROW_GAP)).into_any_element())
     }
 
     /// Scrolls to the folder that the keys moved to, if it is one of `folders` of library
@@ -463,7 +464,7 @@ impl Rosier {
         };
         self.side_cursor_moved = false;
         let (seen, from) = (self.sidebar_scroll.bounds(), top + step * k as f32);
-        let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - step).min(px(0.0));
+        let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
             self.sidebar_scroll.set_offset(self.sidebar_scroll.offset() + point(px(0.0), by));
             cx.notify();
