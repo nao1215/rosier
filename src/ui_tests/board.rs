@@ -341,14 +341,34 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     let (path, place) = b.h.read(|r| (r.lib.sources[0].path.join("pngs/shot_1.png"), r.boards.place.unwrap()));
     let main = gpui::Bounds { origin: place.origin - point(px(2000.0), px(0.0)), size: place.size };
     b.h.update(|r, cx| {
-        r.boards.dragged = Some(path.clone());
-        r.tile_dropped_outside(point(px(-900.0), px(0.0)), main, cx);
-        r.boards.dragged = Some(path);
-        r.tile_dropped_outside(point(px(2200.0), px(242.0)), main, cx);
+        r.boards.dragged = Some((path, None));
+        assert!(!r.tile_let_go_of(point(px(-900.0), px(0.0)), main, cx));
+        r.tile_dragged(point(px(2200.0), px(242.0)), main, cx);
+        assert_eq!(r.boards.over, Some((200.0, 242.0)));
+        assert!(r.tile_let_go_of(point(px(2200.0), px(242.0)), main, cx));
+        assert!(r.boards.over.is_none() && r.boards.dragged.is_none());
     });
     assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
     let at = b.at(2);
     assert!(close(f32::from(at.x), 200.0) && close(f32::from(at.y), 242.0), "{at:?}");
+    // Held at the right edge of the main window it goes back, and nowhere else.
+    let edge = |x: f32| point(main.right() - px(x), main.top() + px(80.0));
+    b.h.update(|r, cx| {
+        r.board_held_over(edge(400.0), main, cx);
+        r.board_let_go_of(cx);
+        assert!(r.boards.apart);
+        r.board_held_over(edge(40.0), main, cx);
+        r.board_held_over(edge(400.0), main, cx);
+        assert!(!r.boards.homing);
+        r.board_held_over(edge(40.0), main, cx);
+        r.board_let_go_of(cx);
+        assert!(!r.boards.apart && r.boards.dock.is_some() && !r.boards.homing);
+        r.pull_board_out(point(px(700.0), px(300.0)), cx);
+    });
+    let Open { h, view, board } = b;
+    drop((view, board));
+    let mut b = of(h, cx);
+    assert!(b.h.read(|r| r.boards.apart && r.boards.dock.is_none()));
     let mut b = b.restart(cx);
     let was = b.h.read(kept);
     b.click("board-apart");

@@ -2311,17 +2311,32 @@ impl Rosier {
 }
 
 impl Rosier {
-    /// Hears a dragged tile let go of outside of the window, where the board's may be.
+    /// Follows a dragged tile past the window's edge and over the board's window, which
+    /// hears nothing of it.
     fn tile_let_go(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity().downgrade();
         ui::on_window(move |window| {
+            let moves = view.clone();
+            let main = |window: &Window| gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
+                if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
+                    let _ = moves.update(app, |this, cx| {
+                        if this.boards.dragged.is_some() {
+                            this.tile_dragged(ev.position, main(window), cx);
+                        }
+                    });
+                }
+            });
             window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                let inside = gpui::Bounds { origin: Default::default(), size: window.viewport_size() };
-                if phase != gpui::DispatchPhase::Capture || inside.contains(&ev.position) {
+                if phase != gpui::DispatchPhase::Capture || !app.has_active_drag() {
                     return;
                 }
-                let (at, main) = (ev.position, window.bounds());
-                let _ = view.update(app, |this, cx| this.tile_dropped_outside(at, main, cx));
+                let went = view.update(app, |this, cx| this.tile_let_go_of(ev.position, main(window), cx));
+                // What lies under the board's window here does not take it as well.
+                if went.unwrap_or(false) {
+                    app.stop_active_drag(window);
+                    app.stop_propagation();
+                }
             });
         })
     }
@@ -2466,6 +2481,12 @@ impl Render for Rosier {
                     .flex_grow_1()
                     .min_h_0()
                     .child(body)
+                    .children(self.boards.homing.then(|| {
+                        // Where the board's window goes when it is let go of now.
+                        let w = self.boards.dock_shown.max(200.0);
+                        let place = div().absolute().top_0().right_0().bottom_0().w(px(w)).occlude();
+                        place.bg(theme::accent_soft()).border_2().border_color(theme::accent())
+                    }))
                     .children(hidden)
                     .children(alert)
                     .children(help)
