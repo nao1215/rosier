@@ -27,6 +27,11 @@ pub(super) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane,
     }
 }
 
+/// Whether entry `i` is in pane `p` to be compared, which leaves where it was left as it is.
+pub(super) fn only_compared(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+    lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
+}
+
 /// The first page of the last spread or page of a book of `n` pages laid
 /// out as `l` (with the pages `alone` says stand alone).
 pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
@@ -65,7 +70,7 @@ pub(super) fn note_place(
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
     let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
-    if lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path))) {
+    if only_compared(lib, p, i) {
         return None;
     }
     // A seek settles some milliseconds from where it was sent.

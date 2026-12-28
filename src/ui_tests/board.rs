@@ -1358,6 +1358,89 @@ fn show_in_library_clears_the_search(cx: &mut TestAppContext) {
     assert_eq!(b.h.read(|r| (r.shown.contains(&i), r.selected)), (true, Some(i)));
 }
 
+/// Of a burst the tile is selected that has the photo under it, also when a search hid it.
+#[gpui::test]
+fn show_in_library_finds_the_tile_of_a_burst(cx: &mut TestAppContext) {
+    let at = "2025:03:02 10:00:00";
+    let files = [("DSC_1.jpg", at), ("DSC_2.jpg", at), ("DSC_3.jpg", at), ("A_1.jpg", "2025:03:01 10:00:00")];
+    let mut b = open_of(super::stacks::taken(cx, &files), cx);
+    let tile = b.h.read(|r| r.shown.clone()).into_iter().find(|&i| b.h.name(Some(i)) != "A_1.jpg").unwrap();
+    let under = if b.h.name(Some(tile)) == "DSC_2.jpg" { "DSC_3.jpg" } else { "DSC_2.jpg" };
+    assert_ne!(b.h.read(|r| r.shown[0]), tile, "the other is first");
+    b.put(&[under]);
+    let search = b.h.read(|r| r.search.clone());
+    b.h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("A_1", cx)));
+    b.settle();
+    assert_eq!(b.h.read(|r| r.shown.len()), 1);
+    b.click("board-in-library");
+    assert_eq!(b.h.read(|r| (r.shown.len(), r.selected)), (2, Some(tile)));
+}
+
+/// A video compared to its end is where it was left in the library, and not finished.
+#[gpui::test]
+fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        return;
+    }
+    let mut b = open(cx);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv");
+    let movie = b.h.read(|r| r.lib.sources[0].path.join("movie.mkv"));
+    std::fs::copy(fixture, &movie).unwrap();
+    b.h.update(|r, cx| r.rescan(cx));
+    let i = b.h.wait_for(|r| r.lib.find(&movie).filter(|&i| !r.indexing && r.lib.duration(i).is_some())).unwrap();
+    b.h.update(|r, _| r.lib.record(i, 12.0, 30.0, false, 1));
+    b.put(&["movie.mkv", "trip/img_0.jpg"]);
+    b.h.update(|r, _| r.boards.picked = HashSet::from([1, 2]));
+    b.click("board-panes");
+    wait_panes(&mut b, &[&["movie.mkv"], &["img_0.jpg"]]);
+    assert!(b.h.wait_frame(0));
+    let ended = (0..500).any(|_| {
+        b.h.update(|r, cx| {
+            let p = &mut r.panes[0];
+            (p.repeat_one, p.stop_at_end) = (false, true);
+            if p.time.0 < 28.0 {
+                r.seek_pane(0, 0.95);
+            }
+            r.tick(cx);
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        b.h.settle();
+        b.h.read(|r| r.panes[0].paused)
+    });
+    assert!(ended, "{:?}", b.h.read(|r| r.panes[0].time));
+    assert_eq!(b.h.read(|r| (r.lib.resume_at(i), r.lib.is_finished(i))), (Some(12.0), false));
+}
+
+/// A video that plays on the board beside the library puts the lock off, and no longer once
+/// it is paused.
+#[gpui::test]
+fn a_video_on_the_board_puts_the_lock_off(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        return;
+    }
+    let mut b = open(cx);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+    let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    std::fs::copy(fixture, &clip).unwrap();
+    b.put(&["clip.webm"]);
+    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    let four = Duration::from_secs(240);
+    let left = |b: &mut Open| {
+        b.h.update(|r, cx| {
+            r.settings.lock_after = 5;
+            r.used_at = std::time::SystemTime::now() - four;
+            r.tick(cx);
+            r.used_at.elapsed().unwrap()
+        })
+    };
+    assert!(left(&mut b) >= four, "it does not play yet");
+    b.click("board-play-1");
+    assert!(b.h.wait_for(|r| r.board_play(1).filter(|p| p.frame.is_some()).map(|_| ())).is_some());
+    assert!(left(&mut b) < four / 2);
+    b.h.update(|r, cx| r.play_on_board(1, cx));
+    assert!(left(&mut b) >= four, "it is paused");
+}
+
 /// Ctrl+Z in a note takes back what was written there, and not what is on the board.
 #[gpui::test]
 fn a_note_has_its_own_undo(cx: &mut TestAppContext) {

@@ -1261,6 +1261,31 @@ fn an_animation_steps_by_frames(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].slideshow && !r.panes[0].paused));
 }
 
+/// Mirrored in one pane, an animation stays at the frame it is paused at in the other too.
+#[gpui::test]
+fn mirroring_leaves_the_frame_of_the_other_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_gif(&mut h, 4, 6_000);
+    let i = h.read(|r| r.panes[0].current().unwrap());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+    });
+    assert!(h.wait_for(|r| (r.panes[1].on_screen() && r.panes[1].is_animation()).then_some(())).is_some());
+    h.update(|r, _| {
+        r.panes[1].frames.go(2);
+        r.panes[1].paused = true;
+        r.focused = 0;
+    });
+    let at = |r: &Rosier| r.panes[1].frames.at(4);
+    assert_eq!(h.read(at), 2);
+    let was = h.read(|r| r.panes[1].frame.as_ref().unwrap().id);
+    h.keys("shift-h");
+    let turned = |r: &Rosier| r.panes[1].on_screen() && r.panes[1].frame.as_ref().is_some_and(|f| f.id != was);
+    assert!(h.wait_for(|r| turned(r).then_some(())).is_some());
+    assert_eq!(h.read(at), 2);
+}
+
 /// The bar of an animation has the parts of a video's that go with it.
 #[gpui::test]
 fn the_keys_of_an_animation_are_in_the_help(cx: &mut TestAppContext) {
