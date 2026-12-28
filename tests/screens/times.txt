@@ -6,6 +6,7 @@ spec x11 wayland windows macos
 animation 14 19 19 18
 avifbook 7 7 8 9
 board 298 268 306 306
+boardcollect 25 20 28 28
 boardhurry 60 55 60 60
 book 49 28 34 35
 bookflip 27 19 20 21
