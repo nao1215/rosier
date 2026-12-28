@@ -31,6 +31,20 @@ fn info_line(label: SharedString, value: String) -> gpui::Div {
         .child(div().text_sm().text_color(gpui::white()).child(value))
 }
 
+/// A line of the info panel with a short `value` beside its label.
+fn info_row(label: &'static str, value: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .gap_2()
+        .text_xs()
+        .child(div().w(px(INFO_LABEL_W)).flex_none().text_color(gpui::rgba(0xffffff90)).child(label))
+        .child(div().flex_1().min_w_0().text_color(gpui::white()).child(value))
+}
+
+/// How wide the labels of the info panel are where the values are beside them.
+const INFO_LABEL_W: f32 = 76.0;
+
 /// The most lines of a comic's summary the info panel shows.
 const SUMMARY_LINES: usize = 3;
 
@@ -53,6 +67,12 @@ fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
         Some(line.when_some(lines, |d, lines| d.line_clamp(lines).text_ellipsis()))
     })
     .collect()
+}
+
+/// Lines of the info panel under a rule, if there are any.
+fn own_rows(rows: Vec<gpui::Div>) -> Option<gpui::Div> {
+    let rule = div().flex().flex_col().gap_1().pt_2().border_t_1().border_color(gpui::rgba(0xffffff1f));
+    (!rows.is_empty()).then(|| rule.children(rows))
 }
 
 /// A note over a pane `w` wide, below the top bar.
@@ -269,9 +289,11 @@ impl Rosier {
                     self.copied_by_click(format!("info-path-{ix}"), crate::media::shown(&e.path), line, cx)
                 }))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
-                .children(rows.into_iter().filter_map(|(label, v)| v.map(|v| info_line(label.into(), v))))
-                .children(exif.comic.into_iter().flat_map(comic_rows))
+                // The same for every picture down to here, so that nothing moves
+                // from one to the next. What only some have comes under it.
                 .children(self.histogram_rows(ix, cx))
+                .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
+                .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
                 .into_any_element(),
         )
@@ -347,7 +369,8 @@ impl Rosier {
 
     /// The histogram of the picture on screen, red, green and blue over each
     /// other, with how much of it is clipped and the switch for the clipping
-    /// overlay (O). None until it is worked out.
+    /// overlay (O). A click on its heading closes it. It has its place before it is
+    /// worked out, so what is under it stays where it is.
     fn histogram_rows(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
@@ -357,20 +380,27 @@ impl Rosier {
             return None;
         }
         let frame = pane.frame.as_ref()?;
-        let h = pane
+        if pane.video.is_some() {
+            return None;
+        }
+        let open = self.settings.histogram;
+        let worked_out = pane
             .tones
             .as_ref()
-            .filter(|t| std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))?
-            .histogram
-            .clone()?;
+            .filter(|t| std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .and_then(|t| t.histogram.clone());
         let percent = |share: f32| {
             if share > 0.0 && share < 0.001 { "<0.1%".to_string() } else { format!("{:.1}%", share * 100.0) }
         };
-        let clipped = tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]);
+        let clipped = worked_out.as_ref().map_or_else(
+            || "\u{a0}".to_string(),
+            |h| tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]),
+        );
         let on = self.show_clipping;
         let chart = gpui::canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
+                let Some(h) = worked_out else { return };
                 // The end bins (clipped pixels pile up there) would flatten
                 // the rest: the scale is set by the bins between them.
                 let top = h.channels.iter().flat_map(|c| c[1..crate::tones::BINS - 1].iter()).copied().max();
@@ -416,7 +446,7 @@ impl Rosier {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(div().text_xs().text_color(gpui::rgba(0xffffff90)).child(t("info.histogram")))
+                        .child(self.histogram_heading(ix, cx))
                         .child(
                             div()
                                 .id(("clipping", ix))
@@ -433,16 +463,39 @@ impl Rosier {
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(cx))),
                         ),
                 )
-                .child(div().h(px(56.0)).w_full().rounded_sm().bg(gpui::rgba(0x0000003a)).child(chart.size_full()))
-                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(clipped))
+                .when(open, |d| {
+                    d.child(div().h(px(56.0)).w_full().rounded_sm().bg(gpui::rgba(0x0000003a)).child(chart.size_full()))
+                        .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(clipped))
+                })
                 .into_any_element(),
         )
     }
 
+    /// The heading of the histogram, which opens and closes it.
+    fn histogram_heading(&self, ix: usize, cx: &Context<Self>) -> impl IntoElement {
+        let dim = gpui::rgba(0xffffff90);
+        let turn = gpui::Transformation::rotate(gpui::percentage(if self.settings.histogram { 0.25 } else { 0.0 }));
+        crate::ui::identified(SharedString::from(format!("info-histogram-{ix}")))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .pr_2()
+            .rounded(px(theme::R_BADGE))
+            .cursor_pointer()
+            .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
+            .child(icon(Icon::Chevron, 10.0, dim).with_transformation(turn))
+            .child(div().text_xs().text_color(dim).child(t("info.histogram")))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_histogram(cx);
+            }))
+    }
+
     /// The prompt an AI image generator wrote into the picture.
     ///
-    /// It says which generator, the prompt and the negative prompt (a few lines
-    /// of each, while a click copies all of it) and its settings.
+    /// It says the prompt and the negative prompt (a few lines of each, while a
+    /// click copies all of it), the settings a line each, and which generator.
     fn generation_rows(&self, ix: usize, g: crate::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
         let dim = gpui::rgba(0xffffff90);
         let text_block = |key: &'static str, text: String, lines: usize| {
@@ -455,19 +508,34 @@ impl Rosier {
                 .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(shown));
             self.copied_by_click(format!("{key}-{ix}"), text, block, cx)
         };
+        let (lines, rest) = g.lines();
+        let line = |(label, value): (&'static str, String)| {
+            // A LoRA has a line of its own.
+            let shown = div().flex().flex_col().children(value.lines().map(str::to_string));
+            self.copied_by_click(format!("{}-{ix}", label.replace('.', "-")), value, info_row(t(label), shown), cx)
+        };
         div()
             .flex()
             .flex_col()
             .gap_2()
-            .pt_1()
+            .pt_2()
             .border_t_1()
             .border_color(gpui::rgba(0xffffff1f))
-            .child(div().text_xs().text_color(dim).child(g.tool))
             .children((!g.prompt.is_empty()).then(|| text_block("info.prompt", g.prompt, 6)))
             .children(g.negative.map(|n| text_block("info.negative", n, 3)))
-            .children(g.settings.map(|s| {
-                let line = div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(s.clone());
-                self.copied_by_click(format!("info-settings-{ix}"), s, line, cx)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(lines.into_iter().map(line))
+                    .child(info_row(t("info.tool"), g.tool)),
+            )
+            // The others, a few lines of them. A click copies all the settings as
+            // they are written.
+            .children(rest.zip(g.settings).map(|(rest, all)| {
+                let line = div().text_xs().text_color(dim).line_clamp(2).child(crate::ai_meta::shown(&rest));
+                self.copied_by_click(format!("info-settings-{ix}"), all, line, cx)
             }))
             .into_any_element()
     }

@@ -56,7 +56,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 26] = [
+const SETTINGS_KEYS: [&str; 27] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -77,6 +77,7 @@ const SETTINGS_KEYS: [&str; 26] = [
     "own-background",
     "lock-after",
     "magnifier",
+    "histogram",
     "filmstrip",
     "filmstrip-size",
     "sharp-photos",
@@ -193,6 +194,9 @@ fn put_settings(s: &Settings, put: &mut impl FnMut(&str, &str)) {
     }
     if s.magnifier != usual.magnifier {
         put("magnifier", &s.magnifier.to_string());
+    }
+    if !s.histogram {
+        put("histogram", "0");
     }
     if s.sharp_photos {
         put("sharp-photos", "1");
@@ -343,6 +347,7 @@ impl Session {
                 }
                 ("own-background", v) => s.settings.own_background = v == "1",
                 ("lock-after", v) => s.settings.lock_after = v.parse().unwrap_or(0),
+                ("histogram", v) => s.settings.histogram = v != "0",
                 ("sharp-photos", v) => s.settings.sharp_photos = v == "1",
                 ("sharp-books", v) => s.settings.sharp_books = v == "1",
                 ("filmstrip", v) => s.settings.filmstrip = v != "0",
@@ -558,6 +563,7 @@ mod tests {
                 own_background: true,
                 lock_after: 10,
                 magnifier: 90,
+                histogram: false,
                 filmstrip: false,
                 filmstrip_size: 20,
                 background: Background::Mist,
@@ -624,6 +630,7 @@ mod tests {
             own_background: true,
             lock_after: 10,
             magnifier: 90,
+            histogram: false,
             filmstrip: false,
             filmstrip_size: 20,
             background: Background::Mist,

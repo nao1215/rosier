@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The info panel gives the settings of an AI-generated picture a line each (#422). They are the model, LoRAs, seed, steps, CFG and sampler, and a click copies a line. They used to be one block of text.
+- The histogram in the info panel can be closed, and stays closed for every picture. It is in the same place in each now, as the camera's details moved below it.
+- The info panel names the LoRAs of a ComfyUI picture, and a model that was loaded without a checkpoint, as Flux often is.
+
 ### Fixed
 
 - A folder inside one you added in private mode stays, with its stars and bookmarks, if you add it to the library afterwards. It used to go with the outer folder when rosier quit.

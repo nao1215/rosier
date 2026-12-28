@@ -98,6 +98,8 @@ pub struct Settings {
     pub lock_after: u8,
     /// How large the magnifier is, from 0 to 100.
     pub magnifier: u8,
+    /// The histogram of the info panel is open.
+    pub histogram: bool,
     /// A filmstrip comes up under the picture.
     pub filmstrip: bool,
     /// How large, from 0 to 100.
@@ -130,6 +132,7 @@ impl Default for Settings {
             own_background: false,
             lock_after: 0,
             magnifier: 50,
+            histogram: true,
             filmstrip: true,
             filmstrip_size: 50,
             first_book: FirstBook::default(),
