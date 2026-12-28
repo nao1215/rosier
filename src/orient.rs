@@ -57,12 +57,14 @@ fn tiff_orientation(t: &[u8]) -> Option<u16> {
 
 /// Turns `b` upright for EXIF orientation `o`.
 pub fn apply(b: Bgra, o: u8) -> Bgra {
-    if !(2..=8).contains(&o) {
-        return b;
-    }
-    let (w, h) = (b.width as usize, b.height as usize);
+    if (2..=8).contains(&o) { turned(&b.pixels, (b.width, b.height), o) } else { b }
+}
+
+/// The BGRA `pixels` of a picture of size `(w, h)`, turned upright for EXIF orientation `o`.
+pub fn turned(pixels: &[u8], (w, h): (u32, u32), o: u8) -> Bgra {
+    let (w, h) = (w as usize, h as usize);
     let (ow, oh) = upright_size((w, h), o);
-    let src = b.pixels.as_chunks::<4>().0;
+    let src = pixels.as_chunks::<4>().0;
     let mut out = Vec::with_capacity(ow * oh * 4);
     for y in 0..oh {
         for x in 0..ow {
@@ -73,7 +75,8 @@ pub fn apply(b: Bgra, o: u8) -> Bgra {
                 5 => (y, x),
                 6 => (y, h - 1 - x),
                 7 => (w - 1 - y, h - 1 - x),
-                _ => (w - 1 - y, x),
+                8 => (w - 1 - y, x),
+                _ => (x, y),
             };
             out.extend_from_slice(&src[sy * w + sx]);
         }
