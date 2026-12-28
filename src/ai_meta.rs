@@ -89,17 +89,19 @@ fn split_settings(settings: &str) -> Vec<(&str, String)> {
 /// found into "Lora hashes". `given` is the list of other generators.
 fn loras(prompt: &str, hashes: Option<String>, given: Option<String>) -> Vec<String> {
     let mut out: Vec<String> = given.iter().flat_map(|g| g.split("; ")).map(str::to_string).collect();
+    let mut tags = std::collections::HashSet::new();
+    let mut names = std::collections::HashSet::new();
     for tag in prompt.split("<lora:").skip(1).filter_map(|t| t.split_once('>')).map(|(tag, _)| tag) {
         let mut parts = tag.split(':');
-        let name = parts.next().unwrap_or_default();
-        let lora = parts.next().map_or_else(|| name.to_string(), |strength| format!("{name} {strength}"));
-        if !name.is_empty() && !out.contains(&lora) {
-            out.push(lora);
+        let (name, strength) = (parts.next().unwrap_or_default(), parts.next());
+        if !name.is_empty() && tags.insert((name, strength)) {
+            names.insert(name);
+            out.push(strength.map_or_else(|| name.to_string(), |strength| format!("{name} {strength}")));
         }
     }
     let hashes = hashes.unwrap_or_default();
     for name in hashes.trim_matches('"').split(", ").filter_map(|h| h.split_once(':')).map(|(name, _)| name.trim()) {
-        if !out.iter().any(|l| l == name || l.strip_prefix(name).is_some_and(|rest| rest.starts_with(' '))) {
+        if names.insert(name) {
             out.push(name.to_string());
         }
     }
@@ -946,6 +948,10 @@ mod tests {
         assert_eq!(known, want.map(|(label, value)| (label, value.to_string())));
         let left = "Size: 1024x1536, Model hash: 1a2b, ADetailer prompt: \"a \\\"b\\\", Seed: 5\", Version: v1.10";
         assert_eq!(rest.as_deref(), Some(left));
+        // A name that begins as another does is one of its own.
+        let (known, _) =
+            lines("an owl <lora:ink brush:1>\nSteps: 20, Lora hashes: \"ink brush: 1a, ink: 2b, ink: 2b\"");
+        assert_eq!(known[0], ("info.lora", "ink brush 1\nink".to_string()));
         // Only a hash is known of the model, and nothing of the rest.
         let (known, rest) = lines("an owl\nSteps: 20, Model hash: 1a2b, Schedule type: Automatic, Sampler: Euler a");
         let want = [("info.model", "1a2b"), ("info.steps", "20"), ("info.sampler", "Euler a")];
