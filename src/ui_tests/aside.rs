@@ -672,7 +672,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
         h.update(|r, _| {
             let noted = r.lib.record_page(0, page, 10, 9, end, 1);
             crate::app::to_save(&mut r.watch_unsaved, noted);
-        })
+        });
     };
     let save = |h: &mut Harness| {
         h.update(|r, _| r.save_watch());
