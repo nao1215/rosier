@@ -18,6 +18,7 @@ search-placeholder = 検索
 side-library = ライブラリ
 side-all = すべて
 side-favorites = お気に入り
+side-boards = ボード
 side-unfinished = 未読・未視聴
 side-rated = ★3 以上
 side-continue = 続きを見る

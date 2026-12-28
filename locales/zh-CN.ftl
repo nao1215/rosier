@@ -18,6 +18,7 @@ search-placeholder = 搜索
 side-library = 资料库
 side-all = 全部
 side-favorites = 收藏
+side-boards = 画板
 side-unfinished = 未看完
 side-rated = 3 星及以上
 side-continue = 继续观看

@@ -719,7 +719,13 @@ impl Rough {
     /// Something from outside of the board.
     fn around(&mut self) -> String {
         let k = self.below(6);
-        match self.below(9) {
+        match self.below(10) {
+            9 => {
+                use crate::library::Scope;
+                let to = if k < 4 { Scope::Boards } else { Scope::All };
+                self.h.update(|r, cx| r.set_scope(to.clone(), cx));
+                format!("the library shows {to:?}")
+            }
             0 | 1 => {
                 let apart = self.h.read(|r| r.boards.window.is_none());
                 self.h.update(|r, cx| r.set_board_apart(apart, cx));

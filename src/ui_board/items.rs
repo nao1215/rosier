@@ -9,7 +9,7 @@ fn note_ink(color: u8) -> gpui::Rgba {
 
 /// The text of a note that lies on the board. Without paper it has an edge the color of
 /// the board, to be read on any picture.
-fn note_says(text: &str, color: u8, zoom: f32) -> Div {
+pub(crate) fn note_says(text: &str, color: u8, zoom: f32) -> Div {
     let text = SharedString::from(text.to_owned());
     let d = div().relative().w_full();
     if color != CLEAR {
@@ -38,25 +38,25 @@ fn empty_picture(light: bool) -> Option<Arc<gpui::RenderImage>> {
     if light { LIGHT.clone() } else { DARK.clone() }
 }
 
-impl BoardView {
-    /// A sticky note of `color` at `r` of the window with `inside`.
-    pub(super) fn sticky(&self, r: Rect, color: u8, zoom: f32, inside: impl IntoElement) -> Div {
-        let (clear, zoom) = (color == CLEAR, note_zoom(zoom));
-        div()
-            .absolute()
-            .left(px(r.0))
-            .top(px(r.1))
-            .w(px(r.2))
-            .h(px(r.3))
-            .p(px(NOTE_PAD * zoom))
-            .overflow_hidden()
-            .when(!clear, |d| d.bg(gpui::rgb(NOTES[usize::from(color) % NOTES.len()])).shadow_md())
-            .text_size(px(NOTE_TEXT * zoom))
-            .line_height(px(NOTE_TEXT * 1.4 * zoom))
-            .text_color(note_ink(color))
-            .child(inside)
-    }
+/// A sticky note of `color` at `r` of the window with `inside`.
+pub(crate) fn sticky(r: Rect, color: u8, zoom: f32, inside: impl IntoElement) -> Div {
+    let (clear, zoom) = (color == CLEAR, note_zoom(zoom));
+    div()
+        .absolute()
+        .left(px(r.0))
+        .top(px(r.1))
+        .w(px(r.2))
+        .h(px(r.3))
+        .p(px(NOTE_PAD * zoom))
+        .overflow_hidden()
+        .when(!clear, |d| d.bg(gpui::rgb(NOTES[usize::from(color) % NOTES.len()])).shadow_md())
+        .text_size(px(NOTE_TEXT * zoom))
+        .line_height(px(NOTE_TEXT * 1.4 * zoom))
+        .text_color(note_ink(color))
+        .child(inside)
+}
 
+impl BoardView {
     /// The note that is written, over all others, and as tall as it takes.
     pub(super) fn written_note(&self, cx: &Context<Self>) -> Option<(Rect, Div)> {
         let b = &self.rosier.read(cx).boards;
@@ -69,7 +69,7 @@ impl BoardView {
         let (view, (x, y, w, h)) = (b.board.view, b.board.view.on_screen(r));
         let h = h.max(input.read(cx).height() + 2.0 * NOTE_PAD * note_zoom(view.zoom));
         let text = crate::ui_note::note_text(input, note_ink(color), cx);
-        let note = self.sticky((x, y, w, h), color, view.zoom, text);
+        let note = sticky((x, y, w, h), color, view.zoom, text);
         // Without paper it shows where it is as long as it is written. The edge takes no
         // room, or the text would wrap in another way than it does after.
         let paper = gpui::Rgba { a: 0.72, ..theme::board() };
@@ -162,8 +162,7 @@ impl BoardView {
             if b.notes_hidden || written {
                 return Vec::new();
             }
-            let note =
-                self.sticky((x, y, w, h), i.color, b.board.view.zoom, note_says(&i.note, i.color, b.board.view.zoom));
+            let note = sticky((x, y, w, h), i.color, b.board.view.zoom, note_says(&i.note, i.color, b.board.view.zoom));
             return vec![note.floats_as(move || format!("board-item-{id}")).into_any_element()];
         };
         let known = b.pictures.get(&i.id);

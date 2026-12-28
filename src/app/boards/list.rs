@@ -1,0 +1,180 @@
+//! The boards in the library's place, each as it is laid out.
+
+use super::pictures::read;
+use super::*;
+
+/// The longest side a picture of a board in the list is read at.
+const LONG: u32 = 512;
+/// How many pictures of a board are drawn there, the largest of them.
+const DRAWN: usize = 150;
+
+/// A board in the list, as it was when its pictures were read.
+#[derive(Default)]
+pub(crate) struct Face {
+    pub(crate) items: Vec<Arc<crate::board::Item>>,
+    pub(crate) images: HashMap<u64, Arc<RenderImage>>,
+}
+
+impl Face {
+    fn is_of(&self, items: &[Arc<crate::board::Item>]) -> bool {
+        self.items.len() == items.len() && self.items.iter().zip(items).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
+    /// The picture of `item`, when it was read for one that looks the same.
+    fn image_for(&self, item: &crate::board::Item) -> Option<Arc<RenderImage>> {
+        let was = self.items.iter().find(|i| i.id == item.id)?;
+        let same = was.source == item.source && was.turn == item.turn && was.stamp == item.stamp;
+        self.images.get(&item.id).filter(|_| same).cloned()
+    }
+}
+
+impl Boards {
+    /// The items of board `id` as they are here, unless it was not shown yet.
+    fn items_of(&self, id: i64) -> Option<&[Arc<crate::board::Item>]> {
+        let board = if self.id == Some(id) { Some(&self.board) } else { None };
+        // One that is dragged lands first.
+        board.or(self.kept.get(&id).map(|put| &put.board)).map(Board::settled)
+    }
+
+    /// The boards as they are listed. The order does not change as one is opened.
+    pub(crate) fn listed(&self) -> Vec<Listed> {
+        let mut all = self.list.clone();
+        all.sort_by_key(|b| b.id);
+        all
+    }
+
+    pub(crate) fn current_listed(&self) -> Option<i64> {
+        self.id.filter(|_| self.window.is_some() || self.dock.is_some())
+    }
+}
+
+impl Rosier {
+    /// Reads which boards there are, for the number beside them in the sidebar. The board
+    /// itself is read once it is opened.
+    pub(crate) fn list_boards(&mut self) {
+        if self.boards.loaded || self.private {
+            return;
+        }
+        self.find_home();
+        match db::open(&self.db_path).and_then(|conn| boards::list(&conn)) {
+            Ok(list) => self.boards.list = list,
+            Err(e) => log::warn!("listing the boards: {e:#}"),
+        }
+    }
+
+    /// Reads the pictures of the next board in the list that has none, or that changed.
+    pub(crate) fn look_after_faces(&mut self, cx: &mut Context<Self>) {
+        let b = &mut self.boards;
+        let known: HashSet<i64> = b.list.iter().map(|b| b.id).collect();
+        let gone: Vec<_> = b.faces.extract_if(|id, _| !known.contains(id)).flat_map(|(_, f)| f.images).collect();
+        if b.face_reading {
+            return drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
+        }
+        let stale = |id: &i64| match (b.faces.get(id), b.items_of(*id)) {
+            (None, _) => true,
+            (Some(face), Some(items)) => !face.is_of(items),
+            (Some(_), None) => false,
+        };
+        let next = b.listed().into_iter().map(|b| b.id).find(stale);
+        drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
+        let Some(id) = next else { return };
+        let b = &mut self.boards;
+        b.face_reading = true;
+        let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.faces.remove(&id).unwrap_or_default());
+        let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
+        // It goes on showing what it did.
+        b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone() });
+        let (db_path, known, this_time) = (self.db_path.clone(), self.known(), self.boards.face_time);
+        cx.spawn(async move |this, cx| {
+            let face = cx.background_executor().spawn(async move {
+                let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.items().to_vec());
+                let items = items.or_else(kept).unwrap_or_default();
+                let mut largest: Vec<_> = items.iter().filter(|i| i.source.is_some()).collect();
+                largest.sort_by(|a, b| (b.w * b.h).total_cmp(&(a.w * a.h)));
+                let mut images = HashMap::new();
+                for i in largest.into_iter().take(DRAWN) {
+                    let Some(source) = i.source.as_ref().filter(|s| !known.is_hidden(&s.path)) else { continue };
+                    let image = was.image_for(i).or_else(|| read(source, i.stamp, LONG, i.turn).image);
+                    images.extend(image.map(|image| (i.id, image)));
+                }
+                Face { items, images }
+            });
+            let face = face.await;
+            let _ = this.update(cx, |this, cx| {
+                this.boards.face_reading = false;
+                let wanted = this.boards.face_time == this_time;
+                let mut unused = had;
+                if wanted {
+                    unused.retain(|image| !face.images.values().any(|i| Arc::ptr_eq(i, image)));
+                    this.boards.faces.insert(id, face);
+                } else {
+                    unused = face.images.into_values().filter(|i| !unused.iter().any(|h| Arc::ptr_eq(h, i))).collect();
+                }
+                drop_images(unused, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Lets go of the pictures of the boards in the list, which is left.
+    pub(crate) fn drop_faces(&mut self, cx: &mut Context<Self>) {
+        self.boards.face_time += 1;
+        self.boards.at = None;
+        let images = self.boards.faces.drain().flat_map(|(_, f)| f.images.into_values()).collect();
+        drop_images(images, cx);
+    }
+
+    /// Opens board `id` of the list, where the board is.
+    pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.have_board();
+        if let Some(why) = self.boards.unread {
+            return self.board_note(why, cx);
+        }
+        self.boards.at = Some(id);
+        self.show_board(id, cx);
+        self.bring_board(cx);
+        cx.notify();
+    }
+
+    /// Makes a board from the list, and opens it.
+    pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
+        // The first one is made as a board is looked for.
+        let first = self.boards.list.is_empty();
+        self.have_board();
+        if let Some(why) = self.boards.unread {
+            return self.board_note(why, cx);
+        }
+        if !first {
+            self.new_board(cx);
+        }
+        self.boards.at = self.boards.id;
+        self.bring_board(cx);
+        cx.notify();
+    }
+
+    /// The keys of the list of boards, which has `cols` columns. Whether `key` is one.
+    pub(crate) fn board_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let all = self.boards.listed();
+        let at = self.boards.at.and_then(|id| all.iter().position(|b| b.id == id));
+        let last = all.len().saturating_sub(1);
+        let cols = self.boards.cols.max(1);
+        let to = match (key, at) {
+            ("enter", Some(at)) => {
+                self.open_listed(all[at].id, cx);
+                return true;
+            }
+            ("right" | "l" | "left" | "h" | "down" | "j" | "up" | "k", None) => 0,
+            ("right" | "l", Some(at)) => at + 1,
+            ("left" | "h", Some(at)) => at.saturating_sub(1),
+            ("down" | "j", Some(at)) => at + cols,
+            ("up" | "k", Some(at)) => at.checked_sub(cols).unwrap_or(at),
+            ("home", _) => 0,
+            ("end", _) => last,
+            _ => return false,
+        };
+        self.boards.at = all.get(to.min(last)).map(|b| b.id);
+        self.boards.at_moved = true;
+        true
+    }
+}

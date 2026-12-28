@@ -16,6 +16,7 @@ use crate::test_dir::TempDir;
 mod aside;
 mod board;
 mod board_collect;
+mod board_list;
 mod board_rough;
 mod book_strip;
 mod books;

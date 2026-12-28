@@ -18,6 +18,7 @@ search-placeholder = Поиск
 side-library = Библиотека
 side-all = Все файлы
 side-favorites = Избранное
+side-boards = Доски
 side-unfinished = Не завершено
 side-rated = 3 звезды и выше
 side-continue = Продолжить просмотр

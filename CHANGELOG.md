@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pictures can be mirrored and seen in black and white (#458). Both are in the menu that sets how a picture fits, next to the turn that only Ctrl + R did before. On the board they change the pictures you pick.
 - Ctrl + click and Shift + click pick several tiles in the library, to drag them to the board together.
 - You can paste copied pictures and files onto the board with Ctrl + V, and drop files and folders on it from a file manager (#462). Pictures that are not in your library are copied into a folder of the board, so they stay when you clean up your downloads. The board's menu opens that folder. Your own files are not moved, and rosier never deletes a picture from the folder.
+- The sidebar lists your boards, each as a tile that shows how it is laid out (#464). Click one to open it.
 
 ### Changed
 
