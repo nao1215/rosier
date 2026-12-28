@@ -108,7 +108,7 @@ fn another_button_does_not_end_a_drag(cx: &mut TestAppContext) {
 /// Keys pressed while a picture is held do nothing to the others.
 #[gpui::test]
 fn keys_wait_for_the_end_of_a_drag(cx: &mut TestAppContext) {
-    for key in ["ctrl-a", "tab", "n", "delete", "ctrl-z", "r", "b", "p", "enter", "z", "shift-n", "0", "space"] {
+    for key in ["ctrl-a", "tab", "n", "delete", "ctrl-z", "a", "r", "b", "p", "enter", "z", "shift-n", "0", "space"] {
         let mut b = open(cx);
         b.put(&TWO);
         let was = b.items();

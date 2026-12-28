@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ctrl + click and Shift + click pick several tiles in the library, to drag them to the board together.
 - You can paste copied pictures and files onto the board with Ctrl + V, and drop files and folders on it from a file manager (#462). Pictures that are not in your library are copied into a folder of the board, so they stay when you clean up your downloads. The board's menu opens that folder. Your own files are not moved, and rosier never deletes a picture from the folder.
 - The sidebar lists your boards, each as a tile that shows how it is laid out (#464). Click one to open it.
+- With nothing picked on the board, a Tidy up button lines up all of its pictures and shows them (#467). A does the same, or lines up only the picked ones.
 
 ### Changed
 
