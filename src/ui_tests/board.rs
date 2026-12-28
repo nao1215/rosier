@@ -313,6 +313,11 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
     );
     b.keys("ctrl-z");
     assert_eq!(page(&mut b), 0);
+    let tile = b.h.read(|r| r.lib.find(&r.boards.board.item(1).unwrap().source.as_ref().unwrap().path).unwrap());
+    assert!(b.h.wait_for(|r| r.board_book(1)).is_some());
+    b.h.update(|r, cx| r.turn_on_board(1, true, cx));
+    assert_eq!(page(&mut b), 1);
+    assert!(b.h.read(|r| r.tile_on_board(tile)), "it is there at another page");
 }
 
 /// The library with the board beside it.
@@ -1982,4 +1987,27 @@ fn a_button_under_a_picture_is_not_there(cx: &mut TestAppContext) {
     b.board.simulate_click(to, Modifiers::none());
     b.settle();
     assert!(b.h.read(|r| r.boards.plays.is_empty() && r.boards.picked == [2].into()));
+}
+
+/// The board beside the library is drawn as it opens, with nothing touched, and Q locks
+/// once while it has the keys.
+#[gpui::test]
+fn the_board_is_there_at_once_and_q_locks_from_it(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    h.keys("g");
+    assert!(h.read(|r| r.boards.dock.is_none()));
+    h.cx.simulate_keystrokes("g");
+    h.cx.run_until_parked();
+    let shows = || crate::ui::floating().iter().any(|(n, _)| n == "board-plane");
+    assert!(shows(), "it waits for something else to draw it");
+    h.cx.simulate_click(on_plane(200.0, 300.0), Modifiers::none());
+    h.settle();
+    h.cx.simulate_keystrokes("q");
+    assert!(h.read(|r| r.locked.is_some()));
+    h.settle();
+    assert!(h.read(|r| r.locked.is_some()));
+    h.cx.simulate_keystrokes("q");
+    h.cx.run_until_parked();
+    assert!(h.read(|r| r.locked.is_none() && r.boards.dock.is_some()));
+    assert!(shows());
 }

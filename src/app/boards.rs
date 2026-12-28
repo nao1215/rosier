@@ -1214,7 +1214,12 @@ impl Rosier {
     /// Whether what tile `i` stands for is on the board.
     pub(crate) fn tile_on_board(&self, i: usize) -> bool {
         let sources = self.sources_of_tile(i);
-        !sources.is_empty() && sources.iter().all(|s| self.boards.board.find(s).is_some())
+        // A book is there at any of its pages.
+        let there = |s: &Source| match s.page {
+            Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.path == s.path)),
+            None => self.boards.board.find(s).is_some(),
+        };
+        !sources.is_empty() && sources.iter().all(there)
     }
 
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of

@@ -12,3 +12,6 @@
 # coordinate in one is written "${middle} + n".
 top: {x11: 36, wayland: 0, windows: 36, macos: 36}
 middle: {x11: 18, wayland: 0, windows: 18, macos: 18}
+# The button at the right of the board's own window that puts it back beside the library.
+# Where the system draws the window's own buttons, no Close is beside it.
+attach: {x11: 846, wayland: 878, windows: 846, macos: 878}

@@ -31,8 +31,11 @@ pub(crate) const BAR: f32 = 42.0;
 const HOLD: f32 = 14.0;
 /// How far the pointer goes before a press is a drag.
 const SLACK: f32 = 4.0;
-/// How long the buttons stay once nothing touches the board.
-const AWAKE: Duration = Duration::from_secs(4);
+/// How long the buttons stay once nothing touches the board. A shot of them may take
+/// longer (see `controls_idle`).
+fn awake_for() -> Duration {
+    crate::app::controls_idle().max(Duration::from_secs(4))
+}
 /// How large a board is in the list of them.
 const SMALL_BOARD: f32 = 48.0;
 /// How large the text of a sticky note is, the room around it and how large a new one
@@ -246,8 +249,8 @@ impl BoardView {
             for k in 1u32.. {
                 cx.background_executor().timer(Duration::from_millis(500)).await;
                 let alive = this.update(cx, |this, cx| {
-                    if this.awake.elapsed() >= AWAKE || this.says.is_some() {
-                        this.says.take_if(|(_, at)| at.elapsed() >= AWAKE);
+                    if this.awake.elapsed() >= awake_for() || this.says.is_some() {
+                        this.says.take_if(|(_, at)| at.elapsed() >= awake_for());
                         cx.notify();
                     }
                     if this.rosier.update(cx, |r, _| r.look_if_boards_are_saved()) {
@@ -328,12 +331,12 @@ impl BoardView {
         let view = cx.entity().downgrade();
         gpui::canvas(
             move |bounds, _, app| {
-                let _ = view.update(app, |this, cx| {
-                    if this.area != bounds {
-                        this.area = bounds;
-                        cx.notify();
-                    }
-                });
+                let moved = view.update(app, |this, _| std::mem::replace(&mut this.area, bounds) != bounds);
+                // While it draws, gpui does not hear that it has to draw again.
+                if moved.unwrap_or(false) {
+                    let view = view.clone();
+                    app.defer(move |app| _ = view.update(app, |_, cx| cx.notify()));
+                }
             },
             |_, (), _, _| {},
         )
@@ -444,7 +447,7 @@ impl BoardView {
             self.pointer = at;
             return;
         }
-        let slept = self.awake.elapsed() >= AWAKE;
+        let slept = self.awake.elapsed() >= awake_for();
         (self.pointer, self.awake) = (at, Instant::now());
         // Let go of where it was not heard.
         if self.drag.is_some() && ev.pressed_button.is_none() {
@@ -797,6 +800,8 @@ impl BoardView {
         }
         if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
+            // The library around it would take the same press for the one that unlocks.
+            cx.stop_propagation();
             return;
         }
         let ctrl = if cfg!(target_os = "macos") { m.platform } else { m.control };
@@ -1575,7 +1580,7 @@ impl BoardView {
         let r = self.rosier.read(cx);
         let (page, pages, rtl) = r.board_book(id)?;
         let (px_, py) = self.pointer;
-        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < AWAKE;
+        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < awake_for();
         if !over || r.boards.board.locked || self.drag.is_some() {
             return None;
         }
@@ -1648,7 +1653,7 @@ impl BoardView {
             ];
         };
         let (px_, py) = self.pointer;
-        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < AWAKE;
+        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < awake_for();
         if !over || covered((x + 8.0, y + h - 36.0, 64.0, 28.0)) {
             return Vec::new();
         }
@@ -2019,7 +2024,7 @@ impl Render for BoardView {
         });
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let awake = self.awake.elapsed() < AWAKE
+        let awake = self.awake.elapsed() < awake_for()
             || self.drag.is_some()
             || self.menu
             || self.writing.is_some()
