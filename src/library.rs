@@ -817,6 +817,7 @@ impl Library {
         self.prompts = prompts;
         self.replace(s.sources, s.index, s.favorites, s.excluded);
         self.watch = s.watch;
+        self.ended.retain(|id| self.watch.get(id).is_some_and(|w| w.finished));
         self.heat = s.heat;
         self.loops = s.loops;
         self.ratings = s.ratings;
@@ -2101,6 +2102,14 @@ pub(crate) mod tests {
         lib.read_started();
         lib.apply(read());
         assert_eq!(lib.rating(0), 3);
+        // Finished here, then taken off elsewhere: the end reached again is saved.
+        lib.record_page(0, 19, 20, 19, true, 2).unwrap();
+        for _ in 0..2 {
+            lib.read_started();
+            lib.apply(Snapshot { watch: HashMap::new(), ..read() });
+        }
+        assert!(!lib.is_finished(0));
+        assert!(lib.record_page(0, 19, 20, 19, true, 3).is_some_and(|(_, w)| w.finished));
     }
 
     /// Stars, a favorite and a file hidden while the library was being read

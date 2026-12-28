@@ -794,6 +794,31 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
     assert_eq!(crate::db::ratings(&conn).unwrap().len(), 1);
 }
 
+/// A folder another rosier takes out of the library leaves the grid here, which
+/// goes on to all files. A folder added for good inside it, when it was private,
+/// is private like the rest if it comes back.
+#[gpui::test]
+fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    picture(&secret.join("Keep/s.png"), 20, 20, 1);
+    let secret = secret.canonicalize().unwrap();
+    let photo = secret.join("Keep/s.png");
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).is_some());
+    h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], cx));
+    h.settle();
+    assert!(h.read(|r| !r.in_private_source(&photo) && r.scope == Scope::Folder(secret.clone())));
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let id = crate::db::sources(&conn).unwrap().iter().find(|s| s.path == secret).unwrap().id;
+    crate::db::remove_source(&conn, id).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 1 && !r.indexing).then_some(())).is_some());
+    assert!(h.read(|r| r.scope == Scope::All && r.lib.find(&photo).is_none()));
+    assert!(h.read(|r| r.in_private_source(&photo)), "private again when it is dropped again");
+}
+
 /// A book deleted and made anew, with both found by another rosier first, starts
 /// here without the bookmarks of the old one. One edited and renamed in case
 /// starts without the old one's place.
