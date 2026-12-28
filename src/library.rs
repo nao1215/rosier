@@ -1402,7 +1402,8 @@ impl Library {
     ///
     /// Near the start nothing is kept. Near the end it counts as watched and
     /// starts over next time. `finished` marks it as watched to its end, for
-    /// good (see `at_video_end`).
+    /// good (see `at_video_end`), and what to save says whether it was now. The
+    /// mark from before may have been taken off in another rosier since.
     pub fn record(&mut self, i: usize, pos: f64, dur: f64, finished: bool, now: i64) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
@@ -1411,15 +1412,15 @@ impl Library {
         }
         let near_end = dur > 0.0 && pos >= dur - RESUME_MARGIN || at_video_end(pos, dur);
         let position = if pos < RESUME_MARGIN || near_end { 0.0 } else { pos };
-        let finished = w.finished || finished;
-        if position == 0.0 && w.position == 0.0 && w.finished == finished {
+        let was = w.finished;
+        w.finished |= finished;
+        if position == 0.0 && w.position == 0.0 && w.finished == was {
             return None;
         }
-        w.finished = finished;
         w.position = position;
         w.at = now;
         self.noted.insert(id);
-        Some((id, *w))
+        Some((id, Watch { finished, ..*w }))
     }
 
     /// Takes entry `i` off Continue watching by forgetting where it stopped, as
@@ -1432,7 +1433,7 @@ impl Library {
         let w = self.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
         self.noted.insert(id);
-        Some((id, *w))
+        Some((id, Watch { finished: false, ..*w }))
     }
 
     /// The page to open book entry `i` at, which is where reading stopped,
@@ -1447,7 +1448,8 @@ impl Library {
     /// when that changed.
     ///
     /// On the first page nothing is kept, and on the last view it opens at its
-    /// start next time. `finished` marks it as read to its end, for good.
+    /// start next time. `finished` marks it as read to its end, for good (what to
+    /// save says it as in `record`).
     pub fn record_page(
         &mut self,
         i: usize,
@@ -1463,16 +1465,16 @@ impl Library {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
         let position = if page >= last { 0.0 } else { page as f64 };
-        let finished = w.finished || finished;
-        if w.position == position && w.finished == finished && (position == 0.0 || w.duration == Some(pages as f64)) {
+        let was = w.finished;
+        w.finished |= finished;
+        if w.position == position && w.finished == was && (position == 0.0 || w.duration == Some(pages as f64)) {
             return None;
         }
-        w.finished = finished;
         w.duration = Some(pages as f64);
         w.position = position;
         w.at = now;
         self.noted.insert(id);
-        Some((id, *w))
+        Some((id, Watch { finished, ..*w }))
     }
 
     /// Whether entry `i` was watched or read to its end.
@@ -2315,7 +2317,8 @@ pub(crate) mod tests {
         assert_eq!(list(&lib, KindFilter::All), vec![3]);
         assert_eq!(lib.record(clip, 590.0, 600.0, true, 3), None, "nothing new to save");
         // Watched again, it stays finished, and is one to continue too.
-        assert!(lib.record(clip, 100.0, 600.0, false, 4).unwrap().1.finished);
+        let (_, w) = lib.record(clip, 100.0, 600.0, false, 4).unwrap();
+        assert!(lib.is_finished(clip) && !w.finished, "not finished now");
         assert_eq!((list(&lib, KindFilter::All), ids(&lib, &lib.continue_entries())), (vec![3], vec![5]));
         // Hidden, a finished file is not taken off the count twice.
         lib.toggle_hidden(clip);
@@ -2347,7 +2350,7 @@ pub(crate) mod tests {
         assert!(w.finished && lib.is_finished(one) && !lib.is_finished(two));
         assert_eq!(lib.record_page(one, 19, 20, 19, true, 3), None, "the last page again: nothing new to save");
         let (_, w) = lib.record_page(one, 4, 20, 19, false, 4).unwrap();
-        assert!(w.finished, "read again");
+        assert!(lib.is_finished(one) && !w.finished, "read again, not to its end");
         assert_eq!(lib.progress(one), Some(0.2));
         let (id, w) = lib.unfinish(one).unwrap();
         assert_eq!((id, w.finished, w.position), (6, false, 4.0), "the place stays");

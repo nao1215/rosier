@@ -659,3 +659,34 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
         assert_eq!(r.panes[0].current(), Some(i));
     });
 }
+
+/// The mark of a finished book taken off in another rosier stays off when the
+/// book is read on here, but not to its end.
+#[gpui::test]
+fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let id = h.read(|r| r.lib.entries[0].id);
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
+    let read_to = |h: &mut Harness, page, end| {
+        h.update(|r, _| {
+            let noted = r.lib.record_page(0, page, 10, 9, end, 1);
+            crate::app::to_save(&mut r.watch_unsaved, noted);
+        })
+    };
+    let save = |h: &mut Harness| {
+        h.update(|r, _| r.save_watch());
+        h.settle();
+    };
+    read_to(&mut h, 9, true);
+    read_to(&mut h, 2, false);
+    save(&mut h);
+    assert!(finished(), "read to its end, and back at another page before that was saved");
+    crate::db::set_unfinished(&conn, id).unwrap();
+    read_to(&mut h, 3, false);
+    save(&mut h);
+    assert!(!finished(), "not read to its end again");
+    read_to(&mut h, 9, true);
+    save(&mut h);
+    assert!(finished());
+}
