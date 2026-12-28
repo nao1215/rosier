@@ -4,6 +4,7 @@
 # writes <spec>.light.kago.yaml next to each spec named here, with only these
 # scenarios, renamed <scenario>-light, and ROSIER_APPEARANCE=light; their
 # images go under __screens__/<display>/<scenario>-light.
+board board-notes
 book book
 bookflip bookflip
 bookmarks bookmarks
