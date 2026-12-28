@@ -48,9 +48,9 @@ scenarios:
     steps:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Under Wayland the pointer rests on the top bar, which would go at some
       # point during the steps. It is put away first (busy.rest). A step to

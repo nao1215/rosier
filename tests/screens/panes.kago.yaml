@@ -38,9 +38,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - key: right
       - key: right
       - key: right
@@ -60,9 +60,9 @@ scenarios:
   # the others stay as they are, and the choice stays where it was.
   - name: four-panes-fit
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - key: right
       - key: right
       - key: enter
@@ -81,10 +81,10 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [390, 450]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [554, "${top} + 30"]
+      - click: [597, "${top} + 30"]
       - wait: {delay: 400ms}
       - shot: fit-menu
-      - click: [720, "${top} + 145"]
+      - click: [763, "${top} + 145"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Off the bar, so no tooltip is in the shot.
       - move: [30, 300]
@@ -95,8 +95,8 @@ scenarios:
       - key: e
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: all-stretched
-      - move: [478, "${top} + 30"]
-      - move: [480, "${top} + 31"]
+      - move: [435, "${top} + 30"]
+      - move: [437, "${top} + 31"]
       - wait: {delay: 600ms}
       - shot: sync-menu
       # In sync, Right moves every pane on by one, each from where it is.
@@ -117,9 +117,9 @@ scenarios:
   # is still there after the five seconds of a slide, its bar on "play".
   - name: space-in-an-empty-pane
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - key: right
       - key: right
       - key: right

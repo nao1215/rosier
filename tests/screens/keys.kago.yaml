@@ -40,9 +40,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # L, L and J move the selection as Right, Right and Down do.
       - key: l
@@ -61,9 +61,9 @@ scenarios:
 
   - name: picture-keys
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only, so no video plays off to the next file; the third.
       - click: [186, "${top} + 43"]
@@ -114,9 +114,9 @@ scenarios:
 
   - name: tab-focus
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -137,19 +137,19 @@ scenarios:
 
   - name: strip-zoom
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The book, in vertical scroll from its menu on the top bar.
       - key: end
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [674, "${top} + 30"]
+      - click: [717, "${top} + 30"]
       - wait: {delay: 500ms}
-      - click: [680, "${top} + 177"]
-      - move: [900, 12]
+      - click: [723, "${top} + 177"]
+      - move: [820, 12]
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical
@@ -169,9 +169,9 @@ scenarios:
 
   - name: picture-page-keys
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only, the third: 3/14.
       - click: [186, "${top} + 43"]
@@ -198,9 +198,9 @@ scenarios:
 
   - name: help-holds-keys
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [186, "${top} + 43"]
       - wait: {delay: 300ms}
@@ -224,9 +224,9 @@ scenarios:
 
   - name: library-escape
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [186, "${top} + 43"]
       - wait: {delay: 300ms}

@@ -38,9 +38,9 @@ scenarios:
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is. x 100 is left
       # of the search box, which a 480 px window has from about x 150.
-      - click: [100, 12]
-      - move: [105, 14]
-      - move: [100, 12]
+      - click: [30, 12]
+      - move: [35, 14]
+      - move: [30, 12]
       - key: right
       - key: enter
       - move: [240, 350]
@@ -54,16 +54,16 @@ scenarios:
       # The top bar's "…": the view settings and picture in picture.
       - move: [240, 350]
       - wait: {delay: 400ms}
-      - click: [255, "${top} + 30"]
+      - click: [297, "${top} + 30"]
       - wait: {delay: 500ms}
       - shot: top-more
   # The shortcuts do not fit a window this small: the sheet scrolls to its
   # end and back, by key and by wheel, and opens at its top again.
   - name: narrow-help
     steps:
-      - click: [100, 12]
-      - move: [105, 14]
-      - move: [100, 12]
+      - click: [30, 12]
+      - move: [35, 14]
+      - move: [30, 12]
       - key: question
       - wait: {delay: 500ms}
       - shot: top

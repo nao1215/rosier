@@ -37,9 +37,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Resting on the book's tile, the first tile.
       - move: [388, "${top} + 175"]
@@ -48,22 +48,22 @@ scenarios:
       - shot: flip
       # The pointer goes back to the title bar: on Windows and macOS it stays
       # where it was for the next spec, whose first tile plays under it.
-      - move: [900, 12]
+      - move: [820, 12]
   # In the justified layout a book's tile is as narrow as its cover: the
   # square pages it flips through show whole, not cut at the sides.
   - name: bookflip-justified
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The layout buttons, left of the sort buttons: square, then
       # justified.
       - click: [830, 774]
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [330, "${top} + 175"]
       - move: [332, "${top} + 177"]
       - wait: {delay: 1500ms}
       - shot: flip
-      - move: [900, 12]
+      - move: [820, 12]

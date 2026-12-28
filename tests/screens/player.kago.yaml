@@ -36,9 +36,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - key: right
       - key: right
       - key: right
@@ -52,7 +52,7 @@ scenarios:
       - wait: {delay: 1500ms}
       - shot: tooltip
       # The fit button opens a menu of how the picture fills the pane.
-      - click: [578, "${top} + 30"]
+      - click: [621, "${top} + 30"]
       # Off the button, so its tooltip, which shows or not depending on how
       # slow the runner is, stays out of the shot.
       - move: [640, 400]
@@ -60,13 +60,13 @@ scenarios:
       - shot: fit-menu
       # Stretch draws the picture over the whole pane, out of shape; then back to
       # Fit for the shots after.
-      - click: [650, "${top} + 145"]
+      - click: [693, "${top} + 145"]
       - move: [640, 400]
       - wait: {delay: 600ms}
       - shot: stretched
-      - click: [578, "${top} + 30"]
+      - click: [621, "${top} + 30"]
       - wait: {delay: 500ms}
-      - click: [633, "${top} + 81"]
+      - click: [676, "${top} + 81"]
       - move: [640, 400]
       # I opens the info panel (file, size and the camera's Exif, if any).
       - key: i
@@ -74,7 +74,7 @@ scenarios:
       - shot: info
       - key: i
       # Off the pane, so the controls are hidden in every later shot.
-      - move: [900, 12]
+      - move: [820, 12]
       - key: '0'
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The controls go once the pointer rests (busy.rest).
@@ -87,7 +87,7 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 400ms}
       - shot: locked-next
-      - move: [900, 12]
+      - move: [820, 12]
       - key: z
       - key: '0'
       - key: '2'
@@ -98,7 +98,7 @@ scenarios:
       - click: [960, 409]
       - shot: picking-for-pane-2
       - click: [888, "${top} + 378"]
-      - move: [900, 12]
+      - move: [820, 12]
       # The controls go once the pointer rests (busy.rest).
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -111,7 +111,7 @@ scenarios:
       # Off the toolbar through the pane (leaving for the title bar alone does
       # not tell rosier the pointer left the toolbar).
       - move: [640, 400]
-      - move: [900, 12]
+      - move: [820, 12]
       - key: y
       # The controls go once the pointer rests (busy.rest).
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
