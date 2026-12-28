@@ -50,6 +50,11 @@ impl Rosier {
                 me.update(cx, |this, cx| {
                     this.boards.opening = false;
                     this.boards.window = opened;
+                    if std::mem::take(&mut this.boards.to_front)
+                        && let Some(window) = opened
+                    {
+                        cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
+                    }
                     if this.locked.is_some() {
                         this.hide_board(cx);
                     }
@@ -116,7 +121,7 @@ impl Rosier {
                 let _ = window.update(app, |_, window, _| window.remove_window());
             });
         }
-        (self.boards.apart, self.boards.homing) = (apart, false);
+        (self.boards.apart, self.boards.homing, self.boards.to_front) = (apart, false, apart);
         self.open_board(cx);
         if !apart {
             if self.screen == Screen::Split {
