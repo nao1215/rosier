@@ -89,6 +89,12 @@ More from the same machine:
 
 ## Features
 
+### Compare
+
+| Compare the same spot, picture after picture | Lay many out, keep the ones you like |
+|:--|:--|
+| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three kingfishers and two more photos are dragged onto a board. One gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
+
 ### Library
 
 | 23,112 photos, in real time | Your whole library, transparency shown |
@@ -127,11 +133,11 @@ More from the same machine:
 
 ### Several at once
 
-| Two photos compared, zoomed and panned together | Four slideshows at once |
+| Four slideshows at once | Panes filled from what you opened last |
 |:--|:--|
-| <img src="docs/images/compare.jpg" alt="Two owls side by side in two panes" width="400"> | <img src="docs/images/split-4-slideshow.webp" alt="Four panes, each running its own slideshow" width="400"> |
-| Panes filled from what you opened last | Picture in picture |
-| <img src="docs/images/recent-row.webp" alt="An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane" width="400"> | <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> |
+| <img src="docs/images/split-4-slideshow.webp" alt="Four panes, each running its own slideshow" width="400"> | <img src="docs/images/recent-row.webp" alt="An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane" width="400"> |
+| Picture in picture | |
+| <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> | |
 
 ### Privacy
 
