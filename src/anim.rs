@@ -86,7 +86,7 @@ fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64, u8)>> {
                 return Ok(None);
             }
             let turned = orientation(&mut d);
-            (d.into_frames(), GIF_FLOOR_MS, turned)
+            (d.into_frames(), FINE_FLOOR_MS, turned)
         }
         Ok(image::ImageFormat::Png) => {
             let mut d = image::codecs::png::PngDecoder::new(cursor)?;
@@ -94,7 +94,7 @@ fn frames_of(data: &[u8]) -> Result<Option<(image::Frames<'_>, f64, u8)>> {
                 return Ok(None);
             }
             let turned = orientation(&mut d);
-            (d.apng()?.into_frames(), APNG_FLOOR_MS, turned)
+            (d.apng()?.into_frames(), FINE_FLOOR_MS, turned)
         }
         _ => return Ok(None),
     }))
@@ -139,9 +139,9 @@ fn decode_within(data: &[u8], max_long: u32, budget: usize) -> Result<Option<Ani
 /// Delays under this many ms (often 0 in old GIFs) play at 100 ms, as in
 /// browsers.
 const GIF_FLOOR_MS: f64 = 20.0;
-/// `GIF_FLOOR_MS` for an animated PNG, which can hold shorter delays (16 ms for
+/// `GIF_FLOOR_MS` for an animated PNG or WebP, which can hold shorter delays (16 ms for
 /// 60 frames a second), so only 10 ms and under count as unset.
-const APNG_FLOOR_MS: f64 = 10.5;
+const FINE_FLOOR_MS: f64 = 10.5;
 
 /// How long a frame shows: `delay`, or 100 ms when it is under `floor_ms`.
 fn shown_for(delay: image::Delay, floor_ms: f64) -> Duration {
@@ -350,6 +350,14 @@ pub(crate) mod tests {
         let shown: Vec<_> = a.frames.iter().map(|(b, d)| (b.pixels[..4].to_vec(), d.as_millis())).collect();
         // Blue, green, red, alpha. 10 ms counts as unset and plays at 100.
         assert_eq!(shown, [(vec![0, 0, 255, 255], 50), (vec![255, 0, 0, 255], 100), (vec![0, 255, 0, 255], 200)]);
+        // At 60 frames a second each is 16 or 17 ms.
+        let at = |n: usize| WEBP.windows(4).enumerate().filter(|(_, w)| *w == b"ANMF").nth(n).unwrap().0 + 20;
+        let mut fast = WEBP.to_vec();
+        for (n, ms) in [16, 17, 17].into_iter().enumerate() {
+            fast[at(n)] = ms;
+        }
+        let shown: Vec<_> = decode(&fast, 1000).unwrap().unwrap().frames.iter().map(|(_, d)| d.as_millis()).collect();
+        assert_eq!(shown, [16, 17, 17]);
         assert!(first(WEBP, 1000).unwrap().is_some());
         assert!(decode(STILL_WEBP, 1000).unwrap().is_none());
         assert!(first(STILL_WEBP, 1000).unwrap().is_none());
