@@ -859,6 +859,47 @@ fn join(dir: &str, href: &str) -> String {
     parts.join("/")
 }
 
+/// The rows of a vertical column.
+#[derive(Debug)]
+pub enum Rows {
+    /// This many, a page in each. A folder's column has as many as it has files, and every
+    /// step of a scroll asks for them.
+    Each(usize),
+    /// Those that start at these pages.
+    From(Vec<usize>),
+}
+
+impl Rows {
+    pub fn len(&self) -> usize {
+        match self {
+            Rows::Each(n) => *n,
+            Rows::From(starts) => starts.len(),
+        }
+    }
+
+    /// The first page of row `r`, or 0 past the last row.
+    pub fn start(&self, r: usize) -> usize {
+        match self {
+            Rows::Each(n) => Some(r).filter(|r| r < n),
+            Rows::From(starts) => starts.get(r).copied(),
+        }
+        .unwrap_or(0)
+    }
+
+    /// The row that page `page` is in, the last one for a page past the end.
+    pub fn holding(&self, page: usize) -> usize {
+        match self {
+            Rows::Each(n) => page.min(n.saturating_sub(1)),
+            Rows::From(starts) => starts.partition_point(|&s| s <= page).saturating_sub(1),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn to_vec(&self) -> Vec<usize> {
+        (0..self.len()).map(|r| self.start(r)).collect()
+    }
+}
+
 /// How a book is laid out in a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -972,18 +1013,21 @@ impl Layout {
     /// every page, or with `spread` every second one (after the cover, alone).
     #[cfg(test)]
     pub fn rows(self, n: usize) -> Vec<usize> {
-        self.rows_in(n, &|_| false)
+        self.rows_in(n, &|_| false).to_vec()
     }
 
     /// As `rows`, with the pages `alone` says stand alone in rows of their own.
-    pub fn rows_in(self, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    pub fn rows_in(self, n: usize, alone: &dyn Fn(usize) -> bool) -> Rows {
+        if !self.spread {
+            return Rows::Each(n);
+        }
         let mut rows = Vec::new();
         let mut s = 0;
         while s < n {
             rows.push(s);
-            s += if self.pairs(self.spread, s, n, alone) { 2 } else { 1 };
+            s += if self.pairs(true, s, n, alone) { 2 } else { 1 };
         }
-        rows
+        Rows::From(rows)
     }
 
     /// The pages of the column's row starting at `start`, left to right on
@@ -1231,7 +1275,7 @@ pub(crate) mod tests {
         assert_eq!(two.step_in(2, -1, 5, &alone), Some(1));
         // The same rows in a column.
         let column = Layout { vertical: true, ..two };
-        assert_eq!(column.rows_in(5, &alone), vec![0, 1, 2, 4]);
+        assert_eq!(column.rows_in(5, &alone).to_vec(), vec![0, 1, 2, 4]);
         assert_eq!(column.row_pages_in(2, 5, &alone), vec![2, 3]);
         assert_eq!(column.row_pages_in(0, 5, &alone), vec![0]);
     }
@@ -1309,7 +1353,7 @@ pub(crate) mod tests {
         assert_eq!(comic.step_in(4, -1, 8, &wide), Some(3));
         assert_eq!(comic.step_in(6, -2, 8, &wide), Some(3));
         let column = Layout { vertical: true, ..comic };
-        assert_eq!(column.rows_in(8, &wide), vec![0, 1, 3, 4, 6]);
+        assert_eq!(column.rows_in(8, &wide).to_vec(), vec![0, 1, 3, 4, 6]);
         assert_eq!(column.row_pages_in(4, 8, &wide), vec![5, 4]);
         // A shifted page (marked to stand alone) moves the pairs after it.
         let shifted = |k: usize| k == 1;
@@ -1329,6 +1373,10 @@ pub(crate) mod tests {
         assert_eq!(rtl.row_pages(5, 6), vec![5], "a last odd page alone");
         let one = Layout { spread: false, ..rtl };
         assert_eq!(one.rows(4), vec![0, 1, 2, 3]);
+        assert!(matches!(one.rows_in(4, &|_| false), Rows::Each(4)), "counted, not listed");
+        for (rows, n) in [(one.rows_in(0, &|_| false), 0), (one.rows_in(4, &|_| false), 4)] {
+            assert_eq!((rows.len(), rows.start(9), rows.holding(9)), (n, 0, n.max(1) - 1));
+        }
         // Two pages without a cover: paired from the first page on.
         let pairs = Layout { cover: false, ..rtl };
         assert_eq!(pairs.rows(5), vec![0, 2, 4]);

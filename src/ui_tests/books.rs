@@ -172,7 +172,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = h.read(|r| {
         let alone = r.alone(0);
-        let rows = column.rows_in(7, &alone);
+        let rows = column.rows_in(7, &alone).to_vec();
         rows.iter().map(|&s| column.row_pages_in(s, 7, &alone)).collect::<Vec<_>>()
     });
     assert_eq!(rows, vec![vec![0], vec![2, 1], vec![3], vec![4], vec![6, 5]], "page 4 still set alone");
@@ -2515,7 +2515,7 @@ fn shift_b_moves_the_pairs_of_a_column(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let column = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
-    let rows = |h: &mut Harness| h.read(|r| column.rows_in(5, &r.alone(0)));
+    let rows = |h: &mut Harness| h.read(|r| column.rows_in(5, &r.alone(0)).to_vec());
     assert_eq!(rows(&mut h), [0, 1, 3]);
     h.keys("shift-b");
     assert_eq!(rows(&mut h), [0, 1, 2, 4]);

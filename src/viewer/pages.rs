@@ -363,7 +363,7 @@ impl Rosier {
         }
         let start = if l.vertical {
             let rows = l.rows_in(n, &self.alone(ix));
-            rows[rows.partition_point(|&r| r <= page).saturating_sub(1)]
+            rows.start(rows.holding(page))
         } else {
             l.view_start_in(page, &self.alone(ix))
         };
@@ -405,7 +405,7 @@ impl Rosier {
         p.page = p.page_back_at(at);
         // In a column the pages may pair another way now.
         if let Some((rows, row, ..)) = self.strip_rows(ix) {
-            self.panes[ix].page = rows.get(row).copied().unwrap_or(0);
+            self.panes[ix].page = rows.start(row);
         }
     }
 
@@ -681,7 +681,7 @@ impl Rosier {
             let Some(l) = self.panes[k].layout else { continue };
             let start = if l.vertical {
                 let rows = l.rows_in(n, &self.alone(k));
-                rows[rows.partition_point(|&r| r <= self.panes[k].page).saturating_sub(1)]
+                rows.start(rows.holding(self.panes[k].page))
             } else {
                 l.view_start_in(self.panes[k].page, &self.alone(k))
             };

@@ -494,7 +494,7 @@ fn a_column_of_pairs_stands_on_a_row_when_a_skipped_page_goes(cx: &mut TestAppCo
     assert_eq!(len(&mut h), 6, "it went");
     h.read(|r| {
         let p = &r.panes[0];
-        let rows = p.layout.unwrap().rows_in(6, &|_| false);
+        let rows = p.layout.unwrap().rows_in(6, &|_| false).to_vec();
         assert!(rows.contains(&p.page), "page {} of rows {rows:?}", p.page);
     });
 }
