@@ -98,7 +98,7 @@ pub fn add_file(conn: &Connection, path: &Path) -> Result<bool> {
 fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bool> {
     let all = sources(conn)?;
     let Some(src) = super::source_of(&all, path).map(|si| &all[si]) else { return Ok(false) };
-    let Some(e) = media::entry(path.to_path_buf(), || std::fs::metadata(path).ok()) else { return Ok(false) };
+    let Some(e) = media::entry_in_folder(path) else { return Ok(false) };
     if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
         // Its marks follow it, as in a scan.
         all_or_nothing(conn, || rename_in_case(conn, id, &old, &e.path))?;
@@ -351,6 +351,7 @@ fn note_found(
         let kind = kind_code(e.kind);
         let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
         let mut found = known.remove(path_blob(&e.path));
+        let mut renamed = false;
         if found.is_none()
             && ignore_case
             && let key = fold(path_blob(&e.path))
@@ -364,6 +365,7 @@ fn note_found(
             stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
             stats.renamed.push((blob_path(old), e.path.clone()));
             found = Some(was);
+            renamed = true;
         }
         // Deleted while its folder was there, and another file under
         // its name now (an image generator counting from 1 again): a new
@@ -386,12 +388,15 @@ fn note_found(
             }
             Some((id, was, missing)) => {
                 let missing = missing != 0;
-                let edited = !was.same_as(e.version());
+                // The names of a RAR set's volumes are in its nanoseconds (see
+                // `media::entry_in_folder`), and change with a folder's.
+                let same_file = renamed && (was.size, was.mtime) == (e.size, e.mtime);
+                let edited = !same_file && !was.same_as(e.version());
                 if edited || missing {
                     update.execute(params![id, kind, size, mtime, ns])?;
                     stats.changed += 1;
                 } else if was.mtime_ns != e.mtime_ns {
-                    // Indexed before the nanoseconds were kept.
+                    // Indexed before the nanoseconds were kept, or renamed.
                     update.execute(params![id, kind, size, mtime, ns])?;
                     stats.backfilled += 1;
                 }
@@ -1318,6 +1323,54 @@ mod tests {
         let items = present_items(&c).unwrap();
         assert_eq!(items.iter().map(|e| e.id).collect::<Vec<_>>(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
+    }
+
+    /// A comic in volumes, whose size and time are those of all of them, read half way.
+    fn a_set_read_half_way(d: &Path) -> (Connection, Source, media::Entry) {
+        let folder = d.join("media/manga");
+        std::fs::create_dir_all(&folder).unwrap();
+        let names: Vec<String> = (1..=3).map(|k| format!("story.part{k}.rar")).collect();
+        for (name, volume) in names.iter().zip(crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true)) {
+            std::fs::write(folder.join(name), volume).unwrap();
+        }
+        let mut c = open(&d.join("sets.db")).unwrap();
+        add_source(&c, &d.join("media")).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let mut items = present_items(&c).unwrap();
+        assert_eq!(items.len(), 1);
+        let e = items.remove(0);
+        set_rating(&c, e.id, 4).unwrap();
+        let w = crate::db::Watch { duration: Some(4.0), position: 2.0, at: 1, finished: false };
+        crate::db::set_position(&c, e.id, &w).unwrap();
+        (c, src, e)
+    }
+
+    /// Moved out of the library and back, and opened before the next scan.
+    #[test]
+    fn a_comic_in_volumes_opened_when_it_is_back_keeps_its_marks() {
+        let d = crate::test_dir::TempDir::new("set-back");
+        let (mut c, src, e) = a_set_read_half_way(&d.0);
+        let manga = e.path.parent().unwrap();
+        std::fs::create_dir_all(d.0.join("media/other")).unwrap();
+        std::fs::rename(manga, d.0.join("elsewhere")).unwrap();
+        assert_eq!(sync_source(&mut c, &src).unwrap().missing, 1);
+        std::fs::rename(d.0.join("elsewhere"), manga).unwrap();
+        assert!(!add_file(&c, &e.path).unwrap(), "the same book");
+        assert_eq!(ratings(&c).unwrap().get(&e.id), Some(&4));
+        assert!(crate::db::watch(&c).unwrap().contains_key(&e.id));
+        assert_eq!(sync_source(&mut c, &src).unwrap().changed, 0, "as the scan has it");
+    }
+
+    #[test]
+    fn a_comic_in_volumes_keeps_its_place_when_its_folder_changes_case() {
+        let d = crate::test_dir::TempDir::new("set-case");
+        let (mut c, src, e) = a_set_read_half_way(&d.0);
+        std::fs::rename(e.path.parent().unwrap(), d.0.join("media/Manga")).unwrap();
+        let stats = sync_source_with(&mut c, &src, true).unwrap();
+        assert_eq!((stats.renamed.len(), stats.changed_ids.len()), (1, 0));
+        assert!(crate::db::watch(&c).unwrap().contains_key(&e.id));
+        assert_eq!(sync_source_with(&mut c, &src, true).unwrap().changed, 0);
     }
 
     /// A file opened from outside whose drive is back, and which was replaced

@@ -191,6 +191,12 @@ pub(crate) fn sets_in(files: &[PathBuf]) -> std::collections::HashMap<PathBuf, V
     firsts.par_iter().filter_map(|p| Some(((*p).clone(), later_stamps(p)?))).collect()
 }
 
+/// The later volumes of the set that the file at `path` begins, as `sets_in` has them.
+pub(crate) fn set_at(path: &Path) -> Option<Vec<Stamp>> {
+    let second = part_name(path).filter(|n| n.number == 1)?.nth(path, 1);
+    sets_in(&[path.to_path_buf(), second.exists().then_some(second)?]).remove(path)
+}
+
 /// The files of the later volumes of the set that `first` begins, none when it begins none.
 pub(crate) fn later_files(first: &Path) -> Vec<PathBuf> {
     let rar = first.extension().is_some_and(|e| e.eq_ignore_ascii_case("rar") || e.eq_ignore_ascii_case("cbr"));
