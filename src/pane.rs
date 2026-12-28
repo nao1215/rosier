@@ -697,6 +697,7 @@ impl Pane {
         let images = self.take_images();
         self.forget_item();
         self.source = None;
+        self.compared = None;
         images
     }
 

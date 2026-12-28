@@ -121,6 +121,10 @@ impl Rosier {
             return self.write_session(text);
         }
         let mut now = self.session();
+        // Another rosier has the boards, and its window for them stays noted.
+        if self.boards.elsewhere() {
+            now.board = Session::parse(&self.saved_session, self.session()).board;
+        }
         // While pictures of the board have the panes, what was there before is what
         // comes back.
         if self.boards.before.is_some() {

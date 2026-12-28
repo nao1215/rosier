@@ -57,6 +57,8 @@ pub struct SearchInput {
     /// What the text was before each change, and what was taken back.
     before: Vec<String>,
     after: Vec<String>,
+    /// The text that is there now is not to be taken back to either.
+    forgotten: bool,
 }
 
 /// How many changes of the text can be taken back, and how many bytes they may take.
@@ -91,6 +93,7 @@ impl SearchInput {
             writes: false,
             before: Vec::new(),
             after: Vec::new(),
+            forgotten: false,
         }
     }
 
@@ -115,7 +118,7 @@ impl SearchInput {
 
     /// Forgets what could be taken back.
     pub fn forget_steps(&mut self) {
-        (self.before, self.after) = (Vec::new(), Vec::new());
+        (self.before, self.after, self.forgotten) = (Vec::new(), Vec::new(), true);
     }
 
     pub fn composes(&self) -> bool {
@@ -189,7 +192,10 @@ impl SearchInput {
         let text = self.text();
         if text != self.searched {
             self.after.clear();
-            self.before.push(std::mem::replace(&mut self.searched, text));
+            let was = std::mem::replace(&mut self.searched, text);
+            if !std::mem::take(&mut self.forgotten) {
+                self.before.push(was);
+            }
             let mut room = STEPS_BYTES;
             let keep = self.before.iter().rev().take(STEPS).take_while(|t| {
                 room = room.saturating_sub(t.len() + 1);

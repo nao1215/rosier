@@ -269,7 +269,8 @@ impl Board {
         let step = (w.min(h) / 4.0).max(8.0);
         let free = |x: f32, y: f32| {
             let r = (x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP);
-            !self.items.iter().any(|i| i.meets(r))
+            // Nor where one that is dragged now goes back to when that is given up.
+            !self.items.iter().chain(self.before_drag.iter().flatten()).any(|i| i.meets(r))
         };
         // Past the farthest item every place is free.
         let far = self.items.iter().fold(0.0f32, |far, i| {
@@ -802,6 +803,13 @@ mod tests {
         assert!(b.undo() && b.items().len() == 5 && b.undo());
         assert_eq!(b.items(), before);
         assert!(b.redo() && b.items().len() == 5);
+        // What comes while one is dragged away does not take its place.
+        b.drag_began();
+        b.drag_to(&one(1), (5000.0, 0.0));
+        b.add(part(14), Some((before[0].x + 50.0, before[0].y + 50.0)), 4);
+        b.drag_dropped();
+        assert!(apart(&b));
+        b.undo();
         // Past a step in between, the rest of a drop is one of its own.
         b.add(part(20), None, 3);
         b.restack(&one(1), true);
