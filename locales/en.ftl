@@ -438,6 +438,7 @@ board-there = It is on the board already
 board-paste = Paste a picture or files
 board-nothing = There is no picture to paste
 board-not-kept = The picture could not be saved
+board-many = Only the first 300 files of a folder were added
 board-private-files = A private board takes files, not copied pictures
 board-folder = Open the folder of its pictures
 board-outside = Not in the library

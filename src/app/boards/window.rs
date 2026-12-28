@@ -225,6 +225,15 @@ impl Rosier {
         self.boards.window.is_some() || self.boards.dock.is_some() && self.screen == Screen::Browse
     }
 
+    /// Gives the board that is on screen the keys.
+    pub(crate) fn board_takes_keys(&mut self, cx: &mut Context<Self>) {
+        if let Some(window) = self.boards.window {
+            cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
+        } else if let Some(dock) = &self.boards.dock {
+            dock.update(cx, |board, cx| board.wants_keys(cx));
+        }
+    }
+
     /// Closes the window as rosier locks. It opens again where it was with the
     /// unlocking.
     pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {

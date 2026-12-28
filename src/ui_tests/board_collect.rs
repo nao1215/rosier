@@ -281,3 +281,77 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     b.keys("ctrl-v");
     wait_items(&mut b, 2);
 }
+
+/// A folder of the library is not copied, and what is hidden in it is not brought back. A
+/// folder seen in private mode leaves nothing on the board that is kept.
+#[gpui::test]
+fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let trip = b.root().join("Pictures/trip");
+    let gone = b.h.read(|r| r.lib.find(&trip.join("img_1.jpg")).unwrap());
+    b.h.update(|r, cx| r.toggle_hidden(gone, cx));
+    let shown = b.h.read(|r| r.lib.entries.iter().filter(|e| e.path.starts_with(&trip)).count()) - 1;
+    b.draw();
+    let at = point(px(400.0), px(300.0));
+    drop_files(&mut b, std::slice::from_ref(&trip), at);
+    wait_items(&mut b, shown);
+    assert!(b.items().iter().all(|i| i.source.as_ref().unwrap().path.starts_with(&trip)));
+    let dir = folder(&mut b);
+    assert!(files_of(&dir).is_empty(), "{:?}", files_of(&dir));
+
+    let secret = b.h._dir.0.join("Secret");
+    picture(&secret.join("a.png"), 20, 30, 1);
+    let secret = secret.canonicalize().unwrap();
+    b.h.keys("ctrl-shift-n");
+    b.h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    for what in [secret.clone(), secret.join("a.png")] {
+        drop_files(&mut b, &[what], at);
+        wait_items(&mut b, shown);
+    }
+    assert!(files_of(&dir).is_empty(), "{:?}", files_of(&dir));
+}
+
+/// What cannot be shown leaves no copy behind, and a folder with more than go on the board at
+/// once says so.
+#[gpui::test]
+fn only_what_is_shown_is_copied(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let away = b.root().join("Downloads");
+    std::fs::create_dir_all(&away).unwrap();
+    std::fs::write(away.join("backup.zip"), "no pictures").unwrap();
+    std::fs::write(away.join("broken.png"), "no picture").unwrap();
+    picture(&away.join("good.png"), 40, 30, 9);
+    b.draw();
+    let at = point(px(400.0), px(300.0));
+    drop_files(&mut b, std::slice::from_ref(&away), at);
+    wait_items(&mut b, 1);
+    let dir = folder(&mut b);
+    assert_eq!(files_of(&dir), ["good.png"]);
+    let many = b.root().join("Many");
+    for k in 0..305u32 {
+        picture(&many.join(format!("{k:03}.png")), 8 + k % 20, 8 + k / 20, (k % 250) as u8);
+    }
+    drop_files(&mut b, &[many], at);
+    wait_items(&mut b, 301);
+    let note = b.h.read(|r| r.sync_note.clone());
+    assert_eq!(note.as_deref(), Some(crate::i18n::t("board.many").to_string().as_str()));
+}
+
+/// Pasted while the library has the keys, it is undone on the board and not in the library.
+#[gpui::test]
+fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.keys("g");
+    h.settle();
+    h.update(|r, cx| r.toggle_hidden(0, cx));
+    h.cx.write_to_clipboard(copied(50));
+    h.keys("ctrl-v");
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    h.keys("ctrl-z");
+    h.settle();
+    assert_eq!(h.read(|r| (r.boards.board.items().len(), r.lib.is_hidden(0))), (0, true));
+}

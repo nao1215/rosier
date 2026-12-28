@@ -435,6 +435,7 @@ board-there = 已在画板上
 board-paste = 粘贴图片或文件
 board-nothing = 没有可粘贴的图片
 board-not-kept = 无法保存图片
+board-many = 只放置了文件夹中的前 300 个文件
 board-private-files = 隐私画板只能放文件
 board-folder = 打开图片所在的文件夹
 board-outside = 不在图库中

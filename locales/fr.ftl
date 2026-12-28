@@ -438,6 +438,7 @@ board-there = Déjà sur le tableau
 board-paste = Coller une image ou des fichiers
 board-nothing = Aucune image à coller
 board-not-kept = L’image n’a pas pu être enregistrée
+board-many = Seuls les 300 premiers fichiers du dossier ont été ajoutés
 board-private-files = Un tableau privé accepte des fichiers, pas des images copiées
 board-folder = Ouvrir le dossier de ses images
 board-outside = Absent de la bibliothèque

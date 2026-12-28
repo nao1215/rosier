@@ -438,6 +438,7 @@ board-there = Schon auf der Tafel
 board-paste = Bild oder Dateien einfügen
 board-nothing = Kein Bild zum Einfügen
 board-not-kept = Das Bild konnte nicht gespeichert werden
+board-many = Nur die ersten 300 Dateien eines Ordners wurden hinzugefügt
 board-private-files = Eine private Tafel nimmt nur Dateien, keine kopierten Bilder
 board-folder = Ordner mit den Bildern öffnen
 board-outside = Nicht in der Bibliothek

@@ -435,6 +435,7 @@ board-there = 이미 보드에 있습니다
 board-paste = 이미지나 파일 붙여넣기
 board-nothing = 붙여넣을 이미지가 없습니다
 board-not-kept = 이미지를 저장하지 못했습니다
+board-many = 폴더의 처음 300개 파일만 놓았습니다
 board-private-files = 비공개 보드에는 파일만 놓을 수 있습니다
 board-folder = 이미지 폴더 열기
 board-outside = 라이브러리에 없습니다

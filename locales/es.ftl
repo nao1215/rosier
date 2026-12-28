@@ -438,6 +438,7 @@ board-there = Ya está en el tablero
 board-paste = Pegar una imagen o archivos
 board-nothing = No hay ninguna imagen que pegar
 board-not-kept = No se pudo guardar la imagen
+board-many = Solo se añadieron los primeros 300 archivos de la carpeta
 board-private-files = Un tablero privado admite archivos, no imágenes copiadas
 board-folder = Abrir la carpeta de sus imágenes
 board-outside = No está en la biblioteca

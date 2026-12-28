@@ -438,6 +438,7 @@ board-there = Já está no quadro
 board-paste = Colar uma imagem ou arquivos
 board-nothing = Não há imagem para colar
 board-not-kept = Não foi possível salvar a imagem
+board-many = Só os primeiros 300 arquivos da pasta foram adicionados
 board-private-files = Um quadro privado aceita arquivos, não imagens copiadas
 board-folder = Abrir a pasta das imagens
 board-outside = Não está na biblioteca
