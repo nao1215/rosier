@@ -112,9 +112,9 @@ pub(crate) struct Boards {
     /// How wide it is drawn now, and where a drag of its edge began, with the width.
     pub(crate) dock_shown: f32,
     pub(crate) dock_drag: Option<(f32, f32)>,
-    /// The tile that is dragged and its picture, to be put on the board where it is let go
-    /// of. `over` is where it is in the board's own window.
-    pub(crate) dragged: Option<(PathBuf, Option<Arc<RenderImage>>)>,
+    /// The tiles that are dragged and the picture of the one held, to be put on the board
+    /// where they are let go of. `over` is where it is in the board's own window.
+    pub(crate) dragged: Option<(Vec<PathBuf>, Option<Arc<RenderImage>>)>,
     pub(crate) over: Option<(f32, f32)>,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
@@ -1104,12 +1104,13 @@ impl Rosier {
         !sources.is_empty() && sources.iter().all(|s| self.boards.board.find(s).is_some())
     }
 
-    /// Puts the picture of the tile that was dragged on the board, at `at` of its plane or
-    /// where there is room.
-    pub(crate) fn drop_tile(&mut self, path: &Path, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        if let Some(i) = self.lib.find(path) {
-            self.put_there(self.sources_of_tile(i), at, cx);
-        }
+    /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
+    /// its plane and the others around it, or all where there is room.
+    pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        let tiles = paths.iter().filter_map(|p| self.lib.find(p));
+        let sources = tiles.flat_map(|i| self.sources_of_tile(i)).collect();
+        self.tiles_picked.clear();
+        self.put_there(sources, at, cx);
     }
 
     /// Where `at` of the main window, which lies at `main`, is in the board's own window,
@@ -1160,7 +1161,7 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> bool {
         self.boards.over = None;
-        let Some((path, _)) = self.boards.dragged.clone() else { return false };
+        let Some((paths, _)) = self.boards.dragged.clone() else { return false };
         let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.window.is_some()).then_some(None)
@@ -1170,7 +1171,7 @@ impl Rosier {
         };
         let Some(place) = place else { return false };
         self.boards.dragged = None;
-        self.drop_tile(&path, place, cx);
+        self.drop_tiles(&paths, place, cx);
         true
     }
 

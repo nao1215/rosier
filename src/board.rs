@@ -243,7 +243,7 @@ impl Board {
             _ => self.usual_area(),
         };
         let middle = |(x, y, w, h): Rect| (x + w / 2.0, y + h / 2.0);
-        let near = seen.or_else(|| self.bounds(None)).map_or((0.0, 0.0), middle);
+        let near = at.unwrap_or_else(|| seen.or_else(|| self.bounds(None)).map_or((0.0, 0.0), middle));
         let mut ids = Vec::with_capacity(pictures.len());
         // How far out the last one of a size went. All is taken up to there for the
         // next of that size.
@@ -264,10 +264,10 @@ impl Board {
                 part.and_then(|part| by.iter().find_map(|by| Some((*by, self.free_in(part, (w * by, h * by))?))));
             room = there.is_some();
             let (x, y) = match there {
-                // Each a little further where a burst is let go of.
                 _ if let Some(at) = at => {
                     let at = (at.0 - w / 2.0, at.1 - h / 2.0);
-                    if ids.is_empty() { at } else { self.on_the_pile(at) }
+                    // The rest of several goes around the first.
+                    if ids.is_empty() { at } else { self.free_space(near, (w, h), ring) }
                 }
                 Some((by, at)) => {
                     (w, h) = (w * by, h * by);

@@ -55,7 +55,6 @@ icons! {
     Pin => "pin",
     Note => "note",
     Tidy => "tidy",
-    Several => "several",
     PanelLeft => "panel-left",
     PanelLeftOff => "panel-left-off",
     PanelRight => "panel-right",

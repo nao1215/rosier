@@ -46,18 +46,23 @@ const CORNERS: [Corner; 4] = [
 
 /// A tile of the library on its way to the board.
 pub struct TileDrag {
-    pub path: std::path::PathBuf,
+    /// The one held.
+    pub own: std::path::PathBuf,
+    /// It and those picked with it.
+    pub paths: Vec<std::path::PathBuf>,
 }
 
 /// The picture of the tile under the pointer as it is dragged.
 pub struct TileGhost {
     pub image: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// How many are dragged with it.
+    pub many: usize,
     /// The window it is dragged in. gpui draws it in every one.
     pub of: gpui::WindowId,
 }
 
-/// `image`, as large as it is under the pointer.
-fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>) -> Div {
+/// `image`, as large as it is under the pointer, with how `many` it stands for.
+fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>, many: usize) -> Div {
     const LONG: f32 = 132.0;
     let (w, h) = image.map_or((LONG, LONG), |i| crate::render_images::size_of(i));
     let by = LONG / w.max(h).max(1.0);
@@ -69,12 +74,26 @@ fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>) -> Div {
         .shadow_lg()
         .bg(theme::raised())
         .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0))))
+        .when(many > 1, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(-8.0))
+                    .right(px(-8.0))
+                    .px_2()
+                    .rounded_full()
+                    .bg(theme::media_accent())
+                    .text_sm()
+                    .text_color(gpui::white())
+                    .child(many.to_string()),
+            )
+        })
 }
 
 impl Render for TileGhost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let here = window.window_handle().window_id() == self.of;
-        if here { ghost(self.image.as_ref()) } else { div() }
+        if here { ghost(self.image.as_ref(), self.many) } else { div() }
     }
 }
 
@@ -135,8 +154,6 @@ pub struct BoardView {
     drag: Option<Drag>,
     /// Where the pointer is over the board, from the top left of the window.
     pointer: (f32, f32),
-    /// A click adds to those picked, as with Shift.
-    several: bool,
     menu: bool,
     help: bool,
     writing: Option<(Writes, Entity<SearchInput>)>,
@@ -228,7 +245,6 @@ impl BoardView {
             focus: cx.focus_handle(),
             drag: None,
             pointer: (0.0, 0.0),
-            several: false,
             menu: false,
             help: false,
             writing: None,
@@ -343,7 +359,7 @@ impl BoardView {
             }
             return;
         }
-        let more = self.several || ev.modifiers.shift;
+        let more = ev.modifiers.shift || crate::keys::shortcut(&ev.modifiers);
         if locked {
             self.drag = Some(Drag::View { last: at, picks: Some(hit.map(|(id, _)| id)), more });
             return;
@@ -834,7 +850,7 @@ impl BoardView {
     /// The bar at the top, which moves the window.
     fn bar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let b = &self.rosier.read(cx).boards;
-        let (open, some) = (!b.board.locked, !b.board.items().is_empty());
+        let open = !b.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let named = match &self.writing {
             Some((Writes::Name, input)) => self.writing_box(input, 200.0, false, cx).into_any_element(),
@@ -949,28 +965,6 @@ impl BoardView {
                         r.boards.notes_hidden = !r.boards.notes_hidden;
                         cx.notify();
                     });
-                },
-                cx,
-            ))
-            .child(self.tool(
-                "board-several",
-                Icon::Several,
-                ("board.several", ""),
-                Some(self.several),
-                |this, _, cx| {
-                    this.several = !this.several;
-                    cx.notify();
-                },
-                cx,
-            ))
-            .child(self.tool(
-                "board-tidy",
-                Icon::Tidy,
-                ("board.tidy", ""),
-                can(open && some),
-                |this, w, cx| {
-                    this.on_board(|b| b.board.tidy(None), cx);
-                    this.show_all(w, cx);
                 },
                 cx,
             ))
@@ -1679,7 +1673,7 @@ impl BoardView {
             (&["0"], "board.all"),
             (&["N"], "board.note"),
             (&["Shift", "N"], "board.notes-hide"),
-            (&["Shift", "Click"], "board.several"),
+            (&["Ctrl", "Click"], "board.several"),
             (&["Space"], "board.play"),
             (&["Tab"], "tip.next"),
             (&["P"], "board.panes"),
@@ -1937,7 +1931,7 @@ impl Render for BoardView {
                         window.focus(&this.focus, cx);
                         this.rosier.update(cx, |r, cx| {
                             r.boards.dragged = None;
-                            r.drop_tile(&tile.path, Some(at), cx);
+                            r.drop_tiles(&tile.paths, Some(at), cx);
                         });
                     }))
                     .on_drop(cx.listener(|this, _: &ExternalPaths, _, cx| this.say("board.only-library", cx)))
@@ -1948,7 +1942,10 @@ impl Render for BoardView {
                     // A tile dragged here from the main window.
                     .children(b.over.map(|(x, y)| {
                         let image = b.dragged.as_ref().and_then(|(_, image)| image.as_ref());
-                        ghost(image).absolute().left(px(x + 4.0)).top(px(y - BAR + 4.0))
+                        ghost(image, b.dragged.as_ref().map_or(1, |(all, _)| all.len()))
+                            .absolute()
+                            .left(px(x + 4.0))
+                            .top(px(y - BAR + 4.0))
                     }))
                     .children(b.looking.map(|id| self.closer(id, plane, cx)))
                     .children(writing)

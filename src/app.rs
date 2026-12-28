@@ -432,6 +432,10 @@ pub struct Rosier {
     /// Where the pointer went down on the sidebar's edge and the width then,
     /// while the edge is dragged.
     pub(crate) sidebar_drag: Option<(f32, f32)>,
+    /// The tiles picked with Ctrl or Shift, by their files, and the one a range begins
+    /// at. They are dragged to the board together.
+    pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
+    pub(crate) tiles_from: Option<PathBuf>,
     /// Where the pointer was pressed on a tile.
     pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
     /// The width the pointer asks for while the edge is dragged, before the
@@ -836,6 +840,8 @@ impl Rosier {
             sidebar_w: theme::SIDEBAR_W,
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
+            tiles_picked: Default::default(),
+            tiles_from: None,
             tile_pressed_at: Default::default(),
             sidebar_pull: theme::SIDEBAR_W,
             open_folders: HashSet::new(),

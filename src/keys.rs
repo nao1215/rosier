@@ -197,6 +197,12 @@ impl Rosier {
             "4" => self.set_split(4, cx),
             "p" => self.toggle_pip(cx),
             "g" if mods.shift && self.screen == Screen::Split => self.pane_to_board(self.focused, cx),
+            "g" if mods.shift && !self.tiles_picked.is_empty() => {
+                self.drop_tiles(&self.picked_tiles(), None, cx);
+                if !self.board_open() {
+                    self.open_board(cx);
+                }
+            }
             "g" if mods.shift => {
                 if let Some(i) = self.selected {
                     self.tile_to_board(i, cx);
@@ -379,6 +385,7 @@ impl Rosier {
             // Esc closes what is open, and the library is what is under it all.
             // Only a pane that asked for a file has something to take back.
             "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
+            "escape" if !self.tiles_picked.is_empty() => self.tiles_picked.clear(),
             _ => return false,
         }
         true

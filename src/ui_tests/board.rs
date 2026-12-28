@@ -338,7 +338,7 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     assert!(b.h.read(|r| r.boards.dock.is_none()));
     assert_eq!(b.h.read(kept), was);
     // A tile let go of over that window goes there.
-    let (path, place) = b.h.read(|r| (r.lib.sources[0].path.join("pngs/shot_1.png"), r.boards.place.unwrap()));
+    let (path, place) = b.h.read(|r| (vec![r.lib.sources[0].path.join("pngs/shot_1.png")], r.boards.place.unwrap()));
     let main = gpui::Bounds { origin: place.origin - point(px(2000.0), px(0.0)), size: place.size };
     b.h.update(|r, cx| {
         r.boards.dragged = Some((path, None));
@@ -355,7 +355,7 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     b.h.update(|r, cx| {
         let path = r.lib.sources[0].path.join("pngs/shot_2.png");
         r.boards.unpinned = true;
-        r.boards.dragged = Some((path, None));
+        r.boards.dragged = Some((vec![path], None));
         assert!(!r.tile_let_go_of(point(px(200.0), px(242.0)), place, cx));
         r.tile_dragged(point(px(200.0), px(242.0)), place, cx);
         assert!(r.boards.over.is_none());
@@ -1530,4 +1530,102 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     h.cx.simulate_click(on_plane(20.0, 400.0), Modifiers::none());
     h.settle();
     assert_eq!(h.read(|r| (r.selected, r.screen == Screen::Browse)), (selected, true));
+}
+
+/// How long a frame takes with a full library beside the board (by hand, with
+/// `--ignored --nocapture`).
+#[gpui::test]
+#[ignore = "a measurement"]
+fn time_of_a_frame(cx: &mut TestAppContext) {
+    let dir = TempDir::new("frames");
+    if let Some(many) = std::env::var_os("ROSIER_MANY") {
+        let mut h = Harness::open_in(cx, dir, vec![many.into()]);
+        assert!(h.wait_for(|r| (!r.indexing && r.shown.len() > 200).then_some(())).is_some());
+        for (what, board) in [("alone", false), ("with the board", true)] {
+            if board {
+                h.keys("g");
+                h.settle();
+                let paths: Vec<_> = h.read(|r| r.shown[..3].iter().map(|&i| r.lib.entries[i].path.clone()).collect());
+                h.update(|r, cx| r.drop_tiles(&paths, Some((0.0, 0.0)), cx));
+                assert!(h.wait_for(|r| (r.boards.board.items().len() == 3).then_some(())).is_some());
+            }
+            let began = Instant::now();
+            for _ in 0..100 {
+                h.update(|_, cx| cx.notify());
+            }
+            println!("{what}: {:.2} ms", began.elapsed().as_secs_f64() * 10.0);
+        }
+        return;
+    }
+    let src = library(&dir.0);
+    for k in 0..240u32 {
+        picture(&src.join(format!("many/{k:03}.png")), 60 + k % 7 * 9, 48, k as u8);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (!r.indexing && r.shown.len() > 200).then_some(())).is_some());
+    h.update(|r, _| r.tile_size = 90.0);
+    let timed = |h: &mut Harness, what: &str, mut each: Box<dyn FnMut(&mut Harness, usize)>| {
+        let began = Instant::now();
+        for k in 0..60 {
+            each(h, k);
+        }
+        println!("{what}: {:.2} ms", began.elapsed().as_secs_f64() * 1000.0 / 60.0);
+    };
+    let to = |k: usize| point(px(300.0 + k as f32), px(300.0));
+    h.settle();
+    timed(&mut h, "library, moves", Box::new(move |h, k| h.cx.simulate_mouse_move(to(k), None, Modifiers::none())));
+    timed(&mut h, "library, redrawn", Box::new(|h, _| h.update(|_, cx| cx.notify())));
+    h.keys("g");
+    h.settle();
+    for k in 0..30 {
+        let path = h.read(|r| r.lib.sources[0].path.join(format!("many/{k:03}.png")));
+        h.update(|r, cx| r.put_on_board(vec![Source { path, page: None }], cx));
+        h.settle();
+    }
+    timed(&mut h, "with the board, redrawn", Box::new(|h, _| h.update(|_, cx| cx.notify())));
+    let at = on_plane(200.0, 200.0);
+    let over = move |k: usize| at + point(px(k as f32), px(0.0));
+    timed(
+        &mut h,
+        "moves over the board",
+        Box::new(move |h, k| h.cx.simulate_mouse_move(over(k), None, Modifiers::none())),
+    );
+    let item = middle("board-item-1");
+    h.cx.simulate_mouse_down(item, gpui::MouseButton::Left, Modifiers::none());
+    let drag = move |k: usize| item + point(px(k as f32), px(k as f32));
+    timed(
+        &mut h,
+        "a drag on the board",
+        Box::new(move |h, k| h.cx.simulate_mouse_move(drag(k), gpui::MouseButton::Left, Modifiers::none())),
+    );
+}
+
+/// Tiles picked with Ctrl and Shift are dragged to the board together, the one let go of
+/// there and the others around it, as one step.
+#[gpui::test]
+fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tiles = pictures_shown(&mut h);
+    let at = |i: usize| middle(&format!("tile-{i}"));
+    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    h.cx.simulate_click(at(tiles[2]), Modifiers::shift());
+    h.settle();
+    assert_eq!(h.read(|r| (r.picked_tiles().len(), r.screen == Screen::Browse)), (3, true));
+    h.cx.simulate_click(at(tiles[1]), shortcut_mods());
+    h.settle();
+    assert_eq!(h.read(|r| r.picked_tiles().len()), 2);
+    let to = on_plane(220.0, 260.0);
+    drag_in(&mut h, at(tiles[2]), to);
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    h.settle();
+    assert!(h.read(|r| r.tiles_picked.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
+    let (one, two) = (middle("board-item-1"), middle("board-item-2"));
+    assert!(close(f32::from(one.x), 0.0 + f32::from(to.x)) && one != two);
+    h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
+    assert!(h.read(|r| r.boards.board.items().is_empty()));
+    // A plain click opens, and picks none.
+    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    h.cx.simulate_click(at(tiles[1]), Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.tiles_picked.is_empty() && r.screen == Screen::Split));
 }
