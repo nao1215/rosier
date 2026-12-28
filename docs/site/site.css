@@ -330,25 +330,50 @@ body:lang(ja) .can li { word-break: auto-phrase; }
 }
 .window img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-/* Support */
-.index { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-top: 48px; }
-.index h2, body:lang(ja) .index h2 { margin: 0 0 12px; font-size: 18px; letter-spacing: 0; }
-.index h2 a, .index li a, .asks dt a { text-decoration: none; }
-.index ul { margin: 0; padding: 0; list-style: none; font-size: 16px; }
-.index li a { display: block; padding: 5px 0; color: var(--quiet); }
-.index li a:hover, .asks dt a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
-.support .note { margin-top: 12px; font-size: 16px; color: var(--quiet); }
+/* How to use: the cards of the parts, then what goes wrong */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 56px 36px; margin-top: 48px; }
+.cards .window { display: block; border-radius: 8px; }
+.cards img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cards h2, .trouble h2 { margin-top: 22px; font-size: 22px; font-weight: 600; }
+.cards h2 a, .cards li a, .trouble a { text-decoration: none; }
+.cards ul, .trouble ul { margin: 8px 0 0; padding: 0; list-style: none; font-size: 16px; }
+.cards li a, .trouble li a { display: block; padding: 4px 0; color: var(--quiet); }
+.cards a:hover, .trouble a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+.trouble { margin-top: 88px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.trouble ul { columns: 3; column-gap: 36px; }
+.asks { margin-top: 32px; }
 .asks > div { grid-template-columns: 340px minmax(0, 1fr); scroll-margin-top: 20px; }
-.asks > div:target dt { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 6px; }
 .asks dt { word-break: auto-phrase; text-wrap: balance; }
 .asks p { font-size: 17px; color: var(--ink); line-height: 1.7; }
 .asks p + p { margin-top: 10px; }
 .asks p a { text-decoration-color: var(--faint); text-underline-offset: 4px; }
-.asks .window { margin-top: 24px; }
-.asks code { padding: 2px 6px; border-radius: 4px; background: var(--pale); font: .88em var(--mono); overflow-wrap: anywhere; }
+.guide code { padding: 2px 6px; border-radius: 4px; background: var(--pale); font: .88em var(--mono); overflow-wrap: anywhere; }
 kbd { padding: 1px 7px; border: 1px solid var(--faint); border-radius: 5px; font: .86em var(--sans); white-space: nowrap; }
+/* How to do it: a few lines, and the recording of them */
+.areas { display: flex; flex-wrap: wrap; gap: 6px 26px; padding: 18px 0; border-bottom: 1px solid var(--rule); font-size: 16px; }
+.areas a { color: var(--quiet); text-decoration: none; }
+.areas a:hover, .areas [aria-current] { color: var(--ink); }
+.areas [aria-current] { font-weight: 600; }
+.guide h1 { margin-top: 56px; font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
+.guide .lead { margin-top: 10px; color: var(--quiet); }
+.guide .pause { margin: 6px 0 0; padding-left: 0; }
+.how { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 48px; align-items: center; padding-top: 72px; scroll-margin-top: 10px; }
+.how h2, .keys h2 { font-size: 24px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; }
+.how p { margin-top: 12px; font-size: 17px; }
+.how p + p { color: var(--quiet); }
+.window.still { aspect-ratio: auto; }
+.window.still img { display: block; width: 100%; height: auto; }
+.keys { padding-top: 96px; }
+.keys p { margin-top: 6px; font-size: 16px; color: var(--quiet); }
+.keys dl { columns: 2; column-gap: 48px; margin-top: 20px; font-size: 16px; }
+.keys dl div { display: grid; grid-template-columns: 150px minmax(0, 1fr); break-inside: avoid; padding: 9px 0; border-top: 1px solid var(--rule); }
 @media (max-width: 900px) {
-  .index { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 28px; }
+  .how { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 56px; }
+  .keys dl { columns: 1; }
+}
+@media (max-width: 900px) {
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .trouble ul { columns: 1; }
   .asks > div { grid-template-columns: minmax(0, 1fr); }
   .asks p { font-size: 16px; }
 }
