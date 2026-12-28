@@ -884,14 +884,14 @@ impl BoardView {
         self.on_board(|b| b.board.toggle_gray(&b.picked), cx);
     }
 
-    /// Lines up the pictures picked, or all of them when nothing is, which are then all
-    /// in view.
+    /// Lines up the pictures picked, or all of them when there are not two, which are then
+    /// all in view. What was pasted last is still picked, alone.
     fn tidy(&mut self, window: &Window, cx: &mut Context<Self>) {
         let b = &self.rosier.read(cx).boards;
         if b.board.locked {
             return self.say("board.closed", cx);
         }
-        let all = b.picked.is_empty();
+        let all = b.picked_pictures().len() < 2;
         self.on_board(|b| b.board.tidy((!all).then_some(&b.picked)), cx);
         if all {
             self.show_all(window, cx);
