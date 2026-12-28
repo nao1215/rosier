@@ -1117,7 +1117,7 @@ impl Rosier {
         }
 
         if let Some((image, b)) = self.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
-            root = root.child(magnifier(image, *b, pane.gray));
+            root = root.child(magnifier(image, *b, pane.draws_gray()));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
@@ -1238,7 +1238,7 @@ impl Rosier {
     /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
     /// gray, and ends that with a press. It is clear of the button to the library.
     fn gray_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = self.panes.get(ix).filter(|p| p.gray)?;
+        let pane = self.panes.get(ix).filter(|p| p.gray.is_some())?;
         let top = if pane.rect.0 == 0.0 && pane.rect.1 == 0.0 { 58.0 } else { 12.0 };
         Some(
             crate::ui::menu_surface()
@@ -1534,6 +1534,7 @@ impl Rosier {
         let pane = &self.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
         let stretch = pane.fit == crate::pane::Fit::Stretch;
+        let gray = pane.draws_gray();
         let layer = |image: Option<&std::sync::Arc<gpui::RenderImage>>, rect, opacity| Layer {
             image: image.cloned(),
             rect,
@@ -1541,7 +1542,7 @@ impl Rosier {
             detail: false,
             opacity,
             at: None,
-            gray: pane.gray,
+            gray,
         };
         let mut layers = Vec::new();
         if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
@@ -1554,7 +1555,7 @@ impl Rosier {
                     detail: false,
                     opacity: 1.0,
                     at: None,
-                    gray: pane.gray,
+                    gray,
                 });
             }
             return (layers, true);
@@ -1573,7 +1574,7 @@ impl Rosier {
                 detail: false,
                 opacity: 1.0,
                 at: None,
-                gray: pane.gray,
+                gray,
             });
             return (layers, false);
         }
@@ -1598,7 +1599,7 @@ impl Rosier {
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
             let under = layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
-            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), ..under });
+            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.gray_left, ..under });
         }
         let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
@@ -1613,7 +1614,7 @@ impl Rosier {
                 detail: true,
                 opacity: 1.0,
                 at: None,
-                gray: pane.gray,
+                gray,
             });
         }
         // The clipping overlay (O), over the picture it was made from.

@@ -1436,9 +1436,10 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
 }
 
 /// Shift+H mirrors a picture as Ctrl+R turns it, in its thumbnail too and after a restart.
-/// The file stays as it is. Black and white is the pane's, and ends with rosier.
+/// The file stays as it is. Black and white
+/// ends with the picture.
 #[gpui::test]
-fn a_picture_is_mirrored_and_a_pane_gray(cx: &mut TestAppContext) {
+fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
@@ -1474,22 +1475,38 @@ fn a_picture_is_mirrored_and_a_pane_gray(cx: &mut TestAppContext) {
         r.toggle_gray(0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
-    assert!(h.read(|r| r.pane_menu.is_some() && r.panes[0].gray && crate::turn::of(&path) == 0));
-    h.keys("escape right");
-    h.settle();
-    assert!(h.read(|r| r.panes[0].gray), "the next picture is gray too");
+    assert!(h.read(|r| r.pane_menu.is_some() && r.panes[0].gray.is_some() && crate::turn::of(&path) == 0));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    h.keys("2 e");
-    h.update(|r, cx| r.toggle_gray(0, cx));
-    assert!(h.read(|r| r.panes.iter().all(|p| !p.gray)), "they share their settings");
-    h.update(|r, cx| r.toggle_gray(0, cx));
+    // Until the next picture is there the one before stays as it was.
+    h.keys("escape");
+    let now = h.read(|r| r.panes[0].current());
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    let next = h.read(|r| (r.panes[0].on_screen(), r.panes[0].draws_gray(), r.panes[0].gray.is_some()));
+    assert!(next == (false, true, false) || next == (true, false, false), "{next:?}");
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].current() != now).then_some(())).is_some());
+    assert!(h.read(|r| !r.panes[0].draws_gray()), "the next picture has its colors");
+    h.update(|r, cx| r.step_by_hand(0, -1, cx));
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].current() == now).then_some(())).is_some());
+    assert!(h.read(|r| !r.panes[0].draws_gray()), "and so has this one, back on it");
+    // Panes that share their settings have pictures of their own.
+    h.keys("2");
+    h.update(|r, cx| {
+        let i = r.panes[0].items[1];
+        r.play_in_pane(1, i, cx);
+        r.sync_settings = true;
+        r.toggle_gray(0, cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| r.panes.iter().map(|p| p.gray.is_some()).collect::<Vec<_>>()), [true, false]);
+    // Turned, it stays gray.
+    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    assert!(h.read(|r| r.panes[0].draws_gray()));
     let mut h = h.restart(cx);
     open(&mut h);
-    assert!(h.read(|r| r.panes.iter().all(|p| !p.gray)));
+    assert!(h.read(|r| r.panes.iter().all(|p| p.gray.is_none())));
 }
 
 /// Held down, Shift+H mirrors once, and an animation that stands still stays at its frame.
-/// Panes that begin to share their settings are all gray, or none.
 #[gpui::test]
 fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1504,13 +1521,4 @@ fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
         h.settle();
     }
     assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
-    h.keys("2");
-    if h.read(|r| r.sync_settings) {
-        h.keys("e");
-    }
-    h.update(|r, cx| r.toggle_gray(0, cx));
-    assert_eq!(h.read(|r| r.panes.iter().filter(|p| p.gray).count()), 1);
-    h.update(|r, _| r.focused = 0);
-    h.keys("e");
-    assert!(h.read(|r| r.sync_settings && r.panes.iter().all(|p| p.gray)));
 }
