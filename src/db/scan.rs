@@ -207,7 +207,7 @@ fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
 /// Whether the book `e`, renamed in case, is what it was then. The names of a RAR set's
 /// volumes are in its nanoseconds (see `media::entry_in_folder`), and change with its folder's.
 pub fn same_set(was: media::Version, e: &Entry) -> bool {
-    e.kind == Kind::Book && (was.size, was.mtime) == (e.size, e.mtime)
+    crate::rarset::is_first(&e.path) && (was.size, was.mtime) == (e.size, e.mtime)
 }
 
 /// `item.missing` of a file deleted while its source folder was there.

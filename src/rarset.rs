@@ -191,6 +191,11 @@ pub(crate) fn sets_in(files: &[PathBuf]) -> std::collections::HashMap<PathBuf, V
     firsts.par_iter().filter_map(|p| Some(((*p).clone(), later_stamps(p)?))).collect()
 }
 
+/// Whether the file at `path` is named as the first of a set by part.
+pub(crate) fn is_first(path: &Path) -> bool {
+    part_name(path).is_some_and(|n| n.number == 1)
+}
+
 /// The later volumes of the set that the file at `path` begins, as `sets_in` has them.
 pub(crate) fn set_at(path: &Path) -> Option<Vec<Stamp>> {
     let second = part_name(path).filter(|n| n.number == 1)?.nth(path, 1);
