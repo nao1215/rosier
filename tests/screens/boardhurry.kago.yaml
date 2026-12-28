@@ -1,0 +1,183 @@
+# The board (#456) in a hurry: the next thing begins before the last one is finished, and
+# the hands go back and forth between the library and the board. Nothing written is lost,
+# and the keys belong to what was pressed last.
+#
+# The places are those of board.kago.yaml.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: boardhurry
+app:
+  command: '{ [ -d lib ] || { cp -R "${specdir}/library" lib && mv lib/clip.webm lib/zclip.webm; }; } && "${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    # The controls stay 6 s after the pointer moves (2.5 s in use), so
+    # a shot of them is not lost to a slow runner; see controls_idle.
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: |
+        sidebar 0
+        tile 130
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  # A picture is dragged in while a note is still written. Then the bar of the board is
+  # pressed, and a tile of the library, before a button turns the picture picked. Delete and
+  # Undo are the board's after that, and no file of the library goes.
+  - name: boardhurry-keys
+    steps:
+      # The window takes keys once it has been clicked, here on its title bar.
+      - click: [480, 14]
+      - move: [485, 16]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - drag: [268, "${top} + 98", 820, "${top} + 200"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [1000, "${top} + 560"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: n
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - type: "warm light"
+      - wait: {delay: 300ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - drag: [436, "${top} + 98", 1090, "${top} + 200"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: note-kept
+      - click: [820, "${top} + 200"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: r
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: turned
+      - key: cmdorctrl-z
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: delete
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: taken-off
+      - key: cmdorctrl-z
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: all-back
+
+  # A note is stuck on a picture that is made smaller after, moved, turned and mirrored. It
+  # stays on the same part of it.
+  - name: boardhurry-note-stays
+    steps:
+      # The window takes keys once it has been clicked, here on its title bar.
+      - click: [480, 14]
+      - move: [485, 16]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - drag: [268, "${top} + 98", 900, "${top} + 220"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [900, "${top} + 220"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: n
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - type: "eyes"
+      - wait: {delay: 300ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: stuck
+      - click: [860, "${top} + 180"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: picked
+      # By its lower right corner, which the note lies next to.
+      - drag: [973, "${top} + 329", 925, "${top} + 257"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: smaller
+      - drag: [850, "${top} + 140", 960, "${top} + 330"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: moved
+      - key: r
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: shift-h
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: turned
+
+  # P compares what is picked, in the panes and nowhere else. Back on the board the keys are
+  # its own again.
+  - name: boardhurry-compare
+    steps:
+      # The window takes keys once it has been clicked, here on its title bar.
+      - click: [480, 14]
+      - move: [485, 16]
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - drag: [268, "${top} + 98", 820, "${top} + 200"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - drag: [436, "${top} + 98", 1090, "${top} + 200"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [1000, "${top} + 560"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: cmdorctrl-a
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: p
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: compared
+      - click: [690, "${top} + 78"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: r
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: turned-after
