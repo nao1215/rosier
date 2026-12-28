@@ -1114,17 +1114,35 @@ impl Rosier {
 
     /// Where `at` of the main window, which lies at `main`, is in the board's own window,
     /// from its top left. None when it is not over that.
-    fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>) -> Option<(f32, f32)> {
+    ///
+    /// Where the main window lies over the board's, `at` is on the main one.
+    fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &gpui::App) -> Option<(f32, f32)> {
         let board = self.boards.window.and(self.boards.place)?;
+        let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        if on_main && !self.board_in_front(cx) {
+            return None;
+        }
         let there = main.origin + at;
         let on = there - board.origin;
         board.contains(&there).then(|| (f32::from(on.x), f32::from(on.y)))
     }
 
+    /// Whether the board's window is in front of the main one. It is when it is kept above
+    /// the others, and else as the system says.
+    fn board_in_front(&self, cx: &gpui::App) -> bool {
+        if !self.boards.unpinned && crate::pip::can_be_above(cx) {
+            return true;
+        }
+        let (Some(board), Some(main)) = (self.boards.window, self.main_window) else { return false };
+        let stack = cx.window_stack().unwrap_or_default();
+        let place = |id| stack.iter().position(|w| w.window_id() == id);
+        place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
+    }
+
     /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
     /// board's window too.
     pub(crate) fn tile_dragged(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let over = self.over_board(at, main).filter(|_| cx.compositor_name() != "Wayland");
+        let over = self.over_board(at, main, cx).filter(|_| cx.compositor_name() != "Wayland");
         if self.boards.over != over {
             self.boards.over = over;
             cx.notify();
@@ -1147,7 +1165,7 @@ impl Rosier {
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.window.is_some()).then_some(None)
         } else {
-            let on = self.over_board(at, main);
+            let on = self.over_board(at, main, cx);
             on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui_board::BAR))))
         };
         let Some(place) = place else { return false };
