@@ -38,6 +38,8 @@ pub(crate) struct Locked {
     /// Picture in picture was open, at this place if it is known, and opens
     /// again with the window.
     pub(crate) pip: Option<Option<gpui::Bounds<gpui::Pixels>>>,
+    /// The board was open, and opens again with the window.
+    pub(crate) board: bool,
 }
 
 pub(crate) struct Ask {
@@ -149,6 +151,7 @@ impl Rosier {
         self.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
         self.start_locked(cx);
+        self.hide_board(cx);
         if let Some(pip) = self.pip.take() {
             let me = cx.entity();
             cx.defer(move |app| {
@@ -172,7 +175,7 @@ impl Rosier {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
         let picture = self.lock_picture();
-        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None });
+        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
         self.keys_back = true;
         self.check_lock_picture(cx);
         cx.notify();
@@ -218,6 +221,9 @@ impl Rosier {
         self.keys_back = true;
         if let Some(at) = locked.pip {
             self.open_pip(at, cx);
+        }
+        if locked.board {
+            self.open_board(cx);
         }
         cx.notify();
     }

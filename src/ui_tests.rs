@@ -14,6 +14,7 @@ use crate::mpv::TrackKind;
 use crate::test_dir::TempDir;
 
 mod aside;
+mod board;
 mod book_strip;
 mod books;
 mod comic_info;
@@ -117,6 +118,9 @@ impl Harness {
         // window kept this rosier, which went on saving beside the next.
         if let Some(pip) = view.update(&mut old, |r, _| r.pip.take()) {
             let _ = pip.update(&mut old, |_, window, _| window.remove_window());
+        }
+        if let Some(board) = view.update(&mut old, |r, _| r.board_ends()) {
+            let _ = board.update(&mut old, |_, window, _| window.remove_window());
         }
         drop(view);
         old.update(|window, _| window.remove_window());

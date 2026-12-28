@@ -1,0 +1,1618 @@
+//! The board's window (#456). Pictures lie on it wherever the user put them, each at
+//! its own size.
+//!
+//! What is on the board belongs to `Rosier` (`app::boards`), and this window draws it
+//! and hands on what is done to it. All of it works with the tip of a pen alone, so
+//! everything that has a key has a button too.
+
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    AnyElement, App, Bounds, Context, CursorStyle, Div, Entity, ExternalPaths, FocusHandle, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, PinchEvent, Pixels, ScrollDelta, ScrollEvent,
+    SharedString, Stateful, Task, Window, WindowBounds, WindowHandle, WindowOptions, div, prelude::*, px, size,
+};
+
+use crate::app::Rosier;
+use crate::app::boards::{Boards, Shows};
+use crate::assets::Icon;
+use crate::board::{Corner, Item, NOTE_H, Rect, Source, View};
+use crate::i18n::{t, tf};
+use crate::search::{SearchEvent, SearchInput};
+use crate::ui::{DrawnAs as _, icon, tip};
+use crate::{pip, theme};
+
+const TITLE: &str = "Rosier Board";
+/// How high the bar at the top is.
+const BAR: f32 = 42.0;
+/// How far from a corner it is taken hold of. Wide enough for a pen.
+const HOLD: f32 = 14.0;
+/// How far the pointer goes before a press is a drag.
+const SLACK: f32 = 4.0;
+/// How long the buttons stay once nothing touches the board.
+const AWAKE: Duration = Duration::from_secs(4);
+/// How large the text of a heading is.
+const HEADING: f32 = 22.0;
+
+const CORNERS: [Corner; 4] = [
+    Corner { right: false, bottom: false },
+    Corner { right: true, bottom: false },
+    Corner { right: false, bottom: true },
+    Corner { right: true, bottom: true },
+];
+
+/// What the pressed pointer does.
+#[derive(Clone, Debug)]
+enum Drag {
+    /// Moves the view. `picks` is what a press without a move picks.
+    View {
+        last: (f32, f32),
+        picks: Option<Option<u64>>,
+    },
+    Pictures {
+        from: (f32, f32),
+        moved: bool,
+        was_picked: bool,
+        more: bool,
+        on: u64,
+    },
+    Size {
+        id: u64,
+        corner: Corner,
+    },
+    /// Picks what the rectangle from there covers.
+    Band {
+        from: (f32, f32),
+        now: (f32, f32),
+        also: HashSet<u64>,
+    },
+}
+
+/// What is being written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Writes {
+    Note(u64),
+    /// A heading in the middle of this point of the board.
+    Heading((f32, f32)),
+    Name,
+}
+
+pub struct BoardView {
+    rosier: Entity<Rosier>,
+    focus: FocusHandle,
+    drag: Option<Drag>,
+    /// Where the pointer is over the board, from the top left of the window.
+    pointer: (f32, f32),
+    /// A click adds to those picked, as with Shift.
+    several: bool,
+    menu: bool,
+    help: bool,
+    writing: Option<(Writes, Entity<SearchInput>)>,
+    /// A line that says why something was not done.
+    says: Option<(&'static str, Instant)>,
+    awake: Instant,
+}
+
+fn point_of(p: gpui::Point<Pixels>) -> (f32, f32) {
+    (f32::from(p.x), f32::from(p.y))
+}
+
+fn apart(a: (f32, f32), b: (f32, f32)) -> f32 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// The rectangle between two points.
+fn between(a: (f32, f32), b: (f32, f32)) -> Rect {
+    (a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs())
+}
+
+impl BoardView {
+    fn new(rosier: Entity<Rosier>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&rosier, |_, _, cx| cx.notify()).detach();
+        let r = rosier.clone();
+        cx.on_release(move |_, app| {
+            // Deferred: the window may close while Rosier is mid-update.
+            app.defer(move |app| {
+                r.update(app, |this, cx| {
+                    this.boards.window = None;
+                    this.save_board_view();
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+        // Wakes up for the buttons to fade while nothing else redraws, and looks for
+        // files that were away.
+        cx.spawn(async move |this, cx| {
+            for k in 1u32.. {
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                let alive = this.update(cx, |this, cx| {
+                    if this.awake.elapsed() >= AWAKE || this.says.is_some() {
+                        this.says.take_if(|(_, at)| at.elapsed() >= AWAKE);
+                        cx.notify();
+                    }
+                    if k.is_multiple_of(10) {
+                        this.rosier.update(cx, |r, cx| {
+                            r.save_board_view();
+                            r.look_for_board_files(cx);
+                        });
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        BoardView {
+            rosier,
+            focus: cx.focus_handle(),
+            drag: None,
+            pointer: (0.0, 0.0),
+            several: false,
+            menu: false,
+            help: false,
+            writing: None,
+            says: None,
+            awake: Instant::now(),
+        }
+    }
+
+    /// Whether a note, a heading or a name is being written.
+    #[cfg(test)]
+    pub(crate) fn writes(&self) -> bool {
+        self.writing.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        self.says = Some((key, Instant::now()));
+        cx.notify();
+    }
+
+    /// Does `change` to the board, which is saved when it says that something changed.
+    fn on_board(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
+        self.rosier.update(cx, |r, cx| r.on_board(change, cx));
+    }
+
+    /// The size of the plane in the window.
+    fn plane(window: &Window) -> (f32, f32) {
+        let vp = window.viewport_size();
+        (f32::from(vp.width), (f32::from(vp.height) - BAR).max(1.0))
+    }
+
+    fn view(&self, cx: &App) -> View {
+        self.rosier.read(cx).boards.board.view
+    }
+
+    /// The corner of the only picture picked that is at `at` of the window.
+    fn corner_at(&self, at: (f32, f32), cx: &App) -> Option<(u64, Corner)> {
+        let b = &self.rosier.read(cx).boards;
+        if b.board.locked || b.picked.len() != 1 {
+            return None;
+        }
+        let i = b.board.item(*b.picked.iter().next()?).filter(|i| i.source.is_some())?;
+        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let of = |c: Corner| (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
+        let corner = CORNERS.into_iter().rev().find(|&c| apart(of(c), at) <= HOLD)?;
+        Some((i.id, corner))
+    }
+
+    fn pressed(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_writing(true, cx);
+        self.menu = false;
+        window.focus(&self.focus, cx);
+        let (x, y) = point_of(ev.position);
+        let at = (x, y - BAR);
+        self.pointer = at;
+        self.awake = Instant::now();
+        cx.notify();
+        if self.rosier.read(cx).boards.looking.is_some() {
+            return;
+        }
+        if ev.button == MouseButton::Middle {
+            self.drag = Some(Drag::View { last: at, picks: None });
+            return;
+        }
+        let r = self.rosier.read(cx);
+        let on_plane = r.boards.board.view.on_board(at);
+        let (locked, hit) = (r.boards.board.locked, self.item_at(at, cx));
+        if ev.click_count == 2 && !locked {
+            if let Some((id, on_note)) = hit {
+                let heading = self.rosier.read(cx).boards.board.item(id).is_some_and(|i| i.source.is_none());
+                if on_note || heading {
+                    self.write(Writes::Note(id), window, cx);
+                } else {
+                    self.look_at(Some(id), cx);
+                }
+            }
+            return;
+        }
+        if locked {
+            self.drag = Some(Drag::View { last: at, picks: Some(hit.map(|(id, _)| id)) });
+            return;
+        }
+        if let Some((id, corner)) = self.corner_at(at, cx) {
+            if self.rosier.update(cx, |r, _| r.boards.board.drag_began()) {
+                self.drag = Some(Drag::Size { id, corner });
+            }
+            return;
+        }
+        let more = self.several || ev.modifiers.shift;
+        let Some((id, _)) = hit else {
+            let also = if more { self.rosier.read(cx).boards.picked.clone() } else { HashSet::new() };
+            self.rosier.update(cx, |r, cx| {
+                r.boards.picked.clone_from(&also);
+                cx.notify();
+            });
+            self.drag = Some(Drag::Band { from: on_plane, now: on_plane, also });
+            return;
+        };
+        let was_picked = self.rosier.read(cx).boards.picked.contains(&id);
+        self.rosier.update(cx, |r, cx| {
+            if !was_picked {
+                if !more {
+                    r.boards.picked.clear();
+                }
+                r.boards.picked.insert(id);
+            }
+            r.boards.board.drag_began();
+            cx.notify();
+        });
+        self.drag = Some(Drag::Pictures { from: at, moved: false, was_picked, more, on: id });
+    }
+
+    /// The item at `at` of the window, and whether that is its note.
+    fn item_at(&self, at: (f32, f32), cx: &App) -> Option<(u64, bool)> {
+        let b = &self.rosier.read(cx).boards;
+        let (x, y) = b.board.view.on_board(at);
+        let note_h = NOTE_H / b.board.view.zoom;
+        let on_note = |i: &&Item| {
+            !b.notes_hidden
+                && !i.note.is_empty()
+                && i.source.is_some()
+                && (i.x..i.x + i.w).contains(&x)
+                && (i.y + i.h..i.y + i.h + note_h).contains(&y)
+        };
+        let hidden = |id: u64| b.notes_hidden && b.board.item(id).is_some_and(|i| i.source.is_none());
+        let hit = b.board.at((x, y)).filter(|&id| !hidden(id)).map(|id| (id, false));
+        hit.or_else(|| b.board.items().iter().rev().find(on_note).map(|i| (i.id, true)))
+    }
+
+    fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let (x, y) = point_of(ev.position);
+        let at = (x, y - BAR);
+        let slept = self.awake.elapsed() >= AWAKE;
+        (self.pointer, self.awake) = (at, Instant::now());
+        // Let go of where it was not heard.
+        if self.drag.is_some() && ev.pressed_button.is_none() {
+            self.let_go(cx);
+        }
+        let zoom = self.view(cx).zoom;
+        match &mut self.drag {
+            None => {
+                if slept {
+                    cx.notify();
+                }
+            }
+            Some(Drag::View { last, picks }) => {
+                let by = (at.0 - last.0, at.1 - last.1);
+                if picks.is_none() || by.0.hypot(by.1) >= SLACK {
+                    (*last, *picks) = (at, None);
+                    self.rosier.update(cx, |r, cx| {
+                        let v = &mut r.boards.board.view;
+                        (v.x, v.y) = (v.x - by.0 / v.zoom, v.y - by.1 / v.zoom);
+                        r.board_view_moved(cx);
+                    });
+                }
+            }
+            Some(Drag::Pictures { from, moved, .. }) => {
+                *moved |= apart(*from, at) >= SLACK;
+                if *moved {
+                    let by = ((at.0 - from.0) / zoom, (at.1 - from.1) / zoom);
+                    self.rosier.update(cx, |r, cx| {
+                        let Boards { board, picked, .. } = &mut r.boards;
+                        board.drag_to(picked, by);
+                        cx.notify();
+                    });
+                }
+            }
+            Some(Drag::Size { id, corner }) => {
+                let (id, corner) = (*id, *corner);
+                self.rosier.update(cx, |r, cx| {
+                    let to = r.boards.board.view.on_board(at);
+                    r.boards.board.size_to(id, corner, to);
+                    cx.notify();
+                });
+            }
+            Some(Drag::Band { from, now, also }) => {
+                self.rosier.update(cx, |r, cx| {
+                    *now = r.boards.board.view.on_board(at);
+                    r.boards.picked = r.boards.board.within(between(*from, *now));
+                    r.boards.picked.extend(also.iter().copied());
+                    cx.notify();
+                });
+            }
+        }
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        match self.drag.take() {
+            Some(Drag::Pictures { moved, was_picked, more, on, .. }) => {
+                if moved {
+                    self.on_board(|b| b.board.drag_ended(), cx);
+                } else {
+                    self.rosier.update(cx, |r, cx| {
+                        r.boards.board.drag_dropped();
+                        // A second click with Shift takes it from those picked, and a
+                        // plain one on one of several picks it alone.
+                        if more && was_picked {
+                            r.boards.picked.remove(&on);
+                        } else if !more {
+                            r.boards.picked = HashSet::from([on]);
+                        }
+                        cx.notify();
+                    });
+                }
+            }
+            Some(Drag::Size { .. }) => self.on_board(|b| b.board.drag_ended(), cx),
+            Some(Drag::View { picks: Some(hit), .. }) => {
+                let more = self.several;
+                self.rosier.update(cx, |r, cx| {
+                    let picked = &mut r.boards.picked;
+                    match hit {
+                        Some(id) if more && picked.contains(&id) => _ = picked.remove(&id),
+                        Some(id) => {
+                            if !more {
+                                picked.clear();
+                            }
+                            picked.insert(id);
+                        }
+                        None => picked.clear(),
+                    }
+                    cx.notify();
+                });
+            }
+            Some(Drag::View { .. } | Drag::Band { .. }) | None => {}
+        }
+        cx.notify();
+    }
+
+    fn zoom(&mut self, by: f32, at: (f32, f32), cx: &mut Context<Self>) {
+        self.awake = Instant::now();
+        self.rosier.update(cx, |r, cx| {
+            if r.boards.looking.is_none() {
+                r.boards.board.view.zoom_at(at, by);
+                r.board_view_moved(cx);
+            }
+        });
+    }
+
+    fn scrolled(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
+        let y = match ev.delta {
+            ScrollDelta::Lines(l) => l.y,
+            ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
+        };
+        let (px, py) = point_of(ev.position);
+        self.zoom(1.15f32.powf(y.clamp(-6.0, 6.0)), (px, py - BAR), cx);
+    }
+
+    /// Shows all of the board.
+    fn show_all(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let plane = Self::plane(window);
+        self.rosier.update(cx, |r, cx| {
+            let around = r.boards.board.bounds(None).unwrap_or((0.0, 0.0, plane.0, plane.1));
+            r.boards.board.view.show(around, plane);
+            r.board_view_moved(cx);
+        });
+    }
+
+    /// Fills the window with picture `id`, or goes back to the board.
+    fn look_at(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
+        self.rosier.update(cx, |r, cx| {
+            r.boards.looking = id.filter(|id| r.boards.board.item(*id).is_some_and(|i| i.source.is_some()));
+            if let Some(id) = r.boards.looking {
+                r.boards.picked = HashSet::from([id]);
+            }
+            cx.notify();
+        });
+    }
+
+    /// Goes to the picture added after the one looked at, or before it.
+    fn look_on(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let b = &self.rosier.read(cx).boards;
+        let all = b.board.as_added();
+        let Some(at) = b.looking.and_then(|id| all.iter().position(|&k| k == id)) else { return };
+        let next = if forward { (at + 1) % all.len() } else { (at + all.len() - 1) % all.len() };
+        self.look_at(Some(all[next]), cx);
+    }
+
+    /// Opens the box for a note, a heading or the board's name.
+    fn write(&mut self, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_writing(true, cx);
+        let b = &self.rosier.read(cx).boards;
+        if (b.board.locked && what != Writes::Name) || (what == Writes::Name && b.private()) {
+            return;
+        }
+        let text = match what {
+            Writes::Note(id) => b.board.item(id).map_or_default(|i| i.note.clone()),
+            Writes::Heading(_) => String::new(),
+            Writes::Name => b.name.clone(),
+        };
+        let back = self.focus.clone();
+        let hint = if what == Writes::Name { "board.rename" } else { "board.note" };
+        let input = cx.new(|cx| {
+            let mut input = SearchInput::new(t(hint).into(), back, cx).in_dialog();
+            input.start_with(&text);
+            input
+        });
+        input.update(cx, |i, cx| i.focus(window, cx));
+        cx.subscribe(&input, |this, _, ev, cx| match ev {
+            SearchEvent::Confirm => this.finish_writing(true, cx),
+            SearchEvent::Leave => this.finish_writing(false, cx),
+            SearchEvent::Changed | SearchEvent::Enter => {}
+        })
+        .detach();
+        self.menu = false;
+        self.writing = Some((what, input));
+        cx.notify();
+    }
+
+    /// Closes the box, and keeps what was written with `keep`.
+    fn finish_writing(&mut self, keep: bool, cx: &mut Context<Self>) {
+        let Some((what, input)) = self.writing.take() else { return };
+        cx.notify();
+        if !keep {
+            return;
+        }
+        let text = input.read(cx).text();
+        match what {
+            Writes::Name => self.rosier.update(cx, |r, cx| r.rename_board(&text, cx)),
+            Writes::Note(id) => self.on_board(|b| b.board.set_note(id, &text), cx),
+            Writes::Heading(at) => {
+                // About as wide as the text is drawn. What it covers is what is
+                // pressed to pick it.
+                let wide: f32 = text.chars().map(|c| if c.is_ascii() { 0.58 } else { 1.02 }).sum();
+                let of = ((wide * HEADING).max(HEADING), HEADING * 1.5);
+                self.on_board(|b| b.board.add_heading(&text, at, of).is_some(), cx);
+            }
+        }
+    }
+
+    /// The Note button. It writes under the picture picked, or a heading with none.
+    fn note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = &self.rosier.read(cx).boards;
+        if b.board.locked {
+            return self.say("board.closed", cx);
+        }
+        let picked: Vec<u64> = b.picked.iter().copied().collect();
+        match picked[..] {
+            [] => {
+                let plane = Self::plane(window);
+                let at = b.board.view.on_board((plane.0 / 2.0, plane.1 / 2.0));
+                self.write(Writes::Heading(at), window, cx);
+            }
+            [id] => self.write(Writes::Note(id), window, cx),
+            _ => {}
+        }
+        self.rosier.update(cx, |r, cx| {
+            r.boards.notes_hidden = false;
+            cx.notify();
+        });
+    }
+
+    fn open_in_panes(&mut self, cx: &mut Context<Self>) {
+        let n = self.rosier.read(cx).boards.picked_pictures().len();
+        if n > 4 {
+            return self.say("board.fewer", cx);
+        }
+        if n > 0 && !self.rosier.update(cx, |r, cx| r.board_to_panes(cx)) {
+            self.say("board.unreadable", cx);
+        }
+    }
+
+    fn padlock(&mut self, cx: &mut Context<Self>) {
+        self.finish_writing(true, cx);
+        self.drag = None;
+        self.on_board(
+            |b| {
+                b.board.drag_dropped();
+                b.board.locked = !b.board.locked;
+                true
+            },
+            cx,
+        );
+    }
+
+    fn pin(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !pip::can_be_above(cx) {
+            return self.say("board.pin-elsewhere", cx);
+        }
+        let above = self.rosier.update(cx, |r, cx| {
+            r.boards.unpinned = !r.boards.unpinned;
+            cx.notify();
+            !r.boards.unpinned
+        });
+        pip::set_above(window, TITLE, above, cx);
+    }
+
+    fn find_file(&mut self, id: u64, cx: &mut Context<Self>) {
+        let rx =
+            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        let rosier = self.rosier.clone();
+        cx.spawn(async move |_, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.first()
+            {
+                rosier.update(cx, |r, cx| r.board_file_found(id, path, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (key, m) = (ev.keystroke.key.as_str(), ev.keystroke.modifiers);
+        self.awake = Instant::now();
+        // The letters of a note are the note's.
+        if self.writing.is_some() {
+            return;
+        }
+        if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
+            self.rosier.update(cx, |r, cx| r.lock(cx));
+            return;
+        }
+        let ctrl = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        let looking = self.rosier.read(cx).boards.looking.is_some();
+        if self.help || self.menu {
+            if matches!(key, "escape" | "?" | "/") {
+                (self.help, self.menu) = (false, false);
+                cx.notify();
+            }
+            return;
+        }
+        match key {
+            "escape" if looking => self.look_at(None, cx),
+            "escape" => {
+                self.drag = None;
+                self.rosier.update(cx, |r, cx| {
+                    r.boards.board.drag_dropped();
+                    r.boards.picked.clear();
+                    cx.notify();
+                });
+            }
+            "left" | "up" if looking => self.look_on(false, cx),
+            "right" | "down" if looking => self.look_on(true, cx),
+            "z" if ctrl && m.shift => self.on_board(|b| b.board.redo(), cx),
+            "y" if ctrl => self.on_board(|b| b.board.redo(), cx),
+            "z" if ctrl => self.on_board(|b| b.board.undo(), cx),
+            "a" if ctrl => self.rosier.update(cx, |r, cx| {
+                r.boards.picked = r.boards.board.items().iter().map(|i| i.id).collect();
+                cx.notify();
+            }),
+            _ if ctrl || m.alt || ev.is_held => {}
+            "?" => self.help = true,
+            "/" if m.shift => self.help = true,
+            "z" => self.padlock(cx),
+            "t" => self.pin(window, cx),
+            "0" if !looking => self.show_all(window, cx),
+            "n" if m.shift => self.rosier.update(cx, |r, cx| {
+                r.boards.notes_hidden = !r.boards.notes_hidden;
+                cx.notify();
+            }),
+            "n" if !looking => self.note(window, cx),
+            "delete" | "backspace" => self.take_off(cx),
+            "enter" if !looking => {
+                let picked = self.rosier.read(cx).boards.picked_pictures();
+                if let [id] = picked[..] {
+                    self.look_at(Some(id), cx);
+                }
+            }
+            "=" | "+" | "-" if !looking => {
+                let plane = Self::plane(window);
+                self.zoom(if key == "-" { 0.8 } else { 1.25 }, (plane.0 / 2.0, plane.1 / 2.0), cx);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    fn take_off(&mut self, cx: &mut Context<Self>) {
+        if self.rosier.read(cx).boards.board.locked {
+            return self.say("board.closed", cx);
+        }
+        self.on_board(|b| b.board.take_off(&b.picked), cx);
+    }
+}
+
+type Act = fn(&mut BoardView, &mut Window, &mut Context<BoardView>);
+
+impl BoardView {
+    /// A button of the bars. `on` is lit, and None cannot be pressed now.
+    fn tool(
+        &self,
+        id: &'static str,
+        ic: Icon,
+        (label, key): (&'static str, &str),
+        on: Option<bool>,
+        act: Act,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let color = if on == Some(true) { theme::accent() } else { theme::text_dim() };
+        let hint = if key.is_empty() { t(label).to_string() } else { format!("{} ({key})", t(label)) };
+        crate::ui::identified(id)
+            .size(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(theme::R_SMALL))
+            .when(on == Some(true), |d| d.bg(theme::accent_soft()))
+            .when(on.is_none(), |d| d.opacity(0.35))
+            .when(on.is_some(), |d| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(theme::raised_hover()))
+                    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .tooltip(tip(hint))
+            .child(icon(ic, 17.0, color))
+    }
+
+    /// The bar at the top, which moves the window.
+    fn bar(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let b = &self.rosier.read(cx).boards;
+        let (open, some) = (!b.board.locked, !b.board.items().is_empty());
+        let can = |yes: bool| yes.then_some(false);
+        let named = match &self.writing {
+            Some((Writes::Name, input)) => self.writing_box(input, 200.0, false, cx).into_any_element(),
+            _ => crate::ui::identified("board-name")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .h(px(30.0))
+                .px_2()
+                .max_w(px(260.0))
+                .rounded(px(theme::R_SMALL))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.menu = !this.menu;
+                    cx.notify();
+                }))
+                .child(div().text_sm().text_color(theme::text()).truncate().child(b.name.clone()))
+                .child(
+                    icon(Icon::Chevron, 11.0, theme::text_faint())
+                        .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
+                )
+                .into_any_element(),
+        };
+        let mac = cfg!(target_os = "macos");
+        let lit = !b.unpinned && pip::can_be_above(cx);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(BAR))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_0p5()
+            .pl(px(if mac { 78.0 } else { 6.0 }))
+            .pr(px(6.0))
+            .bg(theme::menu_fill())
+            .border_b_1()
+            .border_color(theme::line())
+            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                // gpui's test windows cannot be moved.
+                if !cfg!(test) {
+                    window.start_window_move();
+                }
+            })
+            .child(named)
+            .child(div().flex_1().min_w_0())
+            .child(self.tool(
+                "board-undo",
+                Icon::Undo,
+                ("board.undo", "Ctrl+Z"),
+                can(b.board.can_undo()),
+                |this, _, cx| {
+                    this.on_board(|b| b.board.undo(), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-redo",
+                Icon::Redo,
+                ("board.redo", "Ctrl+Shift+Z"),
+                can(b.board.can_redo()),
+                |this, _, cx| {
+                    this.on_board(|b| b.board.redo(), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-note",
+                Icon::Note,
+                ("board.note", "N"),
+                can(open && b.picked.len() < 2),
+                |this, w, cx| {
+                    this.note(w, cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-notes",
+                if b.notes_hidden { Icon::EyeOff } else { Icon::Eye },
+                (if b.notes_hidden { "board.notes-show" } else { "board.notes-hide" }, "Shift+N"),
+                Some(b.notes_hidden),
+                |this, _, cx| {
+                    this.rosier.update(cx, |r, cx| {
+                        r.boards.notes_hidden = !r.boards.notes_hidden;
+                        cx.notify();
+                    });
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-several",
+                Icon::Several,
+                ("board.several", ""),
+                Some(self.several),
+                |this, _, cx| {
+                    this.several = !this.several;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-tidy",
+                Icon::Tidy,
+                ("board.tidy", ""),
+                can(open && some),
+                |this, w, cx| {
+                    this.on_board(|b| b.board.tidy(None), cx);
+                    this.show_all(w, cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-lock",
+                if open { Icon::LockOpen } else { Icon::Lock },
+                ("board.keep", "Z"),
+                Some(!open),
+                |this, _, cx| this.padlock(cx),
+                cx,
+            ))
+            .child(self.tool(
+                "board-pin",
+                Icon::Pin,
+                ("board.above", "T"),
+                Some(lit),
+                |this, w, cx| this.pin(w, cx),
+                cx,
+            ))
+            .child(self.tool(
+                "board-help",
+                Icon::Help,
+                ("help.title", "?"),
+                Some(self.help),
+                |this, _, cx| {
+                    this.help = !this.help;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .when(!mac && crate::ui::own_titlebar(window), |d| {
+                d.child(self.tool(
+                    "board-close",
+                    Icon::Close,
+                    ("board.close", ""),
+                    Some(false),
+                    |_, window, _| {
+                        window.remove_window();
+                    },
+                    cx,
+                ))
+            })
+    }
+
+    /// The boards to choose from, under the name.
+    fn name_menu(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let b = &self.rosier.read(cx).boards;
+        let row = |id: SharedString, label: SharedString, ic: Option<Icon>, on: bool| {
+            crate::ui::identified(id)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .h(px(32.0))
+                .px_2()
+                .rounded(px(theme::R_SMALL))
+                .cursor_pointer()
+                .text_sm()
+                .text_color(theme::text())
+                .when(on, |d| d.bg(theme::raised_active()))
+                .hover(|s| s.bg(theme::raised_hover()))
+                .children(ic.map(|ic| icon(ic, 15.0, theme::text_dim())))
+                .child(div().truncate().child(label))
+        };
+        let boards = b.list.iter().map(|of| {
+            let id = of.id;
+            row(format!("board-of-{id}").into(), of.name.clone().into(), None, b.current() == Some(id)).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.menu = false;
+                    this.rosier.update(cx, |r, cx| r.show_board(id, cx));
+                }),
+            )
+        });
+        let act = |id: &'static str, label: &'static str, ic: Icon, act: Act| {
+            row(id.into(), t(label).into(), Some(ic), false).on_click(cx.listener(move |this, _, window, cx| {
+                this.menu = false;
+                act(this, window, cx);
+                cx.notify();
+            }))
+        };
+        crate::ui::menu_surface()
+            .id("board-menu")
+            .occlude()
+            .absolute()
+            .top(px(BAR + 4.0))
+            .left(px(8.0))
+            .w(px(240.0))
+            .max_h(px(420.0))
+            .overflow_y_scroll()
+            .p_1()
+            .flex()
+            .flex_col()
+            .when(!b.private(), |d| {
+                d.children(boards)
+                    .child(div().my_1().h(px(1.0)).flex_none().bg(theme::line()))
+                    .child(act("board-new", "board.new", Icon::Plus, |this, _, cx| {
+                        this.rosier.update(cx, |r, cx| r.new_board(cx));
+                    }))
+                    .child(act("board-rename", "board.rename", Icon::Note, |this, w, cx| {
+                        this.write(Writes::Name, w, cx);
+                    }))
+            })
+            .when(!b.board.locked && !b.board.items().is_empty(), |d| {
+                d.child(act("board-empty", "board.empty", Icon::Close, |this, _, cx| {
+                    this.on_board(|b| b.board.empty(), cx);
+                }))
+            })
+            .when(!b.private(), |d| {
+                d.child(act("board-delete", "board.delete", Icon::Close, |this, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.delete_board(cx));
+                }))
+            })
+    }
+
+    /// What can be done with the picked pictures.
+    fn picked_bar(&self, cx: &Context<Self>) -> Option<Div> {
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
+        if b.picked.is_empty() || b.looking.is_some() {
+            return None;
+        }
+        let pictures = b.picked_pictures().len();
+        let open = !b.board.locked;
+        let can = |yes: bool| yes.then_some(false);
+        let line = || div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line());
+        Some(
+            crate::ui::menu_surface()
+                .absolute()
+                .bottom(px(12.0))
+                .left(px(12.0))
+                .occlude()
+                .flex()
+                .flex_row()
+                .items_center()
+                .p_1()
+                .child(
+                    crate::ui::primary_button("board-panes", t("board.panes"))
+                        .h(px(30.0))
+                        .px_3()
+                        .text_sm()
+                        .when(pictures == 0, |d| d.opacity(0.35))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, _, cx| this.open_in_panes(cx))),
+                )
+                .child(line())
+                .child(self.tool(
+                    "board-look",
+                    Icon::Search,
+                    ("board.look", "Enter"),
+                    can(pictures == 1),
+                    |this, _, cx| {
+                        let picked = this.rosier.read(cx).boards.picked_pictures();
+                        this.look_at(picked.first().copied(), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-in-library",
+                    Icon::Library,
+                    ("board.in-library", ""),
+                    can(r.board_tile().is_some()),
+                    |this, _, cx| {
+                        this.rosier.update(cx, |r, cx| r.board_in_library(cx));
+                    },
+                    cx,
+                ))
+                .child(line())
+                .child(self.tool(
+                    "board-tidy-picked",
+                    Icon::Tidy,
+                    ("board.tidy", ""),
+                    can(open && pictures > 1),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.tidy(Some(&b.picked)), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-front",
+                    Icon::ToFront,
+                    ("board.front", ""),
+                    can(open),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.restack(&b.picked, true), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-back",
+                    Icon::ToBack,
+                    ("board.back", ""),
+                    can(open),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.restack(&b.picked, false), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-off",
+                    Icon::Minus,
+                    ("board.off", "Delete"),
+                    can(open),
+                    |this, _, cx| this.take_off(cx),
+                    cx,
+                )),
+        )
+    }
+
+    fn zoom_bar(&self, cx: &Context<Self>) -> Div {
+        let zoom = self.view(cx).zoom;
+        crate::ui::menu_surface()
+            .absolute()
+            .bottom(px(12.0))
+            .right(px(12.0))
+            .occlude()
+            .flex()
+            .flex_row()
+            .items_center()
+            .p_1()
+            .child(self.tool(
+                "board-minus",
+                Icon::Minus,
+                ("board.smaller", "−"),
+                Some(false),
+                |this, w, cx| {
+                    let p = Self::plane(w);
+                    this.zoom(0.8, (p.0 / 2.0, p.1 / 2.0), cx);
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .w(px(44.0))
+                    .text_xs()
+                    .text_center()
+                    .text_color(theme::text_dim())
+                    .child(format!("{:.0}%", zoom * 100.0)),
+            )
+            .child(self.tool(
+                "board-plus",
+                Icon::Plus,
+                ("board.larger", "+"),
+                Some(false),
+                |this, w, cx| {
+                    let p = Self::plane(w);
+                    this.zoom(1.25, (p.0 / 2.0, p.1 / 2.0), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-all",
+                Icon::Fit,
+                ("board.all", "0"),
+                Some(false),
+                |this, w, cx| this.show_all(w, cx),
+                cx,
+            ))
+    }
+
+    /// The box for `input`, with the buttons that a pen has in place of Enter and Esc.
+    fn writing_box(&self, input: &Entity<SearchInput>, w: f32, delete: bool, cx: &Context<Self>) -> Div {
+        crate::ui::menu_surface()
+            .occlude()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_0p5()
+            .p_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().w(px(w)).child(input.clone()))
+            .child(self.tool(
+                "board-done",
+                Icon::Check,
+                ("board.done", "Enter"),
+                Some(false),
+                |this, w, cx| {
+                    this.finish_writing(true, cx);
+                    w.focus(&this.focus, cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-cancel",
+                Icon::Close,
+                ("board.cancel", "Esc"),
+                Some(false),
+                |this, w, cx| {
+                    this.finish_writing(false, cx);
+                    w.focus(&this.focus, cx);
+                },
+                cx,
+            ))
+            .when(delete, |d| {
+                d.child(self.tool(
+                    "board-note-off",
+                    Icon::Minus,
+                    ("board.note-off", ""),
+                    Some(false),
+                    |this, w, cx| {
+                        if let Some((Writes::Note(id), _)) = this.writing.take() {
+                            this.on_board(|b| b.board.set_note(id, ""), cx);
+                        }
+                        w.focus(&this.focus, cx);
+                    },
+                    cx,
+                ))
+            })
+    }
+
+    /// Item `i` where it lies, with its note.
+    fn item(&self, i: &Item, cx: &Context<Self>) -> Vec<AnyElement> {
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
+        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let zoom = b.board.view.zoom;
+        let picked = b.picked.contains(&i.id);
+        let ring = |d: Div| d.border_2().border_color(theme::media_accent());
+        let id = i.id;
+        let Some(source) = &i.source else {
+            let hidden = b.notes_hidden || matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
+            return (!hidden)
+                .then(|| {
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .when(picked, ring)
+                        .floats_as(move || format!("board-item-{id}"))
+                        .whitespace_nowrap()
+                        .text_size(px(HEADING * zoom))
+                        .line_height(px(h))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(i.note.clone())
+                        .into_any_element()
+                })
+                .into_iter()
+                .collect();
+        };
+        let known = b.pictures.get(&i.id);
+        let shows = known.map_or(Shows::Nothing, |p| p.shows);
+        // A file hidden from the library, or in a folder that is, leaves its place
+        // blank.
+        let hidden = r.hidden_on_board(source);
+        let inside = match known.and_then(|p| p.image.as_ref()).filter(|_| !hidden) {
+            Some(image) => crate::ui::media(image, w, h, true, Some(0)).into_any_element(),
+            None => self.blank(i, source, shows, hidden, (w, h), cx),
+        };
+        let mut out = vec![
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .bg(theme::raised())
+                .shadow_md()
+                .floats_as(move || format!("board-item-{id}"))
+                .child(inside)
+                .when(picked, |d| d.child(ring(div().absolute().top_0().left_0().size_full())))
+                .into_any_element(),
+        ];
+        if picked && b.picked.len() == 1 && !b.board.locked {
+            out.extend(CORNERS.map(|c| {
+                let (cx, cy) = (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
+                div()
+                    .absolute()
+                    .left(px(cx - 6.0))
+                    .top(px(cy - 6.0))
+                    .size(px(12.0))
+                    .rounded(px(3.0))
+                    .bg(gpui::white())
+                    .border_2()
+                    .border_color(theme::media_accent())
+                    .into_any_element()
+            }));
+        }
+        if !i.note.is_empty() && !b.notes_hidden {
+            out.push(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y + h + 3.0))
+                    .w(px(w.max(40.0)))
+                    .h(px(NOTE_H - 4.0))
+                    .text_sm()
+                    .text_center()
+                    .truncate()
+                    .text_color(theme::text())
+                    .floats_as(move || format!("board-note-{id}"))
+                    .child(i.note.clone())
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    /// The place of a picture that cannot be drawn, and what can be done about it.
+    fn blank(
+        &self,
+        i: &Item,
+        source: &Source,
+        shows: Shows,
+        hidden: bool,
+        (w, h): (f32, f32),
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let says = match shows {
+            _ if hidden => Some("board.hidden"),
+            Shows::Missing => Some("board.missing"),
+            Shows::Another => Some("board.another"),
+            Shows::Broken => Some("board.unreadable"),
+            Shows::Nothing | Shows::Picture => None,
+        };
+        let name = self.rosier.read(cx).file_name_of(&source.path);
+        let base = div().absolute().top_0().left_0().w(px(w)).h(px(h)).overflow_hidden();
+        let Some(says) = says.filter(|_| w > 90.0 && h > 50.0) else { return base.into_any_element() };
+        let open = !self.rosier.read(cx).boards.board.locked && !hidden;
+        let (id, path) = (i.id, source.path.clone());
+        let act = |name: &'static str, label: &'static str| {
+            crate::ui::button(SharedString::from(format!("{name}-{id}")))
+                .h(px(26.0))
+                .bg(theme::raised_active())
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(t(label))
+        };
+        base.flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .p_2()
+            .text_xs()
+            .text_color(theme::text_dim())
+            .child(div().text_center().child(t(says)))
+            .children(
+                name.filter(|_| !hidden)
+                    .map(|n| div().max_w_full().truncate().text_color(theme::text_faint()).child(n)),
+            )
+            .when(open && shows == Shows::Another, |d| {
+                d.child(act("board-take", "board.take").on_click(cx.listener(move |this, _, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.board_file_found(id, &path, cx));
+                })))
+            })
+            .when(open && matches!(shows, Shows::Missing | Shows::Another), |d| {
+                d.child(
+                    act("board-find", "board.find").on_click(cx.listener(move |this, _, _, cx| this.find_file(id, cx))),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The board with nothing on it, which shows what can be done with one.
+    fn empty(&self, plane: (f32, f32)) -> Div {
+        let light = theme::is_light();
+        let w = (plane.0 - 60.0).min(860.0).min((plane.1 - 130.0) * 900.0 / 480.0).max(120.0);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .children(empty_picture(light).map(|p| gpui::img(p).w(px(w)).h(px(w * 480.0 / 900.0))))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(t("board.drop-here")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .text_sm()
+                            .text_color(theme::text_dim())
+                            .child(t("board.from-library"))
+                            .child(icon(Icon::Board, 16.0, theme::text_dim())),
+                    ),
+            )
+    }
+
+    /// One picture as large as the window.
+    fn closer(&self, id: u64, plane: (f32, f32), cx: &Context<Self>) -> Div {
+        let b = &self.rosier.read(cx).boards;
+        let shown = b.board.item(id).map(|i| {
+            let s = (plane.0 / i.w).min(plane.1 / i.h);
+            let (w, h) = (i.w * s, i.h * s);
+            let image = b.pictures.get(&id).and_then(|p| p.image.as_ref());
+            div()
+                .absolute()
+                .left(px((plane.0 - w) / 2.0))
+                .top(px((plane.1 - h) / 2.0))
+                .w(px(w))
+                .h(px(h))
+                .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0))))
+        });
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(theme::stage())
+            .floats_as(|| "board-closer".into())
+            .children(shown)
+            .child(
+                crate::ui::menu_surface()
+                    .absolute()
+                    .bottom(px(12.0))
+                    .left(px(12.0))
+                    .occlude()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .p_1()
+                    .child(self.tool(
+                        "board-to-all",
+                        Icon::Board,
+                        ("board.back-to-all", "Esc"),
+                        Some(false),
+                        |this, _, cx| {
+                            this.look_at(None, cx);
+                        },
+                        cx,
+                    ))
+                    .child(self.tool(
+                        "board-prev",
+                        Icon::Prev,
+                        ("tip.prev", "←"),
+                        Some(false),
+                        |this, _, cx| this.look_on(false, cx),
+                        cx,
+                    ))
+                    .child(self.tool(
+                        "board-next",
+                        Icon::Next,
+                        ("tip.next", "→"),
+                        Some(false),
+                        |this, _, cx| this.look_on(true, cx),
+                        cx,
+                    )),
+            )
+    }
+
+    fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
+        const KEYS: [(&[&str], &str); 13] = [
+            (&["Z"], "board.keep"),
+            (&["T"], "board.above"),
+            (&["Enter"], "board.look"),
+            (&["Esc"], "board.back-to-all"),
+            (&["0"], "board.all"),
+            (&["N"], "board.note"),
+            (&["Shift", "N"], "board.notes-hide"),
+            (&["Shift", "Click"], "board.several"),
+            (&["Delete"], "board.off"),
+            (&["Ctrl", "A"], "board.pick-all"),
+            (&["Ctrl", "Z"], "board.undo"),
+            (&["Ctrl", "Shift", "Z"], "board.redo"),
+            (&["Q"], "help.lock"),
+        ];
+        crate::ui::modal_backdrop("board-help-back")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.help = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(crate::ui::menu_surface().p_4().w(px(340.0)).flex().flex_col().gap_1p5().children(KEYS.map(
+                |(keys, what)| {
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .text_sm()
+                        .text_color(theme::text())
+                        .child(t(what))
+                        .child(div().flex().flex_row().gap_1().children(keys.iter().map(|k| crate::ui::keycap(k))))
+                },
+            )))
+    }
+}
+
+/// Hears the pointer everywhere in the window, over the bars too. A drag goes on
+/// across them, and the buttons stay while it is on one.
+fn watch_pointer(view: gpui::WeakEntity<BoardView>) -> impl IntoElement {
+    crate::ui::on_window(move |window| {
+        let up = view.clone();
+        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, app| {
+            if phase == gpui::DispatchPhase::Capture {
+                let _ = view.update(app, |this, cx| this.moved(ev, cx));
+            }
+        });
+        window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, app| {
+            if phase == gpui::DispatchPhase::Capture && ev.button != MouseButton::Right {
+                let _ = up.update(app, |this, cx| {
+                    if this.drag.is_some() {
+                        this.let_go(cx);
+                    }
+                });
+            }
+        });
+    })
+}
+
+/// The drawing on an empty board.
+fn empty_picture(light: bool) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    use std::sync::{Arc, LazyLock};
+    type Drawn = LazyLock<Option<Arc<gpui::RenderImage>>>;
+    fn read(bytes: &[u8]) -> Option<Arc<gpui::RenderImage>> {
+        let mut image = image::load_from_memory(bytes).ok()?.into_rgba8();
+        // gpui takes the blue first.
+        image.pixels_mut().for_each(|p| p.0.swap(0, 2));
+        Some(Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)])))
+    }
+    static DARK: Drawn = LazyLock::new(|| read(include_bytes!("../assets/board/empty-dark.webp")));
+    static LIGHT: Drawn = LazyLock::new(|| read(include_bytes!("../assets/board/empty-light.webp")));
+    if light { LIGHT.clone() } else { DARK.clone() }
+}
+
+impl Render for BoardView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let plane = Self::plane(window);
+        let scale = window.scale_factor();
+        let r = self.rosier.read(cx);
+        if r.locked.is_some() {
+            // It closes in a moment, and nothing of it shows until then.
+            return div().id("board").size_full().bg(gpui::black());
+        }
+        self.rosier.update(cx, |r, cx| {
+            theme::set_light(r.light_scheme(window));
+            let b = &mut r.boards;
+            // What was just put there is in view, with all the rest if it was not.
+            if let Some(added) = b.show.take()
+                && let Some(around) = b.board.bounds(Some(&added))
+            {
+                let (x, y, w, h) = b.board.view.on_screen(around);
+                let in_view = x >= 0.0 && y >= 0.0 && x + w <= plane.0 && y + h <= plane.1;
+                if !in_view && let Some(all) = b.board.bounds(None) {
+                    b.board.view.show(all, plane);
+                }
+            }
+            r.read_board_pictures(plane, scale, cx);
+            r.boards.place = Some(window.bounds());
+        });
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
+        let awake = self.awake.elapsed() < AWAKE
+            || self.drag.is_some()
+            || self.menu
+            || self.writing.is_some()
+            || b.board.items().is_empty();
+        let near = |i: &&Item| {
+            let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+            x < plane.0 && y < plane.1 && x + w > 0.0 && y + h + NOTE_H > 0.0
+        };
+        let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(|i| self.item(i, cx)).collect();
+        let band = match &self.drag {
+            Some(Drag::Band { from, now, .. }) => {
+                let (x, y, w, h) = b.board.view.on_screen(between(*from, *now));
+                Some(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .bg(theme::accent_soft())
+                        .border_1()
+                        .border_color(theme::accent()),
+                )
+            }
+            _ => None,
+        };
+        let writing = self.writing.as_ref().and_then(|(what, input)| {
+            let (x, y) = match *what {
+                Writes::Name => return None,
+                Writes::Note(id) => {
+                    let i = b.board.item(id)?;
+                    let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+                    (x + w / 2.0 - 150.0, if i.source.is_some() { y + h + 2.0 } else { y })
+                }
+                Writes::Heading(at) => {
+                    let (x, y, ..) = b.board.view.on_screen((at.0, at.1, 0.0, 0.0));
+                    (x - 150.0, y - 18.0)
+                }
+            };
+            let at = (x.clamp(4.0, (plane.0 - 310.0).max(4.0)), y.clamp(4.0, (plane.1 - 44.0).max(4.0)));
+            let delete = matches!(what, Writes::Note(id) if b.board.item(*id).is_some_and(|i| !i.note.is_empty()));
+            Some(self.writing_box(input, 200.0, delete, cx).absolute().left(px(at.0)).top(px(at.1)))
+        });
+        let line = self.says.map(|(key, _)| t(key).to_string()).or_else(|| r.save_error.clone());
+        let deleted = b.deleted.as_ref().map(|(name, _)| {
+            div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
+                crate::ui::button("board-undelete")
+                    .h(px(26.0))
+                    .bg(theme::raised_active())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(t("board.undo"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.rosier.update(cx, |r, cx| r.bring_board_back(cx));
+                    })),
+            )
+        });
+        let says = (line.is_some() || deleted.is_some()).then(|| {
+            div().absolute().top(px(10.0)).left_0().w_full().flex().justify_center().child(
+                crate::ui::menu_surface()
+                    .px_3()
+                    .py_1p5()
+                    .text_sm()
+                    .text_color(theme::text())
+                    .children(line)
+                    .children(deleted),
+            )
+        });
+        let over_corner = self.corner_at(self.pointer, cx).map(|(_, c)| c);
+        let corner = match &self.drag {
+            Some(Drag::Size { corner, .. }) => Some(*corner),
+            None => over_corner,
+            _ => None,
+        };
+        let cursor = match corner {
+            Some(c) if c.right == c.bottom => CursorStyle::ResizeUpLeftDownRight,
+            Some(_) => CursorStyle::ResizeUpRightDownLeft,
+            None if matches!(self.drag, Some(Drag::View { .. })) => CursorStyle::ClosedHand,
+            None => CursorStyle::Arrow,
+        };
+        let some = !b.board.items().is_empty();
+        div()
+            .id("board")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .bg(theme::stage())
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                // The box itself empties with the first Esc.
+                if ev.keystroke.key == "escape" && this.writing.is_some() {
+                    this.finish_writing(false, cx);
+                    window.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(crate::ui_lock::watch_mouse(self.rosier.downgrade()))
+            .child(
+                div()
+                    .id("board-plane")
+                    .floats_as(|| "board-plane".into())
+                    .absolute()
+                    .top(px(BAR))
+                    .left_0()
+                    .w(px(plane.0))
+                    .h(px(plane.1))
+                    .overflow_hidden()
+                    .cursor(cursor)
+                    .on_mouse_down(MouseButton::Left, cx.listener(Self::pressed))
+                    .on_mouse_down(MouseButton::Middle, cx.listener(Self::pressed))
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.scrolled(ev, cx)))
+                    .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
+                        let (x, y) = point_of(ev.position);
+                        this.zoom(1.0 + ev.delta, (x, y - BAR), cx);
+                    }))
+                    .drag_over::<ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
+                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                        let near = this.view(cx).on_board(this.pointer);
+                        let sources = paths.paths().iter().map(|p| Source { path: p.clone(), page: None }).collect();
+                        this.rosier.update(cx, |r, cx| r.put_on_board(sources, Some(near), cx));
+                    }))
+                    .when(!some, |d| d.child(self.empty(plane)))
+                    .children(items)
+                    .children(band)
+                    .children(b.looking.map(|id| self.closer(id, plane, cx)))
+                    .children(writing)
+                    .children(says)
+                    .when(awake, |d| d.children(self.picked_bar(cx)))
+                    .when(awake && some && b.looking.is_none(), |d| d.child(self.zoom_bar(cx))),
+            )
+            .child(watch_pointer(cx.entity().downgrade()))
+            .child(self.bar(window, cx).when(!awake, |d| d.opacity(0.35)))
+            .when(self.menu, |d| d.child(self.name_menu(cx)))
+            .when(self.help, |d| d.child(self.help_card(cx)))
+            .children(crate::ui::resize_edges(window))
+    }
+}
+
+/// Opens the window, at `at` when it was open there before, and `above` others or not.
+pub fn open(
+    rosier: Entity<Rosier>,
+    at: Option<Bounds<Pixels>>,
+    pinned: bool,
+    cx: &mut App,
+) -> Task<Option<WindowHandle<BoardView>>> {
+    // On a screen that is there.
+    let on_screen = |b: &Bounds<Pixels>| cx.displays().iter().any(|d| d.bounds().intersects(b));
+    let bounds = at.filter(on_screen).unwrap_or_else(|| Bounds::centered(None, size(px(900.0), px(680.0)), cx));
+    let opening = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(gpui::TitlebarOptions { title: Some(TITLE.into()), ..crate::ui::titlebar_options() }),
+            window_decorations: Some(gpui::WindowDecorations::Client),
+            app_id: Some("rosier".into()),
+            window_min_size: Some(size(px(420.0), px(260.0))),
+            // It leaves the keys to the window that is worked in.
+            focus: false,
+            ..Default::default()
+        },
+        |window, cx| {
+            window.set_window_title(TITLE);
+            cx.new(|cx| BoardView::new(rosier, cx))
+        },
+    );
+    cx.spawn(async move |cx| {
+        let handle = opening.await.ok()?;
+        if pinned {
+            let _ = handle.update(cx, |_, window, cx| pip::set_above(window, TITLE, true, cx));
+        }
+        Some(handle)
+    })
+}

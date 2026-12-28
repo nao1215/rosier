@@ -327,6 +327,7 @@ fn view_of(r: &Rosier) -> Session {
         split: 1,
         split_side: false,
         in_player: false,
+        board: None,
         focused: 0,
         panes: Vec::new(),
         ..s

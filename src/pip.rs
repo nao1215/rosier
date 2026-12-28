@@ -378,7 +378,7 @@ pub fn open(
             // KWin finds this window by it (pin_on_kde): without it, PiP
             // was not kept above the main window on KDE.
             window.set_window_title(TITLE);
-            keep_above(window);
+            above(window, true);
             let view = cx.new(|cx| PipView::new(rosier, cx));
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
@@ -387,21 +387,38 @@ pub fn open(
     );
     cx.spawn(async move |cx| {
         let handle = opening.await.ok()?;
-        pin_on_kde();
-        #[cfg(target_os = "linux")]
-        if cx.update(|cx| cx.compositor_name()) == "X11" {
-            x11::keep_above();
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = cx;
+        cx.update(|cx| ask_above(TITLE, true, cx));
         Some(handle)
     })
+}
+
+/// Keeps the window titled `title` above others, or no longer, once it is up.
+pub(crate) fn set_above(window: &Window, title: &'static str, on: bool, cx: &App) {
+    above(window, on);
+    ask_above(title, on, cx);
+}
+
+/// Whether a window can be kept above others here. Wayland lets no app do it but on
+/// KDE Plasma.
+pub(crate) fn can_be_above(cx: &App) -> bool {
+    !cfg!(target_os = "linux") || cfg!(test) || cx.compositor_name() == "X11" || on_kde()
+}
+
+/// Asks the window manager on Linux.
+fn ask_above(title: &'static str, on: bool, cx: &App) {
+    pin_on_kde(title, on);
+    #[cfg(target_os = "linux")]
+    if cx.compositor_name() == "X11" {
+        x11::keep_above(title, on);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = cx;
 }
 
 /// Keeps the PiP window above the others on Windows and macOS. Opened as a
 /// normal window, it went behind the main window as soon as that was clicked,
 /// such as from its own Library button.
-fn keep_above(window: &Window) {
+fn above(window: &Window, on: bool) {
     // gpui's test windows panic on window_handle; the E2E pip scenario
     // checks this on real windows.
     #[cfg(all(any(windows, target_os = "macos"), not(test)))]
@@ -410,21 +427,22 @@ fn keep_above(window: &Window) {
         let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else { return };
         match handle.as_raw() {
             #[cfg(windows)]
-            RawWindowHandle::Win32(h) => native::topmost(h.hwnd.get()),
+            RawWindowHandle::Win32(h) => native::topmost(h.hwnd.get(), on),
             #[cfg(target_os = "macos")]
-            RawWindowHandle::AppKit(h) => native::floating(h.ns_view.as_ptr()),
+            RawWindowHandle::AppKit(h) => native::floating(h.ns_view.as_ptr(), on),
             _ => {}
         }
     }
     // Elsewhere: X11 is handled by x11::keep_above, KDE by pin_on_kde,
     // and other Wayland desktops let the user pin it.
     #[cfg(any(not(any(windows, target_os = "macos")), test))]
-    let _ = window;
+    let _ = (window, on);
 }
 
 #[cfg(all(windows, not(test)))]
 mod native {
     const HWND_TOPMOST: isize = -1;
+    const HWND_NOTOPMOST: isize = -2;
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOACTIVATE: u32 = 0x0010;
@@ -436,11 +454,19 @@ mod native {
 
     /// Puts the window in the topmost band, where it stays above windows
     /// that are not, the main one included.
-    pub fn topmost(hwnd: isize) {
+    pub fn topmost(hwnd: isize, on: bool) {
         // SAFETY: hwnd is a live window gpui just made; the call changes
         // only its place in the z order (no size, no move, no activation).
         unsafe {
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+            SetWindowPos(
+                hwnd,
+                if on { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            );
         }
     }
 }
@@ -460,7 +486,7 @@ mod native {
     }
 
     /// Raises the window holding `view` to the floating level.
-    pub fn floating(view: *mut c_void) {
+    pub fn floating(view: *mut c_void, on: bool) {
         // SAFETY: view is the NSView gpui just made for this window;
         // objc_msgSend is called through the exact type of each message
         // ([view window] returns an id, [window setLevel:] takes an
@@ -472,7 +498,7 @@ mod native {
                 std::mem::transmute(objc_msgSend as *const ());
             let window = window_of(view, sel_registerName(c"window".as_ptr()));
             if !window.is_null() {
-                set_level(window, sel_registerName(c"setLevel:".as_ptr()), FLOATING);
+                set_level(window, sel_registerName(c"setLevel:".as_ptr()), if on { FLOATING } else { 0 });
             }
         }
     }
@@ -489,15 +515,15 @@ mod x11 {
 
     /// Asks the window manager (EWMH _NET_WM_STATE_ABOVE) to keep the PiP
     /// window above the others, once it is mapped.
-    pub fn keep_above() {
+    pub fn keep_above(title: &'static str, on: bool) {
         // A test's window is on no screen.
         if cfg!(test) {
             return;
         }
-        std::thread::spawn(|| {
+        std::thread::spawn(move || {
             for _ in 0..20 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
-                if raise().unwrap_or(false) {
+                if raise(title, on).unwrap_or(false) {
                     return;
                 }
             }
@@ -505,7 +531,7 @@ mod x11 {
     }
 
     /// Sends the request when the window is listed. False while it is not.
-    fn raise() -> Result<bool, Box<dyn std::error::Error>> {
+    fn raise(title: &str, on: bool) -> Result<bool, Box<dyn std::error::Error>> {
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots[screen].root;
         let atom = |name: &str| -> Result<u32, Box<dyn std::error::Error>> {
@@ -521,14 +547,18 @@ mod x11 {
                 return Ok(false);
             }
             let t = conn.get_property(false, w, name, utf8, 0, 256)?.reply()?;
-            Ok(t.value == super::TITLE.as_bytes())
+            Ok(t.value == title.as_bytes())
         };
         let Some(window) = clients.value32().into_iter().flatten().find(|&w| ours(w).unwrap_or(false)) else {
             return Ok(false);
         };
         // _NET_WM_STATE_ADD = 1, from a normal application (source 1).
-        let event =
-            ClientMessageEvent::new(32, window, atom("_NET_WM_STATE")?, [1, atom("_NET_WM_STATE_ABOVE")?, 0, 1, 0]);
+        let event = ClientMessageEvent::new(
+            32,
+            window,
+            atom("_NET_WM_STATE")?,
+            [u32::from(on), atom("_NET_WM_STATE_ABOVE")?, 0, 1, 0],
+        );
         conn.send_event(false, root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, event)?;
         conn.flush()?;
         Ok(true)
@@ -540,7 +570,10 @@ mod x11 {
 pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gpui::App) {
     let rosier = rosier.downgrade();
     window.on_window_should_close(cx, move |_, cx| {
-        let pip = rosier.update(cx, |r, _| r.pip.take()).ok().flatten();
+        let (pip, board) = rosier.update(cx, |r, _| (r.pip.take(), r.board_ends())).unwrap_or_default();
+        if let Some(board) = board {
+            let _ = board.update(cx, |_, window, _| window.remove_window());
+        }
         if let Some(pip) = pip {
             let _ = pip.update(cx, |_, window, _| window.remove_window());
         }
@@ -550,9 +583,9 @@ pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gp
 
 /// The KWin script that keeps the window titled `title` above the others,
 /// on every desktop and out of the task bar.
-fn kwin_script(title: &str) -> String {
+fn kwin_script(title: &str, on: bool) -> String {
     format!(
-        "for (const w of workspace.windowList()) {{ if (w.caption === {title:?}) {{ w.keepAbove = true; w.onAllDesktops = true; w.skipTaskbar = true; }} }}"
+        "for (const w of workspace.windowList()) {{ if (w.caption === {title:?}) {{ w.keepAbove = {on}; w.onAllDesktops = {on}; w.skipTaskbar = {on}; }} }}"
     )
 }
 
@@ -563,21 +596,24 @@ fn script_id(reply: &str) -> Option<String> {
 }
 
 /// Asks KWin to keep the PiP window above others and on every desktop.
-fn pin_on_kde() {
+fn on_kde() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"))
+}
+
+fn pin_on_kde(title: &'static str, on: bool) {
     // A test's window is on no screen, and this would reach the desktop the
     // tests are run from.
     if cfg!(test) {
         return;
     }
-    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
-    if !kde {
+    if !on_kde() {
         return;
     }
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         // Give the compositor a moment to map the window.
         std::thread::sleep(std::time::Duration::from_millis(400));
         // KWin runs what the file holds, so nobody else may write it.
-        let Ok(script) = crate::loose_page::LoosePage::new(kwin_script(TITLE).as_bytes(), "js") else { return };
+        let Ok(script) = crate::loose_page::LoosePage::new(kwin_script(title, on).as_bytes(), "js") else { return };
         let call = |object: &str, method: &str, args: &[&str]| {
             std::process::Command::new("gdbus")
                 .args(["call", "--session", "--dest", "org.kde.KWin", "--object-path", object, "--method", method])
@@ -626,11 +662,11 @@ mod tests {
 
     #[test]
     fn the_kwin_script_pins_only_the_window_with_this_title() {
-        let s = kwin_script(TITLE);
+        let s = kwin_script(TITLE, true);
         assert!(s.contains("w.caption === \"Rosier PiP\""), "{s}");
         assert!(s.contains("w.keepAbove = true") && s.contains("w.onAllDesktops = true"), "{s}");
         // A quote in the title stays inside the string literal.
-        assert!(kwin_script("a\"b").contains("=== \"a\\\"b\""));
+        assert!(kwin_script("a\"b", false).contains("=== \"a\\\"b\""));
     }
 
     #[test]

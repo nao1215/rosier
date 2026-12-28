@@ -84,6 +84,9 @@ impl Writer {
             Mark::Recent(path, at) => db::set_recent(c, path, *at),
             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
             Mark::ForgetPrompts => db::forget_prompts(c),
+            Mark::Board(id, board) => db::boards::save(c, *id, board),
+            Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
+            Mark::BoardGone(id) => db::boards::delete(c, *id),
             Mark::Saved(tell) => {
                 let _ = tell.try_send(());
                 Ok(())

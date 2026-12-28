@@ -48,6 +48,16 @@ macro_rules! icons {
 }
 
 icons! {
+    Board => "board",
+    Undo => "undo",
+    Redo => "redo",
+    LockOpen => "lock-open",
+    Pin => "pin",
+    Note => "note",
+    Tidy => "tidy",
+    Several => "several",
+    ToFront => "to-front",
+    ToBack => "to-back",
     BookCrop => "book-crop",
     BookHalves => "book-halves",
     BookSharp => "book-sharp",

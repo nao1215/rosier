@@ -39,6 +39,8 @@ pub struct Session {
     pub split_side: bool,
     /// The player was on screen (not the library).
     pub in_player: bool,
+    /// Where the board's window is, when it is open.
+    pub board: Option<[i32; 4]>,
     pub focused: usize,
     /// One per pane; None for a pane showing nothing.
     pub panes: Vec<Option<PaneState>>,
@@ -277,6 +279,9 @@ impl Session {
         put("split", &self.split.to_string());
         put("side", if self.split_side { "1" } else { "0" });
         put("player", if self.in_player { "1" } else { "0" });
+        if let Some([x, y, w, h]) = self.board {
+            put("board", &format!("{x} {y} {w} {h}"));
+        }
         put("focused", &self.focused.to_string());
         for p in &self.panes {
             match p {
@@ -373,6 +378,10 @@ impl Session {
                 ("split", v) => s.split = v.parse().ok().filter(|n| [1, 2, 4].contains(n)).unwrap_or(s.split),
                 ("side", v) => s.split_side = v == "1",
                 ("player", v) => s.in_player = v == "1",
+                ("board", v) => {
+                    let at: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
+                    s.board = at.try_into().ok();
+                }
                 ("focused", v) => s.focused = v.parse().unwrap_or(0),
                 ("pane", "favorites") => s.panes.push(Some(PaneState::new(PaneSource::Favorites))),
                 ("pane", "empty") => s.panes.push(None),
@@ -490,6 +499,7 @@ mod tests {
             split: 1,
             split_side: false,
             in_player: false,
+            board: None,
             focused: 0,
             panes: Vec::new(),
         }
@@ -572,6 +582,7 @@ mod tests {
             split: 2,
             split_side: true,
             in_player: true,
+            board: Some([-40, 60, 900, 680]),
             focused: 1,
             panes: vec![
                 Some(PaneState {

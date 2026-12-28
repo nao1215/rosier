@@ -24,6 +24,8 @@ const BROWSE: &[(&[&str], &str)] = &[
     (&["Ctrl", ","], "settings.title"),
     (&["1", "2", "4"], "help.split"),
     (&["P"], "help.pip"),
+    (&["G"], "board.open"),
+    (&["Shift", "G"], "board.add"),
     (&["F11"], "help.full"),
 ];
 
@@ -63,6 +65,8 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["F"], "help.fav"),
     (&["Ctrl", "1–5"], "help.rate"),
     (&["P"], "help.pip"),
+    (&["G"], "board.open"),
+    (&["Shift", "G"], "board.add"),
     (&["F11"], "help.full"),
     (&["Esc"], "help.back"),
 ];
