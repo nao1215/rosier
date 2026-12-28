@@ -256,6 +256,7 @@ fit-sharp = Nitidez ao ampliar
 fit-turn = Girar à direita
 fit-mirror = Espelhar
 fit-gray = Preto e branco
+fit-gray-on = Preto e branco
 tip-fit = Como a imagem preenche o painel
 tip-book = Modo livro
 tip-bookmarks = Marcadores

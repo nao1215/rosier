@@ -256,6 +256,7 @@ fit-sharp = Accentuer à l’agrandissement
 fit-turn = Pivoter à droite
 fit-mirror = Miroir
 fit-gray = Noir et blanc
+fit-gray-on = Noir et blanc
 tip-fit = Comment l'image remplit le panneau
 tip-book = Vue livre
 tip-bookmarks = Signets

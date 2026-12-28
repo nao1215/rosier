@@ -256,6 +256,7 @@ fit-sharp = Enfocar al ampliar
 fit-turn = Girar a la derecha
 fit-mirror = Reflejar
 fit-gray = Blanco y negro
+fit-gray-on = Blanco y negro
 tip-fit = Cómo se ajusta la imagen al panel
 tip-book = Vista de libro
 tip-bookmarks = Marcadores

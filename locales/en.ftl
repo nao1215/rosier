@@ -256,6 +256,7 @@ fit-sharp = Sharpen when enlarged
 fit-turn = Turn right
 fit-mirror = Mirror
 fit-gray = Black and white
+fit-gray-on = Black and white
 tip-fit = How the picture fits the pane
 tip-book = Book view
 tip-bookmarks = Bookmarks

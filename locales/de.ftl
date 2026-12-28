@@ -256,6 +256,7 @@ fit-sharp = Beim Vergrößern schärfen
 fit-turn = Nach rechts drehen
 fit-mirror = Spiegeln
 fit-gray = Schwarzweiß
+fit-gray-on = Schwarzweiß
 tip-fit = Wie das Bild den Bereich füllt
 tip-book = Buchansicht
 tip-bookmarks = Lesezeichen

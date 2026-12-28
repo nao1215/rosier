@@ -423,6 +423,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | 0 | | Chosen fit or actual size |
 | X or the right mouse button, held | | Magnifier around the pointer (the wheel changes how much) |
 | Ctrl + R | | Turn the picture (with Shift, back) |
+| Shift + H | | Mirror the picture |
 | M | | Mute or unmute the pane |
 | Z | | Keep zoom for the next picture |
 | B | | Book view: one page or two (Shift + B shifts the pairs by a page) |

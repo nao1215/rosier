@@ -9,6 +9,7 @@ title: What rosier does
 - Show 1, 2 or 4 panes. Each has its own folder, slideshow, shuffle, sound and mute.
 - A picture fits, fills or stretches to its pane, or shows at actual size.
 - Panes can zoom and pan together, and share settings and steps, when you ask for it.
+- Turn a picture (Ctrl + R), mirror it (Shift + H) or see it in black and white. All three are in the menu that sets how a picture fits. rosier remembers the turn and the mirror for each picture, and never changes the file. Black and white stays on for the next pictures until you switch it off or close rosier.
 - An empty pane offers the folders and books you opened last.
 
 ## Board
@@ -18,6 +19,7 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Put a picture anywhere and drag a corner to size it. Ctrl + click picks several, and so does a drag from empty space. Tidy up lines them up in rows.
 - Compare opens two to four picked pictures in the panes, and Back returns to the board. Look closer (Enter) shows one of them large.
 - Sticky notes (N) come in five colors or as text alone. A note on a picture moves with it.
+- Turn (R), mirror (Shift + H) or see in black and white (B) the pictures you pick on the board. The viewer still shows them as before.
 - Videos play on the board, and comics and PDFs turn their pages there.
 - Move the board to a window of its own to keep it above other apps. Drag it back to the right edge of the main window to put it beside the library again. On Wayland, use the button for that.
 - The padlock (Z) keeps everything in place.

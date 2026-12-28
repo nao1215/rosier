@@ -11,10 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A board to lay pictures out on and compare them (#456). G opens it beside the library. Drag pictures, videos and books onto it, move them anywhere and size them by a corner. Sticky notes come in five colors or as text alone, and move with the picture they are on. Videos play on the board, and comics and PDFs turn their pages there.
 - Pick two to four pictures on the board and press Compare to see them in the panes. Back returns to the board.
 - The board can go to a window of its own, above other apps, and back. You can keep several boards, and rosier saves them as you go.
+- Pictures can be mirrored and seen in black and white (#458). Both are in the menu that sets how a picture fits, next to the turn that only Ctrl + R did before. On the board they change the pictures you pick.
 - Ctrl + click and Shift + click pick several tiles in the library, to drag them to the board together.
 
 ### Changed
 
+- The menus in the viewer's top bar have a small drawing on every line, and the chosen one is colored.
 - The button for the sidebar is at the top right of the window, beside the one for the board.
 
 - The info panel gives the settings of an AI-generated picture a line each (#422). They are the model, LoRAs, seed, steps, CFG and sampler, and a click copies a line. They used to be one block of text.
