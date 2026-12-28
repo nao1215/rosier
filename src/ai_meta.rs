@@ -117,8 +117,9 @@ pub fn read(path: &Path) -> Option<Generation> {
 /// (`query::fold`), empty without one. None when the file cannot be opened now.
 ///
 /// It is read for every picture of a library, so a PNG is read only up to its
-/// pixels, where every generator known here writes the prompt. The rest of the
-/// file, nearly all of it, made reading a library many times slower.
+/// pixels, where every generator known here writes the prompt, and at its end, where
+/// some programs put it when they save the picture again. The rest of the file, nearly
+/// all of it, made reading a library many times slower.
 pub fn searched(path: &Path) -> Option<String> {
     let Some(g) = read_up_to(path, PngPart::BeforePixels) else {
         return std::fs::File::open(path).is_ok().then(String::new);
@@ -144,7 +145,10 @@ enum PngPart {
 
 fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
     if is_png(path) {
-        return png_text(path, part).and_then(|text| from_png_text(&text)).or_else(|| from_png_text(&in_pixels(path)?));
+        return png_text(path, part)
+            .and_then(|text| from_png_text(&text))
+            .or_else(|| from_png_text(&text_at_end(path).filter(|_| part == PngPart::BeforePixels)?))
+            .or_else(|| from_png_text(&in_pixels(path)?));
     }
     if reads_exif_comment(path) {
         return from_comment(&user_comment(path)?);
@@ -193,14 +197,49 @@ pub fn shown(text: &str) -> String {
 fn png_text(path: &Path, part: PngPart) -> Option<Vec<(String, String)>> {
     let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
     let mut reader = png::Decoder::new(file).read_info().ok()?;
-    let wanted = |k: &str| KEYWORDS.contains(&k);
     // Text chunks may come after the image data too (NovelAI's Comment,
     // after its Description), which `read_info` stops before: read to the
     // end, so a prompt split around the image data is read whole.
     if part == PngPart::Whole {
         let _ = reader.finish();
     }
-    let info = reader.info();
+    Some(text_chunks(reader.info()))
+}
+
+/// The text chunks at the end of the PNG at `path`, looked for in its last bytes alone.
+fn text_at_end(path: &Path) -> Option<Vec<(String, String)>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    /// Far more than a prompt with its settings.
+    const TAIL: u64 = 64 << 10;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).ok()?;
+    // From a text chunk on it is chunk after chunk to the end. The same letters in the
+    // pixels lead elsewhere.
+    let to_the_end = |mut at: usize| loop {
+        let long = u32::from_be_bytes(*tail.get(at..)?.first_chunk()?) as usize;
+        match tail.get(at + 4..at + 8)? {
+            b"IEND" => return (at + 12 == tail.len()).then_some(at),
+            // One before the pixels, of a small file.
+            b"IDAT" => return None,
+            _ => {}
+        }
+        at = at.checked_add(long)?.checked_add(12)?;
+    };
+    let texts_from = |at: &usize| matches!(&tail[at + 4..at + 8], b"tEXt" | b"zTXt" | b"iTXt");
+    let from = (0..tail.len().saturating_sub(7)).filter(texts_from).find_map(|at| Some(at..to_the_end(at)?))?;
+    // Read as those of a picture of one pixel, before its data.
+    let small = [&ONE_PIXEL[..], &tail[from], b"\0\0\0\0IDAT\x35\xaf\x06\x1e"].concat();
+    Some(text_chunks(png::Decoder::new(std::io::Cursor::new(small)).read_info().ok()?.info()))
+}
+
+/// The start of a gray PNG of one pixel.
+const ONE_PIXEL: &[u8; 33] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0\x3a\x7e\x9b\x55";
+
+fn text_chunks(info: &png::Info) -> Vec<(String, String)> {
+    let wanted = |k: &str| KEYWORDS.contains(&k);
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
         .iter()
@@ -223,7 +262,7 @@ fn png_text(path: &Path, part: PngPart) -> Option<Vec<(String, String)>> {
             out.push((t.keyword.clone(), text));
         }
     }
-    Some(out)
+    out
 }
 
 /// What NovelAI starts the copy in the pixels with.
@@ -865,6 +904,7 @@ mod tests {
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
+        assert_eq!(searched(&path).as_deref(), Some("afox"), "the search finds what the panel shows");
         // With another text chunk before the image data (right after the
         // 8-byte signature and the 25-byte IHDR), the one after is read too.
         let body = b"tEXtSoftware\0some tool".to_vec();
@@ -875,6 +915,12 @@ mod tests {
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
+        assert_eq!(searched(&path).as_deref(), Some("afox"));
+        // Cut anywhere, it never panics.
+        for n in 0..png.len() {
+            std::fs::write(&path, &png[..n]).unwrap();
+            let _ = searched(&path);
+        }
     }
 
     /// The search reads a PNG only up to its pixels. Here nothing follows them,
