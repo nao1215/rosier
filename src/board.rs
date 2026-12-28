@@ -124,7 +124,8 @@ impl View {
 
     /// Shows all of `r` in a window of `size`, no larger than it is.
     pub fn show(&mut self, (x, y, w, h): Rect, size: (f32, f32)) {
-        let margin = 48.0;
+        // With room for the note under the lowest picture.
+        let margin = 72.0;
         let fit = ((size.0 - margin) / w.max(1.0)).min((size.1 - margin) / h.max(1.0));
         self.zoom = fit.clamp(ZOOM.0, 1.0);
         (self.x, self.y) = (x + w / 2.0 - size.0 / 2.0 / self.zoom, y + h / 2.0 - size.1 / 2.0 / self.zoom);

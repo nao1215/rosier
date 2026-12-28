@@ -291,9 +291,10 @@ scenarios:
       - move: [452, 22]
         window: active
       - wait: {delay: 300ms}
+      - wait: {delay: 700ms}
       - shot: menu
       # New board.
-      - click: [100, 105]
+      - click: [100, 131]
         window: active
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [450, 20]
@@ -305,7 +306,9 @@ scenarios:
       - click: [45, 21]
         window: active
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - click: [100, 95]
+      - wait: {delay: 700ms}
+      - shot: two-boards
+      - click: [100, 134]
         window: active
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [450, 20]
@@ -398,3 +401,69 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
       - shot: page-panes
+
+  # From a picture in the viewer the board is one press away, and the plus puts
+  # what the panes show on it.
+  - name: board-viewer
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: '2'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, "${top} + 30"]
+      - move: [642, "${top} + 32"]
+      - wait: {delay: 500ms}
+      - shot: buttons
+
+  # Everything with the keys alone, and a note in Japanese.
+  - name: board-keys
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: right
+      - key: right
+      - key: shift-g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: n
+        window: active
+      - type: "目の色と光"
+        window: active
+      - key: enter
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [900, 12]
+      - key: right
+      - key: shift-g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: tab
+        window: active
+      - key: tab
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 5s}
+      - shot: noted
+      - key: enter
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: right
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: closer
+      - key: esc
+        window: active
+      - key: ctrl-a
+        window: active
+      - key: p
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: panes
