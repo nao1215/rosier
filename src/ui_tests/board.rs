@@ -95,6 +95,11 @@ impl Open {
         self.settle();
     }
 
+    /// The folder of the test, as the library names it. On macOS that is another path.
+    fn root(&self) -> PathBuf {
+        crate::media::canonical_or_original(&self.h._dir.0)
+    }
+
     fn keys(&mut self, keys: &str) {
         let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
         self.board.simulate_keystrokes(&keys);
@@ -749,7 +754,7 @@ fn boards_are_switched_deleted_and_brought_back(cx: &mut TestAppContext) {
 fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     use crate::app::boards::Shows;
     let mut b = open(cx);
-    let (file, away) = (b.h._dir.0.join("Pictures/Out/a.png"), b.h._dir.0.join("Pictures/away.png"));
+    let (file, away) = (b.root().join("Pictures/Out/a.png"), b.root().join("Pictures/away.png"));
     picture(&file, 40, 30, 1);
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], cx));
     let shows = |r: &Rosier| r.boards.pictures.get(&1).map(|p| p.shows);
@@ -1221,7 +1226,7 @@ fn looking_closer_changes_nothing_unseen(cx: &mut TestAppContext) {
 fn the_board_follows_its_files(cx: &mut TestAppContext) {
     use crate::app::boards::Shows;
     let mut b = open(cx);
-    let (file, away) = (b.h._dir.0.join("Pictures/Out/a.png"), b.h._dir.0.join("Pictures/away.png"));
+    let (file, away) = (b.root().join("Pictures/Out/a.png"), b.root().join("Pictures/away.png"));
     picture(&file, 40, 30, 1);
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], cx));
     let wait = |b: &mut Open, want: Shows| {
@@ -1565,7 +1570,7 @@ fn a_spread_of_a_folder_goes_on_whole(cx: &mut TestAppContext) {
 #[gpui::test]
 fn three_hundred_pictures_are_one_drop(cx: &mut TestAppContext) {
     let mut b = open(cx);
-    let dir = b.h._dir.0.join("Pictures/many");
+    let dir = b.root().join("Pictures/many");
     let files: Vec<_> = (0..300u32).map(|k| dir.join(format!("{k:03}.png"))).collect();
     for (k, f) in files.iter().enumerate() {
         picture(f, 30 + (k as u32 % 9) * 8, 40, k as u8);
