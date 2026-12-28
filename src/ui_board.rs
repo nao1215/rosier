@@ -1372,7 +1372,7 @@ impl BoardView {
         cx: &Context<Self>,
     ) -> AnyElement {
         let says = match shows {
-            _ if hidden => Some("board.hidden"),
+            _ if hidden => self.rosier.read(cx).kept_off_board(source),
             Shows::Missing => Some("board.missing"),
             Shows::Another => Some("board.another"),
             Shows::Broken => Some("board.unreadable"),
@@ -1420,7 +1420,7 @@ impl BoardView {
     /// The board with nothing on it, which shows what can be done with one.
     fn empty(&self, plane: (f32, f32)) -> Div {
         let light = theme::is_light();
-        let w = (plane.0 - 60.0).min(860.0).min((plane.1 - 130.0) * 900.0 / 480.0).max(120.0);
+        let w = (plane.0 - 60.0).min(860.0).min((plane.1 - 130.0) * 928.0 / 470.0).max(120.0);
         div()
             .absolute()
             .top_0()
@@ -1431,30 +1431,15 @@ impl BoardView {
             .items_center()
             .justify_center()
             .gap_4()
-            .children(empty_picture(light).map(|p| gpui::img(p).w(px(w)).h(px(w * 480.0 / 900.0))))
+            .children(empty_picture(light).map(|p| gpui::img(p).w(px(w)).h(px(w * 470.0 / 928.0))))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(t("board.drop-here")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
-                            .text_sm()
-                            .text_color(theme::text_dim())
-                            .child(t("board.from-library")),
-                    ),
+                div().flex().flex_col().items_center().gap_1().child(
+                    div()
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(t("board.from-library")),
+                ),
             )
     }
 
@@ -1784,12 +1769,7 @@ impl Render for BoardView {
                         let (x, y) = point_of(ev.position);
                         this.zoom(1.0 + ev.delta, (x, y - BAR), cx);
                     }))
-                    .drag_over::<ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
-                    .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                        let near = this.view(cx).on_board(this.pointer);
-                        let sources = paths.paths().iter().map(|p| Source { path: p.clone(), page: None }).collect();
-                        this.rosier.update(cx, |r, cx| r.put_on_board(sources, Some(near), cx));
-                    }))
+                    .on_drop(cx.listener(|this, _: &ExternalPaths, _, cx| this.say("board.only-library", cx)))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)
                     .children((b.looking.is_none()).then(|| self.frames(cx)).into_iter().flatten())
