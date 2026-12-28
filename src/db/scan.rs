@@ -176,6 +176,8 @@ fn known_in_another_case(conn: &Connection, source: i64, path: &Path) -> Result<
 /// differ in case only. The folders it is in may be what changed.
 fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<()> {
     conn.prepare_cached("UPDATE item SET path = ?2 WHERE id = ?1")?.execute(params![id, path_blob(new)])?;
+    conn.prepare_cached("INSERT INTO case_renames (one, n) VALUES (1, 1) ON CONFLICT(one) DO UPDATE SET n = n + 1")?
+        .execute([])?;
     // What an earlier file of the new name left (a folder removed keeps turns
     // and bookmarks by path) gives way to the file's own.
     for table in super::BY_PATH {
@@ -240,7 +242,7 @@ fn own_device(dir: &Path) -> Option<bool> {
 }
 
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
-fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
+pub(crate) fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
     let newest = newest_item(conn)?;
     sync_scan_since(conn, src, ignore_case, newest, media::scan(&src.path), &own_device)
 }

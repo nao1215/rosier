@@ -745,6 +745,37 @@ fn a_file_another_rosier_found_first_shows(cx: &mut TestAppContext) {
     assert!(shown.is_some(), "the file the other one found is missing here");
 }
 
+/// A book renamed in case only, which another rosier found first, keeps the
+/// bookmarks and takes those made here after under its new name.
+#[gpui::test]
+fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h.read(|r| r.lib.sources[0].path.clone());
+    let (old, new) = (dir.join("Comic.cbz"), dir.join("COMIC.cbz"));
+    crate::book::tests::zip_of(&old, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&old).filter(|_| !r.indexing)).is_some());
+    h.update(|r, _| {
+        r.lib.bookmarks.set(&old, Some(std::collections::BTreeSet::from([1])));
+        r.save(crate::app::Mark::Bookmarks(old.clone(), vec![(1, true)]));
+        r.hold_rescans = true;
+    });
+    h.settle();
+    std::fs::rename(&old, &new).unwrap();
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
+    assert_eq!(found.renamed.len(), 1);
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let i = h.wait_for(|r| r.lib.find(&new).filter(|_| !r.indexing));
+    assert!(i.is_some(), "the new name is not known here");
+    assert!(
+        h.read(|r| r.lib.bookmarks.get(&new).is_some_and(|b| b.contains(&1)) && r.lib.bookmarks.get(&old).is_none())
+    );
+}
+
 /// When one of two folders cannot be saved to the database, the other's new
 /// file shows, with the error, instead of staying in the database alone.
 #[gpui::test]

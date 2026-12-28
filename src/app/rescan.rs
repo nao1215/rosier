@@ -108,6 +108,14 @@ impl ReadAgain {
                 }
             }
             total.changed_ids.extend(over.iter().map(|e| e.id));
+            // Those the other rosier found renamed in case take along what is
+            // kept here by path. Saved under the old name, it was lost.
+            let known: HashSet<PathBuf> = total.renamed.iter().map(|(_, to)| to.clone()).collect();
+            let renamed = items.iter().filter(|e| !known.contains(&e.path)).filter_map(|e| {
+                let was = was.get(&e.id).filter(|w| w.path != e.path && db::same_but_case(&w.path, &e.path))?;
+                Some((was.path.clone(), e.path.clone()))
+            });
+            total.renamed.extend(renamed);
             let index = Index::build(&sources, crate::library::with_visit(items, looking.entries()));
             Some((index, stamp, hidden))
         };
