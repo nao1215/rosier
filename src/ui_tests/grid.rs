@@ -1205,3 +1205,28 @@ fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     });
     assert_eq!(h.read(|r| r.panes[0].items.clone()), vec![a, c]);
 }
+
+/// How long a frame takes with many folders in the sidebar and without it. Not a check.
+#[gpui::test]
+#[ignore = "prints times"]
+fn time_a_frame_with_many_folders(cx: &mut TestAppContext) {
+    let dir = TempDir::new("many-folders");
+    let src = dir.0.join("Pictures");
+    for k in 0..2000 {
+        let to = src.join(format!("Series {k:04}/a.jpg"));
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(&to, b"x").unwrap();
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 2000 && !r.indexing).then_some(())).is_some());
+    for shown in [true, false, true, false] {
+        h.update(|r, _| r.sidebar_visible = shown);
+        h.settle();
+        let began = Instant::now();
+        for _ in 0..50 {
+            h.cx.update(|window, _| window.refresh());
+            h.cx.update(|window, cx| _ = window.draw(cx));
+        }
+        eprintln!("sidebar {shown}: {:.2} ms a frame", began.elapsed().as_secs_f64() * 20.0);
+    }
+}
