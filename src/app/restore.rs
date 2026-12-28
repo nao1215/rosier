@@ -131,6 +131,9 @@ impl Rosier {
             let was = Session::parse(&self.saved_session, self.session());
             (now.board, now.board_side) = (was.board, was.board_side);
         }
+        if let Some(at) = self.boards.waits {
+            (now.board, now.board_side.apart) = (Some(at), true);
+        }
         // While pictures of the board have the panes, what was there before is what
         // comes back.
         if self.boards.before.is_some() {

@@ -988,7 +988,10 @@ impl Rosier {
     /// Does not put the last session's panes back, as files given open in place of
     /// them.
     fn leave_last_session(&mut self) {
-        if self.restore.take().is_some() {
+        if let Some(s) = self.restore.take() {
+            // The board's window would lie over the file that was asked for. It waits for
+            // the next start, and the board beside the library comes with that.
+            (self.boards.waits, self.boards.dock_waits) = (s.board, s.board_side.open && !s.board_side.apart);
             self.not_back = self.panes_before.keys().copied().collect();
         }
     }
@@ -2367,6 +2370,7 @@ impl Render for Rosier {
         crate::optrace::frame(window, cx);
         self.blur_thumbs(cx);
         self.take_thumbs(None, cx);
+        self.rest_board_plays();
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };

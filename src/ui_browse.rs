@@ -871,29 +871,34 @@ impl Rosier {
         const SLIP: f32 = 10.0;
         let (image, view) = (self.thumbs.get(i).cloned(), cx.entity().downgrade());
         let own = file.clone();
-        let paths = self.dragged_with(file);
-        let many = paths.len();
-        d.on_drag(TileDrag { own: file.to_path_buf(), paths }, move |tile, _, window, app| {
-            let dragged = (tile.paths.clone(), image.clone());
-            let _ = view.update(app, |this, cx| {
-                this.boards.dragged = Some(dragged);
+        d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
+            let dragged = view.update(app, |this, cx| {
+                let all = this.dragged_with(&tile.own);
+                let many = all.len();
+                this.boards.dragged = Some((all, image.clone()));
                 cx.notify();
+                many
             });
+            let many = dragged.unwrap_or(1);
             app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id() })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
             let by = window.mouse_position() - this.tile_pressed_at;
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
-                this.open_tile(&own, cx);
+                this.tile_clicked(&own, window.modifiers(), cx);
             }
         }))
     }
 
     /// What is dragged with the tile of `file`, which is all picked when it is one of
-    /// them. They come in the order of the library.
+    /// them. It is the first, which goes where it is let go of, and the others come in the
+    /// order of the library.
     fn dragged_with(&self, file: &Path) -> Vec<std::path::PathBuf> {
-        if self.tiles_picked.contains(file) { self.picked_tiles() } else { vec![file.to_path_buf()] }
+        let mut all = if self.tiles_picked.contains(file) { self.picked_tiles() } else { Vec::new() };
+        all.retain(|p| p != file);
+        all.insert(0, file.to_path_buf());
+        all
     }
 
     /// The files of the tiles picked that are shown, in their order.

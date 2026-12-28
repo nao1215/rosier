@@ -73,6 +73,7 @@ impl Rosier {
                 self.recompute_shown();
                 self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
                 self.selected = None;
+                self.pick_no_tiles();
             }
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
@@ -118,8 +119,15 @@ impl Rosier {
             self.month_shown = (None, None);
             self.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
             self.selected = None;
+            self.pick_no_tiles();
         }
         cx.notify();
+    }
+
+    /// Lets go of the tiles picked, which the list may not have any more.
+    fn pick_no_tiles(&mut self) {
+        self.tiles_picked.clear();
+        self.tiles_from = None;
     }
 
     /// Opens the sidebar folders between `dir` and its source, so `dir` is
