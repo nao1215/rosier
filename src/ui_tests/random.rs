@@ -379,6 +379,16 @@ fn in_a_series(r: &Rosier, ix: usize) -> bool {
 fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     // A file deleted just before is found gone first.
     h.wait_for(|r| (!r.indexing).then_some(()));
+    // A paused video just sought past its end goes on to the next file, which mpv
+    // tells a moment later.
+    let films = |r: &Rosier| r.panes.iter().any(|p| p.paused && p.video.is_some());
+    for _ in 0..20 {
+        if !h.read(films) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        h.settle();
+    }
     // Saved as the app does when it quits, and looked at in the same moment.
     let (looked, before) = h.update(|r, _| {
         r.save_video_places();
