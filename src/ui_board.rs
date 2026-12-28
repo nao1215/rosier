@@ -202,6 +202,8 @@ pub struct BoardView {
     more: bool,
     help: bool,
     writing: Option<(Writes, Field)>,
+    /// The name is written, and a press is under way that is not in its box.
+    leaves_name: bool,
     /// The writing ended in this box. If that had the keys, the board has them again.
     keys_back: Option<FocusHandle>,
     /// The keys are to go to the board, whoever has them.
@@ -300,6 +302,7 @@ impl BoardView {
             more: false,
             help: false,
             writing: None,
+            leaves_name: false,
             keys_back: None,
             asked_for_keys: false,
             revealed: None,
@@ -410,13 +413,22 @@ impl BoardView {
     /// Gives the keys to what is pressed on the board, also by a button that keeps the
     /// press to itself. A note that is written goes on.
     fn takes_keys(&self, cx: &Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
-        cx.listener(|this, _: &MouseDownEvent, window, cx| match &this.writing {
+        cx.listener(|this, ev: &MouseDownEvent, window, cx| match &this.writing {
             None => window.focus(&this.focus, cx),
-            Some((_, field @ Field::Note(_))) => {
+            // The name is done with a press of the left button outside of its box, whatever
+            // is pressed there, and goes on with the other buttons.
+            Some((_, Field::Name(_))) if ev.button == MouseButton::Left => {
+                this.leaves_name = true;
+                cx.defer_in(window, |this, _, cx| {
+                    if std::mem::take(&mut this.leaves_name) {
+                        this.finish_writing(true, cx);
+                    }
+                });
+            }
+            Some((_, field)) => {
                 window.focus(&field.focus(cx), cx);
                 window.prevent_default();
             }
-            Some((_, Field::Name(_))) => {}
         })
     }
 
