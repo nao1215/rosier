@@ -65,7 +65,7 @@ pub(super) fn note_place(
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
     let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
-    if lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.path == path)) {
+    if lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path))) {
         return None;
     }
     // A seek settles some milliseconds from where it was sent.

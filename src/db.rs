@@ -179,9 +179,7 @@ CREATE TABLE IF NOT EXISTS board (
     x      REAL NOT NULL DEFAULT 0,
     y      REAL NOT NULL DEFAULT 0,
     zoom   REAL NOT NULL DEFAULT 1,
-    locked INTEGER NOT NULL DEFAULT 0,
-    -- Goes up with every change of what lies on it, for another rosier to see.
-    rev    INTEGER NOT NULL DEFAULT 0
+    locked INTEGER NOT NULL DEFAULT 0
 );
 -- What lies on each, `z` from the back to the front. A heading has no path. The
 -- size and time are the file's when it was put there.
@@ -249,7 +247,6 @@ fn migrate(conn: &Connection) -> Result<()> {
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
     // Books read to their end.
-    add_column(conn, "board", "rev")?;
     add_column(conn, "watch", "finished")?;
     // These say when they were taken, which rosier could not read up to
     // 0.18.0: those noted as without a date are looked at once more.

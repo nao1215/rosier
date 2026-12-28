@@ -422,5 +422,6 @@ board-pick-all = 全選
 board-return = 返回
 board-shown = 正在顯示畫板中的 { $n } 張
 board-unread = 現在無法讀取畫板，正在重試
+board-elsewhere = 畫板已在另一個 Rosier 中開啟
 board-unsaved = 尚未儲存
 board-there = 已在畫板上

@@ -425,5 +425,6 @@ board-pick-all = Elegir todas
 board-return = Volver
 board-shown = { $n } del tablero
 board-unread = Ahora no se puede leer el tablero. Se vuelve a intentar
+board-elsewhere = Los tableros están abiertos en otro Rosier
 board-unsaved = Aún sin guardar
 board-there = Ya está en el tablero

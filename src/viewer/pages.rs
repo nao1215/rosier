@@ -772,6 +772,8 @@ impl Rosier {
                 if let Some(page) = asked {
                     p.page = p.shown_page(page);
                     (p.scroll, p.end_seen) = (0.0, true);
+                    // Once. Opened again, it is where the user went from there.
+                    p.compared.iter_mut().for_each(|c| c.page = None);
                 } else if let Some(back) = p.back_at.take() {
                     p.page = p.page_back_at(back.at);
                     p.scroll = back.scroll;
@@ -924,7 +926,7 @@ impl Rosier {
     /// Turns book view on or off for the folder or book in pane `ix`, or gives
     /// it another layout. It is remembered for that folder or book.
     pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<crate::book::Layout>, cx: &mut Context<Self>) {
-        if let Some(compared) = &mut self.panes[ix].compared {
+        if let Some(compared) = self.panes.get_mut(ix).and_then(|p| p.compared.as_mut()) {
             compared.alone = false;
         }
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };

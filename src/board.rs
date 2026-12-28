@@ -310,6 +310,11 @@ impl Board {
         true
     }
 
+    /// The items as they are to be kept, which is without a drag that is not over.
+    pub fn settled(&self) -> &[Item] {
+        self.before_drag.as_deref().unwrap_or(&self.items)
+    }
+
     /// Whether a drag is under way.
     pub fn dragging(&self) -> bool {
         self.before_drag.is_some()

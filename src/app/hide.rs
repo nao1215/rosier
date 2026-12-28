@@ -307,7 +307,7 @@ impl Rosier {
             let files: Vec<Option<usize>> = files.iter().map(|f| f.filter(of_it)).collect();
             let Some(ix) = self.pane_with(queue) else {
                 // Set aside since, it has the list it comes back with.
-                if let Some(aside) = self.set_aside.get_mut(&queue.place).filter(|a| queue.is_of(&a.pane)) {
+                if let Some(aside) = self.aside_from(queue.place, |p| queue.is_of(p)) {
                     let p = &mut aside.pane;
                     let (items, order) = with_back(p, queue, &files);
                     let at = p.current().and_then(|i| items.iter().position(|&k| k == i));

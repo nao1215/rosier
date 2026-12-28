@@ -425,5 +425,6 @@ board-pick-all = Scegli tutte
 board-return = Indietro
 board-shown = { $n } dalla bacheca
 board-unread = Ora la bacheca non si può leggere. Nuovo tentativo in corso
+board-elsewhere = Le bacheche sono aperte in un altro Rosier
 board-unsaved = Non ancora salvato
 board-there = È già sulla bacheca

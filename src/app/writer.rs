@@ -3,12 +3,37 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::Mark;
 use crate::db;
 
 /// A mark and the file it is of, for one kept by the file's number.
 pub(super) type Given = (Mark, Option<PathBuf>);
+
+/// How the boards given to be saved fare.
+#[derive(Debug, Default)]
+pub(crate) struct Saving {
+    waiting: AtomicUsize,
+    /// The last one could not be saved, and waits no more.
+    failed: AtomicBool,
+}
+
+impl Saving {
+    pub(crate) fn gave(&self) {
+        self.waiting.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn done(&self, saved: bool) {
+        self.failed.store(!saved, Ordering::Release);
+        self.waiting.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Whether some are still to be saved.
+    pub(crate) fn owes(&self) -> bool {
+        self.waiting.load(Ordering::Acquire) > 0 || self.failed.load(Ordering::Acquire)
+    }
+}
 
 /// Saves marks in the order given. One that finds the database out of reach
 /// waits, with all after it, to be tried again.
@@ -26,12 +51,11 @@ impl Writer {
     pub(super) fn give(&mut self, given: Given) {
         // A board is given whole, so that the last of several that wait is all of
         // them. A drive that is away for hours does not have one for every change.
-        if let (Mark::Board(id, _, known), _) = &given
-            && let Some((Mark::Board(last, ..), _)) = self.waiting.back()
-            && last == id
+        if let (Mark::Board(id, ..), _) = &given
+            && let Some(at) = self.waiting.iter().rposition(|(m, _)| matches!(m, Mark::Board(last, ..) if last == id))
+            && let Some((Mark::Board(_, _, saving), _)) = self.waiting.remove(at)
         {
-            self.waiting.pop_back();
-            known.wrote();
+            saving.done(true);
         }
         self.waiting.push_back(given);
     }
@@ -48,10 +72,10 @@ impl Writer {
         while let Some((mark, file)) = self.waiting.pop_front() {
             let done = self.save_one(&mark, file.as_ref());
             let again = done.as_ref().is_err_and(passes);
-            if let Mark::Board(_, _, known) = &mark
+            if let Mark::Board(_, _, saving) = &mark
                 && !again
             {
-                known.wrote();
+                saving.done(done.is_ok());
             }
             let Err(e) = done else { continue };
             wrong.push(format!("{e:#}"));
@@ -100,7 +124,7 @@ impl Writer {
             Mark::Recent(path, at) => db::set_recent(c, path, *at),
             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
             Mark::ForgetPrompts => db::forget_prompts(c),
-            Mark::Board(id, board, known) => db::boards::save(c, *id, board, known),
+            Mark::Board(id, board, _) => db::boards::save(c, *id, board),
             Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
             Mark::BoardGone(id) => db::boards::delete(c, *id),
             Mark::Saved(tell) => {

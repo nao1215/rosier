@@ -545,7 +545,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
         let id = b.h.read(|r| r.boards.current().unwrap());
         let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
-        assert_eq!(kept.0.items(), b.items(), "{done:?}");
+        assert_eq!(kept.items(), b.items(), "{done:?}");
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
         let mut b = b.restart(cx);
         assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done:?}");
@@ -828,13 +828,13 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
         r.board_goes_private(cx);
         (r.boards, r.db_path) = (Default::default(), away.join("no").join("r.db"));
         r.have_board();
-        assert!(r.boards.unread);
+        assert!(r.boards.unread.is_some());
         r.put_on_board(vec![Source { path: "/x.png".into(), page: None }], None, cx);
         r.on_board(|b| b.board.add_heading("lost", (0.0, 0.0), (9.0, 9.0)).is_some(), cx);
         assert!(r.boards.board.items().is_empty());
         r.db_path = db;
         r.look_after_board(cx);
-        assert!(!r.boards.unread);
+        assert!(r.boards.unread.is_none());
     });
     assert_eq!(b.items(), was);
 }
@@ -932,33 +932,46 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, file.canonicalize().unwrap());
 }
 
-/// Another rosier changes the board that shows here. Both keep what each did.
+/// One rosier at a time has the boards. The other says so, puts nothing on one, and
+/// has them once the first lets go, with all that was done there.
 #[gpui::test]
-fn two_rosiers_share_a_board(cx: &mut TestAppContext) {
-    let mut b = open(cx);
-    b.put(&["trip/img_0.jpg", "trip/img_1.jpg"]);
-    let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
-    let id = b.h.read(|r| r.boards.current().unwrap());
-    let (mut other, known) = crate::db::boards::load(&conn, id).unwrap().unwrap();
-    other.set_note(1, "from the other", 0.0);
-    crate::db::boards::save(&conn, id, &other, &known).unwrap();
-    // Looked around here before the other's change is seen.
-    b.keys("+ +");
-    let view = b.h.read(|r| r.boards.board.view);
-    b.h.update(|r, _| r.save_board_view());
-    b.h.settle();
-    b.h.update(|r, cx| r.look_after_board(cx));
-    b.settle();
+fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let db = h.read(|r| r.db_path.clone());
+    let other = crate::cli::boards_lock(&db).unwrap();
+    h.keys("g");
+    let picture = h.read(|r| Source { path: r.lib.sources[0].path.join("trip/img_0.jpg"), page: None });
+    h.update(|r, cx| r.put_on_board(vec![picture], None, cx));
+    h.settle();
+    assert!(h.read(|r| r.boards.window.is_none() && r.boards.board.items().is_empty() && !r.boards.private()));
+    let conn = crate::db::open(&db).unwrap();
+    let mut board = crate::board::Board::default();
+    board.add_heading("from the other", (0.0, 0.0), (90.0, 30.0));
+    crate::db::boards::create(&conn, "Theirs", 1, &board).unwrap();
+    drop(other);
+    h.keys("g");
+    let mut b = of(h, cx);
     assert_eq!(b.items()[0].note, "from the other");
-    assert_eq!(b.h.read(|r| r.boards.board.view), view);
-    // Deleted there, another board shows here.
-    crate::db::boards::delete(&conn, id).unwrap();
-    b.h.update(|r, cx| r.look_after_board(cx));
-    b.settle();
-    assert!(b.items().is_empty());
-    assert_ne!(b.h.read(|r| r.boards.current()), Some(id));
-    b.put(&["trip/img_2.jpg"]);
-    let mut b = b.restart(cx);
+    // Closed, it leaves them to the other, and has its own undo when it is back.
+    assert!(crate::cli::boards_lock(&db).is_none());
+    b.put(&["trip/img_1.jpg"]);
+    b.board.update(|window, _| window.remove_window());
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    for _ in 0..200 {
+        h.update(|r, cx| r.tick(cx));
+        h.settle();
+        if h.read(|r| r.boards.current().is_none()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(crate::cli::boards_lock(&db).expect("the boards are free"));
+    h.keys("g");
+    let mut b = of(h, cx);
+    assert_eq!(b.items().len(), 2);
+    b.keys("ctrl-z");
     assert_eq!(b.items().len(), 1);
 }
 
@@ -1009,4 +1022,134 @@ fn a_note_has_its_own_undo(cx: &mut TestAppContext) {
     b.board.simulate_input("hands");
     b.keys("enter");
     assert_eq!(b.items()[0].note, "hands");
+}
+
+/// A private comparison that was looked at alone, replaced or still opening goes with
+/// the mode, whatever became of its panes.
+#[gpui::test]
+fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    more(&mut b);
+    play(&mut b, 0, "trip/img_3.jpg");
+    b.h.keys("ctrl-shift-n");
+    b.settle();
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
+    b.h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+    });
+    play(&mut b, 0, "trip/img_7.jpg");
+    // One the library has not heard of yet.
+    let new = b.h.read(|r| r.lib.sources[0].path.join("trip/unheard.jpg"));
+    picture(&new, 50, 40, 3);
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: new, page: None }], None, cx));
+    b.settle();
+    b.h.update(|r, cx| {
+        r.boards.picked = HashSet::from([3]);
+        r.board_to_panes(cx);
+        r.toggle_private(cx);
+    });
+    b.settle();
+    assert!(b.h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    b.h.update(|r, cx| r.set_split(4, cx));
+    wait_panes(&mut b, &[&["img_3.jpg"], &[], &[], &[]]);
+    b.h.update(|r, _| r.save_session());
+    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(&r.db_path)).unwrap());
+    assert!(["img_4", "img_5", "img_7", "unheard"].iter().all(|n| !file.contains(n)), "{file}");
+}
+
+/// Replaced in one pane and then looked at alone, the file from the library is what
+/// the next start has.
+#[gpui::test]
+fn a_smaller_split_ends_the_comparison_too(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    play(&mut b, 0, "trip/img_3.jpg");
+    b.put(&["trip/img_4.jpg", "trip/img_5.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
+    play(&mut b, 0, "trip/img_1.jpg");
+    b.h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+    });
+    assert!(b.h.read(|r| r.boards.before.is_none()));
+    b.h.update(|r, cx| r.set_split(2, cx));
+    wait_panes(&mut b, &[&["img_1.jpg"], &[]]);
+}
+
+/// A drop that comes in during a drag is saved without it. Esc, the lock or a closed
+/// window ends the drag, and the board can be worked on after.
+#[gpui::test]
+fn a_drag_that_is_given_up_is_nowhere(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let was = b.items();
+    let from = b.at(1);
+    let hold = |b: &mut Open| {
+        b.board.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+        b.board.simulate_mouse_move(from + point(px(90.0), px(30.0)), gpui::MouseButton::Left, Modifiers::none());
+    };
+    hold(&mut b);
+    b.put(&["trip/img_1.jpg"]);
+    b.keys("escape");
+    b.h.settle();
+    let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    let kept = || crate::db::boards::load(&conn, 1).unwrap().unwrap();
+    assert_eq!((kept().item(1), kept().items().len()), (was.first(), 2));
+    let from = b.at(1);
+    b.board.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    b.board.simulate_mouse_move(from + point(px(90.0), px(30.0)), gpui::MouseButton::Left, Modifiers::none());
+    b.keys("q");
+    b.h.keys("q");
+    let mut b = of(b.h, cx);
+    assert_eq!(b.items()[0], was[0]);
+    b.keys("ctrl-z");
+    assert_eq!(b.items(), was);
+}
+
+/// The page asked for is where a comic opens. After that it stays where the user goes.
+#[gpui::test]
+fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    put_pages(&mut b, "long.cbz", &[7]);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("ctrl-a p");
+    wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
+    b.h.update(|r, cx| r.go_to_page(0, 15, cx));
+    b.h.update(|r, cx| {
+        r.set_focus(1);
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+    });
+    wait_panes(&mut b, &[&["long.cbz#15"], &["img_0.jpg"]]);
+}
+
+/// Hidden while looked at closer, the picture is passed over to the next one.
+#[gpui::test]
+fn looking_goes_on_from_a_hidden_picture(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg", "pngs/shot_0.png", "pngs/shot_1.png"]);
+    b.keys("tab enter");
+    let dir = b.h.read(|r| r.lib.sources[0].path.join("trip"));
+    b.h.update(|r, cx| {
+        r.lib.excluded.push(dir);
+        cx.notify();
+    });
+    b.settle();
+    b.keys("right");
+    assert_eq!(b.h.read(|r| r.boards.looking), Some(2));
+    b.keys("right right");
+    assert_eq!(b.h.read(|r| r.boards.looking), Some(2));
+}
+
+/// What was typed in the search box in private mode cannot be taken back after it.
+#[gpui::test]
+fn a_private_search_is_forgotten(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("ctrl-shift-n ctrl-f");
+    h.cx.simulate_input("secret");
+    h.keys("escape escape ctrl-shift-n ctrl-f ctrl-z ctrl-z");
+    assert_eq!(h.read(|r| r.search.clone()).read_with(&h.cx, |s, _| s.text()), "");
 }

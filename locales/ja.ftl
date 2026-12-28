@@ -422,5 +422,6 @@ board-pick-all = すべて選ぶ
 board-return = 元に戻る
 board-shown = ボードの { $n } 枚を表示中
 board-unread = ボードを今は読み込めません。もう一度試しています
+board-elsewhere = ボードは別の Rosier で開いています
 board-unsaved = まだ保存できていません
 board-there = すでにボードにあります

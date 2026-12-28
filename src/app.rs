@@ -222,7 +222,7 @@ pub enum Screen {
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
     /// What lies on a board.
-    Board(i64, Arc<crate::board::Board>, Arc<db::boards::Known>),
+    Board(i64, Arc<crate::board::Board>, Arc<writer::Saving>),
     BoardName(i64, String),
     BoardGone(i64),
     Rating(i64, u8),
@@ -1181,6 +1181,7 @@ impl Rosier {
         self.ticks = self.ticks.wrapping_add(1);
         self.lock_when_left(cx);
         self.early.take_if(|e| e.left());
+        self.let_boards_go();
         // A page turned or scrolled under the magnifier.
         self.update_loupe(cx);
         if self.ticks.is_multiple_of(5) {

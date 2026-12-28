@@ -59,6 +59,10 @@ pub struct SearchInput {
     after: Vec<String>,
 }
 
+/// How many changes of the text can be taken back, and how many bytes they may take.
+const STEPS: usize = 100;
+const STEPS_BYTES: usize = 64 * 1024;
+
 impl EventEmitter<SearchEvent> for SearchInput {}
 
 impl Focusable for SearchInput {
@@ -107,6 +111,11 @@ impl SearchInput {
     /// IME is done keeps that too.
     pub fn written(&self) -> String {
         self.content.to_string()
+    }
+
+    /// Forgets what could be taken back.
+    pub fn forget_steps(&mut self) {
+        (self.before, self.after) = (Vec::new(), Vec::new());
     }
 
     pub fn composes(&self) -> bool {
@@ -181,6 +190,13 @@ impl SearchInput {
         if text != self.searched {
             self.after.clear();
             self.before.push(std::mem::replace(&mut self.searched, text));
+            let mut room = STEPS_BYTES;
+            let keep = self.before.iter().rev().take(STEPS).take_while(|t| {
+                room = room.saturating_sub(t.len() + 1);
+                room > 0
+            });
+            let drop = self.before.len() - keep.count();
+            self.before.drain(..drop);
             cx.emit(SearchEvent::Changed);
         }
         cx.notify();
