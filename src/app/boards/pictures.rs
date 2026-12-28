@@ -60,7 +60,7 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
 }
 
 /// The largest of `items`, with where each lies in a square of 1 that holds the board.
-pub(super) fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> bool) -> Option<Vec<Tiny>> {
+pub(super) fn tiny(items: Vec<Arc<crate::board::Item>>, hidden: impl Fn(&Source) -> bool) -> Option<Vec<Tiny>> {
     let all = Board::with(items, crate::board::View::default(), false);
     let (x, y, w, h) = all.bounds(None)?;
     let side = w.max(h).max(1.0);
@@ -70,7 +70,7 @@ pub(super) fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> b
     largest.truncate(TINY);
     // One over another as they lie.
     largest.sort_by_key(|(z, _)| *z);
-    let one = |(_, i): (usize, &crate::board::Item)| {
+    let one = |(_, i): (usize, &Arc<crate::board::Item>)| {
         let source = i.source.clone()?;
         let at = ((i.x - left) / side, (i.y - top) / side, i.w / side, i.h / side);
         let image = (!hidden(&source)).then(|| read(&source, i.stamp, 64, i.turn).image).flatten();

@@ -187,6 +187,7 @@ impl Rosier {
     /// The board's window, to close as rosier ends. It is open again at the next
     /// start.
     pub(crate) fn board_ends(&mut self, cx: &mut Context<Self>) -> Option<WindowHandle<BoardView>> {
+        self.keep_what_came(cx);
         self.keep_draft(cx);
         self.save_board_view();
         // It holds on to rosier, which would never end with it there.

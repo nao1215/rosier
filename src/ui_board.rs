@@ -10,12 +10,14 @@ mod items;
 mod writing;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, CursorStyle, Div, Entity, ExternalPaths, FocusHandle, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, PinchEvent, Pixels, ScrollDelta, ScrollEvent,
-    SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, div, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, CursorStyle, Div, Entity, ExternalPaths, FocusHandle, Focusable as _,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, PinchEvent, Pixels,
+    ScrollDelta, ScrollEvent, SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, div, prelude::*,
+    px, size,
 };
 
 use crate::app::Rosier;
@@ -67,15 +69,16 @@ pub struct TileDrag {
 
 /// The picture of the tile under the pointer as it is dragged.
 pub struct TileGhost {
-    pub image: Option<std::sync::Arc<gpui::RenderImage>>,
+    pub image: Option<Arc<gpui::RenderImage>>,
     /// How many are dragged with it.
     pub many: usize,
     /// The window it is dragged in. gpui draws it in every one.
     pub of: gpui::WindowId,
+    pub rosier: gpui::WeakEntity<Rosier>,
 }
 
 /// `image`, as large as it is under the pointer, with how `many` it stands for.
-fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>, many: usize) -> Div {
+fn ghost(image: Option<&Arc<gpui::RenderImage>>, many: usize) -> Div {
     const LONG: f32 = 132.0;
     let (w, h) = image.map_or((LONG, LONG), |i| crate::render_images::size_of(i));
     let by = LONG / w.max(h).max(1.0);
@@ -104,9 +107,15 @@ fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>, many: usize) -> Div 
 }
 
 impl Render for TileGhost {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let here = window.window_handle().window_id() == self.of;
-        if here { ghost(self.image.as_ref(), self.many) } else { div() }
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // gpui goes on drawing it over all else until the button is let go of, also over the
+        // lock (see `drop_dragged_tiles`).
+        let dragged = self.rosier.read_with(cx, |r, _| r.boards.dragged.is_some()).unwrap_or(false);
+        if dragged && window.window_handle().window_id() == self.of {
+            ghost(self.image.as_ref(), self.many)
+        } else {
+            div()
+        }
     }
 }
 
@@ -129,6 +138,8 @@ enum Drag {
         was_picked: bool,
         more: bool,
         on: u64,
+        /// Those that are moved, whatever is picked meanwhile.
+        ids: HashSet<u64>,
     },
     Size {
         id: u64,
@@ -159,6 +170,15 @@ enum Field {
     Note(Entity<NoteInput>),
 }
 
+impl Field {
+    fn focus(&self, cx: &App) -> FocusHandle {
+        match self {
+            Field::Name(input) => input.focus_handle(cx),
+            Field::Note(input) => input.focus_handle(cx),
+        }
+    }
+}
+
 pub struct BoardView {
     rosier: Entity<Rosier>,
     /// Beside the library, in the main window. Else it has a window to itself.
@@ -171,6 +191,8 @@ pub struct BoardView {
     name_held: Option<gpui::Point<Pixels>>,
     focus: FocusHandle,
     drag: Option<Drag>,
+    /// The button that holds what is dragged. Only its release ends that.
+    held_by: MouseButton,
     /// Where the pointer is over the board, from the top left of the window.
     pointer: (f32, f32),
     menu: bool,
@@ -180,8 +202,13 @@ pub struct BoardView {
     more: bool,
     help: bool,
     writing: Option<(Writes, Field)>,
-    /// The writing ended, and the board has the keys again.
-    keys_back: bool,
+    /// The writing ended in this box. If that had the keys, the board has them again.
+    keys_back: Option<FocusHandle>,
+    /// The keys are to go to the board, whoever has them.
+    asked_for_keys: bool,
+    /// What was brought into view as it was drawn, until it is known that the board was as
+    /// large as it was taken to be.
+    revealed: Option<HashSet<u64>>,
     /// The board that is written on and dragged (see `Boards::turn`). What was begun is
     /// not done to another.
     turn: u64,
@@ -266,13 +293,16 @@ impl BoardView {
             name_held: None,
             focus: cx.focus_handle(),
             drag: None,
+            held_by: MouseButton::Left,
             pointer: (0.0, 0.0),
             menu: false,
             had_menu: false,
             more: false,
             help: false,
             writing: None,
-            keys_back: false,
+            keys_back: None,
+            asked_for_keys: false,
+            revealed: None,
             turn: 0,
             says: None,
             awake: Instant::now(),
@@ -283,6 +313,18 @@ impl BoardView {
     /// Whether a note, a heading or a name is being written.
     pub(crate) fn writes(&self) -> bool {
         self.writing.is_some()
+    }
+
+    /// Whether a key would go nowhere, for the tests. Something is written, and the board
+    /// around it has the keys.
+    #[cfg(test)]
+    pub(crate) fn loses_keys(&self, window: &Window) -> bool {
+        self.writing.is_some() && self.focus.is_focused(window)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drags(&self) -> bool {
+        self.drag.is_some()
     }
 
     fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
@@ -323,7 +365,14 @@ impl BoardView {
         let view = cx.entity().downgrade();
         gpui::canvas(
             move |bounds, _, app| {
-                let moved = view.update(app, |this, _| std::mem::replace(&mut this.area, bounds) != bounds);
+                let moved = view.update(app, |this, cx| {
+                    let moved = std::mem::replace(&mut this.area, bounds) != bounds;
+                    // It was shown in a board of another size.
+                    if let Some(shown) = this.revealed.take().filter(|_| moved) {
+                        this.rosier.update(cx, |r, _| _ = r.boards.show.get_or_insert(shown));
+                    }
+                    moved
+                });
                 // While it draws, gpui does not hear that it has to draw again.
                 if moved.unwrap_or(false) {
                     let view = view.clone();
@@ -355,7 +404,37 @@ impl BoardView {
         Some((i.id, corner))
     }
 
+    /// Gives the keys to what is pressed on the board, also by a button that keeps the
+    /// press to itself. A note that is written goes on.
+    fn takes_keys(&self, cx: &Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, _: &MouseDownEvent, window, cx| match &this.writing {
+            None => window.focus(&this.focus, cx),
+            Some((_, field @ Field::Note(_))) => {
+                window.focus(&field.focus(cx), cx);
+                window.prevent_default();
+            }
+            Some((_, Field::Name(_))) => {}
+        })
+    }
+
+    /// Whether what `button` presses now can be dragged by it. Another button may hold
+    /// something already, which then goes on.
+    fn may_hold(&mut self, button: MouseButton, cx: &mut Context<Self>) -> bool {
+        if self.drag.is_some() {
+            if self.held_by != button {
+                return false;
+            }
+            // It was let go of where it was not heard.
+            self.let_go(cx);
+        }
+        self.held_by = button;
+        true
+    }
+
     fn pressed(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_hold(ev.button, cx) {
+            return;
+        }
         self.finish_writing(true, cx);
         (self.menu, self.more) = (false, false);
         window.focus(&self.focus, cx);
@@ -417,7 +496,8 @@ impl BoardView {
             r.boards.board.drag_began();
             cx.notify();
         });
-        self.drag = Some(Drag::Pictures { from: on_plane, pressed: at, moved: false, was_picked, more, on: id });
+        let ids = self.rosier.read(cx).boards.picked.clone();
+        self.drag = Some(Drag::Pictures { from: on_plane, pressed: at, moved: false, was_picked, more, on: id, ids });
     }
 
     /// The item at `at` of the plane in the window.
@@ -469,14 +549,13 @@ impl BoardView {
                     });
                 }
             }
-            Some(Drag::Pictures { from, pressed, moved, .. }) => {
+            Some(Drag::Pictures { from, pressed, moved, ids, .. }) => {
                 *moved |= apart(*pressed, at) >= SLACK;
                 if *moved {
                     let to = view.on_board(at);
                     let by = (to.0 - from.0, to.1 - from.1);
                     self.rosier.update(cx, |r, cx| {
-                        let Boards { board, picked, .. } = &mut r.boards;
-                        board.drag_to(picked, by);
+                        r.boards.board.drag_to(ids, by);
                         cx.notify();
                     });
                 }
@@ -632,13 +711,14 @@ impl BoardView {
     fn find_file(&mut self, id: u64, cx: &mut Context<Self>) {
         let rx =
             cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        let rosier = self.rosier.clone();
+        // Rosier may end with the chooser open.
+        let rosier = self.rosier.downgrade();
         let of = (id, self.turn);
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
                 && let Some(path) = paths.first()
             {
-                rosier.update(cx, |r, cx| r.board_file_found(of, path, cx));
+                let _ = rosier.update(cx, |r, cx| r.board_file_found(of, path, cx));
             }
         })
         .detach();
@@ -658,6 +738,10 @@ impl BoardView {
             return;
         }
         let ctrl = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        // What is held is what the next keys would be for.
+        if self.drag.is_some() && key != "escape" {
+            return;
+        }
         let looking = self.rosier.read(cx).boards.looking.is_some();
         if self.help || self.menu || self.more {
             if matches!(key, "escape" | "?" | "/") {
@@ -679,17 +763,17 @@ impl BoardView {
             "left" | "up" if looking => self.look_on(false, cx),
             "right" | "down" if looking => self.look_on(true, cx),
             // What it would change is not on screen.
-            _ if looking && ctrl => {}
+            _ if looking && ctrl => return,
             "z" if ctrl && m.shift => self.on_board(|b| b.board.redo(), cx),
             "y" if ctrl => self.on_board(|b| b.board.redo(), cx),
             "z" if ctrl => self.on_board(|b| b.board.undo(), cx),
             "a" if ctrl => self.rosier.update(cx, |r, cx| {
                 let b = &mut r.boards;
-                let seen = |i: &&Item| i.source.is_some() || !b.notes_hidden;
+                let seen = |i: &&Arc<Item>| i.source.is_some() || !b.notes_hidden;
                 b.picked = b.board.items().iter().filter(seen).map(|i| i.id).collect();
                 cx.notify();
             }),
-            _ if ctrl || m.alt || ev.is_held => {}
+            _ if ctrl || m.alt || ev.is_held => return,
             "?" => self.help = true,
             "/" if m.shift => self.help = true,
             "z" => self.padlock(cx),
@@ -717,6 +801,14 @@ impl BoardView {
             }
             _ => return,
         }
+        // It is no key of the library's or the viewer's as well, which may be there by now.
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Has the keys go to the board with the next drawing.
+    pub(crate) fn wants_keys(&mut self, cx: &mut Context<Self>) {
+        self.asked_for_keys = true;
         cx.notify();
     }
 
@@ -796,9 +888,12 @@ fn watch_pointer(view: gpui::WeakEntity<BoardView>) -> impl IntoElement {
             }
         });
         window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, app| {
-            if phase == gpui::DispatchPhase::Capture && ev.button != MouseButton::Right {
+            if phase == gpui::DispatchPhase::Capture {
                 let inside = Bounds { origin: gpui::Point::default(), size: window.viewport_size() };
                 let _ = up.update(app, |this, cx| {
+                    if ev.button != this.held_by {
+                        return;
+                    }
                     if matches!(this.drag, Some(Drag::Out)) && !inside.contains(&ev.position) {
                         let at = window.bounds().origin + ev.position;
                         return this.rosier.update(cx, |r, cx| r.pull_board_out(at, cx));
@@ -830,17 +925,26 @@ impl Render for BoardView {
             // Another board, on which nothing was begun yet.
             self.turn = turn;
             self.drag = None;
-            self.keys_back |= self.writing.take().is_some();
+            self.keys_back = self.writing.take().map(|(_, field)| field.focus(cx)).or(self.keys_back.take());
         }
-        if std::mem::take(&mut self.keys_back) {
+        // Pressed in the library since, that keeps the keys.
+        if let Some(of) = self.keys_back.take()
+            && window.focused(cx).is_none_or(|now| now == of)
+        {
             window.focus(&self.focus, cx);
         }
-        self.rosier.update(cx, |r, cx| {
+        if std::mem::take(&mut self.asked_for_keys) {
+            // A note that is still written goes on.
+            let to = self.writing.as_ref().map_or_else(|| self.focus.clone(), |(_, field)| field.focus(cx));
+            window.focus(&to, cx);
+        }
+        self.revealed = self.rosier.update(cx, |r, cx| {
             theme::set_light(r.light_scheme(window));
             let b = &mut r.boards;
             // What was just put there is in view, with all the rest if it was not.
-            if let Some(added) = b.show.take()
-                && let Some(around) = b.board.bounds(Some(&added))
+            let show = b.show.take();
+            if let Some(added) = &show
+                && let Some(around) = b.board.bounds(Some(added))
             {
                 b.board.view.reveal(around, plane);
                 b.view_unsaved = true;
@@ -850,6 +954,7 @@ impl Render for BoardView {
                 r.boards.place = Some(window.bounds());
             }
             r.boards.plane = Some(plane);
+            show
         });
         // Another view of the board may have its list open.
         if !self.menu && std::mem::take(&mut self.had_menu) {
@@ -867,11 +972,11 @@ impl Render for BoardView {
             || self.more
             || self.writing.is_some()
             || b.board.items().is_empty();
-        let near = |i: &&Item| {
+        let near = |i: &&Arc<Item>| {
             let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
             x < plane.0 && y < plane.1 && x + w > 0.0 && y + h > 0.0
         };
-        let drawn = |i: &Item| self.item(i, cx).into_iter().chain(self.frame(i, cx));
+        let drawn = |i: &Arc<Item>| self.item(i, cx).into_iter().chain(self.frame(i, cx));
         let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(drawn).collect();
         let band = match &self.drag {
             Some(Drag::Band { from, now, .. }) => {
@@ -935,6 +1040,7 @@ impl Render for BoardView {
             .id("board")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .capture_any_mouse_down(self.takes_keys(cx))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -974,6 +1080,7 @@ impl Render for BoardView {
                     .on_drop(cx.listener(|this, _: &TileDrag, window, cx| {
                         let (x, y) = this.local(window.mouse_position());
                         let at = this.view(cx).on_board((x, y - BAR));
+                        this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
                         this.rosier.update(cx, |r, cx| {
                             if let Some((paths, _)) = r.boards.dragged.take() {

@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::edit_text;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, GlobalElementId, KeyDownEvent, LayoutId, MouseButton,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyDownEvent, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle,
     Window, WrappedLine, div, fill, point, prelude::*, px, relative, size,
 };
@@ -45,6 +45,12 @@ pub struct NoteInput {
 }
 
 impl EventEmitter<NoteEvent> for NoteInput {}
+
+impl Focusable for NoteInput {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
 
 impl NoteInput {
     pub fn new(text: &str, cx: &mut Context<Self>) -> Self {

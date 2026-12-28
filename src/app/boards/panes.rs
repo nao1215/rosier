@@ -82,9 +82,12 @@ impl Rosier {
             self.load_waiting_panes(cx);
             self.resume_videos();
         }
-        // To the board as well, which the main window may cover.
+        // To the board as well, which the main window may cover. It has the keys again.
         if self.board_open() {
             self.open_board(cx);
+        }
+        if let Some(dock) = self.boards.dock.clone().filter(|_| self.screen == Screen::Browse) {
+            cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
         }
         cx.notify();
     }

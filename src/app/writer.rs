@@ -29,6 +29,11 @@ impl Saving {
         self.waiting.fetch_sub(1, Ordering::AcqRel);
     }
 
+    /// Whether the last one was given up. What is given next has to have all of it.
+    pub(crate) fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+
     /// Whether some are still to be saved.
     pub(crate) fn owes(&self) -> bool {
         self.waiting.load(Ordering::Acquire) > 0 || self.failed.load(Ordering::Acquire)
@@ -51,11 +56,16 @@ impl Writer {
     pub(super) fn give(&mut self, given: Given) {
         // A board is given whole, so that the last of several that wait is all of
         // them. A drive that is away for hours does not have one for every change.
-        if let (Mark::Board(id, ..), _) = &given
-            && let Some(at) = self.waiting.iter().rposition(|(m, _)| matches!(m, Mark::Board(last, ..) if last == id))
-            && let Some((Mark::Board(_, _, saving), _)) = self.waiting.remove(at)
+        let place = |m: &Mark| match m {
+            Mark::Board(id, ..) => Some((*id, true)),
+            Mark::BoardView(id, ..) => Some((*id, false)),
+            _ => None,
+        };
+        if let Some(this) = place(&given.0)
+            && let Some(at) = self.waiting.iter().rposition(|(m, _)| place(m) == Some(this))
+            && let Some((mark, _)) = self.waiting.remove(at)
         {
-            saving.done(true);
+            mark.saving().inspect(|s| s.done(true));
         }
         self.waiting.push_back(given);
     }
@@ -72,9 +82,7 @@ impl Writer {
         while let Some((mark, file)) = self.waiting.pop_front() {
             let done = self.save_one(&mark, file.as_ref());
             let again = done.as_ref().is_err_and(passes);
-            if let Mark::Board(_, _, saving) = &mark
-                && !again
-            {
+            if let Some(saving) = mark.saving().filter(|_| !again) {
                 saving.done(done.is_ok());
             }
             let Err(e) = done else { continue };
@@ -125,6 +133,7 @@ impl Writer {
             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
             Mark::ForgetPrompts => db::forget_prompts(c),
             Mark::Board(id, board, _) => db::boards::save(c, *id, board),
+            Mark::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
             Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
             Mark::BoardGone(id) => db::boards::delete(c, *id),
             Mark::Saved(tell) => {

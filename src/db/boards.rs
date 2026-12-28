@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use rusqlite::{Connection, OptionalExtension as _, params};
@@ -71,12 +72,16 @@ pub fn list(conn: &Connection) -> Result<Vec<Listed>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The time ?2, or one later than any board has. Two may be shown within a millisecond, and
+/// the clock may have gone back.
+const LATEST: &str = "MAX(?2, (SELECT COALESCE(MAX(used), 0) + 1 FROM board))";
+
 /// Makes a board with `board` on it, shown at `now` (milliseconds), and returns its
 /// number. No later board gets the number again. All of it is there, or none.
 pub fn create(conn: &Connection, name: &str, now: i64, board: &Board) -> Result<i64> {
     let mut id = 0;
     all_or_nothing(conn, || {
-        conn.execute("INSERT INTO board (name, used) VALUES (?1, ?2)", params![name, now])?;
+        conn.execute(&format!("INSERT INTO board (name, used) VALUES (?1, {LATEST})"), params![name, now])?;
         id = conn.last_insert_rowid();
         save(conn, id, board)
     })?;
@@ -90,12 +95,18 @@ pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<()> {
 
 /// Notes that board `id` was shown at `now` (milliseconds).
 pub fn used(conn: &Connection, id: i64, now: i64) -> Result<()> {
-    conn.execute("UPDATE board SET used = ?2 WHERE id = ?1", params![id, now])?;
+    conn.execute(&format!("UPDATE board SET used = {LATEST} WHERE id = ?1"), params![id, now])?;
     Ok(())
 }
 
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM board WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Keeps how board `id` is looked at.
+pub fn save_view(conn: &Connection, id: i64, View { x, y, zoom }: View) -> Result<()> {
+    conn.execute("UPDATE board SET x = ?2, y = ?3, zoom = ?4 WHERE id = ?1", params![id, x, y, zoom])?;
     Ok(())
 }
 
@@ -114,8 +125,8 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
         conn.execute("DELETE FROM board_item WHERE board_id = ?1", [id])?;
         let mut st = conn.prepare_cached(
             "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color,
-                                     turn, gray)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                     turn, gray, on_item)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         )?;
         for (z, i) in board.items().iter().enumerate() {
             let (path, page) = i.source.as_ref().map_or((None, None), |s| (Some(path_blob(&s.path)), s.page));
@@ -137,7 +148,8 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
                 i.note,
                 i.color,
                 i.turn,
-                i.gray
+                i.gray,
+                i.on.unwrap_or(0) as i64
             ])?;
         }
         Ok(())
@@ -153,13 +165,13 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
         .optional()?;
     let Some((view, locked)) = kept else { return Ok(None) };
     let mut st = conn.prepare(
-        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color, turn, gray FROM board_item WHERE board_id = ?1 ORDER BY z, id",
+        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color, turn, gray, on_item FROM board_item WHERE board_id = ?1 ORDER BY z, id",
     )?;
     let items = st
         .query_map([id], |r| {
             let page = r.get::<_, Option<i64>>(2)?.map(|p| p as usize);
             let (size, mtime, ns): (Option<i64>, Option<i64>, Option<u32>) = (r.get(3)?, r.get(4)?, r.get(5)?);
-            Ok(Item {
+            Ok(Arc::new(Item {
                 id: r.get::<_, i64>(0)? as u64,
                 source: r.get::<_, Option<Vec<u8>>>(1)?.map(|p| Source { path: blob_path(p), page }),
                 stamp: size.zip(mtime).map(|(s, m)| (s as u64, m as u64, ns.unwrap_or(0))),
@@ -171,7 +183,8 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
                 color: r.get(11)?,
                 turn: r.get::<_, u8>(12)? % crate::turn::ALL,
                 gray: r.get(13)?,
-            })
+                on: Some(r.get::<_, i64>(14)? as u64).filter(|on| *on > 0),
+            }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Some(Board::with(items, view, locked)))

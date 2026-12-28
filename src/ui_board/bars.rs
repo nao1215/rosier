@@ -131,12 +131,21 @@ impl BoardView {
             .border_b_1()
             .border_color(theme::line())
             .when(self.docked, |d| {
-                d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.drag = Some(Drag::Out)))
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.name_is_written(cx);
+                        if this.may_hold(MouseButton::Left, cx) {
+                            this.drag = Some(Drag::Out);
+                        }
+                    }),
+                )
             })
             .when(!self.docked, |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, window, _| {
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        this.name_is_written(cx);
                         this.held_at = Some(ev.position);
                         // gpui's test windows cannot be moved.
                         if !cfg!(test) {
@@ -247,6 +256,13 @@ impl BoardView {
             })
     }
 
+    /// Keeps the name that is written in the bar, as that is pressed beside it.
+    fn name_is_written(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.writing, Some((_, Field::Name(_)))) {
+            self.finish_writing(true, cx);
+        }
+    }
+
     /// The boards to choose from, under the name.
     pub(super) fn name_menu(&self, room: f32, cx: &Context<Self>) -> Stateful<Div> {
         let r = self.rosier.read(cx);
@@ -314,6 +330,7 @@ impl BoardView {
         crate::ui::menu_surface()
             .id("board-menu")
             .occlude()
+            .capture_any_mouse_down(self.takes_keys(cx))
             .absolute()
             .top(px(BAR + 4.0))
             .left(px(8.0))
@@ -370,6 +387,7 @@ impl BoardView {
                 .bottom(px(12.0))
                 .left(px(12.0))
                 .occlude()
+                .capture_any_mouse_down(self.takes_keys(cx))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -491,6 +509,7 @@ impl BoardView {
             .w(px(190.0))
             .p_1()
             .occlude()
+            .capture_any_mouse_down(self.takes_keys(cx))
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -505,6 +524,7 @@ impl BoardView {
             .bottom(px(12.0))
             .right(px(12.0))
             .occlude()
+            .capture_any_mouse_down(self.takes_keys(cx))
             .flex()
             .flex_row()
             .items_center()
@@ -607,6 +627,7 @@ impl BoardView {
             (&["Q"], "help.lock"),
         ];
         crate::ui::modal_backdrop("board-help-back")
+            .capture_any_mouse_down(self.takes_keys(cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {

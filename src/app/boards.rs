@@ -13,7 +13,7 @@ pub(crate) use plays::Play;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, WindowHandle};
@@ -108,6 +108,17 @@ pub(crate) struct Draft {
     pub tall: f32,
 }
 
+/// Files that are being read to be put on a board.
+struct Coming {
+    /// The board, and the `Boards::turn` it had.
+    on: (Option<i64>, u64),
+    at: Option<(f32, f32)>,
+    /// Those of them that were there already, and what was picked as they were asked for.
+    there: (HashSet<u64>, HashSet<u64>),
+    /// Those that were read, each with its place among all.
+    read: Mutex<Vec<(usize, New)>>,
+}
+
 /// A board that is not on screen.
 struct Put {
     name: String,
@@ -196,6 +207,8 @@ pub(crate) struct Boards {
     turning: HashSet<gpui::ImageId>,
     /// How many times files are being looked at, to be put on a board.
     measuring: usize,
+    /// What is being read for a board, to be put there as far as it came when rosier ends.
+    coming: Vec<Arc<Coming>>,
     /// The board whose files are being looked at, for what changed (see `turn`).
     looking_after: Option<u64>,
     /// Counts the times the small pictures of the boards were asked for.
@@ -233,6 +246,20 @@ impl Boards {
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn busy(&self) -> bool {
         self.opening || self.reading > 0 || self.measuring > 0 || !self.turning.is_empty()
+    }
+
+    /// How many files are read that are not on a board yet, for the tests.
+    #[cfg(test)]
+    pub(crate) fn came_so_far(&self) -> usize {
+        self.coming.iter().map(|c| c.read.lock().unwrap().len()).sum()
+    }
+
+    /// The texts of the notes on all boards known here, for the tests.
+    #[cfg(test)]
+    pub(crate) fn all_notes(&self) -> Vec<String> {
+        let put = self.kept.values().chain(self.aside.as_ref().map(|(_, put)| put)).map(|put| &put.board);
+        let boards = put.chain(self.deleted.as_ref().map(|(_, _, board)| board)).chain([&self.board]);
+        boards.flat_map(Board::notes_known).collect()
     }
 
     #[cfg(test)]
@@ -609,8 +636,9 @@ impl Rosier {
         let mut shows = false;
         for (from, to) in renamed {
             shows |= self.boards.board.renamed(from, to);
-            let others = self.boards.kept.values_mut().chain(self.boards.aside.as_mut().map(|(_, put)| put));
-            others.for_each(|put| _ = put.board.renamed(from, to));
+            let b = &mut self.boards;
+            let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
+            others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(from, to));
         }
         if shows {
             self.save_board();
@@ -637,9 +665,16 @@ impl Rosier {
     }
 
     pub(crate) fn save_board_view(&mut self) {
-        if self.boards.view_unsaved {
-            self.save_board();
+        if !std::mem::take(&mut self.boards.view_unsaved) {
+            return;
         }
+        let Some(id) = self.boards.id else { return };
+        if self.boards.saving.failed() {
+            return self.save_board();
+        }
+        // What lies there is saved already, and a large board is much to save every second.
+        self.boards.saving.gave();
+        self.save(super::Mark::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
     }
 
     /// A note in both windows.
@@ -660,6 +695,7 @@ impl Rosier {
     /// Private mode has an empty board of its own. The usual one is put aside, and
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
+        self.drop_dragged_tiles();
         if self.private {
             self.keep_draft(cx);
             self.save_board_view();
