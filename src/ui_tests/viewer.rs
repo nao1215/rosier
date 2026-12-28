@@ -1645,3 +1645,26 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     h.settle();
     assert!(!later(&mut h), "zoomed out");
 }
+
+/// A picture whose tile was pressed is read ahead. Turned after that, it is not shown as it
+/// was read then.
+#[gpui::test]
+fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let shape = |r: &Rosier| r.panes[0].frame.as_ref().filter(|_| r.panes[0].on_screen()).map(|f| f.size(0));
+    let was = h.read(shape).unwrap();
+    assert_ne!(was.width, was.height);
+    h.update(|r, cx| {
+        r.panes[0].clear_ready();
+        r.press_picture(i, cx);
+    });
+    h.settle();
+    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.settle();
+    let now = h.wait_for(shape).unwrap();
+    assert_eq!(now.width > now.height, was.width < was.height);
+}
