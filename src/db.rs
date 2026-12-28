@@ -16,6 +16,8 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use crate::media::{self, Entry, Kind, Version};
 
 mod scan;
+#[cfg(test)]
+pub(crate) use scan::sync_source_with;
 pub use scan::{SyncStats, add_file, sync_source};
 
 const SCHEMA: &str = "
@@ -50,6 +52,11 @@ CREATE TRIGGER IF NOT EXISTS item_gone AFTER DELETE ON item BEGIN
     INSERT INTO last_gone (one, id) VALUES (1, OLD.id)
         ON CONFLICT(one) DO UPDATE SET id = MAX(id, excluded.id);
 END;
+-- How many files were renamed in case only, which no sum over the files tells.
+CREATE TABLE IF NOT EXISTS case_renames (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    n   INTEGER NOT NULL
+);
 -- Folders inside a source that the user chose to hide (files untouched).
 CREATE TABLE IF NOT EXISTS excluded (
     path BLOB PRIMARY KEY
@@ -403,6 +410,11 @@ pub fn is_another(conn: &Connection, id: i64, file: &Path) -> Result<bool> {
     Ok(now.is_some_and(|now| !same(&now)))
 }
 
+/// Whether two paths differ at most in case.
+pub fn same_but_case(a: &Path, b: &Path) -> bool {
+    scan::fold(path_blob(a)) == scan::fold(path_blob(b))
+}
+
 /// Adds `path` as a source, unless a source already holds it, as its files are
 /// then already in the library.
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
@@ -527,15 +539,16 @@ pub fn marked(conn: &Connection) -> Result<Marked> {
 }
 
 /// Sums over the files in the index. They differ once a file was added,
-/// changed or went, by this rosier or another one on the same library.
+/// changed, renamed or went, by this rosier or another one on the same library.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Stamp([f64; 5]);
+pub struct Stamp([f64; 6]);
 
 /// The stamp of the files `present_items` lists, without reading them all in.
 pub fn stamp(conn: &Connection) -> Result<Stamp> {
-    let sums =
-        "SELECT COUNT(*) * 1.0, TOTAL(id), TOTAL(size), TOTAL(mtime), TOTAL(mtime_ns) FROM item WHERE missing = 0";
-    Ok(conn.query_row(sums, [], |r| Ok(Stamp([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])))?)
+    let sums = "SELECT COUNT(*) * 1.0, TOTAL(id), TOTAL(size), TOTAL(mtime), TOTAL(mtime_ns),
+                    (SELECT TOTAL(n) FROM case_renames)
+                FROM item WHERE missing = 0";
+    Ok(conn.query_row(sums, [], |r| Ok(Stamp([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?])))?)
 }
 
 /// Every file that the last scans found outside the hidden folders.
