@@ -1,5 +1,6 @@
 //! What goes on the board, from the tiles and the panes.
 
+use super::collect::{self, Incoming};
 use super::*;
 
 /// The part of a window of `plane` that the bars at its bottom leave free.
@@ -11,6 +12,11 @@ impl Rosier {
     /// Whether the file at `path` may go on a board, which has pictures of the library
     /// alone. One that is only looked at would be forgotten by all but the board.
     pub(super) fn may_go_on_board(&self, path: &Path) -> bool {
+        self.boards.private() || self.boards.owns(path) || self.of_library(path)
+    }
+
+    /// Whether the file at `path` is in a folder of the library.
+    pub(crate) fn of_library(&self, path: &Path) -> bool {
         crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
     }
 
@@ -19,31 +25,47 @@ impl Rosier {
     /// Only pictures of the library go there. Outside private mode a file that only
     /// that mode knows is left out, as the board is kept.
     pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
-        self.put_there(sources, None, cx);
+        self.put_there(sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
         if self.screen == Screen::Split && !self.boards.apart && self.boards.unread.is_none() {
             self.board_note("board.put", cx);
         }
     }
 
-    fn put_there(&mut self, sources: Vec<Source>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    pub(super) fn put_there(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
-        let (mut of_library, outside): (Vec<_>, Vec<_>) =
-            sources.into_iter().partition(|s| self.may_go_on_board(&s.path));
-        if !outside.is_empty() {
-            self.board_note("board.only-library", cx);
-        }
-        let all = of_library.len();
-        of_library.retain(|s| self.boards.private() || !self.in_private_source(&s.path));
-        if of_library.len() < all {
+        let own = self.boards.folder();
+        let mut only_private = false;
+        let all: Vec<Incoming> = all
+            .into_iter()
+            .filter(|i| {
+                let private =
+                    matches!(i, Incoming::There(s) if !self.boards.private() && self.in_private_source(&s.path));
+                only_private |= private;
+                !private
+            })
+            .map(|i| match i {
+                // Another board's, or one only looked at. This one has it for itself.
+                Incoming::There(s) if !self.boards.private() && !self.of_library(&s.path) => {
+                    let of_own = own.as_ref().is_some_and(|own| s.path.starts_with(own));
+                    if of_own { Incoming::There(s) } else { Incoming::File(s) }
+                }
+                i => i,
+            })
+            .collect();
+        if only_private {
             self.board_note("board.only-private", cx);
         }
         // Those there already are shown where they are.
-        let (there, new): (Vec<_>, Vec<_>) = of_library.into_iter().partition(|s| self.boards.board.find(s).is_some());
-        let there: HashSet<u64> = there.iter().filter_map(|s| self.boards.board.find(s)).collect();
+        let found = |i: &Incoming| match i {
+            Incoming::There(s) => self.boards.board.find(s),
+            _ => None,
+        };
+        let there: HashSet<u64> = all.iter().filter_map(found).collect();
+        let new: Vec<Incoming> = all.into_iter().filter(|i| found(i).is_none()).collect();
         if new.is_empty() {
             if !there.is_empty() {
                 if !self.boards.board.dragging() {
@@ -60,24 +82,31 @@ impl Rosier {
             at,
             there: (there, self.boards.picked.clone()),
             read: Mutex::default(),
+            lost: Default::default(),
         });
         self.boards.coming.push(coming.clone());
         let gate = self.gate_once("board");
         cx.spawn(async move |this, cx| {
-            let (all, to) = (new.len(), coming.clone());
+            let to = coming.clone();
             let measured = cx.background_executor().spawn(async move {
                 use rayon::prelude::*;
-                new.into_par_iter().enumerate().for_each(|(k, source)| {
-                    let new = measured(source).map(|new| (k, new));
+                let new = collect::spread_out(new);
+                let all = new.len();
+                new.into_par_iter().enumerate().for_each(|(k, new)| {
+                    let new = new.measured(own.as_deref(), &to.lost).map(|new| (k, new));
                     to.read.lock().unwrap_or_else(|e| e.into_inner()).extend(new);
                 });
+                all
             });
-            measured.await;
+            let all = measured.await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
                 this.boards.coming.retain(|c| !Arc::ptr_eq(c, &coming));
-                if this.came_to_board(&coming, cx) < all {
+                let came = this.came_to_board(&coming, cx);
+                if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
+                    this.board_note("board.not-kept", cx);
+                } else if came < all || all == 0 {
                     this.board_note("board.unreadable", cx);
                 }
                 cx.notify();
@@ -98,7 +127,7 @@ impl Rosier {
     /// Puts what was read on the board it was for, also when another shows now. Returns how
     /// many there were.
     fn came_to_board(&mut self, coming: &Coming, cx: &mut Context<Self>) -> usize {
-        let Coming { on: (id, turn), at, there: (there, picked), read } = coming;
+        let Coming { on: (id, turn), at, there: (there, picked), read, .. } = coming;
         let (id, turn, at) = (*id, *turn, *at);
         let mut new = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
         new.sort_by_key(|(k, _)| *k);
@@ -118,7 +147,6 @@ impl Rosier {
         (mut added, picked): (HashSet<u64>, &HashSet<u64>),
         cx: &mut Context<Self>,
     ) {
-        let id = id.map(|id| self.boards.became.get(&id).copied().unwrap_or(id));
         if self.boards.id == id && (id.is_some() || self.boards.turn == turn) {
             return self.on_board(
                 |b| {
@@ -178,7 +206,7 @@ impl Rosier {
             // Renamed or deleted while they were dragged.
             self.board_note("board.unreadable", cx);
         }
-        let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).collect();
+        let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).map(Incoming::There).collect();
         self.tiles_picked.clear();
         self.put_there(sources, at, cx);
     }

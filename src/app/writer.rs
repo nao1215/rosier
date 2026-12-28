@@ -140,6 +140,7 @@ impl Writer {
             Mark::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),
             Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
             Mark::BoardGone(id) => db::boards::delete(c, *id),
+            Mark::BoardBack(id, name) => db::boards::bring_back(c, *id, name, super::now_secs() * 1000),
             Mark::Saved(tell) => {
                 let _ = tell.try_send(());
                 Ok(())

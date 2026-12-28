@@ -1,6 +1,7 @@
 //! What rosier does with the boards (#456). They are kept here, and `ui_board` is
 //! the window that shows one of them.
 
+mod collect;
 mod panes;
 mod pictures;
 mod plays;
@@ -117,6 +118,8 @@ struct Coming {
     there: (HashSet<u64>, HashSet<u64>),
     /// Those that were read, each with its place among all.
     read: Mutex<Vec<(usize, New)>>,
+    /// Something could not be kept, as on a full disk.
+    lost: std::sync::atomic::AtomicBool,
 }
 
 /// A board that is not on screen.
@@ -163,6 +166,8 @@ pub(crate) struct Boards {
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
+    /// Where each board has a folder for what was put on it from elsewhere (see `collect`).
+    home: Option<PathBuf>,
     /// While this rosier has the boards, which no other works on then.
     held: Option<boards::Held>,
     saving: Arc<super::writer::Saving>,
@@ -186,8 +191,6 @@ pub(crate) struct Boards {
     pub(crate) unpinned: bool,
     /// The board that was deleted last, while it can be brought back.
     pub(crate) deleted: Option<(i64, String, Board)>,
-    /// The number that a deleted board got as it was brought back.
-    became: HashMap<i64, i64>,
     /// Those deleted since rosier started. The database may still have them.
     gone: HashSet<i64>,
     /// Counts the boards deleted, for each to be let go of at its own time.
@@ -365,6 +368,10 @@ impl Rosier {
         if hidden {
             return Some("board.hidden");
         }
+        // Private mode's board has nothing that is kept, and takes any file.
+        if self.boards.private() || self.boards.owns(&source.path) {
+            return None;
+        }
         // Those that the scan leaves out are not in the library either.
         (!self.may_go_on_board(&source.path)).then_some("board.outside")
     }
@@ -398,6 +405,8 @@ impl Rosier {
         }
         held.same = true;
         self.boards.held = Some(held);
+        let home = self.db_path.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
+        self.boards.home = home;
         if let Err(e) = self.read_first_board() {
             log::warn!("reading the boards: {e:#}");
             self.boards.unread = Some("board.unread");
@@ -575,14 +584,21 @@ impl Rosier {
     }
 
     pub(crate) fn bring_board_back(&mut self, cx: &mut Context<Self>) {
-        let Some((was, name, board)) = self.boards.deleted.take() else { return };
-        if self.make_board(Some(name.clone()), board.clone(), cx) {
-            // What is still being read for it goes there.
-            self.boards.became.extend(self.boards.id.map(|now| (was, now)));
-        } else {
-            // It can be tried again for a while.
-            self.keep_deleted((was, name, board), cx);
+        if self.boards.private() || self.boards.unread.is_some() {
+            return;
         }
+        let Some((id, name, board)) = self.boards.deleted.take() else { return };
+        self.keep_draft(cx);
+        self.save_board_view();
+        self.boards.put_by();
+        // It has its number again, which its folder is called after. The database takes it
+        // out first, if it has not yet.
+        self.boards.gone.remove(&id);
+        self.boards.list.insert(0, Listed { id, name: name.clone() });
+        self.save(super::Mark::BoardBack(id, name.clone()));
+        self.boards.show(id, Put { name, board });
+        self.save_board();
+        self.board_changed(cx);
     }
 
     /// Does `change` to the board, and saves it when it says that something changed.

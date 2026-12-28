@@ -27,7 +27,14 @@ fn works(b: &mut Open, after: &str) {
     b.board.simulate_click(at, Modifiers::none());
     b.settle();
     let picked = b.h.read(|r| r.boards.picked.clone());
-    assert_eq!(picked.len(), 1, "a click picks one after {after}");
+    if picked.len() != 1 {
+        b.draw();
+        let all = crate::ui::drawn().into_iter().chain(crate::ui::floating());
+        let under: Vec<_> = all.filter(|(_, b)| b.contains(&at)).map(|(n, _)| n).collect();
+        let state =
+            b.h.read(|r| (r.boards.looking, r.boards.draft.is_some(), r.boards.board.view, r.boards.show.clone()));
+        panic!("a click at {at:?} on {under:?} picks {picked:?}, not {}, {state:?} after {after}", i.id);
+    }
     b.drag(at, (30.0, 20.0));
     assert_ne!(b.items(), items, "nothing is dragged after {after}");
     b.keys("ctrl-z");
@@ -46,6 +53,30 @@ fn done_with(b: Open, cx: &mut TestAppContext) {
     drop((view, board));
     h.close();
     cx.run_until_parked();
+}
+
+/// Zoomed out a picture is small. Picked, it is still moved by its inside, and sized by its
+/// corner.
+#[gpui::test]
+fn a_small_picture_is_moved_by_its_inside(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&TWO[..1]);
+    while b.h.read(|r| r.boards.board.view.zoom * r.boards.board.items()[0].w.min(r.boards.board.items()[0].h)) > 30.0 {
+        b.keys("-");
+    }
+    let at = b.at(1);
+    b.board.simulate_mouse_move(at, None, Modifiers::none());
+    b.board.simulate_click(at, Modifiers::none());
+    let (was, zoom) = (b.items()[0].clone(), b.h.read(|r| r.boards.board.view.zoom));
+    let half = point(px(was.w * zoom / 2.0), px(was.h * zoom / 2.0));
+    b.drag(at - half * 0.45, (30.0, 20.0));
+    let now = b.items()[0].clone();
+    assert_eq!((now.w, now.h), (was.w, was.h));
+    assert!(now.x > was.x && now.y > was.y);
+    let corner = b.at(1) + half;
+    b.drag(corner, (30.0, 20.0));
+    let sized = b.items()[0].clone();
+    assert!(sized.w > now.w && (sized.x, sized.y) == (now.x, now.y), "{sized:?} {now:?}");
 }
 
 const TWO: [&str; 2] = ["trip/img_0.jpg", "trip/img_1.jpg"];
@@ -213,6 +244,26 @@ fn the_chooser_of_a_file_holds_nothing(cx: &mut TestAppContext) {
     );
     b.click("board-find-1");
     assert_eq!(b.restart(cx).items().len(), 2);
+}
+
+/// A lost picture has a button in its middle. One that lies over it takes the press.
+#[gpui::test]
+fn a_button_is_not_pressed_through_a_picture(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&TWO);
+    std::fs::remove_file(b.root().join("Pictures/trip/img_0.jpg")).unwrap();
+    b.h.update(|r, cx| r.look_after_board(cx));
+    let lost = |r: &Rosier| (r.boards.pictures.get(&1)?.shows == crate::app::boards::Shows::Missing).then_some(());
+    assert!(b.h.wait_for(lost).is_some());
+    b.draw();
+    let button = middle("board-find-1");
+    let (from, to) = (b.at(2), b.at(1));
+    b.drag(from, (f32::from(to.x - from.x), f32::from(to.y - from.y)));
+    b.keys("escape");
+    b.board.simulate_mouse_move(button, None, Modifiers::none());
+    b.board.simulate_click(button, Modifiers::none());
+    b.settle();
+    assert_eq!(b.h.read(|r| r.boards.picked.clone()), HashSet::from([2]));
 }
 
 /// Locked in the middle of a drag, a tile shows nowhere any more, and is not put on
@@ -517,7 +568,7 @@ impl Rough {
     fn some_step(&mut self) {
         let button = if self.below(5) == 0 { Middle } else { Left };
         let shift = Modifiers { shift: self.below(4) == 0, ..Modifiers::none() };
-        let did = match self.below(24) {
+        let did = match self.below(26) {
             0..=3 => {
                 let (name, at) = self.some_place();
                 self.go(at);
@@ -573,6 +624,27 @@ impl Rough {
                 format!("picture {k} put")
             }
             17 => self.around(),
+            18 => {
+                let gray = self.below(4) as u8 * 60;
+                self.there(|cx| {
+                    cx.write_to_clipboard(super::board_collect::copied(gray));
+                    cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" });
+                });
+                format!("picture {gray} pasted")
+            }
+            19 => {
+                let away = self.h._dir.0.join("away");
+                if !away.exists() {
+                    (0..3).for_each(|k| picture(&away.join(format!("img_{k}.png")), 50, 40 + k * 9, k as u8 * 70));
+                }
+                let k = self.below(4);
+                let what = if k == 3 { away } else { away.join(format!("img_{k}.png")) };
+                let at = self.at;
+                self.there(|cx| super::board_collect::drop_in(cx, &[what], at));
+                // It ends as a button does that is let go of.
+                self.held.retain(|b| *b != Left);
+                format!("file {k} dropped at {at:?}")
+            }
             _ => {
                 let key = ROUGH_KEYS[self.below(ROUGH_KEYS.len())];
                 let keys = if cfg!(target_os = "macos") { key.replace("ctrl-", "cmd-") } else { key.to_string() };
@@ -679,6 +751,12 @@ impl Rough {
             assert!(!b.notes_hidden || b.picked_pictures().len() == b.picked.len(), "a hidden note is picked\n{done}");
             let sources: Vec<_> = b.board.items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
+            let own = b.folder().unwrap_or_default();
+            for s in sources.iter().filter(|s| !r.of_library(&s.path) && !r.boards.private()) {
+                // What the library had may have left it since.
+                let copy = s.path.components().any(|c| c.as_os_str() == "boards" || c.as_os_str() == "away");
+                assert!(!copy || s.path.starts_with(&own), "{:?} is not in {own:?}\n{done}", s.path);
+            }
         });
     }
 

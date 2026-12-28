@@ -1,5 +1,6 @@
 //! Reads the pictures on the board, and looks after their files.
 
+use super::collect::Incoming;
 use super::*;
 
 /// How many pictures of a board are read at once.
@@ -143,9 +144,8 @@ impl Rosier {
     pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
         let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: media::canonical_or_original(path), page: was.page };
-        if !self.may_go_on_board(&source.path) {
-            return self.board_note("board.only-library", cx);
-        }
+        // One from elsewhere is kept as a new one is.
+        let own = self.boards.folder().filter(|_| !self.may_go_on_board(&source.path));
         if !self.boards.private() && self.in_private_source(&source.path) {
             return self.board_note("board.only-private", cx);
         }
@@ -154,7 +154,11 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let is_book = media::kind_of(&source.path) == Some(Kind::Book);
             let fits = is_book == source.page.is_some();
-            let found = cx.background_executor().spawn(async move { fits.then(|| measured(source)).flatten() }).await;
+            let found = cx.background_executor().spawn(async move {
+                let of = if own.is_some() { Incoming::File(source) } else { Incoming::There(source) };
+                fits.then(|| of.measured(own.as_deref(), &Default::default())).flatten()
+            });
+            let found = found.await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
                 // Another file was found for it meanwhile.

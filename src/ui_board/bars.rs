@@ -347,6 +347,13 @@ impl BoardView {
                         this.write(Writes::Name, w, cx);
                     }))
             })
+            .when(b.folder().is_some_and(|dir| dir.is_dir()), |d| {
+                d.child(act("board-folder", "board.folder", Icon::Folder, |this, _, cx| {
+                    if let Some(dir) = this.rosier.read(cx).boards.folder() {
+                        cx.open_with_system(&dir);
+                    }
+                }))
+            })
             .when(!b.board.locked && !b.board.items().is_empty(), |d| {
                 d.child(act("board-empty", "board.empty", Icon::Close, |this, _, cx| {
                     this.on_board(|b| b.board.empty(), cx);
@@ -602,7 +609,7 @@ impl BoardView {
     }
 
     pub(super) fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
-        const KEYS: [(&[&str], &str); 19] = [
+        const KEYS: [(&[&str], &str); 20] = [
             (&["Z"], "board.keep"),
             (&["T"], "board.above"),
             (&["Enter"], "board.look"),
@@ -618,6 +625,7 @@ impl BoardView {
             (&["Shift", "H"], "fit.mirror"),
             (&["B"], "fit.gray"),
             (&["Delete"], "board.off"),
+            (&["Ctrl", "V"], "board.paste"),
             (&["Ctrl", "A"], "board.pick-all"),
             (&["Ctrl", "Z"], "board.undo"),
             (&["Ctrl", "Shift", "Z"], "board.redo"),

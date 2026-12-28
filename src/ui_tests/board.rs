@@ -122,7 +122,7 @@ pub(super) fn middle(name: &str) -> gpui::Point<gpui::Pixels> {
         .unwrap_or_else(|| panic!("{name} is not on screen"))
 }
 
-fn close(a: f32, b: f32) -> bool {
+pub(super) fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1.5
 }
 
@@ -590,7 +590,7 @@ fn a_note_can_be_text_alone(cx: &mut TestAppContext) {
 /// A board has pictures of the library alone, however they come. One whose folder
 /// left the library keeps its place, and shows again once the folder is back.
 #[gpui::test]
-fn only_pictures_of_the_library_go_on_a_board(cx: &mut TestAppContext) {
+fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let outside = b.h._dir.0.join("Outside");
     picture(&outside.join("a.png"), 20, 30, 1);
@@ -601,13 +601,17 @@ fn only_pictures_of_the_library_go_on_a_board(cx: &mut TestAppContext) {
     b.board.simulate_event(FileDropEvent::Pending { position: at });
     b.board.simulate_event(FileDropEvent::Submit { position: at });
     b.settle();
-    assert!(b.items().is_empty());
-    // Nor from a pane that only looks at it.
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    let kept = b.items()[0].source.clone().unwrap().path;
+    assert!(kept.starts_with(b.h.read(|r| r.boards.folder().unwrap())), "{kept:?}");
+    b.keys("ctrl-z");
+    // The same from a pane that only looks at it.
     b.h.update(|r, cx| r.dropped(&[outside.join("a.png")], None, cx));
     assert!(b.h.wait_frame(0));
     b.h.keys("shift-g");
-    b.settle();
-    assert!(b.items().is_empty());
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    assert_eq!(b.items()[0].source.as_ref().unwrap().path, kept);
+    b.h.update(|r, cx| r.on_board(|b| b.board.empty(), cx));
     // Its folder is in the library now.
     b.h.update(|r, cx| r.dropped(std::slice::from_ref(&outside), None, cx));
     assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
@@ -623,7 +627,7 @@ fn only_pictures_of_the_library_go_on_a_board(cx: &mut TestAppContext) {
     b.settle();
     let off = |r: &Rosier| r.kept_off_board(&Source { path: outside.join("a.png"), page: None });
     assert_eq!(b.h.read(off), Some("board.outside"));
-    assert!(b.h.read(|r| !r.boards.pictures.contains_key(&1)));
+    assert!(b.h.read(|r| r.boards.pictures.is_empty()));
     b.h.update(|r, cx| {
         r.lib.sources.push(gone);
         cx.notify();
@@ -1168,9 +1172,7 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
         r.db_path = away.join("no").join("r.db");
         std::fs::write(&away, "").unwrap();
         r.bring_board_back(cx);
-        assert!(r.boards.deleted.is_some(), "it is still there to bring back");
         r.db_path.clone_from(&db);
-        r.bring_board_back(cx);
     });
     b.settle();
     assert_eq!(b.items(), was);

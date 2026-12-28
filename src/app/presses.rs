@@ -66,23 +66,4 @@ impl Rosier {
             });
         })
     }
-
-    /// Listens over the whole window for files dragged in from outside after a
-    /// key, and sends their move again as the mouse's.
-    ///
-    /// gpui takes the pointer to be over nothing from a key until the mouse
-    /// moves, and does not count such a drag as moving it, so the files dropped
-    /// were lost.
-    pub(super) fn files_after_a_key(&self) -> impl gpui::IntoElement + use<> {
-        crate::ui::on_window(|window| {
-            window.on_mouse_event(|ev: &gpui::MouseMoveEvent, phase, window, app| {
-                if phase == gpui::DispatchPhase::Capture && app.has_active_drag() && window.last_input_was_keyboard() {
-                    let ev = ev.clone();
-                    window.defer(app, move |window, app| {
-                        window.dispatch_event(gpui::PlatformInput::MouseMove(ev), app);
-                    });
-                }
-            });
-        })
-    }
 }

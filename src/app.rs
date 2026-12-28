@@ -227,6 +227,8 @@ pub(crate) enum Mark {
     BoardView(i64, crate::board::View, Arc<writer::Saving>),
     BoardName(i64, String),
     BoardGone(i64),
+    /// One that was deleted is there again.
+    BoardBack(i64, String),
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
@@ -2476,7 +2478,7 @@ impl Render for Rosier {
             // First, so it hears a press before what the press closes.
             .child(crate::ui_lock::watch_mouse(cx.entity().downgrade()))
             .child(self.second_press(cx))
-            .child(self.files_after_a_key())
+            .child(ui::files_after_a_key())
             .child(self.side_buttons(cx))
             .child(self.tile_let_go(cx))
             .child(self.loupe_follower(cx))

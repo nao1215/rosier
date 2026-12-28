@@ -378,8 +378,12 @@ impl BoardView {
         let name = self.rosier.read(cx).file_name_of(&source.path);
         let base = div().absolute().top_0().left_0().w(px(w)).h(px(h)).overflow_hidden();
         let Some(says) = says.filter(|_| w > 90.0 && h > 50.0) else { return base.into_any_element() };
-        let open = !self.rosier.read(cx).boards.board.locked && !hidden;
         let (id, path) = (i.id, source.path.clone());
+        // They lie around the middle and below it. What is in front would not keep a press
+        // from them.
+        let (x, y, ..) = self.view(cx).on_screen((i.x, i.y, i.w, i.h));
+        let buttons = (x + (w - 140.0).max(0.0) / 2.0, y + h / 2.0 - 13.0, w.min(140.0), (h / 2.0 + 13.0).min(75.0));
+        let open = !self.rosier.read(cx).boards.board.locked && !hidden && !self.covered(id, buttons, cx);
         let act = |name: &'static str, label: &'static str| {
             crate::ui::button(SharedString::from(format!("{name}-{id}")))
                 .h(px(26.0))

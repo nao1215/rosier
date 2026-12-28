@@ -220,6 +220,11 @@ impl Rosier {
         self.boards.window.is_some() || self.boards.dock.is_some()
     }
 
+    /// Whether the board is on screen. The viewer covers the one beside the library.
+    pub(crate) fn board_seen(&self) -> bool {
+        self.boards.window.is_some() || self.boards.dock.is_some() && self.screen == Screen::Browse
+    }
+
     /// Closes the window as rosier locks. It opens again where it was with the
     /// unlocking.
     pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {
