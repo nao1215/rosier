@@ -12,6 +12,8 @@ pub(crate) struct Play {
     pub(crate) frame: Option<Arc<RenderImage>>,
     pub(crate) paused: bool,
     pub(crate) muted: bool,
+    /// The turn of the frame (see `Picture`).
+    pub(crate) turn: u8,
     /// The size its frames are made for.
     pub(super) size: (u32, u32),
 }
@@ -66,7 +68,8 @@ impl Rosier {
         }
         self.boards.reads += 1;
         let (number, path) = (self.boards.reads, source.path.clone());
-        let new = Play { id, number, source, video: None, frame: None, paused: false, muted: true, size: (0, 0) };
+        let new =
+            Play { id, number, source, video: None, frame: None, paused: false, muted: true, turn: 0, size: (0, 0) };
         self.boards.plays.push(new);
         let many = self.boards.plays.len().saturating_sub(PLAYS);
         let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
@@ -94,17 +97,28 @@ impl Rosier {
                 return;
             }
             while let Ok(msg) = rx.recv().await {
+                // A large frame takes a moment to turn, which would hold up the window.
+                let turn = this.read_with(cx, |this, _| this.boards.board.item(id).map_or(0, |i| i.turn)).unwrap_or(0);
+                let msg = match msg {
+                    crate::video::Msg::Frame { image, .. } => {
+                        let work =
+                            async move { crate::render_images::to_render_image(crate::turn::apply(image, turn)) };
+                        Some(if turn == 0 { work.await } else { cx.background_executor().spawn(work).await })
+                    }
+                    crate::video::Msg::Ended | crate::video::Msg::Failed => None,
+                };
                 let goes_on = this.update(cx, |this, cx| {
                     let Some(at) = of(this) else { return false };
                     match msg {
-                        crate::video::Msg::Frame { image, .. } => {
-                            if let Some(image) = crate::render_images::to_render_image(image) {
+                        Some(image) => {
+                            if let Some(image) = image {
+                                this.boards.plays[at].turn = turn;
                                 crate::render_images::swap_image(&mut this.boards.plays[at].frame, image, cx);
                             }
                             cx.notify();
                             true
                         }
-                        crate::video::Msg::Ended | crate::video::Msg::Failed => {
+                        None => {
                             this.end_board_plays(|p| p.number == number, cx);
                             false
                         }

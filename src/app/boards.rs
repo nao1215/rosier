@@ -65,11 +65,23 @@ pub(crate) struct Picture {
     read: u64,
     /// How many pages the book has.
     pages: usize,
+    /// The turn of the image. The item may be turned on since, and the image follows.
+    pub(crate) turn: u8,
 }
 
 impl Picture {
     fn new(of: (Source, Option<Stamp>)) -> Picture {
-        Picture { image: None, long: 0, shows: Shows::Nothing, reading: None, of, seen: None, read: 0, pages: 0 }
+        Picture {
+            image: None,
+            long: 0,
+            shows: Shows::Nothing,
+            reading: None,
+            of,
+            seen: None,
+            read: 0,
+            pages: 0,
+            turn: 0,
+        }
     }
 }
 
@@ -79,6 +91,7 @@ pub(crate) struct Tiny {
     pub(crate) source: Source,
     pub(crate) at: crate::board::Rect,
     pub(crate) image: Option<Arc<RenderImage>>,
+    pub(crate) gray: bool,
 }
 
 /// How many pictures the small one of a board has at most.
@@ -179,6 +192,8 @@ pub(crate) struct Boards {
     reading: usize,
     /// Numbers the reads.
     reads: u64,
+    /// The images that are being turned.
+    turning: HashSet<gpui::ImageId>,
     /// How many times files are being looked at, to be put on a board.
     measuring: usize,
     /// The board whose files are being looked at, for what changed (see `turn`).
@@ -211,7 +226,7 @@ impl Boards {
     /// Whether pictures or the window are still to come, for the E2E tests.
     #[cfg(feature = "devtools")]
     pub(crate) fn busy(&self) -> bool {
-        self.opening || self.reading > 0 || self.measuring > 0
+        self.opening || self.reading > 0 || self.measuring > 0 || !self.turning.is_empty()
     }
 
     #[cfg(test)]

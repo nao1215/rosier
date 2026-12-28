@@ -110,6 +110,8 @@ pub struct Pane {
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
+    /// It shows in black and white, until rosier ends.
+    pub gray: bool,
     /// How the picture fills the pane before zoom (the fit menu).
     pub fit: Fit,
     /// The fit chosen (`Fit::Stretch`) while the picture shows at actual size
@@ -506,6 +508,7 @@ impl Pane {
             stop_at_end: preferences.stop_at_end,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
+            gray: false,
             stretched: None,
             page_missing: false,
             first_missing: false,

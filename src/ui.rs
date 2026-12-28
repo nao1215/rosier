@@ -161,7 +161,14 @@ pub fn on_window(listen: impl FnOnce(&mut Window) + 'static) -> gpui::Canvas<()>
 /// fit). Otherwise it keeps its proportions in it. Of an animation it draws the
 /// frame `at`. When that is None gpui plays it, by an element id named after the
 /// image, and a new image starts from its first frame.
-pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bool, at: Option<usize>) -> Div {
+pub fn media(
+    frame: &std::sync::Arc<gpui::RenderImage>,
+    w: f32,
+    h: f32,
+    fill: bool,
+    at: Option<usize>,
+    gray: bool,
+) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
     // atlas, which drew a line of another picture's colour along the edge
@@ -184,14 +191,14 @@ pub fn media(frame: &std::sync::Arc<gpui::RenderImage>, w: f32, h: f32, fill: bo
             let frame = frame.clone();
             let paint = move |bounds: gpui::Bounds<gpui::Pixels>, _, window: &mut gpui::Window, _: &mut gpui::App| {
                 let inside = object_fit.get_bounds(bounds, frame.size(k));
-                if let Err(e) = window.paint_image(bounds, inside, gpui::Corners::default(), frame, k, false) {
+                if let Err(e) = window.paint_image(bounds, inside, gpui::Corners::default(), frame, k, gray) {
                     log::warn!("could not draw frame {k}: {e}");
                 }
             };
             gpui::canvas(|_, _, _| (), paint).absolute().left(px(-pw)).top(px(-ph)).w(w2).h(h2).into_any_element()
         }
         _ => {
-            let image = gpui::img(frame.clone()).object_fit(object_fit);
+            let image = gpui::img(frame.clone()).object_fit(object_fit).grayscale(gray);
             let image = image.absolute().left(px(-pw)).top(px(-ph)).w(w2).h(h2);
             if frame.frame_count() > 1 {
                 image.id(("anim", frame.id.0)).into_any_element()

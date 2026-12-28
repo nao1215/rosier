@@ -62,9 +62,21 @@ pub struct Item {
     pub note: String,
     /// Which of the colors a sticky note has.
     pub color: u8,
+    /// How a picture is turned here, over what the viewer does (see `turn`).
+    pub turn: u8,
+    /// It shows in black and white.
+    pub gray: bool,
 }
 
 impl Item {
+    fn new(source: Option<Source>, stamp: Option<Stamp>, (x, y, w, h): Rect) -> Item {
+        Item { id: 0, source, stamp, x, y, w, h, note: String::new(), color: 0, turn: 0, gray: false }
+    }
+
+    fn middle(&self) -> (f32, f32) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
     fn contains(&self, (x, y): (f32, f32)) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
@@ -337,7 +349,7 @@ impl Board {
                 None if alone && seen.is_some() => self.on_the_pile((near.0 - w / 2.0, near.1 - h / 2.0)),
                 None => self.free_space(near, (w, h), ring),
             };
-            let id = self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new(), color: 0 });
+            let id = self.put(Item::new(Some(source), stamp, (x, y, w, h)));
             ids.push(id);
             if let Some(before) = &mut self.before_drag {
                 before.extend(self.items.last().cloned());
@@ -354,7 +366,7 @@ impl Board {
         }
         let before = self.items.clone();
         let (x, y, w, h) = r;
-        let id = self.put(Item { id: 0, source: None, stamp: None, x, y, w, h, note: text.trim_end().into(), color });
+        let id = self.put(Item { note: text.trim_end().into(), color, ..Item::new(None, None, (x, y, w, h)) });
         self.done_since(before);
         Some(id)
     }
@@ -641,6 +653,58 @@ impl Board {
         self.items.iter_mut().any(shape_it)
     }
 
+    /// Turns the pictures `ids` by `by` (see `turn`), each around its middle. The notes
+    /// stuck on one stay on the same part of it.
+    pub fn turn(&mut self, ids: &HashSet<u64>, by: u8) -> bool {
+        let with: Vec<(u64, HashSet<u64>)> = ids
+            .iter()
+            .filter(|id| self.is_picture(**id))
+            .map(|id| (*id, self.stuck_on(&HashSet::from([*id]))))
+            .collect();
+        self.change(|items| {
+            for (id, notes) in with {
+                let Some(i) = items.iter_mut().find(|i| i.id == id) else { continue };
+                let (was, (mx, my)) = (i.clone(), i.middle());
+                i.turn = crate::turn::then(i.turn, by);
+                if by % 2 == 1 {
+                    (i.w, i.h) = (i.h, i.w);
+                    (i.x, i.y) = (mx - i.w / 2.0, my - i.h / 2.0);
+                }
+                for n in items.iter_mut().filter(|n| notes.contains(&n.id)) {
+                    let (nx, ny) = n.middle();
+                    let (mut dx, mut dy) = (nx - mx, ny - my);
+                    for _ in 0..by % 4 {
+                        (dx, dy) = (-dy, dx);
+                    }
+                    if by & crate::turn::MIRROR != 0 {
+                        dx = -dx;
+                    }
+                    debug_assert!(dx.abs() <= was.w.max(was.h) && dy.abs() <= was.w.max(was.h));
+                    (n.x, n.y) = (mx + dx - n.w / 2.0, my + dy - n.h / 2.0);
+                }
+            }
+        })
+    }
+
+    /// Shows the pictures `ids` in black and white, or all of them in color again when
+    /// they are gray already.
+    pub fn toggle_gray(&mut self, ids: &HashSet<u64>) -> bool {
+        let on = !self.is_gray(ids);
+        self.change(|items| {
+            items.iter_mut().filter(|i| i.source.is_some() && ids.contains(&i.id)).for_each(|i| i.gray = on);
+        })
+    }
+
+    /// Whether there are pictures among `ids`, and all are in black and white.
+    pub fn is_gray(&self, ids: &HashSet<u64>) -> bool {
+        let mut all = self.items.iter().filter(|i| i.source.is_some() && ids.contains(&i.id)).peekable();
+        all.peek().is_some() && all.all(|i| i.gray)
+    }
+
+    fn is_picture(&self, id: u64) -> bool {
+        self.item(id).is_some_and(|i| i.source.is_some())
+    }
+
     /// Has picture `id` be `new` from now on. It keeps its middle and its area, and
     /// takes the shape of what it shows. False when that is on the board already.
     pub fn relink(&mut self, id: u64, new: New) -> bool {
@@ -649,7 +713,7 @@ impl Board {
         }
         self.change(|items| {
             let Some(i) = items.iter_mut().find(|i| i.id == id && i.source.is_some()) else { return };
-            let shape = shape_of(new.pixels);
+            let shape = shape_of(crate::turn::size(new.pixels, i.turn));
             if (i.w / i.h / shape - 1.0).abs() > 0.02 {
                 let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
                 (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
@@ -1235,5 +1299,32 @@ mod tests {
         let (from, to) = (i.source.unwrap().path, PathBuf::from("/Other.PNG"));
         assert!(b.renamed(&from, &to) && !b.renamed(&from, &to) && b.undo());
         assert_eq!(b.item(1).unwrap().source.as_ref().unwrap().path, to);
+    }
+
+    /// Turned, a picture keeps its middle and its note the part it is on. Four turns and
+    /// two mirrors are none, and each is one step.
+    #[test]
+    fn pictures_are_turned_where_they_lie() {
+        let mut b = with(1);
+        let i = b.item(1).unwrap().clone();
+        // At the upper left.
+        b.add_note("a", (i.x + 4.0, i.y + 4.0, 40.0, 20.0), 0).unwrap();
+        let was = b.items().to_vec();
+        assert!(b.turn(&one(1), 1));
+        let now = b.item(1).unwrap().clone();
+        assert!((now.w, now.h, now.turn) == (i.h, i.w, 1) && now.middle() == i.middle());
+        let note = b.item(2).unwrap().middle();
+        assert!(note.0 > now.middle().0 && note.1 < now.middle().1, "it is at the upper right");
+        assert_eq!(b.stuck_on(&one(1)), one(2));
+        assert!(b.turn(&one(1), crate::turn::MIRROR) && b.item(2).unwrap().middle().0 < now.middle().0);
+        assert!(b.undo() && b.undo());
+        assert_eq!(b.items(), was);
+        for by in [1, 1, crate::turn::MIRROR, 1, crate::turn::MIRROR, 3] {
+            assert!(b.turn(&one(1), by));
+        }
+        assert_eq!(b.item(1).unwrap().turn, 0);
+        assert!(!b.turn(&one(2), 1), "a note is not turned");
+        assert!(b.toggle_gray(&[1, 2].into()) && b.is_gray(&one(1)) && !b.item(2).unwrap().gray);
+        assert!(b.toggle_gray(&one(1)) && !b.is_gray(&one(1)) && !b.is_gray(&one(2)));
     }
 }

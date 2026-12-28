@@ -137,7 +137,8 @@ CREATE TABLE IF NOT EXISTS book_crop (
     path BLOB PRIMARY KEY,
     crop INTEGER NOT NULL
 );
--- Pictures the user turned, in quarter turns clockwise (1 to 3).
+-- Pictures the user turned, in quarter turns clockwise (1 to 3). 4 more is mirrored
+-- after that.
 CREATE TABLE IF NOT EXISTS turn (
     path    BLOB PRIMARY KEY,
     quarter INTEGER NOT NULL
@@ -198,6 +199,8 @@ CREATE TABLE IF NOT EXISTS board_item (
     h        REAL NOT NULL,
     note     TEXT NOT NULL DEFAULT '',
     color    INTEGER NOT NULL DEFAULT 0,
+    turn     INTEGER NOT NULL DEFAULT 0,
+    gray     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (board_id, id)
 );
 CREATE TABLE IF NOT EXISTS playlist (
@@ -248,7 +251,9 @@ fn migrate(conn: &Connection) -> Result<()> {
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
     // Books read to their end.
-    add_column(conn, "board_item", "color")?;
+    for column in ["color", "turn", "gray"] {
+        add_column(conn, "board_item", column)?;
+    }
     add_column(conn, "watch", "finished")?;
     // These say when they were taken, which rosier could not read up to
     // 0.18.0: those noted as without a date are looked at once more.
@@ -713,26 +718,25 @@ pub fn set_recent(conn: &Connection, path: &Path, at: Option<i64>) -> Result<()>
     Ok(())
 }
 
-/// The pictures the user turned, in quarter turns clockwise.
+/// The pictures the user turned, as `turn` counts them.
 pub fn turns(conn: &Connection) -> Result<HashMap<PathBuf, u8>> {
     let mut st = conn.prepare("SELECT path, quarter FROM turn")?;
     let mut out = HashMap::new();
     for row in st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get::<_, i64>(1)?)))? {
         let (path, q) = row?;
-        out.insert(path, (q.rem_euclid(4)) as u8);
+        out.insert(path, (q.rem_euclid(i64::from(crate::turn::ALL))) as u8);
     }
     Ok(out)
 }
 
-/// Keeps the picture at `path` turned `quarter` quarters clockwise. 0 is as the
-/// file has it.
+/// Keeps the picture at `path` with the turn `quarter`. 0 is as the file has it.
 pub fn set_turn(conn: &Connection, path: &Path, quarter: u8) -> Result<()> {
-    if quarter.is_multiple_of(4) {
+    if quarter == 0 {
         conn.execute("DELETE FROM turn WHERE path = ?1", params![path_blob(path)])?;
     } else {
         conn.execute(
             "INSERT OR REPLACE INTO turn (path, quarter) VALUES (?1, ?2)",
-            params![path_blob(path), i64::from(quarter % 4)],
+            params![path_blob(path), i64::from(quarter)],
         )?;
     }
     Ok(())

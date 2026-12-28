@@ -1434,3 +1434,56 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(size(&mut h), stretched, "the next picture");
 }
+
+/// Shift+H mirrors a picture as Ctrl+R turns it, in its thumbnail too and after a restart.
+/// The file stays as it is. Black and white is the pane's, and ends with rosier.
+#[gpui::test]
+fn a_picture_is_mirrored_and_a_pane_gray(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let open = |h: &mut Harness| {
+        assert!(h.wait_for(|r| (!r.indexing && !r.shown.is_empty()).then_some(())).is_some());
+        let i = h.read(|r| r.lib.find(&path).unwrap());
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        h.settle();
+    };
+    // The left end of the middle row, and the right one.
+    let ends = |r: &Rosier| {
+        let p = &r.panes[0];
+        let f = p.frame.as_ref().filter(|_| p.on_screen())?;
+        let (w, h) = crate::render_images::size_of(f);
+        let row = &f.as_bytes(0)?[(h as usize / 2) * w as usize * 4..];
+        let red = |x: usize| row[x * 4 + 2];
+        Some((red(2) < red(w as usize - 3), w > h))
+    };
+    open(&mut h);
+    let was = h.wait_for(ends).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    h.keys("shift-h");
+    let mirrored = (!was.0, was.1);
+    assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == mirrored)), Some(mirrored));
+    assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
+    let mut h = h.restart(cx);
+    open(&mut h);
+    assert_eq!(h.wait_for(ends), Some(mirrored));
+    // From the menu, which stays open to turn on.
+    h.update(|r, _| r.pane_menu = Some((0, crate::app::PaneMenu::Fit)));
+    h.settle();
+    h.update(|r, cx| {
+        r.turn_picture(0, crate::turn::MIRROR, cx);
+        r.toggle_gray(0, cx);
+    });
+    assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
+    assert!(h.read(|r| r.pane_menu.is_some() && r.panes[0].gray && crate::turn::of(&path) == 0));
+    h.keys("escape right");
+    h.settle();
+    assert!(h.read(|r| r.panes[0].gray), "the next picture is gray too");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    h.keys("2 e");
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    assert!(h.read(|r| r.panes.iter().all(|p| !p.gray)), "they share their settings");
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    let mut h = h.restart(cx);
+    open(&mut h);
+    assert!(h.read(|r| r.panes.iter().all(|p| !p.gray)));
+}

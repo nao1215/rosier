@@ -27,7 +27,7 @@ pub(super) struct Read {
     pages: usize,
 }
 
-pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
+pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -> Read {
     let Ok(md) = std::fs::metadata(&source.path) else {
         return Read { image: None, shows: Shows::Missing, seen: None, pages: 0 };
     };
@@ -44,6 +44,7 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
     } else {
         thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
     };
+    let image = image.and_then(|i| if turn == 0 { Some(i) } else { crate::render_images::turned(&i, turn) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
     let pages = source.page.map_or(0, |_| crate::book::pages(&source.path).map_or(0, |p| p.len()));
     Read { image, shows, seen, pages }
@@ -63,8 +64,8 @@ pub(super) fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> b
     let one = |(_, i): (usize, &crate::board::Item)| {
         let source = i.source.clone()?;
         let at = ((i.x - left) / side, (i.y - top) / side, i.w / side, i.h / side);
-        let image = (!hidden(&source)).then(|| read(&source, i.stamp, 64).image).flatten();
-        Some(Tiny { source, at, image })
+        let image = (!hidden(&source)).then(|| read(&source, i.stamp, 64, i.turn).image).flatten();
+        Some(Tiny { source, at, image, gray: i.gray })
     };
     Some(largest.into_iter().filter_map(one).collect())
 }
@@ -180,7 +181,7 @@ impl Rosier {
         };
         let b = &mut self.boards;
         let view = b.board.view;
-        let mut wanted: Vec<(f32, u64, u32)> = Vec::new();
+        let mut wanted: Vec<(f32, u64, u32, u8)> = Vec::new();
         for i in b.board.items() {
             let Some(source) = &i.source else { continue };
             if hidden.contains(&i.id) {
@@ -196,7 +197,8 @@ impl Rosier {
                 // Not at every step of a zoom.
                 let far = |a: u32, b: u32| a.abs_diff(b) * 5 > b;
                 if let Some(v) = p.video.as_ref().filter(|_| far(now.0, p.size.0)) {
-                    v.set_target(now.0, now.1);
+                    let (w, h) = crate::turn::size(now, i.turn);
+                    v.set_target(w, h);
                     p.size = now;
                 }
             }
@@ -231,19 +233,19 @@ impl Rosier {
                 // One with nothing to show yet comes before one to sharpen, and that
                 // before one to make smaller.
                 let after = if much_larger { 1e15 } else { 1e12 };
-                wanted.push((first + if p.image.is_some() { after } else { 0.0 }, i.id, long));
+                wanted.push((first + if p.image.is_some() { after } else { 0.0 }, i.id, long, i.turn));
             }
         }
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
         let free = READS.saturating_sub(b.reading);
-        for (_, id, long) in wanted.into_iter().take(free) {
+        for (_, id, long, turn) in wanted.into_iter().take(free) {
             let Some(p) = b.pictures.get_mut(&id) else { continue };
             b.reads += 1;
             b.reading += 1;
             let (this_one, (source, stamp)) = (b.reads, p.of.clone());
             p.reading = Some(this_one);
             cx.spawn(async move |this, cx| {
-                let done = cx.background_executor().spawn(async move { read(&source, stamp, long) }).await;
+                let done = cx.background_executor().spawn(async move { read(&source, stamp, long, turn) }).await;
                 let _ = this.update(cx, |this, cx| {
                     this.boards.reading -= 1;
                     // For the next to be read.
@@ -252,13 +254,16 @@ impl Rosier {
                     let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
                     let old = std::mem::replace(&mut p.image, done.image);
                     (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
-                    p.pages = done.pages;
+                    (p.pages, p.turn) = (done.pages, turn);
                     let plays = done.shows == Shows::Picture;
                     // A page turned to has a shape of its own.
                     let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
                     drop_images(old.into_iter().collect(), cx);
                     if let Some(s) = shape {
                         let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
+                        // Turned on since, it has the other shape by now.
+                        let now = this.boards.board.item(id).map_or(turn, |i| i.turn);
+                        let pixels = crate::turn::size(pixels, crate::turn::between(turn, now));
                         this.on_board(|b| b.board.shape_as(id, pixels), cx);
                     }
                     if !plays {
@@ -269,6 +274,52 @@ impl Rosier {
             .detach();
         }
         drop_images(let_go, cx);
+        self.turn_images(cx);
+    }
+
+    /// Turns the images of items that were turned since, those of videos too. A large one
+    /// takes a moment, in which the old one shows, and reading the file again would take
+    /// longer.
+    fn turn_images(&mut self, cx: &mut Context<Self>) {
+        let b = &self.boards;
+        let turn_of = |id: u64| b.board.item(id).map(|i| i.turn);
+        let pictures = b.pictures.iter().map(|(id, p)| (*id, p.image.as_ref(), p.turn));
+        let plays = b.plays.iter().map(|p| (p.id, p.frame.as_ref(), p.turn));
+        let mut old = Vec::new();
+        for (id, image, has) in pictures.chain(plays) {
+            let (Some(image), Some(to)) = (image, turn_of(id)) else { continue };
+            if has != to && !b.turning.contains(&image.id) {
+                old.push((id, image.clone(), has, to));
+            }
+        }
+        for (id, image, has, to) in old {
+            let of = image.id;
+            self.boards.turning.insert(of);
+            cx.spawn(async move |this, cx| {
+                let by = crate::turn::between(has, to);
+                let work = async move { crate::render_images::turned(&image, by) };
+                let new = cx.background_executor().spawn(work).await;
+                let _ = this.update(cx, |this, cx| {
+                    let b = &mut this.boards;
+                    b.turning.remove(&of);
+                    cx.notify();
+                    let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
+                    let Some(new) = new else { return };
+                    // Another came in its place meanwhile, as when it was read larger.
+                    let slot = if let Some(p) = b.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
+                        p.turn = to;
+                        &mut p.image
+                    } else if let Some(p) = b.plays.iter_mut().find(|p| p.id == id && is_it(&p.frame)) {
+                        p.turn = to;
+                        &mut p.frame
+                    } else {
+                        return drop_images(vec![new], cx);
+                    };
+                    crate::render_images::swap_image(slot, new, cx);
+                });
+            })
+            .detach();
+        }
     }
 
     /// Looks for what changed outside while the board shows. Files go, come back and

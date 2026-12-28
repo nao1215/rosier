@@ -45,6 +45,7 @@ const PLAYER: &[(&[&str], &str)] = &[
     (&["X"], "help.magnify"),
     (&["Z"], "help.lockview"),
     (&["Ctrl", "R"], "help.turn"),
+    (&["Shift", "H"], "fit.mirror"),
     (&["Ctrl", "Shift", "N"], "help.private"),
     (&["Q"], "help.lock"),
     (&["Ctrl", ","], "settings.title"),

@@ -113,8 +113,9 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
         }
         conn.execute("DELETE FROM board_item WHERE board_id = ?1", [id])?;
         let mut st = conn.prepare_cached(
-            "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color,
+                                     turn, gray)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         )?;
         for (z, i) in board.items().iter().enumerate() {
             let (path, page) = i.source.as_ref().map_or((None, None), |s| (Some(path_blob(&s.path)), s.page));
@@ -134,7 +135,9 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
                 i.w,
                 i.h,
                 i.note,
-                i.color
+                i.color,
+                i.turn,
+                i.gray
             ])?;
         }
         Ok(())
@@ -150,7 +153,7 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
         .optional()?;
     let Some((view, locked)) = kept else { return Ok(None) };
     let mut st = conn.prepare(
-        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color FROM board_item WHERE board_id = ?1 ORDER BY z, id",
+        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color, turn, gray FROM board_item WHERE board_id = ?1 ORDER BY z, id",
     )?;
     let items = st
         .query_map([id], |r| {
@@ -166,6 +169,8 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
                 h: r.get(9)?,
                 note: r.get(10)?,
                 color: r.get(11)?,
+                turn: r.get::<_, u8>(12)? % crate::turn::ALL,
+                gray: r.get(13)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

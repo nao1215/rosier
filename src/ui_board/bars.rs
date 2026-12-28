@@ -12,6 +12,7 @@ use crate::i18n::t;
 use crate::pip;
 use crate::search::SearchInput;
 use crate::theme;
+use crate::ui::DrawnAs as _;
 use crate::ui::icon;
 use crate::ui::tip;
 use gpui::Context;
@@ -265,7 +266,7 @@ impl BoardView {
                         t.image
                             .as_ref()
                             .filter(|_| !r.hidden_on_board(&t.source))
-                            .map(|image| crate::ui::media(image, w, h, true, Some(0))),
+                            .map(|image| crate::ui::media(image, w, h, true, Some(0), t.gray)),
                     )
             });
             div()
@@ -387,47 +388,75 @@ impl BoardView {
                     )
                 })
                 .when(pictures > 0, |d| d.child(line()))
-                .child(self.tool(
-                    "board-in-library",
-                    Icon::Library,
-                    ("board.in-library", ""),
-                    can(r.board_tile().is_some()),
-                    |this, _, cx| {
-                        this.rosier.update(cx, |r, cx| r.board_in_library(cx));
-                    },
-                    cx,
-                ))
-                .child(line())
-                .child(self.tool(
-                    "board-tidy-picked",
-                    Icon::Tidy,
-                    ("board.tidy", ""),
-                    can(open && pictures > 1),
-                    |this, _, cx| {
-                        this.on_board(|b| b.board.tidy(Some(&b.picked)), cx);
-                    },
-                    cx,
-                ))
-                .child(self.tool(
-                    "board-front",
-                    Icon::ToFront,
-                    ("board.front", ""),
-                    can(open),
-                    |this, _, cx| {
-                        this.on_board(|b| b.board.restack(&b.picked, true), cx);
-                    },
-                    cx,
-                ))
-                .child(self.tool(
-                    "board-back",
-                    Icon::ToBack,
-                    ("board.back", ""),
-                    can(open),
-                    |this, _, cx| {
-                        this.on_board(|b| b.board.restack(&b.picked, false), cx);
-                    },
-                    cx,
-                ))
+                .when(pictures == 1, |d| {
+                    d.child(self.tool(
+                        "board-in-library",
+                        Icon::Library,
+                        ("board.in-library", ""),
+                        can(r.board_tile().is_some()),
+                        |this, _, cx| {
+                            this.rosier.update(cx, |r, cx| r.board_in_library(cx));
+                        },
+                        cx,
+                    ))
+                })
+                .when(pictures > 1, |d| {
+                    d.child(self.tool(
+                        "board-tidy-picked",
+                        Icon::Tidy,
+                        ("board.tidy", ""),
+                        can(open),
+                        |this, _, cx| {
+                            this.on_board(|b| b.board.tidy(Some(&b.picked)), cx);
+                        },
+                        cx,
+                    ))
+                })
+                .when(pictures > 0, |d| {
+                    let gray = b.board.is_gray(&b.picked);
+                    d.child(self.tool(
+                        "board-turn",
+                        Icon::Turn,
+                        ("fit.turn", "R"),
+                        can(open),
+                        |this, _, cx| this.turn(1, cx),
+                        cx,
+                    ))
+                    .child(self.tool(
+                        "board-mirror",
+                        Icon::Mirror,
+                        ("fit.mirror", "Shift+H"),
+                        can(open),
+                        |this, _, cx| this.turn(crate::turn::MIRROR, cx),
+                        cx,
+                    ))
+                    .child(self.tool(
+                        "board-gray",
+                        Icon::Gray,
+                        ("fit.gray", "B"),
+                        open.then_some(gray),
+                        |this, _, cx| this.toggle_gray(cx),
+                        cx,
+                    ))
+                })
+                .when(open, |d| {
+                    d.child(
+                        div()
+                            .relative()
+                            .child(self.tool(
+                                "board-more",
+                                Icon::More,
+                                ("tip.more", ""),
+                                Some(self.more),
+                                |this, _, cx| {
+                                    this.more = !this.more;
+                                    cx.notify();
+                                },
+                                cx,
+                            ))
+                            .children(self.more.then(|| self.more_menu(cx))),
+                    )
+                })
                 .when(open, |d| {
                     d.child(line()).child(
                         crate::ui::button("board-off")
@@ -441,6 +470,31 @@ impl BoardView {
                     )
                 }),
         )
+    }
+
+    /// What is seldom needed of the bar at the bottom, over its "…" button.
+    fn more_menu(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let row = |id: &'static str, ic: Icon, label: &'static str, front: bool| {
+            crate::ui_menus::drawn_menu_row(id.into(), ic, label, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.more = false;
+                this.on_board(|b| b.board.restack(&b.picked, front), cx);
+                cx.notify();
+            }))
+        };
+        crate::ui::menu_surface()
+            .id("board-more-menu")
+            .floats_as(|| "board-more-menu".into())
+            .absolute()
+            .bottom(px(40.0))
+            .left(px(-60.0))
+            .w(px(190.0))
+            .p_1()
+            .occlude()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(row("board-front", Icon::ToFront, "board.front", true))
+            .child(row("board-back", Icon::ToBack, "board.back", false))
     }
 
     pub(super) fn zoom_bar(&self, cx: &Context<Self>) -> Div {
@@ -530,7 +584,7 @@ impl BoardView {
     }
 
     pub(super) fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
-        const KEYS: [(&[&str], &str); 16] = [
+        const KEYS: [(&[&str], &str); 19] = [
             (&["Z"], "board.keep"),
             (&["T"], "board.above"),
             (&["Enter"], "board.look"),
@@ -542,6 +596,9 @@ impl BoardView {
             (&["Space"], "board.play"),
             (&["Tab"], "tip.next"),
             (&["P"], "board.panes"),
+            (&["R"], "fit.turn"),
+            (&["Shift", "H"], "fit.mirror"),
+            (&["B"], "fit.gray"),
             (&["Delete"], "board.off"),
             (&["Ctrl", "A"], "board.pick-all"),
             (&["Ctrl", "Z"], "board.undo"),

@@ -176,9 +176,12 @@ impl BoardView {
         // blank.
         let hidden = r.hidden_on_board(source);
         let play = r.board_play(id).filter(|_| !hidden);
-        let image = play.and_then(|p| p.frame.as_ref()).or(known.and_then(|p| p.image.as_ref()));
+        let image = play
+            .and_then(|p| p.frame.as_ref().map(|f| (f, p.turn)))
+            .or(known.and_then(|p| p.image.as_ref().map(|f| (f, p.turn))));
         let inside = match image.filter(|_| !hidden) {
-            Some(image) => crate::ui::media(image, w, h, true, Some(0)).into_any_element(),
+            // Turned just now, the image comes after.
+            Some((image, turn)) => crate::ui::media(image, w, h, turn == i.turn, Some(0), i.gray).into_any_element(),
             None => self.blank(i, source, shows, hidden, (w, h), cx),
         };
         let mut out = vec![
@@ -456,7 +459,7 @@ impl BoardView {
                 .top(px((plane.1 - h) / 2.0))
                 .w(px(w))
                 .h(px(h))
-                .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0))))
+                .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0), i.gray)))
         });
         div()
             .absolute()
