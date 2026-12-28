@@ -1564,7 +1564,7 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (!r.indexing && r.shown.len() > 200).then_some(())).is_some());
     h.update(|r, _| r.tile_size = 90.0);
-    let timed = |h: &mut Harness, what: &str, mut each: Box<dyn FnMut(&mut Harness, usize)>| {
+    let timed = |h: &mut Harness, what: &str, each: &dyn Fn(&mut Harness, usize)| {
         let began = Instant::now();
         for k in 0..60 {
             each(h, k);
@@ -1573,8 +1573,8 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     };
     let to = |k: usize| point(px(300.0 + k as f32), px(300.0));
     h.settle();
-    timed(&mut h, "library, moves", Box::new(move |h, k| h.cx.simulate_mouse_move(to(k), None, Modifiers::none())));
-    timed(&mut h, "library, redrawn", Box::new(|h, _| h.update(|_, cx| cx.notify())));
+    timed(&mut h, "library, moves", &(move |h, k| h.cx.simulate_mouse_move(to(k), None, Modifiers::none())));
+    timed(&mut h, "library, redrawn", &(|h, _| h.update(|_, cx| cx.notify())));
     h.keys("g");
     h.settle();
     for k in 0..30 {
@@ -1582,21 +1582,17 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
         h.update(|r, cx| r.put_on_board(vec![Source { path, page: None }], cx));
         h.settle();
     }
-    timed(&mut h, "with the board, redrawn", Box::new(|h, _| h.update(|_, cx| cx.notify())));
+    timed(&mut h, "with the board, redrawn", &(|h, _| h.update(|_, cx| cx.notify())));
     let at = on_plane(200.0, 200.0);
     let over = move |k: usize| at + point(px(k as f32), px(0.0));
-    timed(
-        &mut h,
-        "moves over the board",
-        Box::new(move |h, k| h.cx.simulate_mouse_move(over(k), None, Modifiers::none())),
-    );
+    timed(&mut h, "moves over the board", &(move |h, k| h.cx.simulate_mouse_move(over(k), None, Modifiers::none())));
     let item = middle("board-item-1");
     h.cx.simulate_mouse_down(item, gpui::MouseButton::Left, Modifiers::none());
     let drag = move |k: usize| item + point(px(k as f32), px(k as f32));
     timed(
         &mut h,
         "a drag on the board",
-        Box::new(move |h, k| h.cx.simulate_mouse_move(drag(k), gpui::MouseButton::Left, Modifiers::none())),
+        &(move |h, k| h.cx.simulate_mouse_move(drag(k), gpui::MouseButton::Left, Modifiers::none())),
     );
 }
 
