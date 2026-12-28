@@ -2,7 +2,7 @@
 //! library's place (see `list`).
 
 use super::pictures::read;
-use super::*;
+use super::{Arc, Context, Path, RenderImage, Rosier, Source, TINY, Tiny, boards, db, drop_images};
 use crate::board::{Item, around};
 
 /// The items of board `id` as they are in the database.
