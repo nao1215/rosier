@@ -2343,6 +2343,15 @@ impl Rosier {
                     app.stop_active_drag(window);
                     app.stop_propagation();
                 }
+                // Over with it, once whoever it was let go of over has heard.
+                let view = view.clone();
+                app.defer(move |app| {
+                    let _ = view.update(app, |this, cx| {
+                        if this.boards.dragged.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                });
             });
         })
     }

@@ -875,7 +875,10 @@ impl Rosier {
         let many = paths.len();
         d.on_drag(TileDrag { own: file.to_path_buf(), paths }, move |tile, _, window, app| {
             let dragged = (tile.paths.clone(), image.clone());
-            let _ = view.update(app, |this, _| this.boards.dragged = Some(dragged));
+            let _ = view.update(app, |this, cx| {
+                this.boards.dragged = Some(dragged);
+                cx.notify();
+            });
             app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id() })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {

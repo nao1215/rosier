@@ -181,7 +181,7 @@ CREATE TABLE IF NOT EXISTS board (
     zoom   REAL NOT NULL DEFAULT 1,
     locked INTEGER NOT NULL DEFAULT 0
 );
--- What lies on each, `z` from the back to the front. A heading has no path. The
+-- What lies on each, `z` from the back to the front. A sticky note has no path. The
 -- size and time are the file's when it was put there.
 CREATE TABLE IF NOT EXISTS board_item (
     board_id INTEGER NOT NULL REFERENCES board(id) ON DELETE CASCADE,
@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS board_item (
     w        REAL NOT NULL,
     h        REAL NOT NULL,
     note     TEXT NOT NULL DEFAULT '',
+    color    INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (board_id, id)
 );
 CREATE TABLE IF NOT EXISTS playlist (
@@ -247,6 +248,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
     // Books read to their end.
+    add_column(conn, "board_item", "color")?;
     add_column(conn, "watch", "finished")?;
     // These say when they were taken, which rosier could not read up to
     // 0.18.0: those noted as without a date are looked at once more.

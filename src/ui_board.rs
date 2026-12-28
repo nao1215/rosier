@@ -17,10 +17,11 @@ use gpui::{
 use crate::app::Rosier;
 use crate::app::boards::{Boards, Shows};
 use crate::assets::Icon;
-use crate::board::{Corner, Item, NOTE_H, Rect, Source, View};
+use crate::board::{Corner, Item, Rect, Source, View};
 use crate::i18n::{t, tf};
 use crate::search::{SearchEvent, SearchInput};
 use crate::ui::{DrawnAs as _, icon, tip};
+use crate::ui_note::{NoteEvent, NoteInput};
 use crate::{pip, theme};
 
 const TITLE: &str = "Rosier Board";
@@ -34,8 +35,14 @@ const SLACK: f32 = 4.0;
 const AWAKE: Duration = Duration::from_secs(4);
 /// How large a board is in the list of them.
 const SMALL_BOARD: f32 = 48.0;
-/// How large the text of a heading is.
-const HEADING: f32 = 22.0;
+/// How large the text of a sticky note is, the room around it and how large a new one
+/// is, all at 100%.
+const NOTE_TEXT: f32 = 17.0;
+const NOTE_PAD: f32 = 10.0;
+const NOTE_SIZE: (f32, f32) = (170.0, 110.0);
+/// The colors of the sticky notes, and what is written on them with.
+const NOTES: [u32; 5] = [0xfadd6e, 0xf7a8be, 0x96ccf0, 0xacdca0, 0xeceae4];
+const NOTE_INK: u32 = 0x282622;
 
 const CORNERS: [Corner; 4] = [
     Corner { right: false, bottom: false },
@@ -135,9 +142,15 @@ enum Drag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Writes {
     Note(u64),
-    /// A heading in the middle of this point of the board.
-    Heading((f32, f32)),
+    /// A note that is not there yet, at this place of the board and in this color.
+    New(Rect, u8),
     Name,
+}
+
+/// Where it is written.
+enum Field {
+    Name(Entity<SearchInput>),
+    Note(Entity<NoteInput>),
 }
 
 pub struct BoardView {
@@ -156,7 +169,7 @@ pub struct BoardView {
     pointer: (f32, f32),
     menu: bool,
     help: bool,
-    writing: Option<(Writes, Entity<SearchInput>)>,
+    writing: Option<(Writes, Field)>,
     /// The board that is written on and dragged (see `Boards::turn`). What was begun is
     /// not done to another.
     turn: u64,
@@ -173,11 +186,9 @@ fn apart(a: (f32, f32), b: (f32, f32)) -> f32 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
-/// About how wide `text` is drawn as a heading. What that covers is what is pressed to
-/// pick it.
-fn wide(text: &str) -> f32 {
-    let letters: f32 = text.trim().chars().map(|c| if c.is_ascii() { 0.58 } else { 1.02 }).sum();
-    (letters * HEADING).max(HEADING)
+/// How large the text of notes is drawn at `zoom`. It can be read in the smallest view.
+fn note_zoom(zoom: f32) -> f32 {
+    zoom.max(0.2)
 }
 
 /// The rectangle between two points.
@@ -322,7 +333,7 @@ impl BoardView {
         if b.board.locked || b.picked.len() != 1 {
             return None;
         }
-        let i = b.board.item(*b.picked.iter().next()?).filter(|i| i.source.is_some())?;
+        let i = b.board.item(*b.picked.iter().next()?).filter(|i| i.source.is_some() || !b.notes_hidden)?;
         let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
         let of = |c: Corner| (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
         let corner = CORNERS.into_iter().rev().find(|&c| apart(of(c), at) <= HOLD)?;
@@ -349,10 +360,11 @@ impl BoardView {
         let on_plane = r.boards.board.view.on_board(at);
         let (locked, hit) = (r.boards.board.locked, self.item_at(at, cx));
         if ev.click_count == 2 && !locked {
-            if let Some((id, on_note)) = hit {
-                let heading = self.rosier.read(cx).boards.board.item(id).is_some_and(|i| i.source.is_none());
-                if on_note || heading {
+            if let Some(id) = hit {
+                if self.rosier.read(cx).boards.board.item(id).is_some_and(|i| i.source.is_none()) {
                     self.write(Writes::Note(id), window, cx);
+                    // Or the press would give the keys to the board after all.
+                    window.prevent_default();
                 } else {
                     self.look_at(Some(id), cx);
                 }
@@ -361,7 +373,7 @@ impl BoardView {
         }
         let more = ev.modifiers.shift || crate::keys::shortcut(&ev.modifiers);
         if locked {
-            self.drag = Some(Drag::View { last: at, picks: Some(hit.map(|(id, _)| id)), more });
+            self.drag = Some(Drag::View { last: at, picks: Some(hit), more });
             return;
         }
         if let Some((id, corner)) = self.corner_at(at, cx) {
@@ -370,7 +382,7 @@ impl BoardView {
             }
             return;
         }
-        let Some((id, _)) = hit else {
+        let Some(id) = hit else {
             let also = if more { self.rosier.read(cx).boards.picked.clone() } else { HashSet::new() };
             self.rosier.update(cx, |r, cx| {
                 r.boards.picked.clone_from(&also);
@@ -393,20 +405,10 @@ impl BoardView {
         self.drag = Some(Drag::Pictures { from: on_plane, pressed: at, moved: false, was_picked, more, on: id });
     }
 
-    /// The item at `at` of the window, and whether that is its note.
-    fn item_at(&self, at: (f32, f32), cx: &App) -> Option<(u64, bool)> {
+    /// The item at `at` of the plane in the window.
+    fn item_at(&self, at: (f32, f32), cx: &App) -> Option<u64> {
         let b = &self.rosier.read(cx).boards;
-        let (x, y) = b.board.view.on_board(at);
-        let note_h = NOTE_H / b.board.view.zoom;
-        let on_note = |i: &&Item| {
-            !b.notes_hidden
-                && !i.note.is_empty()
-                && i.source.is_some()
-                && (i.x..i.x + i.w).contains(&x)
-                && (i.y + i.h..i.y + i.h + note_h).contains(&y)
-        };
-        let hit = b.board.at((x, y), !b.notes_hidden).map(|id| (id, false));
-        hit.or_else(|| b.board.items().iter().rev().find(on_note).map(|i| (i.id, true)))
+        b.board.at(b.board.view.on_board(at), !b.notes_hidden)
     }
 
     fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -571,79 +573,125 @@ impl BoardView {
         self.look_at(next, cx);
     }
 
-    /// Opens the box for a note, a heading or the board's name.
+    /// Has the board's name or a note be written.
     fn write(&mut self, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_writing(true, cx);
         let b = &self.rosier.read(cx).boards;
         if (b.board.locked && what != Writes::Name) || (what == Writes::Name && b.private()) {
             return;
         }
-        if matches!(what, Writes::Note(id) if self.rosier.read(cx).hidden_item(id)) {
-            return;
-        }
-        let text = match what {
-            Writes::Note(id) => b.board.item(id).map_or_default(|i| i.note.clone()),
-            Writes::Heading(_) => String::new(),
-            Writes::Name => b.name.clone(),
+        let field = if what == Writes::Name {
+            let (back, name) = (self.focus.clone(), b.name.clone());
+            let input = cx.new(|cx| {
+                let mut input = SearchInput::new(t("board.rename").into(), back, cx).in_dialog();
+                input.start_with(&name);
+                input
+            });
+            input.update(cx, |i, cx| i.focus(window, cx));
+            cx.subscribe(&input, |this, _, ev, cx| match ev {
+                SearchEvent::Confirm => this.finish_writing(true, cx),
+                SearchEvent::Leave => this.finish_writing(false, cx),
+                SearchEvent::Changed | SearchEvent::Enter => {}
+            })
+            .detach();
+            Field::Name(input)
+        } else {
+            let text = match what {
+                Writes::Note(id) => b.board.item(id).map_or_default(|i| i.note.clone()),
+                _ => String::new(),
+            };
+            let input = cx.new(|cx| NoteInput::new(&text, cx));
+            input.update(cx, |i, cx| i.focus(window, cx));
+            cx.observe(&input, |_, _, cx| cx.notify()).detach();
+            cx.subscribe_in(&input, window, |this, _, NoteEvent::Done, window, cx| {
+                this.finish_writing(true, cx);
+                window.focus(&this.focus, cx);
+            })
+            .detach();
+            Field::Note(input)
         };
-        let back = self.focus.clone();
-        let hint = if what == Writes::Name { "board.rename" } else { "board.note" };
-        let input = cx.new(|cx| {
-            let mut input = SearchInput::new(t(hint).into(), back, cx).in_dialog();
-            input.start_with(&text);
-            input
-        });
-        input.update(cx, |i, cx| i.focus(window, cx));
-        cx.subscribe(&input, |this, _, ev, cx| match ev {
-            SearchEvent::Confirm => this.finish_writing(true, cx),
-            SearchEvent::Leave => this.finish_writing(false, cx),
-            SearchEvent::Changed | SearchEvent::Enter => {}
-        })
-        .detach();
+        let picked = if let Writes::Note(id) = what { HashSet::from([id]) } else { HashSet::new() };
+        if what != Writes::Name {
+            self.rosier.update(cx, |r, _| (r.boards.picked, r.boards.notes_hidden) = (picked, false));
+        }
         self.menu = false;
-        self.writing = Some((what, input));
+        self.writing = Some((what, field));
         cx.notify();
     }
 
-    /// Closes the box, and keeps what was written with `keep`.
+    /// Ends the writing, and keeps what was written with `keep`.
     fn finish_writing(&mut self, keep: bool, cx: &mut Context<Self>) {
-        let Some((what, input)) = self.writing.take() else { return };
+        let Some((what, field)) = self.writing.take() else { return };
         cx.notify();
         // Begun on a board that is not on screen any more, such as private mode's.
         if !keep || self.rosier.read(cx).boards.turn != self.turn {
             return;
         }
-        let text = input.read(cx).written();
-        match what {
-            Writes::Name => self.rosier.update(cx, |r, cx| r.rename_board(&text, cx)),
-            Writes::Note(id) => self.on_board(|b| b.board.set_note(id, &text, wide(&text)), cx),
-            Writes::Heading(at) => {
-                let of = (wide(&text), HEADING * 1.5);
-                self.on_board(|b| b.board.add_heading(&text, at, of).is_some(), cx);
+        let zoom = self.view(cx).zoom;
+        match (what, field) {
+            (_, Field::Name(input)) => {
+                let name = input.read(cx).written();
+                self.rosier.update(cx, |r, cx| r.rename_board(&name, cx));
+            }
+            (what, Field::Note(input)) => {
+                let (text, tall) = (input.read(cx).written().to_owned(), input.read(cx).height());
+                let tall = tall / note_zoom(zoom) + 2.0 * NOTE_PAD;
+                self.on_board(
+                    |b| match what {
+                        Writes::Note(id) => b.board.set_note(id, &text, tall),
+                        Writes::New((x, y, w, h), color) => {
+                            let new = b.board.add_note(&text, (x, y, w, h.max(tall)), color);
+                            b.picked = new.into_iter().collect();
+                            new.is_some()
+                        }
+                        Writes::Name => false,
+                    },
+                    cx,
+                );
             }
         }
     }
 
-    /// The Note button. It writes under the picture picked, or a heading with none.
+    /// The Note button. It has the note picked be written, or sticks a new one on the
+    /// picture picked or in the middle of what is seen.
     fn note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = &self.rosier.read(cx).boards;
         if b.board.locked {
             return self.say("board.closed", cx);
         }
-        let picked: Vec<u64> = b.picked.iter().copied().collect();
-        match picked[..] {
-            [] => {
-                let plane = self.plane(window);
-                let at = b.board.view.on_board((plane.0 / 2.0, plane.1 / 2.0));
-                self.write(Writes::Heading(at), window, cx);
+        let picked = b.picked.iter().next().filter(|_| b.picked.len() == 1).and_then(|id| b.board.item(*id));
+        let (w, h) = NOTE_SIZE;
+        let what = match picked {
+            Some(i) if i.source.is_none() => Writes::Note(i.id),
+            Some(i) => {
+                // At its lower right, and so that most of it is still seen.
+                let (w, h) = ((i.w * 0.5).clamp(90.0, w.max(90.0)), (i.h * 0.32).clamp(44.0, h));
+                Writes::New((i.x + i.w * 0.95 - w, i.y + i.h * 0.95 - h, w, h), b.color)
             }
-            [id] => self.write(Writes::Note(id), window, cx),
-            _ => {}
+            None => {
+                let plane = self.plane(window);
+                let (x, y) = b.board.view.on_board((plane.0 / 2.0, plane.1 / 2.0));
+                // Written at 100% or larger it can be read.
+                let by = 1.0 / b.board.view.zoom.min(1.0);
+                Writes::New((x - w * by / 2.0, y - h * by / 2.0, w * by, h * by), b.color)
+            }
+        };
+        self.write(what, window, cx);
+    }
+
+    /// Gives the note that is written, or those picked, `color`. The next one has it too.
+    fn color_notes(&mut self, color: u8, cx: &mut Context<Self>) {
+        if let Some((Writes::New(_, of), _)) = &mut self.writing {
+            *of = color;
         }
-        self.rosier.update(cx, |r, cx| {
-            r.boards.notes_hidden = false;
-            cx.notify();
-        });
+        self.on_board(
+            |b| {
+                b.color = color;
+                b.board.set_color(&b.picked, color)
+            },
+            cx,
+        );
+        cx.notify();
     }
 
     fn open_in_panes(&mut self, cx: &mut Context<Self>) {
@@ -834,7 +882,7 @@ impl BoardView {
                 d.cursor_pointer().hover(|s| s.bg(theme::raised_hover())).on_click(cx.listener(
                     move |this, _, window, cx| {
                         // A press elsewhere keeps what was being written.
-                        if !matches!(id, "board-done" | "board-cancel" | "board-note-off") {
+                        if !matches!(id, "board-done" | "board-cancel") {
                             this.finish_writing(true, cx);
                             window.focus(&this.focus, cx);
                         }
@@ -853,7 +901,7 @@ impl BoardView {
         let open = !b.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let named = match &self.writing {
-            Some((Writes::Name, input)) => self.writing_box(input, 200.0, false, cx).into_any_element(),
+            Some((_, Field::Name(input))) => self.writing_box(input, 200.0, cx).into_any_element(),
             _ => crate::ui::identified("board-name")
                 .flex()
                 .flex_row()
@@ -1128,10 +1176,11 @@ impl BoardView {
     fn picked_bar(&self, cx: &Context<Self>) -> Option<Div> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        if b.picked.is_empty() || b.looking.is_some() {
+        let pictures = b.picked_pictures().len();
+        // Notes have their own (`note_bar`).
+        if pictures == 0 || b.looking.is_some() {
             return None;
         }
-        let pictures = b.picked_pictures().len();
         let open = !b.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let line = || div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line());
@@ -1274,7 +1323,7 @@ impl BoardView {
     }
 
     /// The box for `input`, with the buttons that a pen has in place of Enter and Esc.
-    fn writing_box(&self, input: &Entity<SearchInput>, w: f32, delete: bool, cx: &Context<Self>) -> Div {
+    fn writing_box(&self, input: &Entity<SearchInput>, w: f32, cx: &Context<Self>) -> Div {
         crate::ui::menu_surface()
             .occlude()
             .flex()
@@ -1306,57 +1355,116 @@ impl BoardView {
                 },
                 cx,
             ))
-            .when(delete, |d| {
-                d.child(self.tool(
-                    "board-note-off",
-                    Icon::Minus,
-                    ("board.note-off", ""),
-                    Some(false),
-                    |this, w, cx| {
-                        if let Some((Writes::Note(id), _)) = this.writing.take() {
-                            this.on_board(|b| b.board.set_note(id, "", 0.0), cx);
-                        }
-                        w.focus(&this.focus, cx);
-                    },
-                    cx,
-                ))
-            })
     }
 
-    /// Item `i` where it lies, with its note.
+    /// A sticky note of `color` at `r` of the window with `inside`.
+    fn sticky(&self, r: Rect, color: u8, zoom: f32, inside: impl IntoElement) -> Div {
+        let zoom = note_zoom(zoom);
+        div()
+            .absolute()
+            .left(px(r.0))
+            .top(px(r.1))
+            .w(px(r.2))
+            .h(px(r.3))
+            .p(px(NOTE_PAD * zoom))
+            .overflow_hidden()
+            .bg(gpui::rgb(NOTES[usize::from(color) % NOTES.len()]))
+            .shadow_md()
+            .text_size(px(NOTE_TEXT * zoom))
+            .line_height(px(NOTE_TEXT * 1.4 * zoom))
+            .text_color(gpui::rgb(NOTE_INK))
+            .child(inside)
+    }
+
+    /// The note that is written, over all others, and as tall as it takes.
+    fn written_note(&self, cx: &Context<Self>) -> Option<(Rect, Div)> {
+        let b = &self.rosier.read(cx).boards;
+        let (what, Field::Note(input)) = self.writing.as_ref()? else { return None };
+        let (r, color) = match *what {
+            Writes::Note(id) => b.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
+            Writes::New(r, color) => (r, color),
+            Writes::Name => return None,
+        };
+        let (view, (x, y, w, h)) = (b.board.view, b.board.view.on_screen(r));
+        let h = h.max(input.read(cx).height() + 2.0 * NOTE_PAD * note_zoom(view.zoom));
+        let text = crate::ui_note::note_text(input, gpui::rgb(NOTE_INK), cx);
+        let note = self.sticky((x, y, w, h), color, view.zoom, text);
+        let note = note
+            .floats_as(|| "board-written".into())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        Some(((x, y, w, h), note))
+    }
+
+    /// The colors to choose from, under the note that is written or those picked, when
+    /// nothing else is.
+    fn note_bar(&self, plane: (f32, f32), written: Option<Rect>, cx: &Context<Self>) -> Option<Div> {
+        let b = &self.rosier.read(cx).boards;
+        let notes: Vec<&Item> = b.board.items().iter().filter(|i| b.picked.contains(&i.id)).collect();
+        let only = !notes.is_empty() && notes.iter().all(|i| i.source.is_none());
+        let picked = if only && !b.notes_hidden { b.board.bounds(Some(&b.picked)) } else { None };
+        let (x, y, _, h) = written.or_else(|| picked.map(|r| b.board.view.on_screen(r)))?;
+        if b.board.locked || self.drag.is_some() || b.looking.is_some() {
+            return None;
+        }
+        let now = match self.writing {
+            Some((Writes::New(_, color), _)) => Some(color),
+            _ => notes.first().map(|i| i.color).filter(|c| notes.iter().all(|i| i.color == *c)),
+        };
+        let dot = |k: usize| {
+            crate::ui::round_button(SharedString::from(format!("board-color-{k}")), 26.0)
+                .border_2()
+                .border_color(if now == Some(k as u8) {
+                    theme::media_accent().into()
+                } else {
+                    gpui::transparent_black()
+                })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, _, cx| this.color_notes(k as u8, cx)))
+                .child(div().size(px(18.0)).rounded_full().bg(gpui::rgb(NOTES[k])))
+        };
+        const WIDE: f32 = 210.0;
+        let at = (x.clamp(4.0, (plane.0 - WIDE).max(4.0)), (y + h + 8.0).clamp(4.0, (plane.1 - 48.0).max(4.0)));
+        Some(
+            crate::ui::menu_surface()
+                .absolute()
+                .left(px(at.0))
+                .top(px(at.1))
+                .occlude()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_0p5()
+                .p_1()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .children((0..NOTES.len()).map(dot))
+                .when(written.is_none(), |d| {
+                    d.child(div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line())).child(
+                        crate::ui::button("board-note-off")
+                            .h(px(26.0))
+                            .px_2()
+                            .text_sm()
+                            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
+                            .child(t("board.off-short")),
+                    )
+                }),
+        )
+    }
+
+    /// Item `i` where it lies.
     fn item(&self, i: &Item, cx: &Context<Self>) -> Vec<AnyElement> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
         let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
-        let zoom = b.board.view.zoom;
         let id = i.id;
         let Some(source) = &i.source else {
-            let hidden = b.notes_hidden || matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
-            return (!hidden)
-                .then(|| {
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(w))
-                        .h(px(h))
-                        .floats_as(move || format!("board-item-{id}"))
-                        .whitespace_nowrap()
-                        .text_size(px(HEADING * zoom))
-                        .line_height(px(h))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme::text())
-                        // Over a picture it is read too.
-                        .child(
-                            div()
-                                .rounded(px(theme::R_BADGE))
-                                .bg(gpui::Rgba { a: 0.6, ..theme::board() })
-                                .child(i.note.clone()),
-                        )
-                        .into_any_element()
-                })
-                .into_iter()
-                .collect();
+            let written = matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
+            if b.notes_hidden || written {
+                return Vec::new();
+            }
+            let note = self.sticky((x, y, w, h), i.color, b.board.view.zoom, div().w_full().child(i.note.clone()));
+            return vec![note.floats_as(move || format!("board-item-{id}")).into_any_element()];
         };
         let known = b.pictures.get(&i.id);
         let shows = known.map_or(Shows::Nothing, |p| p.shows);
@@ -1385,33 +1493,54 @@ impl BoardView {
         if r.plays_on_board(id) && w > 60.0 && h > 40.0 {
             out.extend(self.play_buttons(id, (x, y, w, h), cx));
         }
-        if !i.note.is_empty() && !b.notes_hidden && !hidden {
-            out.push(
-                div()
-                    .absolute()
-                    .left(px(x + w / 2.0 - w.max(160.0) / 2.0))
-                    .top(px(y + h + 3.0))
-                    .w(px(w.max(160.0)))
-                    .h(px(NOTE_H - 4.0))
-                    .flex()
-                    .justify_center()
-                    .floats_as(move || format!("board-note-{id}"))
-                    // Over another picture it is read too.
-                    .child(
-                        div()
-                            .max_w_full()
-                            .px_1p5()
-                            .rounded(px(theme::R_BADGE))
-                            .bg(gpui::Rgba { a: 0.72, ..theme::board() })
-                            .text_sm()
-                            .truncate()
-                            .text_color(theme::text())
-                            .child(i.note.clone()),
-                    )
-                    .into_any_element(),
-            );
+        if !hidden && w > 90.0 && h > 60.0 {
+            out.extend(self.page_buttons(id, (x, y, w, h), cx));
         }
         out
+    }
+
+    /// The buttons that turn the pages of book `id`, which lies at `r` of the window,
+    /// under the pointer. The one at the side the book is read to goes on.
+    fn page_buttons(&self, id: u64, (x, y, w, h): Rect, cx: &Context<Self>) -> Option<AnyElement> {
+        let r = self.rosier.read(cx);
+        let (page, pages, rtl) = r.board_book(id)?;
+        let (px_, py) = self.pointer;
+        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < AWAKE;
+        if !over || r.boards.board.locked || self.drag.is_some() {
+            return None;
+        }
+        let turn = |name: &str, ic: Icon, on: bool| {
+            crate::ui::round_button(SharedString::from(format!("{name}-{id}")), 26.0)
+                .hover(|s| s.bg(theme::scrim()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.turn_on_board(id, on, cx));
+                }))
+                .child(icon(ic, 13.0, gpui::white()))
+        };
+        Some(
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y + h - 36.0))
+                .w(px(w))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .rounded_full()
+                        .bg(theme::scrim_light())
+                        .text_xs()
+                        .text_color(gpui::white())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(turn("board-page-left", Icon::Prev, rtl))
+                        .child(format!("{} / {pages}", page + 1))
+                        .child(turn("board-page-right", Icon::Next, !rtl)),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The button that plays video `id`, which lies at `r` of the window. While it plays,
@@ -1464,16 +1593,27 @@ impl BoardView {
         ]
     }
 
+    /// The edge that says a tile dragged now can be let go of here, from where the drag
+    /// begins on.
+    fn drop_hint(&self, cx: &App) -> Option<Div> {
+        self.rosier.read(cx).boards.dragged.as_ref()?;
+        let edge = div().absolute().top_0().left_0().size_full();
+        Some(edge.border_2().border_color(theme::media_accent()))
+    }
+
     /// The frames of the picked items, over everything on the board, with the corners of
     /// a single picture to take hold of.
     fn frames(&self, cx: &App) -> Vec<Div> {
         let b = &self.rosier.read(cx).boards;
         let mut out = Vec::new();
         for i in b.board.items().iter().filter(|i| b.picked.contains(&i.id)) {
+            if i.source.is_none() && b.notes_hidden {
+                continue;
+            }
             let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
             let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
             out.push(frame.border_2().border_color(theme::media_accent()));
-            if b.picked.len() > 1 || b.board.locked || i.source.is_none() {
+            if b.picked.len() > 1 || b.board.locked {
                 continue;
             }
             out.extend(CORNERS.map(|c| {
@@ -1808,7 +1948,7 @@ impl Render for BoardView {
             || b.board.items().is_empty();
         let near = |i: &&Item| {
             let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
-            x < plane.0 && y < plane.1 && x + w > 0.0 && y + h + NOTE_H > 0.0
+            x < plane.0 && y < plane.1 && x + w > 0.0 && y + h > 0.0
         };
         let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(|i| self.item(i, cx)).collect();
         let band = match &self.drag {
@@ -1828,23 +1968,8 @@ impl Render for BoardView {
             }
             _ => None,
         };
-        let writing = self.writing.as_ref().and_then(|(what, input)| {
-            let (x, y) = match *what {
-                Writes::Name => return None,
-                Writes::Note(id) => {
-                    let i = b.board.item(id)?;
-                    let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
-                    (x + w / 2.0 - 150.0, if i.source.is_some() { y + h + 2.0 } else { y })
-                }
-                Writes::Heading(at) => {
-                    let (x, y, ..) = b.board.view.on_screen((at.0, at.1, 0.0, 0.0));
-                    (x - 150.0, y - 18.0)
-                }
-            };
-            let at = (x.clamp(4.0, (plane.0 - 310.0).max(4.0)), y.clamp(4.0, (plane.1 - 44.0).max(4.0)));
-            let delete = matches!(what, Writes::Note(id) if b.board.item(*id).is_some_and(|i| !i.note.is_empty()));
-            Some(self.writing_box(input, 200.0, delete, cx).absolute().left(px(at.0)).top(px(at.1)))
-        });
+        let written = self.written_note(cx);
+        let note_bar = self.note_bar(plane, written.as_ref().map(|(r, _)| *r), cx);
         let stays = b.unread.or_else(|| b.unsaved().then_some("board.unsaved"));
         let line =
             self.says.map(|(key, _)| key).or(stays).map(|key| t(key).to_string()).or_else(|| r.save_error.clone());
@@ -1895,9 +2020,8 @@ impl Render for BoardView {
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 // The box itself empties with the first Esc.
                 // While the IME composes, the key is the IME's.
-                if ev.keystroke.key == "escape"
-                    && this.writing.as_ref().is_some_and(|(_, input)| !input.read(cx).composes())
-                {
+                let name = |f: &Field| matches!(f, Field::Name(input) if !input.read(cx).composes());
+                if ev.keystroke.key == "escape" && this.writing.as_ref().is_some_and(|(_, f)| name(f)) {
                     this.finish_writing(false, cx);
                     window.focus(&this.focus, cx);
                     cx.stop_propagation();
@@ -1924,7 +2048,7 @@ impl Render for BoardView {
                         this.zoom(1.0 + ev.delta, (x, y - BAR), cx);
                     }))
                     .when(self.docked, |d| d.drag_over::<TileDrag>(|style, _, _, _| style.bg(theme::accent_soft())))
-                    .when(b.over.is_some(), |d| d.bg(theme::accent_soft()))
+                    .when(b.over.is_some() || b.above, |d| d.bg(theme::accent_soft()))
                     .on_drop(cx.listener(|this, tile: &TileDrag, window, cx| {
                         let (x, y) = this.local(window.mouse_position());
                         let at = this.view(cx).on_board((x, y - BAR));
@@ -1948,7 +2072,9 @@ impl Render for BoardView {
                             .top(px(y - BAR + 4.0))
                     }))
                     .children(b.looking.map(|id| self.closer(id, plane, cx)))
-                    .children(writing)
+                    .children(written.map(|(_, note)| note))
+                    .children(note_bar)
+                    .children(self.drop_hint(cx))
                     .children(says)
                     .when(awake, |d| d.children(self.picked_bar(cx)))
                     // A narrow window has room for one of the two.

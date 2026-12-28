@@ -101,6 +101,7 @@ mod ui_filter;
 mod ui_help;
 mod ui_lock;
 mod ui_menus;
+mod ui_note;
 mod ui_onboard;
 mod ui_recent;
 mod ui_remove;
