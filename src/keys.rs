@@ -139,6 +139,13 @@ impl Rosier {
             self.rate_by_key(stars, cx);
             return;
         }
+        // What was copied elsewhere goes on the board that is seen, whichever has the keys.
+        if key == "v" && shortcut(mods) && self.board_seen() {
+            if !ev.is_held {
+                self.paste_on_board(None, cx);
+            }
+            return;
+        }
         // Private mode, on any screen but the first.
         if key == "n" && shortcut(mods) && mods.shift && self.screen != Screen::Onboarding {
             self.toggle_private(cx);

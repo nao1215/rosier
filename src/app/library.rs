@@ -314,6 +314,7 @@ impl Rosier {
                     snapshot.index = Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                 }
                 self.looked = self.looked.union(&looked);
+                let board = self.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // With nothing in the library and no file opened, the
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.screen != Screen::Split {
@@ -325,7 +326,6 @@ impl Rosier {
                 // Another rosier may have taken the private folder out.
                 self.kept_in_private.retain(|k| db::source_of(&self.lib.sources, k).is_some());
                 self.mark_again(early, cx);
-                let board = self.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),
                     Some((None, side)) if side.open && !side.apart => self.restore_docked_board(cx),

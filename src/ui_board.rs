@@ -400,7 +400,10 @@ impl BoardView {
         let i = b.board.item(*b.picked.iter().next()?).filter(|i| i.source.is_some() || !b.notes_hidden)?;
         let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
         let of = |c: Corner| (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
-        let corner = CORNERS.into_iter().rev().find(|&c| apart(of(c), at) <= HOLD)?;
+        // Much of what is small is left to move it by.
+        let inside = (x..x + w).contains(&at.0) && (y..y + h).contains(&at.1);
+        let hold = if inside { HOLD.min(w.min(h) / 4.0) } else { HOLD };
+        let corner = CORNERS.into_iter().rev().find(|&c| apart(of(c), at) <= hold)?;
         Some((i.id, corner))
     }
 
@@ -764,6 +767,7 @@ impl BoardView {
             "right" | "down" if looking => self.look_on(true, cx),
             // What it would change is not on screen.
             _ if looking && ctrl => return,
+            "v" if ctrl && !ev.is_held => self.paste(window, cx),
             "z" if ctrl && m.shift => self.on_board(|b| b.board.redo(), cx),
             "y" if ctrl => self.on_board(|b| b.board.redo(), cx),
             "z" if ctrl => self.on_board(|b| b.board.undo(), cx),
@@ -804,6 +808,14 @@ impl BoardView {
         // It is no key of the library's or the viewer's as well, which may be there by now.
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Pastes what was copied, under the pointer where that is on the board.
+    fn paste(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let ((w, h), (x, y)) = (self.plane(window), self.pointer);
+        let over = (0.0..w).contains(&x) && (0.0..h).contains(&y);
+        let at = over.then(|| self.view(cx).on_board((x, y)));
+        self.rosier.update(cx, |r, cx| r.paste_on_board(at, cx));
     }
 
     /// Has the keys go to the board with the next drawing.
@@ -1053,7 +1065,9 @@ impl Render for BoardView {
                 }
             }))
             .when(self.docked, |d| d.child(self.measure(cx)))
-            .when(!self.docked, |d| d.child(crate::ui_lock::watch_mouse(self.rosier.downgrade())))
+            .when(!self.docked, |d| {
+                d.child(crate::ui_lock::watch_mouse(self.rosier.downgrade())).child(crate::ui::files_after_a_key())
+            })
             .child(
                 div()
                     .id("board-plane")
@@ -1085,7 +1099,14 @@ impl Render for BoardView {
                             }
                         });
                     }))
-                    .on_drop(cx.listener(|this, _: &ExternalPaths, _, cx| this.say("board.only-library", cx)))
+                    .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(theme::accent_soft()))
+                    .on_drop(cx.listener(|this, files: &ExternalPaths, window, cx| {
+                        let (x, y) = this.local(window.mouse_position());
+                        let at = this.view(cx).on_board((x, y - BAR));
+                        this.finish_writing(true, cx);
+                        window.focus(&this.focus, cx);
+                        this.rosier.update(cx, |r, cx| r.drop_files_on_board(files.paths(), Some(at), cx));
+                    }))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)
                     .children(self.corners(cx))
