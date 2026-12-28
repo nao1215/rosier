@@ -169,7 +169,7 @@ impl BoardView {
         let shows = known.map_or(Shows::Nothing, |p| p.shows);
         // A file hidden from the library, or in a folder that is, leaves its place
         // blank.
-        let hidden = r.hidden_on_board(source);
+        let hidden = b.blank.contains(&id);
         let play = r.board_play(id).filter(|_| !hidden);
         let image = play
             .and_then(|p| p.frame.as_ref().map(|f| (f, p.turn)))
@@ -192,7 +192,7 @@ impl BoardView {
                 .child(inside)
                 .into_any_element(),
         ];
-        if r.plays_on_board(id) && w > 60.0 && h > 40.0 {
+        if w > 60.0 && h > 40.0 && !hidden && r.is_video_on_board(i) {
             out.extend(self.play_buttons(id, (x, y, w, h), cx));
         }
         if !hidden && w > 90.0 && h > 60.0 {

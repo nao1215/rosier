@@ -14,8 +14,8 @@ pub(crate) struct Play {
     pub(crate) muted: bool,
     /// The turn of the frame (see `Picture`).
     pub(crate) turn: u8,
-    /// The size its frames are made for.
-    pub(super) size: (u32, u32),
+    /// How wide its frames are made.
+    pub(super) width: u32,
 }
 
 /// How many videos play on the board at once.
@@ -28,10 +28,13 @@ impl Rosier {
 
     /// Whether item `id` is a video that can play there now.
     pub(crate) fn plays_on_board(&self, id: u64) -> bool {
-        let shows = self.boards.pictures.get(&id).is_some_and(|p| p.shows == Shows::Picture);
-        let video = |s: &Source| s.page.is_none() && media::kind_of(&s.path) == Some(Kind::Video);
-        let source = self.boards.board.item(id).and_then(|i| i.source.as_ref());
-        shows && source.is_some_and(video) && self.can_look_at(id)
+        self.boards.board.item(id).is_some_and(|i| self.is_video_on_board(i)) && self.can_look_at(id)
+    }
+
+    /// Whether item `i` is a video that could be read.
+    pub(crate) fn is_video_on_board(&self, i: &crate::board::Item) -> bool {
+        let shows = self.boards.pictures.get(&i.id).is_some_and(|p| p.shows == Shows::Picture);
+        shows && i.source.as_ref().is_some_and(Source::is_video)
     }
 
     /// The page that item `id` shows of its book, how many it has, and whether it is read
@@ -68,8 +71,7 @@ impl Rosier {
         }
         self.boards.reads += 1;
         let (number, path) = (self.boards.reads, source.path.clone());
-        let new =
-            Play { id, number, source, video: None, frame: None, paused: false, muted: true, turn: 0, size: (0, 0) };
+        let new = Play { id, number, source, video: None, frame: None, paused: false, muted: true, turn: 0, width: 0 };
         self.boards.plays.push(new);
         let many = self.boards.plays.len().saturating_sub(PLAYS);
         let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();

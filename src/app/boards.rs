@@ -200,6 +200,12 @@ pub(crate) struct Boards {
     looking_after: Option<u64>,
     /// Counts the times the small pictures of the boards were asked for.
     tinies: u64,
+    /// The list of boards is open, and has them.
+    lists: bool,
+    /// The pictures that may not be shown, as of the last drawing.
+    pub(crate) blank: HashSet<u64>,
+    /// It was said that something is not saved.
+    said_unsaved: bool,
     /// The small pictures of the boards in the list, while that is open.
     pub(crate) tiny: HashMap<i64, Vec<Tiny>>,
     /// Since when something is not saved.
@@ -224,7 +230,7 @@ impl Boards {
     }
 
     /// Whether pictures or the window are still to come, for the E2E tests.
-    #[cfg(feature = "devtools")]
+    #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn busy(&self) -> bool {
         self.opening || self.reading > 0 || self.measuring > 0 || !self.turning.is_empty()
     }
@@ -236,6 +242,11 @@ impl Boards {
 
     pub(crate) fn current(&self) -> Option<i64> {
         self.id
+    }
+
+    /// What is saved of `board`, which is all but the steps to undo.
+    fn to_keep(board: &Board) -> Board {
+        Board::with(board.settled().to_vec(), board.view, board.locked)
     }
 
     /// Whether another rosier has the boards, as far as this one knows.
@@ -279,20 +290,19 @@ fn stamp_of(e: &Entry) -> Stamp {
     (e.size, e.mtime, e.mtime_ns)
 }
 
-/// The picture that `source` is, read from the disk now.
-fn entry_of(source: &Source) -> Option<Entry> {
-    let file = media::entry(source.path.clone(), || std::fs::metadata(&source.path).ok())?;
+/// The picture that `source` is in its `file`, and how many pages that has.
+fn entry_of(source: &Source, file: Entry) -> Option<(Entry, usize)> {
     match source.page {
         Some(page) if file.kind == Kind::Book => {
             let pages = crate::book::pages(&source.path).ok()?;
-            Some(crate::book::page_entry(&file, pages.get(page)?))
+            Some((crate::book::page_entry(&file, pages.get(page)?), pages.len()))
         }
-        _ => Some(file),
+        _ => Some((file, 0)),
     }
 }
 
 /// The turn that what is read of `e` has already.
-fn viewer_turn(e: &crate::media::Entry) -> u8 {
+fn viewer_turn(e: &Entry) -> u8 {
     if e.kind == Kind::Video { 0 } else { crate::turn::of(&e.path) }
 }
 
@@ -306,14 +316,15 @@ fn measured(mut source: Source) -> Option<New> {
         (false, Some(_)) => return None,
         _ => {}
     }
-    let e = entry_of(&source)?;
+    let stamp = stamp_of(&file);
+    let (e, _) = entry_of(&source, file)?;
     let pixels = if e.kind == Kind::Video {
         let still = thumb::make_kept(&e, SMALL | thumb::WHOLE, false).ok()?;
         (still.width, still.height)
     } else {
         thumb::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
     };
-    Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp_of(&file)) })
+    Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp) })
 }
 
 impl Rosier {
@@ -556,10 +567,10 @@ impl Rosier {
             self.save_board();
         }
         let Boards { board, picked, pictures, looking, .. } = &mut self.boards;
-        picked.retain(|id| board.item(*id).is_some());
-        looking.take_if(|id| board.item(*id).is_none());
-        let gone: Vec<u64> = pictures.keys().copied().filter(|id| board.item(*id).is_none()).collect();
-        let images = gone.iter().filter_map(|id| pictures.remove(id)?.image).collect();
+        let there: HashSet<u64> = board.items().iter().map(|i| i.id).collect();
+        picked.retain(|id| there.contains(id));
+        looking.take_if(|id| !there.contains(id));
+        let images = pictures.extract_if(|id, _| !there.contains(id)).filter_map(|(_, p)| p.image).collect();
         drop_images(images, cx);
         cx.notify();
     }
@@ -609,12 +620,11 @@ impl Rosier {
     fn save_board(&mut self) {
         self.boards.view_unsaved = false;
         if let Some(id) = self.boards.id {
-            self.save_put(id, &self.boards.board);
+            self.save_kept(id, Boards::to_keep(&self.boards.board));
         }
     }
 
-    fn save_put(&self, id: i64, board: &Board) {
-        let kept = Board::with(board.settled().to_vec(), board.view, board.locked);
+    fn save_kept(&self, id: i64, kept: Board) {
         self.boards.saving.gave();
         self.save(super::Mark::Board(id, Arc::new(kept), self.boards.saving.clone()));
     }
@@ -641,10 +651,10 @@ impl Rosier {
     /// has something else to say of it than before.
     pub(crate) fn look_if_boards_are_saved(&mut self) -> bool {
         let b = &mut self.boards;
-        let said = b.unsaved();
         let owes = b.saving.owes();
         b.owing = owes.then(|| b.owing.unwrap_or_else(Instant::now));
-        said != b.unsaved()
+        let now = b.unsaved();
+        std::mem::replace(&mut b.said_unsaved, now) != now
     }
 
     /// Private mode has an empty board of its own. The usual one is put aside, and

@@ -94,16 +94,21 @@ impl Rosier {
         }
     }
 
-    /// Takes the board from beside the library. What is on it stays.
-    pub(crate) fn close_dock(&mut self, cx: &mut Context<Self>) {
-        if self.boards.dock.take().is_none() {
-            return;
-        }
+    /// Ends what is under way on the board, saves it and lets go of its pictures.
+    pub(crate) fn board_leaves_the_screen(&mut self, cx: &mut Context<Self>) {
         self.boards.board.drag_dropped();
         self.keep_draft(cx);
         self.save_board_view();
         self.drop_board_pictures(cx);
         self.drop_tiny_boards(cx);
+    }
+
+    /// Takes the board from beside the library. What is on it stays.
+    pub(crate) fn close_dock(&mut self, cx: &mut Context<Self>) {
+        if self.boards.dock.take().is_none() {
+            return;
+        }
+        self.board_leaves_the_screen(cx);
         // The library has the keys again.
         self.keys_back = true;
         cx.notify();
@@ -113,10 +118,7 @@ impl Rosier {
     pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
         self.close_dock(cx);
         if let Some(window) = self.boards.window.take() {
-            self.boards.board.drag_dropped();
-            self.keep_draft(cx);
-            self.save_board_view();
-            self.drop_board_pictures(cx);
+            self.board_leaves_the_screen(cx);
             cx.defer(move |app| {
                 let _ = window.update(app, |_, window, _| window.remove_window());
             });
@@ -227,13 +229,10 @@ impl Rosier {
             }
         }
         let Some(window) = self.boards.window.take() else { return };
-        self.boards.board.drag_dropped();
-        self.keep_draft(cx);
-        self.save_board_view();
         if let Some(locked) = &mut self.locked {
             locked.board = true;
         }
-        self.drop_board_pictures(cx);
+        self.board_leaves_the_screen(cx);
         // It is black from the next frame on. Closed right away, it would hold up the
         // lock's own picture in the main window for as long as closing takes.
         cx.spawn(async move |_, cx| {
