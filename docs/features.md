@@ -24,7 +24,9 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Move the board to a window of its own to keep it above other apps. Drag it back to the right edge of the main window to put it beside the library again. On Wayland, use the button for that.
 - The padlock (Z) keeps everything in place.
 - You can keep several boards. rosier saves them as you go and brings them back as you left them.
-- Only what is in the library goes on a board. A board holds no copies, so a file that is gone leaves an empty frame until it is back or you point to it.
+- Paste a copied picture on the board with Ctrl+V, or drop files and folders from the file manager. Files that are not in your library are copied to the board's own folder, which you can open from the board's menu. They stay there when you take them off or delete the board.
+- A picture from your library is not copied. If its file is gone, the board shows an empty frame until it is back or you point to it.
+- Boards in the sidebar shows each one as you laid it out. Click it to open it beside the list.
 - Private mode has an empty board of its own, which is gone when the mode ends.
 
 ## Pictures
