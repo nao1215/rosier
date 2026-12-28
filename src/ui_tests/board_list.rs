@@ -2,6 +2,7 @@
 
 use super::board::*;
 use super::*;
+use crate::app::boards::At;
 use crate::library::Scope;
 
 fn click(h: &mut Harness, name: &str) {
@@ -76,9 +77,9 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     h.keys("right right");
-    assert_eq!(h.read(|r| r.boards.at), Some(ids[1]));
+    assert_eq!(h.read(|r| r.boards.at), Some(At::Board(ids[1])));
     h.keys("home");
-    assert_eq!(h.read(|r| r.boards.at), Some(ids[0]));
+    assert_eq!(h.read(|r| r.boards.at), Some(At::Board(ids[0])));
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.boards.current()), Some(ids[0]));
@@ -121,4 +122,72 @@ fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
     h.keys("g");
     click(&mut h, "board-tile-new");
     assert_eq!(h.read(|r| (r.boards.list.len(), r.boards.dock.is_some())), (2, true));
+}
+
+/// The tile that makes a board is the last for the keys as well, and Enter presses it.
+#[gpui::test]
+fn the_keys_make_a_new_board_from_the_list(cx: &mut TestAppContext) {
+    let mut h = two_boards(cx);
+    click(&mut h, "side-boards");
+    wait_faces(&mut h, &[(3, 2), (1, 1)]);
+    h.keys("right right right right");
+    assert_eq!(h.read(|r| r.boards.at), Some(At::New));
+    h.keys("left right enter");
+    h.settle();
+    assert_eq!(h.read(|r| (r.boards.list.len(), r.board_open())), (3, true));
+    assert_eq!(h.read(|r| r.boards.at), h.read(|r| r.boards.current().map(At::Board)));
+}
+
+/// A tile that is clicked takes the keys from the sidebar.
+#[gpui::test]
+fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
+    let mut h = two_boards(cx);
+    click(&mut h, "side-boards");
+    wait_faces(&mut h, &[(3, 2), (1, 1)]);
+    let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
+    for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
+        h.keys("tab");
+        assert!(h.read(|r| r.side_cursor.is_some()));
+        click(&mut h, &tile);
+        assert!(h.read(|r| r.side_cursor.is_none()), "{tile}");
+        assert_eq!(h.read(|r| (r.boards.list.len(), r.scope.clone())), (boards, Scope::Boards));
+        h.update(|r, cx| r.toggle_board(cx));
+        h.settle();
+    }
+}
+
+/// A picture that is shown again comes back in the list, and the pictures are let go of
+/// while the viewer is up. The list has the tile the keys were on when it is back.
+#[gpui::test]
+fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
+    let mut h = two_boards(cx);
+    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("trip/img_2.jpg")).unwrap());
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    click(&mut h, "side-boards");
+    wait_faces(&mut h, &[(3, 2), (1, 0)]);
+    h.update(|r, cx| r.toggle_hidden(i, cx));
+    wait_faces(&mut h, &[(3, 2), (1, 1)]);
+    h.keys("right");
+    let at = h.read(|r| r.boards.at);
+    assert!(at.is_some());
+    h.update(|r, cx| r.go_split(cx));
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Split && r.boards.faces.is_empty()));
+    h.update(|r, cx| r.go_browse(None, cx));
+    h.settle();
+    wait_faces(&mut h, &[(3, 2), (1, 1)]);
+    assert_eq!(h.read(|r| r.boards.at), at);
+}
+
+/// Esc goes back to the panes when one asked for a file, over the list of boards too.
+#[gpui::test]
+fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
+    let mut h = two_boards(cx);
+    h.update(|r, cx| r.go_browse(Some(0), cx));
+    h.settle();
+    click(&mut h, "side-boards");
+    assert!(h.read(|r| r.screen == Screen::Browse && r.picking_for.is_some() && r.pick_asked));
+    h.keys("escape");
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Split && r.picking_for.is_none()));
 }

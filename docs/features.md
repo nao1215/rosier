@@ -16,7 +16,7 @@ title: What rosier does
 
 G opens a board beside the library. Drag pictures, videos and books onto it, and they stay there while you look at other files.
 
-- Put a picture anywhere and drag a corner to size it. Ctrl + click picks several, and so does a drag from empty space. Tidy up (A) lines them up in rows, or the whole board when nothing is picked.
+- Put a picture anywhere and drag a corner to size it. Ctrl + click picks several, and so does a drag from empty space. Tidy up (A) lines them up in rows. With fewer than two picked, it does so with the whole board.
 - Compare opens two to four picked pictures in the panes, and Back returns to the board. Look closer (Enter) shows one of them large.
 - Sticky notes (N) come in five colors or as text alone. A note on a picture moves with it.
 - Turn (R), mirror (Shift + H) or see in black and white (B) the pictures you pick on the board. The viewer still shows them as before.

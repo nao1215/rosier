@@ -41,6 +41,7 @@ impl Rosier {
 
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
+        self.boards.library += 1;
         #[cfg(test)]
         {
             self.test_recomputed += 1;
@@ -114,6 +115,7 @@ impl Rosier {
         if self.scope != scope {
             if self.scope == Scope::Boards {
                 self.drop_faces(cx);
+                self.boards.at = None;
             }
             self.scope = scope;
             self.subfolders = Subfolders::Included;

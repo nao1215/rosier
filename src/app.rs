@@ -2451,6 +2451,9 @@ impl Render for Rosier {
             Screen::Browse => self.render_browse(window, cx),
             Screen::Split => self.render_split(window, cx),
         };
+        if self.screen != Screen::Browse {
+            self.drop_faces(cx);
+        }
         // With the panes laid out. Picture in picture shows them over the library.
         if self.screen == Screen::Split || self.pip.is_some() {
             self.refresh_crisps(cx);
