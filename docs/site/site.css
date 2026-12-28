@@ -56,6 +56,9 @@ h1, h2 { text-wrap: balance; overflow-wrap: break-word; }
 .w-view  { background-image: url(view.jpg); }
 .w-comic { background-image: url(comic.jpg); }
 .w-four  { background-image: url(four.jpg); }
+.w-compare { background-image: url(compare.jpg); }
+.w-board { background-image: url(board.jpg); }
+.w-board-ja { background-image: url(board-ja.jpg); }
 .w-video { background-image: url(video.jpg); }
 .w-settings { background-image: url(settings.jpg); }
 .w-tiles-pointed { background-image: url(tiles-pointed.jpg); }
