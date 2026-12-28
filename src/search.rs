@@ -52,6 +52,8 @@ pub struct SearchInput {
     enabled: bool,
     /// It is in a dialog, not in the title bar.
     in_dialog: bool,
+    /// It takes text to keep, and searches for nothing.
+    writes: bool,
 }
 
 impl EventEmitter<SearchEvent> for SearchInput {}
@@ -79,6 +81,7 @@ impl SearchInput {
             scroll: px(0.0),
             enabled: true,
             in_dialog: false,
+            writes: false,
         }
     }
 
@@ -87,8 +90,9 @@ impl SearchInput {
         Self { in_dialog: true, ..self }
     }
 
-    /// Has `text` in the box from the beginning.
+    /// Has `text` in the box from the beginning, to be changed.
     pub fn start_with(&mut self, text: &str) {
+        self.writes = true;
         self.content = text.to_owned().into();
         self.selected = text.len()..text.len();
     }
@@ -657,7 +661,7 @@ impl Render for SearchInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .child(crate::ui::icon(crate::assets::Icon::Search, 14.0, theme::text_faint()))
+            .when(!self.writes, |d| d.child(crate::ui::icon(crate::assets::Icon::Search, 14.0, theme::text_faint())))
             .child(div().flex_grow_1().min_w_0().overflow_hidden().child(TextLine { input: cx.entity() }))
             .when(!empty, |d| {
                 d.child(

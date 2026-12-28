@@ -654,9 +654,16 @@ impl BoardView {
             .when(on == Some(true), |d| d.bg(theme::accent_soft()))
             .when(on.is_none(), |d| d.opacity(0.35))
             .when(on.is_some(), |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(theme::raised_hover()))
-                    .on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)))
+                d.cursor_pointer().hover(|s| s.bg(theme::raised_hover())).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        // A press elsewhere keeps what was being written.
+                        if !matches!(id, "board-done" | "board-cancel" | "board-note-off") {
+                            this.finish_writing(true, cx);
+                            window.focus(&this.focus, cx);
+                        }
+                        act(this, window, cx);
+                    },
+                ))
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .tooltip(tip(hint))
@@ -1095,8 +1102,6 @@ impl BoardView {
         let b = &r.boards;
         let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
         let zoom = b.board.view.zoom;
-        let picked = b.picked.contains(&i.id);
-        let ring = |d: Div| d.border_2().border_color(theme::media_accent());
         let id = i.id;
         let Some(source) = &i.source else {
             let hidden = b.notes_hidden || matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
@@ -1108,7 +1113,6 @@ impl BoardView {
                         .top(px(y))
                         .w(px(w))
                         .h(px(h))
-                        .when(picked, ring)
                         .floats_as(move || format!("board-item-{id}"))
                         .whitespace_nowrap()
                         .text_size(px(HEADING * zoom))
@@ -1141,40 +1145,61 @@ impl BoardView {
                 .shadow_md()
                 .floats_as(move || format!("board-item-{id}"))
                 .child(inside)
-                .when(picked, |d| d.child(ring(div().absolute().top_0().left_0().size_full())))
                 .into_any_element(),
         ];
-        if picked && b.picked.len() == 1 && !b.board.locked {
-            out.extend(CORNERS.map(|c| {
-                let (cx, cy) = (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
+        if !i.note.is_empty() && !b.notes_hidden {
+            out.push(
                 div()
                     .absolute()
-                    .left(px(cx - 6.0))
-                    .top(px(cy - 6.0))
+                    .left(px(x + w / 2.0 - w.max(160.0) / 2.0))
+                    .top(px(y + h + 3.0))
+                    .w(px(w.max(160.0)))
+                    .h(px(NOTE_H - 4.0))
+                    .flex()
+                    .justify_center()
+                    .floats_as(move || format!("board-note-{id}"))
+                    // Over another picture it is read too.
+                    .child(
+                        div()
+                            .max_w_full()
+                            .px_1p5()
+                            .rounded(px(theme::R_BADGE))
+                            .bg(gpui::Rgba { a: 0.72, ..theme::stage() })
+                            .text_sm()
+                            .truncate()
+                            .text_color(theme::text())
+                            .child(i.note.clone()),
+                    )
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    /// The frames of the picked items, over everything on the board, with the corners of
+    /// a single picture to take hold of.
+    fn frames(&self, cx: &App) -> Vec<Div> {
+        let b = &self.rosier.read(cx).boards;
+        let mut out = Vec::new();
+        for i in b.board.items().iter().filter(|i| b.picked.contains(&i.id)) {
+            let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+            let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
+            out.push(frame.border_2().border_color(theme::media_accent()));
+            if b.picked.len() > 1 || b.board.locked || i.source.is_none() {
+                continue;
+            }
+            out.extend(CORNERS.map(|c| {
+                let at = (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
+                div()
+                    .absolute()
+                    .left(px(at.0 - 6.0))
+                    .top(px(at.1 - 6.0))
                     .size(px(12.0))
                     .rounded(px(3.0))
                     .bg(gpui::white())
                     .border_2()
                     .border_color(theme::media_accent())
-                    .into_any_element()
             }));
-        }
-        if !i.note.is_empty() && !b.notes_hidden {
-            out.push(
-                div()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(y + h + 3.0))
-                    .w(px(w.max(40.0)))
-                    .h(px(NOTE_H - 4.0))
-                    .text_sm()
-                    .text_center()
-                    .truncate()
-                    .text_color(theme::text())
-                    .floats_as(move || format!("board-note-{id}"))
-                    .child(i.note.clone())
-                    .into_any_element(),
-            );
         }
         out
     }
@@ -1567,6 +1592,7 @@ impl Render for BoardView {
                     }))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)
+                    .children((b.looking.is_none()).then(|| self.frames(cx)).into_iter().flatten())
                     .children(band)
                     .children(b.looking.map(|id| self.closer(id, plane, cx)))
                     .children(writing)

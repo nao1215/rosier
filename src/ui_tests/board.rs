@@ -138,9 +138,12 @@ fn pictures_go_anywhere_at_any_size(cx: &mut TestAppContext) {
     let (from, to) = (b.at(1), b.at(2));
     b.drag(from, (f32::from(to.x - from.x), f32::from(to.y - from.y)));
     let now = b.items();
-    assert!(close(now[0].x + now[0].w / 2.0, second.x + second.w / 2.0), "{now:?}");
-    assert_eq!(now[1], second, "the other one stays");
-    // The one behind the other is brought to the front, then sized by its corner.
+    assert!(close(now[1].x + now[1].w / 2.0, second.x + second.w / 2.0), "{now:?}");
+    assert_eq!(now[0], second, "the other one stays");
+    // It came in front of the other. Sent behind it and back, it is sized by its
+    // corner.
+    b.click("board-back");
+    assert_eq!(b.items()[0].id, 1);
     b.click("board-front");
     assert_eq!(b.items().last().unwrap().id, 1);
     let was = b.items()[1].clone();
@@ -150,9 +153,9 @@ fn pictures_go_anywhere_at_any_size(cx: &mut TestAppContext) {
     assert!(close(now.w, was.w * 1.5) && close(now.h, was.h * 1.5), "{was:?} {now:?}");
     assert!(close(now.x, was.x) && close(now.y, was.y), "the corner across stays");
     let end = b.items();
-    b.keys("ctrl-z ctrl-z ctrl-z");
+    b.keys("ctrl-z ctrl-z ctrl-z ctrl-z");
     assert_eq!(b.items(), [first, second]);
-    b.keys("ctrl-shift-z ctrl-shift-z ctrl-shift-z");
+    b.keys("ctrl-shift-z ctrl-shift-z ctrl-shift-z ctrl-shift-z");
     assert_eq!(b.items(), end);
     let mut b = b.restart(cx);
     assert_eq!(b.items(), end, "the board and its window are back");
@@ -434,4 +437,121 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
     let now = b.items()[0].clone();
     assert_eq!((now.x, now.y, now.w), (items[0].x, items[0].y, items[0].w));
+}
+
+/// Whatever is pressed, dragged and typed, the board stays sound. Its database says
+/// what is on it, all of it undoes to what was there first, and nothing is lost by a
+/// restart.
+#[gpui::test]
+fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
+    const KEYS: [&str; 22] = [
+        "ctrl-z",
+        "ctrl-z",
+        "ctrl-shift-z",
+        "delete",
+        "ctrl-a",
+        "escape",
+        "escape",
+        "z",
+        "n",
+        "shift-n",
+        "0",
+        "enter",
+        "left",
+        "right",
+        "t",
+        "?",
+        "+",
+        "-",
+        "backspace",
+        "a",
+        "g",
+        "tab",
+    ];
+    let seeds = std::env::var("ROSIER_BOARD_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(2u64);
+    for seed in 0..seeds {
+        let mut n = seed * 7919 + 17;
+        let mut next = |m: u64| {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (n >> 33) % m
+        };
+        let mut b = open(cx);
+        b.put(&["trip/img_0.jpg", "trip/img_1.jpg", "trip/img_2.jpg"]);
+        let mut done = Vec::new();
+        for _ in 0..60 {
+            let at = point(px(20.0 + next(860) as f32), px(50.0 + next(610) as f32));
+            match next(9) {
+                0 | 1 => {
+                    let by = (next(400) as f32 - 200.0, next(300) as f32 - 150.0);
+                    done.push(format!("drag {at:?} {by:?}"));
+                    b.drag(at, by);
+                }
+                2 => {
+                    let shift = Modifiers { shift: next(2) == 0, ..Modifiers::none() };
+                    done.push(format!("click {at:?} {shift:?}"));
+                    b.board.simulate_click(at, shift);
+                }
+                3 => {
+                    b.draw();
+                    let names: Vec<String> = crate::ui::drawn().into_iter().map(|(n, _)| n).collect();
+                    let buttons: Vec<&String> = names
+                        .iter()
+                        .filter(|n| {
+                            n.starts_with("board-") && !["board-close", "board-find"].iter().any(|k| n.starts_with(k))
+                        })
+                        .collect();
+                    let name = buttons[next(buttons.len() as u64) as usize].clone();
+                    done.push(name.clone());
+                    let to = crate::ui::drawn_bounds(&name).unwrap().center();
+                    b.board.simulate_mouse_move(to, None, Modifiers::none());
+                    b.board.simulate_click(to, Modifiers::none());
+                }
+                4 => {
+                    done.push("wheel".into());
+                    b.board.simulate_event(gpui::ScrollEvent {
+                        position: at,
+                        delta: gpui::ScrollDelta::Lines(point(0.0, next(7) as f32 - 3.0)),
+                        ..Default::default()
+                    });
+                }
+                5 => {
+                    let k = next(8);
+                    done.push(format!("put {k}"));
+                    let path = b.h.read(|r| r.lib.sources[0].path.join(format!("trip/img_{k}.jpg")));
+                    b.h.update(|r, cx| r.put_on_board(vec![Source { path, page: None }], None, cx));
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => {
+                    let key = KEYS[next(KEYS.len() as u64) as usize];
+                    done.push(key.into());
+                    b.keys(key);
+                }
+            }
+            b.settle();
+            let all = b.items();
+            let ids: HashSet<u64> = all.iter().map(|i| i.id).collect();
+            assert_eq!(ids.len(), all.len(), "{done:?}");
+            assert!(
+                all.iter().all(|i| i.w.is_finite() && i.x.is_finite() && i.w > 1.0 && i.h > 1.0),
+                "{all:?} {done:?}"
+            );
+            assert!(b.h.read(|r| r.boards.picked.iter().all(|id| ids.contains(id))), "{done:?}");
+        }
+        b.keys("escape");
+        b.keys("escape");
+        // As the file says it now.
+        let saved = b.h.read(|r| r.saved());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while saved.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "it is never saved");
+            b.settle();
+        }
+        let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+        let id = b.h.read(|r| r.boards.current().unwrap());
+        let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
+        assert_eq!(kept.items(), b.items(), "{done:?}");
+        let end = b.items();
+        let mut b = b.restart(cx);
+        assert_eq!(b.items(), end, "{done:?}");
+    }
 }
