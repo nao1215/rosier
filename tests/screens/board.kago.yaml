@@ -160,7 +160,10 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: all
-      - click: [807, 768]
+      # Tidy up. "Compare" beside it is wider or narrower with another font, and this is
+      # on the button with all of them.
+      - click: [830, 768]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [1240, "${top} + 60"]
       - move: [1242, "${top} + 62"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
