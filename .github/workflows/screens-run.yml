@@ -121,7 +121,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.16.2
+          version: v0.17.0
           packages: fonts-noto-cjk${{ matrix.display == 'wayland' && ' sway' || '' }}
 
       # fonts-noto-cjk holds a serif and a sans, and which one a letter missing
@@ -136,7 +136,7 @@ jobs:
         if: runner.os != 'Linux'
         uses: nao1215/setup-kago@b3884c39944ba8ca5879a1f826d61e9dc3fa991d # v0.2.1
         with:
-          version: v0.16.2
+          version: v0.17.0
 
       # macOS still needs Go to run kago's displaymode program below.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -177,7 +177,7 @@ jobs:
       - name: Enlarge the display (macOS)
         if: runner.os == 'macOS'
         env:
-          KAGO_VERSION: v0.16.2
+          KAGO_VERSION: v0.17.0
         run: |
           go run "github.com/nao1215/kago/internal/dev/displaymode@${KAGO_VERSION}" 1920 1080
 
