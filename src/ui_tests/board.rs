@@ -16,8 +16,7 @@ struct Open {
 fn open(cx: &mut TestAppContext) -> Open {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
-    h.update(|r, _| r.boards.apart = true);
-    h.keys("g");
+    h.update(|r, cx| r.set_board_apart(true, cx));
     of(h, cx)
 }
 
@@ -493,6 +492,61 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     h.keys("q");
     h.settle();
     assert!(h.read(|r| r.boards.dock.is_some()));
+}
+
+/// Closed in a window of its own, the board opens beside the library the next time. While
+/// that window is open, G brings it to the front. The lock gives it back as it was.
+#[gpui::test]
+fn the_board_opens_beside_the_library(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.h.keys("g");
+    b.settle();
+    assert!(b.h.read(|r| r.boards.window.is_some() && r.boards.apart && r.boards.dock.is_none()));
+    b.h.keys("q");
+    b.h.settle();
+    b.h.keys("q");
+    b.h.settle();
+    assert!(b.h.wait_for(|r| r.boards.window.map(|_| ())).is_some());
+    assert!(b.h.read(|r| r.boards.apart && r.boards.dock.is_none()));
+    let window = b.h.read(|r| r.boards.window).unwrap();
+    b.h.cx.update(|_, app| window.update(app, |_, window, _| window.remove_window()).unwrap());
+    b.h.settle();
+    assert!(b.h.wait_for(|r| r.boards.window.is_none().then_some(())).is_some());
+    b.h.keys("g");
+    b.h.settle();
+    assert!(b.h.read(|r| !r.boards.apart && r.boards.dock.is_some() && r.boards.window.is_none()));
+}
+
+/// A note without paper is no taller than its text, so that a press beside that reaches
+/// the picture under it. It is so after a restart, and turns into a sticky note again.
+#[gpui::test]
+fn a_note_can_be_text_alone(cx: &mut TestAppContext) {
+    use crate::board::CLEAR;
+    let mut b = open(cx);
+    b.keys("n");
+    b.board.simulate_input("light");
+    b.draw();
+    b.click(&format!("board-color-{CLEAR}"));
+    b.keys("escape");
+    let note = b.items()[0].clone();
+    assert_eq!((note.color, note.note.as_str()), (CLEAR, "light"));
+    assert!(note.h < 60.0, "{note:?}");
+    // It grows with what is written, and is lower again without that.
+    b.keys("n end enter");
+    b.board.simulate_input("and shade");
+    b.keys("escape");
+    let two = b.items()[0].h;
+    assert!(two > note.h + 10.0, "{two} {note:?}");
+    b.keys("n backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace");
+    b.keys("escape");
+    assert!(close(b.items()[0].h, note.h), "{:?}", b.items());
+    b.h.update(|r, _| r.save_session());
+    let mut b = b.restart(cx);
+    assert_eq!(b.items()[0].color, CLEAR);
+    b.h.update(|r, _| r.boards.picked = [1].into());
+    b.draw();
+    b.click("board-color-2");
+    assert_eq!(b.items()[0].color, 2);
 }
 
 /// A board has pictures of the library alone, however they come. One whose folder
@@ -1193,10 +1247,9 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
 fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
-    h.update(|r, _| r.boards.apart = true);
     let db = h.read(|r| r.db_path.clone());
     let other = crate::cli::boards_lock(&db).unwrap();
-    h.keys("g");
+    h.update(|r, cx| r.set_board_apart(true, cx));
     let picture = h.read(|r| Source { path: r.lib.sources[0].path.join("trip/img_0.jpg"), page: None });
     h.update(|r, cx| r.put_on_board(vec![picture], cx));
     h.settle();
@@ -1206,7 +1259,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     board.add_note("from the other", (0.0, 0.0, 90.0, 30.0), 0);
     crate::db::boards::create(&conn, "Theirs", 1, &board).unwrap();
     drop(other);
-    h.keys("g");
+    h.update(|r, cx| r.set_board_apart(true, cx));
     let mut b = of(h, cx);
     assert_eq!(b.items()[0].note, "from the other");
     // Closed, it leaves them to the other, and has its own undo when it is back.
@@ -1224,7 +1277,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(5));
     }
     drop(crate::cli::boards_lock(&db).expect("the boards are free"));
-    h.keys("g");
+    h.update(|r, cx| r.set_board_apart(true, cx));
     let mut b = of(h, cx);
     assert_eq!(b.items().len(), 2);
     b.keys("ctrl-z");

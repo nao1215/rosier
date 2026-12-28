@@ -384,6 +384,7 @@ board-pin-elsewhere = この環境ではウィンドウのメニューから手�
 board-undo = 元に戻す
 board-redo = やり直す
 board-note = メモ
+board-clear = 文字だけ
 board-notes-show = メモを表示
 board-notes-hide = メモを隠す
 board-several = 複数を選ぶ

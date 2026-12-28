@@ -387,6 +387,7 @@ board-pin-elsewhere = Here the window menu keeps it above others
 board-undo = Undo
 board-redo = Redo
 board-note = Note
+board-clear = Text only
 board-notes-show = Show the notes
 board-notes-hide = Hide the notes
 board-several = Pick several

@@ -384,6 +384,7 @@ board-pin-elsewhere = 此環境可從視窗選單置頂
 board-undo = 復原
 board-redo = 重做
 board-note = 備註
+board-clear = 僅文字
 board-notes-show = 顯示備註
 board-notes-hide = 隱藏備註
 board-several = 選取多張

@@ -14,6 +14,8 @@ const GAP: f32 = 16.0;
 const USUAL_AREA: f32 = 320.0 * 240.0;
 /// The shortest side a picture can be made.
 const LEAST: f32 = 24.0;
+/// The color of a note without paper, its text alone.
+pub const CLEAR: u8 = 5;
 /// The least a note is wide and tall.
 const NOTE_LEAST: (f32, f32) = (60.0, 36.0);
 /// The longest side.
@@ -494,7 +496,8 @@ impl Board {
         self.change(Vec::clear)
     }
 
-    /// Has note `id` say `text`, for which it is at least `tall`. One left empty goes.
+    /// Has note `id` say `text`, for which it is at least `tall`. One without paper is no
+    /// taller, so that nothing is hit where nothing is seen. One left empty goes.
     pub fn set_note(&mut self, id: u64, text: &str, tall: f32) -> bool {
         self.change(|items| {
             let Some(at) = items.iter().position(|i| i.id == id && i.source.is_none()) else { return };
@@ -502,7 +505,7 @@ impl Board {
                 items.remove(at);
             } else if items[at].note != text.trim_end() {
                 items[at].note = text.trim_end().into();
-                items[at].h = items[at].h.max(tall);
+                items[at].h = if items[at].color == CLEAR { tall } else { items[at].h.max(tall) };
             }
         })
     }

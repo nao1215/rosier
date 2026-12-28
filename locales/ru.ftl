@@ -388,6 +388,7 @@ board-pin-elsewhere = Здесь окно закрепляется поверх 
 board-undo = Отменить
 board-redo = Повторить
 board-note = Заметка
+board-clear = Только текст
 board-notes-show = Показать заметки
 board-notes-hide = Скрыть заметки
 board-several = Выбрать несколько

@@ -200,7 +200,7 @@ impl Rosier {
             "g" if mods.shift && !self.tiles_picked.is_empty() => {
                 self.drop_tiles(&self.picked_tiles(), None, cx);
                 if !self.board_open() {
-                    self.open_board(cx);
+                    self.bring_board(cx);
                 }
             }
             "g" if mods.shift => {
