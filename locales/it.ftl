@@ -256,6 +256,7 @@ fit-sharp = Nitidezza quando ingrandita
 fit-turn = Ruota a destra
 fit-mirror = Specchia
 fit-gray = Bianco e nero
+fit-gray-on = Bianco e nero
 tip-fit = Come l'immagine riempie il riquadro
 tip-book = Vista libro
 tip-bookmarks = Segnalibri

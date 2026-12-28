@@ -23,7 +23,7 @@ pub const ALL: u8 = 8;
 pub fn then(first: u8, next: u8) -> u8 {
     // Behind a mirror, clockwise is the other way.
     let quarters = if first & MIRROR == 0 { first + next % 4 } else { first + 4 - next % 4 };
-    (first ^ next) & MIRROR | quarters % 4
+    ((first ^ next) & MIRROR) | (quarters % 4)
 }
 
 /// The turn that comes after `from` to make `to`.

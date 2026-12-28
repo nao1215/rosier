@@ -1258,7 +1258,7 @@ impl Rosier {
                 .text_xs()
                 .text_color(theme::text())
                 .child(icon(Icon::Gray, 13.0, theme::text()))
-                .child(t("fit.gray"))
+                .child(t("fit.gray-on"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.toggle_gray(ix, cx);

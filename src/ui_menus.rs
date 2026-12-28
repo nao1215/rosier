@@ -21,7 +21,7 @@ impl Rosier {
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
         let current = pane.fit;
-        self.menu_panel(PaneMenu::Fit, ix, 220.0, cx)
+        self.menu_panel(PaneMenu::Fit, ix, 264.0, cx)
             .children(pane::Fit::ALL.into_iter().map(|f| {
                 let (ic, label) = match f {
                     pane::Fit::Contain => (Icon::FitWhole, "fit.contain"),
