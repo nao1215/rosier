@@ -257,3 +257,36 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     let blurred = (b.h.wait_for(face).unwrap(), b.h.wait_for(tiny).unwrap());
     assert!(blurred.0 * 4 < sharp.0 && blurred.1 * 4 < sharp.1, "{blurred:?} against {sharp:?}");
 }
+
+/// A picture is read as large as its part of the board is drawn. One small beside others
+/// takes less memory, and more again once it is alone.
+#[gpui::test]
+fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let trip = b.root().join("Pictures/trip");
+    for n in ["big_1.png", "big_2.png"] {
+        image::RgbImage::from_fn(1200, 900, |x, y| image::Rgb([x as u8, y as u8, 90])).save(trip.join(n)).unwrap();
+    }
+    b.put(&["trip/big_1.png", "trip/big_2.png"]);
+    b.h.update(|r, cx| {
+        r.on_board(
+            |b| {
+                b.board.drag_began();
+                b.board.drag_to(&HashSet::from([2]), (4000.0, 0.0));
+                b.board.drag_ended()
+            },
+            cx,
+        );
+        r.set_scope(Scope::Boards, cx);
+    });
+    let sizes = |r: &Rosier| {
+        let f = r.boards.faces.values().next()?;
+        let mut all: Vec<i32> = f.images.values().map(|i| i32::from(i.size(0).width)).collect();
+        all.sort_unstable();
+        (all.len() == f.items.len()).then_some(all)
+    };
+    let two = b.h.wait_for(sizes).unwrap();
+    assert!(two.iter().all(|w| (16..=64).contains(w)), "{two:?}");
+    b.h.update(|r, cx| r.on_board(|b| b.board.take_off(&HashSet::from([2])), cx));
+    assert!(b.h.wait_for(|r| sizes(r).filter(|all| all.len() == 1 && all[0] >= 400)).is_some(), "it is read anew");
+}

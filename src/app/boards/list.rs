@@ -2,9 +2,10 @@
 
 use super::preview::{kept, largest, small};
 use super::*;
-use crate::board::Item;
+use crate::board::{Item, Rect, around};
 
-/// The longest side a picture of a board in the list is read at.
+/// The longest side a picture of a board in the list is read at, which is that of one that
+/// fills its tile.
 const LONG: u32 = 512;
 /// How many pictures of a board are drawn there, the largest of them.
 const DRAWN: usize = 150;
@@ -31,12 +32,20 @@ impl Face {
         self.items.len() == items.len() && self.items.iter().zip(items).all(|(a, b)| Arc::ptr_eq(a, b))
     }
 
-    /// The picture of `item`, when it was read for one that looks the same.
-    fn image_for(&self, item: &Item) -> Option<Arc<RenderImage>> {
+    /// The picture of `item`, when it was read for one that looks the same, at `long` or
+    /// not much more.
+    fn image_for(&self, item: &Item, long: u32) -> Option<Arc<RenderImage>> {
         let was = self.items.iter().find(|i| i.id == item.id)?;
         let same = was.source == item.source && was.turn == item.turn && was.stamp == item.stamp;
-        self.images.get(&item.id).filter(|_| same).cloned()
+        let fits = around(&self.items).is_some_and(|all| (long..=2 * long).contains(&long_of(was, all)));
+        self.images.get(&item.id).filter(|_| same && fits).cloned()
     }
+}
+
+/// The longest side to read the picture of `item` at, on a board that takes `all`.
+fn long_of(item: &Item, (_, _, w, h): Rect) -> u32 {
+    let part = item.w.max(item.h) / w.max(h).max(1.0);
+    ((LONG as f32 * part) as u32).next_power_of_two().clamp(32, LONG)
 }
 
 impl Boards {
@@ -103,13 +112,14 @@ impl Rosier {
             let face = cx.background_executor().spawn(async move {
                 let items = items.or_else(|| kept(&db_path, id)).unwrap_or_default();
                 let (mut images, mut blank) = (HashMap::new(), false);
+                let all = around(&items).unwrap_or_default();
                 for (_, i) in largest(&items, DRAWN) {
                     let Some(source) = &i.source else { continue };
                     if known.is_hidden(&source.path) {
                         blank = true;
                         continue;
                     }
-                    let image = was.image_for(i).or_else(|| small(i, source, LONG, blur));
+                    let image = was.image_for(i, long_of(i, all)).or_else(|| small(i, source, long_of(i, all), blur));
                     images.extend(image.map(|image| (i.id, image)));
                 }
                 Face { items, images, blank_in: blank.then_some(library) }
