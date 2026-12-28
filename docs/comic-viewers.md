@@ -1,3 +1,8 @@
+---
+title: Comic viewers compared
+description: How fast Rosier, YACReader, MComix and OpenComic open CBZ, CBR, CB7 and PDF comics and turn the pages, and how much memory they take.
+---
+
 # Comic viewers compared
 
 Measured on 2026-12-25. Times are in seconds.
