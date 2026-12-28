@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui::Context;
 
 use super::Rosier;
-use crate::library::{Index, Looked, SourceIssue};
+use crate::library::{Index, Looked, Scope, SourceIssue};
 use crate::media::Entry;
 use crate::{db, i18n, watch};
 
@@ -36,8 +36,8 @@ struct ReadBack {
     index: Option<(Index, db::Stamp, Vec<std::path::PathBuf>)>,
     /// The library folders that are not there or partly unreadable.
     issues: HashMap<i64, SourceIssue>,
-    /// Another rosier added a folder to the library or took one out.
-    other_sources: bool,
+    /// The library folders, when another rosier added one or took one out.
+    other_sources: Option<Vec<db::Source>>,
     /// Why the changes of one could not be saved.
     failed: Option<anyhow::Error>,
 }
@@ -148,7 +148,7 @@ impl ReadAgain {
         }
         crate::thumb::forget_all(std::mem::take(&mut total.gone));
         let now = super::library::shown_sources(&conn, &db::private_elsewhere(&conn, &own)?)?;
-        let other_sources = !same_sources(&now, &sources);
+        let other_sources = (!same_sources(&now, &sources)).then_some(now);
         Ok(ReadBack { total, index, issues, other_sources, failed })
     }
 }
@@ -211,10 +211,13 @@ impl Rosier {
     /// Takes in what a read of `sources` found. `looked` are the folders only
     /// looked at as it began.
     fn show_read_back(&mut self, back: ReadBack, sources: &[db::Source], looked: &Looked, cx: &mut Context<Self>) {
-        let ReadBack { total, index, issues, other_sources, failed } = back;
+        let ReadBack { mut total, index, issues, other_sources, failed } = back;
         if !total.changed_ids.is_empty() {
             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
         }
+        // A file read in since under that name may have marks of its own.
+        let (lib, gone) = (&self.lib, &total.replaced_ids);
+        total.replaced.retain(|p| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id)));
         self.lib.apply_sync(&total);
         for (from, to) in total.renamed.iter().flat_map(|(from, to)| crate::recent::renamed_folders(from, to)) {
             self.kept_in_private.iter_mut().filter(|k| *k == from).for_each(|k| *k = to.to_path_buf());
@@ -303,7 +306,12 @@ impl Rosier {
             }
         }
         // A mark for a file in a folder this one does not know was not saved.
-        if other_sources && same_sources {
+        if let Some(now) = other_sources.filter(|_| same_sources) {
+            let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
+            if matches!(&self.scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir)) {
+                self.scope = Scope::All;
+                self.selected = None;
+            }
             self.load_library(Vec::new(), cx);
         }
         // With names hidden, by the number it has now.

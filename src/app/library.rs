@@ -322,6 +322,8 @@ impl Rosier {
                 }
                 let early = if first { self.marks_on_looked_at() } else { Vec::new() };
                 self.replace_library(|lib| lib.apply(snapshot), cx);
+                // Another rosier may have taken the private folder out.
+                self.kept_in_private.retain(|k| db::source_of(&self.lib.sources, k).is_some());
                 self.mark_again(early, cx);
                 self.restore_panes(cx);
                 self.watch_sources(cx);
