@@ -1124,6 +1124,20 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
         r.set_split(2, cx);
     });
     wait_panes(&mut b, &[&["long.cbz#15"], &["img_0.jpg"]]);
+    // So does one that is skipped when the book is read.
+    b.h.update(|r, cx| {
+        r.toggle_skip(0, 7, cx);
+        r.back_from_board(cx);
+        r.boards.picked = HashSet::from([1, 2]);
+        r.board_to_panes(cx);
+    });
+    wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
+    b.h.update(|r, cx| {
+        r.set_focus(1);
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+    });
+    wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
 }
 
 /// Hidden while looked at closer, the picture is passed over to the next one.
@@ -1151,7 +1165,66 @@ fn a_private_search_is_forgotten(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n ctrl-f");
     h.cx.simulate_input("secret");
     h.keys("escape escape ctrl-shift-n ctrl-f ctrl-z ctrl-z");
-    assert_eq!(h.read(|r| r.search.clone()).read_with(&h.cx, |s, _| s.text()), "");
+    let text = |h: &mut Harness| h.read(|r| r.search.clone()).read_with(&h.cx, |s, _| s.text());
+    assert_eq!(text(&mut h), "");
+    // Nor when it was left in the box.
+    h.keys("escape escape ctrl-shift-n ctrl-f");
+    h.cx.simulate_input("secret");
+    h.keys("enter ctrl-shift-n ctrl-f");
+    h.cx.simulate_input("trip");
+    h.keys("ctrl-z ctrl-z");
+    assert!(!text(&mut h).contains("secret"));
+}
+
+/// After private mode no board of before is worked on that another rosier has now, and
+/// the note of its open window stays in the session.
+#[gpui::test]
+fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.h.update(|r, _| r.save_session());
+    let (id, db) = b.h.read(|r| (r.boards.current().unwrap(), r.db_path.clone()));
+    let board_line = |db: &Path| {
+        let session = std::fs::read_to_string(crate::session::file(db)).unwrap();
+        session.lines().find(|l| l.starts_with("board ")).map(str::to_string)
+    };
+    let noted = board_line(&db);
+    assert!(noted.is_some());
+    let Open { h, view, board } = b;
+    drop((view, board));
+    let dir = h.close();
+    let other = crate::cli::boards_lock(&db).unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing).then_some(())).is_some());
+    assert!(h.read(|r| r.boards.window.is_none()));
+    h.update(|r, _| {
+        r.sidebar_w += 5.0;
+        r.save_session();
+    });
+    assert_eq!(board_line(&db), noted);
+    // Not by its name either.
+    h.update(|r, cx| r.show_board(id, cx));
+    assert!(h.read(|r| r.boards.current().is_none()));
+    drop(other);
+}
+
+/// Two pictures of a folder side by side both go on the board.
+#[gpui::test]
+fn a_spread_of_a_folder_goes_on_whole(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    play(&mut b, 0, "trip/img_0.jpg");
+    b.h.keys("b");
+    for _ in 0..200 {
+        b.settle();
+        if b.h.read(|r| r.book_view(0).is_some() && r.panes[0].frame.is_some()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let two = b.h.read(|r| r.book_view(0).map_or(0, |(two, _)| two.len()));
+    b.h.keys("shift-g");
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == two).then_some(())).is_some());
+    assert!(two > 0);
 }
 
 /// Three hundred pictures dropped at once all come, as one step, and moving one of

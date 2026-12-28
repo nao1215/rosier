@@ -754,7 +754,10 @@ impl Rosier {
             }
             // The page asked for, also one that is skipped.
             let asked = compared.and_then(|c| c.page).filter(|_| !self.panes[ix].resumed);
-            if let Some(page) = asked {
+            // Or the one it was left at, which may be that one still.
+            let p = &self.panes[ix];
+            let left = p.back_at.as_ref().filter(|_| p.compared.is_some() && !p.resumed).map(|b| b.at as usize);
+            if let Some(page) = asked.or(left) {
                 self.peek_at(ix, self.skips(ix, page).then_some(page));
             }
             let p = &mut self.panes[ix];

@@ -74,6 +74,8 @@ impl Picture {
 pub(crate) struct Before {
     lent: super::split::Lent,
     in_player: bool,
+    /// The pane that the next pick in the library was for.
+    picking: (Option<usize>, bool),
     /// Taken in private mode. They are given back as it ends, so that nothing of it
     /// stays on screen.
     pub(super) private: bool,
@@ -181,6 +183,11 @@ impl Boards {
 
     pub(crate) fn current(&self) -> Option<i64> {
         self.id
+    }
+
+    /// Whether another rosier has the boards, as far as this one knows.
+    pub(super) fn elsewhere(&self) -> bool {
+        self.unread == Some(ELSEWHERE)
     }
 
     /// Whether something done to a board is still not saved after a while.
@@ -551,6 +558,10 @@ impl Rosier {
         if self.boards.id == Some(id) || self.boards.private() {
             return;
         }
+        // Nor one that was shown here before another rosier took them.
+        if let Some(why) = self.boards.unread.filter(|_| self.boards.held.is_none()) {
+            return self.board_note(why, cx);
+        }
         self.save_board_view();
         match db::open(&self.db_path).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
@@ -870,7 +881,8 @@ impl Rosier {
         let Some(now) = p.current() else { return Vec::new() };
         let path = |i: usize| self.lib.path(i).map(Path::to_path_buf);
         let picture = self.lib.entries[now].kind == Kind::Image;
-        if p.frame.is_some() && p.book.is_none() && p.shown != Some(now) && (picture || p.shown.is_some()) {
+        let single = p.book.is_none() && p.layout.is_none();
+        if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
             let before = p.shown.filter(|&i| self.lib.entries[i].kind != Kind::Book).and_then(path);
             return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
@@ -928,9 +940,9 @@ impl Rosier {
             Before { private: before.private || self.private, shown: sources.len(), ..before }
         } else {
             self.save_session();
-            let in_player = self.screen == Screen::Split;
+            let (in_player, picking) = (self.screen == Screen::Split, (self.picking_for, self.pick_asked));
             let lent = self.lend_panes(cx);
-            Before { lent, in_player, private: self.private, shown: sources.len() }
+            Before { lent, in_player, picking, private: self.private, shown: sources.len() }
         };
         self.split_side = sources.len() == 2 || self.split_side;
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
@@ -963,6 +975,7 @@ impl Rosier {
         self.panes_back(before.lent, cx);
         if !before.in_player {
             self.go_browse(None, cx);
+            (self.picking_for, self.pick_asked) = before.picking;
         }
         // Picture in picture shows them over the library too.
         if before.in_player || self.pip.is_some() {
@@ -1013,11 +1026,14 @@ impl Rosier {
     pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
         let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: path.to_path_buf(), page: was.page };
+        // The board waits for it, also with its window closed.
+        self.boards.measuring += 1;
         cx.spawn(async move |this, cx| {
             let is_book = media::kind_of(&source.path) == Some(Kind::Book);
             let fits = is_book == source.page.is_some();
             let found = cx.background_executor().spawn(async move { fits.then(|| measured(source)).flatten() }).await;
             let _ = this.update(cx, |this, cx| {
+                this.boards.measuring -= 1;
                 // Another file was found for it meanwhile.
                 let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
                 if this.boards.turn != turn || now != Some(&was) {
