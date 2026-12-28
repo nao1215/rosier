@@ -235,6 +235,10 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     if crate::media::ext_lower(&e.path).is_some_and(|x| ["heic", "heif", "avif", "psd"].contains(&x.as_str())) {
         h = fnv1a(b"profile", h);
     }
+    // And those whose transparency was.
+    if crate::media::ext_lower(&e.path).is_some_and(|x| x == "avif") {
+        h = fnv1a(b"alpha", h);
+    }
     if q != 0 {
         h = fnv1a(&[b'q', q], h);
     }

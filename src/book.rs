@@ -808,16 +808,11 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
         let src = all.next().filter(|p| names.contains(p));
         // A cover and a title page with one picture show it once. A blank page used
         // again further on has its place there.
-        if out.len() == 1 && src.as_ref() == out.last() {
-            if side.is_some() {
-                places.push((None, side));
-            }
-            if let Some((_, page)) = docs.last_mut() {
-                *page = out.len() - 1;
-            }
-            continue;
+        let again = out.len() == 1 && src.as_ref() == out.last();
+        if again && let Some((_, page)) = docs.last_mut() {
+            *page = out.len() - 1;
         }
-        match src {
+        match src.filter(|_| !again) {
             Some(p) => {
                 places.push((Some(out.len()), side));
                 out.push(p);
@@ -2449,6 +2444,7 @@ pub(crate) mod tests {
         assert_eq!(pages(&p).unwrap(), ["OEBPS/img/cover.jpg", "OEBPS/img/b.jpg", "OEBPS/img/a.jpg"]);
         // A chapter can have its pages in one document. With a fixed layout a document is a
         // page, with pictures laid over it.
+        // The first repeats the cover, whose other pages stay.
         let chapter = br#"<html><body><img src="a.jpg"/><hr/><img src="b.jpg"/><img src="a.jpg"/><img src="c.jpg"/></body></html>"#;
         for (meta, want) in [
             ("", vec!["a.jpg", "b.jpg", "c.jpg", "d.jpg"]),
@@ -2456,8 +2452,8 @@ pub(crate) mod tests {
             (r#"<meta name="fixed-layout" content="true"/>"#, vec!["a.jpg", "d.jpg"]),
         ] {
             let opf = format!(
-                r#"<package><metadata>{meta}</metadata><manifest><item id="t" href="t.xhtml"/><item id="u" href="u.xhtml"/></manifest>
-                <spine><itemref idref="t"/><itemref idref="u"/></spine></package>"#
+                r#"<package><metadata>{meta}</metadata><manifest><item id="v" href="v.xhtml"/><item id="t" href="t.xhtml"/><item id="u" href="u.xhtml"/></manifest>
+                <spine><itemref idref="v"/><itemref idref="t"/><itemref idref="u"/></spine></package>"#
             );
             let p = d.join(format!("chapters{}.epub", meta.len()));
             zip_of(
@@ -2465,6 +2461,7 @@ pub(crate) mod tests {
                 &[
                     (CONTAINER, br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#),
                     ("c.opf", opf.as_bytes()),
+                    ("v.xhtml", br#"<html><body><img src="a.jpg"/></body></html>"#),
                     ("t.xhtml", chapter),
                     ("u.xhtml", br#"<html><body><img src="d.jpg"/></body></html>"#),
                     ("a.jpg", b"a"),

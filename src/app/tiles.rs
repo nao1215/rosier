@@ -452,7 +452,8 @@ impl Rosier {
             self.reflow_soon(cx);
         }
         // The selected tile's thumbnail is cached now: its backdrop can be made.
-        if self.ambient_missing && self.has_ambient_of(d.i) {
+        // One that is looked for now may have been missed, and is looked for again.
+        if (self.ambient_missing || self.ambient_loading) && self.has_ambient_of(d.i) {
             self.ambient_missing = false;
             self.ambient_for = None;
         }

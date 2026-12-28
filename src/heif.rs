@@ -201,7 +201,7 @@ impl Heif {
 
     pub fn plan(&self, viewer: bool, max_long: u32) -> Option<Plan> {
         // A thumbnail in the file has no transparency.
-        if !viewer && self.alpha.is_none() {
+        if !viewer && self.alpha_plan().is_none() {
             // grab_frame gets twice the square's side. A 312px thumbnail is
             // close enough for a 320px tile; a tiny preview must not be enlarged
             // for a much larger tile. Use the thumbnail's own transformations.

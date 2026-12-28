@@ -99,9 +99,11 @@ impl ReadAgain {
             // known here of the file before goes too.
             let own: HashSet<i64> = total.changed_ids.iter().copied().collect();
             let was: HashMap<i64, &Entry> = entries.iter().map(|e| (e.id, e)).collect();
+            let edited =
+                |w: &Entry, e: &Entry| !(w.same_version(e) || w.path != e.path && db::same_set(w.version(), e));
             let written_over = |e: &&Entry| {
                 !own.contains(&e.id)
-                    && was.get(&e.id).is_some_and(|w| db::same_but_case(&w.path, &e.path) && !w.same_version(e))
+                    && was.get(&e.id).is_some_and(|w| db::same_but_case(&w.path, &e.path) && edited(w, e))
             };
             let over: Vec<&Entry> = items.iter().filter(written_over).collect();
             // One with no marks at all in the database may be a

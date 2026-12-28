@@ -194,7 +194,11 @@ pub(crate) fn sets_in(files: &[PathBuf]) -> std::collections::HashMap<PathBuf, V
 /// The later volumes of the set that the file at `path` begins, as `sets_in` has them.
 pub(crate) fn set_at(path: &Path) -> Option<Vec<Stamp>> {
     let second = part_name(path).filter(|n| n.number == 1)?.nth(path, 1);
-    sets_in(&[path.to_path_buf(), second.exists().then_some(second)?]).remove(path)
+    // By the name it has, as in a walk. Where names ignore case, STORY.PART2.RAR would be
+    // there for story.part2.rar as well.
+    let mut beside = std::fs::read_dir(path.parent()?).ok()?.flatten();
+    beside.find(|e| Some(e.file_name().as_os_str()) == second.file_name())?;
+    sets_in(&[path.to_path_buf(), second]).remove(path)
 }
 
 /// The files of the later volumes of the set that `first` begins, none when it begins none.

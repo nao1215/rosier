@@ -147,7 +147,10 @@ fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
     if is_png(path) {
         return png_text(path, part)
             .and_then(|text| from_png_text(&text))
-            .or_else(|| from_png_text(&text_at_end(path).filter(|_| part == PngPart::BeforePixels)?))
+            .or_else(|| match part {
+                PngPart::BeforePixels => from_png_text(&text_at_end(path)?),
+                PngPart::Whole => None,
+            })
             .or_else(|| from_png_text(&in_pixels(path)?));
     }
     if reads_exif_comment(path) {
