@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::{Bounds, Context, Pixels, RenderImage, WindowHandle};
 
 use super::{Rosier, Screen};
-use crate::board::{Board, New, Source, Stamp};
+use crate::board::{Board, New, Place, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::library::Scope;
 use crate::media::{self, Entry, Kind};
@@ -20,6 +20,8 @@ use crate::{db, i18n, thumb};
 
 /// How many pictures of a board are read at once.
 const READS: usize = 4;
+/// How long the board's window stays black as rosier locks, before it closes.
+const CLOSED_AFTER: Duration = Duration::from_millis(80);
 /// How long a deleted board can be brought back.
 pub(crate) const REGRET: Duration = Duration::from_secs(8);
 /// The longest side a picture out of view is kept at.
@@ -157,6 +159,12 @@ pub(crate) struct Boards {
     pub(crate) tiny: HashMap<i64, Vec<Tiny>>,
     /// Since when something is not saved.
     owing: Option<Instant>,
+    /// Counts the windows opened. The lock closes one a moment after it is let go of.
+    pub(crate) opened: u64,
+    /// The size of the plane in the window, once it was drawn.
+    pub(crate) plane: Option<(f32, f32)>,
+    /// The videos that play.
+    pub(crate) plays: Vec<Play>,
     /// Where the window is, for the next start.
     pub(crate) place: Option<Bounds<Pixels>>,
     /// rosier ends with the window open, which then comes back at the next start.
@@ -216,6 +224,28 @@ impl Boards {
         self.board.as_added().into_iter().filter(|id| self.picked.contains(id)).collect()
     }
 }
+
+/// The part of a window of `plane` that the bars at its bottom leave free.
+fn clear((w, h): (f32, f32)) -> (f32, f32) {
+    (w, (h - 56.0).max(h / 2.0))
+}
+
+/// A video that plays on the board.
+pub(crate) struct Play {
+    pub(crate) id: u64,
+    /// Tells it from an earlier one of the same picture.
+    number: u64,
+    source: Source,
+    video: Option<crate::video::Video>,
+    pub(crate) frame: Option<Arc<RenderImage>>,
+    pub(crate) paused: bool,
+    pub(crate) muted: bool,
+    /// The size its frames are made for.
+    size: (u32, u32),
+}
+
+/// How many videos play on the board at once.
+const PLAYS: usize = 4;
 
 /// Milliseconds since 1970.
 fn now_ms() -> i64 {
@@ -335,6 +365,7 @@ impl Rosier {
             return;
         }
         self.have_board();
+        self.boards.opened += 1;
         if self.boards.unread == Some(ELSEWHERE) {
             return self.board_note(ELSEWHERE, cx);
         }
@@ -498,6 +529,7 @@ impl Rosier {
 
     /// Lets go of the pictures read. They are read again when the board shows.
     pub(crate) fn drop_board_pictures(&mut self, cx: &mut Context<Self>) {
+        self.end_board_plays(|_| true, cx);
         let images = self.boards.pictures.drain().filter_map(|(_, p)| p.image).collect();
         drop_images(images, cx);
     }
@@ -546,6 +578,113 @@ impl Rosier {
     pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Self>) {
         self.boards.tinies += 1;
         let images = self.boards.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
+        drop_images(images, cx);
+    }
+
+    pub(crate) fn board_play(&self, id: u64) -> Option<&Play> {
+        self.boards.plays.iter().find(|p| p.id == id)
+    }
+
+    /// Whether item `id` is a video that can play there now.
+    pub(crate) fn plays_on_board(&self, id: u64) -> bool {
+        let shows = self.boards.pictures.get(&id).is_some_and(|p| p.shows == Shows::Picture);
+        let video = |s: &Source| s.page.is_none() && media::kind_of(&s.path) == Some(Kind::Video);
+        let source = self.boards.board.item(id).and_then(|i| i.source.as_ref());
+        shows && source.is_some_and(video) && self.can_look_at(id)
+    }
+
+    /// Plays the video that is item `id`, muted at first, or pauses it. With too many
+    /// playing the one started first stops.
+    pub(crate) fn play_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(p) = self.boards.plays.iter_mut().find(|p| p.id == id) {
+            p.paused = !p.paused;
+            if let Some(v) = &p.video {
+                v.set_paused(p.paused);
+            }
+            return cx.notify();
+        }
+        let Some(source) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
+        if !self.plays_on_board(id) {
+            return;
+        }
+        self.boards.reads += 1;
+        let (number, path) = (self.boards.reads, source.path.clone());
+        let new = Play { id, number, source, video: None, frame: None, paused: false, muted: true, size: (0, 0) };
+        self.boards.plays.push(new);
+        let many = self.boards.plays.len().saturating_sub(PLAYS);
+        let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
+        self.end_board_plays(|p| old.contains(&p.number), cx);
+        cx.spawn(async move |this, cx| {
+            // libmpv takes a while to start, which would hold up the window.
+            let start = move || crate::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
+            let started = cx.background_executor().spawn(async move { start() }).await;
+            let of = |this: &mut Self| this.boards.plays.iter().position(|p| p.number == number);
+            let Ok((video, rx)) = started else {
+                let _ = this.update(cx, |this, cx| this.end_board_plays(|p| p.number == number, cx));
+                return;
+            };
+            video.want_glass(false);
+            let kept = this.update(cx, |this, cx| {
+                let Some(at) = of(this) else { return false };
+                let p = &mut this.boards.plays[at];
+                video.set_paused(p.paused);
+                video.set_muted(p.muted);
+                p.video = Some(video);
+                cx.notify();
+                true
+            });
+            if !kept.unwrap_or(false) {
+                return;
+            }
+            while let Ok(msg) = rx.recv().await {
+                let goes_on = this.update(cx, |this, cx| {
+                    let Some(at) = of(this) else { return false };
+                    match msg {
+                        crate::video::Msg::Frame { image, .. } => {
+                            if let Some(image) = crate::render_images::to_render_image(image) {
+                                crate::render_images::swap_image(&mut this.boards.plays[at].frame, image, cx);
+                            }
+                            cx.notify();
+                            true
+                        }
+                        crate::video::Msg::Ended | crate::video::Msg::Failed => {
+                            this.end_board_plays(|p| p.number == number, cx);
+                            false
+                        }
+                    }
+                });
+                if !goes_on.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Turns the sound of the video that is item `id` on or off. One is heard at a time.
+    pub(crate) fn sound_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
+        for p in &mut self.boards.plays {
+            p.muted = p.id != id || !p.muted;
+            if let Some(v) = &p.video {
+                v.set_muted(p.muted);
+            }
+        }
+        cx.notify();
+    }
+
+    fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
+        let mut images = Vec::new();
+        self.boards.plays.retain_mut(|p| {
+            let ends = ends(p);
+            if ends {
+                images.extend(p.frame.take());
+            }
+            !ends
+        });
+        if !images.is_empty() {
+            cx.notify();
+        }
         drop_images(images, cx);
     }
 
@@ -762,7 +901,7 @@ impl Rosier {
                 let ready: Vec<New> = ready.into_iter().flatten().collect();
                 let goes_on = ready.is_empty()
                     || this
-                        .update(cx, |this, cx| this.came_to_board(on, ready, near, drop, &mut added, cx))
+                        .update(cx, |this, cx| this.came_to_board(on, ready, (near, total == 1), drop, &mut added, cx))
                         .unwrap_or(false);
                 if !goes_on {
                     break;
@@ -788,7 +927,7 @@ impl Rosier {
         &mut self,
         (id, turn): (Option<i64>, u64),
         new: Vec<New>,
-        near: Option<(f32, f32)>,
+        (near, alone): (Option<(f32, f32)>, bool),
         drop: u64,
         added: &mut HashSet<u64>,
         cx: &mut Context<Self>,
@@ -798,7 +937,12 @@ impl Rosier {
             self.on_board(
                 |b| {
                     let before = b.board.items().len();
-                    added.extend(b.board.add(new, near, drop));
+                    let place = match (near, b.plane) {
+                        (Some(at), _) => Place::At { at, alone },
+                        (None, Some(plane)) => Place::Seen { part: b.board.view.seen(clear(plane)), alone },
+                        (None, None) => Place::Beside,
+                    };
+                    added.extend(b.board.add(new, place, drop));
                     // One is picked, to be moved or sized next. Several are not, as
                     // a drag of one would take the others along. What is looked at or
                     // dragged now stays what is picked.
@@ -816,7 +960,7 @@ impl Rosier {
         let Some(id) = id else { return false };
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return false };
-        put.board.add(new, near, drop);
+        put.board.add(new, near.map_or(Place::Beside, |at| Place::At { at, alone }), drop);
         let board = put.board.clone();
         self.save_put(id, &board);
         true
@@ -1058,6 +1202,13 @@ impl Rosier {
     /// of view are kept small, and so are those that were looked at closer.
     pub(crate) fn read_board_pictures(&mut self, size: (f32, f32), scale: f32, cx: &mut Context<Self>) {
         let mut let_go = Vec::new();
+        // A video whose picture went, was hidden or is another file now plays no more.
+        let of = |p: &Play| self.boards.board.item(p.id).and_then(|i| i.source.as_ref()) == Some(&p.source);
+        let gone: Vec<u64> =
+            self.boards.plays.iter().filter(|p| !of(p) || !self.can_look_at(p.id)).map(|p| p.number).collect();
+        if !gone.is_empty() {
+            self.end_board_plays(|p| gone.contains(&p.number), cx);
+        }
         let hidden: HashSet<u64> = {
             let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(s));
             self.boards.board.items().iter().filter(|i| of(i)).map(|i| i.id).collect()
@@ -1073,6 +1224,17 @@ impl Rosier {
             }
             let (x, y, w, h) = view.on_screen((i.x, i.y, i.w, i.h));
             let looked_at = b.looking == Some(i.id);
+            if let Some(p) = b.plays.iter_mut().find(|p| p.id == i.id) {
+                let by = if looked_at { (size.0 / w).min(size.1 / h) } else { 1.0 } * scale;
+                let of = |n: f32| (n * by).clamp(64.0, 3840.0) as u32;
+                let now = (of(w), of(h));
+                // Not at every step of a zoom.
+                let far = |a: u32, b: u32| a.abs_diff(b) * 5 > b;
+                if let Some(v) = p.video.as_ref().filter(|_| far(now.0, p.size.0)) {
+                    v.set_target(now.0, now.1);
+                    p.size = now;
+                }
+            }
             let near = |at: f32, long: f32, room: f32| at < room * 1.5 && at + long > -room * 0.5;
             let in_view = looked_at || near(x, w, size.0) && near(y, h, size.1);
             let p = b.pictures.entry(i.id).or_insert_with(|| Picture::new((source.clone(), i.stamp)));
@@ -1193,15 +1355,14 @@ impl Rosier {
         if let Some(locked) = &mut self.locked {
             locked.board = true;
         }
-        let me = cx.entity();
-        cx.defer(move |app| {
-            let at = window.update(app, |_, window, _| {
-                let at = window.bounds();
-                window.remove_window();
-                at
-            });
-            me.update(app, |this, _| this.boards.place = at.ok().or(this.boards.place));
-        });
+        self.drop_board_pictures(cx);
+        // It is black from the next frame on. Closed right away, it would hold up the
+        // lock's own picture in the main window for as long as closing takes.
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(CLOSED_AFTER).await;
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        })
+        .detach();
     }
 
     /// Private mode has an empty board of its own. The usual one is put aside, and
