@@ -3,16 +3,13 @@
 
 use std::ops::Range;
 
-use crate::edit_text;
+use crate::edit_text::{self, Edit};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyDownEvent, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle,
     Window, WrappedLine, div, fill, point, prelude::*, px, relative, size,
 };
-
-/// How many changes can be taken back.
-const STEPS: usize = 100;
 
 pub enum NoteEvent {
     /// Esc or Ctrl+Enter. What was written stays.
@@ -22,11 +19,7 @@ pub enum NoteEvent {
 /// The note's text as it is written.
 pub struct NoteInput {
     focus: FocusHandle,
-    text: String,
-    selected: Range<usize>,
-    reversed: bool,
-    /// What the IME composes.
-    marked: Option<Range<usize>>,
+    edit: Edit,
     selecting: bool,
     /// The lines as they were drawn last, each with where it begins in the text.
     lines: Vec<(usize, WrappedLine)>,
@@ -39,9 +32,6 @@ pub struct NoteInput {
     column: Option<Pixels>,
     /// How tall all lines are.
     height: Pixels,
-    kept: String,
-    before: Vec<String>,
-    after: Vec<String>,
 }
 
 impl EventEmitter<NoteEvent> for NoteInput {}
@@ -56,10 +46,7 @@ impl NoteInput {
     pub fn new(text: &str, cx: &mut Context<Self>) -> Self {
         NoteInput {
             focus: cx.focus_handle(),
-            text: text.to_owned(),
-            selected: text.len()..text.len(),
-            reversed: false,
-            marked: None,
+            edit: Edit::new(text),
             selecting: false,
             lines: Vec::new(),
             bounds: Bounds::default(),
@@ -67,9 +54,6 @@ impl NoteInput {
             row_end: false,
             column: None,
             height: px(0.0),
-            kept: text.to_owned(),
-            before: Vec::new(),
-            after: Vec::new(),
         }
     }
 
@@ -79,24 +63,15 @@ impl NoteInput {
 
     /// All of it, with what the IME still composes.
     pub fn written(&self) -> &str {
-        &self.text
+        self.edit.text()
     }
 
     pub fn height(&self) -> f32 {
         f32::from(self.height)
     }
 
-    fn cursor(&self) -> usize {
-        if self.reversed { self.selected.start } else { self.selected.end }
-    }
-
     fn go_to(&mut self, at: usize, select: bool, cx: &mut Context<Self>) {
-        let from = if self.reversed { self.selected.end } else { self.selected.start };
-        (self.selected, self.reversed) = match select {
-            true if at < from => (at..from, true),
-            true => (from..at, false),
-            false => (at..at, false),
-        };
+        self.edit.go_to(at, select);
         self.row_end = false;
         cx.notify();
     }
@@ -110,7 +85,7 @@ impl NoteInput {
 
     /// Where the cursor is drawn.
     fn cursor_place(&self) -> Point<Pixels> {
-        self.place_of(self.cursor(), self.row_end)
+        self.place_of(self.edit.cursor(), self.row_end)
     }
 
     /// Where `at` of the text is drawn, from the top left. Between two rows of a wrapped
@@ -155,38 +130,30 @@ impl NoteInput {
         if y < px(0.0) {
             self.go_to(0, select, cx);
         } else if y >= self.height {
-            self.go_to(self.text.len(), select, cx);
+            self.go_to(self.edit.text().len(), select, cx);
         } else {
             self.go_near(point(x, y + self.line_h / 2.0), select, cx);
         }
     }
 
     fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.marked.is_none() && self.text != self.kept {
-            self.after.clear();
-            self.before.push(std::mem::replace(&mut self.kept, self.text.clone()));
-            if self.before.len() > STEPS {
-                self.before.remove(0);
-            }
-        }
+        self.edit.noted();
         (self.column, self.row_end) = (None, false);
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
 
     fn step_back(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let (from, to) = if back { (&mut self.before, &mut self.after) } else { (&mut self.after, &mut self.before) };
-        let Some(text) = from.pop() else { return };
-        to.push(std::mem::replace(&mut self.kept, text.clone()));
-        self.selected = text.len()..text.len();
-        (self.text, self.reversed) = (text, false);
+        if !self.edit.step_back(back) {
+            return;
+        }
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // While the IME composes, every key goes to it.
-        if self.marked.is_some() {
+        if self.edit.marked().is_some() {
             return;
         }
         let (key, m) = (ev.keystroke.key.as_str(), ev.keystroke.modifiers);
@@ -199,20 +166,12 @@ impl NoteInput {
             "enter" if shortcut => cx.emit(NoteEvent::Done),
             "enter" => self.replace_text_in_range(None, "\n", window, cx),
             "backspace" | "delete" => {
-                if self.selected.is_empty() {
-                    let to = edit_text::step(&self.text, self.cursor(), key == "delete");
-                    self.go_to(to, true, cx);
-                }
+                self.edit.select_to_delete(key == "delete");
                 self.replace_text_in_range(None, "", window, cx);
             }
             "left" | "right" => {
-                let right = key == "right";
-                let to = match (self.selected.is_empty() || m.shift, right) {
-                    (true, _) => edit_text::step(&self.text, self.cursor(), right),
-                    (false, true) => self.selected.end,
-                    (false, false) => self.selected.start,
-                };
-                self.go_to(to, m.shift, cx);
+                self.edit.arrow(key == "right", m.shift);
+                self.row_end = false;
             }
             "up" | "down" => self.line_step(key == "down", m.shift, cx),
             "home" | "end" => {
@@ -220,11 +179,11 @@ impl NoteInput {
                 let x = if key == "home" { px(0.0) } else { self.bounds.size.width * 4.0 };
                 self.go_near(point(x, at.y + self.line_h / 2.0), m.shift, cx);
             }
-            "a" if shortcut => (self.selected, self.reversed) = (0..self.text.len(), false),
+            "a" if shortcut => self.edit.select_all(),
             "z" if shortcut => self.step_back(!m.shift, window, cx),
             "c" | "x" if shortcut => {
-                if !self.selected.is_empty() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(self.text[self.selected.clone()].to_string()));
+                if let Some(text) = self.edit.picked() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
                     if key == "x" {
                         self.replace_text_in_range(None, "", window, cx);
                     }
@@ -241,17 +200,6 @@ impl NoteInput {
         cx.notify();
         cx.stop_propagation();
     }
-
-    fn range_of_utf16(&self, r: &Range<usize>) -> Range<usize> {
-        edit_text::range_from_utf16(&self.text, r)
-    }
-
-    /// Puts `text` in place of `range` or of what is composed or selected. Returns where.
-    fn splice(&mut self, range: Option<Range<usize>>, text: &str) -> usize {
-        let range = range.map(|r| self.range_of_utf16(&r)).or(self.marked.clone()).unwrap_or(self.selected.clone());
-        self.text.replace_range(range.clone(), text);
-        range.start
-    }
 }
 
 impl EntityInputHandler for NoteInput {
@@ -262,22 +210,31 @@ impl EntityInputHandler for NoteInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let range = self.range_of_utf16(&range);
-        actual.replace(edit_text::range_to_utf16(&self.text, &range));
-        Some(self.text[range].to_string())
+        let (text, is) = self.edit.part_utf16(&range);
+        actual.replace(is);
+        Some(text)
     }
 
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
-        let range = edit_text::range_to_utf16(&self.text, &self.selected);
-        Some(UTF16Selection { range, reversed: self.reversed })
+        Some(UTF16Selection { range: self.edit.selected_utf16(), reversed: self.edit.reversed() })
+    }
+
+    fn set_selected_text_range(&mut self, range: Range<usize>, _: &mut Window, cx: &mut Context<Self>) {
+        self.edit.select_utf16(&range);
+        (self.column, self.row_end) = (None, false);
+        cx.notify();
+    }
+
+    fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+        Some(self.edit.len_utf16())
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.marked.as_ref().map(|r| edit_text::range_to_utf16(&self.text, r))
+        self.edit.marked_utf16()
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.marked = None;
+        self.edit.unmark();
         self.changed(window, cx);
     }
 
@@ -288,8 +245,7 @@ impl EntityInputHandler for NoteInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = self.splice(range, text) + text.len();
-        (self.selected, self.reversed, self.marked) = (at..at, false, None);
+        self.edit.put(range, text);
         self.changed(window, cx);
     }
 
@@ -301,10 +257,7 @@ impl EntityInputHandler for NoteInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let start = self.splice(range, text);
-        self.marked = (!text.is_empty()).then(|| start..start + text.len());
-        self.selected = edit_text::selected_in(&self.text, start, text, selected);
-        self.reversed = false;
+        self.edit.compose(range, text, selected);
         self.changed(window, cx);
     }
 
@@ -315,9 +268,9 @@ impl EntityInputHandler for NoteInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let range = self.range_of_utf16(&range);
+        let range = edit_text::range_from_utf16(self.edit.text(), &range);
         let (mut a, b) = (self.place_of(range.start, false), self.place_of(range.end, true));
-        if range.is_empty() && range.start == self.cursor() {
+        if range.is_empty() && range.start == self.edit.cursor() {
             a = self.cursor_place();
         }
         let wide = if a.y == b.y { b.x - a.x } else { px(1.0) };
@@ -326,7 +279,7 @@ impl EntityInputHandler for NoteInput {
 
     fn character_index_for_point(&mut self, p: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         let local = self.bounds.localize(&p)?;
-        Some(edit_text::to_utf16(&self.text, self.index_at(local)))
+        Some(edit_text::to_utf16(self.edit.text(), self.index_at(local)))
     }
 }
 
@@ -381,15 +334,15 @@ impl Element for NoteText {
             strikethrough: None,
         };
         let under = Some(UnderlineStyle { color: Some(run.color), thickness: px(1.0), wavy: false });
-        let len = input.text.len();
-        let m = input.marked.clone().unwrap_or(len..len);
+        let len = input.edit.text().len();
+        let m = input.edit.marked().cloned().unwrap_or(len..len);
         let runs: Vec<TextRun> = [(m.start, None), (m.len(), under), (len - m.end, None)]
             .into_iter()
             .filter(|(len, _)| *len > 0)
             .map(|(len, underline)| TextRun { len, underline, ..run.clone() })
             .collect();
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let text: SharedString = input.text.clone().into();
+        let text: SharedString = input.edit.text().to_owned().into();
         let shaped = window.text_system().shape_text(text, font_size, &runs, Some(bounds.size.width), None);
         // One for each line that Enter ends, each wrapped to the note.
         let mut start = 0;
@@ -446,10 +399,10 @@ impl Element for NoteText {
 impl NoteInput {
     /// The rectangles that the selection covers, a row each.
     fn selected_parts(&self) -> Vec<(Point<Pixels>, Point<Pixels>)> {
-        if self.selected.is_empty() {
+        if self.edit.selected().is_empty() {
             return Vec::new();
         }
-        let (a, b) = (self.place_of(self.selected.start, false), self.place_of(self.selected.end, true));
+        let (a, b) = (self.place_of(self.edit.selected().start, false), self.place_of(self.edit.selected().end, true));
         let wide = self.bounds.size.width;
         let mut out = Vec::new();
         let mut y = a.y;

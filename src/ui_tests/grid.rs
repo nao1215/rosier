@@ -179,7 +179,7 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
     click_box(&mut h);
     // After a click hit-tested on a longer line than the text, the cursor
     // stays in the text, and typing goes on without a panic.
-    h.cx.update(|_, cx| view.read(cx).search.clone().update(cx, |s, cx| s.move_to(999, cx)));
+    h.cx.update(|_, cx| view.read(cx).search.clone().update(cx, |s, cx| s.go_to(999, false, cx)));
     h.keys("a");
     let text = h.cx.update(|_, cx| view.read(cx).search.read(cx).text());
     assert_eq!(text, "ねこa");
