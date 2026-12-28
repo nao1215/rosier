@@ -656,3 +656,39 @@ fn removing_a_folder_leaves_one_with_its_number_alone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     assert_eq!(crate::db::sources(&conn).unwrap().len(), 1);
 }
+
+/// Of many folders only the rows in view are made. The keys and the wheel bring the others,
+/// and a click opens the one it is on.
+#[gpui::test]
+fn only_the_folders_in_view_have_rows(cx: &mut TestAppContext) {
+    let dir = TempDir::new("many-folders");
+    let src = library(&dir.0);
+    for n in 0..200 {
+        picture(&src.join(format!("zz_{n:03}/p.jpg")), 32, 32, n as u8);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let drawn = |h: &mut Harness| {
+        crate::ui::forget_drawn();
+        h.cx.update(|window, _| window.refresh());
+        h.settle();
+        let rows = crate::ui::drawn().into_iter().filter_map(|(n, _)| n.strip_prefix("side-f-0-")?.parse().ok());
+        let mut rows: Vec<usize> = rows.collect();
+        rows.sort_unstable();
+        rows
+    };
+    let all = h.read(|r| r.lib.side_folders[0].len());
+    let top = drawn(&mut h);
+    assert!(top[0] == 0 && (5..60).contains(&top.len()), "{top:?}");
+    h.keys("tab end");
+    let end = drawn(&mut h);
+    assert!(end.last() == Some(&(all - 1)) && !end.contains(&0), "{end:?}");
+    h.keys("home");
+    assert_eq!(drawn(&mut h)[0], 0);
+    h.keys("end up up");
+    let last = drawn(&mut h);
+    let row = crate::ui::drawn_bounds(&format!("side-f-0-{}", last[last.len() - 5])).unwrap();
+    h.cx.simulate_click(row.center(), Modifiers::none());
+    h.settle();
+    let folder = h.read(|r| r.lib.side_folders[0][last[last.len() - 5]].path.clone());
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(folder));
+}

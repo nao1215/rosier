@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use gpui::{
-    AnyElement, Context, Div, MouseButton, SharedString, Stateful, Transformation, div, percentage, prelude::*, px,
+    AnyElement, Context, Div, MouseButton, Pixels, SharedString, Stateful, Transformation, div, percentage, point,
+    prelude::*, px, size,
 };
 
 use crate::app::{FolderMenu, Rosier};
@@ -15,6 +16,9 @@ use crate::i18n::{t, thousands};
 use crate::library::{Scope, SideFolder};
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
 use crate::{grid, theme};
+
+/// The room between two rows.
+const ROW_GAP: f32 = 2.0;
 
 /// A folder's colors after its name, as dots. They are the ones the sidebar
 /// shows, each over the edge of the one before, as Finder draws them.
@@ -88,7 +92,7 @@ impl SideRow<'_> {
             .items_center()
             .gap_2()
             .h(px(theme::ROW_H))
-            .mb(px(2.0))
+            .mb(px(ROW_GAP))
             .pl(px(8.0 + indent))
             .pr_2()
             .mx_2()
@@ -411,6 +415,69 @@ impl Rosier {
         )
     }
 
+    /// The rows of the folders listed under library folder `si`. Those in view alone are
+    /// made. With 2,000 folders all of them took a tenth of a second at every frame.
+    fn folder_rows(&self, si: usize, cx: &Context<Self>) -> Option<AnyElement> {
+        let folders: Vec<usize> = self.tree_rows(si).into_iter().map(|(fi, _)| fi).collect();
+        if folders.is_empty() {
+            return None;
+        }
+        let (view, step) = (cx.entity(), px(theme::ROW_H + ROW_GAP));
+        let height = step * folders.len() as f32;
+        let rows = gpui::canvas(
+            move |bounds, window, app| {
+                let seen = window.content_mask().bounds;
+                let row_at = |y: Pixels| ((y - bounds.top()) / step).max(0.0);
+                let first = row_at(seen.top()).floor() as usize;
+                let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
+                let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
+                    this.reveal_side_folder(si, &folders, (bounds.top(), step), cx);
+                    (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
+                });
+                let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
+                for (k, row) in &mut rows {
+                    row.layout_as_root(room, window, app);
+                    row.prepaint_at(bounds.origin + point(px(0.0), step * *k as f32), window, app);
+                }
+                rows
+            },
+            |_, rows, window, app| rows.into_iter().for_each(|(_, mut row)| row.paint(window, app)),
+        );
+        Some(rows.w_full().h(height).into_any_element())
+    }
+
+    /// Scrolls to the folder that the keys moved to, if it is one of `folders` of library
+    /// folder `si`, whose rows begin at `top` and are `step` high.
+    fn reveal_side_folder(
+        &mut self,
+        si: usize,
+        folders: &[usize],
+        (top, step): (Pixels, Pixels),
+        cx: &mut Context<Self>,
+    ) {
+        let (true, Some(Scope::Folder(dir))) = (self.side_cursor_moved, &self.side_cursor) else { return };
+        let all = self.lib.side_folders.get(si);
+        let Some(k) = folders.iter().position(|&fi| all.and_then(|all| all.get(fi)).is_some_and(|f| f.path == *dir))
+        else {
+            return;
+        };
+        self.side_cursor_moved = false;
+        let (seen, from) = (self.sidebar_scroll.bounds(), top + step * k as f32);
+        let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - step).min(px(0.0));
+        if by != px(0.0) {
+            self.sidebar_scroll.set_offset(self.sidebar_scroll.offset() + point(px(0.0), by));
+            cx.notify();
+        }
+    }
+
+    fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let f = self.lib.side_folders.get(si)?.get(fi)?;
+        let cursor = matches!(&self.side_cursor, Some(Scope::Folder(d)) if *d == f.path);
+        let row = self.folder_row(si, fi, f, cx).when(cursor, |d| d.border_color(theme::accent()));
+        // A margin of its own would be left out.
+        Some(div().size_full().child(row).into_any_element())
+    }
+
     /// The row of the folder `f`, the `fi`th under library folder `si`.
     fn folder_row(&self, si: usize, fi: usize, f: &SideFolder, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = f.path.clone();
@@ -610,9 +677,7 @@ impl Rosier {
         for (si, src) in self.lib.sources.iter().enumerate() {
             push(&mut rows, self.source_row(si, src, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
-            for (fi, f) in self.tree_rows(si) {
-                push(&mut rows, self.folder_row(si, fi, f, cx), on_folder(&f.path));
-            }
+            rows.extend(self.folder_rows(si, cx));
         }
         if !self.lib.excluded.is_empty() {
             rows.push(section(t("side.hidden")).into_any_element());
@@ -621,7 +686,7 @@ impl Rosier {
             }
         }
 
-        // The row the keys moved to stays in view.
+        // The row the keys moved to stays in view. A folder's says itself where it is.
         if let Some(k) = cursor_row
             && std::mem::take(&mut self.side_cursor_moved)
         {
