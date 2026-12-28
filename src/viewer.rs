@@ -299,7 +299,10 @@ impl Rosier {
             p.note.take_if(|note| note.over.0 != current);
         }
         let view = self.synced_view(ix);
+        let gray_of = self.gray_of(ix);
         let pane = &mut self.panes[ix];
+        pane.gray_left = pane.draws_gray();
+        pane.gray.take_if(|of| gray_of.as_ref() != Some(of));
         pane.opened_private = self.private;
         // Another item: the picture turned last is no longer the one to
         // turn again while it loads (see turn_picture).
@@ -729,13 +732,23 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Shows pane `ix` in black and white, or in color again. Panes that share their
-    /// settings follow. It is how one looks at things for now, and is kept nowhere.
+    /// Shows what is in pane `ix` in black and white, or in color again. Like a turn it is
+    /// of this picture, video or book alone. The next one has its colors, and it is kept
+    /// nowhere.
     pub(crate) fn toggle_gray(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(on) = self.panes.get(ix).map(|p| !p.gray) else { return };
-        let all = self.sync_settings;
-        self.panes.iter_mut().enumerate().filter(|(k, _)| all || *k == ix).for_each(|(_, p)| p.gray = on);
+        let of = self.gray_of(ix);
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.gray = if p.gray.is_some() { None } else { of };
         cx.notify();
+    }
+
+    /// What pane `ix` would show in black and white. Pictures of a folder that are read as
+    /// pages, several at once, are the folder.
+    fn gray_of(&self, ix: usize) -> Option<std::path::PathBuf> {
+        let p = self.panes.get(ix)?;
+        let e = self.lib.entries.get(p.current()?)?;
+        let pages = p.layout.is_some() && e.kind == Kind::Image;
+        if pages { e.path.parent().map(Into::into) } else { Some(e.path.clone()) }
     }
 
     /// Whether the picture in pane `ix` can be turned. A video and the pages of a book

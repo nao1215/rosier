@@ -110,8 +110,10 @@ pub struct Pane {
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
-    /// It shows in black and white, until rosier ends.
-    pub gray: bool,
+    /// What shows in black and white, which ends when another takes its place.
+    pub gray: Option<std::path::PathBuf>,
+    /// The picture left was in black and white. It stays so until the next is there.
+    pub gray_left: bool,
     /// How the picture fills the pane before zoom (the fit menu).
     pub fit: Fit,
     /// The fit chosen (`Fit::Stretch`) while the picture shows at actual size
@@ -508,7 +510,8 @@ impl Pane {
             stop_at_end: preferences.stop_at_end,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
-            gray: false,
+            gray: None,
+            gray_left: false,
             stretched: None,
             page_missing: false,
             first_missing: false,
@@ -1243,6 +1246,12 @@ impl Pane {
     /// slideshow's next step wait for it.
     pub fn on_screen(&self) -> bool {
         self.error.is_some() || (self.frame.is_some() && self.shown_gen == self.generation)
+    }
+
+    /// Whether the picture drawn now is in black and white. While the next one loads
+    /// that is still the one before.
+    pub fn draws_gray(&self) -> bool {
+        if self.on_screen() { self.gray.is_some() } else { self.gray_left }
     }
 
     /// Whether the slideshow should move on now.

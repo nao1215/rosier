@@ -42,7 +42,7 @@ impl Rosier {
     /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
     /// open, as one may turn on.
     fn turn_rows(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let gray = self.panes.get(ix).is_some_and(|p| p.gray);
+        let gray = self.panes.get(ix).is_some_and(|p| p.gray.is_some());
         div()
             .mt_1()
             .pt_1()

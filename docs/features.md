@@ -9,7 +9,7 @@ title: What rosier does
 - Show 1, 2 or 4 panes. Each has its own folder, slideshow, shuffle, sound and mute.
 - A picture fits, fills or stretches to its pane, or shows at actual size.
 - Panes can zoom and pan together, and share settings and steps, when you ask for it.
-- Turn a picture (Ctrl + R), mirror it (Shift + H) or see it in black and white. All three are in the menu that sets how a picture fits. rosier remembers the turn and the mirror for each picture, and never changes the file. Black and white stays on for the next pictures until you switch it off or close rosier.
+- Turn a picture (Ctrl + R), mirror it (Shift + H) or see it in black and white. All three are in the menu that sets how a picture fits. rosier remembers the turn and the mirror for each picture, and never changes the file. Black and white ends when you go on to the next picture, video or book.
 - An empty pane offers the folders and books you opened last.
 
 ## Board

@@ -2601,3 +2601,21 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].items.clone()), and(before.0));
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), before.1.map(and));
 }
+
+/// The pages of a book are in black and white together, and the next book has its colors.
+#[gpui::test]
+fn a_whole_book_is_gray(cx: &mut TestAppContext) {
+    let (mut h, a, b) = two_comics(cx);
+    let open = |h: &mut Harness, i: usize| {
+        h.update(|r, cx| r.play_in_pane(0, i, cx));
+        assert!(h.wait_frame(0));
+    };
+    open(&mut h, a);
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    // Read from the right, the next page is on the left.
+    h.keys("left");
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].page > 0).then_some(())).is_some());
+    assert!(h.read(|r| r.panes[0].draws_gray()));
+    open(&mut h, b);
+    assert!(h.read(|r| !r.panes[0].draws_gray()));
+}
