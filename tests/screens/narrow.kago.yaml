@@ -57,6 +57,10 @@ scenarios:
       - click: [297, "${top} + 30"]
       - wait: {delay: 500ms}
       - shot: top-more
+      # Where the pointer stays, the next scene starts on Windows and macOS. Over the
+      # first tile a video would play there.
+      - move: [130, 600]
+
   # The shortcuts do not fit a window this small: the sheet scrolls to its
   # end and back, by key and by wheel, and opens at its top again.
   - name: narrow-help

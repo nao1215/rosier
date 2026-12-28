@@ -153,7 +153,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [1240, "${top} + 690"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - key: ctrl-a
+      - key: cmdorctrl-a
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [1240, "${top} + 60"]
       - move: [1242, "${top} + 62"]
@@ -173,7 +173,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: taken-off
-      - key: ctrl-z
+      - key: cmdorctrl-z
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -270,7 +270,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [1240, "${top} + 690"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - key: ctrl-a
+      - key: cmdorctrl-a
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [734, 768]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -333,7 +333,7 @@ scenarios:
       - shot: turned
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - key: ctrl-z
+      - key: cmdorctrl-z
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [1240, "${top} + 60"]
       - move: [1242, "${top} + 62"]
@@ -444,7 +444,7 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: unlocked
       - click: [480, 14]
-      - key: ctrl-shift-n
+      - key: cmdorctrl-shift-n
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
       - move: [1240, "${top} + 60"]
@@ -453,7 +453,7 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: private
       - click: [480, 14]
-      - key: ctrl-shift-n
+      - key: cmdorctrl-shift-n
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
       - move: [1240, "${top} + 60"]
