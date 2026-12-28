@@ -368,7 +368,10 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Re
     // The viewer's grabs take the foreground helpers, not the thumbnails'
     // share, so a page of HEIC tiles does not hold up the picture opened.
     let d = if e.decoded_by_mpv() {
-        let (image, full) = grab(e, max_long, true)?;
+        let (mut image, full) = grab(e, max_long, true)?;
+        if may_be_transparent(e) {
+            checker_under(&mut image);
+        }
         Decoded::still(image, full)
     } else {
         let mut d = decode_still(e, DecodeFor::Viewer { max_long, all_frames, page })?;
@@ -443,11 +446,13 @@ fn turned(e: &Entry, mut d: Decoded) -> Decoded {
     d
 }
 
-/// Whether a picture's format can hold transparency at all. JPEG, camera RAW
-/// and what mpv decodes come out opaque, so their pixels are not looked at.
+/// Whether a picture's format can hold transparency at all. JPEG, camera RAW and what mpv
+/// decodes but for HEIF come out opaque, so their pixels are not looked at.
 fn may_be_transparent(e: &Entry) -> bool {
     let ext = crate::media::ext_lower(&e.path).unwrap_or_default();
-    !(e.decoded_by_mpv() || crate::media::JPEG.contains(&ext.as_str()) || crate::formats::RAW.contains(&ext.as_str()))
+    let ext = ext.as_str();
+    let opaque = e.decoded_by_mpv() && !matches!(ext, "avif" | "heic" | "heif");
+    !(opaque || crate::media::JPEG.contains(&ext) || crate::formats::RAW.contains(&ext))
 }
 
 /// What a still picture is decoded for. JPEG crops need enough pixels on the
@@ -732,14 +737,16 @@ fn decode_preview(jpeg: &[u8], raw_orientation: u8, purpose: &DecodeFor) -> Resu
 
 fn generate(e: &Entry, side: u32) -> Result<Bgra> {
     let (whole, side) = (side & WHOLE != 0, px(side));
-    let full = match e.kind {
-        Kind::Image => {
-            let mut b = decode_for_square(e, side)?;
-            if may_be_transparent(e) {
-                checker_under(&mut b);
-            }
-            b
+    // What is kept on the disk has no transparency.
+    let picture = |e: &Entry| -> Result<Bgra> {
+        let mut b = decode_for_square(e, side)?;
+        if may_be_transparent(e) {
+            checker_under(&mut b);
         }
+        Ok(b)
+    };
+    let full = match e.kind {
+        Kind::Image => picture(e)?,
         // 10% in skips most intros and title cards; very short or odd files
         // fall back to the first frame. Twice the side on the long edge keeps
         // the short edge above `side` for anything up to 2:1.
@@ -750,10 +757,9 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         }
         // A book's tile is its cover.
         // Its page's name and the cover from one opening of the book.
-        Kind::Book => crate::book::hold(&e.path, || {
-            let cover = crate::book::page_entry(e, &crate::book::first_page(&e.path)?);
-            decode_for_square(&cover, side)
-        })?,
+        Kind::Book => {
+            crate::book::hold(&e.path, || picture(&crate::book::page_entry(e, &crate::book::first_page(&e.path)?)))?
+        }
     };
     if whole { whole_picture(full, side) } else { square(full, side) }
 }
@@ -808,14 +814,8 @@ pub fn header_shape(e: &Entry) -> Option<(u32, u32)> {
     {
         return None;
     }
-    use image::ImageDecoder as _;
     let mut decoder = image::ImageReader::open(&e.path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
-    let (w, h) = decoder.dimensions();
-    let turned = decoder.orientation().is_ok_and(|o| {
-        use image::metadata::Orientation::*;
-        matches!(o, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
-    });
-    Some(if turned { (h, w) } else { (w, h) })
+    Some(orient::shown_size(&mut decoder))
 }
 
 /// A JPEG's width and height as shown, upright by its Exif orientation.
@@ -1429,6 +1429,26 @@ mod tests {
         assert!(!root.exists(), "the entire test cache must be removed: {}", root.display());
     }
 
+    /// The cover of a book is a picture as any other. The cache keeps JPEGs, which showed
+    /// what is under the clear parts.
+    #[test]
+    fn a_transparent_cover_is_the_same_from_the_cache() {
+        let dir = crate::test_dir::TempDir::new("clear-cover");
+        let white = |clear: bool| image::Rgba([255, 255, 255, if clear { 0 } else { 255 }]);
+        let cover = image::RgbaImage::from_fn(320, 320, |x, y| white(x < 80 || y < 80));
+        let mut png = Vec::new();
+        cover.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let book = dir.join("logo.cbz");
+        crate::book::tests::zip_of(&book, &[("1.png", &png)]);
+        let e = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
+        let made = make(&e, SQUARE_PX).unwrap();
+        for (what, b) in [("made", made), ("cached", cached(&e, SQUARE_PX).unwrap())] {
+            let at = |x: u32, y: u32| b.pixels[((y * b.width + x) * 4) as usize];
+            assert!(at(4, 4).abs_diff(0x5a) < 12, "{what}: {}", at(4, 4));
+            assert!(at(b.width - 5, b.height - 5) > 240, "{what}");
+        }
+    }
+
     #[test]
     fn transparent_parts_get_a_checkerboard_and_opaque_pictures_stay() {
         // 96x2: left half clear, right half opaque red, one pixel half see-through.
@@ -1710,21 +1730,8 @@ mod orientation_tests {
         image::RgbImage::new(90, 30).save(&png).unwrap();
         assert_eq!(header_shape(&entry(2, png.to_str().unwrap(), Kind::Image, 1, 1)), Some((90, 30)));
         // A PNG whose eXIf chunk says "turn 90°": read standing.
-        let mut turned = Vec::new();
-        image::RgbImage::new(90, 30).write_to(&mut std::io::Cursor::new(&mut turned), image::ImageFormat::Png).unwrap();
-        let exif = crate::orient::tests::exif_jpeg(6, true);
-        let tiff = &exif[exif.windows(6).position(|w| w == b"Exif\0\0").unwrap() + 6..exif.len() - 6];
-        let mut body = b"eXIf".to_vec();
-        body.extend(tiff);
-        let crc = body.iter().fold(!0u32, |c, &b| {
-            (0..8).fold(c ^ u32::from(b), |c, _| if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 })
-        });
-        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
-        chunk.extend(&body);
-        chunk.extend((!crc).to_be_bytes());
-        turned.splice(33..33, chunk);
         let turned_png = dir.join("turned.png");
-        std::fs::write(&turned_png, turned).unwrap();
+        std::fs::write(&turned_png, crate::orient::tests::turned_png(90, 30)).unwrap();
         assert_eq!(header_shape(&entry(4, turned_png.to_str().unwrap(), Kind::Image, 1, 1)), Some((30, 90)));
         // TIFF may carry its own orientation: left to its thumbnail.
         let tif = dir.join("wide.tif");
