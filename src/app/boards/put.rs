@@ -89,7 +89,8 @@ impl Rosier {
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
     /// not take the others with it.
     pub(crate) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
-        for coming in std::mem::take(&mut self.boards.coming) {
+        // More of them may come until all of rosier is gone, and this is asked again then.
+        for coming in self.boards.coming.clone() {
             self.came_to_board(&coming, cx);
         }
     }

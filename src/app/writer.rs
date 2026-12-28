@@ -24,8 +24,12 @@ impl Saving {
         self.waiting.fetch_add(1, Ordering::AcqRel);
     }
 
-    fn done(&self, saved: bool) {
-        self.failed.store(!saved, Ordering::Release);
+    /// One is saved or given up, `all` that lies on the board or only how that is looked at.
+    /// The latter does not make up for what was given up before.
+    fn done(&self, saved: bool, all: bool) {
+        if all || !saved {
+            self.failed.store(!saved, Ordering::Release);
+        }
         self.waiting.fetch_sub(1, Ordering::AcqRel);
     }
 
@@ -65,7 +69,7 @@ impl Writer {
             && let Some(at) = self.waiting.iter().rposition(|(m, _)| place(m) == Some(this))
             && let Some((mark, _)) = self.waiting.remove(at)
         {
-            mark.saving().inspect(|s| s.done(true));
+            mark.saving().inspect(|(s, all)| s.done(true, *all));
         }
         self.waiting.push_back(given);
     }
@@ -82,8 +86,8 @@ impl Writer {
         while let Some((mark, file)) = self.waiting.pop_front() {
             let done = self.save_one(&mark, file.as_ref());
             let again = done.as_ref().is_err_and(passes);
-            if let Some(saving) = mark.saving().filter(|_| !again) {
-                saving.done(done.is_ok());
+            if let Some((saving, all)) = mark.saving().filter(|_| !again) {
+                saving.done(done.is_ok(), all);
             }
             let Err(e) = done else { continue };
             wrong.push(format!("{e:#}"));
@@ -164,6 +168,18 @@ mod tests {
     use super::*;
     use crate::db::BookShift;
     use crate::test_dir::TempDir;
+
+    /// A view that is saved does not hide that what lies on the board was not.
+    #[test]
+    fn a_saved_view_hides_no_lost_board() {
+        let saving = Saving::default();
+        for (saved, all, owes) in [(false, true, true), (true, false, true), (true, true, false), (true, false, false)]
+        {
+            saving.gave();
+            saving.done(saved, all);
+            assert_eq!(saving.owes(), owes, "{saved} {all}");
+        }
+    }
 
     /// What was given while the database could not be opened is saved, in its
     /// order, once it can. One that can never be saved holds nothing up.
