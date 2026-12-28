@@ -16,6 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show in library selects the right tile when the picture is in a burst and a search was on.
 - When the same animation is in two panes, turning or mirroring it in one leaves the other at the frame where you paused it.
 - A comic in several RAR volumes is copied to a board once, even when it is dropped again before the first copy is done.
+- A folder you dropped in private mode and drop again after leaving it stays in the library, with the stars and bookmarks you gave it since.
+- Stars and favorites given to a photo you only looked at go with it when you add its folder to the library.
+- Stepping back from the first page of a book to the end of the one before no longer clears where you were in that one.
+- A picture you hid no longer comes up when you open the tile beside it again.
+- Rating a JPEG that a search found without its RAW file leaves the stars of the RAW file alone.
+- Favorites opened with a search on take in only new favorites that the search finds.
+- A slideshow that ends with a comic stops on its last page when some pages are skipped.
+- With settings in sync, turning shuffle on in one pane no longer resets the audio track, the subtitles and the A-B loop of a video in another.
+- The magnifier shows the new picture when the file is written over while you hold it.
+
+### Changed
+
+- The library scrolls smoothly with thousands of folders in the sidebar, which now draws only those in view.
+- Typing in the search box is faster in very large photo libraries.
+- The list of boards takes much less memory, as its pictures are read at the size they are drawn.
+- A very large photo you zoomed into lets go of its full-size copy about 10 seconds after you zoom out or go back to the library.
 
 ## [0.25.0] - 2026-12-29
 
