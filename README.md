@@ -89,12 +89,6 @@ More from the same machine:
 
 ## Features
 
-### Compare
-
-| Compare the same spot, picture after picture | Lay many out, keep the ones you like |
-|:--|:--|
-| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three kingfishers and two more photos are dragged onto a board. One gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
-
 ### Library
 
 | 23,112 photos, in real time | Your whole library, transparency shown |
@@ -130,6 +124,12 @@ More from the same machine:
 | <img src="docs/images/library-video.webp" alt="Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way" width="400"> | <img src="docs/images/video-wall.webp" alt="About fifty video tiles play at once, each in its own shape, while the library scrolls down and back up" width="400"> |
 | Motion photos play their few seconds | |
 | <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> | |
+
+### Compare
+
+| Compare photos at the same spot | Narrow many down to one |
+|:--|:--|
+| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
 
 ### Several at once
 
