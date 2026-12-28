@@ -28,14 +28,9 @@ command -v zsyncmake > /dev/null || { echo "zsyncmake is not installed" >&2; exi
 
 app=$(mktemp -d)/AppDir
 trap 'rm -rf "$(dirname "$app")"' EXIT
-install -Dm0755 "$bin" "$app/usr/bin/rosier"
-packaging/linux/desktop-files.sh "$app" "$bin" rosier
+packaging/linux/stage.sh "$app" "$bin" rosier
 repo=https://github.com/nao1215/rosier
 printf 'X-AppImage-Homepage=%s\nX-AppImage-UpdateURL=%s\n' "$repo" "$repo" >> "$app/usr/share/applications/rosier.desktop"
-doc="$app/usr/share/doc/rosier"
-install -Dm0644 LICENSE "$doc/LICENSE"
-install -Dm0644 THIRD_PARTY_LICENSES.html "$doc/THIRD_PARTY_LICENSES.html"
-cp -R third_party "$doc/third_party"
 
 mkdir -p dist
 out="$(pwd)/dist/rosier-${tag}-${target}.AppImage"

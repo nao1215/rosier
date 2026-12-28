@@ -43,8 +43,7 @@ fn a_file_on_the_command_line_opens_in_the_viewer_without_joining_the_library(cx
 fn a_file_on_the_command_line_opens_in_an_indexed_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
-    let Harness { cx: mut old, _dir: dir, .. } = h;
-    old.update(|window, _| window.remove_window());
+    let dir = h.close();
     let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
     assert!(h.wait_frame(0), "the photo is shown");
     let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
@@ -66,8 +65,7 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
         picture(&elsewhere.join(format!("dl_{i}.png")), 20, 20, i);
     }
     picture(&elsewhere.join("sub/deeper.png"), 20, 20, 9);
-    let Harness { cx: mut old, _dir: dir, .. } = h;
-    old.update(|window, _| window.remove_window());
+    let dir = h.close();
     let file = dir.0.join("Downloads/dl_1.png");
     let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
     assert!(h.wait_frame(0), "the photo is shown");
@@ -129,9 +127,7 @@ fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
-    let h = h.restart(cx);
-    let Harness { cx: mut old, _dir: dir, .. } = h;
-    old.update(|window, _| window.remove_window());
+    let dir = h.close();
     let outside = dir.0.join("Downloads/dl.png");
     picture(&outside, 20, 20, 1);
     let mut h = Harness::open_in(cx, dir, vec![outside]);
@@ -705,10 +701,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
             h.update(|r, cx| r.set_rating(i, 4, cx));
         }
         h.settle();
-        let Harness { cx: mut old, _dir: dir, view } = h;
-        drop(view);
-        old.update(|window, _| window.remove_window());
-        old.run_until_parked();
+        let dir = h.close();
         let db_path = dir.0.join("data/rosier.db");
         let args = vec![file.clone()];
         let early = crate::viewer::Early::start(&args, &db_path);

@@ -878,7 +878,13 @@ impl Library {
         self.forget_ids(&stats.replaced_ids);
         // An edited file keeps its stars. Its date, shape and length are read
         // again, and where the user stopped was in the old one.
-        for id in &stats.changed_ids {
+        self.forget_content(&stats.changed_ids);
+    }
+
+    /// Forgets what the files `ids` had that is not so any more once they are edited, as
+    /// `db::forget_content` does.
+    fn forget_content(&mut self, ids: &[i64]) {
+        for id in ids {
             self.taken.remove(id);
             self.prompts.remove(id);
             self.shapes.remove(id);
@@ -892,18 +898,13 @@ impl Library {
     /// Forgets what is kept by id for `ids`. These are files dropped for new
     /// ones under their names, and SQLite may give the new files the same ids.
     pub fn forget_ids(&mut self, ids: &[i64]) {
+        self.forget_content(ids);
         let ids: HashSet<i64> = ids.iter().copied().collect();
         self.favorites.retain(|id| !ids.contains(id));
         self.favorite_set.retain(|id| !ids.contains(id));
         self.hidden.retain(|id| !ids.contains(id));
         self.lingering.retain(|id| !ids.contains(id));
         self.ratings.retain(|id, _| !ids.contains(id));
-        self.taken.retain(|id, _| !ids.contains(id));
-        self.prompts.retain(|id, _| !ids.contains(id));
-        self.shapes.retain(|id, _| !ids.contains(id));
-        self.watch.retain(|id, _| !ids.contains(id));
-        self.heat.retain(|id, _| !ids.contains(id));
-        self.loops.retain(|id, _| !ids.contains(id));
     }
 
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {

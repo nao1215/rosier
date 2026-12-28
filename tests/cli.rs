@@ -174,7 +174,8 @@ fn absent_database_and_help_have_no_startup_side_effects() {
     s.run(&["list".as_ref()], 3);
     let error = s.text(&["list".as_ref(), "--json".as_ref()], 3);
     assert!(error.contains("\"code\":3"));
-    s.run(&["scan".as_ref()], 0);
+    let none = s.text(&["scan".as_ref()], 0);
+    assert_eq!(none.split_whitespace().collect::<Vec<_>>().join(" "), "PATH ADDED CHANGED MISSING UNREADABLE ERROR");
     for name in ["add", "remove", "list", "scan", "info", "install-desktop"] {
         assert!(s.text(&[name.as_ref(), "--help".as_ref()], 0).contains("Usage: rosier"));
     }

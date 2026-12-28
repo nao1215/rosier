@@ -16,13 +16,9 @@ bin=${3:-target/release/rosier}
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-install -Dm0755 "$bin" "$root/usr/bin/rosier"
-packaging/linux/desktop-files.sh "$root" "$bin"
+packaging/linux/stage.sh "$root" "$bin"
 doc="$root/usr/share/doc/rosier"
-install -Dm0644 LICENSE "$doc/LICENSE"
 install -Dm0644 CHANGELOG.md "$doc/CHANGELOG.md"
-install -Dm0644 THIRD_PARTY_LICENSES.html "$doc/THIRD_PARTY_LICENSES.html"
-cp -R third_party "$doc/third_party"
 
 deps=$(readelf -d "$bin" | sed -n 's/.*NEEDED.*\[\(.*\)\]/so:\1/p' | tr '\n' ' ')
 mkdir -p dist
