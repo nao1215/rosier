@@ -1,10 +1,60 @@
 //! Boards as they are kept in the database.
 
-use anyhow::Result;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
 use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::{all_or_nothing, blob_path, path_blob};
 use crate::board::{Board, Item, Source, View};
+
+/// The boards, which one rosier at a time works on. It is let go of with the file.
+#[derive(Debug)]
+pub struct Held {
+    file: Option<File>,
+    /// No other had it since this process had it last.
+    pub same: bool,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // As with `cli::Lock`, a child process started just now may have the file open too.
+        if let Some(file) = &self.file {
+            let _ = file.unlock();
+        }
+    }
+}
+
+/// Takes the boards of the database `db`, or None when another rosier has them. A
+/// folder where no file can be locked does not keep anybody from the boards.
+pub fn hold(db: &Path) -> Option<Held> {
+    use std::io::{Read as _, Seek as _, Write as _};
+    // Whoever had it last has its name in it.
+    static ME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        format!("{} {}", std::process::id(), now.as_nanos())
+    });
+    let open = || -> Result<File> {
+        let dir = std::path::absolute(db)?.parent().context("the database has no folder")?.to_path_buf();
+        std::fs::create_dir_all(&dir)?;
+        // One folder may go by several names.
+        let path = crate::media::canonical_or_original(&dir).join("boards.lock");
+        Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
+    };
+    let Ok(mut file) = open() else { return Some(Held { file: None, same: true }) };
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return None,
+        Err(TryLockError::Error(_)) => return Some(Held { file: None, same: true }),
+    }
+    let mut last = String::new();
+    let same = file.read_to_string(&mut last).is_ok() && last == *ME;
+    if !same {
+        let _ = file.set_len(0).and_then(|()| file.rewind()).and_then(|()| file.write_all(ME.as_bytes()));
+    }
+    Some(Held { file: Some(file), same })
+}
 
 /// A board in the list of them.
 #[derive(Clone, Debug, PartialEq)]

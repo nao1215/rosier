@@ -1253,7 +1253,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     let db = h.read(|r| r.db_path.clone());
-    let other = crate::cli::boards_lock(&db).unwrap();
+    let other = crate::db::boards::hold(&db).unwrap();
     h.update(|r, cx| r.set_board_apart(true, cx));
     let picture = h.read(|r| Source { path: r.lib.sources[0].path.join("trip/img_0.jpg"), page: None });
     h.update(|r, cx| r.put_on_board(vec![picture], cx));
@@ -1268,7 +1268,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut b = of(h, cx);
     assert_eq!(b.items()[0].note, "from the other");
     // Closed, it leaves them to the other, and has its own undo when it is back.
-    assert!(crate::cli::boards_lock(&db).is_none());
+    assert!(crate::db::boards::hold(&db).is_none());
     b.put(&["trip/img_1.jpg"]);
     b.board.update(|window, _| window.remove_window());
     let Open { mut h, view, board } = b;
@@ -1281,7 +1281,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    drop(crate::cli::boards_lock(&db).expect("the boards are free"));
+    drop(crate::db::boards::hold(&db).expect("the boards are free"));
     h.update(|r, cx| r.set_board_apart(true, cx));
     let mut b = of(h, cx);
     assert_eq!(b.items().len(), 2);
@@ -1506,7 +1506,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     let Open { h, view, board } = b;
     drop((view, board));
     let dir = h.close();
-    let other = crate::cli::boards_lock(&db).unwrap();
+    let other = crate::db::boards::hold(&db).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(h.wait_for(|r| (r.loaded && !r.indexing).then_some(())).is_some());
     assert!(h.read(|r| r.boards.window.is_none()));

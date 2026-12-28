@@ -1,0 +1,123 @@
+//! The panes, which are lent to pictures of the board to compare them.
+
+use super::*;
+
+/// The panes as they were before pictures of the board took them.
+pub(crate) struct Before {
+    lent: crate::app::split::Lent,
+    in_player: bool,
+    /// The pane that the next pick in the library was for.
+    picking: (Option<usize>, bool),
+    /// Taken in private mode. They are given back as it ends, so that nothing of it
+    /// stays on screen.
+    pub(in crate::app) private: bool,
+    pub(crate) shown: usize,
+}
+
+impl Rosier {
+    /// Opens the picked pictures in the panes of the main window. False when there
+    /// are none that can be shown, or more than four.
+    ///
+    /// The panes are lent for it. What they had before comes back with Back.
+    pub(crate) fn board_to_panes(&mut self, cx: &mut Context<Self>) -> bool {
+        let shows = |id: &u64| {
+            let item = self.boards.board.item(*id)?;
+            let source = item.source.clone()?;
+            let shows = self.boards.pictures.get(id).map_or(Shows::Nothing, |p| p.shows);
+            // Written over since it was read, it is another picture.
+            let now = stamp_now(&source.path);
+            let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
+            let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
+            (there && !self.hidden_on_board(&source)).then_some(source)
+        };
+        let sources: Vec<Source> = self.boards.picked_pictures().iter().filter_map(shows).collect();
+        if sources.is_empty() || sources.len() > 4 || self.locked.is_some() {
+            return false;
+        }
+        // Taken out while the panes change, which would end it otherwise.
+        let before = if let Some(before) = self.boards.before.take() {
+            self.empty_lent_panes(cx);
+            Before { private: before.private || self.private, shown: sources.len(), ..before }
+        } else {
+            self.save_session();
+            let (in_player, picking) = (self.screen == Screen::Split, (self.picking_for, self.pick_asked));
+            let lent = self.lend_panes(cx);
+            Before { lent, in_player, picking, private: self.private, shown: sources.len() }
+        };
+        self.split_side = sources.len() == 2 || self.split_side;
+        self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
+        for (ix, p) in self.panes.iter_mut().enumerate() {
+            before.lent.sound(ix, p);
+        }
+        for (ix, Source { path, page }) in sources.into_iter().enumerate() {
+            self.comparing = Some(Compared { path: path.clone(), page, alone: true });
+            self.dropped(&[path], Some(ix), cx);
+            self.comparing = None;
+        }
+        self.boards.before = Some(before);
+        self.set_focus(0);
+        self.show_main(cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn show_main(&self, cx: &mut Context<Self>) {
+        if let Some(main) = self.main_window {
+            cx.defer(move |app| {
+                let _ = main.update(app, |_, window, _| window.activate_window());
+            });
+        }
+    }
+
+    /// Puts the panes back as they were before pictures of the board took them.
+    pub(crate) fn back_from_board(&mut self, cx: &mut Context<Self>) {
+        let Some(before) = self.boards.before.take() else { return };
+        self.panes_back(before.lent, cx);
+        if !before.in_player {
+            self.go_browse(None, cx);
+            (self.picking_for, self.pick_asked) = before.picking;
+        }
+        // Picture in picture shows them over the library too.
+        if before.in_player || self.pip.is_some() {
+            self.load_waiting_panes(cx);
+            self.resume_videos();
+        }
+        // To the board as well, which the main window may cover.
+        if self.board_open() {
+            self.open_board(cx);
+        }
+        cx.notify();
+    }
+
+    /// Selects the tile of the picture on the board that was picked.
+    pub(crate) fn board_in_library(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.board_tile() else { return };
+        self.go_browse(None, cx);
+        if !self.shown.contains(&i) {
+            self.kind = crate::library::KindFilter::All;
+            self.orientation = crate::library::Orientation::All;
+            self.set_scope(Scope::All, cx);
+            // The box is emptied after. What it says of that is no news then, which
+            // would select nothing.
+            self.query = crate::query::Query::new("");
+            if let (Some(main), search) = (self.main_window, self.search.clone()) {
+                cx.defer(move |app| {
+                    let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
+                });
+            }
+        }
+        self.recompute_shown();
+        self.select(i);
+        self.show_main(cx);
+        cx.notify();
+    }
+
+    /// The tile of the only picture picked, unless its file is not in the library.
+    pub(crate) fn board_tile(&self) -> Option<usize> {
+        let picked = self.boards.picked_pictures();
+        let [id] = picked[..] else { return None };
+        let path = &self.boards.board.item(id)?.source.as_ref()?.path;
+        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries[i].id))?;
+        Some(self.stacks.tile_of(i))
+    }
+}
