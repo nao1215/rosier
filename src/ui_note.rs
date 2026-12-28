@@ -32,6 +32,9 @@ pub struct NoteInput {
     lines: Vec<(usize, WrappedLine)>,
     bounds: Bounds<Pixels>,
     line_h: Pixels,
+    /// The cursor is at the end of a row that is wrapped, and not at the start of the next.
+    /// Both are the same place in the text.
+    row_end: bool,
     /// Where up and down keep to, across shorter lines.
     column: Option<Pixels>,
     /// How tall all lines are.
@@ -55,6 +58,7 @@ impl NoteInput {
             lines: Vec::new(),
             bounds: Bounds::default(),
             line_h: px(20.0),
+            row_end: false,
             column: None,
             height: px(0.0),
             kept: text.to_owned(),
@@ -96,15 +100,34 @@ impl NoteInput {
             true => (from..at, false),
             false => (at..at, false),
         };
+        self.row_end = false;
         cx.notify();
     }
 
-    /// Where `at` of the text is drawn, from the top left.
-    fn place_of(&self, at: usize) -> Point<Pixels> {
+    /// Goes to the place in the text nearest to `p`, on the row that `p` is on.
+    fn go_near(&mut self, p: Point<Pixels>, select: bool, cx: &mut Context<Self>) {
+        let at = self.index_at(p);
+        self.go_to(at, select, cx);
+        self.row_end = self.place_of(at, false).y > p.y;
+    }
+
+    /// Where the cursor is drawn.
+    fn cursor_place(&self) -> Point<Pixels> {
+        self.place_of(self.cursor(), self.row_end)
+    }
+
+    /// Where `at` of the text is drawn, from the top left. Between two rows of a wrapped
+    /// line it is the start of the second, or the end of the first with `row_end`.
+    fn place_of(&self, at: usize, row_end: bool) -> Point<Pixels> {
         let mut y = px(0.0);
         for (k, (start, line)) in self.lines.iter().enumerate() {
             let ends = self.lines.get(k + 1).is_none_or(|(next, _)| at < *next);
             if ends {
+                let starts = |b: &gpui::WrapBoundary| line.runs()[b.run_ix].glyphs[b.glyph_ix].index;
+                let next = line.wrap_boundaries().iter().position(|b| starts(b) == at - start);
+                if let Some(row) = next.filter(|_| !row_end) {
+                    return point(px(0.0), y + self.line_h * (row + 1) as f32);
+                }
                 let p = line.position_for_index(at - start, self.line_h).unwrap_or_default();
                 return point(p.x, y + p.y);
             }
@@ -129,17 +152,16 @@ impl NoteInput {
     }
 
     fn line_step(&mut self, down: bool, select: bool, cx: &mut Context<Self>) {
-        let at = self.place_of(self.cursor());
+        let at = self.cursor_place();
         let x = *self.column.get_or_insert(at.x);
         let y = if down { at.y + self.line_h } else { at.y - self.line_h };
-        let to = if y < px(0.0) {
-            0
+        if y < px(0.0) {
+            self.go_to(0, select, cx);
         } else if y >= self.height {
-            self.text.len()
+            self.go_to(self.text.len(), select, cx);
         } else {
-            self.index_at(point(x, y + self.line_h / 2.0))
-        };
-        self.go_to(to, select, cx);
+            self.go_near(point(x, y + self.line_h / 2.0), select, cx);
+        }
     }
 
     fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -150,7 +172,7 @@ impl NoteInput {
                 self.before.remove(0);
             }
         }
-        self.column = None;
+        (self.column, self.row_end) = (None, false);
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
@@ -197,10 +219,9 @@ impl NoteInput {
             }
             "up" | "down" => self.line_step(key == "down", m.shift, cx),
             "home" | "end" => {
-                let at = self.place_of(self.cursor());
+                let at = self.cursor_place();
                 let x = if key == "home" { px(0.0) } else { self.bounds.size.width * 4.0 };
-                let to = self.index_at(point(x, at.y + self.line_h / 2.0));
-                self.go_to(to, m.shift, cx);
+                self.go_near(point(x, at.y + self.line_h / 2.0), m.shift, cx);
             }
             "a" if shortcut => (self.selected, self.reversed) = (0..self.text.len(), false),
             "z" if shortcut => self.step_back(!m.shift, window, cx),
@@ -316,7 +337,7 @@ impl EntityInputHandler for NoteInput {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let range = self.range_of_utf16(&range);
-        let (a, b) = (self.place_of(range.start), self.place_of(range.end));
+        let (a, b) = (self.place_of(range.start, false), self.place_of(range.end, true));
         let wide = if a.y == b.y { b.x - a.x } else { px(1.0) };
         Some(Bounds::new(bounds.origin + a, size(wide, self.line_h)))
     }
@@ -420,7 +441,7 @@ impl Element for NoteText {
                 cx.notify();
             }
             let selected: Vec<(Point<Pixels>, Point<Pixels>)> = input.selected_parts();
-            (input.focus.clone(), input.place_of(input.cursor()), selected)
+            (input.focus.clone(), input.cursor_place(), selected)
         });
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.input.clone()), cx);
         let shade = Rgba { a: 0.22, ..self.ink };
@@ -446,7 +467,7 @@ impl NoteInput {
         if self.selected.is_empty() {
             return Vec::new();
         }
-        let (a, b) = (self.place_of(self.selected.start), self.place_of(self.selected.end));
+        let (a, b) = (self.place_of(self.selected.start, false), self.place_of(self.selected.end, true));
         let wide = self.bounds.size.width;
         let mut out = Vec::new();
         let mut y = a.y;
@@ -474,15 +495,13 @@ pub fn note_text(input: &Entity<NoteInput>, ink: Rgba, cx: &App) -> impl IntoEle
             down.update(cx, |i, cx| {
                 window.focus(&i.focus, cx);
                 i.selecting = true;
-                let at = i.index_at(ev.position - i.bounds.origin);
-                i.go_to(at, ev.modifiers.shift, cx);
+                i.go_near(ev.position - i.bounds.origin, ev.modifiers.shift, cx);
             });
         })
         .on_mouse_move(move |ev: &MouseMoveEvent, _, cx| {
             moved.update(cx, |i, cx| {
                 if i.selecting && ev.pressed_button == Some(MouseButton::Left) {
-                    let at = i.index_at(ev.position - i.bounds.origin);
-                    i.go_to(at, true, cx);
+                    i.go_near(ev.position - i.bounds.origin, true, cx);
                 }
             });
         })

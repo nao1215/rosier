@@ -1774,3 +1774,212 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.tiles_picked.is_empty() && r.screen == Screen::Split));
 }
+
+/// Text that is still written is kept however the writing ends: by another board, by the
+/// board going away or to a window of its own, and by the lock.
+#[gpui::test]
+fn no_text_of_a_note_is_lost(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let first = h.read(|r| r.boards.current().unwrap());
+    let begin = |h: &mut Harness, text: &str| {
+        let at = on_plane(30.0, 300.0);
+        h.cx.simulate_click(at, Modifiers::none());
+        h.keys("n");
+        h.cx.simulate_input(text);
+    };
+    let notes = |r: &Rosier| r.boards.board.items().iter().map(|i| i.note.clone()).collect::<Vec<_>>();
+    begin(&mut h, "one");
+    h.update(|r, cx| r.new_board(cx));
+    h.settle();
+    assert!(h.read(notes).is_empty(), "it belongs to the other board");
+    h.update(|r, cx| r.show_board(first, cx));
+    h.settle();
+    assert_eq!(h.read(notes), ["one"]);
+    begin(&mut h, "two");
+    h.update(|r, cx| r.toggle_board(cx));
+    assert!(h.read(|r| r.boards.dock.is_none()));
+    assert_eq!(h.read(notes), ["one", "two"]);
+    h.update(|r, cx| r.toggle_board(cx));
+    h.settle();
+    begin(&mut h, "three");
+    h.update(|r, cx| r.lock(cx));
+    h.keys("q");
+    h.settle();
+    assert_eq!(h.read(notes), ["one", "two", "three"]);
+    begin(&mut h, "four");
+    h.update(|r, cx| r.pull_board_out(point(px(700.0), px(300.0)), cx));
+    let mut b = of(h, cx);
+    assert_eq!(b.h.read(notes).len(), 4);
+    // Closing the window in the middle of it keeps it too, once.
+    b.keys("escape n");
+    b.board.simulate_input("five");
+    b.board.update(|window, _| window.remove_window());
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    h.settle();
+    assert_eq!(h.read(|r| r.boards.board.items().len()), 5);
+    assert!(h.read(|r| r.boards.draft.is_none()));
+}
+
+/// Down and Up go through the rows of a wrapped line, and Home and End to the ends of one.
+#[gpui::test]
+fn the_cursor_goes_through_wrapped_rows(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.keys("n");
+    let text = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt uu vv";
+    b.board.simulate_input(text);
+    b.draw();
+    b.keys("ctrl-a left");
+    // A mark in every row, from the first to the last and no more.
+    let mut rows = 0;
+    loop {
+        b.keys("down");
+        b.draw();
+        rows += 1;
+        b.keys("home");
+        b.board.simulate_input("|");
+        b.draw();
+        let marks = b.h.read(|r| r.boards.draft.as_ref().unwrap().text.matches('|').count());
+        assert_eq!(marks, rows, "the cursor stays where it was");
+        let last = b.h.read(|r| r.boards.draft.as_ref().unwrap().text.rsplit('|').next().unwrap().len());
+        if last < 14 || rows > 12 {
+            break;
+        }
+    }
+    assert!((2..8).contains(&rows), "{rows}");
+    let written = b.h.read(|r| r.boards.draft.as_ref().unwrap().text.clone());
+    assert_eq!(written.replace('|', ""), text);
+    // End goes to the end of the row, and Home from there to where that began.
+    b.keys("ctrl-a left end home");
+    b.board.simulate_input("^");
+    assert!(b.h.read(|r| r.boards.draft.as_ref().unwrap().text.starts_with('^')));
+}
+
+/// The tile held goes where it is let go of, though others picked come before it. Slipping
+/// a little with Ctrl held picks all the same, and another list has none picked.
+#[gpui::test]
+fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tiles = pictures_shown(&mut h);
+    let at = |i: usize| middle(&format!("tile-{i}"));
+    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    let from = at(tiles[2]);
+    h.cx.simulate_modifiers_change(shortcut_mods());
+    h.cx.simulate_mouse_move(from, None, shortcut_mods());
+    h.cx.simulate_mouse_down(from, gpui::MouseButton::Left, shortcut_mods());
+    h.cx.simulate_mouse_move(from + point(px(5.0), px(1.0)), gpui::MouseButton::Left, shortcut_mods());
+    h.cx.simulate_mouse_up(from + point(px(5.0), px(1.0)), gpui::MouseButton::Left, shortcut_mods());
+    h.cx.simulate_modifiers_change(Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.picked_tiles().len(), r.screen == Screen::Browse)), (2, true));
+    drag_in(&mut h, from, on_plane(200.0, 220.0));
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    let held = h.read(|r| r.lib.path(tiles[2]).unwrap().to_path_buf());
+    let (id, i) = h.read(|r| {
+        let i = r.boards.board.items().iter().find(|i| i.source.as_ref().unwrap().path == held).unwrap();
+        (i.id, r.boards.board.view.on_screen((i.x, i.y, i.w, i.h)))
+    });
+    assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
+    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    assert_eq!(h.read(|r| r.tiles_picked.len()), 1);
+    h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));
+    assert!(h.read(|r| r.tiles_picked.is_empty() && r.tiles_from.is_none()));
+}
+
+/// The board's own window is no way to keep all of rosier above the others, and a start
+/// for a file leaves it as it was for the next one.
+#[gpui::test]
+fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
+    let b = open(cx);
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    let place = h.read(|r| r.boards.place);
+    h.update(|r, _| r.save_session());
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let mut h = {
+        let dir = h.close();
+        Harness::open_in(cx, dir, vec![file])
+    };
+    assert!(h.wait_for(|r| (r.screen == Screen::Split && r.loaded && !r.indexing).then_some(())).is_some());
+    h.settle();
+    assert!(h.read(|r| r.boards.window.is_none() && r.boards.dock.is_none()));
+    h.update(|r, _| r.save_session());
+    let b = of(h.restart(cx), cx);
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    assert_eq!(h.read(|r| r.boards.place), place);
+    // Opened beside the library in between, that is how it is left.
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    h.update(|r, _| r.save_session());
+    let mut h = {
+        let dir = h.close();
+        Harness::open_in(cx, dir, vec![file])
+    };
+    assert!(h.wait_for(|r| (r.screen == Screen::Split && r.loaded && !r.indexing).then_some(())).is_some());
+    h.keys("escape g");
+    h.settle();
+    assert!(h.read(|r| r.boards.dock.is_some()));
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.boards.dock.as_ref().map(|_| ())).is_some());
+    assert!(h.read(|r| r.boards.window.is_none()));
+    h.keys("n t t");
+    assert!(h.read(|r| !r.boards.unpinned));
+}
+
+/// A video beside the library rests while the viewer covers it, stops when its file goes,
+/// and has no button where another picture lies over that.
+#[gpui::test]
+fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        return;
+    }
+    let mut h = docked(cx);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+    let clip = h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    std::fs::copy(fixture, &clip).unwrap();
+    h.update(|r, cx| r.put_on_board(vec![Source { path: clip.clone(), page: None }], cx));
+    assert!(h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    h.update(|r, cx| r.play_on_board(1, cx));
+    assert!(h.wait_for(|r| r.board_play(1).filter(|p| p.frame.is_some()).map(|_| ())).is_some());
+    let rests = |r: &Rosier| r.board_play(1).and_then(|p| p.video.as_ref()).map(crate::video::Video::is_paused);
+    assert_eq!(h.read(rests), Some(false));
+    let tile = pictures_shown(&mut h)[0];
+    h.cx.simulate_click(middle(&format!("tile-{tile}")), Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Split));
+    assert_eq!(h.read(rests), Some(true));
+    h.keys("escape");
+    h.settle();
+    assert_eq!(h.read(rests), Some(false));
+    std::fs::remove_file(&clip).unwrap();
+    h.update(|r, cx| r.look_after_board(cx));
+    assert!(h.wait_for(|r| r.boards.plays.is_empty().then_some(())).is_some());
+    h.settle();
+    assert!(!crate::ui::floating().iter().any(|(n, _)| n.starts_with("board-play")));
+}
+
+/// A picture over the button of a video takes the press itself.
+#[gpui::test]
+fn a_button_under_a_picture_is_not_there(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+    let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    std::fs::copy(fixture, &clip).unwrap();
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
+    if b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_none() {
+        return;
+    }
+    b.settle();
+    b.draw();
+    let there = || crate::ui::floating().iter().any(|(n, _)| n == "board-play-1");
+    assert!(there());
+    b.put(&["trip/img_0.jpg"]);
+    let (from, to) = (b.at(2), b.at(1));
+    b.drag(from, (f32::from(to.x - from.x), f32::from(to.y - from.y)));
+    b.draw();
+    assert!(!there());
+    b.board.simulate_click(to, Modifiers::none());
+    b.settle();
+    assert!(b.h.read(|r| r.boards.plays.is_empty() && r.boards.picked == [2].into()));
+}

@@ -6,7 +6,7 @@
 //! 100%.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The space left around a picture that is added without a place of its own.
 const GAP: f32 = 16.0;
@@ -214,9 +214,28 @@ impl Board {
         self.items.iter().rev().find(|i| (notes || i.source.is_some()) && i.contains(at)).map(|i| i.id)
     }
 
-    /// Those that `r` covers any part of.
-    pub fn within(&self, r: Rect) -> HashSet<u64> {
-        self.items.iter().filter(|i| i.meets(r)).map(|i| i.id).collect()
+    /// Those that `r` covers any part of, sticky `notes` counted or not.
+    pub fn within(&self, r: Rect, notes: bool) -> HashSet<u64> {
+        self.items.iter().filter(|i| (notes || i.source.is_some()) && i.meets(r)).map(|i| i.id).collect()
+    }
+
+    /// Whether anything in front of item `id` lies over a part of `r`.
+    pub fn covered(&self, id: u64, r: Rect, notes: bool) -> bool {
+        self.items.iter().rev().take_while(|i| i.id != id).any(|i| (notes || i.source.is_some()) && i.meets(r))
+    }
+
+    /// Has the pictures of file `from` follow it to `to`, on every step to undo too.
+    /// Returns whether one shows it.
+    pub fn renamed(&mut self, from: &Path, to: &Path) -> bool {
+        let follow = |i: &mut Item| {
+            let source = i.source.as_mut().filter(|s| s.path == from);
+            source.map(|s| s.path = to.to_path_buf()).is_some()
+        };
+        let mut any = false;
+        self.items.iter_mut().for_each(|i| any |= follow(i));
+        let steps = self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.before_drag);
+        steps.flatten().for_each(|i| _ = follow(i));
+        any
     }
 
     /// The smallest rectangle around the items `of`, or around all of them.
@@ -539,15 +558,22 @@ impl Board {
     }
 
     /// Gives picture `id` the shape of `(w, h)` pixels, around its middle. It is no step of
-    /// its own, as it is known only once the page was read.
+    /// its own, as it is known only once the page was read. The steps made before that
+    /// have the page in its old shape, and get the right one too.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
         let shape = shape_of(pixels);
-        let Some(i) = self.items.iter_mut().find(|i| i.id == id && (i.w / i.h / shape - 1.0).abs() > 0.02) else {
-            return false;
+        let Some(source) = self.item(id).map(|i| i.source.clone()) else { return false };
+        let shape_it = |i: &mut Item| {
+            let ill = i.id == id && i.source == source && (i.w / i.h / shape - 1.0).abs() > 0.02;
+            if ill {
+                let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
+                (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
+            }
+            ill
         };
-        let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
-        (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
-        true
+        let steps = self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.before_drag);
+        steps.flatten().for_each(|i| _ = shape_it(i));
+        self.items.iter_mut().any(shape_it)
     }
 
     /// Has picture `id` be `new` from now on. It keeps its middle and its area, and
@@ -601,8 +627,10 @@ impl Board {
         if ids.is_some() {
             let (w, h) =
                 to.iter().fold((0.0f32, 0.0f32), |(w, h), (_, r)| (w.max(r.0 + r.2 - left), h.max(r.1 + r.3 - top)));
+            // Their own notes go with them, and are not in the way.
+            let with: HashSet<u64> = all.union(&self.stuck_on(&all)).copied().collect();
             let others = Board {
-                items: self.items.iter().filter(|i| !all.contains(&i.id)).cloned().collect(),
+                items: self.items.iter().filter(|i| !with.contains(&i.id)).cloned().collect(),
                 ..Board::default()
             };
             let at = others.free_space((left + w / 2.0, top + h / 2.0), (w, h), &mut 0);
@@ -868,7 +896,7 @@ mod tests {
         v.show(all, (800.0, 600.0));
         let (x, y, w, h) = v.on_screen(all);
         assert!(x >= 0.0 && y >= 0.0 && x + w <= 800.0 && y + h <= 600.0);
-        assert_eq!(b.within(all).len(), 20);
+        assert_eq!(b.within(all, true).len(), 20);
     }
 
     /// Any run of steps undoes to the beginning and redoes to the end.
@@ -1074,5 +1102,50 @@ mod tests {
         assert!(b.undo());
         assert_eq!(b.items(), was);
         assert!(!b.turn_to(3, 1), "no book");
+    }
+
+    /// A page that was read only after the next step has its right shape there too, when
+    /// that step is undone.
+    #[test]
+    fn undo_brings_no_page_in_the_shape_of_another() {
+        let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
+        let mut b = Board::default();
+        b.add(vec![new(page(0), (10, 20)), new(source(1), (10, 20))], None, None);
+        assert!(b.turn_to(1, 1));
+        b.drag_began();
+        b.drag_to(&one(2), (30.0, 0.0));
+        assert!(b.drag_ended() && b.shape_as(1, (20, 10)));
+        assert!(b.undo());
+        let shape = |b: &Board| b.item(1).unwrap().w / b.item(1).unwrap().h;
+        assert!((shape(&b) - 2.0).abs() < 0.01);
+        assert!(b.undo());
+        assert!((shape(&b) - 0.5).abs() < 0.01, "the page before is as it was");
+    }
+
+    /// Pictures with notes on them stay once they are tidied up.
+    #[test]
+    fn tidying_twice_is_tidying_once() {
+        let mut b = with(3);
+        let i = b.item(1).unwrap().clone();
+        b.add_note("a", (i.x + i.w * 0.3, i.y + i.h * 0.3, i.w * 0.4, i.h * 0.4), 0).unwrap();
+        let two: HashSet<u64> = [1, 2].into();
+        b.tidy(Some(&two));
+        let was = b.items().to_vec();
+        assert!(!b.tidy(Some(&two)), "{was:?} {:?}", b.items());
+    }
+
+    /// Notes that are not seen are not picked, and a picture says what lies over it. A
+    /// renamed file is followed on the steps to undo as well.
+    #[test]
+    fn what_is_hidden_is_left_alone() {
+        let mut b = with(1);
+        let i = b.item(1).unwrap().clone();
+        let (r, small) = ((i.x, i.y, i.w, i.h), (i.x + 5.0, i.y + 5.0, 60.0, 40.0));
+        let note = b.add_note("a", small, 0).unwrap();
+        assert_eq!((b.within(r, false).len(), b.within(r, true).len()), (1, 2));
+        assert!(b.covered(1, small, true) && !b.covered(1, small, false) && !b.covered(note, small, true));
+        let (from, to) = (i.source.unwrap().path, PathBuf::from("/Other.PNG"));
+        assert!(b.renamed(&from, &to) && !b.renamed(&from, &to) && b.undo());
+        assert_eq!(b.item(1).unwrap().source.as_ref().unwrap().path, to);
     }
 }

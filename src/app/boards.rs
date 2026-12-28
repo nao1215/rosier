@@ -94,6 +94,17 @@ pub(crate) struct Tiny {
 /// How many pictures the small one of a board has at most.
 const TINY: usize = 12;
 
+/// A note as it is written.
+pub(crate) struct Draft {
+    /// None is a new one.
+    pub id: Option<u64>,
+    pub at: crate::board::Rect,
+    pub color: u8,
+    pub text: String,
+    /// How tall the text is, with the room around it.
+    pub tall: f32,
+}
+
 /// A board that is not on screen.
 struct Put {
     name: String,
@@ -123,6 +134,15 @@ pub(crate) struct Boards {
     pub(crate) above: bool,
     /// What the next sticky note is colored.
     pub(crate) color: u8,
+    /// The note that is being written, to be kept however the writing ends.
+    pub(crate) draft: Option<Draft>,
+    /// The videos rest while the viewer is where the board beside the library was.
+    resting: bool,
+    /// Where the window was when rosier ended. It was not opened again, as rosier was
+    /// started to show a file, and is noted for the start after.
+    pub(crate) waits: Option<[i32; 4]>,
+    /// The board is to be shown beside the library once that is read.
+    pub(crate) dock_waits: bool,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
@@ -253,7 +273,7 @@ pub(crate) struct Play {
     /// Tells it from an earlier one of the same picture.
     number: u64,
     source: Source,
-    video: Option<crate::video::Video>,
+    pub(crate) video: Option<crate::video::Video>,
     pub(crate) frame: Option<Arc<RenderImage>>,
     pub(crate) paused: bool,
     pub(crate) muted: bool,
@@ -388,7 +408,7 @@ impl Rosier {
         if self.boards.unread == Some(ELSEWHERE) {
             return self.board_note(ELSEWHERE, cx);
         }
-        self.boards.opened += 1;
+        (self.boards.opened, self.boards.waits) = (self.boards.opened + 1, None);
         if !self.boards.apart {
             if self.boards.dock.is_none() {
                 let (me, number) = (cx.entity(), self.boards.opened);
@@ -453,6 +473,7 @@ impl Rosier {
             return;
         }
         self.boards.board.drag_dropped();
+        self.keep_draft(cx);
         self.save_board_view();
         self.drop_board_pictures(cx);
         self.drop_tiny_boards(cx);
@@ -466,6 +487,7 @@ impl Rosier {
         self.close_dock(cx);
         if let Some(window) = self.boards.window.take() {
             self.boards.board.drag_dropped();
+            self.keep_draft(cx);
             self.save_board_view();
             self.drop_board_pictures(cx);
             cx.defer(move |app| {
@@ -535,7 +557,8 @@ impl Rosier {
 
     /// The board's window, to close as rosier ends. It is open again at the next
     /// start.
-    pub(crate) fn board_ends(&mut self) -> Option<WindowHandle<BoardView>> {
+    pub(crate) fn board_ends(&mut self, cx: &mut Context<Self>) -> Option<WindowHandle<BoardView>> {
+        self.keep_draft(cx);
         self.save_board_view();
         // It holds on to rosier, which would never end with it there.
         if self.boards.dock.take().is_some() {
@@ -569,7 +592,8 @@ impl Rosier {
         if hidden {
             return Some("board.hidden");
         }
-        db::source_of(&self.lib.sources, &source.path).is_none().then_some("board.outside")
+        // Those that the scan leaves out are not in the library either.
+        (!self.may_go_on_board(&source.path)).then_some("board.outside")
     }
 
     pub(crate) fn hidden_on_board(&self, source: &Source) -> bool {
@@ -805,7 +829,7 @@ impl Rosier {
             let kept = this.update(cx, |this, cx| {
                 let Some(at) = of(this) else { return false };
                 let p = &mut this.boards.plays[at];
-                video.set_paused(p.paused);
+                video.set_paused(p.paused || this.boards.resting);
                 video.set_muted(p.muted);
                 p.video = Some(video);
                 cx.notify();
@@ -851,6 +875,18 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Has the videos of the board rest while the viewer covers it, and go on after.
+    pub(crate) fn rest_board_plays(&mut self) {
+        let rests = self.screen == Screen::Split && self.boards.dock.is_some();
+        if std::mem::replace(&mut self.boards.resting, rests) != rests {
+            for p in &self.boards.plays {
+                if let Some(v) = &p.video {
+                    v.set_paused(p.paused || rests);
+                }
+            }
+        }
+    }
+
     fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
         let mut images = Vec::new();
         self.boards.plays.retain_mut(|p| {
@@ -879,6 +915,7 @@ impl Rosier {
         if let Some(why) = self.boards.unread.filter(|_| self.boards.held.is_none()) {
             return self.board_note(why, cx);
         }
+        self.keep_draft(cx);
         self.save_board_view();
         match db::open(&self.db_path).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
@@ -899,6 +936,7 @@ impl Rosier {
         if self.boards.private() || self.boards.unread.is_some() {
             return false;
         }
+        self.keep_draft(cx);
         self.save_board_view();
         let made = db::open(&self.db_path).and_then(|conn| self.start_board(&conn, name, board));
         match &made {
@@ -923,6 +961,7 @@ impl Rosier {
     /// back for a while. The padlock keeps it.
     pub(crate) fn delete_board(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.boards.id.filter(|_| !self.boards.board.locked) else { return };
+        self.keep_draft(cx);
         self.boards.put_by();
         let Some(Put { name, board, .. }) = self.boards.kept.remove(&id) else { return };
         self.save(super::Mark::BoardGone(id));
@@ -990,6 +1029,48 @@ impl Rosier {
         let images = gone.iter().filter_map(|id| pictures.remove(id)?.image).collect();
         drop_images(images, cx);
         cx.notify();
+    }
+
+    /// Puts the note that is being written on the board. All that takes the board or its
+    /// window away does it first, so that no text is lost.
+    pub(crate) fn keep_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(Draft { id, at: (x, y, w, h), color, text, tall }) = self.boards.draft.take() else { return };
+        self.on_board(
+            |b| match id {
+                Some(id) => b.board.set_note(id, &text, tall),
+                None => {
+                    let h = if color == crate::board::CLEAR { tall } else { h.max(tall) };
+                    let new = b.board.add_note(&text, (x, y, w, h), color);
+                    b.picked = new.into_iter().collect();
+                    new.is_some()
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Hides the sticky notes or shows them. Hidden ones are not picked, as nothing may
+    /// be done to what is not seen.
+    pub(crate) fn toggle_notes(&mut self, cx: &mut Context<Self>) {
+        let b = &mut self.boards;
+        b.notes_hidden = !b.notes_hidden;
+        if b.notes_hidden {
+            b.picked.retain(|id| b.board.item(*id).is_some_and(|i| i.source.is_some()));
+        }
+        cx.notify();
+    }
+
+    /// Has the boards follow files that were renamed.
+    pub(super) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        let mut shows = false;
+        for (from, to) in renamed {
+            shows |= self.boards.board.renamed(from, to);
+            let others = self.boards.kept.values_mut().chain(self.boards.aside.as_mut().map(|(_, put)| put));
+            others.for_each(|put| _ = put.board.renamed(from, to));
+        }
+        if shows {
+            self.save_board();
+        }
     }
 
     fn save_board(&mut self) {
@@ -1139,8 +1220,12 @@ impl Rosier {
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
     /// its plane and the others around it, or all where there is room.
     pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        let tiles = paths.iter().filter_map(|p| self.lib.find(p));
-        let sources = tiles.flat_map(|i| self.sources_of_tile(i)).collect();
+        let tiles: Vec<usize> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
+        if tiles.len() < paths.len() {
+            // Renamed or deleted while they were dragged.
+            self.board_note("board.unreadable", cx);
+        }
+        let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).collect();
         self.tiles_picked.clear();
         self.put_there(sources, at, cx);
     }
@@ -1385,6 +1470,9 @@ impl Rosier {
         if !self.may_go_on_board(&source.path) {
             return self.board_note("board.only-library", cx);
         }
+        if !self.boards.private() && self.in_private_source(&source.path) {
+            return self.board_note("board.only-private", cx);
+        }
         // The board waits for it, also with its window closed.
         self.boards.measuring += 1;
         cx.spawn(async move |this, cx| {
@@ -1553,13 +1641,14 @@ impl Rosier {
                 if this.boards.turn != turn {
                     return;
                 }
-                let mut gone = Vec::new();
+                let (mut gone, mut others) = (Vec::new(), Vec::new());
                 for (id, read, now) in files {
                     let Some(p) = this.boards.pictures.get_mut(&id) else { continue };
                     // Read again since, that knows better.
                     if p.read != read || p.reading.is_some() || p.seen == now {
                         continue;
                     }
+                    others.push(id);
                     if now.is_none() {
                         gone.extend(p.image.take());
                         (p.shows, p.seen) = (Shows::Missing, None);
@@ -1570,6 +1659,10 @@ impl Rosier {
                     cx.notify();
                 }
                 drop_images(gone, cx);
+                // A video plays on from a file that is not there under its name any more.
+                if !others.is_empty() {
+                    this.end_board_plays(|p| others.contains(&p.id), cx);
+                }
             });
         })
         .detach();
@@ -1586,6 +1679,7 @@ impl Rosier {
         }
         let Some(window) = self.boards.window.take() else { return };
         self.boards.board.drag_dropped();
+        self.keep_draft(cx);
         self.save_board_view();
         if let Some(locked) = &mut self.locked {
             locked.board = true;
@@ -1604,6 +1698,7 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         if self.private {
+            self.keep_draft(cx);
             self.save_board_view();
             if let Some(id) = self.boards.id {
                 self.boards.put_by();
@@ -1612,6 +1707,7 @@ impl Rosier {
             (self.boards.board, self.boards.loaded, self.boards.unread) = (Board::default(), true, None);
             self.boards.name = i18n::t("board.private").to_string();
         } else {
+            self.boards.draft = None;
             (self.boards.board, self.boards.unread) = (Board::default(), None);
             match self.boards.aside.take() {
                 Some((id, put)) => self.boards.show(id, put),
