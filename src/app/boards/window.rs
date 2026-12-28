@@ -97,8 +97,7 @@ impl Rosier {
     /// Ends what is under way on the board, saves it and lets go of its pictures.
     pub(crate) fn board_leaves_the_screen(&mut self, cx: &mut Context<Self>) {
         self.boards.board.drag_dropped();
-        self.keep_draft(cx);
-        self.save_board_view();
+        self.flush_board(cx);
         self.drop_board_pictures(cx);
         self.drop_tiny_boards(cx);
     }
@@ -187,9 +186,7 @@ impl Rosier {
     /// The board's window, to close as rosier ends. It is open again at the next
     /// start.
     pub(crate) fn board_ends(&mut self, cx: &mut Context<Self>) -> Option<WindowHandle<BoardView>> {
-        self.keep_what_came(cx);
-        self.keep_draft(cx);
-        self.save_board_view();
+        self.flush_boards_at_quit(cx);
         // It holds on to rosier, which would never end with it there.
         if self.boards.dock.take().is_some() {
             self.boards.ends_open = true;

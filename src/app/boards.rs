@@ -329,6 +329,11 @@ impl Boards {
         self.list.sort_by_key(|b| b.id != id);
     }
 
+    /// How many pictures are picked, with no note among them.
+    pub(crate) fn picked_count(&self) -> usize {
+        self.board.items().iter().filter(|i| i.source.is_some() && self.picked.contains(&i.id)).count()
+    }
+
     /// The picked pictures in the order they were added.
     pub(crate) fn picked_pictures(&self) -> Vec<u64> {
         self.board.as_added().into_iter().filter(|id| self.picked.contains(id)).collect()
@@ -468,7 +473,7 @@ impl Rosier {
         // One that was just deleted may still be there.
         self.boards.list = boards::list(&conn)?.into_iter().filter(|b| !self.boards.gone.contains(&b.id)).collect();
         let Some(first) = self.boards.list.first().map(|b| b.id) else {
-            return self.start_board(&conn, None, Board::default());
+            return self.start_board(&conn);
         };
         let put = self.find_board(&conn, first)?;
         self.boards.show(first, put);
@@ -488,9 +493,9 @@ impl Rosier {
         Ok(Put { name, board })
     }
 
-    /// Makes a board called `name` with `board` on it, and shows it.
-    fn start_board(&mut self, conn: &rusqlite::Connection, name: Option<String>, board: Board) -> anyhow::Result<()> {
-        let name = name.unwrap_or_else(|| new_name(&self.boards.list));
+    /// Makes an empty board and shows it.
+    fn start_board(&mut self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+        let (name, board) = (new_name(&self.boards.list), Board::default());
         let id = boards::create(conn, &name, now_ms(), &board)?;
         self.boards.put_by();
         self.boards.list.insert(0, Listed { id, name: name.clone() });
@@ -516,6 +521,19 @@ impl Rosier {
         self.flash_note(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
     }
 
+    /// Keeps the note that is written and where the board is looked at, before another board
+    /// comes or this one goes.
+    fn flush_board(&mut self, cx: &mut Context<Self>) {
+        self.keep_draft(cx);
+        self.save_board_view();
+    }
+
+    /// The same as rosier ends, with what was read for the boards so far.
+    pub(super) fn flush_boards_at_quit(&mut self, cx: &mut Context<Self>) {
+        self.keep_what_came(cx);
+        self.flush_board(cx);
+    }
+
     /// Shows board `id`.
     pub(crate) fn show_board(&mut self, id: i64, cx: &mut Context<Self>) {
         if self.boards.id == Some(id) || self.boards.private() {
@@ -525,8 +543,7 @@ impl Rosier {
         if let Some(why) = self.boards.unread.filter(|_| self.boards.held.is_none()) {
             return self.board_note(why, cx);
         }
-        self.keep_draft(cx);
-        self.save_board_view();
+        self.flush_board(cx);
         match db::open(&self.db_path).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
@@ -538,22 +555,14 @@ impl Rosier {
     }
 
     pub(crate) fn new_board(&mut self, cx: &mut Context<Self>) {
-        self.make_board(None, Board::default(), cx);
-    }
-
-    /// Whether the board could be made.
-    fn make_board(&mut self, name: Option<String>, board: Board, cx: &mut Context<Self>) -> bool {
         if self.boards.private() || self.boards.unread.is_some() {
-            return false;
+            return;
         }
-        self.keep_draft(cx);
-        self.save_board_view();
-        let made = db::open(&self.db_path).and_then(|conn| self.start_board(&conn, name, board));
-        match &made {
+        self.flush_board(cx);
+        match db::open(&self.db_path).and_then(|conn| self.start_board(&conn)) {
             Ok(()) => self.board_changed(cx),
-            Err(e) => self.board_error(e, cx),
+            Err(e) => self.board_error(&e, cx),
         }
-        made.is_ok()
     }
 
     pub(crate) fn rename_board(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -586,7 +595,7 @@ impl Rosier {
                     self.boards.show(id, put);
                     Ok(())
                 }
-                None => self.start_board(&conn, None, Board::default()),
+                None => self.start_board(&conn),
             }
         });
         if let Err(e) = shown {
@@ -618,8 +627,7 @@ impl Rosier {
             return;
         }
         let Some((id, name, board)) = self.boards.deleted.take() else { return };
-        self.keep_draft(cx);
-        self.save_board_view();
+        self.flush_board(cx);
         self.boards.put_by();
         // It has its number again, which its folder is called after. The database takes it
         // out first, if it has not yet.
@@ -752,8 +760,7 @@ impl Rosier {
             if self.scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
-            self.keep_draft(cx);
-            self.save_board_view();
+            self.flush_board(cx);
             if let Some(id) = self.boards.id {
                 self.boards.put_by();
                 self.boards.aside = self.boards.kept.remove(&id).map(|put| (id, put));
