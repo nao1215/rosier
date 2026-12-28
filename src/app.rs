@@ -1293,10 +1293,16 @@ impl Rosier {
             (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
             (self.crisping.is_some(), "sharp enlarging"),
             (self.loupe_busy(), "magnifier"),
+            (self.boards.busy(), "board"),
             (self.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))
+    }
+
+    /// Whether the library is drawn light.
+    pub(crate) fn light_scheme(&self, window: &Window) -> bool {
+        theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
     }
 
     /// Pauses the videos and saves where they are, as the player is left for
@@ -1304,11 +1310,6 @@ impl Rosier {
     ///
     /// The timer that saves places runs only while the videos show. With
     /// picture in picture open they play on.
-    /// Whether the library is drawn light.
-    pub(crate) fn light_scheme(&self, window: &Window) -> bool {
-        theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
-    }
-
     pub(crate) fn leave_player(&mut self) {
         self.note_video_places();
         self.save_watch();

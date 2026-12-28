@@ -550,8 +550,8 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         let id = b.h.read(|r| r.boards.current().unwrap());
         let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
         assert_eq!(kept.items(), b.items(), "{done:?}");
-        let end = b.items();
+        let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
         let mut b = b.restart(cx);
-        assert_eq!(b.items(), end, "{done:?}");
+        assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done:?}");
     }
 }

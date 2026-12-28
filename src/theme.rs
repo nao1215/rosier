@@ -69,7 +69,11 @@ pub fn glass_window() -> bool {
 
 /// The window behind everything.
 pub fn stage() -> Rgba {
-    if glass_window() { pick(rgba(0x0f0f10a8), rgba(0xf2f2f4a8)) } else { pick(rgb(0x0f0f10), rgb(0xf2f2f4)) }
+    if glass_window() { pick(rgba(0x0f0f10a8), rgba(0xf2f2f4a8)) } else { board() }
+}
+/// The board's ground. Its window has nothing blurred behind it, so it is solid.
+pub fn board() -> Rgba {
+    pick(rgb(0x0f0f10), rgb(0xf2f2f4))
 }
 /// Laid over the blurred backdrop, darkening it (or lightening it in the
 /// light scheme), so glass and text stay legible.

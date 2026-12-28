@@ -92,11 +92,13 @@ pub(crate) struct Boards {
     pub(crate) before: Option<Before>,
     /// The pages that panes still have to go to, once their books are open.
     pages: Vec<(usize, PathBuf, usize)>,
-    view_unsaved: bool,
+    pub(crate) view_unsaved: bool,
     /// Goes up when another board comes, so that what is read for the last one is
     /// let go of.
     turn: u64,
     reading: usize,
+    /// How many times files are being looked at, to be put on the board.
+    measuring: usize,
     /// Where the window is, for the next start.
     pub(crate) place: Option<Bounds<Pixels>>,
     /// rosier ends with the window open, which then comes back at the next start.
@@ -108,6 +110,12 @@ pub(crate) struct Boards {
 impl Boards {
     pub(crate) fn private(&self) -> bool {
         self.id.is_none()
+    }
+
+    /// Whether pictures or the window are still to come, for the E2E tests.
+    #[cfg(feature = "devtools")]
+    pub(crate) fn busy(&self) -> bool {
+        self.opening || self.reading > 0 || self.measuring > 0 || !self.pages.is_empty()
     }
 
     pub(crate) fn current(&self) -> Option<i64> {
@@ -460,6 +468,7 @@ impl Rosier {
             return;
         }
         let turn = self.boards.turn;
+        self.boards.measuring += 1;
         cx.spawn(async move |this, cx| {
             let measured = cx
                 .background_executor()
@@ -469,6 +478,7 @@ impl Rosier {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                this.boards.measuring -= 1;
                 if this.boards.turn != turn {
                     return;
                 }
@@ -665,6 +675,10 @@ impl Rosier {
         self.restore = Some(then);
         self.restore_panes(cx);
         self.set_focus(before.focused.min(self.panes.len() - 1));
+        // To the board as well, which the main window may cover.
+        if self.board_shown() {
+            self.open_board(cx);
+        }
         cx.notify();
     }
 
