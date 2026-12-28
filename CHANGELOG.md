@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A picture you turn while the viewer is still reading it ahead is shown turned.
+- Transparent parts of an AVIF or HEIC picture show the checkerboard, as in other pictures.
+- A comic whose cover is transparent keeps the same tile after a restart.
+- An EPUB whose chapters each hold several pages in one document shows all of them.
+- A Canon CR3 photo taken upright is shown upright when its preview does not say so.
+- A turned PNG in a comic no longer counts as a wide page, which cut it in half.
+- An animated WebP of 60 frames a second plays at its own speed. It played at 10.
+- A comic in several RAR volumes keeps its stars, bookmarks and page when you move it back into the library and open it at once, and its page when its folder is renamed in case only on Windows or macOS.
+- Searching finds the prompt of a PNG saved again by a program that writes it after the picture. Pictures already in the library are looked at again when they change.
+- The blurred backdrop of the library follows a picture that is written over.
+- A pane at actual size stays there when another pane shares its volume or interval with it.
+- A video that is still being copied keeps its place when you close the other panes just after opening it.
+- `rosier list` works on a library made by an older version before Rosier itself has opened it.
+
+### Changed
+
+- A board with many pictures draws faster beside the library, and so does a long folder in vertical scroll.
 
 ## [0.25.1] - 2026-12-29
 

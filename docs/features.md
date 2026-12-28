@@ -1,5 +1,6 @@
 ---
 title: What rosier does
+description: Everything Rosier does with pictures, videos, comics, panes, the board and the library.
 ---
 
 # What rosier does
