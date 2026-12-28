@@ -469,6 +469,14 @@ pub fn move_window(window: &Window) {
     }
 }
 
+/// Has the system make the window as large as the screen, or as it was.
+fn zoom_window(window: &Window) {
+    // Nor can they be enlarged.
+    if !cfg!(test) {
+        window.zoom_window();
+    }
+}
+
 /// Container that groups `segment`s into one glass pill.
 pub fn segmented() -> Div {
     div()
@@ -591,7 +599,7 @@ fn titlebar_with(
         .border_color(theme::line())
         .on_mouse_down(MouseButton::Left, |ev, window, _| {
             if ev.click_count == 2 {
-                window.zoom_window();
+                zoom_window(window);
             } else {
                 move_window(window);
             }
@@ -647,7 +655,7 @@ fn titlebar_with(
                     )
                     .child(
                         control("tb-max", if maximized { Icon::Split1 } else { Icon::Fullscreen }, Some(Area::Max))
-                            .on_click(|_, window, _| window.zoom_window()),
+                            .on_click(|_, window, _| zoom_window(window)),
                     )
                     .child(control("tb-close", Icon::Close, Some(Area::Close)).on_click(|_, _, cx| cx.quit()))
                 }),

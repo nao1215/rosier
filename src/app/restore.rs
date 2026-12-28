@@ -118,7 +118,16 @@ impl Rosier {
     /// of them stay as they were until the user chooses how many there are. In
     /// private mode only what the settings window sets is written.
     pub(crate) fn save_session(&mut self) {
-        if !self.loaded || self.screen == Screen::Onboarding || self.restore.is_some() {
+        if !self.loaded || self.restore.is_some() {
+            return;
+        }
+        // The first screen has nothing to come back to but the board over it.
+        if self.screen == Screen::Onboarding {
+            let now = self.session();
+            let was = Session::parse(&self.saved_session, self.session());
+            if !self.private && !self.saved_session.is_empty() {
+                self.write_session(Session { board: now.board, board_side: now.board_side, ..was }.to_text());
+            }
             return;
         }
         if self.private {
