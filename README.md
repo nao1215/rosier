@@ -144,6 +144,7 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4 at once, each with its own folder and slideshow |
+| Board | Pictures, videos and notes laid out freely, beside the library or in a window of its own |
 | Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD, Krita, CLIP STUDIO PAINT and more |
 | Small pictures | Sharpened when they fill the screen, if you turn it on |
 | Bursts, RAW and JPEG | One tile for the photos of a burst, and for a RAW file with its JPEG |
@@ -439,6 +440,8 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | `<` `>` | | Slower, faster (Backspace: normal) |
 | C, A | | Next subtitles, next audio track |
 | 1, 2, 4 | Panes | Panes |
+| G | Show or hide the board (`?` on the board lists its own keys) | Go to the board |
+| Shift + G | Put the chosen picture on the board | Put the picture on the board |
 | P | Picture in picture | Picture in picture (Space, ←, → work in its window, P or Esc closes it) |
 | F11 | Full screen | Full screen |
 | Ctrl + Shift + N | Private mode, which keeps no history | Private mode |
