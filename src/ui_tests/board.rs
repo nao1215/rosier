@@ -2136,7 +2136,12 @@ fn the_whole_board_is_tidied_with_one_button(cx: &mut TestAppContext) {
     assert_eq!(places(&mut b), was);
     b.keys("a");
     assert_eq!(places(&mut b), tidied);
-    b.keys("ctrl-z z");
+    b.keys("ctrl-z");
+    // One alone, as after it is pasted, has nothing to line up with.
+    b.h.update(|r, _| r.boards.picked = HashSet::from([3]));
+    b.keys("a");
+    assert_eq!(places(&mut b), tidied);
+    b.keys("ctrl-z escape z");
     // The padlock keeps all in place.
     b.draw();
     assert!(!drawn("board-tidy-all"));
