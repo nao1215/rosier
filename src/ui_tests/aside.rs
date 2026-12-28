@@ -689,4 +689,12 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     read_to(&mut h, 9, true);
     save(&mut h);
     assert!(finished());
+    // Nothing else changes when it is of one page only.
+    crate::db::set_unfinished(&conn, id).unwrap();
+    read_to(&mut h, 0, false);
+    save(&mut h);
+    assert!(!finished());
+    read_to(&mut h, 9, true);
+    save(&mut h);
+    assert!(finished(), "read to its end again");
 }

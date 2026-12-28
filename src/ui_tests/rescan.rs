@@ -776,6 +776,59 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     );
 }
 
+/// A folder another rosier added to the library comes in with a rescan, and
+/// stars given to its files here are saved.
+#[gpui::test]
+fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let second = h._dir.0.join("Second");
+    picture(&second.join("s.png"), 20, 20, 1);
+    let photo = second.canonicalize().unwrap().join("s.png");
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    crate::db::add_source(&conn, &second).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).expect("the folder is not known here");
+    assert_eq!(h.read(|r| r.lib.sources.len()), 2);
+    h.update(|r, cx| r.set_rating(i, 4, cx));
+    h.settle();
+    assert_eq!(crate::db::ratings(&conn).unwrap().len(), 1);
+}
+
+/// A book deleted and made anew, with both found by another rosier first, starts
+/// here without the bookmarks of the old one. One edited and renamed in case
+/// starts without the old one's place.
+#[gpui::test]
+fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h.read(|r| r.lib.sources[0].path.clone());
+    let (book, film, renamed) = (dir.join("new.cbz"), dir.join("Film.cbz"), dir.join("FILM.cbz"));
+    for f in [&book, &film] {
+        crate::book::tests::zip_of(f, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.indexing && r.lib.find(&book).is_some())).unwrap();
+    h.update(|r, _| {
+        r.lib.bookmarks.set(&book, Some(std::collections::BTreeSet::from([1])));
+        r.lib.record_page(i, 1, 9, 8, false, 1).unwrap();
+        r.hold_rescans = true;
+    });
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let mut other = crate::db::open(&db).unwrap();
+    std::fs::remove_file(&book).unwrap();
+    crate::db::sync_source_with(&mut other, &source, true).unwrap();
+    crate::book::tests::zip_of(&book, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    std::fs::remove_file(&film).unwrap();
+    crate::book::tests::zip_of(&renamed, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    crate::db::sync_source_with(&mut other, &source, true).unwrap();
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let i = h.wait_for(|r| r.lib.find(&renamed).filter(|_| !r.indexing)).unwrap();
+    assert!(h.read(|r| r.lib.bookmarks.get(&book).is_none()), "the old book's bookmark");
+    assert_eq!(h.read(|r| r.lib.resume_page(i)), None, "the old file's place");
+}
+
 /// When one of two folders cannot be saved to the database, the other's new
 /// file shows, with the error, instead of staying in the database alone.
 #[gpui::test]

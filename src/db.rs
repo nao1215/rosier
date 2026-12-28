@@ -1095,13 +1095,15 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
 /// A folder removed by hand keeps those for when it is added again, but one
 /// looked at in private mode leaves nothing. A folder that is the library's by
 /// now (added in another rosier, or a folder around it or in it was) stays as
-/// it is. Folders in it that were added for good become sources of their own.
+/// it is. Folders in it that were added for good become sources of their own. One
+/// taken out by hand left nothing then, and what is there now is another's.
 pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
     // Together with the source: the next start finds what is left to forget
     // by the source's row alone.
     all_or_nothing(conn, || {
         let touches = |s: &Source| path.starts_with(&s.path) || s.path.starts_with(path);
-        if sources(conn)?.iter().any(|s| touches(s) && !is_private(conn, s.id)) {
+        let all = sources(conn)?;
+        if !all.iter().any(|s| s.path == path) || all.iter().any(|s| touches(s) && !is_private(conn, s.id)) {
             return Ok(());
         }
         keep_folders_in(conn, path)?;
@@ -1336,6 +1338,49 @@ mod tests {
         set_private(&c, &private, false).unwrap();
         forget_private_sources(&c).unwrap();
         assert_eq!(sources(&c).unwrap().len(), 2);
+    }
+
+    /// A folder added for good inside a private one keeps its files and
+    /// bookmarks when its name changes in case before the private one goes.
+    #[test]
+    fn a_kept_folder_renamed_in_case_is_kept() {
+        let (d, mut c) = tmpdb();
+        let secret = crate::media::canonical_or_original(&d.0).join("secret");
+        std::fs::create_dir_all(secret.join("Keep")).unwrap();
+        std::fs::write(secret.join("Keep/a.jpg"), b"x").unwrap();
+        add_source_in(&c, &secret, true).unwrap();
+        add_source(&c, &secret.join("Keep")).unwrap();
+        let src = sources(&c).unwrap()[0].clone();
+        sync_source_with(&mut c, &src, true).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        set_turn(&c, &secret.join("Keep/a.jpg"), 1).unwrap();
+        std::fs::rename(secret.join("Keep"), secret.join("KEEP")).unwrap();
+        assert_eq!(sync_source_with(&mut c, &src, true).unwrap().renamed.len(), 1);
+        forget_private_sources(&c).unwrap();
+        let left: Vec<PathBuf> = sources(&c).unwrap().into_iter().map(|s| s.path).collect();
+        assert_eq!(left, vec![secret.join("KEEP")]);
+        assert_eq!(present_items(&c).unwrap()[0].id, id);
+        assert!(turns(&c).unwrap().contains_key(&secret.join("KEEP/a.jpg")));
+    }
+
+    /// A private folder taken out by hand is not forgotten once more at quit,
+    /// with what was made in a folder added since.
+    #[test]
+    fn a_private_folder_taken_out_takes_nothing_later() {
+        let (d, c) = tmpdb();
+        let outer = crate::media::canonical_or_original(&d.0).join("secret");
+        let (sub, keep) = (outer.join("sub"), outer.join("sub/Keep"));
+        std::fs::create_dir_all(&keep).unwrap();
+        add_source_in(&c, &sub, true).unwrap();
+        remove_source(&c, sources(&c).unwrap()[0].id).unwrap();
+        add_source_in(&c, &outer, true).unwrap();
+        add_source(&c, &keep).unwrap();
+        set_bookmark(&c, &keep.join("a.cbz"), 3, true).unwrap();
+        for private in [&sub, &outer] {
+            forget_private_source(&c, private).unwrap();
+        }
+        assert_eq!(sources(&c).unwrap()[0].path, keep);
+        assert_eq!(bookmarks(&c).unwrap().len(), 1);
     }
 
     /// Databases made by released versions, v0.1.0 and v0.15.0, with a folder,
