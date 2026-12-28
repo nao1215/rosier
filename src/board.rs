@@ -27,14 +27,33 @@ const STEPS: usize = 200;
 pub const ZOOM: (f32, f32) = (0.02, 16.0);
 
 /// A picture file, or one page of a book.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Eq)]
 pub struct Source {
     pub path: PathBuf,
     /// Counted from 0.
     pub page: Option<usize>,
 }
 
+/// As the bytes of the path. Every tile asks for itself among all of a board, and
+/// `Path` compares folder by folder.
+impl PartialEq for Source {
+    fn eq(&self, other: &Source) -> bool {
+        self.page == other.page && self.of_file(&other.path)
+    }
+}
+
+impl std::hash::Hash for Source {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.path.as_os_str(), self.page).hash(state);
+    }
+}
+
 impl Source {
+    /// Whether it shows the file at `path`, or a page of it.
+    pub fn of_file(&self, path: &Path) -> bool {
+        self.path.as_os_str() == path.as_os_str()
+    }
+
     pub fn is_video(&self) -> bool {
         self.page.is_none() && crate::media::kind_of(&self.path) == Some(crate::media::Kind::Video)
     }

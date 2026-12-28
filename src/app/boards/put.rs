@@ -189,7 +189,7 @@ impl Rosier {
         let sources = self.sources_of_tile(i);
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
-            Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.path == s.path)),
+            Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.of_file(&s.path))),
             None => self.boards.board.find(s).is_some(),
         };
         !sources.is_empty() && sources.iter().all(there)

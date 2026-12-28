@@ -219,16 +219,15 @@ pub fn own_dirs() -> Vec<PathBuf> {
 /// [`own_dirs`] as the system said them a moment ago. A board asks for each of its pictures
 /// every time it is drawn.
 fn own_dirs_lately() -> Arc<Vec<PathBuf>> {
-    type Lately = Option<(Instant, [PathBuf; 2], Arc<Vec<PathBuf>>)>;
+    type Lately = Option<(Instant, Arc<Vec<PathBuf>>)>;
     static LATELY: Mutex<Lately> = Mutex::new(None);
     let mut lately = LATELY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let of = [crate::dirs::rosier_data(), crate::dirs::rosier_cache()];
     match &*lately {
-        Some((at, dirs, own)) if *dirs == of && at.elapsed() < Duration::from_secs(2) => own.clone(),
+        Some((at, own)) if at.elapsed() < Duration::from_secs(2) => own.clone(),
         _ => {
             let own = Arc::new(own_dirs());
             // One made in a moment may have another name then.
-            *lately = of.iter().all(|d| d.exists()).then(|| (Instant::now(), of, own.clone()));
+            *lately = own.iter().all(|d| d.exists()).then(|| (Instant::now(), own.clone()));
             own
         }
     }
