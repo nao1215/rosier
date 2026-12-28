@@ -56,6 +56,13 @@ pub(crate) fn render_shown(mut d: thumb::Decoded, long: u32) -> Option<Arc<Rende
     render_decoded(d)
 }
 
+/// The first frame of `image` with the turn `by` (see `turn`).
+pub(crate) fn turned(image: &RenderImage, by: u8) -> Option<Arc<RenderImage>> {
+    let (w, h) = size_of(image);
+    let b = Bgra { width: w as u32, height: h as u32, pixels: image.as_bytes(0)?.to_vec() };
+    to_render_image(crate::turn::apply(b, by))
+}
+
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
 pub(crate) fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
     clear_image(slot.replace(new), cx);

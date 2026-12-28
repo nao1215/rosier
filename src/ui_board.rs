@@ -86,7 +86,7 @@ fn ghost(image: Option<&std::sync::Arc<gpui::RenderImage>>, many: usize) -> Div 
         .opacity(0.85)
         .shadow_lg()
         .bg(theme::raised())
-        .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0))))
+        .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0), false)))
         .when(many > 1, |d| {
             d.child(
                 div()
@@ -174,6 +174,8 @@ pub struct BoardView {
     /// Where the pointer is over the board, from the top left of the window.
     pointer: (f32, f32),
     menu: bool,
+    /// The "…" menu of the bar at the bottom is open.
+    more: bool,
     help: bool,
     writing: Option<(Writes, Field)>,
     /// The writing ended, and the board has the keys again.
@@ -266,6 +268,7 @@ impl BoardView {
             drag: None,
             pointer: (0.0, 0.0),
             menu: false,
+            more: false,
             help: false,
             writing: None,
             keys_back: false,
@@ -352,7 +355,7 @@ impl BoardView {
 
     fn pressed(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_writing(true, cx);
-        self.menu = false;
+        (self.menu, self.more) = (false, false);
         window.focus(&self.focus, cx);
         let (x, y) = self.local(ev.position);
         let at = (x, y - BAR);
@@ -656,6 +659,7 @@ impl BoardView {
             return;
         }
         match key {
+            "escape" if self.more => self.more = false,
             "escape" if looking => self.look_at(None, cx),
             "escape" => {
                 self.drag = None;
@@ -690,6 +694,9 @@ impl BoardView {
             "delete" | "backspace" if !looking => self.take_off(cx),
             "p" if !looking => self.open_in_panes(cx),
             "space" => self.play_picked(cx),
+            "r" if !looking => self.turn(if m.shift { 3 } else { 1 }, cx),
+            "h" if m.shift && !looking => self.turn(crate::turn::MIRROR, cx),
+            "b" if !looking => self.toggle_gray(cx),
             "tab" if !looking => self.pick_next(!m.shift, cx),
             "enter" if !looking => {
                 let picked = self.rosier.read(cx).boards.picked_pictures();
@@ -734,6 +741,22 @@ impl BoardView {
                 cx.notify();
             }
         });
+    }
+
+    /// Turns or mirrors the pictures picked.
+    fn turn(&mut self, by: u8, cx: &mut Context<Self>) {
+        if self.rosier.read(cx).boards.board.locked {
+            return self.say("board.closed", cx);
+        }
+        self.on_board(|b| b.board.turn(&b.picked, by), cx);
+    }
+
+    /// Shows the pictures picked in black and white, or in color again.
+    fn toggle_gray(&mut self, cx: &mut Context<Self>) {
+        if self.rosier.read(cx).boards.board.locked {
+            return self.say("board.closed", cx);
+        }
+        self.on_board(|b| b.board.toggle_gray(&b.picked), cx);
     }
 
     fn take_off(&mut self, cx: &mut Context<Self>) {

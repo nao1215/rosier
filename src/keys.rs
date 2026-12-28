@@ -406,6 +406,7 @@ impl Rosier {
             "tab" => self.set_focus((f + 1) % self.panes.len()),
             // A book read right to left turns its pages the other way.
             "right" | "l" => self.step_by_hand(f, self.screen_step(f, true), cx),
+            "h" if mods.shift && !shortcut(mods) => self.turn_picture(f, crate::turn::MIRROR, cx),
             "left" | "h" => self.step_by_hand(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video and animation: play/pause.

@@ -104,7 +104,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
                 let (iw, ih) = crate::render_images::size_of(f);
                 let (x, y, dw, dh) = pane::fit_rect(iw, ih, pw, ph);
                 let at = Some(p.frames.at(f.frame_count()));
-                crate::ui::media(f, dw, dh, false, at).left(px(x)).top(px(y)).into_any_element()
+                crate::ui::media(f, dw, dh, false, at, p.gray).left(px(x)).top(px(y)).into_any_element()
             })
             .collect(),
         None => Vec::new(),

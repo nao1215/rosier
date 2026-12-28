@@ -989,7 +989,7 @@ fn made_small(b: Bgra) -> Result<Bgra> {
 /// size.
 pub fn forget(e: &Entry) {
     for side in [SQUARE_PX, 512, 768] {
-        for q in 0..4 {
+        for q in 0..crate::turn::ALL {
             let _ = fs::remove_file(cache_path_turned(e, side, q));
             let _ = fs::remove_file(cache_path_turned(e, side | WHOLE, q));
         }

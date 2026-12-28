@@ -726,6 +726,22 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Shows pane `ix` in black and white, or in color again. Panes that share their
+    /// settings follow. It is how one looks at things for now, and is kept nowhere.
+    pub(crate) fn toggle_gray(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(on) = self.panes.get(ix).map(|p| !p.gray) else { return };
+        let all = self.sync_settings;
+        self.panes.iter_mut().enumerate().filter(|(k, _)| all || *k == ix).for_each(|(_, p)| p.gray = on);
+        cx.notify();
+    }
+
+    /// Whether the picture in pane `ix` can be turned. A video and the pages of a book
+    /// are not.
+    pub(crate) fn turns_here(&self, ix: usize) -> bool {
+        let Some(p) = self.panes.get(ix).filter(|p| p.layout.is_none() && p.video.is_none()) else { return false };
+        p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
+    }
+
     /// Sets whether zoom and pan are kept for the next picture (Z in the
     /// player).
     pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -808,12 +824,12 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Turns the picture in pane `ix` `quarters` quarters (Ctrl+R, and
+    /// Turns the picture in pane `ix` by `by`, a number of quarters or `turn::MIRROR` (Ctrl+R, and
     /// Ctrl+Shift+R back).
     ///
     /// The turn is kept in the library database and the file is left as it is.
     /// Its thumbnail is made again turned.
-    pub(crate) fn turn_picture(&mut self, ix: usize, quarters: u8, cx: &mut Context<Self>) {
+    pub(crate) fn turn_picture(&mut self, ix: usize, by: u8, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
         let Some(entry) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
@@ -825,7 +841,7 @@ impl Rosier {
             return;
         }
         self.panes[ix].turning = Some(entry.path.clone());
-        let q = crate::turn::turn(&entry.path, quarters);
+        let q = crate::turn::turn(&entry.path, by);
         self.save(crate::app::Mark::Turn(entry.path.clone(), q));
         crate::thumb::forget(&entry);
         // A quarter turn swaps its sides in the justified grid, and what the

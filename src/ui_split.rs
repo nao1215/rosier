@@ -931,7 +931,7 @@ impl Rosier {
                 .border_t_1()
                 .border_color(theme::line())
                 .child(
-                    crate::ui_menus::menu_row("sync-settings-row".into(), t("layout.syncsettings").to_string(), on)
+                    crate::ui_menus::drawn_menu_row("sync-settings-row".into(), Icon::Link, "layout.syncsettings", on)
                         .child(crate::ui::keycap("E"))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_settings(cx))),
                 )
@@ -1108,6 +1108,7 @@ impl Rosier {
                 root = root.children(self.live_chip(ix, cx));
             }
             root = root.children(self.ribbon(ix, w, &layers, column, cx));
+            root = root.children(self.gray_chip(ix, cx));
         } else {
             // Can't open it: why, and which file (or, still loading, that).
             root = root.child(
@@ -1116,7 +1117,7 @@ impl Rosier {
         }
 
         if let Some((image, b)) = self.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
-            root = root.child(magnifier(image, *b));
+            root = root.child(magnifier(image, *b, pane.gray));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
@@ -1232,6 +1233,38 @@ impl Rosier {
             // controls, which keep the pointer from the pane, the picture
             // stopped and the drag stayed held.
             .child(self.pan_drag_follower(ix, cx))
+    }
+
+    /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
+    /// gray, and ends that with a press. It is clear of the button to the library.
+    fn gray_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pane = self.panes.get(ix).filter(|p| p.gray)?;
+        let top = if pane.rect.0 == 0.0 && pane.rect.1 == 0.0 { 58.0 } else { 12.0 };
+        Some(
+            crate::ui::menu_surface()
+                .id(SharedString::from(format!("gray-{ix}")))
+                .floats_as(|| "gray-chip".into())
+                .absolute()
+                .left(px(12.0))
+                .top(px(top))
+                .h(px(28.0))
+                .px_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .cursor_pointer()
+                .keeps_presses()
+                .text_xs()
+                .text_color(theme::text())
+                .child(icon(Icon::Gray, 13.0, theme::text()))
+                .child(t("fit.gray"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_gray(ix, cx);
+                }))
+                .into_any_element(),
+        )
     }
 
     /// A book's bookmark, as in Kindle: a ribbon hanging from the
@@ -1435,6 +1468,8 @@ pub(crate) struct Layer {
     opacity: f32,
     /// Which frame of an animation. None plays it.
     at: Option<usize>,
+    /// In black and white.
+    gray: bool,
 }
 
 impl Layer {
@@ -1449,10 +1484,15 @@ impl Layer {
     pub(crate) fn element(&self, s: f32, at: (f32, f32)) -> AnyElement {
         let (x, y, w, h) = (at.0 + self.rect.0 * s, at.1 + self.rect.1 * s, self.rect.2 * s, self.rect.3 * s);
         match &self.image {
-            Some(image) if self.detail => {
-                img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).into_any_element()
-            }
-            Some(image) => crate::ui::media(image, w, h, self.stretch, self.at)
+            Some(image) if self.detail => img(image.clone())
+                .grayscale(self.gray)
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .into_any_element(),
+            Some(image) => crate::ui::media(image, w, h, self.stretch, self.at, self.gray)
                 .left(px(x))
                 .top(px(y))
                 .when(self.opacity < 1.0, |d| d.opacity(self.opacity))
@@ -1501,6 +1541,7 @@ impl Rosier {
             detail: false,
             opacity,
             at: None,
+            gray: pane.gray,
         };
         let mut layers = Vec::new();
         if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
@@ -1513,6 +1554,7 @@ impl Rosier {
                     detail: false,
                     opacity: 1.0,
                     at: None,
+                    gray: pane.gray,
                 });
             }
             return (layers, true);
@@ -1531,6 +1573,7 @@ impl Rosier {
                 detail: false,
                 opacity: 1.0,
                 at: None,
+                gray: pane.gray,
             });
             return (layers, false);
         }
@@ -1570,6 +1613,7 @@ impl Rosier {
                 detail: true,
                 opacity: 1.0,
                 at: None,
+                gray: pane.gray,
             });
         }
         // The clipping overlay (O), over the picture it was made from.
@@ -1579,7 +1623,8 @@ impl Rosier {
             .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
             .and_then(|t| t.mask.as_ref())
         {
-            layers.push(layer(Some(mask), (ox, oy, dw, dh), opacity));
+            // Its marks are told apart by color.
+            layers.push(Layer { gray: false, ..layer(Some(mask), (ox, oy, dw, dh), opacity) });
         }
         // A motion photo's motion plays over the still, fitted the same way.
         if let Some(m) = pane.motion_frame.as_ref().filter(|_| pane.zoom <= 1.0) {
@@ -1591,7 +1636,7 @@ impl Rosier {
 }
 
 /// The magnifier, `image` in a frame with a shadow on the page under it.
-fn magnifier(image: &std::sync::Arc<gpui::RenderImage>, (x, y, w, h): (f32, f32, f32, f32)) -> gpui::Div {
+fn magnifier(image: &std::sync::Arc<gpui::RenderImage>, (x, y, w, h): (f32, f32, f32, f32), gray: bool) -> gpui::Div {
     let round = px(theme::R_PANEL);
     div()
         .absolute()
@@ -1607,7 +1652,7 @@ fn magnifier(image: &std::sync::Arc<gpui::RenderImage>, (x, y, w, h): (f32, f32,
             spread_radius: px(0.0),
             inset: false,
         }])
-        .child(img(image.clone()).absolute().top_0().left_0().size_full().rounded(round))
+        .child(img(image.clone()).grayscale(gray).absolute().top_0().left_0().size_full().rounded(round))
         .child(
             div()
                 .absolute()

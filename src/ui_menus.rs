@@ -23,18 +23,49 @@ impl Rosier {
         let current = pane.fit;
         self.menu_panel(PaneMenu::Fit, ix, 220.0, cx)
             .children(pane::Fit::ALL.into_iter().map(|f| {
-                let label = t(match f {
-                    pane::Fit::Contain => "fit.contain",
-                    pane::Fit::Cover => "fit.cover",
-                    pane::Fit::Stretch => "fit.stretch",
-                    pane::Fit::Actual => "fit.actual",
-                });
-                menu_row(format!("fit-{ix}-{}", f.key()).into(), label.to_string(), f == current)
+                let (ic, label) = match f {
+                    pane::Fit::Contain => (Icon::FitWhole, "fit.contain"),
+                    pane::Fit::Cover => (Icon::FitFill, "fit.cover"),
+                    pane::Fit::Stretch => (Icon::FitStretch, "fit.stretch"),
+                    pane::Fit::Actual => (Icon::FitActual, "fit.actual"),
+                };
+                drawn_menu_row(format!("fit-{ix}-{}", f.key()).into(), ic, label, f == current)
                     // 0 goes to actual size and back.
                     .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
             .children(self.sharp_row(ix, cx))
+            .child(self.turn_rows(ix, cx))
+            .into_any_element()
+    }
+
+    /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
+    /// open, as one may turn on.
+    fn turn_rows(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let gray = self.panes.get(ix).is_some_and(|p| p.gray);
+        div()
+            .mt_1()
+            .pt_1()
+            .border_t_1()
+            .border_color(theme::line())
+            .when(self.turns_here(ix), |d| {
+                d.child(
+                    drawn_menu_row(format!("turn-{ix}").into(), Icon::Turn, "fit.turn", false)
+                        .child(crate::ui::keycap("Ctrl"))
+                        .child(crate::ui::keycap("R"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.turn_picture(ix, 1, cx))),
+                )
+                .child(
+                    drawn_menu_row(format!("mirror-{ix}").into(), Icon::Mirror, "fit.mirror", false)
+                        .child(crate::ui::keycap("Shift"))
+                        .child(crate::ui::keycap("H"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.turn_picture(ix, crate::turn::MIRROR, cx))),
+                )
+            })
+            .child(
+                drawn_menu_row(format!("gray-row-{ix}").into(), Icon::Gray, "fit.gray", gray)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_gray(ix, cx))),
+            )
             .into_any_element()
     }
 
@@ -44,7 +75,7 @@ impl Rosier {
         self.panes.get(ix).filter(|p| p.video.is_none())?;
         let pages = self.reads_pages(ix);
         let on = if pages { self.settings.sharp_books } else { self.settings.sharp_photos };
-        let row = menu_row(format!("sharp-{ix}").into(), t("fit.sharp").to_string(), on)
+        let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
         Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
     }
@@ -106,34 +137,41 @@ impl Rosier {
         let cur = pane.layout;
         let first = Layout { rtl: self.settings.first_book.rtl, ..Layout::default() };
         let base = cur.unwrap_or(first);
-        let mut rows: Vec<(&str, bool, Option<Layout>)> = Vec::new();
+        let mut rows: Vec<(Icon, &'static str, bool, Option<Layout>)> = Vec::new();
         if pane.book.is_none() {
-            rows.push(("book.off", cur.is_none(), None));
+            rows.push((Icon::Image, "book.off", cur.is_none(), None));
         }
         rows.extend([
             // One page or two, and apart from that whether the pages scroll
             // one under another: two side by side in a column too.
-            ("book.single", cur.is_some_and(|l| !l.spread), Some(Layout { spread: false, ..base })),
+            (Icon::PageOne, "book.single", cur.is_some_and(|l| !l.spread), Some(Layout { spread: false, ..base })),
             // Two pages from the first on, or a comic: its cover alone first.
             (
+                Icon::PagePair,
                 "book.spread",
                 cur.is_some_and(|l| l.spread && !l.cover),
                 Some(Layout { spread: true, cover: false, ..base }),
             ),
             (
+                Icon::PageCover,
                 "book.comic",
                 cur.is_some_and(|l| l.spread && l.cover),
                 Some(Layout { spread: true, cover: true, ..base }),
             ),
-            ("book.vertical", cur.is_some_and(|l| l.vertical), Some(Layout { vertical: !base.vertical, ..base })),
-            ("book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
-            ("book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
+            (
+                Icon::PageScroll,
+                "book.vertical",
+                cur.is_some_and(|l| l.vertical),
+                Some(Layout { vertical: !base.vertical, ..base }),
+            ),
+            (Icon::PageRtl, "book.rtl", cur.is_some_and(|l| l.rtl), Some(Layout { rtl: true, ..base })),
+            (Icon::PageLtr, "book.ltr", cur.is_some_and(|l| !l.rtl), Some(Layout { rtl: false, ..base })),
         ]);
         // A book's spread: its pairs moved by a page from the view on screen
         // (shown on while any page of it is set alone).
         let shift = (pane.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
             let on = self.book_shifted(ix);
-            menu_row(format!("book.shift-{ix}").into(), t("book.shift").to_string(), on).on_click(cx.listener(
+            drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.pane_menu = None;
                     this.shift_pages(ix, cx);
@@ -143,7 +181,7 @@ impl Rosier {
         // Pages without their margins, in this book: not in vertical scroll,
         // where the pages keep their own shape.
         let crop = cur.is_some_and(|l| !l.vertical).then(|| {
-            menu_row(format!("book.crop-{ix}").into(), t("book.crop").to_string(), self.crops(ix)).on_click(
+            drawn_menu_row(format!("book.crop-{ix}").into(), Icon::PageCrop, "book.crop", self.crops(ix)).on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.pane_menu = None;
                     this.crop_book(ix, cx);
@@ -153,7 +191,7 @@ impl Rosier {
         // A book's wide pages as their two halves, in every book: not in
         // vertical scroll, where a wide page takes the column's width.
         let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
-            menu_row(format!("book.split-{ix}").into(), t("book.split").to_string(), self.split_wide).on_click(
+            drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", self.split_wide).on_click(
                 cx.listener(move |this, _, _, cx| {
                     this.pane_menu = None;
                     this.toggle_split_wide(cx);
@@ -161,8 +199,8 @@ impl Rosier {
             )
         });
         self.menu_panel(PaneMenu::Book, ix, 220.0, cx)
-            .children(rows.into_iter().map(|(key, on, layout)| {
-                menu_row(format!("{key}-{ix}").into(), t(key).to_string(), on).on_click(cx.listener(
+            .children(rows.into_iter().map(|(ic, key, on, layout)| {
+                drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.pane_menu = None;
                         this.set_layout(ix, layout, cx);
@@ -407,6 +445,15 @@ pub(crate) fn menu_row(id: SharedString, label: String, on: bool) -> gpui::State
                 .text_color(if on { theme::text() } else { theme::text_dim() })
                 .child(label),
         )
+}
+
+/// One choice in a menu of the top bar, with a drawing of what it does. That is colored
+/// when it is chosen.
+pub(crate) fn drawn_menu_row(id: SharedString, ic: Icon, label: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
+    let color = if on { theme::text() } else { theme::text_dim() };
+    crate::ui::menu_item(id)
+        .child(icon(ic, 16.0, if on { theme::accent() } else { theme::text_dim() }))
+        .child(div().flex_grow_1().min_w_0().truncate().text_color(color).child(t(label)))
 }
 
 /// A track's name as the file gives it, by its title, its language, or both.

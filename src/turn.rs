@@ -1,6 +1,9 @@
-//! Pictures turned by the user (Ctrl+R), a quarter at a time. The turns are
-//! kept in the library database and applied as each picture is decoded, never
-//! written to the file.
+//! Pictures turned by the user (Ctrl+R), a quarter at a time, or mirrored
+//! (Shift+H). The turns are kept in the library database and applied as each
+//! picture is decoded, never written to the file.
+//!
+//! A turn is a number from 0 to 7. Its lower two bits are the quarters clockwise,
+//! and `MIRROR` is set when the picture is mirrored left to right after that.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,7 +14,24 @@ use crate::pixels::Bgra;
 
 static TURNS: RwLock<Option<ByPath<u8>>> = RwLock::new(None);
 
-/// Quarter turns clockwise (0 to 3) the picture at `path` is shown with.
+/// Mirrored left to right.
+pub const MIRROR: u8 = 4;
+/// How many turns there are.
+pub const ALL: u8 = 8;
+
+/// The turn that shows a picture as `first` and `next` after it do.
+pub fn then(first: u8, next: u8) -> u8 {
+    // Behind a mirror, clockwise is the other way.
+    let quarters = if first & MIRROR == 0 { first + next % 4 } else { first + 4 - next % 4 };
+    (first ^ next) & MIRROR | quarters % 4
+}
+
+/// The turn that comes after `from` to make `to`.
+pub fn between(from: u8, to: u8) -> u8 {
+    (0..ALL).find(|&by| then(from, by) == to).unwrap_or(0)
+}
+
+/// The turn (0 to 7) the picture at `path` is shown with.
 pub fn of(path: &Path) -> u8 {
     TURNS.read().ok().and_then(|t| t.as_ref()?.get(path).copied()).unwrap_or(0)
 }
@@ -46,11 +66,11 @@ pub fn rename(from: &Path, to: &Path) {
     change(|t| t.rename(from, to));
 }
 
-/// Turns the picture at `path` `quarters` more clockwise (3 for one back).
-/// Returns its new turn.
-pub fn turn(path: &Path, quarters: u8) -> u8 {
+/// Turns the picture at `path` by `by` more. That is 1 for a quarter clockwise, 3
+/// for one back and `MIRROR`. Returns its new turn.
+pub fn turn(path: &Path, by: u8) -> u8 {
     change(|t| {
-        let q = (t.get(path).copied().unwrap_or(0) + quarters) % 4;
+        let q = then(t.get(path).copied().unwrap_or(0), by);
         t.set(path, (q != 0).then_some(q));
         q
     })
@@ -61,18 +81,22 @@ fn change<T>(f: impl FnOnce(&mut ByPath<u8>) -> T) -> Option<T> {
     TURNS.write().ok().map(|mut t| f(t.get_or_insert_with(ByPath::default)))
 }
 
-/// `b` turned `q` quarters clockwise.
+/// `b` with the turn `q`.
 pub fn apply(b: Bgra, q: u8) -> Bgra {
     // As the EXIF orientations that undo a turn the other way.
-    match q % 4 {
+    match q % ALL {
         1 => crate::orient::apply(b, 6),
         2 => crate::orient::apply(b, 3),
         3 => crate::orient::apply(b, 8),
+        4 => crate::orient::apply(b, 2),
+        5 => crate::orient::apply(b, 5),
+        6 => crate::orient::apply(b, 4),
+        7 => crate::orient::apply(b, 7),
         _ => b,
     }
 }
 
-/// A size (width, height) after `q` quarter turns.
+/// A size (width, height) after the turn `q`.
 pub fn size(s: (u32, u32), q: u8) -> (u32, u32) {
     if q % 2 == 1 { (s.1, s.0) } else { s }
 }
@@ -95,7 +119,7 @@ mod tests {
         assert_eq!(&b.pixels[..4], &[255, 0, 0, 255], "blue on top");
         let b = apply(two(), 2);
         assert_eq!(&b.pixels[..4], &[255, 0, 0, 255], "blue on the left");
-        assert_eq!(apply(two(), 4).pixels, two().pixels);
+        assert_eq!(apply(two(), 0).pixels, two().pixels);
         assert_eq!(size((40, 30), 1), (30, 40));
         assert_eq!(size((40, 30), 2), (40, 30));
     }
@@ -109,5 +133,23 @@ mod tests {
         assert_eq!(turn(p, 3), 1, "one back");
         assert_eq!(turn(p, 3), 0);
         assert_eq!(of(p), 0);
+    }
+
+    /// Any two turns after each other show what the one of both does, and there is one
+    /// back from each.
+    #[test]
+    fn turns_go_together_as_the_pictures_do() {
+        let b = Bgra { width: 3, height: 2, pixels: (0..24).collect() };
+        let same = |a: &Bgra, b: &Bgra| (a.width, a.height, &a.pixels) == (b.width, b.height, &b.pixels);
+        for first in 0..ALL {
+            for next in 0..ALL {
+                let two = apply(apply(b.clone(), first), next);
+                assert!(same(&two, &apply(b.clone(), then(first, next))), "{first} then {next}");
+                assert_eq!(then(first, between(first, next)), next);
+            }
+            assert_eq!(size((3, 2), first), (apply(b.clone(), first).width, apply(b.clone(), first).height));
+        }
+        // Mirrored, the first pixel of a row is the last.
+        assert_eq!(apply(b.clone(), MIRROR).pixels[8..12], b.pixels[0..4]);
     }
 }

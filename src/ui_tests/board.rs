@@ -136,8 +136,10 @@ fn pictures_go_anywhere_at_any_size(cx: &mut TestAppContext) {
     assert_eq!(now[0], second, "the other one stays");
     // It came in front of the other. Sent behind it and back, it is sized by its
     // corner.
+    b.click("board-more");
     b.click("board-back");
     assert_eq!(b.items()[0].id, 1);
+    b.click("board-more");
     b.click("board-front");
     assert_eq!(b.items().last().unwrap().id, 1);
     let was = b.items()[1].clone();
@@ -2059,4 +2061,80 @@ fn the_board_is_there_at_once_and_q_locks_from_it(cx: &mut TestAppContext) {
     h.cx.run_until_parked();
     assert!(h.read(|r| r.locked.is_none() && r.boards.dock.is_some()));
     assert!(shows());
+}
+
+/// A picture is turned, mirrored and made gray on the board alone. The image follows, each
+/// is one step to undo, and all is there after a restart.
+#[gpui::test]
+fn pictures_are_turned_and_gray_on_the_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg", "trip/img_1.jpg"]);
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    let shown = |r: &Rosier| {
+        let (p, i) = (r.boards.pictures.get(&1)?, r.boards.board.item(1)?);
+        let s = p.image.as_ref()?.size(0);
+        let wide = i32::from(s.width) > i32::from(s.height);
+        (p.turn == i.turn).then_some((i.turn, wide, i.w > i.h))
+    };
+    assert_eq!(b.h.wait_for(shown), Some((0, true, true)));
+    let file = b.items()[0].source.clone().unwrap().path;
+    let bytes = std::fs::read(&file).unwrap();
+    b.keys("r");
+    b.draw();
+    assert_eq!(b.h.wait_for(shown), Some((1, false, false)));
+    b.keys("shift-h b");
+    b.draw();
+    assert_eq!(b.h.wait_for(shown), Some((1 | crate::turn::MIRROR, false, false)));
+    assert!(b.items()[0].gray && !b.items()[1].gray);
+    assert_eq!(crate::turn::of(&file), 0, "the viewer has it as before");
+    b.keys("ctrl-z ctrl-z");
+    b.draw();
+    assert_eq!(b.h.wait_for(shown), Some((1, false, false)));
+    // All of them with Ctrl+A, and the order of two in the menu.
+    b.keys("ctrl-a b");
+    assert!(b.items().iter().all(|i| i.gray));
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    b.draw();
+    b.click("board-more");
+    b.click("board-front");
+    assert_eq!(b.items()[1].id, 1);
+    let was = b.items();
+    let mut b = b.restart(cx);
+    assert_eq!(b.items(), was);
+    assert_eq!(b.h.wait_for(shown), Some((1, false, false)));
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    // The padlock keeps this too.
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    b.keys("z r shift-h b");
+    assert_eq!(b.items(), was);
+}
+
+/// A video on the board is turned while it plays and while it is paused.
+#[gpui::test]
+fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        return;
+    }
+    let mut b = open(cx);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+    let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    std::fs::copy(fixture, &clip).unwrap();
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
+    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    b.click("board-play-1");
+    let shape = |r: &Rosier| {
+        let (p, i) = (r.board_play(1)?, r.boards.board.item(1)?);
+        let s = p.frame.as_ref()?.size(0);
+        (p.turn == i.turn).then_some((i.turn, i32::from(s.width) > i32::from(s.height)))
+    };
+    let first = b.h.wait_for(shape).unwrap();
+    b.keys("r");
+    b.draw();
+    assert_eq!(b.h.wait_for(|r| shape(r).filter(|s| s.0 == 1)), Some((1, !first.1)));
+    b.keys("space r");
+    b.draw();
+    assert_eq!(b.h.wait_for(|r| shape(r).filter(|s| s.0 == 2)), Some((2, first.1)), "paused");
 }
