@@ -524,9 +524,9 @@ impl Rough {
     fn some_place(&mut self) -> (String, gpui::Point<gpui::Pixels>) {
         self.draw();
         let mut named: Vec<_> = crate::ui::drawn().into_iter().chain(crate::ui::floating()).collect();
-        // These end the window.
+        // These end the window, or do what the windows of the tests cannot.
         named.retain(|(n, b)| {
-            let ends = ["win-", "close", "minimize", "maximize", "sidebar-add", "add-"];
+            let ends = ["tb-min", "tb-max", "tb-close", "sidebar-add", "add-"];
             b.size.width > px(0.0) && !ends.iter().any(|e| n.starts_with(e))
         });
         let of_board = self.below(8) > 0;
