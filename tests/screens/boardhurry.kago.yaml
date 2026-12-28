@@ -1,6 +1,6 @@
-# The board (#456) in a hurry: the next thing begins before the last one is finished, and
-# the hands go back and forth between the library and the board. Nothing written is lost,
-# and the keys belong to what was pressed last.
+# The board (#456) used in a hurry. The next thing begins before the last one is finished,
+# and the pointer goes back and forth between the library and the board. Nothing written is
+# lost, and the keys go to what was pressed last.
 #
 # The places are those of board.kago.yaml.
 version: '1'
