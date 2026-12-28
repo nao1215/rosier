@@ -26,6 +26,7 @@ mod decoder;
 mod desktop;
 mod dirs;
 mod disk;
+mod edit_text;
 mod exif_block;
 mod exts;
 mod fan;
