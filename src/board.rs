@@ -349,6 +349,18 @@ impl Board {
         })
     }
 
+    /// Has picture `id` be the file at `path`.
+    pub fn relink(&mut self, id: u64, path: PathBuf, stamp: Stamp) -> bool {
+        self.change(|items| {
+            if let Some(i) = items.iter_mut().find(|i| i.id == id)
+                && let Some(source) = &mut i.source
+            {
+                source.path = path;
+                i.stamp = Some(stamp);
+            }
+        })
+    }
+
     /// Lays the pictures `ids`, or all of them, in rows of one height with nothing
     /// over another, from where the first of them is. Headings stay.
     pub fn tidy(&mut self, ids: Option<&HashSet<u64>>) -> bool {

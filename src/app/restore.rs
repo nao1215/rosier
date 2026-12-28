@@ -55,6 +55,10 @@ impl Rosier {
             split: self.panes.len(),
             split_side: self.split_side,
             in_player: self.screen == Screen::Split,
+            board: self.boards.place.filter(|_| self.board_shown()).map(|b| {
+                let whole = |p: gpui::Pixels| f32::from(p).round() as i32;
+                [whole(b.origin.x), whole(b.origin.y), whole(b.size.width), whole(b.size.height)]
+            }),
             focused: self.focused,
             panes,
         }
@@ -83,6 +87,7 @@ impl Rosier {
         // What is looked at in private mode leaves no thumbnail on disk.
         self.thumbs.keep = !self.private;
         self.strip_thumbs.keep = !self.private;
+        self.board_goes_private(cx);
         let text = i18n::t(if self.private { "note.private_on" } else { "note.private_off" }).to_string();
         match self.screen {
             Screen::Split => self.note_key(self.focused, text, cx),

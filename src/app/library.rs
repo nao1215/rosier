@@ -325,6 +325,9 @@ impl Rosier {
                 // Another rosier may have taken the private folder out.
                 self.kept_in_private.retain(|k| db::source_of(&self.lib.sources, k).is_some());
                 self.mark_again(early, cx);
+                if let Some(at) = self.restore.as_ref().and_then(|s| s.board).filter(|_| first) {
+                    self.restore_board(at, cx);
+                }
                 self.restore_panes(cx);
                 self.watch_sources(cx);
                 self.rescan(cx);

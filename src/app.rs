@@ -13,6 +13,7 @@ use gpui::{
     prelude::*, px,
 };
 
+pub(crate) mod boards;
 mod controls;
 mod folder_colors;
 mod follow;
@@ -220,6 +221,10 @@ pub enum Screen {
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
+    /// What lies on a board.
+    Board(i64, Arc<crate::board::Board>),
+    BoardName(i64, String),
+    BoardGone(i64),
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
@@ -531,6 +536,7 @@ pub struct Rosier {
     pub(crate) main_window: Option<gpui::AnyWindowHandle>,
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    pub(crate) boards: boards::Boards,
     /// A PiP window is being opened.
     pub(crate) pip_opening: bool,
     /// Folders a drop added to the library in private mode, forgotten when
@@ -864,6 +870,7 @@ impl Rosier {
             register_app: true,
             main_window: None,
             pip: None,
+            boards: boards::Boards::default(),
             pip_opening: false,
             private_sources: Vec::new(),
             kept_in_private: Vec::new(),
@@ -1183,6 +1190,7 @@ impl Rosier {
         }
         self.note_scroll();
         self.turn_tiles(cx);
+        self.go_to_board_pages(cx);
         let away = self.screen != Screen::Split && self.pip.is_none();
         for p in self.panes.iter().filter(|p| p.paused || away) {
             if let Some(v) = &p.video {
@@ -1296,6 +1304,11 @@ impl Rosier {
     ///
     /// The timer that saves places runs only while the videos show. With
     /// picture in picture open they play on.
+    /// Whether the library is drawn light.
+    pub(crate) fn light_scheme(&self, window: &Window) -> bool {
+        theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
+    }
+
     pub(crate) fn leave_player(&mut self) {
         self.note_video_places();
         self.save_watch();
@@ -2288,8 +2301,7 @@ impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         ui::forget_drawn();
-        let light =
-            theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()));
+        let light = self.light_scheme(window);
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);

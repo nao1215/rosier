@@ -93,6 +93,7 @@ mod turn;
 mod turns;
 mod ui;
 mod ui_app_menu;
+mod ui_board;
 mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;

@@ -438,6 +438,16 @@ impl Rosier {
             .child(div().flex_grow_1())
             // Left of the sort buttons, so those and the slider keep their
             // places.
+            .child(
+                button("board-open")
+                    .h(px(24.0))
+                    .px_2()
+                    .text_xs()
+                    .tooltip(crate::ui::tip(format!("{} (G)", t("board.open"))))
+                    .child(icon(Icon::Board, 15.0, if self.board_open() { theme::accent() } else { theme::text_dim() }))
+                    .child(t("board.title"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_board(cx))),
+            )
             .children(self.subfolders_control(cx))
             .child(self.layout_control(cx))
             .child(self.sort_control(cx))
@@ -672,8 +682,12 @@ impl Rosier {
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
         let view = cx.entity();
-        let always =
-            [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
+        let board = self.board_open().then(|| self.tile_on_board(i));
+        let always = [
+            is_hidden.then(|| hide_button(i, &file, true, &view)),
+            is_fav.then(|| heart(i, &file, true, &view)),
+            (board == Some(true)).then(|| board_button(i, &file, true, &view)),
+        ];
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
             let named = !self.settings.hide_file_names;
@@ -682,6 +696,7 @@ impl Rosier {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
                     .children((!is_fav).then(|| heart(i, &file, false, &view)))
+                    .children((board == Some(false)).then(|| board_button(i, &file, false, &view)))
                     .children(of_continue.then(|| drop_button(i, &file, &view)))
                     .child(name_and_size(&file, named, size))
                     .into_any_element()
@@ -928,6 +943,17 @@ fn hide_button(i: usize, file: &std::rc::Rc<Path>, hidden: bool, view: &gpui::En
         view,
         |this, i, cx| this.toggle_tile_hidden(i, cx),
     ))
+}
+
+/// The button under the heart while the board is open. A click puts the picture on the
+/// board, or takes it off. It is lit while it is there.
+fn board_button(i: usize, file: &std::rc::Rc<Path>, on: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+    let mark = icon(Icon::Board, 14.0, if on { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) });
+    tile_button(("tile-board", i), px(8.0), on, mark)
+        .top(px(36.0))
+        .floats_as(|| format!("tile-board-{i}"))
+        .tooltip(crate::ui::tip(t(if on { "board.off" } else { "board.add" })))
+        .on_click(on_file(file, view, |this, i, cx| this.toggle_tile_on_board(i, cx)))
 }
 
 /// The × left of the eye, in Continue watching only. A click takes the file off

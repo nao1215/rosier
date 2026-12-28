@@ -69,6 +69,11 @@ fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
     .collect()
 }
 
+/// "3 from the board".
+fn i18n_count(n: usize) -> String {
+    tf("board.shown", &[("n", n.to_string())])
+}
+
 /// Lines of the info panel under a rule, if there are any.
 fn own_rows(rows: Vec<gpui::Div>) -> Option<gpui::Div> {
     let rule = div().flex().flex_col().gap_1().pt_2().border_t_1().border_color(gpui::rgba(0xffffff1f));
@@ -789,6 +794,7 @@ impl Rosier {
                     })
                     .children(more_menu),
             )
+            .children(self.board_bar(cx))
             .children(self.details_bar(tix, cx))
             .child(self.library_bar(narrow, cx))
     }
@@ -834,6 +840,33 @@ impl Rosier {
         })
     }
 
+    /// While pictures of the board have the panes, the way back to what was there.
+    fn board_bar(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let shown = self.boards.before.as_ref()?.shown;
+        Some(
+            div().absolute().top(px(60.0)).left_0().w_full().flex().justify_center().child(
+                crate::ui::floating_bar(theme::R_PANEL)
+                    .occlude()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .h(px(36.0))
+                    .text_sm()
+                    .text_color(theme::text())
+                    .child(i18n_count(shown))
+                    .child(
+                        button("board-return")
+                            .h(px(26.0))
+                            .bg(theme::raised_active())
+                            .child(t("board.return"))
+                            .on_click(cx.listener(|this, _, _, cx| this.back_from_board(cx))),
+                    ),
+            ),
+        )
+    }
+
     /// The way back to the library, apart from the settings at the left.
     fn library_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui::Div {
         self.corner(false).left(px(theme::GUTTER)).child(
@@ -877,6 +910,32 @@ impl Rosier {
                 )
                 .into_any_element()
         });
+        let row = |id: &'static str, label: &'static str, key: &str| {
+            crate::ui_menus::menu_row(id.into(), t(label).to_string(), false).child(crate::ui::keycap(key))
+        };
+        let board = div()
+            .mt_1()
+            .pt_1()
+            .border_t_1()
+            .border_color(theme::line())
+            .child(row("layout-board", "board.open", "G").on_click(cx.listener(|this, _, _, cx| {
+                this.layout_open = false;
+                this.open_board(cx);
+            })))
+            .child(row("layout-board-add", "board.add", "⇧G").on_click(cx.listener(|this, _, _, cx| {
+                this.layout_open = false;
+                this.pane_to_board(this.focused, cx);
+            })))
+            .when(self.split() > 1, |d| {
+                d.child(
+                    crate::ui_menus::menu_row("layout-board-all".into(), t("board.add-panes").to_string(), false)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.layout_open = false;
+                            this.panes_to_board(cx);
+                        })),
+                )
+            })
+            .into_any_element();
         let menu = self.layout_open.then(|| {
             div()
                 .id("layout-menu")
@@ -919,6 +978,7 @@ impl Rosier {
                                     }))
                                     .into_any_element()
                             })
+                            .chain(std::iter::once(board))
                             .chain(sync),
                     ),
                 )

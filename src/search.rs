@@ -87,6 +87,12 @@ impl SearchInput {
         Self { in_dialog: true, ..self }
     }
 
+    /// Has `text` in the box from the beginning.
+    pub fn start_with(&mut self, text: &str) {
+        self.content = text.to_owned().into();
+        self.selected = text.len()..text.len();
+    }
+
     /// The text to search for, without the part being composed.
     pub fn text(&self) -> String {
         match &self.marked {

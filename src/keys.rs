@@ -182,6 +182,13 @@ impl Rosier {
             }
             "4" => self.set_split(4, cx),
             "p" => self.toggle_pip(cx),
+            "g" if mods.shift && self.screen == Screen::Split => self.pane_to_board(self.focused, cx),
+            "g" if mods.shift => {
+                if let Some(i) = self.selected {
+                    self.tile_to_board(i, cx);
+                }
+            }
+            "g" => self.open_board(cx),
             _ => {
                 let known = match self.screen {
                     Screen::Split => self.viewer_key(key, mods, window, cx),
