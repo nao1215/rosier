@@ -141,16 +141,11 @@ impl BoardView {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children((0..=NOTES.len()).map(dot))
                 .when(written.is_none(), |d| {
-                    d.child(div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line())).child(
-                        crate::ui::button("board-note-off")
-                            .h(px(26.0))
-                            .px_2()
-                            .text_sm()
-                            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
-                            .child(t("board.off-short")),
-                    )
+                    d.child(div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line())).child(self.off_button(
+                        "board-note-off",
+                        26.0,
+                        cx,
+                    ))
                 }),
         )
     }

@@ -457,19 +457,20 @@ impl BoardView {
                             .children(self.more.then(|| self.more_menu(cx))),
                     )
                 })
-                .when(open, |d| {
-                    d.child(line()).child(
-                        crate::ui::button("board-off")
-                            .h(px(30.0))
-                            .px_2()
-                            .text_sm()
-                            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
-                            .child(t("board.off-short")),
-                    )
-                }),
+                .when(open, |d| d.child(line()).child(self.off_button("board-off", 30.0, cx))),
         )
+    }
+
+    /// Takes what is picked off the board, in a bar that is `h` high inside.
+    pub(super) fn off_button(&self, id: &'static str, h: f32, cx: &Context<Self>) -> Stateful<Div> {
+        crate::ui::button(id)
+            .h(px(h))
+            .px_2()
+            .text_sm()
+            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
+            .child(t("board.off-short"))
     }
 
     /// What is seldom needed of the bar at the bottom, over its "…" button.
