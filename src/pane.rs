@@ -353,6 +353,13 @@ pub struct Compared {
     pub alone: bool,
 }
 
+impl Compared {
+    /// Whether it is the file at `path`, which may have been renamed in case only.
+    pub fn is_of(&self, path: &Path) -> bool {
+        self.path.as_os_str().eq_ignore_ascii_case(path.as_os_str())
+    }
+}
+
 /// A place in a book or a video, to open it at again.
 #[derive(Clone)]
 pub struct BackAt {

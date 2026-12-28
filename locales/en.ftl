@@ -425,5 +425,6 @@ board-pick-all = Pick all
 board-return = Back
 board-shown = { $n } from the board
 board-unread = The board cannot be read now. Trying again
+board-elsewhere = The boards are open in another Rosier
 board-unsaved = Not saved yet
 board-there = It is on the board already

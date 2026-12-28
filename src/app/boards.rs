@@ -10,7 +10,7 @@ use gpui::{Bounds, Context, Pixels, RenderImage, WindowHandle};
 
 use super::{Rosier, Screen};
 use crate::board::{Board, New, Source, Stamp};
-use crate::db::boards::{self, Known, Listed};
+use crate::db::boards::{self, Listed};
 use crate::library::Scope;
 use crate::media::{self, Entry, Kind};
 use crate::pane::Compared;
@@ -29,6 +29,8 @@ const SAVED_IN: Duration = Duration::from_secs(3);
 /// How long the files of a drop wait for a slow one among them, to come in the order
 /// they were given.
 const IN_ORDER: Duration = Duration::from_secs(1);
+/// What is said when another rosier has the boards.
+const ELSEWHERE: &str = "board.elsewhere";
 /// How often those that were read are put on the board.
 const STEP: Duration = Duration::from_millis(60);
 
@@ -58,11 +60,13 @@ pub(crate) struct Picture {
     of: (Source, Option<Stamp>),
     /// The file as it was then. None when there was none.
     seen: Option<Stamp>,
+    /// The number of the last read that is over.
+    read: u64,
 }
 
 impl Picture {
     fn new(of: (Source, Option<Stamp>)) -> Picture {
-        Picture { image: None, long: 0, shows: Shows::Nothing, reading: None, of, seen: None }
+        Picture { image: None, long: 0, shows: Shows::Nothing, reading: None, of, seen: None, read: 0 }
     }
 }
 
@@ -72,12 +76,14 @@ pub(crate) struct Before {
     in_player: bool,
     /// Taken in private mode. They are given back as it ends, so that nothing of it
     /// stays on screen.
-    private: bool,
+    pub(super) private: bool,
     pub(crate) shown: usize,
 }
 
 /// A picture in the small one of a board, where it lies in a square of 1.
 pub(crate) struct Tiny {
+    /// Asked every time whether it may be shown.
+    pub(crate) source: Source,
     pub(crate) at: crate::board::Rect,
     pub(crate) image: Option<Arc<RenderImage>>,
 }
@@ -89,7 +95,6 @@ const TINY: usize = 12;
 struct Put {
     name: String,
     board: Board,
-    known: Arc<Known>,
 }
 
 #[derive(Default)]
@@ -98,17 +103,19 @@ pub(crate) struct Boards {
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
-    /// What the database has of it.
-    known: Arc<Known>,
+    /// While this rosier has the boards, which no other works on then.
+    held: Option<crate::cli::BoardsLock>,
+    saving: Arc<super::writer::Saving>,
     /// The others shown since rosier started, with what can be undone on each.
     kept: HashMap<i64, Put>,
     pub(crate) name: String,
     pub(crate) board: Board,
     /// Read from the database.
     loaded: bool,
-    /// The database could not be read. Nothing is put on this board, as it would be
-    /// lost. It is tried again every now and then.
-    pub(crate) unread: bool,
+    /// Why no board could be read, which is the database or another rosier that has
+    /// them. Nothing is put on this one, as it would be lost. It is tried again every
+    /// now and then.
+    pub(crate) unread: Option<&'static str>,
     pub(crate) list: Vec<Listed>,
     pub(crate) picked: HashSet<u64>,
     pub(crate) pictures: HashMap<u64, Picture>,
@@ -118,7 +125,9 @@ pub(crate) struct Boards {
     /// Not above other windows. Said this way round for it to be so at first.
     pub(crate) unpinned: bool,
     /// The board that was deleted last, while it can be brought back.
-    pub(crate) deleted: Option<(String, Board)>,
+    pub(crate) deleted: Option<(i64, String, Board)>,
+    /// The number that a deleted board got as it was brought back.
+    became: HashMap<i64, i64>,
     /// Those deleted since rosier started. The database may still have them.
     gone: HashSet<i64>,
     /// Counts the boards deleted, for each to be let go of at its own time.
@@ -138,8 +147,10 @@ pub(crate) struct Boards {
     drops: u64,
     /// How many drops are being looked at, to be put on a board.
     measuring: usize,
-    /// The files are being looked at, for what changed.
-    looking_after: bool,
+    /// The board whose files are being looked at, for what changed (see `turn`).
+    looking_after: Option<u64>,
+    /// Counts the times the small pictures of the boards were asked for.
+    tinies: u64,
     /// The small pictures of the boards in the list, while that is open.
     pub(crate) tiny: HashMap<i64, Vec<Tiny>>,
     /// Since when something is not saved.
@@ -154,7 +165,7 @@ pub(crate) struct Boards {
 
 impl Boards {
     pub(crate) fn private(&self) -> bool {
-        self.id.is_none() && !self.unread
+        self.id.is_none() && self.unread.is_none()
     }
 
     /// Whether pictures or the window are still to come, for the E2E tests.
@@ -182,13 +193,13 @@ impl Boards {
         self.board.drag_dropped();
         if let Some(id) = self.id.take() {
             let (name, board) = (std::mem::take(&mut self.name), std::mem::take(&mut self.board));
-            self.kept.insert(id, Put { name, board, known: std::mem::take(&mut self.known) });
+            self.kept.insert(id, Put { name, board });
         }
     }
 
-    fn show(&mut self, id: i64, Put { name, board, known }: Put) {
-        (self.id, self.name, self.board, self.known) = (Some(id), name, board, known);
-        (self.loaded, self.unread) = (true, false);
+    fn show(&mut self, id: i64, Put { name, board }: Put) {
+        (self.id, self.name, self.board) = (Some(id), name, board);
+        (self.loaded, self.unread) = (true, None);
         // The one shown last is the first in the list.
         self.list.sort_by_key(|b| b.id != id);
     }
@@ -246,6 +257,11 @@ fn stamp_now(path: &Path) -> Option<Stamp> {
     media::entry(path.to_path_buf(), || Some(md)).map(|e| stamp_of(&e))
 }
 
+fn same_stamp(a: Stamp, b: Stamp) -> bool {
+    let version = |(size, mtime, mtime_ns): Stamp| media::Version { size, mtime, mtime_ns };
+    version(a).same_as(version(b))
+}
+
 /// What a read of a picture came to.
 struct Read {
     image: Option<Arc<RenderImage>>,
@@ -261,8 +277,7 @@ fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
     let seen = file.as_ref().map(stamp_of);
     let nothing = |shows| Read { image: None, shows, seen };
     let Some(file) = file else { return nothing(Shows::Broken) };
-    let same = |(size, mtime, mtime_ns): Stamp| media::Version { size, mtime, mtime_ns }.same_as(file.version());
-    if !stamp.is_none_or(same) {
+    if !stamp.is_none_or(|was| same_stamp(was, stamp_of(&file))) {
         return nothing(Shows::Another);
     }
     let Some(e) = entry_of(source) else { return nothing(Shows::Broken) };
@@ -275,10 +290,8 @@ fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
     Read { image, shows, seen }
 }
 
-type TinyRead = (Source, crate::board::Rect, Option<Arc<RenderImage>>);
-
 /// The largest of `items`, with where each lies in a square of 1 that holds the board.
-fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> bool) -> Option<Vec<TinyRead>> {
+fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> bool) -> Option<Vec<Tiny>> {
     let all = Board::with(items, crate::board::View::default(), false);
     let (x, y, w, h) = all.bounds(None)?;
     let side = w.max(h).max(1.0);
@@ -292,7 +305,7 @@ fn tiny(items: Vec<crate::board::Item>, hidden: impl Fn(&Source) -> bool) -> Opt
         let source = i.source.clone()?;
         let at = ((i.x - left) / side, (i.y - top) / side, i.w / side, i.h / side);
         let image = (!hidden(&source)).then(|| read(&source, i.stamp, 64).image).flatten();
-        Some((source, at, image))
+        Some(Tiny { source, at, image })
     };
     Some(largest.into_iter().filter_map(one).collect())
 }
@@ -309,10 +322,15 @@ impl Rosier {
             });
             return;
         }
-        if self.screen == Screen::Onboarding {
+        // On the first screen there is nothing to put on one, unless it was open
+        // before.
+        if self.screen == Screen::Onboarding && self.boards.place.is_none() {
             return;
         }
         self.have_board();
+        if self.boards.unread == Some(ELSEWHERE) {
+            return self.board_note(ELSEWHERE, cx);
+        }
         self.boards.opening = true;
         let (me, at, above) = (cx.entity(), self.boards.place, !self.boards.unpinned);
         let main = self.main_window;
@@ -366,6 +384,11 @@ impl Rosier {
             || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i))
     }
 
+    /// Whether item `id` of the board is a picture hidden from the library.
+    pub(crate) fn hidden_item(&self, id: u64) -> bool {
+        self.boards.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| self.hidden_on_board(s))
+    }
+
     /// Whether item `id` of the board is a picture that may be shown.
     pub(crate) fn can_look_at(&self, id: u64) -> bool {
         self.boards.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(s))
@@ -386,10 +409,35 @@ impl Rosier {
             self.boards.name = i18n::t("board.private").to_string();
             return;
         }
+        let Some(mut held) = self.boards.held.take().or_else(|| crate::cli::boards_lock(&self.db_path)) else {
+            self.boards.unread = Some(ELSEWHERE);
+            return;
+        };
+        // Another rosier may have changed any of them.
+        if !held.same {
+            (self.boards.kept, self.boards.gone) = Default::default();
+        }
+        held.same = true;
+        self.boards.held = Some(held);
         if let Err(e) = self.read_first_board() {
             log::warn!("reading the boards: {e:#}");
-            self.boards.unread = true;
+            self.boards.unread = Some("board.unread");
         }
+    }
+
+    /// Leaves the boards to another rosier once this one shows none and all is saved.
+    /// Nothing is lost here by it, should no other want them.
+    pub(super) fn let_boards_go(&mut self) {
+        let b = &mut self.boards;
+        let busy = b.window.is_some() || b.opening || b.measuring > 0 || b.aside.is_some() || b.saving.owes();
+        let locked = self.locked.as_ref().is_some_and(|l| l.board);
+        if b.held.is_none() || busy || locked || b.view_unsaved || b.deleted.is_some() || b.private() {
+            return;
+        }
+        b.put_by();
+        b.loaded = false;
+        b.turn += 1;
+        b.held = None;
     }
 
     fn read_first_board(&mut self) -> anyhow::Result<()> {
@@ -399,26 +447,31 @@ impl Rosier {
         let Some(first) = self.boards.list.first().map(|b| b.id) else {
             return self.start_board(&conn, None, Board::default());
         };
-        let put = self.read_board(&conn, first)?;
+        let put = self.find_board(&conn, first)?;
         self.boards.show(first, put);
         Ok(())
     }
 
-    /// Board `id` from the database.
-    fn read_board(&self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
-        let (board, known) = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+    /// Board `id`, as it was left here or from the database.
+    fn find_board(&mut self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
+        if let Err(e) = boards::used(conn, id, now_ms()) {
+            log::warn!("noting the board shown: {e:#}");
+        }
+        if let Some(put) = self.boards.kept.remove(&id) {
+            return Ok(put);
+        }
+        let board = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
         let name = self.boards.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
-        Ok(Put { name, board, known: Arc::new(known) })
+        Ok(Put { name, board })
     }
 
     /// Makes a board called `name` with `board` on it, and shows it.
     fn start_board(&mut self, conn: &rusqlite::Connection, name: Option<String>, board: Board) -> anyhow::Result<()> {
         let name = name.unwrap_or_else(|| new_name(&self.boards.list));
-        let known = Arc::<Known>::default();
-        let id = boards::create(conn, &name, now_ms(), &board, &known)?;
+        let id = boards::create(conn, &name, now_ms(), &board)?;
         self.boards.put_by();
         self.boards.list.insert(0, Listed { id, name: name.clone() });
-        self.boards.show(id, Put { name, board, known });
+        self.boards.show(id, Put { name, board });
         Ok(())
     }
 
@@ -454,32 +507,24 @@ impl Rosier {
             board.or(self.boards.kept.get(&id).map(|put| &put.board)).map(|b| b.items().to_vec())
         };
         let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
-        let (db_path, turn) = (self.db_path.clone(), self.boards.turn);
+        self.boards.tinies += 1;
+        let (db_path, this_time) = (self.db_path.clone(), self.boards.tinies);
         let hidden = self.lib.excluded.clone();
         cx.spawn(async move |this, cx| {
             for (id, items) in boards {
                 let (db_path, hidden) = (db_path.clone(), hidden.clone());
                 let read = cx.background_executor().spawn(async move {
-                    let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.0.items().to_vec());
+                    let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.items().to_vec());
                     tiny(items.or_else(kept)?, |s| hidden.iter().any(|x| s.path.starts_with(x)))
                 });
                 let Some(read) = read.await else { continue };
                 let goes_on = this.update(cx, |this, cx| {
-                    // One hidden by itself is known here alone.
-                    let mut tiny = Vec::new();
-                    let mut gone = Vec::new();
-                    for (source, at, image) in read {
-                        let show = !this.hidden_on_board(&source);
-                        gone.extend(image.clone().filter(|_| !show));
-                        tiny.push(Tiny { at, image: image.filter(|_| show) });
-                    }
-                    drop_images(gone, cx);
-                    let wanted = this.boards.turn == turn && this.boards.window.is_some();
+                    let wanted = this.boards.tinies == this_time && this.boards.window.is_some();
                     if wanted {
-                        this.boards.tiny.insert(id, tiny);
+                        this.boards.tiny.insert(id, read);
                         cx.notify();
                     } else {
-                        drop_images(tiny.into_iter().filter_map(|t| t.image).collect(), cx);
+                        drop_images(read.into_iter().filter_map(|t| t.image).collect(), cx);
                     }
                     wanted
                 });
@@ -492,6 +537,7 @@ impl Rosier {
     }
 
     pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Self>) {
+        self.boards.tinies += 1;
         let images = self.boards.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
         drop_images(images, cx);
     }
@@ -506,7 +552,7 @@ impl Rosier {
             return;
         }
         self.save_board_view();
-        match self.find_board(id) {
+        match db::open(&self.db_path).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
                 self.boards.show(id, put);
@@ -516,26 +562,13 @@ impl Rosier {
         }
     }
 
-    /// Board `id`, as it was left here, unless another rosier changed it since.
-    fn find_board(&mut self, id: i64) -> anyhow::Result<Put> {
-        let conn = db::open(&self.db_path)?;
-        if let Err(e) = boards::used(&conn, id, now_ms()) {
-            log::warn!("noting the board shown: {e:#}");
-        }
-        let as_left = |put: &Put| put.known.owes() || !boards::changed(&conn, id, &put.known).unwrap_or(false);
-        match self.boards.kept.remove(&id) {
-            Some(put) if as_left(&put) => Ok(put),
-            _ => self.read_board(&conn, id),
-        }
-    }
-
     pub(crate) fn new_board(&mut self, cx: &mut Context<Self>) {
         self.make_board(None, Board::default(), cx);
     }
 
     /// Whether the board could be made.
     fn make_board(&mut self, name: Option<String>, board: Board, cx: &mut Context<Self>) -> bool {
-        if self.boards.private() || self.boards.unread {
+        if self.boards.private() || self.boards.unread.is_some() {
             return false;
         }
         self.save_board_view();
@@ -567,25 +600,26 @@ impl Rosier {
         self.save(super::Mark::BoardGone(id));
         self.boards.gone.insert(id);
         self.boards.list.retain(|b| b.id != id);
-        self.keep_deleted((name, board), cx);
+        self.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
-        let next = next.into_iter().find_map(|id| Some((id, self.find_board(id).ok()?)));
-        let shown = match next {
-            Some((id, put)) => {
-                self.boards.show(id, put);
-                Ok(())
+        let shown = db::open(&self.db_path).and_then(|conn| {
+            match next.into_iter().find_map(|id| Some((id, self.find_board(&conn, id).ok()?))) {
+                Some((id, put)) => {
+                    self.boards.show(id, put);
+                    Ok(())
+                }
+                None => self.start_board(&conn, None, Board::default()),
             }
-            None => db::open(&self.db_path).and_then(|conn| self.start_board(&conn, None, Board::default())),
-        };
+        });
         if let Err(e) = shown {
-            (self.boards.loaded, self.boards.unread) = (false, true);
+            (self.boards.loaded, self.boards.unread) = (false, Some("board.unread"));
             self.board_error(&e, cx);
         }
         self.board_changed(cx);
     }
 
-    fn keep_deleted(&mut self, gone: (String, Board), cx: &mut Context<Self>) {
+    fn keep_deleted(&mut self, gone: (i64, String, Board), cx: &mut Context<Self>) {
         self.boards.deleted = Some(gone);
         self.boards.deletions += 1;
         let this_one = self.boards.deletions;
@@ -603,17 +637,20 @@ impl Rosier {
     }
 
     pub(crate) fn bring_board_back(&mut self, cx: &mut Context<Self>) {
-        let Some((name, board)) = self.boards.deleted.clone() else { return };
-        // Still there to try again when it cannot be made now.
-        if self.make_board(Some(name), board, cx) {
-            self.boards.deleted = None;
+        let Some((was, name, board)) = self.boards.deleted.take() else { return };
+        if self.make_board(Some(name.clone()), board.clone(), cx) {
+            // What is still being read for it goes there.
+            self.boards.became.extend(self.boards.id.map(|now| (was, now)));
+        } else {
+            // It can be tried again for a while.
+            self.keep_deleted((was, name, board), cx);
         }
     }
 
     /// Does `change` to the board, and saves it when it says that something changed.
     pub(crate) fn on_board(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
-        if self.boards.unread {
-            return self.board_note("board.unread", cx);
+        if let Some(why) = self.boards.unread {
+            return self.board_note(why, cx);
         }
         if change(&mut self.boards) {
             self.save_board();
@@ -630,14 +667,14 @@ impl Rosier {
     fn save_board(&mut self) {
         self.boards.view_unsaved = false;
         if let Some(id) = self.boards.id {
-            self.save_put(id, &self.boards.board, &self.boards.known);
+            self.save_put(id, &self.boards.board);
         }
     }
 
-    fn save_put(&self, id: i64, board: &Board, known: &Arc<Known>) {
-        let kept = Board::with(board.items().to_vec(), board.view, board.locked);
-        known.gave();
-        self.save(super::Mark::Board(id, Arc::new(kept), known.clone()));
+    fn save_put(&self, id: i64, board: &Board) {
+        let kept = Board::with(board.settled().to_vec(), board.view, board.locked);
+        self.boards.saving.gave();
+        self.save(super::Mark::Board(id, Arc::new(kept), self.boards.saving.clone()));
     }
 
     /// Notes that the board is looked at from another place, which is saved after a
@@ -660,8 +697,8 @@ impl Rosier {
     /// now, and are one step to undo.
     pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, near: Option<(f32, f32)>, cx: &mut Context<Self>) {
         self.have_board();
-        if self.boards.unread {
-            return self.board_note("board.unread", cx);
+        if let Some(why) = self.boards.unread {
+            return self.board_note(why, cx);
         }
         let all = sources.len();
         let sources: Vec<Source> =
@@ -745,6 +782,7 @@ impl Rosier {
         added: &mut HashSet<u64>,
         cx: &mut Context<Self>,
     ) -> bool {
+        let id = id.map(|id| self.boards.became.get(&id).copied().unwrap_or(id));
         if self.boards.id == id && (id.is_some() || self.boards.turn == turn) {
             self.on_board(
                 |b| {
@@ -768,8 +806,8 @@ impl Rosier {
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return false };
         put.board.add(new, near, drop);
-        let (board, known) = (put.board.clone(), put.known.clone());
-        self.save_put(id, &board, &known);
+        let board = put.board.clone();
+        self.save_put(id, &board);
         true
     }
 
@@ -831,11 +869,10 @@ impl Rosier {
         let Some(p) = self.panes.get(ix) else { return Vec::new() };
         let Some(now) = p.current() else { return Vec::new() };
         let path = |i: usize| self.lib.path(i).map(Path::to_path_buf);
-        if let Some(before) = p.shown.filter(|&i| p.frame.is_some() && i != now && p.book.is_none())
-            && let Some(path) = path(before)
-        {
-            let book = self.lib.entries[before].kind == Kind::Book;
-            return if book { Vec::new() } else { vec![Source { path, page: None }] };
+        let picture = self.lib.entries[now].kind == Kind::Image;
+        if p.frame.is_some() && p.book.is_none() && p.shown != Some(now) && (picture || p.shown.is_some()) {
+            let before = p.shown.filter(|&i| self.lib.entries[i].kind != Kind::Book).and_then(path);
+            return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
         let Some(path) = path(now) else { return Vec::new() };
         if let (Some(book), Some(l)) = (&p.book, p.layout) {
@@ -872,32 +909,40 @@ impl Rosier {
     /// The panes are lent for it. What they had before comes back with Back.
     pub(crate) fn board_to_panes(&mut self, cx: &mut Context<Self>) -> bool {
         let shows = |id: &u64| {
-            let source = self.boards.board.item(*id)?.source.clone()?;
+            let item = self.boards.board.item(*id)?;
+            let source = item.source.clone()?;
             let shows = self.boards.pictures.get(id).map_or(Shows::Nothing, |p| p.shows);
-            let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file();
+            // Written over since it was read, it is another picture.
+            let now = stamp_now(&source.path);
+            let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
+            let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
             (there && !self.hidden_on_board(&source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.picked_pictures().iter().filter_map(shows).collect();
         if sources.is_empty() || sources.len() > 4 || self.locked.is_some() {
             return false;
         }
-        if let Some(before) = &mut self.boards.before {
-            before.private |= self.private;
-            before.shown = sources.len();
+        // Taken out while the panes change, which would end it otherwise.
+        let before = if let Some(before) = self.boards.before.take() {
             self.empty_lent_panes(cx);
+            Before { private: before.private || self.private, shown: sources.len(), ..before }
         } else {
             self.save_session();
             let in_player = self.screen == Screen::Split;
             let lent = self.lend_panes(cx);
-            self.boards.before = Some(Before { lent, in_player, private: self.private, shown: sources.len() });
-        }
+            Before { lent, in_player, private: self.private, shown: sources.len() }
+        };
         self.split_side = sources.len() == 2 || self.split_side;
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
+        for (ix, p) in self.panes.iter_mut().enumerate() {
+            before.lent.sound(ix, p);
+        }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
             self.comparing = Some(Compared { path: path.clone(), page, alone: true });
             self.dropped(&[path], Some(ix), cx);
             self.comparing = None;
         }
+        self.boards.before = Some(before);
         self.set_focus(0);
         self.show_main(cx);
         cx.notify();
@@ -916,11 +961,13 @@ impl Rosier {
     pub(crate) fn back_from_board(&mut self, cx: &mut Context<Self>) {
         let Some(before) = self.boards.before.take() else { return };
         self.panes_back(before.lent, cx);
-        if before.in_player {
+        if !before.in_player {
+            self.go_browse(None, cx);
+        }
+        // Picture in picture shows them over the library too.
+        if before.in_player || self.pip.is_some() {
             self.load_waiting_panes(cx);
             self.resume_videos();
-        } else {
-            self.go_browse(None, cx);
         }
         // To the board as well, which the main window may cover.
         if self.board_open() {
@@ -964,14 +1011,16 @@ impl Rosier {
     /// Has picture `id` of the board that had `turn` show the file at `path` in place
     /// of its own.
     pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
-        let page = self.boards.board.item(id).and_then(|i| i.source.as_ref()?.page);
-        let source = Source { path: path.to_path_buf(), page };
+        let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
+        let source = Source { path: path.to_path_buf(), page: was.page };
         cx.spawn(async move |this, cx| {
             let is_book = media::kind_of(&source.path) == Some(Kind::Book);
             let fits = is_book == source.page.is_some();
             let found = cx.background_executor().spawn(async move { fits.then(|| measured(source)).flatten() }).await;
             let _ = this.update(cx, |this, cx| {
-                if this.boards.turn != turn {
+                // Another file was found for it meanwhile.
+                let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
+                if this.boards.turn != turn || now != Some(&was) {
                     return;
                 }
                 let Some(found) = found else { return this.board_note("board.unreadable", cx) };
@@ -1025,7 +1074,7 @@ impl Rosier {
                 (p.long, p.shows) = (0, Shows::Nothing);
             }
             let settled = matches!(p.shows, Shows::Missing | Shows::Another | Shows::Broken);
-            let much_larger = in_view && b.looking.is_none() && p.long >= 4 * long;
+            let much_larger = in_view && p.long >= 4 * long;
             if !settled && (p.long < long || much_larger) {
                 let (dx, dy) = (x + w / 2.0 - size.0 / 2.0, y + h / 2.0 - size.1 / 2.0);
                 let first = if looked_at { -1.0 } else { dx * dx + dy * dy };
@@ -1052,7 +1101,7 @@ impl Rosier {
                     let for_it = |p: &&mut Picture| p.reading == Some(this_one);
                     let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
                     let old = std::mem::replace(&mut p.image, done.image);
-                    (p.long, p.shows, p.seen, p.reading) = (long, done.shows, done.seen, None);
+                    (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
                     drop_images(old.into_iter().collect(), cx);
                 });
             })
@@ -1066,53 +1115,42 @@ impl Rosier {
     pub(crate) fn look_if_boards_are_saved(&mut self) -> bool {
         let b = &mut self.boards;
         let said = b.unsaved();
-        let owes = b.known.owes() || b.kept.values().any(|put| put.known.owes());
+        let owes = b.saving.owes();
         b.owing = owes.then(|| b.owing.unwrap_or_else(Instant::now));
         said != b.unsaved()
     }
 
     /// Looks for what changed outside while the board shows. Files go, come back and
-    /// are written over, and another rosier may have the board too.
+    /// are written over.
     pub(crate) fn look_after_board(&mut self, cx: &mut Context<Self>) {
-        if self.boards.unread {
+        if self.boards.unread.is_some() {
             self.have_board();
-            if !self.boards.unread {
+            if self.boards.unread.is_none() {
                 self.board_changed(cx);
             }
         }
-        if self.boards.window.is_none() || self.boards.looking_after {
+        // A drive that does not answer holds up the board on it alone.
+        let turn = self.boards.turn;
+        if self.boards.window.is_none() || self.boards.looking_after == Some(turn) {
             return;
         }
-        self.boards.looking_after = true;
-        let turn = self.boards.turn;
+        self.boards.looking_after = Some(turn);
         let settled = self.boards.pictures.iter().filter(|(_, p)| p.reading.is_none() && p.shows != Shows::Nothing);
-        let files: Vec<(u64, Source)> = settled.map(|(id, p)| (*id, p.of.0.clone())).collect();
-        let board = self.boards.id.map(|id| (self.db_path.clone(), id, self.boards.known.clone()));
+        let files: Vec<(u64, u64, Source)> = settled.map(|(id, p)| (*id, p.read, p.of.0.clone())).collect();
         cx.spawn(async move |this, cx| {
-            let looked = cx.background_executor().spawn(async move {
-                let files: Vec<_> = files
-                    .into_iter()
-                    .map(|(id, s)| {
-                        let now = stamp_now(&s.path);
-                        (id, s, now)
-                    })
-                    .collect();
-                let other = board.filter(|(.., known)| !known.owes()).and_then(|(db_path, id, known)| {
-                    let conn = db::open(&db_path).ok()?;
-                    boards::changed(&conn, id, &known).ok()?.then(|| boards::load(&conn, id).ok()).flatten()
-                });
-                (files, other)
-            });
-            let (files, other) = looked.await;
+            let look =
+                move || files.into_iter().map(|(id, read, s)| (id, read, stamp_now(&s.path))).collect::<Vec<_>>();
+            let files = cx.background_executor().spawn(async move { look() }).await;
             let _ = this.update(cx, |this, cx| {
-                this.boards.looking_after = false;
+                this.boards.looking_after.take_if(|t| *t == turn);
                 if this.boards.turn != turn {
                     return;
                 }
                 let mut gone = Vec::new();
-                for (id, source, now) in files {
+                for (id, read, now) in files {
                     let Some(p) = this.boards.pictures.get_mut(&id) else { continue };
-                    if p.of.0 != source || p.reading.is_some() || p.seen == now {
+                    // Read again since, that knows better.
+                    if p.read != read || p.reading.is_some() || p.seen == now {
                         continue;
                     }
                     if now.is_none() {
@@ -1125,38 +1163,16 @@ impl Rosier {
                     cx.notify();
                 }
                 drop_images(gone, cx);
-                match other {
-                    Some(found) if !this.boards.known.owes() && !this.boards.board.dragging() => {
-                        this.board_from_another(found, cx);
-                    }
-                    _ => {}
-                }
             });
         })
         .detach();
-    }
-
-    /// Shows what another rosier made of the board, or the next one when it deleted
-    /// it.
-    fn board_from_another(&mut self, found: Option<(Board, Known)>, cx: &mut Context<Self>) {
-        let Some((board, known)) = found else {
-            if let Some(id) = self.boards.id.take() {
-                self.boards.gone.insert(id);
-            }
-            (self.boards.board, self.boards.loaded) = (Board::default(), false);
-            self.have_board();
-            return self.board_changed(cx);
-        };
-        let view = std::mem::replace(&mut self.boards.board, board).view;
-        self.boards.board.view = view;
-        self.boards.known = Arc::new(known);
-        self.on_board(|_| false, cx);
     }
 
     /// Closes the window as rosier locks. It opens again where it was with the
     /// unlocking.
     pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {
         let Some(window) = self.boards.window.take() else { return };
+        self.boards.board.drag_dropped();
         self.save_board_view();
         if let Some(locked) = &mut self.locked {
             locked.board = true;
@@ -1181,10 +1197,10 @@ impl Rosier {
                 self.boards.put_by();
                 self.boards.aside = self.boards.kept.remove(&id).map(|put| (id, put));
             }
-            (self.boards.board, self.boards.loaded, self.boards.unread) = (Board::default(), true, false);
+            (self.boards.board, self.boards.loaded, self.boards.unread) = (Board::default(), true, None);
             self.boards.name = i18n::t("board.private").to_string();
         } else {
-            self.boards.board = Board::default();
+            (self.boards.board, self.boards.unread) = (Board::default(), None);
             match self.boards.aside.take() {
                 Some((id, put)) => self.boards.show(id, put),
                 // None was read before the mode.
@@ -1195,6 +1211,9 @@ impl Rosier {
                     }
                 }
             }
+            // The search box has what was typed there too.
+            let search = self.search.clone();
+            cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
             // Nothing opened from the private board stays in the panes.
             if self.boards.before.as_ref().is_some_and(|b| b.private) {
                 self.back_from_board(cx);

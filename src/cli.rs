@@ -223,6 +223,42 @@ pub fn database_lock(db: &Path, shared: bool) -> Result<Lock> {
     }
 }
 
+/// The boards, which one rosier at a time works on. It is let go of with the file.
+#[derive(Debug)]
+pub struct BoardsLock {
+    _file: Option<File>,
+    /// No other had it since this process had it last.
+    pub same: bool,
+}
+
+/// Takes the boards of the database `db`, or None when another rosier has them. A
+/// folder where no file can be locked does not keep anybody from the boards.
+pub fn boards_lock(db: &Path) -> Option<BoardsLock> {
+    use std::io::{Read as _, Seek as _, Write as _};
+    // Whoever had it last has its name in it.
+    static ME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        format!("{} {}", std::process::id(), now.as_nanos())
+    });
+    let open = || -> Result<File> {
+        let path = lock_path(db)?.with_file_name("boards.lock");
+        std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
+        Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
+    };
+    let Ok(mut file) = open() else { return Some(BoardsLock { _file: None, same: true }) };
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return None,
+        Err(TryLockError::Error(_)) => return Some(BoardsLock { _file: None, same: true }),
+    }
+    let mut last = String::new();
+    let same = file.read_to_string(&mut last).is_ok() && last == *ME;
+    if !same {
+        let _ = file.set_len(0).and_then(|()| file.rewind()).and_then(|()| file.write_all(ME.as_bytes()));
+    }
+    Some(BoardsLock { _file: Some(file), same })
+}
+
 /// The viewer's share of the lock, held while it runs. It waits for a command
 /// that is writing. If the lock file cannot be used at all (a read-only
 /// folder), the viewer runs without it.

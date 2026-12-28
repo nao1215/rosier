@@ -24,6 +24,15 @@ pub(crate) struct Lent {
     chosen: bool,
 }
 
+impl Lent {
+    /// Has pane `ix`, `p`, be as loud as the one that was there, or as the last.
+    pub(super) fn sound(&self, ix: usize, p: &mut Pane) {
+        if let Some((_, was)) = self.panes.get(ix).or(self.panes.last()) {
+            (p.volume, p.muted) = (was.volume, was.muted);
+        }
+    }
+}
+
 /// A pane taken away, with its pictures and its video closed.
 pub(crate) struct SetAside {
     pub(super) pane: Pane,
@@ -179,6 +188,7 @@ impl Rosier {
         if let Some(empty) = self.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(empty);
         }
+        self.keep_what_opened();
         self.show_panes(cx);
     }
 
@@ -202,7 +212,7 @@ impl Rosier {
     pub(crate) fn compared(&self, ix: usize) -> Option<&Compared> {
         let p = self.panes.get(ix)?;
         let path = self.lib.path(p.current()?)?;
-        p.compared.as_ref().filter(|c| c.path == path)
+        p.compared.as_ref().filter(|c| c.is_of(path))
     }
 
     /// Lends all panes to pictures of the board, with none of their own left in
@@ -264,12 +274,23 @@ impl Rosier {
     }
 
     /// Lets go of what the panes had before they were lent, as something else was
-    /// opened in them since.
+    /// opened in them since. Private mode gives them back at its end whatever is there.
     pub(super) fn keep_what_opened(&mut self) {
-        if self.boards.before.is_some() && self.panes.iter().all(|p| p.compared.is_none()) {
-            self.boards.before = None;
-            self.set_aside.retain(|k, _| *k < LENT);
+        let Some(before) = &self.boards.before else { return };
+        let compares =
+            self.panes.iter().any(|p| p.compared.is_some()) || self.opening.iter().any(|o| o.compared.is_some());
+        if compares || before.private {
+            return;
         }
+        self.boards.before = None;
+        // Nor do pictures of the board come back in the places a smaller split took.
+        self.set_aside.retain(|k, a| *k < LENT && a.pane.compared.is_none());
+    }
+
+    /// The pane set aside from `place`, lent or not, that `is` the one looked for.
+    pub(super) fn aside_from(&mut self, place: usize, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
+        let key = [place, place + LENT].into_iter().find(|k| self.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;
+        self.set_aside.get_mut(&key)
     }
 
     /// Goes up to `n` panes.

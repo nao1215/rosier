@@ -133,6 +133,8 @@ impl BoardView {
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     this.boards.window = None;
+                    // Closed in the middle of a drag.
+                    this.boards.board.drag_dropped();
                     this.save_board_view();
                     this.drop_board_pictures(cx);
                     this.drop_tiny_boards(cx);
@@ -439,11 +441,12 @@ impl BoardView {
     fn look_on(&mut self, forward: bool, cx: &mut Context<Self>) {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let mut all = b.board.as_added();
-        all.retain(|id| r.can_look_at(*id));
+        let all = b.board.as_added();
         let Some(at) = b.looking.and_then(|id| all.iter().position(|&k| k == id)) else { return };
-        let next = if forward { (at + 1) % all.len() } else { (at + all.len() - 1) % all.len() };
-        self.look_at(Some(all[next]), cx);
+        let n = all.len();
+        // The next that may be shown, also from one that was hidden meanwhile.
+        let next = (1..=n).map(|k| all[if forward { at + k } else { at + n - k } % n]).find(|id| r.can_look_at(*id));
+        self.look_at(next, cx);
     }
 
     /// Opens the box for a note, a heading or the board's name.
@@ -451,6 +454,9 @@ impl BoardView {
         self.finish_writing(true, cx);
         let b = &self.rosier.read(cx).boards;
         if (b.board.locked && what != Writes::Name) || (what == Writes::Name && b.private()) {
+            return;
+        }
+        if matches!(what, Writes::Note(id) if self.rosier.read(cx).hidden_item(id)) {
             return;
         }
         let text = match what {
@@ -875,7 +881,8 @@ impl BoardView {
 
     /// The boards to choose from, under the name.
     fn name_menu(&self, room: f32, cx: &Context<Self>) -> Stateful<Div> {
-        let b = &self.rosier.read(cx).boards;
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
         let small = |of: i64| {
             let tiny = b.tiny.get(&of).into_iter().flatten().map(|t| {
                 let ((x, y, w, h), side) = (t.at, SMALL_BOARD - 4.0);
@@ -887,7 +894,12 @@ impl BoardView {
                     .w(px(w))
                     .h(px(h))
                     .bg(theme::raised_active())
-                    .children(t.image.as_ref().map(|image| crate::ui::media(image, w, h, true, Some(0))))
+                    .children(
+                        t.image
+                            .as_ref()
+                            .filter(|_| !r.hidden_on_board(&t.source))
+                            .map(|image| crate::ui::media(image, w, h, true, Some(0))),
+                    )
             });
             div()
                 .relative()
@@ -1596,10 +1608,10 @@ impl Render for BoardView {
             let delete = matches!(what, Writes::Note(id) if b.board.item(*id).is_some_and(|i| !i.note.is_empty()));
             Some(self.writing_box(input, 200.0, delete, cx).absolute().left(px(at.0)).top(px(at.1)))
         });
-        let stays = if b.unread { Some("board.unread") } else { b.unsaved().then_some("board.unsaved") };
+        let stays = b.unread.or_else(|| b.unsaved().then_some("board.unsaved"));
         let line =
             self.says.map(|(key, _)| key).or(stays).map(|key| t(key).to_string()).or_else(|| r.save_error.clone());
-        let deleted = b.deleted.as_ref().map(|(name, _)| {
+        let deleted = b.deleted.as_ref().map(|(_, name, _)| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")
                     .h(px(26.0))

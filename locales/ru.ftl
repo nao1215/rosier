@@ -426,5 +426,6 @@ board-pick-all = Выбрать все
 board-return = Назад
 board-shown = С доски: { $n }
 board-unread = Сейчас доску не прочитать. Повторяем попытку
+board-elsewhere = Доски открыты в другом Rosier
 board-unsaved = Ещё не сохранено
 board-there = Уже на доске
