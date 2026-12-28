@@ -97,6 +97,16 @@ More from the same machine:
 | Search narrows the tiles as you type | Colors and a menu on sidebar folders |
 | <img src="docs/images/search.webp" alt="Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back" width="400"> | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
 
+### Board
+
+Lay pictures, videos and comics out as you like. G opens the board.
+
+| Paste what you copy in a browser | Tidy up with one click |
+|:--|:--|
+| <img src="docs/images/board-paste.webp" alt="A browser with photos of owls beside the board. Three of them are copied and pasted on the board" width="400"> | <img src="docs/images/board-tidy.webp" alt="A photo on the board is moved and made larger, then one click lines all of them up" width="400"> |
+| Add notes, and compare the last few | Keep it in front of a paint program |
+| <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. A photo of an owl is pasted, and one click lines them all up. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> | <img src="docs/images/board-beside.webp" alt="An owl is drawn in GIMP while the board with photos of owls stays in front of it" width="400"> |
+
 ### Pictures
 
 | A 4K picture | Zoomed in, pixels stay crisp |
@@ -125,21 +135,13 @@ More from the same machine:
 | Motion photos play their few seconds | A-B repeats a part |
 | <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> | <img src="docs/images/ab.webp" alt="A and B are dragged along the seek bar of a video, and the part between them plays again and again" width="400"> |
 
-### Compare and collect
-
-| Compare photos at the same spot | Narrow many down to one on the board |
-|:--|:--|
-| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. A photo of an owl is pasted, and one click lines them all up. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
-| Paste what you copy in a browser | Keep it in front of a paint program |
-| <img src="docs/images/board-paste.webp" alt="A browser with photos of owls beside the board. Three of them are copied and pasted on the board" width="400"> | <img src="docs/images/board-beside.webp" alt="An owl is drawn in GIMP while the board with photos of owls stays in front of it" width="400"> |
-
 ### Several at once
 
 | Four slideshows at once | Panes filled from what you opened last |
 |:--|:--|
 | <img src="docs/images/split-4-slideshow.webp" alt="Four panes, each running its own slideshow" width="400"> | <img src="docs/images/recent-row.webp" alt="An empty pane shows fans of the folders opened last. A click opens the sea folder there, and the row goes on to the next empty pane. A comic flips through its pages and opens. The row then slides on to a folder of flowers, which fills the last pane" width="400"> |
-| Picture in picture | |
-| <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> | |
+| Picture in picture | Compare photos at the same spot |
+| <img src="docs/images/pip.webp" alt="The panes keep playing in a small window while the library is browsed underneath" width="400"> | <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> |
 
 ### Privacy
 
@@ -154,7 +156,7 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4 at once, each with its own folder and slideshow |
-| Board | Pictures, videos and notes laid out freely, beside the library or in a window of its own. Paste pictures you copy in a browser, and line them all up with one click |
+| Board | Pictures, videos and notes laid out freely, beside the library or in a window of its own |
 | Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD, Krita, CLIP STUDIO PAINT and more |
 | Small pictures | Sharpened when they fill the screen, if you turn it on |
 | Bursts, RAW and JPEG | One tile for the photos of a burst, and for a RAW file with its JPEG |

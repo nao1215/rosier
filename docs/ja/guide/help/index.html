@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>困ったとき - Rosier の使い方</title>
-<meta name="description" content="動画が出ない、ドロップできない、別の PC に移す、など。">
+<meta name="description" content="動画が出ない、ドロップしても追加されない、別の PC に移す、など。">
 <link rel="canonical" href="https://rosierviewer.com/ja/guide/help/">
 <link rel="alternate" hreflang="en" href="https://rosierviewer.com/guide/help/">
 <link rel="alternate" hreflang="ja" href="https://rosierviewer.com/ja/guide/help/">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Rosier">
 <meta property="og:title" content="困ったとき - Rosier の使い方">
-<meta property="og:description" content="動画が出ない、ドロップできない、別の PC に移す、など。">
+<meta property="og:description" content="動画が出ない、ドロップしても追加されない、別の PC に移す、など。">
 <meta property="og:url" content="https://rosierviewer.com/ja/guide/help/">
 <meta property="og:image" content="https://rosierviewer.com/site/card-ja.jpg">
 <meta property="og:locale" content="ja_JP">
@@ -38,8 +38,8 @@
   <h1>困ったとき</h1>
   <dl class="sheet asks">
     <div id="no-video"><dt>動画が再生されない</dt><dd><p>Linux では libmpv を入れてください（Debian・Ubuntu は <code>libmpv2</code>、Fedora は <code>mpv-libs</code>、Arch は <code>mpv</code>）。</p></dd></div>
-    <div id="cannot-open"><dt>「このファイルを開けません」と出る</dt><dd><p>理由が下の行に出ます。開ける形式は<a href="../../specs/">スペック</a>にあります。</p></dd></div>
-    <div id="drop"><dt>画像をドロップしても入らない</dt><dd><p>ブラウザの画像は<a href="../board/#paste">コピーして貼り付けて</a>ください。</p><p>エクスプローラーからも入らないときは、Rosier を管理者として起動していないか確かめてください。</p></dd></div>
+    <div id="cannot-open"><dt>「このファイルを開けません」と出る</dt><dd><p>理由が下の行に出ます。対応形式は<a href="../../specs/">スペック</a>にあります。</p></dd></div>
+    <div id="drop"><dt>画像をドロップしても追加されない</dt><dd><p>ブラウザの画像は<a href="../board/#paste">コピーして貼り付けて</a>ください。</p><p>エクスプローラーからも追加されないときは、Rosier を管理者として起動していないか確かめてください。</p></dd></div>
     <div id="frame"><dt>ボードの画像が枠だけになった</dt><dd><p>元のファイルを戻すか、枠の「ファイルを探す…」で選び直してください。</p></dd></div>
     <div id="memory"><dt>メモリを使いすぎる</dt><dd><p>設定の「一般」で「メモリを節約」を選びます。</p></dd></div>
     <div id="password"><dt>ロックのパスワードを忘れた</dt><dd><p>Rosier を終了し、<code>lock</code> というファイルを消します。<code>rosier info</code> に出るデータベースと同じフォルダにあります。</p></dd></div>
