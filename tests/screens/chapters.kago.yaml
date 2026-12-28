@@ -1,5 +1,6 @@
 # An EPUB with a table of contents. The page number in the player bar opens it,
-# a line goes to its chapter, and the chapter being read has a check.
+# a line goes to its chapter, and the chapter being read has a check. The long
+# chapter has its two pages in one document, so the last one is on page 7.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
