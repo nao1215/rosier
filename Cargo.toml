@@ -1,6 +1,6 @@
 [package]
 name = "rosier"
-version = "0.24.0"
+version = "0.25.0"
 edition = "2024"
 description = "A fast viewer for huge folders of pictures, videos and comics"
 homepage = "https://rosierviewer.com/"
