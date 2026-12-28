@@ -472,6 +472,7 @@ impl Rosier {
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
+        self.boards.library += 1;
         self.save(Mark::Hidden(id, on));
         // A pane it was asked for in while hidden has it as any other now.
         let path = self.lib.path(i).filter(|_| crate::library::kept(id));
@@ -505,6 +506,7 @@ impl Rosier {
         if self.lib.is_hidden(i)
             && let Some((id, on)) = self.lib.toggle_hidden(i)
         {
+            self.boards.library += 1;
             self.save(Mark::Hidden(id, on));
         }
     }

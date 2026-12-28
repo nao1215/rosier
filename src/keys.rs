@@ -372,10 +372,10 @@ impl Rosier {
 
     /// The keys of the library. Whether `key` is one.
     fn library_key(&mut self, key: &str, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
-        if self.scope == crate::library::Scope::Boards {
-            return self.board_list_key(key, cx);
-        }
         match key {
+            // Only a pane that asked for a file has something to take back.
+            "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
+            _ if self.scope == crate::library::Scope::Boards => return self.board_list_key(key, cx),
             "right" | "l" => self.step_selection(1),
             "left" | "h" => self.step_selection(-1),
             "down" | "j" => self.vertical_selection(1),
@@ -394,9 +394,6 @@ impl Rosier {
                     self.toggle_favorite(i, cx);
                 }
             }
-            // Esc closes what is open, and the library is what is under it all.
-            // Only a pane that asked for a file has something to take back.
-            "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
             "escape" if !self.tiles_picked.is_empty() => self.tiles_picked.clear(),
             _ => return false,
         }
