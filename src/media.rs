@@ -180,6 +180,37 @@ pub fn entry(path: PathBuf, metadata: impl FnOnce() -> Option<std::fs::Metadata>
     Some(Entry { id: 0, path, kind, size: md.len(), mtime, mtime_ns })
 }
 
+/// [`entry`] of the file at `path` as a scan of its folder has it, a RAR set as one book.
+pub fn entry_in_folder(path: &Path) -> Option<Entry> {
+    let mut e = entry(path.to_path_buf(), || std::fs::metadata(path).ok())?;
+    if let Some(stamps) = crate::rarset::set_at(path) {
+        count_volumes(&mut e, &stamps);
+    }
+    Some(e)
+}
+
+/// Puts the later volumes of a RAR set, as `stamps` has them, into the size and time of
+/// its first, `e`.
+///
+/// A set's size and time are its volumes', so one copied in or changed later is a change
+/// to the book. The sizes and times of all of them go into the time's nanoseconds too, so
+/// a volume replaced by one of the same length and an older time is a change as well.
+fn count_volumes(e: &mut Entry, stamps: &[crate::rarset::Stamp]) {
+    use std::hash::{Hash, Hasher};
+    for (_, md) in stamps {
+        let Some((len, modified)) = md else { continue };
+        e.size += len;
+        if let Some(d) = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            && (d.as_secs(), d.subsec_nanos()) > (e.mtime, e.mtime_ns)
+        {
+            (e.mtime, e.mtime_ns) = (d.as_secs(), d.subsec_nanos());
+        }
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    stamps.hash(&mut h);
+    e.mtime_ns = ((u64::from(e.mtime_ns) ^ h.finish()) % 1_000_000_000) as u32;
+}
+
 /// What a walk of a folder found.
 #[derive(Debug, Default)]
 pub struct Scan {
@@ -365,25 +396,8 @@ fn scan_with_metadata(
     for r in read {
         match r {
             Ok(mut e) => {
-                // A set's size and time are its volumes', so one copied in
-                // or changed later is a change to the book. The sizes and
-                // times of all of them go into the time's nanoseconds too,
-                // so a volume replaced by one of the same length and an
-                // older time is a change as well.
                 if let Some(stamps) = sets.get(&e.path) {
-                    for (_, md) in stamps {
-                        let Some((len, modified)) = md else { continue };
-                        e.size += len;
-                        if let Some(d) = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                            && (d.as_secs(), d.subsec_nanos()) > (e.mtime, e.mtime_ns)
-                        {
-                            (e.mtime, e.mtime_ns) = (d.as_secs(), d.subsec_nanos());
-                        }
-                    }
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    stamps.hash(&mut h);
-                    e.mtime_ns = ((u64::from(e.mtime_ns) ^ h.finish()) % 1_000_000_000) as u32;
+                    count_volumes(&mut e, stamps);
                 }
                 entries.push(e);
             }
