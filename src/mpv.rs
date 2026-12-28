@@ -789,14 +789,17 @@ fn grab_inner(
     let is_heif = ["avif", "heic", "heif"].iter().any(|x| ext.eq_ignore_ascii_case(x));
     let heif = is_heif.then(|| crate::heif::read(path)).flatten();
     let heif = heif.as_ref();
+    let began = Instant::now();
     let mut grab = |take| grab_once(kept, path, start, max_long, viewer, (is_heif, heif), take);
     let tone_first = viewer && heif.is_some_and(crate::heif::Heif::is_hdr);
     let mut done = match grab(Take::Color { tone_first }) {
         Err(_) if tone_first => grab(Take::Color { tone_first: false }),
         done => done,
     };
-    // mpv shows the colors alone.
+    // mpv shows the colors alone. Where they took long they are shown without the rest, as
+    // the helper is given up on 5 s after `GRAB_WAIT`.
     if let Ok((image, _)) = &mut done
+        && began.elapsed() < Duration::from_secs(4)
         && heif.is_some_and(|h| h.alpha_plan().is_some())
         && let Ok((alpha, _)) = grab(Take::Alpha)
         && (alpha.width, alpha.height) == (image.width, image.height)
