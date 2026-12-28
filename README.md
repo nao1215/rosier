@@ -101,11 +101,13 @@ More from the same machine:
 
 | A 4K picture | Zoomed in, pixels stay crisp |
 |:--|:--|
-| <img src="docs/images/picture-4k.jpg" alt="A 4K illustration of a woman on a street of old Japanese houses under cherry blossoms" width="400"> | <img src="docs/images/picture-4k-zoomed.jpg" alt="The same picture zoomed into her face" width="400"> |
-| What the camera recorded | A filmstrip under the pointer |
-| <img src="docs/images/info.jpg" alt="A photo of a desert dune with the info panel: Canon EOS 5DS R, 24-105 mm, f/11, 1/50 s, ISO 100" width="400"> | <img src="docs/images/filmstrip.webp" alt="Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo" width="400"> |
-| An animated picture, paused and stepped like a video | Delete hides a file, and Undo brings it back |
-| <img src="docs/images/animation.webp" alt="An animated picture of an owl plays, pauses and steps on a few frames. A drag along the seek bar goes back, and it plays on" width="400"> | <img src="docs/images/hide.jpg" alt="A barn owl with a note at the bottom saying Hidden from the library, and an Undo button" width="400"> |
+| <img src="docs/images/picture-4k.jpg" alt="A 4K illustration of a woman with silver hair and headphones around her neck, under cherry blossoms" width="400"> | <img src="docs/images/picture-4k-zoomed.jpg" alt="The same picture zoomed into her face" width="400"> |
+| What the camera recorded | What an AI picture was made with |
+| <img src="docs/images/info.jpg" alt="A photo of a desert dune with the info panel: Canon EOS 5DS R, 28-300 mm lens, f/11, 1/250 s, ISO 160" width="400"> | <img src="docs/images/ai.jpg" alt="An illustration with the info panel: the prompt, the negative prompt, the model, LoRA, seed, steps, CFG and sampler" width="400"> |
+| A filmstrip under the pointer | An animated picture, paused and stepped like a video |
+| <img src="docs/images/filmstrip.webp" alt="Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo" width="400"> | <img src="docs/images/animation.webp" alt="An animated picture of an owl plays, pauses and steps on a few frames. A drag along the seek bar goes back, and it plays on" width="400"> |
+| Delete hides a file, and Undo brings it back | |
+| <img src="docs/images/hide.jpg" alt="A barn owl with a note at the bottom saying Hidden from the library, and an Undo button" width="400"> | |
 
 ### Comics
 
