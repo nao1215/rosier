@@ -329,3 +329,25 @@ body:lang(ja) .can li { word-break: auto-phrase; }
   .get { padding-inline: 12px; }
 }
 .window img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* Support */
+.index { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin-top: 48px; }
+.index h2, body:lang(ja) .index h2 { margin: 0 0 12px; font-size: 18px; letter-spacing: 0; }
+.index h2 a, .index li a, .asks dt a { text-decoration: none; }
+.index ul { margin: 0; padding: 0; list-style: none; font-size: 16px; }
+.index li a { display: block; padding: 5px 0; color: var(--quiet); }
+.index li a:hover, .asks dt a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+.support .note { margin-top: 12px; font-size: 16px; color: var(--quiet); }
+.asks > div { grid-template-columns: 340px minmax(0, 1fr); scroll-margin-top: 20px; }
+.asks > div:target dt { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 6px; }
+.asks p { font-size: 17px; color: var(--ink); line-height: 1.7; }
+.asks p + p { margin-top: 10px; }
+.asks p a { text-decoration-color: var(--faint); text-underline-offset: 4px; }
+.asks .window { margin-top: 24px; }
+.asks code { padding: 2px 6px; border-radius: 4px; background: var(--pale); font: .88em var(--mono); overflow-wrap: anywhere; }
+kbd { padding: 1px 7px; border: 1px solid var(--faint); border-radius: 5px; font: .86em var(--sans); white-space: nowrap; }
+@media (max-width: 900px) {
+  .index { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 28px; }
+  .asks > div { grid-template-columns: minmax(0, 1fr); }
+  .asks p { font-size: 16px; }
+}
