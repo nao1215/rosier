@@ -15,6 +15,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 
 use crate::media::{self, Entry, Kind, Version};
 
+pub mod boards;
 mod scan;
 #[cfg(test)]
 pub(crate) use scan::sync_source_with;
@@ -168,6 +169,35 @@ CREATE TABLE IF NOT EXISTS folder_color (
 CREATE TABLE IF NOT EXISTS recent (
     path BLOB PRIMARY KEY,
     at   INTEGER NOT NULL
+);
+-- Boards, on which pictures lie where the user put them.
+CREATE TABLE IF NOT EXISTS board (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    name   TEXT NOT NULL,
+    -- When it was shown last (milliseconds since 1970).
+    used   INTEGER NOT NULL,
+    x      REAL NOT NULL DEFAULT 0,
+    y      REAL NOT NULL DEFAULT 0,
+    zoom   REAL NOT NULL DEFAULT 1,
+    locked INTEGER NOT NULL DEFAULT 0
+);
+-- What lies on each, `z` from the back to the front. A heading has no path. The
+-- size and time are the file's when it was put there.
+CREATE TABLE IF NOT EXISTS board_item (
+    board_id INTEGER NOT NULL REFERENCES board(id) ON DELETE CASCADE,
+    id       INTEGER NOT NULL,
+    z        INTEGER NOT NULL,
+    path     BLOB,
+    page     INTEGER,
+    size     INTEGER,
+    mtime    INTEGER,
+    mtime_ns INTEGER,
+    x        REAL NOT NULL,
+    y        REAL NOT NULL,
+    w        REAL NOT NULL,
+    h        REAL NOT NULL,
+    note     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (board_id, id)
 );
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
