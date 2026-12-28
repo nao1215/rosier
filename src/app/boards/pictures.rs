@@ -253,12 +253,16 @@ impl Rosier {
                     let old = std::mem::replace(&mut p.image, done.image);
                     (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
                     p.pages = done.pages;
+                    let plays = done.shows == Shows::Picture;
                     // A page turned to has a shape of its own.
                     let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
                     drop_images(old.into_iter().collect(), cx);
                     if let Some(s) = shape {
                         let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                         this.on_board(|b| b.board.shape_as(id, pixels), cx);
+                    }
+                    if !plays {
+                        this.end_board_plays(|p| p.id == id, cx);
                     }
                 });
             })

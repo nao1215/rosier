@@ -197,7 +197,10 @@ impl Rosier {
         let at = |n: i32| gpui::px(n as f32);
         self.boards.place =
             Some(Bounds { origin: gpui::point(at(x), at(y)), size: gpui::size(at(w.max(420)), at(h.max(260))) });
-        if let Some(locked) = &mut self.locked {
+        if self.board_open() {
+            // Asked for before the library was read, it stays where it is.
+            self.boards.apart = self.boards.window.is_some();
+        } else if let Some(locked) = &mut self.locked {
             locked.board = true;
         } else {
             self.open_board(cx);

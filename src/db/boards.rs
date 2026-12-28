@@ -36,10 +36,11 @@ pub fn hold(db: &Path) -> Option<Held> {
         format!("{} {}", std::process::id(), now.as_nanos())
     });
     let open = || -> Result<File> {
-        let dir = std::path::absolute(db)?.parent().context("the database has no folder")?.to_path_buf();
-        std::fs::create_dir_all(&dir)?;
-        // One folder may go by several names.
-        let path = crate::media::canonical_or_original(&dir).join("boards.lock");
+        // One database may go by several names.
+        let db = std::path::absolute(crate::media::canonical_or_original(db))?;
+        let dir = db.parent().context("the database has no folder")?;
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join("boards.lock");
         Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
     };
     let Ok(mut file) = open() else { return Some(Held { file: None, same: true }) };

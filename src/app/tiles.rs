@@ -49,6 +49,11 @@ impl Rosier {
         let filter = (self.kind, self.orientation);
         self.shown = self.lib.shown_matching(scope, subfolders, filter, self.sort, self.sort_dir, &self.query);
         self.count_narrowed();
+        // None is picked that is not seen.
+        if !self.tiles_picked.is_empty() {
+            let shown: std::collections::HashSet<_> = self.shown.iter().filter_map(|&i| self.lib.path(i)).collect();
+            self.tiles_picked.retain(|p| shown.contains(p.as_path()));
+        }
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));

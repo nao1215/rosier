@@ -20,6 +20,11 @@ fn open(cx: &mut TestAppContext) -> Open {
     of(h, cx)
 }
 
+fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
+    h.update(|r, cx| r.set_board_apart(true, cx));
+    of(h, cx)
+}
+
 fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
     let window = h.wait_for(|r| r.boards.window).expect("the board opens");
     let view = window.root(cx).unwrap();
@@ -552,6 +557,20 @@ fn a_note_can_be_text_alone(cx: &mut TestAppContext) {
     b.draw();
     b.click("board-color-2");
     assert_eq!(b.items()[0].color, 2);
+    // Made larger as a sticky note, it takes no more room than its text without paper.
+    b.h.update(|r, cx| {
+        r.on_board(
+            |b| {
+                b.board.drag_began();
+                b.board.size_to(1, crate::board::Corner { right: true, bottom: true }, (900.0, 900.0));
+                b.board.drag_ended()
+            },
+            cx,
+        );
+    });
+    b.draw();
+    b.click(&format!("board-color-{CLEAR}"));
+    assert!(b.items()[0].h < note.h + 2.0, "{:?} {note:?}", b.items());
 }
 
 /// A board has pictures of the library alone, however they come. One whose folder
@@ -1824,6 +1843,22 @@ fn no_text_of_a_note_is_lost(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.boards.board.items().len()), 5);
     assert!(h.read(|r| r.boards.draft.is_none()));
+    // Emptied from the menu, it comes back with what was written last. So it does after
+    // quitting in the middle.
+    let mut b = open_of(h, cx);
+    b.keys("escape n");
+    b.board.simulate_input("six");
+    b.draw();
+    b.click("board-name");
+    b.click("board-empty");
+    assert!(b.items().is_empty());
+    b.keys("escape ctrl-z");
+    assert_eq!(b.items().last().unwrap().note, "six");
+    b.keys("escape n");
+    b.board.simulate_input("seven");
+    b.board.run_until_parked();
+    let mut b = b.restart(cx);
+    assert_eq!(b.h.read(|r| r.boards.board.items().last().unwrap().note.clone()), "seven");
 }
 
 /// Down and Up go through the rows of a wrapped line, and Home and End to the ends of one.
@@ -1887,6 +1922,14 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
     h.cx.simulate_click(at(tiles[0]), shortcut_mods());
     assert_eq!(h.read(|r| r.tiles_picked.len()), 1);
+    h.update(|r, _| {
+        r.kind = crate::library::KindFilter::Videos;
+        r.recompute_shown();
+        assert!(r.tiles_picked.is_empty(), "one is picked that is not seen");
+        r.kind = crate::library::KindFilter::All;
+        r.recompute_shown();
+    });
+    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));
     assert!(h.read(|r| r.tiles_picked.is_empty() && r.tiles_from.is_none()));
 }

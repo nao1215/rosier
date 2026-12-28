@@ -106,7 +106,7 @@ impl BoardView {
                     gpui::transparent_black()
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, _, cx| this.color_notes(k as u8, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.color_notes(k as u8, window, cx)))
                 .map(|d| match NOTES.get(k) {
                     Some(&color) => d.child(div().size(px(18.0)).rounded_full().bg(gpui::rgb(color))),
                     None => d.tooltip(tip(t("board.clear"))).child(

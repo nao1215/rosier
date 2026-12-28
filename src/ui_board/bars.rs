@@ -97,6 +97,8 @@ impl BoardView {
                     )
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
+                    // What is done to the board from there comes after what was written.
+                    this.finish_writing(true, cx);
                     this.menu = !this.menu;
                     if this.menu {
                         this.rosier.update(cx, |r, cx| r.read_tiny_boards(cx));

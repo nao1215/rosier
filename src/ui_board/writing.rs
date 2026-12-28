@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// How tall note `i` is with just the room that its text takes.
+fn height_of(i: &Item, window: &Window) -> f32 {
+    let style = window.text_style();
+    let run = gpui::TextRun {
+        len: i.note.len(),
+        font: style.font(),
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let (text, wide) = (i.note.clone().into(), px(i.w - 2.0 * NOTE_PAD));
+    let lines = window.text_system().shape_text(text, px(NOTE_TEXT), &[run], Some(wide), None).unwrap_or_default();
+    let rows: usize = lines.iter().map(|l| l.wrap_boundaries().len() + 1).sum();
+    rows as f32 * NOTE_TEXT * 1.4 + 2.0 * NOTE_PAD
+}
+
 impl BoardView {
     /// Has the board's name or a note be written.
     pub(super) fn write(&mut self, what: Writes, window: &mut Window, cx: &mut Context<Self>) {
@@ -49,7 +66,7 @@ impl BoardView {
             self.rosier.update(cx, |r, _| (r.boards.picked, r.boards.notes_hidden) = (picked, false));
         }
         self.menu = false;
-        self.writing = Some((what, field));
+        (self.writing, self.keys_back) = (Some((what, field)), false);
         self.note_draft(cx);
         cx.notify();
     }
@@ -78,6 +95,7 @@ impl BoardView {
     /// Ends the writing, and keeps what was written with `keep`.
     pub(super) fn finish_writing(&mut self, keep: bool, cx: &mut Context<Self>) {
         let Some((what, field)) = self.writing.take() else { return };
+        self.keys_back = true;
         cx.notify();
         if !keep && what != Writes::Name {
             self.rosier.update(cx, |r, _| r.boards.draft = None);
@@ -133,7 +151,7 @@ impl BoardView {
     }
 
     /// Gives the note that is written, or those picked, `color`. The next one has it too.
-    pub(super) fn color_notes(&mut self, color: u8, cx: &mut Context<Self>) {
+    pub(super) fn color_notes(&mut self, color: u8, window: &Window, cx: &mut Context<Self>) {
         if let Some((Writes::New(_, of), _)) = &mut self.writing {
             *of = color;
         }
@@ -141,7 +159,7 @@ impl BoardView {
         self.on_board(
             |b| {
                 b.color = color;
-                b.board.set_color(&b.picked, color)
+                b.board.set_color(&b.picked, color, |i| height_of(i, window))
             },
             cx,
         );
