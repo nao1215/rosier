@@ -459,12 +459,12 @@ pub struct Rosier {
     /// O shows red over the clipped highlights of the picture on screen and
     /// blue over its clipped shadows. Off each time rosier starts.
     pub(crate) show_clipping: bool,
-    /// Small pictures of bookmarked pages for the book menu, by page path.
     /// The book's own page the filmstrip's menu is for, and where it was opened,
     /// in the strip's area.
     pub(crate) menu_page: (usize, f32),
     /// How far the open table of contents is scrolled.
     pub(crate) contents_scroll: gpui::ScrollHandle,
+    /// Small pictures of pages for the bookmarks and the table of contents, by page path.
     pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
     /// Zooming or panning one pane does the same in the others showing a
     /// picture (Y, or the link in the toolbar), to compare them side by side.
