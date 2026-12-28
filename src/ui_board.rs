@@ -683,8 +683,8 @@ impl BoardView {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (key, m) = (ev.keystroke.key.as_str(), ev.keystroke.modifiers);
         self.awake = Instant::now();
-        // The letters of a note are the note's.
-        if self.writing.is_some() {
+        // The letters of a note are the note's, and a dialog over the board has all keys.
+        if self.writing.is_some() || self.docked && self.rosier.read(cx).dialog_open() {
             return;
         }
         if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {

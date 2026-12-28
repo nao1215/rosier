@@ -2383,6 +2383,12 @@ impl Render for Rosier {
         if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
             window.focus(&self.focus, cx);
         }
+        // Nor has the board beside the library the keys where it is not on screen, or
+        // under a dialog.
+        let covered = self.screen != Screen::Browse || self.dialog_open();
+        if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
+            window.focus(&self.focus, cx);
+        }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
         if self.screen == Screen::Split {
             self.refresh_tones(cx);

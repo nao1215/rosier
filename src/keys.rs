@@ -79,6 +79,7 @@ impl Rosier {
         // The board beside the library has its own. Those of the window go on.
         if let Some(board) = &self.boards.dock
             && self.screen == Screen::Browse
+            && !self.dialog_open()
             && board.read(cx).has_keys(window, cx)
         {
             let writes = board.read(cx).writes();

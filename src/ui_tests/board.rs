@@ -351,6 +351,16 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
     let at = b.at(2);
     assert!(close(f32::from(at.x), 200.0) && close(f32::from(at.y), 242.0), "{at:?}");
+    // Behind the main window the board gets nothing that is let go of over both.
+    b.h.update(|r, cx| {
+        let path = r.lib.sources[0].path.join("pngs/shot_2.png");
+        r.boards.unpinned = true;
+        r.boards.dragged = Some((path, None));
+        assert!(!r.tile_let_go_of(point(px(200.0), px(242.0)), place, cx));
+        r.tile_dragged(point(px(200.0), px(242.0)), place, cx);
+        assert!(r.boards.over.is_none());
+        (r.boards.unpinned, r.boards.dragged) = (false, None);
+    });
     // Held at the right edge of the main window it goes back, and nowhere else.
     let edge = |x: f32| point(main.right() - px(x), main.top() + px(80.0));
     b.h.update(|r, cx| {
@@ -1468,4 +1478,56 @@ fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(plays).is_some());
     b.keys("q");
     assert!(b.h.read(|r| r.boards.plays.is_empty()), "it plays behind the lock");
+}
+
+/// What lies over the board takes the keys and the presses, and none goes through to it.
+#[gpui::test]
+fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tiles = pictures_shown(&mut h);
+    for (k, tile) in tiles[..2].iter().enumerate() {
+        let from = middle(&format!("tile-{tile}"));
+        drag_in(&mut h, from, on_plane(150.0, 120.0 + 200.0 * k as f32));
+        assert!(h.wait_for(|r| (r.boards.board.items().len() == k + 1).then_some(())).is_some());
+        h.settle();
+    }
+    let at = middle("board-item-1");
+    let items = |h: &mut Harness| h.read(|r| (r.boards.board.items().to_vec(), r.boards.picked.clone()));
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    let was = items(&mut h);
+    assert_eq!(was.1.len(), 1);
+    // Settings and the list of keys, opened from the board by their keys.
+    for open in ["ctrl-,", "?"] {
+        if open == "?" {
+            h.update(|r, cx| r.toggle_help(cx));
+        } else {
+            h.keys(open);
+        }
+        h.settle();
+        assert!(h.read(Rosier::dialog_open), "{open}");
+        h.keys("delete z ctrl-a");
+        drag_in(&mut h, at, at + point(px(40.0), px(30.0)));
+        if h.read(Rosier::dialog_open) {
+            h.keys("escape");
+        }
+        h.settle();
+        assert!(h.read(|r| !r.dialog_open()), "{open} closes");
+        assert_eq!(items(&mut h), was, "{open}");
+        h.cx.simulate_click(at, Modifiers::none());
+        h.settle();
+    }
+    // In the viewer, reached from the board, the keys are the viewer's.
+    h.keys("ctrl-a p");
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Split && r.boards.before.is_some()));
+    h.keys("delete 1");
+    assert_eq!(h.read(|r| (r.panes.len(), r.boards.board.items().len())), (1, 2));
+    // A press on the board does nothing to the library under or beside it.
+    h.update(|r, cx| r.back_from_board(cx));
+    h.settle();
+    let selected = h.read(|r| r.selected);
+    h.cx.simulate_click(on_plane(20.0, 400.0), Modifiers::none());
+    h.settle();
+    assert_eq!(h.read(|r| (r.selected, r.screen == Screen::Browse)), (selected, true));
 }
