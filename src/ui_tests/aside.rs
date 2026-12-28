@@ -562,6 +562,30 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].ab_off), Some((5.0, 15.0)));
 }
 
+/// What there is of a film that may still grow is known after its pane moved, too.
+#[gpui::test]
+fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return;
+    }
+    let dir = TempDir::new("moved-film");
+    let src = library(&dir.0);
+    std::fs::create_dir_all(src.join("films")).unwrap();
+    std::fs::copy(fixture("fixtures/tracks.mkv"), src.join("films/film.mkv")).unwrap();
+    let film = src.join("films/film.mkv").canonicalize().unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    let i = h.wait_for(|r| r.lib.find(&film)).unwrap();
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, i, cx);
+        r.set_focus(1);
+        // While it is read.
+        r.set_split(1, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].video_tail.map(|_| ())).is_some());
+}
+
 /// A film opened while it is still copied in keeps its place and its loop once
 /// all of it is there. One written over with another keeps neither.
 #[gpui::test]

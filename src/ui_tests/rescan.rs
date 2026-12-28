@@ -340,7 +340,7 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.load_current(1, cx);
         assert_ne!(old, r.panes[1].generation);
-        assert!(!r.on_video(1, old, crate::video::Msg::Failed, cx));
+        assert!(!r.on_video(old, crate::video::Msg::Failed, cx));
         assert!(r.panes[1].error.is_none());
     });
 }

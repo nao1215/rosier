@@ -266,6 +266,12 @@ impl Rosier {
         drop_images(self.thumbs.set_side(side), cx);
     }
 
+    /// Whether the backdrop is of the file at `i` as it is now, made or being made.
+    pub(super) fn has_ambient_of(&self, i: usize) -> bool {
+        let of = self.ambient_for.zip(self.lib.entries.get(i));
+        of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
+    }
+
     /// Refreshes the ambient backdrop when the selection moves.
     pub(crate) fn update_ambient(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
         if self.ambient_size != size {
@@ -273,13 +279,13 @@ impl Rosier {
             self.ambient_for = None;
         }
         let Some(i) = self.selected else { return };
-        if self.ambient_for == Some(i) || self.ambient_loading || no_backdrop() {
+        if self.has_ambient_of(i) || self.ambient_loading || no_backdrop() {
             return;
         }
-        self.ambient_for = Some(i);
+        let Some(entry) = self.lib.entries.get(i).cloned() else { return };
+        self.ambient_for = Some((entry.id, entry.version()));
         self.ambient_loading = true;
         self.ambient_missing = false;
-        let Some(entry) = self.lib.entries.get(i).cloned() else { return };
         let side = self.thumbs.side();
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -293,8 +299,9 @@ impl Rosier {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.ambient_loading = false;
-                // The selection moved on meanwhile: make the one for it.
-                if this.selected != Some(i) || this.ambient_size != size {
+                // The selection moved on meanwhile, or its file was written over: make
+                // the one for it.
+                if !this.selected.is_some_and(|i| this.has_ambient_of(i)) || this.ambient_size != size {
                     this.ambient_for = None;
                     cx.notify();
                     return;
@@ -445,7 +452,7 @@ impl Rosier {
             self.reflow_soon(cx);
         }
         // The selected tile's thumbnail is cached now: its backdrop can be made.
-        if self.ambient_missing && self.ambient_for == Some(d.i) {
+        if self.ambient_missing && self.has_ambient_of(d.i) {
             self.ambient_missing = false;
             self.ambient_for = None;
         }

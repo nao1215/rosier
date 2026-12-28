@@ -40,7 +40,7 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         p.slideshow = true;
         p.interval = Duration::from_secs(3600);
         let playing = p.generation;
-        r.on_video(0, playing, crate::video::Msg::Failed, cx);
+        r.on_video(playing, crate::video::Msg::Failed, cx);
         let p = &mut r.panes[0];
         assert_eq!(p.error.as_ref().and_then(|e| e.name.as_deref()), Some("a_clip.mp4"));
         assert!(!p.slide_due(), "the error stays for the interval");
@@ -397,7 +397,7 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
         r.panes[0].frame_drawn.set(false);
-        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.panes[0].frame_waiting.is_some());
     });
     for _ in 0..3 {
@@ -425,7 +425,7 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
         r.panes[0].frame_drawn.set(false);
-        assert!(r.on_video(0, generation, video_frame(4), cx));
+        assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.panes[0].frame_waiting.is_some(), "the frame before is not drawn: this one waits");
     });
     for _ in 0..3 {
@@ -653,7 +653,7 @@ fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     let generation = h.read(|r| r.panes[0].generation);
     h.update(|r, cx| {
         r.slider_held = Some("seek-0".into());
-        r.on_video(0, generation, crate::video::Msg::Ended, cx);
+        r.on_video(generation, crate::video::Msg::Ended, cx);
     });
     assert_eq!(h.read(|r| r.slider_held.clone()), None);
 }
@@ -1209,8 +1209,8 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
         r.panes[0].frame_drawn.set(true);
-        assert!(r.on_video(0, generation, video_frame(4), cx));
-        assert!(r.on_video(0, generation, video_frame(6), cx));
+        assert!(r.on_video(generation, video_frame(4), cx));
+        assert!(r.on_video(generation, video_frame(6), cx));
         let shown = |r: &Rosier| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width));
         assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
         r.panes[0].frame_drawn.set(true);
@@ -1231,10 +1231,10 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
         r.panes[0].frame_drawn.set(true);
-        assert!(r.on_video(0, generation, video_frame(4), cx));
-        assert!(r.on_video(0, generation, video_frame(6), cx));
+        assert!(r.on_video(generation, video_frame(4), cx));
+        assert!(r.on_video(generation, video_frame(6), cx));
         let replaced = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
-        assert!(r.on_video(0, generation, video_frame(8), cx));
+        assert!(r.on_video(generation, video_frame(8), cx));
         assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
         let stale = std::sync::Arc::downgrade(&r.panes[0].frame_waiting.as_ref().unwrap().1);
         r.panes[0].invalidate();
@@ -1252,8 +1252,8 @@ fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContex
         r.load_current(0, cx);
         let old = r.panes[0].generation;
         r.panes[0].frame_drawn.set(true);
-        assert!(r.on_video(0, old, video_frame(4), cx));
-        assert!(r.on_video(0, old, video_frame(6), cx));
+        assert!(r.on_video(old, video_frame(4), cx));
+        assert!(r.on_video(old, video_frame(6), cx));
         r.panes[0].invalidate();
         let now = r.panes[0].generation;
         r.panes[0].frame_drawn.set(true);
@@ -1349,7 +1349,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             assert!(r.panes[0].video.is_some());
             let position = r.lib.resume_at(b);
             let b_time = r.panes[0].time;
-            assert!(!r.on_video(0, old, crate::video::Msg::Ended, cx));
+            assert!(!r.on_video(old, crate::video::Msg::Ended, cx));
             assert_eq!(r.lib.resume_at(b), position);
             assert_eq!(r.panes[0].time, b_time);
             assert_eq!(r.panes[0].current(), Some(b));

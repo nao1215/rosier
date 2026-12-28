@@ -2007,7 +2007,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                 remove_from_library(r, &path, cx);
             }
             assert_ne!(r.panes[0].generation, old, "a displaced book must reload");
-            assert!(!r.on_video(0, old, crate::video::Msg::Ended, cx));
+            assert!(!r.on_video(old, crate::video::Msg::Ended, cx));
         });
     }
 }

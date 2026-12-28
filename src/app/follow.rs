@@ -264,8 +264,9 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let tail = cx.background_executor().spawn(async move { crate::media::tail(&file.path, file.size) }).await;
             let _ = this.update(cx, |this, _| {
-                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) {
-                    p.video_tail = tail;
+                // The pane may have moved meanwhile (one kept from a split).
+                if let Some(ix) = this.pane_of(generation) {
+                    this.panes[ix].video_tail = tail;
                 }
             });
         })
@@ -291,7 +292,8 @@ impl Rosier {
             let path = now.path.clone();
             let same = cx.background_executor().spawn(async move { crate::media::tail(&path, tail.size) }).await;
             let _ = this.update(cx, |this, _| {
-                let Some(p) = this.panes.get_mut(ix).filter(|p| p.generation == generation) else { return };
+                let Some(ix) = this.pane_of(generation) else { return };
+                let p = &mut this.panes[ix];
                 if same != Some(tail) {
                     p.ab_off = None;
                     return;
