@@ -517,7 +517,10 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 500ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - wait: {delay: 300ms}
+      # The bars hide by themselves after a while.
+      - move: [640, "${top} + 30"]
+      - move: [642, "${top} + 32"]
+      - wait: {delay: 500ms}
       - shot: put
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

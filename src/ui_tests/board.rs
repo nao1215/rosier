@@ -96,7 +96,8 @@ impl Open {
     }
 
     fn keys(&mut self, keys: &str) {
-        self.board.simulate_keystrokes(keys);
+        let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
+        self.board.simulate_keystrokes(&keys);
         self.settle();
     }
 }
