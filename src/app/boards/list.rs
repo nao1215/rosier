@@ -1,7 +1,8 @@
 //! The boards in the library's place, each as it is laid out.
 
-use super::pictures::read;
+use super::preview::{kept, largest, small};
 use super::*;
+use crate::board::Item;
 
 /// The longest side a picture of a board in the list is read at.
 const LONG: u32 = 512;
@@ -11,7 +12,7 @@ const DRAWN: usize = 150;
 /// A board in the list, as it was when its pictures were read.
 #[derive(Default)]
 pub(crate) struct Face {
-    pub(crate) items: Vec<Arc<crate::board::Item>>,
+    pub(crate) items: Vec<Arc<Item>>,
     pub(crate) images: HashMap<u64, Arc<RenderImage>>,
     /// Which list of the library it was read with, if a picture was hidden from that.
     blank_in: Option<u64>,
@@ -26,12 +27,12 @@ pub(crate) enum At {
 }
 
 impl Face {
-    fn is_of(&self, items: &[Arc<crate::board::Item>]) -> bool {
+    fn is_of(&self, items: &[Arc<Item>]) -> bool {
         self.items.len() == items.len() && self.items.iter().zip(items).all(|(a, b)| Arc::ptr_eq(a, b))
     }
 
     /// The picture of `item`, when it was read for one that looks the same.
-    fn image_for(&self, item: &crate::board::Item) -> Option<Arc<RenderImage>> {
+    fn image_for(&self, item: &Item) -> Option<Arc<RenderImage>> {
         let was = self.items.iter().find(|i| i.id == item.id)?;
         let same = was.source == item.source && was.turn == item.turn && was.stamp == item.stamp;
         self.images.get(&item.id).filter(|_| same).cloned()
@@ -40,7 +41,7 @@ impl Face {
 
 impl Boards {
     /// The items of board `id` as they are here, unless it was not shown yet.
-    fn items_of(&self, id: i64) -> Option<&[Arc<crate::board::Item>]> {
+    pub(super) fn items_of(&self, id: i64) -> Option<&[Arc<Item>]> {
         let board = if self.id == Some(id) { Some(&self.board) } else { None };
         // One that is dragged lands first.
         board.or(self.kept.get(&id).map(|put| &put.board)).map(Board::settled)
@@ -97,21 +98,18 @@ impl Rosier {
         // It goes on showing what it did.
         b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (self.db_path.clone(), self.known(), self.boards.face_time);
-        let library = self.boards.library;
+        let (library, blur) = (self.boards.library, self.settings.blur());
         cx.spawn(async move |this, cx| {
             let face = cx.background_executor().spawn(async move {
-                let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.items().to_vec());
-                let items = items.or_else(kept).unwrap_or_default();
-                let mut largest: Vec<_> = items.iter().filter(|i| i.source.is_some()).collect();
-                largest.sort_by(|a, b| (b.w * b.h).total_cmp(&(a.w * a.h)));
+                let items = items.or_else(|| kept(&db_path, id)).unwrap_or_default();
                 let (mut images, mut blank) = (HashMap::new(), false);
-                for i in largest.into_iter().take(DRAWN) {
+                for (_, i) in largest(&items, DRAWN) {
                     let Some(source) = &i.source else { continue };
                     if known.is_hidden(&source.path) {
                         blank = true;
                         continue;
                     }
-                    let image = was.image_for(i).or_else(|| read(source, i.stamp, LONG, i.turn).image);
+                    let image = was.image_for(i).or_else(|| small(i, source, LONG, blur));
                     images.extend(image.map(|image| (i.id, image)));
                 }
                 Face { items, images, blank_in: blank.then_some(library) }

@@ -171,6 +171,10 @@ impl<T> ThumbCache<T> {
         self.images.drain().map(|(_, t)| t).collect()
     }
 
+    pub fn blur(&self) -> Option<u32> {
+        self.blur
+    }
+
     /// Shows them blurred to `blur` from now on, or as they are. Returns those
     /// let go.
     ///

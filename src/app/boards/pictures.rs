@@ -60,82 +60,11 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     Read { image, shows, seen, pages }
 }
 
-/// The largest of `items`, with where each lies in a square of 1 that holds the board.
-pub(super) fn tiny(items: Vec<Arc<crate::board::Item>>, hidden: impl Fn(&Source) -> bool) -> Option<Vec<Tiny>> {
-    let all = Board::with(items, crate::board::View::default(), false);
-    let (x, y, w, h) = all.bounds(None)?;
-    let side = w.max(h).max(1.0);
-    let (left, top) = (x - (side - w) / 2.0, y - (side - h) / 2.0);
-    let mut largest: Vec<_> = all.items().iter().enumerate().filter(|(_, i)| i.source.is_some()).collect();
-    largest.sort_by(|(_, a), (_, b)| (b.w * b.h).total_cmp(&(a.w * a.h)));
-    largest.truncate(TINY);
-    // One over another as they lie.
-    largest.sort_by_key(|(z, _)| *z);
-    let one = |(_, i): (usize, &Arc<crate::board::Item>)| {
-        let source = i.source.clone()?;
-        let at = ((i.x - left) / side, (i.y - top) / side, i.w / side, i.h / side);
-        let image = (!hidden(&source)).then(|| read(&source, i.stamp, 64, i.turn).image).flatten();
-        Some(Tiny { source, at, image, gray: i.gray })
-    };
-    Some(largest.into_iter().filter_map(one).collect())
-}
-
 impl Rosier {
     /// Lets go of the pictures read. They are read again when the board shows.
     pub(crate) fn drop_board_pictures(&mut self, cx: &mut Context<Self>) {
         self.end_board_plays(|_| true, cx);
         let images = self.boards.pictures.drain().filter_map(|(_, p)| p.image).collect();
-        drop_images(images, cx);
-    }
-
-    /// Reads what the list of boards shows of each. What was read for it before is let
-    /// go of.
-    pub(crate) fn read_tiny_boards(&mut self, cx: &mut Context<Self>) {
-        self.drop_tiny_boards(cx);
-        if self.boards.private() {
-            return;
-        }
-        let of = |id: i64| {
-            let board = if self.boards.id == Some(id) { Some(&self.boards.board) } else { None };
-            board.or(self.boards.kept.get(&id).map(|put| &put.board)).map(|b| b.items().to_vec())
-        };
-        let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
-        (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
-        let (db_path, this_time) = (self.db_path.clone(), self.boards.tinies);
-        let hidden = self.lib.excluded.clone();
-        cx.spawn(async move |this, cx| {
-            for (id, items) in boards {
-                let (db_path, hidden) = (db_path.clone(), hidden.clone());
-                let read = cx.background_executor().spawn(async move {
-                    let kept = || Some(boards::load(&db::open(&db_path).ok()?, id).ok()??.items().to_vec());
-                    tiny(items.or_else(kept)?, |s| hidden.iter().any(|x| s.path.starts_with(x)))
-                });
-                let Some(read) = read.await else { continue };
-                let goes_on = this.update(cx, |this, cx| {
-                    let wanted = this.boards.tinies == this_time && this.board_open();
-                    if wanted {
-                        this.boards.tiny.insert(id, read);
-                        cx.notify();
-                    } else {
-                        drop_images(read.into_iter().filter_map(|t| t.image).collect(), cx);
-                    }
-                    wanted
-                });
-                if !goes_on.unwrap_or(false) {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// Lets go of what the list of boards showed, and reads no more for it.
-    pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.boards.lists) {
-            return;
-        }
-        self.boards.tinies += 1;
-        let images = self.boards.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
         drop_images(images, cx);
     }
 

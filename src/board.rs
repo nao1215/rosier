@@ -274,6 +274,13 @@ pub struct Board {
     taken: Option<(HashSet<u64>, HashSet<u64>)>,
 }
 
+/// The smallest rectangle around `items`.
+pub fn around<'a>(items: impl IntoIterator<Item = &'a Arc<Item>>) -> Option<Rect> {
+    let ends = items.into_iter().map(|i| (i.x, i.y, i.x + i.w, i.y + i.h));
+    let all = ends.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)));
+    all.map(|(l, t, r, b)| (l, t, r - l, b - t))
+}
+
 impl Board {
     /// A board with `items` on it, from the back to the front, as it was kept.
     pub fn with(items: Vec<Arc<Item>>, view: View, locked: bool) -> Board {
@@ -331,12 +338,7 @@ impl Board {
 
     /// The smallest rectangle around the items `of`, or around all of them.
     pub fn bounds(&self, of: Option<&HashSet<u64>>) -> Option<Rect> {
-        let mut around: Option<(f32, f32, f32, f32)> = None;
-        for i in self.items.iter().filter(|i| of.is_none_or(|of| of.contains(&i.id))) {
-            let (l, t, r, b) = around.unwrap_or((i.x, i.y, i.x + i.w, i.y + i.h));
-            around = Some((l.min(i.x), t.min(i.y), r.max(i.x + i.w), b.max(i.y + i.h)));
-        }
-        around.map(|(l, t, r, b)| (l, t, r - l, b - t))
+        around(self.items.iter().filter(|i| of.is_none_or(|of| of.contains(&i.id))))
     }
 
     /// The pictures in the order they were added.

@@ -2342,7 +2342,11 @@ impl Rosier {
         if dragged && self.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP) {
             return;
         }
-        let gone = self.thumbs.set_blur(self.settings.blur());
+        let blur = self.settings.blur();
+        if self.thumbs.blur() != blur {
+            self.blur_boards(cx);
+        }
+        let gone = self.thumbs.set_blur(blur);
         self.blurred_at = dragged.then(Instant::now);
         self.blur_sample(cx);
         crate::render_images::drop_images(gone, cx);

@@ -62,6 +62,14 @@ pub(crate) fn turned(image: &RenderImage, by: u8) -> Option<Arc<RenderImage>> {
     to_render_image(crate::turn::turned(image.as_bytes(0)?, (w as u32, h as u32), by))
 }
 
+/// The first frame of `image` blurred as the thumbnails are (see `Settings::blur`).
+pub(crate) fn blurred(image: &RenderImage, side: u32) -> Option<Arc<RenderImage>> {
+    let (w, h) = size_of(image);
+    let (width, height) = (w as u32, h as u32);
+    let sharp = Bgra { width, height, pixels: image.as_bytes(0)?.to_vec() };
+    to_render_image(crate::glass::blurred(&sharp, side, (width, height)))
+}
+
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
 pub(crate) fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
     clear_image(slot.replace(new), cx);
