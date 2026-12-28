@@ -344,7 +344,7 @@ All the README pictures but library-23k.webp are taken from one sample library (
 
 ### Illustrations
 
-The two 4K street illustrations in the oneshots-4k folder were made for this README with an image model and are covered by the project license.
+The two 4K street illustrations in the oneshots-4k folder were made for this README with an image model and are covered by the project license. The prompt and settings in the pictures of the info panel are examples.
 
 ### Comics
 
