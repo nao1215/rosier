@@ -426,11 +426,9 @@ impl BoardView {
                     d.child(self.tool(
                         "board-tidy-picked",
                         Icon::Tidy,
-                        ("board.tidy", ""),
+                        ("board.tidy", "A"),
                         can(open),
-                        |this, _, cx| {
-                            this.on_board(|b| b.board.tidy(Some(&b.picked)), cx);
-                        },
+                        |this, w, cx| this.tidy(w, cx),
                         cx,
                     ))
                 })
@@ -480,6 +478,38 @@ impl BoardView {
                     )
                 })
                 .when(open, |d| d.child(line()).child(self.off_button("board-off", 30.0, cx))),
+        )
+    }
+
+    /// Tidies up the whole board, where the bar of the picked ones would be.
+    pub(super) fn tidy_bar(&self, cx: &Context<Self>) -> Option<Div> {
+        let b = &self.rosier.read(cx).boards;
+        let several = b.board.items().iter().filter(|i| i.source.is_some()).nth(1).is_some();
+        if !several || !b.picked.is_empty() || b.board.locked || b.looking.is_some() {
+            return None;
+        }
+        let all = crate::ui::button("board-tidy-all")
+            .h(px(30.0))
+            .px_2()
+            .text_sm()
+            .tooltip(tip(format!("{} (A)", t("board.tidy"))))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.finish_writing(true, cx);
+                window.focus(&this.focus, cx);
+                this.tidy(window, cx);
+            }))
+            .child(icon(Icon::Tidy, 17.0, theme::text_dim()))
+            .child(t("board.tidy"));
+        Some(
+            crate::ui::menu_surface()
+                .absolute()
+                .bottom(px(12.0))
+                .left(px(12.0))
+                .occlude()
+                .capture_any_mouse_down(self.takes_keys(cx))
+                .p_1()
+                .child(all),
         )
     }
 
@@ -619,7 +649,7 @@ impl BoardView {
     }
 
     pub(super) fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
-        const KEYS: [(&[&str], &str); 20] = [
+        const KEYS: [(&[&str], &str); 21] = [
             (&["Z"], "board.keep"),
             (&["T"], "board.above"),
             (&["Enter"], "board.look"),
@@ -631,6 +661,7 @@ impl BoardView {
             (&["Space"], "board.play"),
             (&["Tab"], "tip.next"),
             (&["P"], "board.panes"),
+            (&["A"], "board.tidy"),
             (&["R"], "fit.turn"),
             (&["Shift", "H"], "fit.mirror"),
             (&["B"], "fit.gray"),

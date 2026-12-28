@@ -2071,6 +2071,79 @@ fn the_board_is_there_at_once_and_q_locks_from_it(cx: &mut TestAppContext) {
     assert!(shows());
 }
 
+/// With nothing picked, the button and A line up the whole board and show it. With some
+/// picked, only those are moved. One step of undo brings the places back.
+#[gpui::test]
+fn the_whole_board_is_tidied_with_one_button(cx: &mut TestAppContext) {
+    let drawn = |name: &str| crate::ui::drawn_bounds(name).is_some();
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("escape");
+    b.draw();
+    assert!(!drawn("board-tidy-all"), "one picture has no rows");
+    b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
+    // One is far away and another lies over the first.
+    b.h.update(|r, cx| {
+        let first = (r.boards.board.items()[0].x, r.boards.board.items()[0].y);
+        r.on_board(
+            |b| {
+                for (id, to) in [(2, (first.0 + 9.0, first.1 + 7.0)), (3, (first.0 + 9000.0, first.1 + 4000.0))] {
+                    let i = b.board.item(id).unwrap();
+                    let by = (to.0 - i.x, to.1 - i.y);
+                    b.board.drag_began();
+                    b.board.drag_to(&HashSet::from([id]), by);
+                    b.board.drag_ended();
+                }
+                true
+            },
+            cx,
+        );
+    });
+    b.settle();
+    let places = |b: &mut Open| b.items().iter().map(|i| (i.x, i.y, i.w, i.h)).collect::<Vec<_>>();
+    let in_rows = |b: &mut Open| {
+        let all = b.items();
+        let apart = |a: &crate::board::Item, c: &crate::board::Item| {
+            a.x + a.w <= c.x || c.x + c.w <= a.x || a.y + a.h <= c.y || c.y + c.h <= a.y
+        };
+        all.iter().all(|i| (i.h - all[0].h).abs() < 0.1)
+            && all.iter().enumerate().all(|(k, i)| all[k + 1..].iter().all(|j| apart(i, j)))
+    };
+    let was = places(&mut b);
+    assert!(!in_rows(&mut b));
+
+    // Picked ones have the button of their bar, and the third stays where it is.
+    b.h.update(|r, _| r.boards.picked = HashSet::from([1, 2]));
+    b.draw();
+    assert!(!drawn("board-tidy-all") && drawn("board-tidy-picked"));
+    b.keys("a");
+    assert_eq!(places(&mut b)[2], was[2]);
+    assert_ne!(places(&mut b)[..2], was[..2]);
+    b.keys("ctrl-z");
+    assert_eq!(places(&mut b), was);
+
+    b.keys("escape");
+    b.click("board-tidy-all");
+    assert!(in_rows(&mut b), "{:?}", places(&mut b));
+    let tidied = places(&mut b);
+    b.draw();
+    for id in 1..=3 {
+        let at = middle(&format!("board-item-{id}"));
+        let size = b.board.update(|window, _| window.viewport_size());
+        assert!(at.x > px(0.0) && at.y > px(0.0) && at.x < size.width && at.y < size.height, "{id} is in view");
+    }
+    b.keys("ctrl-z");
+    assert_eq!(places(&mut b), was);
+    b.keys("a");
+    assert_eq!(places(&mut b), tidied);
+    b.keys("ctrl-z z");
+    // The padlock keeps all in place.
+    b.draw();
+    assert!(!drawn("board-tidy-all"));
+    b.keys("a");
+    assert_eq!(places(&mut b), was);
+}
+
 /// A picture is turned, mirrored and made gray on the board alone. The image follows, each
 /// is one step to undo, and all is there after a restart.
 #[gpui::test]

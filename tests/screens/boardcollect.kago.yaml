@@ -60,6 +60,16 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: pasted
+      # Tidy up, for the whole board.
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [750, 768]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [1240, "${top} + 60"]
+      - move: [1242, "${top} + 62"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: tidy
       # The same again is the one that is there.
       - key: esc
       - key: cmdorctrl-v
