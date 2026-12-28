@@ -147,7 +147,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: together
-      - drag: [960, "${top} + 250", 830, "${top} + 300"]
+      - drag: [960, "${top} + 380", 1080, "${top} + 520"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
