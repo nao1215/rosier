@@ -197,7 +197,11 @@ impl Rosier {
                 continue;
             }
             self.panes[ix].end_seen &= read;
-            let finished = read && !self.panes[ix].end_seen && self.last_page_shows(ix);
+            // Stepped back into from the next book, or opened there, it was not read to here.
+            if read && self.panes[ix].end_seen {
+                continue;
+            }
+            let finished = read && self.last_page_shows(ix);
             let last = if read { page } else { usize::MAX };
             if self.panes[ix].noted_page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
@@ -240,9 +244,11 @@ impl Rosier {
     }
 
     /// The RAW files of the JPEG at `i` while they are one tile. What is marked
-    /// is the photo, so it goes to all of them.
+    /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
+    /// that file.
     fn raws_with(&self, i: usize) -> Vec<usize> {
-        if self.settings.raw_with_jpeg { self.lib.raws_beside(i) } else { Vec::new() }
+        let alone = !self.query.is_empty() && !self.stacks.has_raw(i) && self.shown.contains(&i);
+        if self.settings.raw_with_jpeg && !alone { self.lib.raws_beside(i) } else { Vec::new() }
     }
 
     /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
@@ -414,10 +420,8 @@ impl Rosier {
             self.recompute_keeping_place();
         }
         self.narrowed_stale = true;
-        let entry_kind = self.lib.entries.get(i).map(|e| e.kind);
-        let joins = |p: &crate::pane::Pane| entry_kind.is_some_and(|kind| p.kinds.takes(kind));
         if on && crate::library::kept(id) {
-            for aside in self.set_aside.values_mut().filter(|a| joins(&a.pane)) {
+            for aside in self.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
             }
         }
@@ -432,7 +436,7 @@ impl Rosier {
                     let mut keep: Vec<usize> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
                     // Not a file only looked at, which the favorites leave out.
-                    if on && crate::library::kept(id) && joins(pane) && !keep.contains(&i) {
+                    if on && crate::library::kept(id) && self.lib.fits(i, &pane.only) && !keep.contains(&i) {
                         keep.push(i);
                     }
                     keep

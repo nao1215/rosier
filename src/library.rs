@@ -688,6 +688,20 @@ impl SourceIssue {
     }
 }
 
+/// What narrows a list of the library beside the place it lists.
+#[derive(Clone, Debug)]
+pub struct Only {
+    pub kind: KindFilter,
+    pub orientation: Orientation,
+    pub query: crate::query::Query,
+}
+
+impl Default for Only {
+    fn default() -> Self {
+        Only { kind: KindFilter::All, orientation: Orientation::All, query: crate::query::Query::default() }
+    }
+}
+
 impl KindFilter {
     pub fn takes(self, kind: Kind) -> bool {
         match self {
@@ -1671,6 +1685,14 @@ impl Library {
             shown.reverse();
         }
         shown
+    }
+
+    /// Whether a list with `only` has entry `i`.
+    pub fn fits(&self, i: usize, only: &Only) -> bool {
+        let mut found = vec![i];
+        self.search(&mut found, &only.query);
+        let shape = only.orientation == Orientation::All || self.listed_as(i, only.orientation);
+        !found.is_empty() && shape && self.is_kind(i, only.kind)
     }
 
     /// Keeps the files of `shown` that match `query`, in their order.

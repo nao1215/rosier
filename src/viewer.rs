@@ -1125,8 +1125,9 @@ impl Rosier {
         let by_hand = !self.panes[ix].auto_step_next;
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
         let item = self.panes[ix].current();
-        // To come back to in vertical scroll, if it stops here.
-        let back = self.strip_at(ix).and_then(|_| self.place_shown(ix));
+        // To come back to in a column and in a book, if it stops here.
+        let read = self.strip_at(ix).is_some() || self.panes[ix].book.is_some();
+        let back = self.place_shown(ix).filter(|_| read);
         let (private, gray) = (self.panes[ix].opened_private, self.panes[ix].gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
@@ -1513,15 +1514,24 @@ impl Rosier {
         let p = &mut self.panes[ix];
         let was = p.shuffle;
         p.next_mode(video);
-        if p.shuffle != was && p.layout.is_some() && p.book.is_none() {
-            if video && p.video.is_some() {
-                // It plays on as it is: started again it lost its tracks and
-                // its A-B loop.
-                p.arrange(p.shuffle, &mut self.rng);
-            } else {
-                self.reload_current(ix, cx);
-            }
+        if p.shuffle != was {
+            self.order_changed(ix, cx);
         }
         cx.notify();
+    }
+
+    /// Shows what pane `ix` has in the order it was just given (see `cycle_play_order`).
+    pub(crate) fn order_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        if p.layout.is_none() || p.book.is_some() {
+            return;
+        }
+        if p.video.is_some() {
+            // It plays on as it is: started again it lost its tracks and
+            // its A-B loop.
+            p.arrange(p.shuffle, &mut self.rng);
+        } else {
+            self.reload_current(ix, cx);
+        }
     }
 }

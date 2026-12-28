@@ -1065,3 +1065,29 @@ fn a_dot_file_opened_with_another_stays_after_a_rescan(cx: &mut TestAppContext) 
     h.update(|r, cx| r.play_in_pane(0, r.lib.find(&dir.join("b.jpg")).unwrap(), cx));
     assert!(!h.read(|r| r.looking_at(&r.panes[0])));
 }
+
+/// The stars and the heart given to a photo that is only looked at go with it as its folder
+/// is added to the library, and are saved.
+#[gpui::test]
+fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Downloads");
+    picture(&folder.join("one.png"), 20, 20, 1);
+    let photo = folder.canonicalize().unwrap().join("one.png");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&photo), None, cx));
+    assert!(h.wait_frame(0));
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.set_rating(i, 5, cx);
+        r.toggle_favorite(i, cx);
+    });
+    h.keys("escape");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
+    let marked = |r: &Rosier| {
+        let i = r.lib.find(&photo).filter(|&i| !r.indexing && r.lib.entries[i].id > 0)?;
+        Some((r.lib.rating(i), r.lib.is_favorite(i)))
+    };
+    assert_eq!(h.wait_for(marked), Some((5, true)));
+    let mut h = h.restart(cx);
+    assert_eq!(h.wait_for(marked), Some((5, true)));
+}

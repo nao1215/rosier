@@ -1160,3 +1160,48 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
         h.read(|r| r.panes[0].full)
     );
 }
+
+/// A picture hidden after a list was opened is not in it any more once it left the library,
+/// also when the same tile is opened again.
+#[gpui::test]
+fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let [first, second, third] = [1, 2, 3].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
+    h.update(|r, cx| r.open(first, cx));
+    assert!(h.wait_frame(0));
+    h.keys("escape");
+    h.update(|r, cx| r.toggle_hidden(second, cx));
+    for scope in [Scope::Favorites, Scope::All] {
+        h.update(|r, cx| r.set_scope(scope, cx));
+        h.settle();
+    }
+    assert!(!h.read(|r| r.shown.contains(&second)));
+    h.update(|r, cx| r.open(first, cx));
+    assert!(h.wait_frame(0));
+    h.keys("right");
+    assert_eq!(h.read(|r| r.panes[0].current()), Some(third));
+}
+
+/// Opened from the favorites with a search on, the pane takes in only a new favorite that
+/// the search finds.
+#[gpui::test]
+fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&root.join(name)).unwrap());
+    let (a, b, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_2.jpg"), find(&mut h, "img_3.jpg"));
+    h.update(|r, cx| {
+        r.toggle_favorite(a, cx);
+        r.set_scope(Scope::Favorites, cx);
+    });
+    let search = h.read(|r| r.search.clone());
+    h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("-img_2", cx)));
+    h.settle();
+    h.update(|r, cx| r.open(a, cx));
+    h.update(|r, cx| {
+        r.toggle_favorite(b, cx);
+        r.toggle_favorite(c, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), vec![a, c]);
+}

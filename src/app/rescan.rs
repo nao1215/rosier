@@ -303,7 +303,10 @@ impl Rosier {
                     lib.excluded = hidden;
                     lib.set_index(index);
                 };
+                // Those of a folder added since that were looked at before.
+                let early = self.marks_on_looked_at();
                 self.replace_library(index, cx);
+                self.mark_again(early, cx);
             }
         }
         // A mark for a file in a folder this one does not know was not saved.

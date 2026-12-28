@@ -269,13 +269,13 @@ impl Rosier {
 
     /// The stars and favorites of files only looked at, or shown before the library
     /// said which it has.
-    fn marks_on_looked_at(&self) -> Vec<(PathBuf, u8, bool)> {
+    pub(super) fn marks_on_looked_at(&self) -> Vec<(PathBuf, u8, bool)> {
         let looked_at = self.lib.entries.iter().enumerate().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at.map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i))).collect()
     }
 
-    /// Gives the library's own files the `marks` made before it was read.
-    fn mark_again(&mut self, marks: Vec<(PathBuf, u8, bool)>, cx: &mut Context<Self>) {
+    /// Gives the library's own files the `marks` made before they were in it.
+    pub(super) fn mark_again(&mut self, marks: Vec<(PathBuf, u8, bool)>, cx: &mut Context<Self>) {
         for (file, stars, favorite) in marks {
             let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries[i].id)) else {
                 continue;
@@ -323,7 +323,7 @@ impl Rosier {
                     self.screen = Screen::Onboarding;
                     self.restore = None;
                 }
-                let early = if first { self.marks_on_looked_at() } else { Vec::new() };
+                let early = self.marks_on_looked_at();
                 self.replace_library(|lib| lib.apply(snapshot), cx);
                 // Another rosier may have taken the private folder out.
                 self.kept_in_private.retain(|k| db::source_of(&self.lib.sources, k).is_some());
