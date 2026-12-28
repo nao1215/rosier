@@ -14,6 +14,8 @@ const GAP: f32 = 16.0;
 const USUAL_AREA: f32 = 320.0 * 240.0;
 /// The shortest side a picture can be made.
 const LEAST: f32 = 24.0;
+/// The least a note is wide and tall.
+const NOTE_LEAST: (f32, f32) = (60.0, 36.0);
 /// The longest side.
 const MOST: f32 = 20_000.0;
 /// How many steps can be undone.
@@ -42,20 +44,22 @@ pub struct New {
     pub stamp: Option<Stamp>,
 }
 
-/// What lies on a board, a picture or a heading.
+/// What lies on a board, a picture or a sticky note.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     /// Its number on this board. Later ones are higher.
     pub id: u64,
-    /// None for a heading, which is its note alone.
+    /// None for a sticky note.
     pub source: Option<Source>,
     pub stamp: Option<Stamp>,
     pub x: f32,
     pub y: f32,
     pub w: f32,
     pub h: f32,
-    /// One line under the picture.
+    /// What a sticky note says, in as many lines as it has.
     pub note: String,
+    /// Which of the colors a sticky note has.
+    pub color: u8,
 }
 
 impl Item {
@@ -177,6 +181,8 @@ pub struct Board {
     last_id: u64,
     undo: Vec<Vec<Item>>,
     redo: Vec<Vec<Item>>,
+    /// The book whose page the last step turned.
+    turned: Option<u64>,
     /// The items as a drag began, until it ends.
     before_drag: Option<Vec<Item>>,
 }
@@ -201,9 +207,9 @@ impl Board {
         self.items.iter().find(|i| i.source.as_ref() == Some(source)).map(|i| i.id)
     }
 
-    /// The one in front at `at` of the plane, `headings` counted or not.
-    pub fn at(&self, at: (f32, f32), headings: bool) -> Option<u64> {
-        self.items.iter().rev().find(|i| (headings || i.source.is_some()) && i.contains(at)).map(|i| i.id)
+    /// The one in front at `at` of the plane, sticky `notes` counted or not.
+    pub fn at(&self, at: (f32, f32), notes: bool) -> Option<u64> {
+        self.items.iter().rev().find(|i| (notes || i.source.is_some()) && i.contains(at)).map(|i| i.id)
     }
 
     /// Those that `r` covers any part of.
@@ -276,7 +282,7 @@ impl Board {
                 None if alone && seen.is_some() => self.on_the_pile((near.0 - w / 2.0, near.1 - h / 2.0)),
                 None => self.free_space(near, (w, h), ring),
             };
-            let id = self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new() });
+            let id = self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new(), color: 0 });
             ids.push(id);
             if let Some(before) = &mut self.before_drag {
                 before.extend(self.items.last().cloned());
@@ -286,17 +292,32 @@ impl Board {
         ids
     }
 
-    /// Puts a heading `text` of the size `(w, h)` with its middle at `at`.
-    pub fn add_heading(&mut self, text: &str, at: (f32, f32), (w, h): (f32, f32)) -> Option<u64> {
-        let text = one_line(text);
-        if self.locked || text.is_empty() {
+    /// Sticks a note that says `text` at `r`, in front of all others.
+    pub fn add_note(&mut self, text: &str, r: Rect, color: u8) -> Option<u64> {
+        if self.locked || self.before_drag.is_some() || text.trim().is_empty() {
             return None;
         }
         let before = self.items.clone();
-        let id =
-            self.put(Item { id: 0, source: None, stamp: None, x: at.0 - w / 2.0, y: at.1 - h / 2.0, w, h, note: text });
+        let (x, y, w, h) = r;
+        let id = self.put(Item { id: 0, source: None, stamp: None, x, y, w, h, note: text.trim_end().into(), color });
         self.done_since(before);
         Some(id)
+    }
+
+    /// The sticky notes that lie on the pictures `ids` and go where those go. A note is on
+    /// the picture that its middle is on.
+    pub fn stuck_on(&self, ids: &HashSet<u64>) -> HashSet<u64> {
+        let items = self.settled();
+        let on = |z: usize, n: &Item| {
+            let middle = (n.x + n.w / 2.0, n.y + n.h / 2.0);
+            items[..z]
+                .iter()
+                .rev()
+                .find(|i| i.source.is_some() && i.contains(middle))
+                .is_some_and(|i| ids.contains(&i.id))
+        };
+        let notes = items.iter().enumerate().filter(|(_, i)| i.source.is_none());
+        notes.filter(|(z, n)| on(*z, n)).map(|(_, n)| n.id).collect()
     }
 
     fn put(&mut self, item: Item) -> u64 {
@@ -408,9 +429,11 @@ impl Board {
     }
 
     /// Moves `ids` to `(dx, dy)` from where they were as the drag began. They come in
-    /// front of the others, so that none is lost behind one it is put on.
+    /// front of the others, so that none is lost behind one it is put on. The notes
+    /// stuck on them come along.
     pub fn drag_to(&mut self, ids: &HashSet<u64>, (dx, dy): (f32, f32)) {
         let Some(before) = &self.before_drag else { return };
+        let ids: HashSet<u64> = ids.union(&self.stuck_on(ids)).copied().collect();
         self.items.sort_by_key(|i| ids.contains(&i.id));
         for i in self.items.iter_mut().filter(|i| ids.contains(&i.id)) {
             if let Some(was) = before.iter().find(|was| was.id == i.id) {
@@ -430,6 +453,13 @@ impl Board {
             if corner.right { to.0 - fixed.0 } else { fixed.0 - to.0 },
             if corner.bottom { to.1 - fixed.1 } else { fixed.1 - to.1 },
         );
+        if i.source.is_none() {
+            // A note takes any shape.
+            (i.w, i.h) = (dx.clamp(NOTE_LEAST.0, MOST), dy.clamp(NOTE_LEAST.1, MOST));
+            i.x = if corner.right { fixed.0 } else { fixed.0 - i.w };
+            i.y = if corner.bottom { fixed.1 } else { fixed.1 - i.h };
+            return;
+        }
         // How far along the diagonal the pointer is.
         let by = (dx * was.w + dy * was.h) / (was.w * was.w + was.h * was.h);
         let (least, most) = (LEAST / was.w.min(was.h), MOST / was.w.max(was.h));
@@ -464,22 +494,57 @@ impl Board {
         self.change(Vec::clear)
     }
 
-    /// Writes `note` under picture `id`, or has the heading say it, which is then
-    /// `wide`. A heading left without text goes.
-    pub fn set_note(&mut self, id: u64, note: &str, wide: f32) -> bool {
-        let note = one_line(note);
+    /// Has note `id` say `text`, for which it is at least `tall`. One left empty goes.
+    pub fn set_note(&mut self, id: u64, text: &str, tall: f32) -> bool {
         self.change(|items| {
-            let Some(at) = items.iter().position(|i| i.id == id) else { return };
-            let heading = items[at].source.is_none();
-            if note.is_empty() && heading {
+            let Some(at) = items.iter().position(|i| i.id == id && i.source.is_none()) else { return };
+            if text.trim().is_empty() {
                 items.remove(at);
-            } else if items[at].note != note {
-                items[at].note = note;
-                if heading {
-                    items[at].w = wide;
-                }
+            } else if items[at].note != text.trim_end() {
+                items[at].note = text.trim_end().into();
+                items[at].h = items[at].h.max(tall);
             }
         })
+    }
+
+    pub fn set_color(&mut self, ids: &HashSet<u64>, color: u8) -> bool {
+        self.change(|items| {
+            items.iter_mut().filter(|i| i.source.is_none() && ids.contains(&i.id)).for_each(|i| i.color = color);
+        })
+    }
+
+    /// Turns the book that is picture `id` to `page`, unless that lies here already. Pages
+    /// turned one after another are one step.
+    pub fn turn_to(&mut self, id: u64, page: usize) -> bool {
+        let Some(source) = self.item(id).and_then(|i| i.source.clone()).filter(|s| s.page.is_some()) else {
+            return false;
+        };
+        let to = Source { page: Some(page), ..source };
+        if self.find(&to).is_some() {
+            return false;
+        }
+        let again = self.turned == Some(id);
+        let changed = self.change(|items| {
+            items.iter_mut().filter(|i| i.id == id).for_each(|i| i.source = Some(to.clone()));
+        });
+        if changed && again {
+            // What was there before the first of them is what Undo brings.
+            self.undo.pop();
+        }
+        self.turned = changed.then_some(id);
+        changed
+    }
+
+    /// Gives picture `id` the shape of `(w, h)` pixels, around its middle. It is no step of
+    /// its own, as it is known only once the page was read.
+    pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
+        let shape = shape_of(pixels);
+        let Some(i) = self.items.iter_mut().find(|i| i.id == id && (i.w / i.h / shape - 1.0).abs() > 0.02) else {
+            return false;
+        };
+        let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
+        (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
+        true
     }
 
     /// Has picture `id` be `new` from now on. It keeps its middle and its area, and
@@ -500,8 +565,8 @@ impl Board {
     }
 
     /// Lays the pictures `ids`, or all of them, in rows of one height with nothing
-    /// over another, from where the first of them is. Headings stay. Pictures left
-    /// out are not covered.
+    /// over another, from where the first of them is. The notes stuck on them come
+    /// along, and pictures left out are not covered.
     pub fn tidy(&mut self, ids: Option<&HashSet<u64>>) -> bool {
         let of = |i: &Item| i.source.is_some() && ids.is_none_or(|ids| ids.contains(&i.id));
         let all: HashSet<u64> = self.items.iter().filter(|i| of(i)).map(|i| i.id).collect();
@@ -518,17 +583,15 @@ impl Board {
         let row_w = (across * height * 4.0 / 3.0).sqrt().max(height);
         let mut order: Vec<usize> = (0..self.items.len()).filter(|&k| all.contains(&self.items[k].id)).collect();
         order.sort_by_key(|&k| self.items[k].id);
-        let (mut x, mut y, mut noted) = (left, top, false);
+        let (mut x, mut y) = (left, top);
         let mut to = Vec::with_capacity(order.len());
         for k in order {
             let i = &self.items[k];
             let w = i.w / i.h * height;
             if x > left && x + w > left + row_w {
-                (x, y) = (left, y + height + GAP + if noted { NOTE_H } else { 0.0 });
-                noted = false;
+                (x, y) = (left, y + height + GAP);
             }
             to.push((k, (x, y, w, height)));
-            noted |= !i.note.is_empty();
             x += w + GAP;
         }
         // A few of them go beside the others when they would lie over those.
@@ -550,8 +613,15 @@ impl Board {
         if to.iter().all(|&(k, r)| there(&self.items[k], r)) {
             return false;
         }
+        let stuck: Vec<(usize, HashSet<u64>)> =
+            to.iter().map(|&(k, _)| (k, self.stuck_on(&HashSet::from([self.items[k].id])))).collect();
         self.change(|items| {
-            for (k, r) in to {
+            for ((k, r), (_, notes)) in to.into_iter().zip(stuck) {
+                let was = (items[k].x + items[k].w / 2.0, items[k].y + items[k].h / 2.0);
+                let by = (r.0 + r.2 / 2.0 - was.0, r.1 + r.3 / 2.0 - was.1);
+                for n in items.iter_mut().filter(|i| notes.contains(&i.id)) {
+                    (n.x, n.y) = (n.x + by.0, n.y + by.1);
+                }
                 let i = &mut items[k];
                 (i.x, i.y, i.w, i.h) = r;
             }
@@ -571,6 +641,7 @@ impl Board {
             return false;
         }
         let Some(before) = self.undo.pop() else { return false };
+        self.turned = None;
         self.redo.push(std::mem::replace(&mut self.items, before));
         true
     }
@@ -601,20 +672,13 @@ impl Board {
             return false;
         }
         self.redo.clear();
+        self.turned = None;
         self.undo.push(before);
         if self.undo.len() > STEPS {
             self.undo.remove(0);
         }
         true
     }
-}
-
-/// The room under a picture for its note.
-pub const NOTE_H: f32 = 24.0;
-
-/// `text` as one line, without space around it.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -749,20 +813,21 @@ mod tests {
     #[test]
     fn a_closed_padlock_keeps_everything() {
         let mut b = with(4);
-        b.set_note(1, "hands", 50.0);
+        b.add_note("hands", (0.0, 0.0, 90.0, 60.0), 1);
         b.locked = true;
         let before = b.items().to_vec();
-        let all: HashSet<u64> = (1..=4).collect();
+        let all: HashSet<u64> = (1..=5).collect();
         assert!(!b.drag_began());
         b.drag_to(&all, (9.0, 9.0));
         b.size_to(1, Corner { right: true, bottom: true }, (900.0, 900.0));
         assert!(!b.drag_ended());
         assert!(!b.restack(&one(1), true) && !b.take_off(&all) && !b.empty() && !b.tidy(None));
-        assert!(!b.set_note(1, "feet", 50.0) && b.add_heading("A", (0.0, 0.0), (50.0, 20.0)).is_none());
+        assert!(!b.set_note(5, "feet", 50.0) && !b.set_color(&one(5), 2));
+        assert!(b.add_note("A", (0.0, 0.0, 50.0, 20.0), 0).is_none());
         assert!(!b.undo() && !b.redo() && !b.can_undo());
         assert_eq!(b.items(), before);
-        assert_eq!(b.add(vec![new(source(50), (10, 10))], None, None), vec![5]);
-        assert_eq!(b.items()[..4], before[..]);
+        assert_eq!(b.add(vec![new(source(50), (10, 10))], None, None), vec![6]);
+        assert_eq!(b.items()[..5], before[..]);
     }
 
     /// Tidy up lays all in rows of one height, apart and in the order they were
@@ -770,8 +835,6 @@ mod tests {
     #[test]
     fn tidy_and_empty_are_one_step_each() {
         let mut b = with(20);
-        b.set_note(3, "  too \n dark ", 50.0);
-        assert_eq!(b.item(3).unwrap().note, "too dark");
         b.drag_began();
         b.drag_to(&(1..=20).collect(), (0.0, 0.0));
         b.drag_ended();
@@ -784,10 +847,6 @@ mod tests {
         assert!(!b.tidy(None), "nothing left to do");
         assert!(b.empty() && b.items().is_empty() && b.undo());
         assert_eq!(b.items(), tidied);
-        // A heading without text goes, a picture without a note stays.
-        let id = b.add_heading("birds", (0.0, -90.0), (80.0, 30.0)).unwrap();
-        assert!(b.set_note(id, " ", 50.0) && b.item(id).is_none());
-        assert!(b.set_note(3, "", 50.0) && b.item(3).is_some());
     }
 
     /// What is under the pointer stays there as the view zooms, and the whole board
@@ -828,7 +887,8 @@ mod tests {
                         .is_empty(),
                     1 => b.restack(&one(id), next(2) == 0),
                     2 => b.take_off(&one(id)),
-                    3 => b.set_note(id, ["", "a", "b"][next(3) as usize], 50.0),
+                    3 if next(2) == 0 => b.set_note(id, ["", "a", "b"][next(3) as usize], 50.0),
+                    3 => b.add_note("n", (next(900) as f32, next(900) as f32, 80.0, 60.0), 2).is_some(),
                     4 => b.tidy(None),
                     5 => {
                         b.drag_began();
@@ -964,5 +1024,52 @@ mod tests {
         v.reveal((0.0, 0.0, 5000.0, 200.0), size);
         let (x, y, w, h) = v.on_screen(seen);
         assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1);
+    }
+
+    /// A note stuck on a picture goes where that goes, and one beside it stays. It takes
+    /// any shape, and goes when it is left empty.
+    #[test]
+    fn a_note_goes_with_its_picture() {
+        let mut b = with(3);
+        let (first, third) = (b.items()[0].clone(), b.items()[2].clone());
+        let on = |i: &Item| (i.x + 10.0, i.y + 10.0, 80.0, 40.0);
+        let (a, c) = (b.add_note(" eyes\nblue \n", on(&first), 4).unwrap(), b.add_note("x", on(&third), 0).unwrap());
+        assert_eq!((b.item(a).unwrap().note.as_str(), b.item(a).unwrap().color), (" eyes\nblue", 4));
+        assert_eq!(b.stuck_on(&one(1)), one(a));
+        let was = b.item(c).unwrap().clone();
+        b.drag_began();
+        b.drag_to(&one(1), (40.0, 900.0));
+        assert!(b.drag_ended());
+        assert_eq!((b.item(a).unwrap().x, b.item(a).unwrap().y), (first.x + 50.0, first.y + 910.0));
+        assert_eq!(b.item(c), Some(&was));
+        assert_eq!(b.at((first.x + 60.0, first.y + 920.0), true), Some(a), "still over its picture");
+        // Moved off, it is on its own.
+        b.drag_began();
+        b.drag_to(&one(a), (0.0, 5000.0));
+        b.drag_ended();
+        assert!(b.stuck_on(&one(1)).is_empty());
+        b.drag_began();
+        b.size_to(a, Corner { right: true, bottom: true }, (b.item(a).unwrap().x + 300.0, b.item(a).unwrap().y + 1.0));
+        b.drag_ended();
+        assert_eq!((b.item(a).unwrap().w, b.item(a).unwrap().h), (300.0, NOTE_LEAST.1));
+        assert!(b.set_note(a, "longer", 77.0) && b.item(a).unwrap().h == 77.0);
+        assert!(b.set_color(&one(a), 2) && !b.set_color(&one(1), 2));
+        assert!(b.set_note(a, " \n", 0.0) && b.item(a).is_none() && b.undo());
+        assert_eq!(b.item(a).unwrap().note, "longer");
+    }
+
+    /// Pages of a book are turned where it lies, as one step. None is there twice.
+    #[test]
+    fn a_book_is_turned_where_it_lies() {
+        let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
+        let mut b = Board::default();
+        b.add(vec![new(page(0), (10, 20)), new(page(3), (10, 20)), new(source(1), (10, 20))], None, None);
+        let was = b.items().to_vec();
+        assert!(b.turn_to(1, 1) && b.turn_to(1, 2) && !b.turn_to(1, 3) && b.turn_to(1, 4));
+        assert_eq!(b.item(1).unwrap().source, Some(page(4)));
+        assert!(b.shape_as(1, (200, 100)) && b.item(1).unwrap().w > b.item(1).unwrap().h);
+        assert!(b.undo());
+        assert_eq!(b.items(), was);
+        assert!(!b.turn_to(3, 1), "no book");
     }
 }

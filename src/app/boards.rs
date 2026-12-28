@@ -56,16 +56,18 @@ pub(crate) struct Picture {
     /// The number of the read under way.
     reading: Option<u64>,
     /// What was read. The item may be another file since, as after an undo.
-    of: (Source, Option<Stamp>),
+    pub(crate) of: (Source, Option<Stamp>),
     /// The file as it was then. None when there was none.
     seen: Option<Stamp>,
     /// The number of the last read that is over.
     read: u64,
+    /// How many pages the book has.
+    pages: usize,
 }
 
 impl Picture {
     fn new(of: (Source, Option<Stamp>)) -> Picture {
-        Picture { image: None, long: 0, shows: Shows::Nothing, reading: None, of, seen: None, read: 0 }
+        Picture { image: None, long: 0, shows: Shows::Nothing, reading: None, of, seen: None, read: 0, pages: 0 }
     }
 }
 
@@ -116,6 +118,11 @@ pub(crate) struct Boards {
     /// where they are let go of. `over` is where it is in the board's own window.
     pub(crate) dragged: Option<(Vec<PathBuf>, Option<Arc<RenderImage>>)>,
     pub(crate) over: Option<(f32, f32)>,
+    /// It is past the edge of the main window, where the system does not tell what it is
+    /// over. It may be the board.
+    pub(crate) above: bool,
+    /// What the next sticky note is colored.
+    pub(crate) color: u8,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
@@ -314,15 +321,16 @@ struct Read {
     image: Option<Arc<RenderImage>>,
     shows: Shows,
     seen: Option<Stamp>,
+    pages: usize,
 }
 
 fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
     let Ok(md) = std::fs::metadata(&source.path) else {
-        return Read { image: None, shows: Shows::Missing, seen: None };
+        return Read { image: None, shows: Shows::Missing, seen: None, pages: 0 };
     };
     let file = media::entry(source.path.clone(), || Some(md));
     let seen = file.as_ref().map(stamp_of);
-    let nothing = |shows| Read { image: None, shows, seen };
+    let nothing = |shows| Read { image: None, shows, seen, pages: 0 };
     let Some(file) = file else { return nothing(Shows::Broken) };
     if !stamp.is_none_or(|was| same_stamp(was, stamp_of(&file))) {
         return nothing(Shows::Another);
@@ -334,7 +342,8 @@ fn read(source: &Source, stamp: Option<Stamp>, long: u32) -> Read {
         thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
     };
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
-    Read { image, shows, seen }
+    let pages = source.page.map_or(0, |_| crate::book::pages(&source.path).map_or(0, |p| p.len()));
+    Read { image, shows, seen, pages }
 }
 
 /// The largest of `items`, with where each lies in a square of 1 that holds the board.
@@ -563,11 +572,6 @@ impl Rosier {
         crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
     }
 
-    /// Whether item `id` of the board is a picture hidden from the library.
-    pub(crate) fn hidden_item(&self, id: u64) -> bool {
-        self.boards.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| self.hidden_on_board(s))
-    }
-
     /// Whether item `id` of the board is a picture that may be shown.
     pub(crate) fn can_look_at(&self, id: u64) -> bool {
         self.boards.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(s))
@@ -737,6 +741,24 @@ impl Rosier {
         let video = |s: &Source| s.page.is_none() && media::kind_of(&s.path) == Some(Kind::Video);
         let source = self.boards.board.item(id).and_then(|i| i.source.as_ref());
         shows && source.is_some_and(video) && self.can_look_at(id)
+    }
+
+    /// The page that item `id` shows of its book, how many it has, and whether it is read
+    /// to the left. None when it is no book, or not read yet.
+    pub(crate) fn board_book(&self, id: u64) -> Option<(usize, usize, bool)> {
+        let source = self.boards.board.item(id)?.source.as_ref()?;
+        let (page, pages) = (source.page?, self.boards.pictures.get(&id)?.pages);
+        let layout = self.lib.layouts.get(&source.path);
+        let rtl = layout.map_or(self.settings.first_book.rtl, |l| l.rtl);
+        (pages > 1).then_some((page, pages, rtl))
+    }
+
+    /// Turns the book that is item `id` to the next page or the one before, past those that
+    /// lie on the board already.
+    pub(crate) fn turn_on_board(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
+        let Some((page, pages, _)) = self.board_book(id) else { return };
+        let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
+        self.on_board(|b| after.into_iter().any(|page| b.board.turn_to(id, page)), cx);
     }
 
     /// Plays the video that is item `id`, muted at first, or pauses it. With too many
@@ -1143,9 +1165,12 @@ impl Rosier {
     /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
     /// board's window too.
     pub(crate) fn tile_dragged(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let over = self.over_board(at, main, cx).filter(|_| cx.compositor_name() != "Wayland");
-        if self.boards.over != over {
-            self.boards.over = over;
+        let blind = cx.compositor_name() == "Wayland";
+        let over = self.over_board(at, main, cx).filter(|_| !blind);
+        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        let above = blind && outside && self.boards.window.is_some();
+        if (self.boards.over, self.boards.above) != (over, above) {
+            (self.boards.over, self.boards.above) = (over, above);
             cx.notify();
         }
     }
@@ -1160,7 +1185,7 @@ impl Rosier {
         main: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.boards.over = None;
+        (self.boards.over, self.boards.above) = (None, false);
         let Some((paths, _)) = self.boards.dragged.clone() else { return false };
         let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
         let place = if cx.compositor_name() == "Wayland" {
@@ -1419,8 +1444,15 @@ impl Rosier {
             let in_view = looked_at || near(x, w, size.0) && near(y, h, size.1);
             let p = b.pictures.entry(i.id).or_insert_with(|| Picture::new((source.clone(), i.stamp)));
             if p.of.0 != *source || p.of.1 != i.stamp {
-                let_go.extend(p.image.take());
+                // The page before stays until the one turned to is read.
+                let page = p.of.0.path == source.path && p.of.1 == i.stamp;
+                let (last, pages) = (p.image.take(), p.pages);
                 *p = Picture::new((source.clone(), i.stamp));
+                if page {
+                    (p.image, p.pages) = (last, pages);
+                } else {
+                    let_go.extend(last);
+                }
             }
             let drawn = if looked_at { size.0.max(size.1) } else { w.max(h) } * scale;
             let long = if in_view { (drawn.max(1.0) as u32).next_power_of_two().clamp(SMALL, 8192) } else { SMALL };
@@ -1460,7 +1492,14 @@ impl Rosier {
                     let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
                     let old = std::mem::replace(&mut p.image, done.image);
                     (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
+                    p.pages = done.pages;
+                    // A page turned to has a shape of its own.
+                    let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
                     drop_images(old.into_iter().collect(), cx);
+                    if let Some(s) = shape {
+                        let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
+                        this.on_board(|b| b.board.shape_as(id, pixels), cx);
+                    }
                 });
             })
             .detach();

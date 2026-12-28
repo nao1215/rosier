@@ -62,8 +62,8 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
         }
         conn.execute("DELETE FROM board_item WHERE board_id = ?1", [id])?;
         let mut st = conn.prepare_cached(
-            "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "INSERT INTO board_item (board_id, id, z, path, page, size, mtime, mtime_ns, x, y, w, h, note, color)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         )?;
         for (z, i) in board.items().iter().enumerate() {
             let (path, page) = i.source.as_ref().map_or((None, None), |s| (Some(path_blob(&s.path)), s.page));
@@ -82,7 +82,8 @@ pub fn save(conn: &Connection, id: i64, board: &Board) -> Result<()> {
                 i.y,
                 i.w,
                 i.h,
-                i.note
+                i.note,
+                i.color
             ])?;
         }
         Ok(())
@@ -98,7 +99,7 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
         .optional()?;
     let Some((view, locked)) = kept else { return Ok(None) };
     let mut st = conn.prepare(
-        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note FROM board_item WHERE board_id = ?1 ORDER BY z, id",
+        "SELECT id, path, page, size, mtime, mtime_ns, x, y, w, h, note, color FROM board_item WHERE board_id = ?1 ORDER BY z, id",
     )?;
     let items = st
         .query_map([id], |r| {
@@ -113,6 +114,7 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
                 w: r.get(8)?,
                 h: r.get(9)?,
                 note: r.get(10)?,
+                color: r.get(11)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -135,8 +137,9 @@ mod tests {
         let mut b = Board::default();
         b.add(vec![New { stamp: Some((9, 8, 7)), ..new("/p/a b.jpg", None) }], None, None);
         b.add([12, 13, 27].map(|p| new("/b/夜.cbz", Some(p))).to_vec(), None, None);
-        b.set_note(1, "目の色", 0.0);
-        b.add_heading("birds", (5.0, 5.0), (60.0, 20.0));
+        b.add_note("birds", (5.0, 5.0, 60.0, 20.0), 3);
+        b.set_note(5, "目の色\n青", 9.0);
+
         b.restack(&HashSet::from([2]), true);
         b.view = View { x: -12.5, y: 40.0, zoom: 0.62 };
         b
@@ -189,7 +192,7 @@ mod tests {
         .unwrap();
         let mut changed = b.clone();
         changed.take_off(&HashSet::from([1]));
-        changed.set_note(3, "changed", 0.0);
+        changed.set_note(5, "changed", 0.0);
         changed.view.zoom = 3.0;
         assert!(save(&c, id, &changed).is_err());
         assert_eq!((read(&c, id).items(), read(&c, id).view), (b.items(), b.view));

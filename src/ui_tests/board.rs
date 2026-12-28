@@ -192,28 +192,128 @@ fn a_band_picks_and_they_move_together(cx: &mut TestAppContext) {
     assert_eq!(b.items().len(), 3);
 }
 
-/// A note is written with the letters that are keys of the board otherwise. Esc
-/// leaves it as it was.
+/// A sticky note is written where it lies, over more lines, with the letters that are
+/// keys of the board otherwise. It has a color, goes with the picture it is stuck on, and
+/// is there after a restart.
 #[gpui::test]
-fn a_note_goes_under_its_picture(cx: &mut TestAppContext) {
+fn a_sticky_note_is_written_on_a_picture(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     b.keys("n");
     b.board.simulate_input("nzt 目の色");
     b.keys("enter");
-    assert_eq!(b.items()[0].note, "nzt 目の色");
+    b.board.simulate_input("bleu");
+    b.keys("left left backspace");
+    b.keys("escape");
+    let note = b.items()[1].clone();
+    assert_eq!((note.note.as_str(), &note.source), ("nzt 目の色\nbeu", &None));
     assert!(!b.h.read(|r| r.boards.board.locked), "a letter went to the board");
-    b.keys("n");
-    b.board.simulate_input("x");
-    b.keys("escape");
-    assert_eq!(b.items()[0].note, "nzt 目の色");
-    // With nothing picked it is a heading.
-    b.keys("escape");
+    // In another color, which the next one has too.
+    b.click("board-color-2");
+    assert_eq!(b.items()[1].color, 2);
+    let (picture, note) = (b.items()[0].clone(), b.items()[1].clone());
+    let at = b.at(1) - point(px(40.0), px(30.0));
+    b.drag(at, (60.0, 50.0));
+    let now = b.items();
+    let by = |a: &crate::board::Item, b: &crate::board::Item| (a.x - b.x, a.y - b.y);
+    let (p, n) = (now.iter().find(|i| i.id == 1).unwrap(), now.iter().find(|i| i.id == 2).unwrap());
+    assert!(
+        by(p, &picture).0 > 1.0 && close(by(p, &picture).0, by(n, &note).0) && close(by(p, &picture).1, by(n, &note).1)
+    );
+    // Pressed twice it is written on. The IME's word stays as something else is pressed.
+    let at = b.at(2);
+    b.board.simulate_event(gpui::MouseDownEvent { position: at, click_count: 2, ..Default::default() });
+    b.board.simulate_mouse_up(at, gpui::MouseButton::Left, Modifiers::none());
+    b.settle();
+    assert!(b.view.read_with(&b.board, |v, _| v.writes()), "a double click writes");
+    b.keys("ctrl-a");
+    b.board.simulate_input("other");
+    b.keys("ctrl-z ctrl-shift-z");
+    b.board.simulate_click(point(px(20.0), px(60.0)), Modifiers::none());
+    b.settle();
+    assert_eq!(b.items().iter().find(|i| i.id == 2).unwrap().note, "other");
+    // With nothing picked it lies in the middle, and one left empty is none.
+    b.keys("escape n escape");
+    assert_eq!(b.items().len(), 2);
     b.keys("n");
     b.board.simulate_input("Birds");
-    b.click("board-done");
-    let heading = b.items()[1].clone();
-    assert_eq!((heading.note.as_str(), heading.source), ("Birds", None));
+    b.keys("ctrl-enter");
+    assert_eq!((b.items()[2].note.as_str(), b.items()[2].color), ("Birds", 2));
+    let was = b.items();
+    let mut b = b.restart(cx);
+    assert_eq!(b.items(), was);
+}
+
+/// A note grows with its text, by its corner it takes any shape, and Shift+N hides all.
+#[gpui::test]
+fn a_sticky_note_grows_and_hides(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("escape n");
+    for _ in 0..12 {
+        b.board.simulate_input("line");
+        b.keys("enter");
+    }
+    b.keys("escape");
+    let note = b.items()[1].clone();
+    assert!(note.h > 200.0, "{note:?}");
+    b.h.update(|r, cx| {
+        r.boards.board.view.show((note.x, note.y, note.w, note.h), (800.0, 500.0));
+        cx.notify();
+    });
+    b.settle();
+    let zoom = b.h.read(|r| r.boards.board.view.zoom);
+    let corner = b.at(2) + point(px(note.w * zoom / 2.0), px(note.h * zoom / 2.0));
+    b.drag(corner, (60.0, -40.0));
+    let now = b.items()[1].clone();
+    assert!(close(now.w, note.w + 60.0 / zoom) && close(now.h, note.h - 40.0 / zoom), "{now:?} {note:?}");
+    b.keys("shift-n");
+    b.draw();
+    assert!(!crate::ui::floating().iter().any(|(n, _)| n == "board-item-2"));
+    b.keys("shift-n");
+    b.draw();
+    assert!(crate::ui::floating().iter().any(|(n, _)| n == "board-item-2"));
+}
+
+/// A comic is turned where it lies, past the page that lies there already. Undo brings the
+/// page it had.
+#[gpui::test]
+fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    put_pages(&mut b, "long.cbz", &[0, 2]);
+    assert!(b.h.wait_for(|r| r.board_book(1)).is_some());
+    let page = |b: &mut Open| b.items()[0].source.as_ref().unwrap().page.unwrap();
+    let at = b.at(1);
+    b.board.simulate_mouse_move(at, None, Modifiers::none());
+    b.settle();
+    b.draw();
+    // It is read to the left, as comics are at first.
+    let (n, pages, rtl) = b.h.read(|r| r.board_book(1).unwrap());
+    assert_eq!((n, pages), (0, 30));
+    let on = if rtl { "board-page-left-1" } else { "board-page-right-1" };
+    let press = |b: &mut Open, name: &str| {
+        let to = middle(name);
+        b.board.simulate_mouse_move(to, None, Modifiers::none());
+        b.board.simulate_click(to, Modifiers::none());
+        b.settle();
+        b.draw();
+    };
+    press(&mut b, on);
+    assert_eq!(page(&mut b), 1);
+    press(&mut b, on);
+    assert_eq!(page(&mut b), 3, "the third lies there already");
+    let source = |r: &Rosier| r.boards.board.item(1).unwrap().source.clone();
+    assert!(
+        b.h.wait_for(|r| r
+            .boards
+            .pictures
+            .get(&1)
+            .filter(|p| Some(p.of.0.clone()) == source(r) && p.image.is_some())
+            .map(|_| ()))
+            .is_some()
+    );
+    b.keys("ctrl-z");
+    assert_eq!(page(&mut b), 0);
 }
 
 /// The library with the board beside it.
@@ -299,20 +399,20 @@ fn the_board_beside_the_library_has_its_own_keys(cx: &mut TestAppContext) {
     h.settle();
     h.keys("n");
     h.cx.simulate_input("f p g 1");
-    h.keys("enter");
-    let state = |r: &Rosier| (r.boards.board.items()[0].note.clone(), r.boards.dock.is_some(), r.pip.is_some());
+    h.keys("escape");
+    let state = |r: &Rosier| (r.boards.board.items()[1].note.clone(), r.boards.dock.is_some(), r.pip.is_some());
     assert_eq!(h.read(state), ("f p g 1".to_string(), true, false));
     let favorites = |r: &Rosier| r.lib.favorite_entries().len();
     h.keys("f z z delete");
-    assert_eq!((h.read(favorites), h.read(|r| r.boards.board.items().len())), (0, 0));
+    assert_eq!((h.read(favorites), h.read(|r| r.boards.board.items().len())), (0, 1));
     h.keys("ctrl-z");
-    assert_eq!(h.read(|r| r.boards.board.items().len()), 1);
+    assert_eq!(h.read(|r| r.boards.board.items().len()), 2);
     h.keys("g");
     assert!(h.read(|r| r.boards.dock.is_none()), "G puts it away from there too");
     h.keys("g");
     h.settle();
     h.keys("delete");
-    assert_eq!(h.read(|r| r.boards.board.items().len()), 1, "the library had the keys");
+    assert_eq!(h.read(|r| r.boards.board.items().len()), 2, "the library had the keys");
 }
 
 /// The board goes to a window of its own and back beside the library with all that is on
@@ -988,7 +1088,7 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
         r.have_board();
         assert!(r.boards.unread.is_some());
         r.put_on_board(vec![Source { path: "/x.png".into(), page: None }], cx);
-        r.on_board(|b| b.board.add_heading("lost", (0.0, 0.0), (9.0, 9.0)).is_some(), cx);
+        r.on_board(|b| b.board.add_note("lost", (0.0, 0.0, 9.0, 9.0), 0).is_some(), cx);
         assert!(r.boards.board.items().is_empty());
         r.db_path = db;
         r.look_after_board(cx);
@@ -997,15 +1097,13 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
     assert_eq!(b.items(), was);
 }
 
-/// A picture hidden in the library shows nowhere on the board, nor its note, and does
+/// A picture hidden in the library shows nowhere on the board, and does
 /// not open from there.
 #[gpui::test]
 fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
     let mut b = open(cx);
     more(&mut b);
     b.put(&["trip/img_0.jpg", "other.png"]);
-    b.h.update(|r, cx| r.on_board(|b| b.board.set_note(1, "hands", 0.0), cx));
-    b.settle();
     let dir = b.h.read(|r| r.lib.sources[0].path.join("trip"));
     b.h.update(|r, cx| {
         r.lib.excluded.push(dir);
@@ -1014,7 +1112,6 @@ fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
     b.settle();
     b.draw();
     assert!(b.h.read(|r| !r.boards.pictures.contains_key(&1)));
-    assert!(!crate::ui::floating().iter().any(|(n, _)| n == "board-note-1"));
     b.h.update(|r, _| r.boards.picked = HashSet::from([1]));
     b.keys("enter p");
     assert!(b.h.read(|r| r.boards.looking.is_none() && r.boards.before.is_none()));
@@ -1106,7 +1203,7 @@ fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.boards.window.is_none() && r.boards.board.items().is_empty() && !r.boards.private()));
     let conn = crate::db::open(&db).unwrap();
     let mut board = crate::board::Board::default();
-    board.add_heading("from the other", (0.0, 0.0), (90.0, 30.0));
+    board.add_note("from the other", (0.0, 0.0, 90.0, 30.0), 0);
     crate::db::boards::create(&conn, "Theirs", 1, &board).unwrap();
     drop(other);
     h.keys("g");
@@ -1168,8 +1265,7 @@ fn show_in_library_clears_the_search(cx: &mut TestAppContext) {
     assert_eq!(b.h.read(|r| (r.shown.contains(&i), r.selected)), (true, Some(i)));
 }
 
-/// Ctrl+Z in the box takes back what was written there, and Done keeps what the IME
-/// still composes.
+/// Ctrl+Z in a note takes back what was written there, and not what is on the board.
 #[gpui::test]
 fn a_note_has_its_own_undo(cx: &mut TestAppContext) {
     let mut b = open(cx);
@@ -1179,8 +1275,8 @@ fn a_note_has_its_own_undo(cx: &mut TestAppContext) {
     b.keys("ctrl-z ctrl-z ctrl-z");
     assert_eq!(b.items().len(), 1, "the board was undone");
     b.board.simulate_input("hands");
-    b.keys("enter");
-    assert_eq!(b.items()[0].note, "hands");
+    b.keys("escape");
+    assert_eq!(b.items()[1].note, "hands");
 }
 
 /// A private comparison that was looked at alone, replaced or still opening goes with
