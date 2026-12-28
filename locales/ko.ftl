@@ -384,6 +384,7 @@ board-pin-elsewhere = 이 환경에서는 창 메뉴에서 위에 고정할 수 
 board-undo = 실행 취소
 board-redo = 다시 실행
 board-note = 메모
+board-clear = 글자만
 board-notes-show = 메모 표시
 board-notes-hide = 메모 숨기기
 board-several = 여러 장 선택

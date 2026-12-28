@@ -418,6 +418,16 @@ impl Rosier {
         });
     }
 
+    /// Shows the board as someone asks for it. It begins beside the library, also when it
+    /// was last closed in a window of its own. That window comes back with a start of
+    /// rosier and the end of the lock alone.
+    pub(crate) fn bring_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.window.is_none() && !self.boards.opening && self.locked.is_none() {
+            self.boards.apart = false;
+        }
+        self.open_board(cx);
+    }
+
     /// Whether the board is beside the library, also behind the lock.
     pub(crate) fn board_docked(&self) -> bool {
         !self.boards.apart
@@ -428,7 +438,7 @@ impl Rosier {
     /// in the title bar). From the viewer it goes to the library, which has it.
     pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
         if self.boards.apart || self.boards.dock.is_none() {
-            self.open_board(cx);
+            self.bring_board(cx);
         } else if self.screen == Screen::Browse {
             return self.close_dock(cx);
         }
@@ -1204,7 +1214,7 @@ impl Rosier {
     pub(crate) fn tile_to_board(&mut self, i: usize, cx: &mut Context<Self>) {
         self.put_on_board(self.sources_of_tile(i), cx);
         if !self.board_open() {
-            self.open_board(cx);
+            self.bring_board(cx);
         }
     }
 
@@ -1216,7 +1226,7 @@ impl Rosier {
         }
         self.put_on_board(sources, cx);
         if !self.board_open() {
-            self.open_board(cx);
+            self.bring_board(cx);
         }
     }
 
@@ -1257,7 +1267,7 @@ impl Rosier {
             self.put_on_board(all, cx);
         }
         if !self.board_open() {
-            self.open_board(cx);
+            self.bring_board(cx);
         }
     }
 

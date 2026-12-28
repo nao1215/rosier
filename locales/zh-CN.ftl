@@ -384,6 +384,7 @@ board-pin-elsewhere = 此环境下可从窗口菜单置顶
 board-undo = 撤销
 board-redo = 重做
 board-note = 备注
+board-clear = 仅文字
 board-notes-show = 显示备注
 board-notes-hide = 隐藏备注
 board-several = 选择多张

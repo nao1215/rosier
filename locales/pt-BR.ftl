@@ -387,6 +387,7 @@ board-pin-elsewhere = Aqui, o menu da janela a mantém acima
 board-undo = Desfazer
 board-redo = Refazer
 board-note = Nota
+board-clear = Só o texto
 board-notes-show = Mostrar as notas
 board-notes-hide = Ocultar as notas
 board-several = Escolher várias

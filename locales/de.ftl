@@ -387,6 +387,7 @@ board-pin-elsewhere = Hier hält das Fenstermenü sie über anderen
 board-undo = Rückgängig
 board-redo = Wiederholen
 board-note = Notiz
+board-clear = Nur Text
 board-notes-show = Notizen zeigen
 board-notes-hide = Notizen ausblenden
 board-several = Mehrere wählen

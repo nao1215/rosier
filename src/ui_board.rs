@@ -17,7 +17,7 @@ use gpui::{
 use crate::app::Rosier;
 use crate::app::boards::{Boards, Shows};
 use crate::assets::Icon;
-use crate::board::{Corner, Item, Rect, Source, View};
+use crate::board::{CLEAR, Corner, Item, Rect, Source, View};
 use crate::i18n::{t, tf};
 use crate::search::{SearchEvent, SearchInput};
 use crate::ui::{DrawnAs as _, icon, tip};
@@ -40,7 +40,8 @@ const SMALL_BOARD: f32 = 48.0;
 const NOTE_TEXT: f32 = 17.0;
 const NOTE_PAD: f32 = 10.0;
 const NOTE_SIZE: (f32, f32) = (170.0, 110.0);
-/// The colors of the sticky notes, and what is written on them with.
+/// The colors of the sticky notes, and what is written on them with. After them comes
+/// `CLEAR`, which has no paper.
 const NOTES: [u32; 5] = [0xfadd6e, 0xf7a8be, 0x96ccf0, 0xacdca0, 0xeceae4];
 const NOTE_INK: u32 = 0x282622;
 
@@ -187,6 +188,26 @@ fn apart(a: (f32, f32), b: (f32, f32)) -> f32 {
 }
 
 /// How large the text of notes is drawn at `zoom`. It can be read in the smallest view.
+fn note_ink(color: u8) -> gpui::Rgba {
+    if color == CLEAR { theme::text() } else { gpui::rgb(NOTE_INK) }
+}
+
+/// The text of a note that lies on the board. Without paper it has an edge the color of
+/// the board, to be read on any picture.
+fn note_says(text: &str, color: u8, zoom: f32) -> Div {
+    let text = SharedString::from(text.to_owned());
+    let d = div().relative().w_full();
+    if color != CLEAR {
+        return d.child(text);
+    }
+    let by = (1.4 * note_zoom(zoom)).max(0.8);
+    let around = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)];
+    d.children(around.map(|(x, y)| {
+        div().absolute().left(px(x * by)).top(px(y * by)).w_full().text_color(theme::board()).child(text.clone())
+    }))
+    .child(div().relative().w_full().child(text))
+}
+
 fn note_zoom(zoom: f32) -> f32 {
     zoom.max(0.2)
 }
@@ -640,7 +661,8 @@ impl BoardView {
                     |b| match what {
                         Writes::Note(id) => b.board.set_note(id, &text, tall),
                         Writes::New((x, y, w, h), color) => {
-                            let new = b.board.add_note(&text, (x, y, w, h.max(tall)), color);
+                            let h = if color == CLEAR { tall } else { h.max(tall) };
+                            let new = b.board.add_note(&text, (x, y, w, h), color);
                             b.picked = new.into_iter().collect();
                             new.is_some()
                         }
@@ -1359,7 +1381,7 @@ impl BoardView {
 
     /// A sticky note of `color` at `r` of the window with `inside`.
     fn sticky(&self, r: Rect, color: u8, zoom: f32, inside: impl IntoElement) -> Div {
-        let zoom = note_zoom(zoom);
+        let (clear, zoom) = (color == CLEAR, note_zoom(zoom));
         div()
             .absolute()
             .left(px(r.0))
@@ -1368,11 +1390,10 @@ impl BoardView {
             .h(px(r.3))
             .p(px(NOTE_PAD * zoom))
             .overflow_hidden()
-            .bg(gpui::rgb(NOTES[usize::from(color) % NOTES.len()]))
-            .shadow_md()
+            .when(!clear, |d| d.bg(gpui::rgb(NOTES[usize::from(color) % NOTES.len()])).shadow_md())
             .text_size(px(NOTE_TEXT * zoom))
             .line_height(px(NOTE_TEXT * 1.4 * zoom))
-            .text_color(gpui::rgb(NOTE_INK))
+            .text_color(note_ink(color))
             .child(inside)
     }
 
@@ -1387,8 +1408,14 @@ impl BoardView {
         };
         let (view, (x, y, w, h)) = (b.board.view, b.board.view.on_screen(r));
         let h = h.max(input.read(cx).height() + 2.0 * NOTE_PAD * note_zoom(view.zoom));
-        let text = crate::ui_note::note_text(input, gpui::rgb(NOTE_INK), cx);
+        let text = crate::ui_note::note_text(input, note_ink(color), cx);
         let note = self.sticky((x, y, w, h), color, view.zoom, text);
+        // Without paper it shows where it is as long as it is written. The edge takes no
+        // room, or the text would wrap in another way than it does after.
+        let paper = gpui::Rgba { a: 0.72, ..theme::board() };
+        let note = note.when(color == CLEAR, |d| {
+            d.bg(paper).child(div().absolute().inset_0().border_1().border_color(theme::line()))
+        });
         let note = note
             .floats_as(|| "board-written".into())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -1420,9 +1447,25 @@ impl BoardView {
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| this.color_notes(k as u8, cx)))
-                .child(div().size(px(18.0)).rounded_full().bg(gpui::rgb(NOTES[k])))
+                .map(|d| match NOTES.get(k) {
+                    Some(&color) => d.child(div().size(px(18.0)).rounded_full().bg(gpui::rgb(color))),
+                    None => d.tooltip(tip(t("board.clear"))).child(
+                        div()
+                            .size(px(18.0))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme::text_dim())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.0))
+                            .line_height(px(11.0))
+                            .text_color(theme::text())
+                            .child("A"),
+                    ),
+                })
         };
-        const WIDE: f32 = 210.0;
+        const WIDE: f32 = 238.0;
         let at = (x.clamp(4.0, (plane.0 - WIDE).max(4.0)), (y + h + 8.0).clamp(4.0, (plane.1 - 48.0).max(4.0)));
         Some(
             crate::ui::menu_surface()
@@ -1436,7 +1479,7 @@ impl BoardView {
                 .gap_0p5()
                 .p_1()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .children((0..NOTES.len()).map(dot))
+                .children((0..=NOTES.len()).map(dot))
                 .when(written.is_none(), |d| {
                     d.child(div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line())).child(
                         crate::ui::button("board-note-off")
@@ -1463,7 +1506,8 @@ impl BoardView {
             if b.notes_hidden || written {
                 return Vec::new();
             }
-            let note = self.sticky((x, y, w, h), i.color, b.board.view.zoom, div().w_full().child(i.note.clone()));
+            let note =
+                self.sticky((x, y, w, h), i.color, b.board.view.zoom, note_says(&i.note, i.color, b.board.view.zoom));
             return vec![note.floats_as(move || format!("board-item-{id}")).into_any_element()];
         };
         let known = b.pictures.get(&i.id);
