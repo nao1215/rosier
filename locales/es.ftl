@@ -424,3 +424,6 @@ board-back-to-all = Volver al tablero
 board-pick-all = Elegir todas
 board-return = Volver
 board-shown = { $n } del tablero
+board-unread = Ahora no se puede leer el tablero. Se vuelve a intentar
+board-unsaved = Aún sin guardar
+board-there = Ya está en el tablero

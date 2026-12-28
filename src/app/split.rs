@@ -8,8 +8,21 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::library::{Library, PaneSource};
 use crate::media::Entry;
-use crate::pane::Pane;
+use crate::pane::{Compared, Pane, PanePreferences};
 use crate::render_images::drop_images;
+
+/// What is added to the numbers of the panes set aside while others have their
+/// places. They follow the library as the rest of those set aside do.
+const LENT: usize = 1000;
+
+/// The panes as they were before they were lent to pictures of the board.
+pub(crate) struct Lent {
+    /// Their places, in the order they stood, and how each shows and plays.
+    panes: Vec<(usize, PanePreferences)>,
+    side: bool,
+    focused: usize,
+    chosen: bool,
+}
 
 /// A pane taken away, with its pictures and its video closed.
 pub(crate) struct SetAside {
@@ -152,21 +165,9 @@ impl Rosier {
             // `save_video_places`).
             self.note_video_places();
         }
-        for mut p in self.panes.split_off(n.min(self.panes.len())) {
-            drop_images(p.take_images(), cx);
+        for p in self.panes.split_off(n.min(self.panes.len())) {
             let place = p.place;
-            // Sought in private mode, it stands where nobody is to know, also after
-            // the mode.
-            let private = self.private && p.video.is_some();
-            match SetAside::of(p, &self.lib).map(|mut aside| {
-                if private {
-                    aside.pane.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
-                }
-                aside
-            }) {
-                Some(aside) => self.set_aside.insert(place, aside),
-                None => self.set_aside.remove(&place),
-            };
+            self.put_aside(p, place, cx);
         }
         if self.panes.len() < n {
             self.more_panes(n);
@@ -179,6 +180,96 @@ impl Rosier {
             self.set_focus(empty);
         }
         self.show_panes(cx);
+    }
+
+    /// Closes pane `p` and keeps it as number `key` of those set aside.
+    fn put_aside(&mut self, mut p: Pane, key: usize, cx: &mut Context<Self>) {
+        drop_images(p.take_images(), cx);
+        // Sought in private mode, it stands where nobody is to know, also after
+        // the mode.
+        let private = self.private && p.video.is_some();
+        let Some(mut aside) = SetAside::of(p, &self.lib) else {
+            self.set_aside.remove(&key);
+            return;
+        };
+        if private {
+            aside.pane.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
+        }
+        self.set_aside.insert(key, aside);
+    }
+
+    /// What pane `ix` was opened with from the board, while it is on that file.
+    pub(crate) fn compared(&self, ix: usize) -> Option<&Compared> {
+        let p = self.panes.get(ix)?;
+        let path = self.lib.path(p.current()?)?;
+        p.compared.as_ref().filter(|c| c.path == path)
+    }
+
+    /// Lends all panes to pictures of the board, with none of their own left in
+    /// them. What was there comes back with `panes_back`, also those a smaller split
+    /// had taken away.
+    pub(super) fn lend_panes(&mut self, cx: &mut Context<Self>) -> Lent {
+        self.close_loupe(cx);
+        self.forget_over_panes();
+        self.picking_for = None;
+        if self.screen == Screen::Split || self.pip.is_some() {
+            self.note_video_places();
+        }
+        self.opening.clear();
+        self.set_aside = std::mem::take(&mut self.set_aside).into_iter().map(|(k, a)| (k + LENT, a)).collect();
+        let mut panes = Vec::new();
+        for p in std::mem::take(&mut self.panes) {
+            let place = p.place;
+            panes.push((place, p.preferences()));
+            self.put_aside(p, place + LENT, cx);
+        }
+        self.panes = vec![Pane::at_place(0)];
+        let lent = Lent { panes, side: self.split_side, focused: self.focused, chosen: self.split_chosen };
+        self.set_focus(0);
+        lent
+    }
+
+    /// Empties the panes that are lent, for other pictures of the board.
+    pub(super) fn empty_lent_panes(&mut self, cx: &mut Context<Self>) {
+        self.close_loupe(cx);
+        self.forget_over_panes();
+        self.picking_for = None;
+        self.opening.clear();
+        for mut p in std::mem::take(&mut self.panes) {
+            drop_images(p.take_images(), cx);
+        }
+        self.set_aside.retain(|k, _| *k >= LENT);
+        self.panes = vec![Pane::at_place(0)];
+        self.set_focus(0);
+    }
+
+    /// Puts the panes back as they were when they were lent.
+    pub(super) fn panes_back(&mut self, lent: Lent, cx: &mut Context<Self>) {
+        self.empty_lent_panes(cx);
+        self.panes = Vec::new();
+        for (place, preferences) in lent.panes {
+            let pane = match self.set_aside.remove(&(place + LENT)) {
+                Some(aside) => aside.come_back(&self.lib, self.private),
+                None => {
+                    let mut empty = Pane::at_place(place);
+                    empty.restore_preferences(preferences);
+                    empty
+                }
+            };
+            self.panes.push(pane);
+        }
+        self.set_aside = std::mem::take(&mut self.set_aside).into_iter().map(|(k, a)| (k - LENT, a)).collect();
+        (self.split_side, self.split_chosen) = (lent.side, lent.chosen);
+        self.set_focus(lent.focused.min(self.panes.len() - 1));
+    }
+
+    /// Lets go of what the panes had before they were lent, as something else was
+    /// opened in them since.
+    pub(super) fn keep_what_opened(&mut self) {
+        if self.boards.before.is_some() && self.panes.iter().all(|p| p.compared.is_none()) {
+            self.boards.before = None;
+            self.set_aside.retain(|k, _| *k < LENT);
+        }
     }
 
     /// Goes up to `n` panes.

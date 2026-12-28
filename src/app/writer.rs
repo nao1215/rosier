@@ -24,6 +24,15 @@ impl Writer {
     }
 
     pub(super) fn give(&mut self, given: Given) {
+        // A board is given whole, so that the last of several that wait is all of
+        // them. A drive that is away for hours does not have one for every change.
+        if let (Mark::Board(id, _, known), _) = &given
+            && let Some((Mark::Board(last, ..), _)) = self.waiting.back()
+            && last == id
+        {
+            self.waiting.pop_back();
+            known.wrote();
+        }
         self.waiting.push_back(given);
     }
 
@@ -37,12 +46,19 @@ impl Writer {
     pub(super) fn save(&mut self) -> Vec<String> {
         let mut wrong = Vec::new();
         while let Some((mark, file)) = self.waiting.pop_front() {
-            let Err(e) = self.save_one(&mark, file.as_ref()) else { continue };
+            let done = self.save_one(&mark, file.as_ref());
+            let again = done.as_ref().is_err_and(passes);
+            if let Mark::Board(_, _, known) = &mark
+                && !again
+            {
+                known.wrote();
+            }
+            let Err(e) = done else { continue };
             wrong.push(format!("{e:#}"));
             // Opened again for the next one: the database may have been busy, or
             // moved.
             self.conn = None;
-            if passes(&e) {
+            if again {
                 self.waiting.push_front((mark, file));
                 // Those who wait for the saves are not held up by it.
                 self.waiting.retain(|(mark, _)| {
@@ -84,7 +100,7 @@ impl Writer {
             Mark::Recent(path, at) => db::set_recent(c, path, *at),
             Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
             Mark::ForgetPrompts => db::forget_prompts(c),
-            Mark::Board(id, board) => db::boards::save(c, *id, board),
+            Mark::Board(id, board, known) => db::boards::save(c, *id, board, known),
             Mark::BoardName(id, name) => db::boards::rename(c, *id, name),
             Mark::BoardGone(id) => db::boards::delete(c, *id),
             Mark::Saved(tell) => {

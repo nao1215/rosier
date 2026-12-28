@@ -997,6 +997,11 @@ impl Rosier {
             }))
             .child(
                 button("layout")
+                    // A pen that is not felt before it touches has no pointer over it.
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.layout_open = true;
+                        cx.notify();
+                    }))
                     .child(icon(now, 16.0, if on && self.split() > 1 { theme::accent() } else { theme::text() }))
                     .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
             )

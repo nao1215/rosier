@@ -185,8 +185,7 @@ fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<
         conn.prepare_cached(&format!("UPDATE {table} SET path = ?2 WHERE path = ?1"))?
             .execute(params![path_blob(old), path_blob(new)])?;
     }
-    conn.prepare_cached("UPDATE board_item SET path = ?2 WHERE path = ?1")?
-        .execute(params![path_blob(old), path_blob(new)])?;
+    super::boards::renamed(conn, old, new)?;
     let follow = |table: &str, was: &Path, now: &Path| -> Result<()> {
         conn.prepare_cached(&format!("UPDATE OR REPLACE {table} SET path = ?2 WHERE path = ?1"))?
             .execute(params![path_blob(was), path_blob(now)])?;

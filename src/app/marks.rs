@@ -65,6 +65,9 @@ pub(super) fn note_place(
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
     let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
+    if lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.path == path)) {
+        return None;
+    }
     // A seek settles some milliseconds from where it was sent.
     if p.noted_place.is_some_and(|(at, was)| (at - pos).abs() < 0.1 && was == finished) {
         return None;
@@ -172,7 +175,7 @@ impl Rosier {
         for ix in 0..self.panes.len() {
             let p = &self.panes[ix];
             let (Some(book), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed || p.opened_private {
+            if !p.resumed || p.opened_private || self.compared(ix).is_some() {
                 continue;
             }
             let (b, n, page) = (book.entry, book.len(), p.page);
