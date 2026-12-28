@@ -801,6 +801,7 @@ impl BoardView {
             "n" if !looking => self.note(window, cx),
             "delete" | "backspace" if !looking => self.take_off(cx),
             "p" if !looking => self.open_in_panes(cx),
+            "a" if !looking => self.tidy(window, cx),
             "space" => self.play_picked(cx),
             "r" if !looking => self.turn(if m.shift { 3 } else { 1 }, cx),
             "h" if m.shift && !looking => self.turn(crate::turn::MIRROR, cx),
@@ -881,6 +882,20 @@ impl BoardView {
             return self.say("board.closed", cx);
         }
         self.on_board(|b| b.board.toggle_gray(&b.picked), cx);
+    }
+
+    /// Lines up the pictures picked, or all of them when nothing is, which are then all
+    /// in view.
+    fn tidy(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let b = &self.rosier.read(cx).boards;
+        if b.board.locked {
+            return self.say("board.closed", cx);
+        }
+        let all = b.picked.is_empty();
+        self.on_board(|b| b.board.tidy((!all).then_some(&b.picked)), cx);
+        if all {
+            self.show_all(window, cx);
+        }
     }
 
     fn take_off(&mut self, cx: &mut Context<Self>) {
@@ -1137,7 +1152,7 @@ impl Render for BoardView {
                     .children(note_bar)
                     .children(self.drop_hint(cx))
                     .children(says)
-                    .when(awake, |d| d.children(self.picked_bar(cx)))
+                    .when(awake, |d| d.children(self.picked_bar(cx)).children(self.tidy_bar(cx)))
                     // A narrow window has room for one of the two.
                     .when(awake && some && b.looking.is_none() && (plane.0 > 480.0 || b.picked.is_empty()), |d| {
                         d.child(self.zoom_bar(cx))
