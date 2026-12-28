@@ -137,7 +137,7 @@ pub fn line_of(path: &Path) -> Option<&'static Line> {
             // Every disk does in the tests, so that they go the longer way on any
             // computer.
             let line = (cfg!(test) || spins(&disk)).then(|| &*Box::leak(Box::new(Line::new())));
-            log::info!("the disk {disk} of {} {}", folder.display(), if line.is_some() { "spins" } else { "does not" });
+            log::info!("the disk {disk} {}", if line.is_some() { "spins" } else { "does not" });
             disks.push((disk, line));
             line
         }

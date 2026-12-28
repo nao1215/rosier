@@ -338,10 +338,10 @@ impl Rosier {
             // Replaced while it was read (a copy heard of half written):
             // the answer is for the old file. The new one is read in turn.
             if self.lib.unchanged_with_id(&e).is_none() {
-                log::info!("lengths: {} changed while read, answer {d:?} left out", e.path.display());
+                log::info!("lengths: {} changed while read, answer {d:?} left out", self.name_in_log(&e.path));
                 continue;
             }
-            log::info!("lengths: {} is {d:?}", e.path.display());
+            log::info!("lengths: {} is {d:?}", self.name_in_log(&e.path));
             match d {
                 Ok(d) => self.lib.set_duration(e.id, d),
                 Err(away) => self.reading.failed.note(Part::Length, &e, away),

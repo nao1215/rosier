@@ -627,6 +627,10 @@ impl Rosier {
     pub(crate) fn show_ready(&mut self, ix: usize, r: Ready, cx: &mut Context<Self>) {
         #[cfg(feature = "devtools")]
         crate::optrace::decoded(self, ix, &r);
+        // For packaging/macos/check-open.sh.
+        if let Some(path) = self.lib.path(r.entry) {
+            log::info!("shows {}", self.name_in_log(path));
+        }
         let pane = &mut self.panes[ix];
         // A picture new on screen that says it is a 360° one (a sharper
         // decode of the same picture keeps the mode the user chose). Only
@@ -637,10 +641,6 @@ impl Rosier {
             && pane.layout.is_none()
             && r.full.0 == r.full.1 * 2;
         pane.shown = Some(r.entry);
-        // For packaging/macos/check-open.sh.
-        if let Some(path) = self.lib.path(r.entry) {
-            log::info!("shows {}", path.display());
-        }
         pane.decoded_long = r.long;
         pane.frame_long = r.long;
         pane.full = r.full;
