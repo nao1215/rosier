@@ -162,7 +162,7 @@ fn copy_old_library(old: &[PathBuf], new: &Path) -> Result<()> {
     copying.lock()?;
     // Another viewer may have copied it while this one waited.
     let Some(from) = crate::dirs::old_library(old, new) else { return Ok(()) };
-    let _old_lock = database_lock(&from.join("rosier.db"), false)
+    let _old_lock = database_lock(&from.join("rosier.db"))
         .map_err(|_| anyhow::anyhow!("an older rosier has it open in {}", from.display()))?;
     crate::dirs::copy_library(&from, new)?;
     eprintln!("rosier: copied the library from {} to {}", from.display(), new.display());
@@ -207,16 +207,19 @@ impl Drop for Lock {
     }
 }
 
-/// Takes the lock of the database `db`, shared or for one alone, and fails with
-/// exit code 4 when another rosier holds it.
-///
-/// Keep the lock for the whole GUI session or CLI write. Never unlink it.
-pub fn database_lock(db: &Path, shared: bool) -> Result<Lock> {
+/// The file that says who has the database `db`.
+fn lock_file(db: &Path) -> Result<File> {
     let path = lock_path(db)?;
     std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
-    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-    let result = if shared { file.try_lock_shared() } else { file.try_lock() };
-    match result {
+    Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
+}
+
+/// Takes the lock of the database `db` for one alone, and fails with exit code 4 when another rosier holds it.
+///
+/// Keep the lock for the whole GUI session or CLI write. Never unlink it.
+pub fn database_lock(db: &Path) -> Result<Lock> {
+    let file = lock_file(db)?;
+    match file.try_lock() {
         Ok(()) => Ok(Lock(file)),
         Err(TryLockError::WouldBlock) => Err(failure(4, "close rosier before running this command: lock is held")),
         Err(TryLockError::Error(e)) => Err(e.into()),
@@ -231,12 +234,7 @@ pub fn database_lock(db: &Path, shared: bool) -> Result<Lock> {
 /// added in private mode and left there when it was killed. A second one does
 /// not, as they may be the first's, still shown in it.
 pub fn viewer_lock(db: &Path) -> Option<Lock> {
-    let open = || -> Result<File> {
-        let path = lock_path(db)?;
-        std::fs::create_dir_all(path.parent().context("lock has no parent")?)?;
-        Ok(OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?)
-    };
-    let file = match open() {
+    let file = match lock_file(db) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("rosier: database lock: {e:#}");
@@ -533,7 +531,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
     } else {
         command.paths.clone()
     };
-    let _lock = database_lock(path, false)?;
+    let _lock = database_lock(path)?;
     if command.name != "add" && !path.try_exists()? {
         if command.name == "scan" && paths.is_empty() {
             return Ok(Output::new(&["path", "added", "changed", "missing", "error"]));
@@ -764,10 +762,11 @@ mod tests {
         let db = root.join("library.db");
         let alias = root.join("alias.db");
         std::os::unix::fs::symlink("library.db", &alias).unwrap();
-        let guard = database_lock(&alias, true).unwrap();
+        let guard = Lock(lock_file(&alias).unwrap());
+        guard.0.try_lock_shared().unwrap();
         std::fs::write(&db, []).unwrap();
         assert!(gui_running(&db).unwrap());
-        assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
+        assert_eq!(exit_code(&database_lock(&db).unwrap_err()), 4);
         drop(guard);
         assert!(!gui_running(&alias).unwrap());
     }
@@ -776,7 +775,7 @@ mod tests {
     fn the_viewer_waits_for_a_writing_command_then_shares_the_lock() {
         let root = crate::test_dir::TempDir::new("viewer-lock");
         let db = root.join("library.db");
-        let writer = database_lock(&db, false).unwrap();
+        let writer = database_lock(&db).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let path = db.clone();
         let viewer = std::thread::spawn(move || {
@@ -790,7 +789,7 @@ mod tests {
         let held = viewer.join().unwrap();
         assert!(held.is_some());
         assert!(gui_running(&db).unwrap());
-        assert_eq!(exit_code(&database_lock(&db, false).unwrap_err()), 4);
+        assert_eq!(exit_code(&database_lock(&db).unwrap_err()), 4);
         drop(held);
     }
 
@@ -812,7 +811,7 @@ mod tests {
         drop(next);
         // Also when a command is writing as it starts.
         crate::db::add_source_in(&conn, &root.join("secret"), true).unwrap();
-        let writer = database_lock(&db, false).unwrap();
+        let writer = database_lock(&db).unwrap();
         let path = db;
         let waiting = std::thread::spawn(move || viewer_lock(&path));
         std::thread::sleep(std::time::Duration::from_millis(100));

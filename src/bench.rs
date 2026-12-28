@@ -302,7 +302,7 @@ fn index(root: &Path) -> Result<()> {
     use crate::db;
     use std::time::Instant;
     let db_path = crate::cli::database_path();
-    let _lock = crate::cli::database_lock(&db_path, false)?;
+    let _lock = crate::cli::database_lock(&db_path)?;
     let mut conn = db::open(&db_path)?;
     db::add_source(&conn, root)?;
     for src in db::sources(&conn)? {
