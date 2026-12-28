@@ -836,3 +836,22 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     assert_eq!(h.read(|r| (r.lib.sources.len(), r.lib.excluded.clone())), (1, vec![]));
 }
+
+/// The log names the files that are opened, but none seen in private mode or in a folder of it.
+#[gpui::test]
+fn the_log_names_nothing_private(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let public = h.read(|r| r.lib.path(0).unwrap().to_path_buf());
+    let name = |h: &mut Harness, path: &Path| h.read(|r| r.name_in_log(path));
+    assert_eq!(name(&mut h, &public), public.display().to_string());
+    let secret = h._dir.0.join("Secret");
+    picture(&secret.join("a.png"), 20, 30, 1);
+    let secret = secret.canonicalize().unwrap();
+    h.keys("ctrl-shift-n");
+    assert_eq!(name(&mut h, &public), "a private file");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.keys("ctrl-shift-n");
+    assert_eq!(name(&mut h, &secret.join("a.png")), "a private file");
+    assert_eq!(name(&mut h, &public), public.display().to_string());
+}

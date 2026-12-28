@@ -1501,6 +1501,11 @@ impl Rosier {
         crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
     }
 
+    /// What the log says for the file at `path`. Nothing seen in private mode is named there.
+    pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
+        if self.private || self.in_private_source(path) { "a private file".into() } else { path.display().to_string() }
+    }
+
     /// Whether the file at `path` is in a folder added in private mode. What is
     /// made of it stays off the disk after the mode too, as the folder is
     /// forgotten on quit.

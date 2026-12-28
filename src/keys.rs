@@ -90,18 +90,6 @@ impl Rosier {
                 return;
             }
         }
-        // For the E2E shots where keys came in and changed nothing (macOS,
-        // the library after a sidebar click): what could have held them.
-        log::info!(
-            "key {key} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
-            self.screen,
-            self.show_help,
-            self.settings_window.is_some(),
-            self.confirm_remove.is_some(),
-            self.layout_open,
-            self.pane_menu,
-            self.top_more
-        );
         // Letters typed in the search box are its text, not shortcuts.
         // The box handles its own keys (Esc, Enter) before this.
         // A dialog opened while the box had the keys takes them back.
@@ -119,6 +107,21 @@ impl Rosier {
                 }
                 return;
             }
+        }
+        // For the E2E shots where keys came in and changed nothing (macOS,
+        // the library after a sidebar click): what could have held them. What is typed
+        // into a box, such as a password in the settings, is in no log.
+        if self.focus.is_focused(window) {
+            log::info!(
+                "key {key} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
+                self.screen,
+                self.show_help,
+                self.settings_window.is_some(),
+                self.confirm_remove.is_some(),
+                self.layout_open,
+                self.pane_menu,
+                self.top_more
+            );
         }
         // Over whatever is open, but not while a letter goes into a box.
         if crate::ui_lock::is_lock_key(&ev.keystroke) && self.focus.is_focused(window) {
