@@ -15,6 +15,7 @@ use crate::test_dir::TempDir;
 
 mod aside;
 mod board;
+mod board_collect;
 mod board_rough;
 mod book_strip;
 mod books;
@@ -133,6 +134,10 @@ impl Harness {
         old.update(|window, _| window.remove_window());
         // What the closing window gave to be saved is written first, as
         // quitting waits for it.
+        old.run_until_parked();
+        // Pictures wait for a frame or a timer to be let go of. No frame comes any more, and
+        // the clock of the tests stands still, so each rosier closed left its own behind.
+        old.executor().advance_clock(Duration::from_secs(5));
         old.run_until_parked();
         dir
     }
