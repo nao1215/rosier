@@ -204,6 +204,12 @@ fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
     Entry { id, path, kind, size: was.size, mtime: was.mtime, mtime_ns: was.mtime_ns }
 }
 
+/// Whether the book `e`, renamed in case, is what it was then. The names of a RAR set's
+/// volumes are in its nanoseconds (see `media::entry_in_folder`), and change with its folder's.
+pub fn same_set(was: media::Version, e: &Entry) -> bool {
+    e.kind == Kind::Book && (was.size, was.mtime) == (e.size, e.mtime)
+}
+
 /// `item.missing` of a file deleted while its source folder was there.
 const GONE: i64 = 1;
 /// `item.missing` of a file whose source folder, or the drive below it that
@@ -373,10 +379,7 @@ fn note_found(
             }
             Some((id, was, missing)) => {
                 let missing = missing != 0;
-                // The names of a RAR set's volumes are in its nanoseconds (see
-                // `media::entry_in_folder`), and change with a folder's.
-                let same_file = renamed && (was.size, was.mtime) == (e.size, e.mtime);
-                let edited = !same_file && !was.same_as(e.version());
+                let edited = !(was.same_as(e.version()) || renamed && same_set(was, e));
                 if edited || missing {
                     update.execute(params![id, kind, size, mtime, ns])?;
                     stats.changed += 1;

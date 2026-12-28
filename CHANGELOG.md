@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A picture you turn while the viewer is still reading it ahead is shown turned.
 - Transparent parts of an AVIF or HEIC picture show the checkerboard, as in other pictures.
 - A comic whose cover is transparent keeps the same tile after a restart.
-- An EPUB whose chapters each hold several pages in one document shows all of them.
+- An EPUB whose chapters each hold several pages in one document shows all of them. A bookmark you set in one before may now be on an earlier page.
 - A Canon CR3 photo taken upright is shown upright when its preview does not say so.
 - A turned PNG in a comic no longer counts as a wide page, which cut it in half.
 - An animated WebP of 60 frames a second plays at its own speed. It played at 10.

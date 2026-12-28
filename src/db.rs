@@ -19,7 +19,7 @@ pub mod boards;
 mod scan;
 #[cfg(test)]
 pub(crate) use scan::sync_source_with;
-pub use scan::{SyncStats, add_file, sync_source};
+pub use scan::{SyncStats, add_file, same_set, sync_source};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS source (
