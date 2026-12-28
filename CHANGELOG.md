@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A folder inside one you added in private mode stays, with its stars and bookmarks, if you add it to the library afterwards. It used to go with the outer folder when rosier quit.
+- With two rosier windows open, a finished mark you take off in one no longer comes back when you read on in the other.
+- With two windows open, bookmarks and stars stay with a file renamed in case only, on Windows and macOS.
+- A folder added to the library in one window shows in the other after its next rescan. Stars given to its files there used to be lost.
+- With two windows open, a book deleted and replaced by another of the same name starts without the old one's bookmarks in both.
+
 ## [0.24.0] - 2026-12-28
 
 ### Added
