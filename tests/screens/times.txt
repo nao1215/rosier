@@ -8,6 +8,7 @@ avifbook 7 7 8 9
 board 298 268 306 306
 boardcollect 25 20 28 28
 boardhurry 60 55 60 60
+boardlist 30 28 34 34
 book 49 28 34 35
 bookflip 27 19 20 21
 bookmarks 53 27 31 32

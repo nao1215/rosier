@@ -32,9 +32,9 @@ settling:
   stable_for: 400ms
   timeout: 60s
 scenarios:
-  # A file copied elsewhere is pasted under the pointer, beside a picture of the library.
-  # The path is copied in the search box, as kago has no clipboard of its own. Then the
-  # download is deleted, and the board still has its picture after a restart.
+  # A picture copied in a browser and a file copied in a file manager are pasted where the
+  # pointer is, beside a picture of the library. Then the file is deleted, and the board
+  # still has both after a restart.
   - name: boardcollect-paste
     steps:
       # The window takes keys once it has been clicked, here on its title bar.
@@ -43,18 +43,16 @@ scenarios:
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - exec: {command: 'mkdir Downloads && cp lib/pic_03.jpg Downloads/owl.jpg', shell: true}
-      - key: cmdorctrl-f
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - type: "${workdir}/Downloads/owl.jpg"
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - key: cmdorctrl-a
-      - key: cmdorctrl-c
-      - key: esc
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - drag: [268, "${top} + 98", 820, "${top} + 220"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [1050, "${top} + 420"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - clipboard: {files: [Downloads/owl.jpg]}
+      - key: cmdorctrl-v
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [860, "${top} + 560"]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - clipboard: {image: copied.png}
       - key: cmdorctrl-v
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [1240, "${top} + 60"]
