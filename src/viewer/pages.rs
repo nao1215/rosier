@@ -1,7 +1,7 @@
 //! Book view, which shows the pages of a book, or a folder's pictures, one or
 //! two at a time, with bookmarks and the pairs the user moved.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
@@ -19,6 +19,9 @@ use crate::render_images::drop_images;
 pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> crate::pane::BookKey {
     (pages.iter().map(|e| e.path.clone()).collect(), rtl, long, crop)
 }
+
+/// How many small pictures of pages are kept before those of closed books go.
+const PAGE_PICTURES: usize = 300;
 
 impl Rosier {
     /// Shows pane `ix`'s book view, if it is in one, from the views decoded
@@ -491,23 +494,45 @@ impl Rosier {
         let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
         let entry = crate::book::page_entry(&self.lib.entries[book.entry], name);
-        if self.bookmark_thumbs.contains_key(&entry.path) {
+        if !self.wants_page_picture(&entry.path, cx) {
             return;
         }
-        self.bookmark_thumbs.insert(entry.path.clone(), None);
         // In private mode the picture stays in memory.
         let keep = !self.private && !self.panes[ix].opened_private && !self.in_private_source(&entry.path);
         cx.spawn(async move |this, cx| {
-            let work = entry.clone();
-            let made =
-                cx.background_executor().spawn(async move { crate::thumb::make_kept(&work, 96, keep).ok() }).await;
-            let image = made.and_then(crate::render_images::to_render_image);
-            let _ = this.update(cx, |this, cx| {
-                this.bookmark_thumbs.insert(entry.path, image);
-                cx.notify();
-            });
+            Self::make_page_picture(&this, entry, keep, cx).await;
         })
         .detach();
+    }
+
+    /// Whether the small picture of the page at `path` is still to be made, which it is
+    /// from now on. With many, those of the books that no pane has open go.
+    fn wants_page_picture(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        if self.bookmark_thumbs.contains_key(path) {
+            return false;
+        }
+        if self.bookmark_thumbs.len() >= PAGE_PICTURES {
+            let books = self.panes.iter().filter_map(|p| p.book.as_ref());
+            let open: Vec<PathBuf> = books.filter_map(|b| self.lib.path(b.entry)).map(Path::to_path_buf).collect();
+            let gone = self.bookmark_thumbs.extract_if(|page, _| !open.iter().any(|b| page.starts_with(b)));
+            drop_images(gone.filter_map(|(_, image)| image).collect(), cx);
+        }
+        self.bookmark_thumbs.insert(path.to_path_buf(), None);
+        true
+    }
+
+    async fn make_page_picture(this: &gpui::WeakEntity<Self>, page: Entry, keep: bool, cx: &mut gpui::AsyncApp) {
+        let work = page.clone();
+        let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
+        let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
+        let _ = this.update(cx, |this, cx| {
+            // Let go of meanwhile, it is made again when it is asked for.
+            if let Some(place) = this.bookmark_thumbs.get_mut(&page.path) {
+                let old = std::mem::replace(place, image);
+                drop_images(old.into_iter().collect(), cx);
+            }
+            cx.notify();
+        });
     }
 
     /// Reads the table of contents of the book at `path`, open with its own
@@ -557,32 +582,22 @@ impl Rosier {
         let contents = book.contents().clone();
         cx.spawn(async move |this, cx| {
             for k in near {
-                let next = this.update(cx, |this, _| {
+                let next = this.update(cx, |this, cx| {
                     let book = this.panes.get(ix)?.book.as_ref()?;
                     if !this.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;
                     let page = crate::book::page_entry(this.lib.entries.get(book.entry)?, name);
-                    let new = !this.bookmark_thumbs.contains_key(&page.path);
-                    if new {
-                        this.bookmark_thumbs.insert(page.path.clone(), None);
-                    }
-                    Some(new.then_some(page))
+                    Some(this.wants_page_picture(&page.path, cx).then_some(page))
                 });
                 let page = match next {
                     Ok(Some(Some(page))) => page,
                     Ok(Some(None)) => continue,
                     _ => return,
                 };
-                let work = page.clone();
                 // Not kept on disk: there can be hundreds.
-                let made = async move { crate::thumb::make_kept(&work, 96, false).ok() };
-                let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
-                let _ = this.update(cx, |this, cx| {
-                    this.bookmark_thumbs.insert(page.path, image);
-                    cx.notify();
-                });
+                Self::make_page_picture(&this, page, false, cx).await;
             }
         })
         .detach();
