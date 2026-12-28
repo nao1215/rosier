@@ -856,6 +856,8 @@ impl Rosier {
         }
         self.panes[ix].turning = Some(entry.path.clone());
         let q = crate::turn::turn(&entry.path, by);
+        // Read ahead as its tile was pressed, it has the turn before.
+        self.early.take_if(|e| e.is_of(&entry));
         self.save(crate::app::Mark::Turn(entry.path.clone(), q));
         crate::thumb::forget(&entry);
         // A quarter turn swaps its sides in the justified grid, and what the
