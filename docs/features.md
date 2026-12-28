@@ -11,6 +11,20 @@ title: What rosier does
 - Panes can zoom and pan together, and share settings and steps, when you ask for it.
 - An empty pane offers the folders and books you opened last.
 
+## Board
+
+G opens a board beside the library. Drag pictures, videos and books onto it, and they stay there while you look at other files.
+
+- Put a picture anywhere and drag a corner to size it. Ctrl + click picks several, and so does a drag from empty space. Tidy up lines them up in rows.
+- Compare opens two to four picked pictures in the panes, and Back returns to the board. Look closer (Enter) shows one of them large.
+- Sticky notes (N) come in five colors or as text alone. A note on a picture moves with it.
+- Videos play on the board, and comics and PDFs turn their pages there.
+- Move the board to a window of its own to keep it above other apps. Drag it back to the right edge of the main window to put it beside the library again. On Wayland, use the button for that.
+- The padlock (Z) keeps everything in place.
+- You can keep several boards. rosier saves them as you go and brings them back as you left them.
+- Only what is in the library goes on a board. A board holds no copies, so a file that is gone leaves an empty frame until it is back or you point to it.
+- Private mode has an empty board of its own, which is gone when the mode ends.
+
 ## Pictures
 
 | | |
