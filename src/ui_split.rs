@@ -751,6 +751,7 @@ impl Rosier {
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
             .child(self.layout_button(cx))
+            .child(self.board_buttons(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
             .when(self.split() > 1 && !narrow, |d| d.child(sync_btn(cx)))
@@ -880,6 +881,32 @@ impl Rosier {
         )
     }
 
+    /// The board, one press away from what is on screen. The plus puts that on it, of
+    /// every pane.
+    fn board_buttons(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let color = if self.board_open() { theme::accent() } else { theme::text() };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(
+                button("top-board")
+                    .tooltip(crate::ui::tip(format!("{} (G)", t("board.open"))))
+                    .child(icon(Icon::Board, 16.0, color))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_board(cx))),
+            )
+            .child(
+                button("top-board-add")
+                    .tooltip(crate::ui::tip(if self.split() > 1 {
+                        t("board.add-panes").to_string()
+                    } else {
+                        format!("{} (Shift+G)", t("board.add"))
+                    }))
+                    .child(icon(Icon::Plus, 14.0, theme::text()))
+                    .on_click(cx.listener(|this, _, _, cx| this.panes_to_board(cx))),
+            )
+    }
+
     /// The layout button of the top bar. It shows the current layout's icon,
     /// and under the pointer the four layouts open below it.
     fn layout_button(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -910,32 +937,6 @@ impl Rosier {
                 )
                 .into_any_element()
         });
-        let row = |id: &'static str, label: &'static str, key: &str| {
-            crate::ui_menus::menu_row(id.into(), t(label).to_string(), false).child(crate::ui::keycap(key))
-        };
-        let board = div()
-            .mt_1()
-            .pt_1()
-            .border_t_1()
-            .border_color(theme::line())
-            .child(row("layout-board", "board.open", "G").on_click(cx.listener(|this, _, _, cx| {
-                this.layout_open = false;
-                this.open_board(cx);
-            })))
-            .child(row("layout-board-add", "board.add", "⇧G").on_click(cx.listener(|this, _, _, cx| {
-                this.layout_open = false;
-                this.pane_to_board(this.focused, cx);
-            })))
-            .when(self.split() > 1, |d| {
-                d.child(
-                    crate::ui_menus::menu_row("layout-board-all".into(), t("board.add-panes").to_string(), false)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.layout_open = false;
-                            this.panes_to_board(cx);
-                        })),
-                )
-            })
-            .into_any_element();
         let menu = self.layout_open.then(|| {
             div()
                 .id("layout-menu")
@@ -978,7 +979,6 @@ impl Rosier {
                                     }))
                                     .into_any_element()
                             })
-                            .chain(std::iter::once(board))
                             .chain(sync),
                     ),
                 )

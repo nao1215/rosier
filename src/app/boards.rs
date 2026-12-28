@@ -369,7 +369,7 @@ impl Rosier {
     /// Board `id` from the database.
     fn read_board(&self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
         let (board, known) = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
-        let name = self.boards.list.iter().find(|b| b.id == id).map(|b| b.name.clone()).unwrap_or_default();
+        let name = self.boards.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
         Ok(Put { name, board, known: Arc::new(known) })
     }
 
@@ -844,17 +844,12 @@ impl Rosier {
             self.kind = crate::library::KindFilter::All;
             self.orientation = crate::library::Orientation::All;
             self.set_scope(Scope::All, cx);
-            if let (Some(main), search, me) = (self.main_window, self.search.clone(), cx.entity()) {
+            // The box is emptied after. What it says of that is no news then, which
+            // would select nothing.
+            self.query = crate::query::Query::new("");
+            if let (Some(main), search) = (self.main_window, self.search.clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
-                    // Once the library has heard of it, which selects nothing.
-                    app.defer(move |app| {
-                        me.update(app, |this, cx| {
-                            this.recompute_shown();
-                            this.select(i);
-                            cx.notify();
-                        });
-                    });
                 });
             }
         }
