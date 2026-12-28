@@ -147,10 +147,7 @@ impl BoardView {
                     cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                         this.name_is_written(cx);
                         this.held_at = Some(ev.position);
-                        // gpui's test windows cannot be moved.
-                        if !cfg!(test) {
-                            window.start_window_move();
-                        }
+                        crate::ui::move_window(window);
                     }),
                 )
                 // On Windows the system moves it by this.

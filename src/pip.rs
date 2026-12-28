@@ -319,7 +319,7 @@ impl Render for PipView {
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 // gpui's test windows cannot be moved.
                 if !cfg!(test) {
-                    window.start_window_move();
+                    crate::ui::move_window(window);
                 }
             })
             .on_click(|ev, window, _| {

@@ -607,7 +607,8 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/book.cbz");
     crate::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
+    // Read to the end, as what that finds takes the place of the marks here.
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.indexing)).unwrap();
     let id = h.read(|r| r.lib.entries[i].id);
     let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 5, finished: true };
     h.update(|r, _| r.lib.watch.insert(id, read));
