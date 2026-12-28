@@ -52,14 +52,14 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: empty
       # The last tile of each row is beside the board's window.
-      - move: [1200, "${top} + 150"]
-      - click: [1243, "${top} + 63"]
+      - move: [1200, 186]
+      - click: [1243, 99]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 399"]
-      - click: [1243, "${top} + 312"]
+      - move: [1200, 435]
+      - click: [1243, 348]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 648"]
-      - click: [1243, "${top} + 561"]
+      - move: [1200, 684]
+      - click: [1243, 597]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # G gives the keys to the board's window again.
       - key: g
@@ -141,14 +141,14 @@ scenarios:
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The last tile of each row is beside the board's window.
-      - move: [1200, "${top} + 150"]
-      - click: [1243, "${top} + 63"]
+      - move: [1200, 186]
+      - click: [1243, 99]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 399"]
-      - click: [1243, "${top} + 312"]
+      - move: [1200, 435]
+      - click: [1243, 348]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 648"]
-      - click: [1243, "${top} + 561"]
+      - move: [1200, 684]
+      - click: [1243, 597]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # G gives the keys to the board's window again.
       - key: g
@@ -180,14 +180,14 @@ scenarios:
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The last tile of each row is beside the board's window.
-      - move: [1200, "${top} + 150"]
-      - click: [1243, "${top} + 63"]
+      - move: [1200, 186]
+      - click: [1243, 99]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 399"]
-      - click: [1243, "${top} + 312"]
+      - move: [1200, 435]
+      - click: [1243, 348]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 648"]
-      - click: [1243, "${top} + 561"]
+      - move: [1200, 684]
+      - click: [1243, 597]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # G gives the keys to the board's window again.
       - key: g
@@ -226,14 +226,14 @@ scenarios:
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The last tile of each row is beside the board's window.
-      - move: [1200, "${top} + 150"]
-      - click: [1243, "${top} + 63"]
+      - move: [1200, 186]
+      - click: [1243, 99]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 399"]
-      - click: [1243, "${top} + 312"]
+      - move: [1200, 435]
+      - click: [1243, 348]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 648"]
-      - click: [1243, "${top} + 561"]
+      - move: [1200, 684]
+      - click: [1243, 597]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # G gives the keys to the board's window again.
       - key: g
@@ -329,14 +329,14 @@ scenarios:
       - key: g
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The last tile of each row is beside the board's window.
-      - move: [1200, "${top} + 150"]
-      - click: [1243, "${top} + 63"]
+      - move: [1200, 186]
+      - click: [1243, 99]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 399"]
-      - click: [1243, "${top} + 312"]
+      - move: [1200, 435]
+      - click: [1243, 348]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [1200, "${top} + 648"]
-      - click: [1243, "${top} + 561"]
+      - move: [1200, 684]
+      - click: [1243, 597]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # G gives the keys to the board's window again.
       - key: g
