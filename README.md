@@ -129,7 +129,7 @@ More from the same machine:
 
 | Compare photos at the same spot | Narrow many down to one |
 |:--|:--|
-| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
+| <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. A photo of an owl is pasted, and one click lines them all up. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
 
 ### Several at once
 
@@ -152,7 +152,7 @@ More from the same machine:
 | | |
 |:--|:--|
 | Panes | 1, 2 or 4 at once, each with its own folder and slideshow |
-| Board | Pictures, videos and notes laid out freely, beside the library or in a window of its own |
+| Board | Pictures, videos and notes laid out freely, beside the library or in a window of its own. Paste pictures you copy in a browser, and line them all up with one click |
 | Pictures | JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, camera RAW, PSD, Krita, CLIP STUDIO PAINT and more |
 | Small pictures | Sharpened when they fill the screen, if you turn it on |
 | Bursts, RAW and JPEG | One tile for the photos of a burst, and for a RAW file with its JPEG |
