@@ -340,6 +340,9 @@ impl Mark {
     }
 }
 
+/// How long a picture at full size is kept once the view does not need it.
+const FULL_KEPT: Duration = Duration::from_secs(10);
+
 /// See `Rosier::list_shown`.
 type ListShown = (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<crate::library::Dir>, crate::query::Query);
 
@@ -1245,6 +1248,13 @@ impl Rosier {
         }
         if self.boards.playing() {
             self.used(cx);
+        }
+        for p in self.panes.iter_mut().filter(|p| p.full_res.is_some()) {
+            if !away && (p.wants_detail() || p.sphere.is_some()) {
+                p.full_wanted = Instant::now();
+            } else if p.full_wanted.elapsed() >= FULL_KEPT {
+                p.full_res = None;
+            }
         }
         if away {
             return;
@@ -2301,6 +2311,8 @@ impl Rosier {
         self.count_slides_anew();
         self.screen = Screen::Split;
         self.load_waiting_panes(cx);
+        // One zoomed in may have let go of its full size.
+        (0..self.panes.len()).for_each(|ix| self.update_detail(ix, cx));
         self.resume_videos();
         cx.notify();
     }

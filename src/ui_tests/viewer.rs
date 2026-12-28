@@ -1613,3 +1613,35 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     });
     assert!(changed, "it is still {before:?}");
 }
+
+/// A picture at full size goes a while after the view needs it no more, zoomed out or in the
+/// library. Back in the viewer, a view that is still zoomed in has it again.
+#[gpui::test]
+fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("zoomed.png"));
+    image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let later = |h: &mut Harness| {
+        h.update(|r, cx| {
+            r.panes[0].full_wanted = Instant::now() - Duration::from_secs(60);
+            r.tick(cx);
+            r.panes[0].full_res.is_some()
+        })
+    };
+    let there = |r: &Rosier| r.panes[0].full_res.as_ref().map(|_| ());
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    assert!(h.wait_for(there).is_some());
+    assert!(later(&mut h), "it is looked at");
+    h.keys("escape");
+    assert!(h.read(there).is_some(), "not at once");
+    assert!(!later(&mut h), "in the library");
+    h.keys("enter");
+    assert!(h.wait_for(there).is_some(), "still zoomed in");
+    h.update(|r, cx| r.toggle_actual_size(0, cx));
+    h.settle();
+    assert!(!later(&mut h), "zoomed out");
+}

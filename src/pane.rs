@@ -214,6 +214,8 @@ pub struct Pane {
     /// The picture at full size as (entry, pixels), once zooming needs more
     /// than the whole view was decoded at.
     pub full_res: Option<(usize, Arc<crate::pixels::Bgra>)>,
+    /// When that was last of use. It takes 4 bytes a pixel, and goes a while after.
+    pub full_wanted: std::time::Instant,
     /// The entry whose full-size picture is being decoded.
     pub full_res_loading: Option<usize>,
     /// The visible part cut from `full_res` at screen resolution, and which
@@ -559,6 +561,7 @@ impl Pane {
             fade_from: None,
             frames: crate::frames::Frames::default(),
             full_res: None,
+            full_wanted: std::time::Instant::now(),
             full_res_loading: None,
             detail: None,
             detail_busy: false,
