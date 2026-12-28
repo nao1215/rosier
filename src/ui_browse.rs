@@ -686,7 +686,7 @@ impl Rosier {
         let always = [
             is_hidden.then(|| hide_button(i, &file, true, &view)),
             is_fav.then(|| heart(i, &file, true, &view)),
-            (board == Some(true)).then(|| board_button(i, &file, true, &view)),
+            board.map(|on| board_button(i, &file, on, &view)),
         ];
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
@@ -696,7 +696,6 @@ impl Rosier {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
                     .children((!is_fav).then(|| heart(i, &file, false, &view)))
-                    .children((board == Some(false)).then(|| board_button(i, &file, false, &view)))
                     .children(of_continue.then(|| drop_button(i, &file, &view)))
                     .child(name_and_size(&file, named, size))
                     .into_any_element()
@@ -948,9 +947,12 @@ fn hide_button(i: usize, file: &std::rc::Rc<Path>, hidden: bool, view: &gpui::En
 /// The button under the heart while the board is open. A click puts the picture on the
 /// board, or takes it off. It is lit while it is there.
 fn board_button(i: usize, file: &std::rc::Rc<Path>, on: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
-    let mark = icon(Icon::Board, 14.0, if on { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) });
-    tile_button(("tile-board", i), px(8.0), on, mark)
+    // A plus on every picture while the board is open, and a check on those that are
+    // there.
+    let mark = icon(if on { Icon::Check } else { Icon::Plus }, 16.0, gpui::white());
+    tile_button(("tile-board", i), px(8.0), true, mark)
         .top(px(36.0))
+        .when(on, |d| d.bg(theme::media_accent()).hover(|s| s.bg(theme::media_accent_hover())))
         .floats_as(|| format!("tile-board-{i}"))
         .tooltip(crate::ui::tip(t(if on { "board.off" } else { "board.add" })))
         .on_click(on_file(file, view, |this, i, cx| this.toggle_tile_on_board(i, cx)))

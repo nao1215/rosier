@@ -325,7 +325,7 @@ fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     let pages: Vec<_> = b.items().iter().map(|i| i.source.clone().unwrap().page).collect();
     assert_eq!(pages, [Some(12), Some(13), Some(27)]);
     b.h.update(|r, _| r.boards.picked = HashSet::from([3]));
-    b.click("board-panes");
+    b.keys("p");
     let shown = |b: &mut Open| b.h.read(|r| r.sources_of_pane(0)).iter().filter_map(|s| s.page).collect::<Vec<_>>();
     for _ in 0..200 {
         b.h.update(|r, cx| r.tick(cx));
@@ -1257,4 +1257,64 @@ fn three_hundred_pictures_are_one_drop(cx: &mut TestAppContext) {
     b.keys(&["ctrl-z"; 20].join(" "));
     b.keys("ctrl-z");
     assert!(b.items().is_empty());
+}
+
+/// A picture that was moved stays where it was put as others are added, in the window
+/// too. The user saw them "go back", as the view had moved to have them all in the
+/// middle.
+#[gpui::test]
+fn adding_moves_nothing_on_screen(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    more(&mut b);
+    b.put(&["trip/img_0.jpg"]);
+    let at = b.at(1);
+    b.drag(at, (180.0, 150.0));
+    let mut there = vec![(1, b.at(1))];
+    for k in 1..9 {
+        b.put(&[&format!("trip/img_{k}.jpg")]);
+        for (id, was) in &there {
+            assert_eq!(b.at(*id), *was, "picture {id} after {k} more");
+        }
+        let size = b.board.update(|window, _| window.viewport_size());
+        let new = b.at(k + 1);
+        assert!(new.x > px(0.0) && new.x < size.width && new.y > px(42.0) && new.y < size.height, "{new:?}");
+        // Each is put somewhere else.
+        b.drag(new, (-30.0, 20.0 * (k % 3) as f32));
+        there.push((k + 1, b.at(k + 1)));
+        for (id, was) in &mut there {
+            *was = b.at(*id);
+        }
+    }
+}
+
+/// A video plays where it lies, muted at first, and stops as it goes from sight.
+#[gpui::test]
+fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
+    if !crate::mpv::can_load() {
+        return;
+    }
+    let mut b = open(cx);
+    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], None, cx));
+    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    b.click("board-play-1");
+    let plays = |r: &Rosier| r.board_play(1).filter(|p| p.frame.is_some()).map(|p| (p.paused, p.muted));
+    assert_eq!(b.h.wait_for(plays), Some((false, true)));
+    let at = b.at(1);
+    b.board.simulate_mouse_move(at, None, Modifiers::none());
+    b.settle();
+    b.click("board-sound-1");
+    b.keys("space");
+    assert_eq!(b.h.read(plays), Some((true, false)));
+    b.keys("space enter");
+    assert_eq!(b.h.read(plays), Some((false, false)), "it goes on larger");
+    b.keys("escape delete");
+    b.draw();
+    assert!(b.h.read(|r| r.boards.plays.is_empty()));
+    b.keys("ctrl-z");
+    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    b.keys("tab space");
+    assert!(b.h.wait_for(plays).is_some());
+    b.keys("q");
+    assert!(b.h.read(|r| r.boards.plays.is_empty()), "it plays behind the lock");
 }

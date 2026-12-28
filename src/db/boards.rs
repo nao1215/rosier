@@ -124,7 +124,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::board::New;
+    use crate::board::{New, Place};
     use crate::db::tests::tmpdb;
 
     fn new(path: &str, page: Option<usize>) -> New {
@@ -133,8 +133,8 @@ mod tests {
 
     fn filled() -> Board {
         let mut b = Board::default();
-        b.add(vec![New { stamp: Some((9, 8, 7)), ..new("/p/a b.jpg", None) }], None, 1);
-        b.add([12, 13, 27].map(|p| new("/b/夜.cbz", Some(p))).to_vec(), None, 2);
+        b.add(vec![New { stamp: Some((9, 8, 7)), ..new("/p/a b.jpg", None) }], Place::Beside, 1);
+        b.add([12, 13, 27].map(|p| new("/b/夜.cbz", Some(p))).to_vec(), Place::Beside, 2);
         b.set_note(1, "目の色", 0.0);
         b.add_heading("birds", (5.0, 5.0), (60.0, 20.0));
         b.restack(&HashSet::from([2]), true);
@@ -153,14 +153,14 @@ mod tests {
         let b = filled();
         let one = create(&c, "ボード 1", 1, &b).unwrap();
         let mut locked = Board::with(Vec::new(), View::default(), true);
-        locked.add(vec![new("/x.png", None)], None, 1);
+        locked.add(vec![new("/x.png", None)], Place::Beside, 1);
         let two = create(&c, "Owls", 2, &locked).unwrap();
         for (id, was) in [(one, &b), (two, &locked)] {
             let now = read(&c, id);
             assert_eq!((now.items(), now.view, now.locked), (was.items(), was.view, was.locked));
         }
         // The next picture does not get a number that is taken.
-        assert_eq!(read(&c, one).add(vec![new("/new.png", None)], None, 1), vec![6]);
+        assert_eq!(read(&c, one).add(vec![new("/new.png", None)], Place::Beside, 1), vec![6]);
         // The list has the one shown last first.
         assert_eq!(list(&c).unwrap().iter().map(|b| b.id).collect::<Vec<_>>(), [two, one]);
         used(&c, one, 3).unwrap();

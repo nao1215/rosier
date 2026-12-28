@@ -127,11 +127,15 @@ fn between(a: (f32, f32), b: (f32, f32)) -> Rect {
 impl BoardView {
     fn new(rosier: Entity<Rosier>, cx: &mut Context<Self>) -> Self {
         cx.observe(&rosier, |_, _, cx| cx.notify()).detach();
-        let r = rosier.clone();
+        let (r, number) = (rosier.clone(), rosier.read(cx).boards.opened);
         cx.on_release(move |_, app| {
             // Deferred: the window may close while Rosier is mid-update.
             app.defer(move |app| {
                 r.update(app, |this, cx| {
+                    // Let go of by the lock already, and another may be open since.
+                    if this.boards.window.is_none() || this.boards.opened != number {
+                        return;
+                    }
                     this.boards.window = None;
                     // Closed in the middle of a drag.
                     this.boards.board.drag_dropped();
@@ -628,6 +632,7 @@ impl BoardView {
             "n" if !looking => self.note(window, cx),
             "delete" | "backspace" if !looking => self.take_off(cx),
             "p" if !looking => self.open_in_panes(cx),
+            "space" => self.play_picked(cx),
             "tab" if !looking => self.pick_next(!m.shift, cx),
             "enter" if !looking => {
                 let picked = self.rosier.read(cx).boards.picked_pictures();
@@ -642,6 +647,17 @@ impl BoardView {
             _ => return,
         }
         cx.notify();
+    }
+
+    /// Plays or pauses the videos picked, or the one looked at (Space).
+    fn play_picked(&mut self, cx: &mut Context<Self>) {
+        let b = &self.rosier.read(cx).boards;
+        let ids = b.looking.map_or_else(|| b.picked_pictures(), |id| vec![id]);
+        self.rosier.update(cx, |r, cx| {
+            for id in ids.into_iter().filter(|id| r.plays_on_board(*id)).collect::<Vec<_>>() {
+                r.play_on_board(id, cx);
+            }
+        });
     }
 
     /// Picks the picture added after the one picked, or before it, and brings it into
@@ -988,6 +1004,13 @@ impl BoardView {
         let open = !b.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let line = || div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line());
+        let named = |id: &'static str, label: &'static str| {
+            crate::ui::primary_button(id, t(label))
+                .h(px(30.0))
+                .px_3()
+                .text_sm()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        };
         Some(
             crate::ui::menu_surface()
                 .absolute()
@@ -998,27 +1021,20 @@ impl BoardView {
                 .flex_row()
                 .items_center()
                 .p_1()
-                .child(
-                    crate::ui::primary_button("board-panes", t("board.panes"))
-                        .h(px(30.0))
-                        .px_3()
-                        .text_sm()
-                        .when(pictures == 0, |d| d.opacity(0.35))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|this, _, _, cx| this.open_in_panes(cx))),
-                )
-                .child(line())
-                .child(self.tool(
-                    "board-look",
-                    Icon::Search,
-                    ("board.look", "Enter"),
-                    can(pictures == 1),
-                    |this, _, cx| {
+                // One is looked at larger, and more are looked at beside each other.
+                .when(pictures == 1, |d| {
+                    d.child(named("board-look", "board.look").on_click(cx.listener(|this, _, _, cx| {
                         let picked = this.rosier.read(cx).boards.picked_pictures();
                         this.look_at(picked.first().copied(), cx);
-                    },
-                    cx,
-                ))
+                    })))
+                })
+                .when(pictures > 1, |d| {
+                    d.child(
+                        named("board-panes", "board.panes")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_in_panes(cx))),
+                    )
+                })
+                .when(pictures > 0, |d| d.child(line()))
                 .child(self.tool(
                     "board-in-library",
                     Icon::Library,
@@ -1060,14 +1076,18 @@ impl BoardView {
                     },
                     cx,
                 ))
-                .child(self.tool(
-                    "board-off",
-                    Icon::Minus,
-                    ("board.off", "Delete"),
-                    can(open),
-                    |this, _, cx| this.take_off(cx),
-                    cx,
-                )),
+                .when(open, |d| {
+                    d.child(line()).child(
+                        crate::ui::button("board-off")
+                            .h(px(30.0))
+                            .px_2()
+                            .text_sm()
+                            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
+                            .child(t("board.off-short")),
+                    )
+                }),
         )
     }
 
@@ -1212,7 +1232,9 @@ impl BoardView {
         // A file hidden from the library, or in a folder that is, leaves its place
         // blank.
         let hidden = r.hidden_on_board(source);
-        let inside = match known.and_then(|p| p.image.as_ref()).filter(|_| !hidden) {
+        let play = r.board_play(id).filter(|_| !hidden);
+        let image = play.and_then(|p| p.frame.as_ref()).or(known.and_then(|p| p.image.as_ref()));
+        let inside = match image.filter(|_| !hidden) {
             Some(image) => crate::ui::media(image, w, h, true, Some(0)).into_any_element(),
             None => self.blank(i, source, shows, hidden, (w, h), cx),
         };
@@ -1229,6 +1251,9 @@ impl BoardView {
                 .child(inside)
                 .into_any_element(),
         ];
+        if r.plays_on_board(id) && w > 60.0 && h > 40.0 {
+            out.extend(self.play_buttons(id, (x, y, w, h), cx));
+        }
         if !i.note.is_empty() && !b.notes_hidden && !hidden {
             out.push(
                 div()
@@ -1256,6 +1281,56 @@ impl BoardView {
             );
         }
         out
+    }
+
+    /// The button that plays video `id`, which lies at `r` of the window. While it plays,
+    /// those to pause it and for its sound show under the pointer.
+    fn play_buttons(&self, id: u64, (x, y, w, h): Rect, cx: &Context<Self>) -> Vec<AnyElement> {
+        let play = self.rosier.read(cx).board_play(id);
+        let round = |name: &str, side: f32, ic: Icon| {
+            crate::ui::round_button(SharedString::from(format!("{name}-{id}")), side)
+                .absolute()
+                .bg(theme::scrim_light())
+                .hover(|s| s.bg(theme::scrim()))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(icon(ic, side * 0.5, gpui::white()))
+        };
+        let toggle = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
+            this.rosier.update(cx, |r, cx| r.play_on_board(id, cx));
+        });
+        let Some(play) = play.filter(|p| !p.paused) else {
+            let side = (w.min(h) * 0.4).clamp(24.0, 52.0);
+            return vec![
+                round("board-play", side, Icon::Play)
+                    .left(px(x + (w - side) / 2.0))
+                    .top(px(y + (h - side) / 2.0))
+                    .floats_as(move || format!("board-play-{id}"))
+                    .on_click(toggle)
+                    .into_any_element(),
+            ];
+        };
+        let (px_, py) = self.pointer;
+        let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < AWAKE;
+        if !over {
+            return Vec::new();
+        }
+        let sound = if play.muted { Icon::Mute } else { Icon::Volume };
+        vec![
+            round("board-play", 28.0, Icon::Pause)
+                .left(px(x + 8.0))
+                .top(px(y + h - 36.0))
+                .floats_as(move || format!("board-play-{id}"))
+                .on_click(toggle)
+                .into_any_element(),
+            round("board-sound", 28.0, sound)
+                .left(px(x + 42.0))
+                .top(px(y + h - 36.0))
+                .floats_as(move || format!("board-sound-{id}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.sound_on_board(id, cx));
+                }))
+                .into_any_element(),
+        ]
     }
 
     /// The frames of the picked items, over everything on the board, with the corners of
@@ -1378,8 +1453,7 @@ impl BoardView {
                             .gap_1p5()
                             .text_sm()
                             .text_color(theme::text_dim())
-                            .child(t("board.from-library"))
-                            .child(icon(Icon::Board, 16.0, theme::text_dim())),
+                            .child(t("board.from-library")),
                     ),
             )
     }
@@ -1391,7 +1465,8 @@ impl BoardView {
         let shown = b.board.item(id).filter(|_| r.can_look_at(id)).map(|i| {
             let s = (plane.0 / i.w).min(plane.1 / i.h);
             let (w, h) = (i.w * s, i.h * s);
-            let image = b.pictures.get(&id).and_then(|p| p.image.as_ref());
+            let still = b.pictures.get(&id).and_then(|p| p.image.as_ref());
+            let image = r.board_play(id).and_then(|p| p.frame.as_ref()).or(still);
             div()
                 .absolute()
                 .left(px((plane.0 - w) / 2.0))
@@ -1443,12 +1518,38 @@ impl BoardView {
                         Some(false),
                         |this, _, cx| this.look_on(true, cx),
                         cx,
-                    )),
+                    ))
+                    .when(r.plays_on_board(id), |d| {
+                        let play = r.board_play(id);
+                        let on = play.is_some_and(|p| !p.paused);
+                        d.child(self.tool(
+                            "board-closer-play",
+                            if on { Icon::Pause } else { Icon::Play },
+                            ("board.play", "Space"),
+                            Some(false),
+                            |this, _, cx| this.play_picked(cx),
+                            cx,
+                        ))
+                        .when(on, |d| {
+                            d.child(self.tool(
+                                "board-closer-sound",
+                                if play.is_some_and(|p| p.muted) { Icon::Mute } else { Icon::Volume },
+                                ("board.sound", ""),
+                                Some(false),
+                                |this, _, cx| {
+                                    if let Some(id) = this.rosier.read(cx).boards.looking {
+                                        this.rosier.update(cx, |r, cx| r.sound_on_board(id, cx));
+                                    }
+                                },
+                                cx,
+                            ))
+                        })
+                    }),
             )
     }
 
     fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
-        const KEYS: [(&[&str], &str); 15] = [
+        const KEYS: [(&[&str], &str); 16] = [
             (&["Z"], "board.keep"),
             (&["T"], "board.above"),
             (&["Enter"], "board.look"),
@@ -1457,6 +1558,7 @@ impl BoardView {
             (&["N"], "board.note"),
             (&["Shift", "N"], "board.notes-hide"),
             (&["Shift", "Click"], "board.several"),
+            (&["Space"], "board.play"),
             (&["Tab"], "tip.next"),
             (&["P"], "board.panes"),
             (&["Delete"], "board.off"),
@@ -1552,15 +1654,12 @@ impl Render for BoardView {
             if let Some(added) = b.show.take()
                 && let Some(around) = b.board.bounds(Some(&added))
             {
-                let (x, y, w, h) = b.board.view.on_screen(around);
-                let in_view = x >= 0.0 && y >= 0.0 && x + w <= plane.0 && y + h <= plane.1;
-                if !in_view && let Some(all) = b.board.bounds(None) {
-                    b.board.view.show(all, plane);
-                    b.view_unsaved = true;
-                }
+                b.board.view.reveal(around, plane);
+                b.view_unsaved = true;
             }
             r.read_board_pictures(plane, scale, cx);
             r.boards.place = Some(window.bounds());
+            r.boards.plane = Some(plane);
         });
         let r = self.rosier.read(cx);
         let b = &r.boards;

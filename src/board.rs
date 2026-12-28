@@ -82,6 +82,25 @@ fn sides(area: f32, shape: f32) -> (f32, f32) {
 /// Left, top, width and height.
 pub type Rect = (f32, f32, f32, f32);
 
+/// Where new pictures go. `alone` is one picture that came by itself.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    /// Beside the others, as nobody looks at the board.
+    Beside,
+    /// Where they were let go of. One goes there exactly.
+    At { at: (f32, f32), alone: bool },
+    /// Where they are seen, in this part of the plane.
+    Seen { part: Rect, alone: bool },
+}
+
+/// How many pictures of the first one's size a window has room for, about.
+const FIT: f32 = 12.0;
+/// How small a new picture is made to find a place in sight.
+const SMALLER: [f32; 4] = [1.0, 0.8, 0.65, 0.5];
+
+/// How far apart pictures lie that are put on one another.
+const PILE: f32 = 28.0;
+
 /// A corner of a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner {
@@ -120,6 +139,32 @@ impl View {
         let under = self.on_board(at);
         self.zoom = (self.zoom * by).clamp(ZOOM.0, ZOOM.1);
         (self.x, self.y) = (under.0 - at.0 / self.zoom, under.1 - at.1 / self.zoom);
+    }
+
+    /// The part of the plane that a window of `size` shows.
+    pub fn seen(&self, size: (f32, f32)) -> Rect {
+        (self.x, self.y, size.0 / self.zoom, size.1 / self.zoom)
+    }
+
+    /// Brings `r` into a window of `size`. The view moves no further than it has to, and
+    /// what was seen stays where `r` is too large for it.
+    pub fn reveal(&mut self, r: Rect, size: (f32, f32)) {
+        const EDGE: f32 = 24.0;
+        let (x, y, w, h) = self.on_screen(r);
+        let past = |at: f32, long: f32, room: f32| {
+            if at < EDGE { at - EDGE } else { (at + long + EDGE - room).max(0.0) }
+        };
+        if x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1 {
+            return;
+        }
+        if w + 2.0 * EDGE <= size.0 && h + 2.0 * EDGE <= size.1 {
+            (self.x, self.y) = (self.x + past(x, w, size.0) / self.zoom, self.y + past(y, h, size.1) / self.zoom);
+            return;
+        }
+        let seen = self.seen(size);
+        let (left, top) = (r.0.min(seen.0), r.1.min(seen.1));
+        let (right, bottom) = ((r.0 + r.2).max(seen.0 + seen.2), (r.1 + r.3).max(seen.1 + seen.3));
+        self.show((left, top, right - left, bottom - top), size);
     }
 
     /// Shows all of `r` in a window of `size`, no larger than it is.
@@ -199,27 +244,59 @@ impl Board {
     /// Puts `pictures` on the board and returns the number each has. One that is
     /// there already stays as it is.
     ///
-    /// They go to free space, the nearest to `near` or beside the others, and no
-    /// other picture moves. This works with the padlock closed too. Those that come
+    /// They go to free space at `place`, and no other picture moves. This works with the padlock closed too. Those that come
     /// one after another with the same `drop` are one step to undo, and a drag under
     /// way does not take them along.
-    pub fn add(&mut self, pictures: Vec<New>, near: Option<(f32, f32)>, drop: u64) -> Vec<u64> {
+    pub fn add(&mut self, pictures: Vec<New>, place: Place, drop: u64) -> Vec<u64> {
         let before = self.before_drag.clone().unwrap_or_else(|| self.items.clone());
-        let area = self.usual_area();
-        let near =
-            near.unwrap_or_else(|| self.bounds(None).map_or((0.0, 0.0), |(x, y, w, h)| (x + w / 2.0, y + h / 2.0)));
+        let area = match place {
+            // The first ones leave room for more in the window.
+            Place::Seen { part, .. } if self.items.iter().all(|i| i.source.is_none()) => part.2 * part.3 / FIT,
+            _ => self.usual_area(),
+        };
+        let middle = |(x, y, w, h): Rect| (x + w / 2.0, y + h / 2.0);
+        let near = match place {
+            Place::At { at, .. } => at,
+            Place::Seen { part, .. } => middle(part),
+            Place::Beside => self.bounds(None).map_or((0.0, 0.0), middle),
+        };
         let mut ids = Vec::with_capacity(pictures.len());
         // How far out the last one of a size went. All is taken up to there for the
         // next of that size.
         let mut out_to: HashMap<(u32, u32), i32> = HashMap::new();
+        let mut room = true;
         for New { source, pixels, stamp } in pictures {
             if let Some(id) = self.find(&source) {
                 ids.push(id);
                 continue;
             }
-            let (w, h) = sides(area, shape_of(pixels));
+            let (mut w, mut h) = sides(area, shape_of(pixels));
             let ring = out_to.entry((w.to_bits(), h.to_bits())).or_default();
-            let (x, y) = self.free_space(near, (w, h), ring);
+            let exactly = (near.0 - w / 2.0, near.1 - h / 2.0);
+            let (x, y) = match place {
+                Place::At { alone: true, .. } => exactly,
+                Place::Seen { part, alone } => {
+                    // Once there is no more room in sight, the rest goes around.
+                    let there = room
+                        .then(|| {
+                            // Smaller where that finds it a place among the others.
+                            let by = if alone { &SMALLER[..] } else { &SMALLER[..1] };
+                            by.iter().find_map(|by| Some((*by, self.free_in(part, (w * by, h * by))?)))
+                        })
+                        .flatten();
+                    room = there.is_some();
+                    let there = there.map(|(by, at)| {
+                        (w, h) = (w * by, h * by);
+                        at
+                    });
+                    match there {
+                        Some(at) => at,
+                        None if alone => self.on_the_pile(exactly),
+                        None => self.free_space(near, (w, h), ring),
+                    }
+                }
+                _ => self.free_space(near, (w, h), ring),
+            };
             let id = self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new() });
             ids.push(id);
             if let Some(before) = &mut self.before_drag {
@@ -261,17 +338,51 @@ impl Board {
         areas.get(areas.len() / 2).copied().unwrap_or(USUAL_AREA)
     }
 
+    /// `at`, or a little aside where a picture has that place, so that both are seen.
+    fn on_the_pile(&self, at: (f32, f32)) -> (f32, f32) {
+        let taken = |(x, y): (f32, f32)| {
+            self.items.iter().any(|i| (i.x - x).abs() < PILE / 2.0 && (i.y - y).abs() < PILE / 2.0)
+        };
+        // Down to the right, then from beside the first again.
+        let spot = |k: usize| (at.0 + PILE * (k % 6) as f32, at.1 + PILE * ((k / 6 + k % 6) % 6) as f32);
+        (0..36).map(spot).find(|at| !taken(*at)).unwrap_or(at)
+    }
+
+    /// The place in `part` nearest to its middle where one of `(w, h)` lies over nothing.
+    fn free_in(&self, part: Rect, (w, h): (f32, f32)) -> Option<(f32, f32)> {
+        let (across, down) = (part.2 - w - 2.0 * GAP, part.3 - h - 2.0 * GAP);
+        if across < 0.0 || down < 0.0 {
+            return None;
+        }
+        const N: usize = 24;
+        let spot = |k: usize, room: f32| GAP + room * k as f32 / N as f32;
+        let mut best: Option<(f32, (f32, f32))> = None;
+        for k in 0..=N * (N + 2) {
+            let (i, j) = (k % (N + 1), k / (N + 1));
+            let (dx, dy) = (spot(i, across), spot(j, down));
+            let apart = (dx - GAP - across / 2.0).hypot(dy - GAP - down / 2.0);
+            let at = (part.0 + dx, part.1 + dy);
+            if best.is_none_or(|(b, _)| apart < b) && self.is_free((at.0, at.1, w, h)) {
+                best = Some((apart, at));
+            }
+        }
+        best.map(|(_, at)| at)
+    }
+
+    /// Whether nothing lies in `r` or close to it, nor a picture dragged now that goes
+    /// back there when that is given up.
+    fn is_free(&self, (x, y, w, h): Rect) -> bool {
+        let r = (x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP);
+        !self.items.iter().chain(self.before_drag.iter().flatten()).any(|i| i.meets(r))
+    }
+
     /// The top left of the place nearest to `near` where one of `(w, h)` lies over
     /// nothing. Looked for in rings around it, from `first` on, which is then the one
     /// it was found in.
     fn free_space(&self, near: (f32, f32), (w, h): (f32, f32), first: &mut i32) -> (f32, f32) {
         let start = (near.0 - w / 2.0, near.1 - h / 2.0);
         let step = (w.min(h) / 4.0).max(8.0);
-        let free = |x: f32, y: f32| {
-            let r = (x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP);
-            // Nor where one that is dragged now goes back to when that is given up.
-            !self.items.iter().chain(self.before_drag.iter().flatten()).any(|i| i.meets(r))
-        };
+        let free = |x: f32, y: f32| self.is_free((x, y, w, h));
         // Past the farthest item every place is free.
         let far = self.items.iter().fold(0.0f32, |far, i| {
             let across = (i.x - start.0).abs().max((i.x + i.w - start.0).abs());
@@ -549,7 +660,7 @@ mod tests {
     /// Puts `pictures` there as a drop of their own.
     fn put(b: &mut Board, pictures: Vec<New>, near: Option<(f32, f32)>) -> Vec<u64> {
         let drop = b.last_id + 1000;
-        b.add(pictures, near, drop)
+        b.add(pictures, near.map_or(Place::Beside, |at| Place::At { at, alone: false }), drop)
     }
 
     fn with(n: usize) -> Board {
@@ -786,17 +897,17 @@ mod tests {
         let mut b = with(2);
         let before = b.items().to_vec();
         let part = |k: usize| vec![new(source(k), (300, 200))];
-        b.add(part(10), None, 1);
+        b.add(part(10), Place::Beside, 1);
         b.drag_began();
         b.drag_to(&one(1), (500.0, 0.0));
-        b.add(part(11), None, 1);
-        b.add(part(12), None, 1);
+        b.add(part(11), Place::Beside, 1);
+        b.add(part(12), Place::Beside, 1);
         b.drag_dropped();
         assert_eq!(b.items().len(), 5);
         assert_eq!(b.items()[..2], before[..]);
         b.drag_began();
         b.drag_to(&one(1), (500.0, 0.0));
-        b.add(part(13), None, 2);
+        b.add(part(13), Place::Beside, 2);
         assert!(!b.undo() && !b.take_off(&one(2)), "not in the middle of a drag");
         assert!(b.drag_ended() && b.undo());
         assert_eq!((b.item(1), b.items().len()), (Some(&before[0]), 6));
@@ -806,14 +917,14 @@ mod tests {
         // What comes while one is dragged away does not take its place.
         b.drag_began();
         b.drag_to(&one(1), (5000.0, 0.0));
-        b.add(part(14), Some((before[0].x + 50.0, before[0].y + 50.0)), 4);
+        b.add(part(14), Place::At { at: (before[0].x + 50.0, before[0].y + 50.0), alone: false }, 4);
         b.drag_dropped();
         assert!(apart(&b));
         b.undo();
         // Past a step in between, the rest of a drop is one of its own.
-        b.add(part(20), None, 3);
+        b.add(part(20), Place::Beside, 3);
         b.restack(&one(1), true);
-        b.add(part(21), None, 3);
+        b.add(part(21), Place::Beside, 3);
         assert!(b.undo() && b.items().len() == 6);
     }
 
@@ -854,5 +965,46 @@ mod tests {
         put(&mut b, (0..300).map(|k| new(source(k), (400, 300))).collect(), Some((0.0, 0.0)));
         assert!(apart(&b) && b.items().len() == 300);
         assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
+    }
+
+    /// A picture added goes where it is seen, and the view and the others stay. Without
+    /// room it lies on the others, a little apart from the last. One let go of somewhere
+    /// goes there.
+    #[test]
+    fn a_new_picture_is_seen_without_moving_the_view() {
+        let mut b = with(1);
+        let part = (-500.0, -400.0, 1000.0, 800.0);
+        let seen =
+            |i: &Item| i.x >= part.0 && i.y >= part.1 && i.x + i.w <= part.0 + part.2 && i.y + i.h <= part.1 + part.3;
+        for k in 10..30 {
+            b.add(vec![new(source(k), (400, 300))], Place::Seen { part, alone: true }, k as u64);
+            assert!(seen(b.items().last().unwrap()), "{k}");
+        }
+        let places: Vec<_> = b.items().iter().map(|i| (i.x as i32, i.y as i32)).collect();
+        assert!(places.iter().enumerate().all(|(k, p)| !places[k + 1..].contains(p)), "{places:?}");
+        // Many at once lie apart, past the edge too.
+        let mut b = with(1);
+        b.add((0..30).map(|k| new(source(k + 50), (400, 300))).collect(), Place::Seen { part, alone: false }, 1);
+        assert!(apart(&b));
+        let id = b.add(vec![new(source(99), (400, 300))], Place::At { at: (7.0, 9.0), alone: true }, 2)[0];
+        let i = b.item(id).unwrap();
+        assert!((i.x + i.w / 2.0 - 7.0).abs() < 0.1 && (i.y + i.h / 2.0 - 9.0).abs() < 0.1);
+    }
+
+    /// The view moves no further than it has to.
+    #[test]
+    fn the_view_moves_as_little_as_it_can() {
+        let size = (1000.0, 800.0);
+        let mut v = View { x: 0.0, y: 0.0, zoom: 1.0 };
+        v.reveal((10.0, 10.0, 300.0, 200.0), size);
+        assert_eq!(v, View { x: 0.0, y: 0.0, zoom: 1.0 });
+        v.reveal((900.0, 10.0, 300.0, 200.0), size);
+        assert_eq!((v.y, v.zoom), (-14.0, 1.0));
+        assert!((v.x - 224.0).abs() < 0.1, "{v:?}");
+        // Too large for the window, it shows with all that was seen.
+        let seen = v.seen(size);
+        v.reveal((0.0, 0.0, 5000.0, 200.0), size);
+        let (x, y, w, h) = v.on_screen(seen);
+        assert!(x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1);
     }
 }
