@@ -856,12 +856,15 @@ impl Render for BoardView {
             self.rosier.update(cx, |r, cx| r.drop_tiny_boards(cx));
         }
         self.had_menu |= self.menu;
+        let b = &self.rosier.read(cx).boards;
+        self.more &= !b.picked.is_empty() && !b.board.locked && b.looking.is_none();
         self.drawn_awake = self.awake.elapsed() < awake_for();
         let r = self.rosier.read(cx);
         let b = &r.boards;
         let awake = self.drawn_awake
             || self.drag.is_some()
             || self.menu
+            || self.more
             || self.writing.is_some()
             || b.board.items().is_empty();
         let near = |i: &&Item| {

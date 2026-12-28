@@ -41,12 +41,19 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
         return nothing(Shows::Another);
     }
     let Some((e, pages)) = entry_of(source, file) else { return nothing(Shows::Broken) };
-    let image = if e.kind == Kind::Video {
-        thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
-    } else {
-        thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
+    let (image, has) = loop {
+        let has = super::viewer_turn(&e);
+        let image = if e.kind == Kind::Video {
+            thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
+        } else {
+            thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
+        };
+        // Turned in the viewer meanwhile, it may have either turn.
+        if super::viewer_turn(&e) == has {
+            break (image, has);
+        }
     };
-    let by = crate::turn::between(super::viewer_turn(&e), turn);
+    let by = crate::turn::between(has, turn);
     let image = image.and_then(|i| if by == 0 { Some(i) } else { crate::render_images::turned(&i, by) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
     Read { image, shows, seen, pages }

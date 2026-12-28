@@ -2630,3 +2630,30 @@ fn a_whole_book_is_gray(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_gray(0, cx));
     assert!(h.wait_for(pages).unwrap().iter().all(|g| !*g));
 }
+
+/// A folder read as pages is gray as one. The picture shown stays so when it is no longer
+/// read as pages, and when it is turned.
+#[gpui::test]
+fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let there = |r: &Rosier| r.panes[0].on_screen().then_some(());
+    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(spread), cx));
+    assert!(h.wait_for(there).is_some());
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    assert!(h.wait_for(there).is_some());
+    assert!(h.read(|r| r.panes[0].draws_gray()));
+    h.update(|r, cx| r.set_layout(0, None, cx));
+    assert!(h.wait_for(there).is_some());
+    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    assert!(h.wait_for(there).is_some());
+    assert!(h.read(|r| r.panes[0].draws_gray() && r.panes[0].layout.is_none()));
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    assert!(h.wait_for(there).is_some());
+    assert!(h.read(|r| !r.panes[0].draws_gray()));
+}
