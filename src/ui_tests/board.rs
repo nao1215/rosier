@@ -1831,7 +1831,8 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
         return;
     }
     let src = library(&dir.0);
-    for k in 0..240u32 {
+    let many = std::env::var("ROSIER_ON_BOARD").ok().and_then(|n| n.parse().ok()).unwrap_or(30);
+    for k in 0..many.max(240) {
         picture(&src.join(format!("many/{k:03}.png")), 60 + k % 7 * 9, 48, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
@@ -1850,11 +1851,11 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     timed(&mut h, "library, redrawn", &(|h, _| h.update(|_, cx| cx.notify())));
     h.keys("g");
     h.settle();
-    for k in 0..30 {
-        let path = h.read(|r| r.lib.sources[0].path.join(format!("many/{k:03}.png")));
-        h.update(|r, cx| r.put_on_board(vec![Source { path, page: None }], cx));
-        h.settle();
-    }
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let of = |k| Source { path: root.join(format!("many/{k:03}.png")), page: None };
+    h.update(|r, cx| r.put_on_board((0..many).map(of).collect(), cx));
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == many as usize).then_some(())).is_some());
+    h.settle();
     timed(&mut h, "with the board, redrawn", &(|h, _| h.update(|_, cx| cx.notify())));
     let at = on_plane(200.0, 200.0);
     let over = move |k: usize| at + point(px(k as f32), px(0.0));
