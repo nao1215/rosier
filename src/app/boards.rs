@@ -152,6 +152,11 @@ impl Boards {
         self.opening || self.reading > 0 || self.measuring > 0
     }
 
+    #[cfg(test)]
+    pub(crate) fn board_loaded(&self) -> bool {
+        self.loaded
+    }
+
     pub(crate) fn current(&self) -> Option<i64> {
         self.id
     }

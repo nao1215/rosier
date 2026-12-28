@@ -99,7 +99,8 @@ fn check(r: &Rosier) {
     let mut places: Vec<usize> = r.panes.iter().map(|p| p.place).chain(r.set_aside.keys().copied()).collect();
     places.sort_unstable();
     assert!(places.windows(2).all(|w| w[0] != w[1]), "one place twice: {places:?}");
-    assert!(places.iter().all(|&p| p < 4), "{places:?}");
+    // Those lent to pictures of the board wait past 1000.
+    assert!(places.iter().all(|&p| p < 4 || (1000..1004).contains(&p)), "{places:?}");
     for (ix, p) in r.panes.iter().enumerate() {
         assert!(p.items.iter().all(|&i| i < files), "pane {ix} lists a file past the library's");
         assert_eq!(p.items.iter().collect::<HashSet<_>>().len(), p.items.len(), "pane {ix} lists a file twice");
@@ -391,9 +392,12 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
         h.settle();
     }
     // Saved as the app does when it quits, and looked at in the same moment.
-    let (looked, before) = h.update(|r, _| {
+    let (looked, before) = h.update(|r, cx| {
         r.save_video_places();
         r.save_session();
+        // Closed while pictures of the board have the panes, it starts with what Back
+        // brings.
+        r.back_from_board(cx);
         (r.panes.iter().any(|p| r.looking_at(p)), kept(r, pages))
     });
     let mut h = h.restart(cx);
@@ -449,8 +453,75 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
     h
 }
 
+/// One thing done with the board, which takes pictures from the library and the
+/// panes, and lends the panes.
+fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
+    let (pick, n) = (rng.below(4), rng.below(64));
+    let what = match rng.below(12) {
+        0 | 1 => {
+            h.update(|r, cx| {
+                if r.screen != Screen::Onboarding && !r.lib.entries.is_empty() {
+                    r.tile_to_board(n % r.lib.entries.len(), cx);
+                }
+            });
+            format!("tile {n} to the board")
+        }
+        2 => {
+            h.update(|r, cx| r.panes_to_board(cx));
+            "panes to the board".into()
+        }
+        3..=5 => {
+            h.update(|r, cx| {
+                r.have_board();
+                let all = r.boards.board.as_added();
+                r.boards.picked = all.iter().skip(n % all.len().max(1)).take(pick + 1).copied().collect();
+                r.board_to_panes(cx)
+            });
+            format!("{} of the board to the panes", pick + 1)
+        }
+        6 | 7 => {
+            h.update(|r, cx| r.back_from_board(cx));
+            "back from the board".into()
+        }
+        8 => {
+            h.update(|r, cx| r.new_board(cx));
+            "new board".into()
+        }
+        9 => {
+            h.update(|r, cx| {
+                let other = r.boards.list.last().map(|b| b.id);
+                other.into_iter().for_each(|id| r.show_board(id, cx));
+            });
+            "last board".into()
+        }
+        10 => {
+            h.update(|r, cx| if pick == 0 { r.delete_board(cx) } else { r.bring_board_back(cx) });
+            format!("board deleted or brought back ({pick})")
+        }
+        _ => {
+            h.update(|r, cx| {
+                r.on_board(|b| if pick < 2 { b.board.undo() } else { b.board.tidy(None) }, cx);
+                r.look_after_board(cx);
+            });
+            format!("board undone or tidied ({pick})")
+        }
+    };
+    h.settle();
+    h.read(|r| {
+        let lent = r.set_aside.keys().any(|k| *k >= 1000);
+        assert!(!lent || r.boards.before.is_some(), "panes are lent and nobody gives them back");
+        let ids: HashSet<u64> = r.boards.board.items().iter().map(|i| i.id).collect();
+        assert_eq!(ids.len(), r.boards.board.items().len());
+        assert!(r.boards.private() == r.private || !r.boards.board_loaded(), "the board of another mode");
+    });
+    what
+}
+
 /// Takes a random step and returns what it was.
 fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
+    if rng.below(12) == 0 {
+        return board_step(h, rng);
+    }
     let Done { made, away, .. } = done;
     let src = h._dir.0.join("Pictures");
     match rng.below(96) {
