@@ -289,12 +289,13 @@ fn migrate(conn: &Connection) -> Result<()> {
 }
 
 /// Adds the integer `column`, 0 in every row, to a `table` made without it.
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    let asked = "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)";
+    Ok(conn.query_row(asked, [table, column], |r| r.get(0))?)
+}
+
 fn add_column(conn: &Connection, table: &str, column: &str) -> Result<()> {
-    let has: bool =
-        conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)", [table, column], |r| {
-            r.get(0)
-        })?;
-    if !has {
+    if !has_column(conn, table, column)? {
         conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"))?;
     }
     Ok(())
@@ -517,6 +518,10 @@ fn is_private(conn: &Connection, source: i64) -> bool {
 /// They are shown in that one alone. Shown here too, their thumbnails and names
 /// were kept.
 pub fn private_elsewhere(conn: &Connection, own: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    // `rosier list` only looks at a database, which an older rosier may have made.
+    if !has_column(conn, "source", "private")? {
+        return Ok(Vec::new());
+    }
     let mut st = conn.prepare("SELECT path FROM source WHERE private != 0")?;
     let all = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?.collect::<Result<Vec<_>, _>>()?;
     Ok(all.into_iter().filter(|p| !own.contains(p)).collect())
@@ -1451,6 +1456,14 @@ mod tests {
                     )
                     .unwrap();
                 }
+            }
+            // `rosier list` only looks, before anything brought it up to date.
+            {
+                let c = open_read_only(&path).unwrap();
+                assert!(private_elsewhere(&c, &[]).unwrap().is_empty(), "{version}");
+                let counts: Vec<_> = source_counts(&c).unwrap().iter().map(|s| (s.present, s.missing)).collect();
+                assert_eq!(counts, [(1, 0)], "{version}");
+                assert!(!has_column(&c, "source", "private").unwrap(), "{version}: not written to");
             }
             for start in ["first", "second"] {
                 let c = open(&path).unwrap_or_else(|e| panic!("{version}, {start} start: {e:#}"));
