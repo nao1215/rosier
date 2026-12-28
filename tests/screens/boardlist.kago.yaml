@@ -1,4 +1,4 @@
-# The boards of the sidebar, each as it is laid out (#464).
+# The boards of the sidebar, each as it is laid out (#464), and blurred with the thumbnails.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
@@ -85,3 +85,18 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: after-restart
+      # With the thumbnails blurred the boards are too.
+      - key: cmdorctrl-comma
+      - key: down
+      - key: down
+      - key: down
+      - key: down
+      - key: down
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - click: [961, "${middle} + 532"]
+      - key: esc
+      - move: [700, 14]
+      - move: [705, 16]
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 300ms}
+      - shot: blurred

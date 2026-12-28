@@ -100,11 +100,13 @@ jobs:
           {"display": "wayland", "shard": 1, "shards": 1},
           {"display": "windows", "shard": 1, "shards": 1}
         ]' || '[
-          {"display": "windows", "shard": 1, "shards": 5},
-          {"display": "windows", "shard": 2, "shards": 5},
-          {"display": "windows", "shard": 3, "shards": 5},
-          {"display": "windows", "shard": 4, "shards": 5},
-          {"display": "windows", "shard": 5, "shards": 5},
+          {"display": "windows", "shard": 1, "shards": 7},
+          {"display": "windows", "shard": 2, "shards": 7},
+          {"display": "windows", "shard": 3, "shards": 7},
+          {"display": "windows", "shard": 4, "shards": 7},
+          {"display": "windows", "shard": 5, "shards": 7},
+          {"display": "windows", "shard": 6, "shards": 7},
+          {"display": "windows", "shard": 7, "shards": 7},
           {"display": "x11", "shard": 1, "shards": 3},
           {"display": "x11", "shard": 2, "shards": 3},
           {"display": "x11", "shard": 3, "shards": 3},
