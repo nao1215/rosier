@@ -457,6 +457,7 @@ impl Rosier {
             p.glass_src = Some(s.glass.clone());
             glass_changed = true;
             p.full = s.full;
+            p.gray_left = None;
             if let Some(old) = p.frame.replace(s.image.clone()) {
                 gone.push(old);
             }

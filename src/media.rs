@@ -2,8 +2,8 @@
 //! them under a folder, ordering paths naturally and showing them to the user.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::UNIX_EPOCH;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub(crate) use crate::exts::{JPEG, ext_lower};
 
@@ -213,23 +213,23 @@ pub fn scan(root: &Path) -> Scan {
 /// a library that holds the profile would take them in as photos and make
 /// thumbnails of them in turn.
 pub fn own_dirs() -> Vec<PathBuf> {
-    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].into_iter().map(canonical_once).collect()
+    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
 }
 
-/// `dir` in its canonical form, asked of the system once. A board asks for each of its
-/// pictures every time it is drawn. One that is not there yet is asked for again.
-fn canonical_once(dir: PathBuf) -> PathBuf {
-    static KNOWN: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
-    let mut known = KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, canonical)) = known.iter().find(|(d, _)| *d == dir) {
-        return canonical.clone();
-    }
-    match dir.canonicalize() {
-        Ok(canonical) => {
-            known.push((dir, canonical.clone()));
-            canonical
+/// [`own_dirs`] as the system said them a moment ago. A board asks for each of its pictures
+/// every time it is drawn.
+fn own_dirs_lately() -> Arc<Vec<PathBuf>> {
+    type Lately = Option<(Instant, [PathBuf; 2], Arc<Vec<PathBuf>>)>;
+    static LATELY: Mutex<Lately> = Mutex::new(None);
+    let mut lately = LATELY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let of = [crate::dirs::rosier_data(), crate::dirs::rosier_cache()];
+    match &*lately {
+        Some((at, dirs, own)) if *dirs == of && at.elapsed() < Duration::from_secs(2) => own.clone(),
+        _ => {
+            let own = Arc::new(own_dirs());
+            *lately = Some((Instant::now(), of, own.clone()));
+            own
         }
-        Err(_) => dir,
     }
 }
 
@@ -245,7 +245,7 @@ pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
         .strip_prefix(root)
         .is_ok_and(|rel| rel.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")));
     hidden || {
-        let own = own_dirs();
+        let own = own_dirs_lately();
         in_own_dirs(path, &own) && !in_own_dirs(root, &own)
     }
 }

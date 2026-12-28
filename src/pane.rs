@@ -112,8 +112,10 @@ pub struct Pane {
     pub lock_view: bool,
     /// What shows in black and white, which ends when another takes its place.
     pub gray: Option<std::path::PathBuf>,
-    /// The picture left was in black and white. It stays so until the next is there.
-    pub gray_left: bool,
+    /// While `frame` is still of the item before, whether that was in black and white.
+    pub gray_left: Option<bool>,
+    /// Whether the picture that fades out is.
+    pub fades_gray: bool,
     /// How the picture fills the pane before zoom (the fit menu).
     pub fit: Fit,
     /// The fit chosen (`Fit::Stretch`) while the picture shows at actual size
@@ -511,7 +513,8 @@ impl Pane {
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             gray: None,
-            gray_left: false,
+            gray_left: None,
+            fades_gray: false,
             stretched: None,
             page_missing: false,
             first_missing: false,
@@ -1248,10 +1251,16 @@ impl Pane {
         self.error.is_some() || (self.frame.is_some() && self.shown_gen == self.generation)
     }
 
-    /// Whether the picture drawn now is in black and white. While the next one loads
-    /// that is still the one before.
+    /// Whether `frame` is drawn in black and white. While the next item loads, or could
+    /// not be opened, that is still the one before.
     pub fn draws_gray(&self) -> bool {
-        if self.on_screen() { self.gray.is_some() } else { self.gray_left }
+        self.gray_left.unwrap_or(self.gray.is_some())
+    }
+
+    /// `frame` is of the current item from now on.
+    pub fn frame_arrived(&mut self) {
+        self.shown_gen = self.generation;
+        self.gray_left = None;
     }
 
     /// Whether the slideshow should move on now.

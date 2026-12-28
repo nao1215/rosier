@@ -301,7 +301,7 @@ impl Rosier {
         let view = self.synced_view(ix);
         let gray_of = self.gray_of(ix);
         let pane = &mut self.panes[ix];
-        pane.gray_left = pane.draws_gray();
+        pane.gray_left = Some(pane.draws_gray());
         pane.gray.take_if(|of| gray_of.as_ref() != Some(of));
         pane.opened_private = self.private;
         // Another item: the picture turned last is no longer the one to
@@ -645,7 +645,8 @@ impl Rosier {
         pane.page_missing = !r.complete;
         pane.glass_src = Some(r.strip);
         pane.shown_at = Instant::now();
-        pane.shown_gen = pane.generation;
+        pane.fades_gray = pane.draws_gray();
+        pane.frame_arrived();
         let old = pane.frame.replace(r.image);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
@@ -1127,7 +1128,7 @@ impl Rosier {
         let item = self.panes[ix].current();
         // To come back to in vertical scroll, if it stops here.
         let back = self.strip_at(ix).and_then(|_| self.place_shown(ix));
-        let private = self.panes[ix].opened_private;
+        let (private, gray) = (self.panes[ix].opened_private, self.panes[ix].gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
         // after the last item instead of going round to the first.
@@ -1154,15 +1155,15 @@ impl Rosier {
                 p.resumed = false;
             }
             self.load_current(ix, cx);
-            // The same item, seen in the mode it was.
+            // The same item, seen in the mode it was, and in its colors or not.
             if self.panes[ix].current() == item {
-                self.panes[ix].opened_private = private;
+                (self.panes[ix].opened_private, self.panes[ix].gray) = (private, gray);
             }
             // Loaded again at its end, paused, a video draws no new frame:
             // its last one, still on screen, is this item's.
             let p = &mut self.panes[ix];
             if p.frame.is_some() && p.video.is_some() {
-                p.shown_gen = p.generation;
+                p.frame_arrived();
             }
             return;
         }

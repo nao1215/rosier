@@ -2618,4 +2618,15 @@ fn a_whole_book_is_gray(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.panes[0].draws_gray()));
     open(&mut h, b);
     assert!(h.read(|r| !r.panes[0].draws_gray()));
+    // In vertical scroll the pages are drawn one by one.
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    let pages = |r: &Rosier| {
+        let (pages, column) = r.pane_layers(0, 800.0, 600.0);
+        (column && !pages.is_empty()).then(|| pages.iter().map(|l| l.gray).collect::<Vec<_>>())
+    };
+    assert!(h.wait_for(pages).unwrap().iter().all(|g| *g));
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    assert!(h.wait_for(pages).unwrap().iter().all(|g| !*g));
 }

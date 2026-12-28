@@ -884,6 +884,7 @@ impl Rosier {
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
+            cx.notify();
             let by = window.mouse_position() - this.tile_pressed_at;
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
                 this.tile_clicked(&own, window.modifiers(), cx);

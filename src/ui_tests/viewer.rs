@@ -1522,3 +1522,39 @@ fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
     }
     assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
 }
+
+/// A slideshow that stops at the last picture leaves it in black and white. A picture that
+/// cannot be opened leaves the one before as it was.
+#[gpui::test]
+fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/zz");
+    std::fs::create_dir_all(&dir).unwrap();
+    image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(dir.join("b.png")).unwrap();
+    std::fs::write(dir.join("a.png"), b"no picture").unwrap();
+    let dir = dir.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let (a, b) = h.wait_for(|r| Some((r.lib.find(&dir.join("b.png"))?, r.lib.find(&dir.join("a.png"))?))).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, a, cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    h.update(|r, cx| r.play_in_pane(0, b, cx));
+    assert!(h.wait_for(|r| r.panes[0].error.is_some().then_some(())).is_some());
+    assert!(h.read(|r| r.panes[0].gray.is_none() && (r.panes[0].frame.is_none() || r.panes[0].draws_gray())));
+    // The last picture of the list, however the list goes.
+    let last = h.read(|r| *r.panes[0].items.last().unwrap());
+    h.update(|r, cx| {
+        r.play_in_pane(0, last, cx);
+        let p = &mut r.panes[0];
+        (p.stop_at_end, p.shuffle, p.repeat_one) = (true, false, false);
+    });
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(last, a);
+    h.update(|r, cx| {
+        r.toggle_gray(0, cx);
+        r.panes[0].auto_step_next = true;
+        r.advance(0, 1, cx);
+    });
+    h.settle();
+    assert!(h.read(|r| r.panes[0].current() == Some(last) && r.panes[0].paused && r.panes[0].gray.is_some()));
+}

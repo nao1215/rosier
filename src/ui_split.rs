@@ -1469,7 +1469,7 @@ pub(crate) struct Layer {
     /// Which frame of an animation. None plays it.
     at: Option<usize>,
     /// In black and white.
-    gray: bool,
+    pub(crate) gray: bool,
 }
 
 impl Layer {
@@ -1555,7 +1555,7 @@ impl Rosier {
                     detail: false,
                     opacity: 1.0,
                     at: None,
-                    gray,
+                    gray: pane.gray.is_some(),
                 });
             }
             return (layers, true);
@@ -1599,7 +1599,7 @@ impl Rosier {
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
             let under = layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
-            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.gray_left, ..under });
+            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.fades_gray, ..under });
         }
         let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
