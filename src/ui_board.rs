@@ -32,6 +32,8 @@ const HOLD: f32 = 14.0;
 const SLACK: f32 = 4.0;
 /// How long the buttons stay once nothing touches the board.
 const AWAKE: Duration = Duration::from_secs(4);
+/// How large a board is in the list of them.
+const SMALL_BOARD: f32 = 48.0;
 /// How large the text of a heading is.
 const HEADING: f32 = 22.0;
 
@@ -133,6 +135,7 @@ impl BoardView {
                     this.boards.window = None;
                     this.save_board_view();
                     this.drop_board_pictures(cx);
+                    this.drop_tiny_boards(cx);
                     cx.notify();
                 });
             });
@@ -725,6 +728,9 @@ impl BoardView {
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.menu = !this.menu;
+                    if this.menu {
+                        this.rosier.update(cx, |r, cx| r.read_tiny_boards(cx));
+                    }
                     cx.notify();
                 }))
                 .child(div().text_sm().text_color(theme::text()).truncate().child(b.name.clone()))
@@ -870,13 +876,35 @@ impl BoardView {
     /// The boards to choose from, under the name.
     fn name_menu(&self, room: f32, cx: &Context<Self>) -> Stateful<Div> {
         let b = &self.rosier.read(cx).boards;
+        let small = |of: i64| {
+            let tiny = b.tiny.get(&of).into_iter().flatten().map(|t| {
+                let ((x, y, w, h), side) = (t.at, SMALL_BOARD - 4.0);
+                let (w, h) = ((w * side).max(2.0), (h * side).max(2.0));
+                div()
+                    .absolute()
+                    .left(px(2.0 + x * side))
+                    .top(px(2.0 + y * side))
+                    .w(px(w))
+                    .h(px(h))
+                    .bg(theme::raised_active())
+                    .children(t.image.as_ref().map(|image| crate::ui::media(image, w, h, true, Some(0))))
+            });
+            div()
+                .relative()
+                .flex_none()
+                .size(px(SMALL_BOARD))
+                .rounded(px(theme::R_BADGE))
+                .overflow_hidden()
+                .bg(theme::board())
+                .children(tiny)
+        };
         let row = |id: SharedString, label: SharedString, ic: Option<Icon>, on: bool| {
             crate::ui::identified(id)
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .h(px(32.0))
+                .min_h(px(32.0))
                 .px_2()
                 .rounded(px(theme::R_SMALL))
                 .cursor_pointer()
@@ -885,16 +913,16 @@ impl BoardView {
                 .when(on, |d| d.bg(theme::raised_active()))
                 .hover(|s| s.bg(theme::raised_hover()))
                 .children(ic.map(|ic| icon(ic, 15.0, theme::text_dim())))
-                .child(div().truncate().child(label))
+                .when(!label.is_empty(), |d| d.child(div().truncate().child(label)))
         };
         let boards = b.list.iter().map(|of| {
             let id = of.id;
-            row(format!("board-of-{id}").into(), of.name.clone().into(), None, b.current() == Some(id)).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.menu = false;
-                    this.rosier.update(cx, |r, cx| r.show_board(id, cx));
-                }),
-            )
+            let name = of.name.clone();
+            let row = row(format!("board-of-{id}").into(), "".into(), None, b.current() == Some(id)).py_1();
+            row.child(small(id)).child(div().truncate().child(name)).on_click(cx.listener(move |this, _, _, cx| {
+                this.menu = false;
+                this.rosier.update(cx, |r, cx| r.show_board(id, cx));
+            }))
         });
         let act = |id: &'static str, label: &'static str, ic: Icon, act: Act| {
             row(id.into(), t(label).into(), Some(ic), false).on_click(cx.listener(move |this, _, window, cx| {
