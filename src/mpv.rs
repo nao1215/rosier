@@ -785,15 +785,36 @@ fn grab_inner(
     // the picture is opened again with the graph tried once it is open,
     // where a graph that does not build is dropped.
     // A file that fails for another reason is not opened twice.
-    let heif_ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ["avif", "heic", "heif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
-    let tone_first = viewer && heif_ext && crate::heif::read(path).is_some_and(|h| h.is_hdr());
-    match grab_once(kept, path, start, max_long, viewer, tone_first) {
-        Err(_) if tone_first => grab_once(kept, path, start, max_long, viewer, false),
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let is_heif = ["avif", "heic", "heif"].iter().any(|x| ext.eq_ignore_ascii_case(x));
+    let heif = is_heif.then(|| crate::heif::read(path)).flatten();
+    let heif = heif.as_ref();
+    let mut grab = |take| grab_once(kept, path, start, max_long, viewer, (is_heif, heif), take);
+    let tone_first = viewer && heif.is_some_and(crate::heif::Heif::is_hdr);
+    let mut done = match grab(Take::Color { tone_first }) {
+        Err(_) if tone_first => grab(Take::Color { tone_first: false }),
         done => done,
+    };
+    // mpv shows the colors alone.
+    if let Ok((image, _)) = &mut done
+        && heif.is_some_and(|h| h.alpha_plan().is_some())
+        && let Ok((alpha, _)) = grab(Take::Alpha)
+        && (alpha.width, alpha.height) == (image.width, image.height)
+    {
+        for (p, a) in image.pixels.as_chunks_mut::<4>().0.iter_mut().zip(alpha.pixels.as_chunks::<4>().0) {
+            p[3] = a[0];
+        }
     }
+    done
+}
+
+/// Which picture of a file to grab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Take {
+    /// The picture. An HDR one is tone-mapped from the start with `tone_first`.
+    Color { tone_first: bool },
+    /// That of its transparency (see `Heif::alpha_plan`).
+    Alpha,
 }
 
 fn grab_once(
@@ -802,7 +823,8 @@ fn grab_once(
     start: &str,
     max_long: u32,
     viewer: bool,
-    tone_first: bool,
+    (is_heif, heif_meta): (bool, Option<&crate::heif::Heif>),
+    take: Take,
 ) -> Result<(Bgra, (u32, u32))> {
     // HEIC is HEVC, which GPUs decode several times faster than software
     // (4K: 0.13 s against 0.66 s). AV1 stills (AVIF) were slower on the GPU.
@@ -811,9 +833,11 @@ fn grab_once(
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("heic") || e.eq_ignore_ascii_case("heif"));
     let avif = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("avif"));
-    let is_heif = heif || avif;
-    let heif_meta = if is_heif { crate::heif::read(path) } else { None };
-    let mut plan = heif_meta.as_ref().and_then(|h| h.plan(viewer, max_long)).unwrap_or_default();
+    let plan = heif_meta.and_then(|h| match take {
+        Take::Color { .. } => h.plan(viewer, max_long),
+        Take::Alpha => h.alpha_plan(),
+    });
+    let mut plan = plan.unwrap_or_default();
     // A grid is put together by rosier's graph, or by FFmpeg itself from
     // FFmpeg 9 on; which one is known once the player tells its FFmpeg.
     let grid_graph = std::mem::take(&mut plan.graph);
@@ -822,7 +846,7 @@ fn grab_once(
     // filter cost 0.2 to 0.4 s more (mpv rebuilds the frame). Other
     // pictures are checked once open, below, and so are thumbnails: their
     // plan may take the file's own SDR preview.
-    let tone = tone_first.then(|| hdr_still_to_sdr(None));
+    let tone = (take == Take::Color { tone_first: true }).then(|| hdr_still_to_sdr(None));
     let with_tone = |vf: &str| match &tone {
         Some(t) if vf.is_empty() => t.clone(),
         Some(t) => format!("{vf},{t}"),
@@ -837,17 +861,14 @@ fn grab_once(
     // video stream, which may say the same (converting twice) or nothing
     // (Display P3 shown dull).
     let mut icc = heif_meta
-        .as_ref()
-        .filter(|_| tone.is_none())
+        .filter(|_| tone.is_none() && take != Take::Alpha)
         .and_then(|h| h.profile(&plan))
         .filter(|icc| crate::icc::usable(icc))
         .map(<[u8]>::to_vec);
     let as_stored = match icc {
         Some(_) => ",format=primaries=bt.709:gamma=bt.1886",
         // Another curve (linear, gamma 2.8) is mpv's to convert.
-        None if is_heif && tone.is_none() && heif_meta.as_ref().is_none_or(|h| h.usual_curve(&plan)) => {
-            ",format=gamma=bt.1886"
-        }
+        None if is_heif && tone.is_none() && heif_meta.is_none_or(|h| h.usual_curve(&plan)) => ",format=gamma=bt.1886",
         None => "",
     };
     let with_tone = |vf: &str| format!("{}{as_stored}", with_tone(vf)).trim_start_matches(',').to_string();
@@ -881,7 +902,7 @@ fn grab_once(
     let mut vf_now = plan.vf.clone();
     if !grid_graph.is_empty() {
         let composed = p.get_string("ffmpeg-version").is_some_and(|v| composes_grids(&v));
-        match heif_meta.as_ref().filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
+        match heif_meta.filter(|_| composed).and_then(|h| h.composed_grid_plan()) {
             Some(own) if !own.vf.is_empty() || !as_stored.is_empty() => {
                 vf_now = with_tone(&own.vf);
                 p.command(&["set", "vf", &vf_now])?;
@@ -1337,6 +1358,11 @@ mod tests {
         assert_rotated_fixture(&still);
     }
 
+    fn grab_as_is(path: &std::path::Path, max_long: u32) -> Result<(Bgra, (u32, u32))> {
+        let take = Take::Color { tone_first: false };
+        grab_once(&mut Kept::default(), path, "0", max_long, false, (false, None), take)
+    }
+
     fn heif_fixture(name: &str) -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/heif").join(name)
     }
@@ -1391,8 +1417,13 @@ mod tests {
         let (image, full) = grab(&heif_fixture("clap_irot_imir_non_essential.avif"), "0", 1920, true).unwrap();
         assert_eq!(full, (10, 8));
         assert_pixels_close(&image, &expected);
-        let (_, full) = grab(&heif_fixture("abc_color_irot_alpha_irot.avif"), "0", 1920, true).unwrap();
-        assert_eq!(full, (256, 512));
+        for (viewer, long) in [(true, 1920), (false, 256)] {
+            let (image, full) = grab(&heif_fixture("abc_color_irot_alpha_irot.avif"), "0", long, viewer).unwrap();
+            assert_eq!(full, (256, 512));
+            // White half seen through in this corner, and clear around the letters.
+            let first = image.pixels[..4].to_vec();
+            assert!(first[0] > 240 && first[3].abs_diff(128) < 4, "{first:?}");
+        }
     }
 
     /// HEIC photos in Display P3, as iPhones take them. The colors are
@@ -1617,9 +1648,9 @@ mod tests {
         let dir = crate::test_dir::TempDir::new("thumb-subs");
         let video = dir.join("film.webm");
         std::fs::copy(clip(), &video).unwrap();
-        let (plain, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
+        let (plain, _) = grab_as_is(&video, 256).unwrap();
         std::fs::write(dir.join("film.srt"), "1\n00:00:00,000 --> 00:00:09,000\nHELLO HELLO\nHELLO HELLO\n").unwrap();
-        let (beside, _) = grab_once(&mut Kept::default(), &video, "0", 256, false, false).unwrap();
+        let (beside, _) = grab_as_is(&video, 256).unwrap();
         assert!(plain.pixels == beside.pixels);
     }
 
@@ -1641,7 +1672,7 @@ mod tests {
             return;
         }
         let (w, h) = probe_size(&clip()).unwrap();
-        let (_, full) = grab_once(&mut Kept::default(), &clip(), "0", 64, false, false).unwrap();
+        let (_, full) = grab_as_is(&clip(), 64).unwrap();
         assert_eq!((w, h), full);
         assert!(probe_size(std::path::Path::new("/no/such/clip.mp4")).is_err());
     }
@@ -1670,7 +1701,7 @@ mod tests {
             let path = dir.join(name);
             std::fs::write(&path, text).unwrap();
             assert!(probe_duration_inner(&mut Kept::default(), &path).is_err(), "{name}");
-            assert!(grab_once(&mut Kept::default(), &path, "0", 64, false, false).is_err(), "{name}");
+            assert!(grab_as_is(&path, 64).is_err(), "{name}");
             assert!(server.accept().is_err(), "{name} was followed");
         }
     }

@@ -33,6 +33,14 @@ pub fn upright_size<T>((w, h): (T, T), o: u8) -> (T, T) {
     if o >= 5 { (h, w) } else { (w, h) }
 }
 
+/// The size of the picture `decoder` reads, turned upright as the file says.
+pub fn shown_size(decoder: &mut impl image::ImageDecoder) -> (u32, u32) {
+    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
+    let (w, h) = decoder.dimensions();
+    let quarter = |o| matches!(o, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH);
+    if decoder.orientation().is_ok_and(quarter) { (h, w) } else { (w, h) }
+}
+
 /// The EXIF orientation (1 to 8) of a JPEG, or 1 when it has none.
 pub fn jpeg_orientation(data: &[u8]) -> u8 {
     exif_in_jpeg(data).and_then(tiff_orientation).map_or(1, known)
@@ -87,6 +95,25 @@ pub fn turned(pixels: &[u8], (w, h): (u32, u32), o: u8) -> Bgra {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A black PNG of `w` x `h` that says it is turned a quarter (orientation 6).
+    pub fn turned_png(w: u32, h: u32) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::RgbImage::new(w, h).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let exif = exif_jpeg(6, true);
+        let tiff = &exif[exif.windows(6).position(|w| w == b"Exif\0\0").unwrap() + 6..exif.len() - 6];
+        let mut body = b"eXIf".to_vec();
+        body.extend(tiff);
+        let crc = body.iter().fold(!0u32, |c, &b| {
+            (0..8).fold(c ^ u32::from(b), |c, _| if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 })
+        });
+        let mut chunk = ((body.len() - 4) as u32).to_be_bytes().to_vec();
+        chunk.extend(&body);
+        chunk.extend((!crc).to_be_bytes());
+        // After the signature and the header.
+        png.splice(33..33, chunk);
+        png
+    }
 
     /// A JPEG-shaped byte string with only an EXIF segment holding
     /// `orientation`, in either byte order.

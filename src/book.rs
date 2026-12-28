@@ -597,14 +597,13 @@ fn upright_size(data: &[u8]) -> Option<(u32, u32)> {
     if data.get(4..8) == Some(b"ftyp") {
         return crate::heif::read_from(&mut std::io::Cursor::new(data))?.upright_size();
     }
-    let (w, h) =
-        image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?.into_dimensions().ok()?;
-    let o = match image::guess_format(data).ok()? {
+    let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    let o = match reader.format()? {
         image::ImageFormat::Jpeg => crate::orient::jpeg_orientation(data),
         image::ImageFormat::WebP => crate::orient::webp_orientation(data),
-        _ => 1,
+        _ => return Some(crate::orient::shown_size(&mut reader.into_decoder().ok()?)),
     };
-    Some(crate::orient::upright_size((w, h), o))
+    Some(crate::orient::upright_size(reader.into_dimensions().ok()?, o))
 }
 
 /// The file names of a book, and its pages in spine order if it is an EPUB.
@@ -740,8 +739,11 @@ impl Spine {
     }
 }
 
-/// Reads an EPUB's spine. Each document in it is its first picture, or the
+/// Reads an EPUB's spine. Each document in it is its pictures one after another, or the
 /// spine lists the pictures themselves.
+///
+/// With a fixed layout a document is one page, whose picture comes first and may have
+/// others laid over it.
 fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
     let container = read_text(z, CONTAINER)?;
     let opf_path = package_path(&tags(&container, "rootfile").find_map(|t| attr(t, "full-path"))?);
@@ -754,6 +756,10 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             manifest.push((id, join(base, &href)));
         }
     }
+    let fixed = opf.contains("pre-paginated")
+        || tags(&opf, "meta").any(|t| {
+            attr(t, "name").is_some_and(|n| n == "fixed-layout") && attr(t, "content").is_some_and(|c| c == "true")
+        });
     let direction = tags(&opf, "spine").find_map(|t| attr(t, "page-progression-direction"));
     let rtl = match direction.as_deref() {
         Some("rtl") => Some(true),
@@ -792,12 +798,14 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
         }
         let Some(doc) = read_text(z, href) else { continue };
         let dir = href.rsplit_once('/').map_or("", |(d, _)| d);
-        // A picture page holds one <img src> or SVG <image xlink:href>.
-        let src = tags(&doc, "img")
-            .find_map(|t| attr(t, "src"))
-            .or_else(|| tags(&doc, "image").find_map(|t| attr(t, "xlink:href").or_else(|| attr(t, "href"))));
+        // A picture page holds an <img src> or SVG <image xlink:href>.
+        let mut all: Vec<String> = tags(&doc, "img").filter_map(|t| attr(t, "src")).collect();
+        if all.is_empty() {
+            all.extend(tags(&doc, "image").filter_map(|t| attr(t, "xlink:href").or_else(|| attr(t, "href"))));
+        }
+        let mut all = all.into_iter().map(|src| join(dir, &src)).take(if fixed { 1 } else { usize::MAX });
         let side = side(itemref);
-        let src = src.map(|src| join(dir, &src)).filter(|p| names.contains(p));
+        let src = all.next().filter(|p| names.contains(p));
         // A cover and a title page with one picture show it once. A blank page used
         // again further on has its place there.
         if out.len() == 1 && src.as_ref() == out.last() {
@@ -816,6 +824,15 @@ fn epub_spine(z: &mut Archive, names: &[String]) -> Option<Spine> {
             }
             None if side.is_some() => places.push((None, side)),
             None => {}
+        }
+        // One shown again in its own document (a panel of a page enlarged, a line between
+        // paragraphs) is no page more.
+        let from = docs.last().map_or(out.len(), |(_, page)| *page);
+        for p in all.filter(|p| names.contains(p)) {
+            if !out[from..].contains(&p) {
+                places.push((Some(out.len()), None));
+                out.push(p);
+            }
         }
     }
     Some(Spine { pages: out, places, rtl, docs, table })
@@ -1303,6 +1320,10 @@ pub(crate) mod tests {
         zip_of(&path, &[("1.jpg", &tall), ("2.png", &wide), ("3.jpg", &turned), ("4.jpg", &tall)]);
         let pages = pages(&path).unwrap();
         assert_eq!(wide_pages(&path, &pages, usize::MAX), (vec![false, true, false, false], None));
+        // A PNG can say it is turned, too.
+        let path = dir.join("turned.cbz");
+        zip_of(&path, &[("1.png", &crate::orient::tests::turned_png(80, 40)), ("2.png", &wide)]);
+        assert_eq!(wide_pages(&path, &pages_of(&path), usize::MAX), (vec![false, true], None));
         // A PDF's pages from their boxes, nothing drawn.
         let pdf = dir.join("b.pdf");
         pdf_sized(&pdf, 2, (200, 100));
@@ -2426,6 +2447,34 @@ pub(crate) mod tests {
             ],
         );
         assert_eq!(pages(&p).unwrap(), ["OEBPS/img/cover.jpg", "OEBPS/img/b.jpg", "OEBPS/img/a.jpg"]);
+        // A chapter can have its pages in one document. With a fixed layout a document is a
+        // page, with pictures laid over it.
+        let chapter = br#"<html><body><img src="a.jpg"/><hr/><img src="b.jpg"/><img src="a.jpg"/><img src="c.jpg"/></body></html>"#;
+        for (meta, want) in [
+            ("", vec!["a.jpg", "b.jpg", "c.jpg", "d.jpg"]),
+            (r#"<meta property="rendition:layout">pre-paginated</meta>"#, vec!["a.jpg", "d.jpg"]),
+            (r#"<meta name="fixed-layout" content="true"/>"#, vec!["a.jpg", "d.jpg"]),
+        ] {
+            let opf = format!(
+                r#"<package><metadata>{meta}</metadata><manifest><item id="t" href="t.xhtml"/><item id="u" href="u.xhtml"/></manifest>
+                <spine><itemref idref="t"/><itemref idref="u"/></spine></package>"#
+            );
+            let p = d.join(format!("chapters{}.epub", meta.len()));
+            zip_of(
+                &p,
+                &[
+                    (CONTAINER, br#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#),
+                    ("c.opf", opf.as_bytes()),
+                    ("t.xhtml", chapter),
+                    ("u.xhtml", br#"<html><body><img src="d.jpg"/></body></html>"#),
+                    ("a.jpg", b"a"),
+                    ("b.jpg", b"b"),
+                    ("c.jpg", b"c"),
+                    ("d.jpg", b"d"),
+                ],
+            );
+            assert_eq!(pages(&p).unwrap(), want, "{meta}");
+        }
         // A text EPUB has no picture pages.
         let text = d.join("novel.epub");
         zip_of(

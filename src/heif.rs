@@ -22,6 +22,8 @@ enum Property {
     Clap([u32; 8]),
     /// The transfer characteristics of an `nclx` color box (ITU-T H.273).
     Transfer(u16),
+    /// What an auxiliary picture is of is transparency, not depth, say.
+    Alpha,
     /// The ICC profile of a `prof` or `rICC` color box.
     Profile(std::sync::Arc<[u8]>),
 }
@@ -112,6 +114,8 @@ pub struct Heif {
     items: Vec<Item>,
     grid: Option<Grid>,
     thumbnails: Vec<u32>,
+    /// The picture of its transparency.
+    alpha: Option<u32>,
 }
 
 /// The mpv options that show the picture, installed before loadfile.
@@ -186,8 +190,18 @@ impl Heif {
         picked.and_then(|i| of(i.id)).or_else(|| of(self.primary)).or_else(|| of(*self.grid.as_ref()?.tiles.first()?))
     }
 
+    /// The plan for the picture of its transparency, white where it is opaque. None for
+    /// one without, or in tiles.
+    ///
+    /// It is turned and cropped as the picture is. Some files say that of the picture alone.
+    pub fn alpha_plan(&self) -> Option<Plan> {
+        let main = single_plan(self.item(self.primary)?)?;
+        Some(Plan { vid: Some(self.item(self.alpha?)?.vid?), ..main })
+    }
+
     pub fn plan(&self, viewer: bool, max_long: u32) -> Option<Plan> {
-        if !viewer {
+        // A thumbnail in the file has no transparency.
+        if !viewer && self.alpha.is_none() {
             // grab_frame gets twice the square's side. A 312px thumbnail is
             // close enough for a 320px tile; a tiny preview must not be enlarged
             // for a much larger tile. Use the thumbnail's own transformations.
@@ -418,6 +432,12 @@ fn property(kind: [u8; 4], data: &[u8]) -> Option<Property> {
             b"prof" | b"rICC" => Property::Profile(r.0.into()),
             _ => Property::Other,
         },
+        b"auxC" => {
+            r.full()?;
+            let of = r.0.split(|&b| b == 0).next()?;
+            let alpha = [&b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha"[..], b"urn:mpeg:hevc:2015:auxid:1"];
+            if alpha.contains(&of) { Property::Alpha } else { Property::Other }
+        }
         _ => Property::Other,
     })
 }
@@ -518,7 +538,7 @@ fn parse_meta(data: &[u8], mut extent: impl FnMut(u64, usize) -> Option<Vec<u8>>
         return None;
     }
     properties(get(b"iprp")?, &mut items)?;
-    let mut thumbnails = Vec::new();
+    let (mut thumbnails, mut alpha) = (Vec::new(), None);
     let mut tiles = None;
     if let Some(data) = get(b"iref") {
         let mut r = Bytes(data);
@@ -544,6 +564,11 @@ fn parse_meta(data: &[u8], mut extent: impl FnMut(u64, usize) -> Option<Vec<u8>>
                 tiles = Some(to);
             } else if &kind == b"thmb" && to == [primary] {
                 thumbnails.push(from);
+            } else if &kind == b"auxl"
+                && to.contains(&primary)
+                && items.iter().any(|i| i.id == from && i.properties.contains(&Property::Alpha))
+            {
+                alpha = Some(from);
             }
         }
     }
@@ -579,7 +604,7 @@ fn parse_meta(data: &[u8], mut extent: impl FnMut(u64, usize) -> Option<Vec<u8>>
     } else {
         None
     };
-    Some(Heif { primary, items, grid, thumbnails })
+    Some(Heif { primary, items, grid, thumbnails, alpha })
 }
 
 /// Reads the metadata of the HEIF file at `path`. None when it is not one or
@@ -697,7 +722,8 @@ mod tests {
         let curve = |transfer: Option<u16>| {
             let properties = transfer.into_iter().map(Property::Transfer).collect();
             let item = Item { id: 1, kind: *b"av01", vid: Some(1), properties };
-            Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] }.usual_curve(&Plan::default())
+            Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![], alpha: None }
+                .usual_curve(&Plan::default())
         };
         assert!(curve(None) && curve(Some(13)) && curve(Some(1)));
         assert!(!curve(Some(8)) && !curve(Some(5)), "linear and gamma 2.8 are converted");
@@ -779,7 +805,7 @@ mod tests {
         item.properties.swap(1, 2);
         assert_eq!(item.filters((12, 34)).unwrap(), ["crop=8:10:4:6:exact=1", "hflip", "transpose=cclock"]);
         item.properties.push(Property::Size(12, 34));
-        let mut h = Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![] };
+        let mut h = Heif { primary: 1, items: vec![item], grid: None, thumbnails: vec![], alpha: None };
         assert_eq!(h.upright_size(), Some((10, 8)), "cut, then turned");
         h.items[0].properties[0] = Property::Clap([0; 8]);
         assert_eq!(h.upright_size(), Some((12, 34)), "as stored, when the crop cannot be made");
