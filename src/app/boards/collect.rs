@@ -54,7 +54,8 @@ fn files_in(text: &str) -> Vec<Incoming> {
             Some(rest) => PathBuf::from(crate::book::percent_decode(rest)),
             None => PathBuf::from(line),
         };
-        if !path.is_absolute() || !path.exists() {
+        // Whether it is there is looked at later, as the drive may be slow.
+        if !path.is_absolute() {
             return Vec::new();
         }
         out.push(Incoming::file(path));
@@ -76,17 +77,78 @@ fn ext_of(format: ImageFormat) -> &'static str {
     }
 }
 
-/// `all` with the files in the place of each folder.
-pub(super) fn spread_out(all: Vec<Incoming>) -> Vec<Incoming> {
-    let files = |dir: &Path| {
-        let found = media::scan(dir).entries.into_iter().take(OF_A_FOLDER);
-        found.map(|e| Incoming::file(e.path)).collect::<Vec<_>>()
-    };
-    let one = |i: Incoming| match i {
-        Incoming::File(dir) if dir.path.is_dir() => files(&dir.path),
-        i => vec![i],
-    };
-    all.into_iter().flat_map(one).collect()
+/// What decides where something from elsewhere goes, as it was when that came. It is looked at
+/// in the background, as a drive may be slow.
+pub(super) struct Known {
+    /// The board is private mode's, which keeps nothing.
+    private: bool,
+    /// The folder of the board.
+    pub(super) own: Option<PathBuf>,
+    sources: Vec<crate::db::Source>,
+    excluded: Vec<PathBuf>,
+    hidden: HashSet<PathBuf>,
+    of_private: [Vec<PathBuf>; 4],
+}
+
+/// What came, sorted by what is done with it.
+#[derive(Default)]
+pub(super) struct Sorted {
+    pub(super) go: Vec<Incoming>,
+    /// Some are of private mode, and stay off the board that is kept.
+    pub(super) private: bool,
+    /// A folder had more than are put on the board at once.
+    pub(super) left_out: bool,
+}
+
+impl Known {
+    fn has(&self, path: &Path) -> bool {
+        crate::library::held_by(&self.sources, &self.excluded, path)
+    }
+
+    fn is_hidden(&self, path: &Path) -> bool {
+        self.hidden.contains(path) || self.excluded.iter().any(|x| path.starts_with(x))
+    }
+
+    /// `all` with the files in the place of each folder, and each as it is used.
+    pub(super) fn sorted(&self, all: Vec<Incoming>) -> Sorted {
+        let mut out = Sorted::default();
+        for i in all {
+            match i {
+                Incoming::File(Source { path, page }) => {
+                    let path = media::canonical_or_original(&path);
+                    if !path.is_dir() {
+                        self.sort(Source { path, page }, &mut out);
+                        continue;
+                    }
+                    let mut files = media::scan(&path).entries;
+                    // One that is hidden is not brought back by its folder.
+                    files.retain(|e| !self.is_hidden(&e.path));
+                    out.left_out |= files.len() > OF_A_FOLDER;
+                    files.truncate(OF_A_FOLDER);
+                    files.into_iter().for_each(|e| self.sort(Source { path: e.path, page: None }, &mut out));
+                }
+                // Another board's, or one only looked at. This one has it for itself.
+                Incoming::There(source) => self.sort(source, &mut out),
+                picture @ Incoming::Picture { .. } => out.go.push(picture),
+            }
+        }
+        out
+    }
+
+    fn sort(&self, source: Source, out: &mut Sorted) {
+        let path = &source.path;
+        let of_own = self.own.as_ref().is_some_and(|own| path.starts_with(own));
+        let private =
+            || super::super::private_source(self.of_private.each_ref().map(Vec::as_slice), path, || self.has(path));
+        if !self.private && private() {
+            out.private = true;
+        } else if self.private || of_own || self.has(path) || self.is_hidden(path) {
+            // A file of the library is not kept twice.
+            out.go.push(Incoming::There(source));
+        } else {
+            out.go.push(Incoming::File(source));
+        }
+    }
 }
 
 /// A picture as a file has it, without the size that a bare bitmap has.
@@ -142,36 +204,71 @@ fn same(mut a: impl std::io::Read, mut b: impl std::io::Read) -> bool {
     }
 }
 
+/// The file of the folder `dir` that has the same in it as `what`.
+fn there_already(dir: &Path, what: &What) -> std::io::Result<Option<PathBuf>> {
+    let mut there = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path()));
+    Ok(there.find(|p| media::kind_of(p).is_some() && what.is_in(p)))
+}
+
 /// Puts `what` into the folder `dir` as `name`, or under a name like it where another file
 /// has that. What is there already is not put there again. It has its name once all of it
-/// is written.
+/// is written, and no file that is there is written over.
 fn keep_in(dir: &Path, name: &str, what: &What) -> std::io::Result<PathBuf> {
-    // One after another, for two of the same not to miss each other.
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // For two of the same not to miss each other, and not for as long as a copy takes.
+    static NAMING: Mutex<()> = Mutex::new(());
+    static PARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     std::fs::create_dir_all(dir)?;
-    let there = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path()));
-    if let Some(path) = there.into_iter().find(|p| media::kind_of(p).is_some() && what.is_in(p)) {
+    if let Some(path) = there_already(dir, what)? {
         return Ok(path);
     }
-    let path = Path::new(name);
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let ext = path.extension().map_or_default(|e| format!(".{}", e.to_string_lossy()));
-    let names = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{stem} ({n}){ext}")));
-    let to = names.map(|n| dir.join(n)).find(|p| !p.exists()).unwrap_or_else(|| dir.join(name));
-    let part = dir.join(format!(".{}.part", std::process::id()));
-    let written = (|| {
-        let mut file = std::fs::File::create(&part)?;
+    let (part, mut file) = loop {
+        let part = dir.join(format!(".{}-{}.part", std::process::id(), PARTS.fetch_add(1, Ordering::Relaxed)));
+        match std::fs::File::create_new(&part) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            made => break (part, made?),
+        }
+    };
+    let kept = (|| {
         std::io::copy(&mut what.open()?, &mut file)?;
         file.flush()?;
         file.sync_all()?;
-        std::fs::rename(&part, &to)
+        drop(file);
+        let _naming = NAMING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(path) = there_already(dir, what)? {
+            std::fs::remove_file(&part)?;
+            return Ok(path);
+        }
+        let path = Path::new(name);
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let ext = path.extension().map_or_default(|e| format!(".{}", e.to_string_lossy()));
+        let names = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{stem} ({n}){ext}")));
+        for to in names.map(|n| dir.join(n)) {
+            // Taking the name first keeps a file that came there meanwhile.
+            match std::fs::File::create_new(&to) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+                Ok(_) => return std::fs::rename(&part, &to).map(|()| to),
+            }
+        }
+        unreachable!("one of the names is free")
     })();
-    if written.is_err() {
+    if kept.is_err() {
         // Ours, and not whole.
         let _ = std::fs::remove_file(&part);
     }
-    written.map(|()| to)
+    kept
+}
+
+/// Removes what a copy left half written when rosier was ended during it. This rosier alone
+/// has the boards, and has none under way for `dir` yet.
+pub(super) fn tidy_folder(dir: &Path) {
+    let ours = format!(".{}-", std::process::id());
+    for path in std::fs::read_dir(dir).into_iter().flatten().filter_map(|e| Some(e.ok()?.path())) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with('.') && name.ends_with(".part") && !name.starts_with(&ours) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 impl Incoming {
@@ -179,42 +276,33 @@ impl Incoming {
         Incoming::File(Source { path, page: None })
     }
 
-    /// Where it is in the end. Copied into the folder `dir` where it is from elsewhere, or
-    /// left where it is without one.
-    fn settle(self, dir: Option<&Path>) -> std::io::Result<Source> {
-        let page = |path: PathBuf| Source { path, page: None };
-        match (self, dir) {
-            (Incoming::There(source), _) => Ok(source),
-            (Incoming::File(source), None) => Ok(source),
+    /// Has it be where it stays, copied into the folder `dir` when it is from elsewhere, and
+    /// reads its shape. None when it is nothing that can be shown, of which nothing is
+    /// copied. `lost` says that it could not be kept.
+    pub(super) fn measured(self, dir: Option<&Path>, lost: &AtomicBool) -> Option<New> {
+        let kept = match (self, dir) {
+            (Incoming::There(source), _) | (Incoming::File(source), None) => return super::measured(source),
             (Incoming::File(source), Some(dir)) => {
-                let Source { path, page } = &source;
-                // Nothing that cannot be shown is copied.
-                if media::kind_of(path).is_none() || media::canonical_or_original(path).starts_with(dir) {
-                    return Ok(source);
-                }
-                let len = std::fs::metadata(path)?.len();
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                Ok(Source { path: keep_in(dir, &name, &What::File(path, len))?, page: *page })
+                let new = super::measured(source)?;
+                let from = &new.source.path;
+                let name = from.file_name().unwrap_or_default().to_string_lossy();
+                std::fs::metadata(from).and_then(|md| keep_in(dir, &name, &What::File(from, md.len()))).map(|path| {
+                    let stamp = pictures::stamp_now(&path);
+                    Some(New { source: Source { path, page: new.source.page }, stamp, ..new })
+                })
             }
-            (Incoming::Picture { .. }, None) => Err(std::io::ErrorKind::Unsupported.into()),
+            (Incoming::Picture { .. }, None) => return None,
             (Incoming::Picture { bytes, ext }, Some(dir)) => {
                 let (bytes, ext) = as_kept(bytes, ext);
-                keep_in(dir, &format!("pasted.{ext}"), &What::Bytes(&bytes)).map(page)
+                keep_in(dir, &format!("pasted.{ext}"), &What::Bytes(&bytes))
+                    .map(|path| super::measured(Source { path, page: None }))
             }
-        }
-    }
-
-    /// Has it be where it stays, and reads its shape. None when it is nothing that can be
-    /// shown. `lost` says that it could not be kept.
-    pub(super) fn measured(self, dir: Option<&Path>, lost: &AtomicBool) -> Option<New> {
-        match self.settle(dir) {
-            Ok(source) => super::measured(source),
-            Err(e) => {
-                log::warn!("keeping a picture for the board: {e}");
-                lost.store(true, Ordering::Relaxed);
-                None
-            }
-        }
+        };
+        kept.unwrap_or_else(|e| {
+            log::warn!("keeping a picture for the board: {e}");
+            lost.store(true, Ordering::Relaxed);
+            None
+        })
     }
 }
 
@@ -253,27 +341,24 @@ impl Rosier {
 
     fn bring_to_board(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
         self.have_board();
-        let private = self.boards.private();
-        if private && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
+        if self.boards.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
             return self.board_note("board.private-files", cx);
         }
-        let own = self.boards.folder();
-        let settled = all.into_iter().map(|i| match i {
-            // A file of the library is not kept twice.
-            Incoming::File(Source { path, page }) => {
-                let path = media::canonical_or_original(&path);
-                let of_own = own.as_ref().is_some_and(|own| path.starts_with(own));
-                let of_library = !path.is_dir() && self.of_library(&path) && !self.in_private_source(&path);
-                if of_own || of_library || private && !path.is_dir() {
-                    Incoming::There(Source { path, page })
-                } else {
-                    Incoming::File(Source { path, page })
-                }
-            }
-            i => i,
-        });
-        let settled = settled.collect();
-        self.put_there(settled, at, cx);
+        self.put_there(all, at, cx);
+    }
+
+    /// What decides where something from elsewhere goes, as it is now.
+    pub(super) fn known(&self) -> Known {
+        let hidden = self.lib.entries.iter().enumerate().filter(|(i, _)| self.lib.is_hidden(*i));
+        let of_private = [&self.private_sources, &self.kept_in_private, &self.private_looked, &self.private_given];
+        Known {
+            private: self.boards.private(),
+            own: self.boards.folder(),
+            sources: self.lib.sources.clone(),
+            excluded: self.lib.excluded.clone(),
+            hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
+            of_private: of_private.map(Clone::clone),
+        }
     }
 }
 
@@ -300,7 +385,7 @@ mod tests {
             );
             assert_eq!(text(&url), [Incoming::file(file.clone())]);
         }
-        for no in ["", "hello", "https://example.com/a.png", &format!("{path}\nhello"), &format!("{path}.gone")] {
+        for no in ["", "hello", "https://example.com/a.png", &format!("{path}\nhello")] {
             assert_eq!(text(no), [], "{no}");
         }
     }
@@ -325,17 +410,22 @@ mod tests {
             std::fs::write(path, says).unwrap();
         }
         let own = dir.0.join("own");
-        let keep = |p: &Path| Incoming::file(p.to_path_buf()).settle(Some(&own)).unwrap().path;
+        let keep = |p: &Path| keep_in(&own, "x.png", &What::File(p, 3)).unwrap();
         assert_eq!(keep(&a), own.join("x.png"));
         assert_eq!(keep(&b), own.join("x (2).png"));
         assert_eq!((keep(&a), keep(&b)), (own.join("x.png"), own.join("x (2).png")));
         assert_eq!(std::fs::read_to_string(own.join("x (2).png")).unwrap(), "two");
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "one");
         assert_eq!(std::fs::read_dir(&own).unwrap().count(), 2, "nothing is left half written");
-        // What is no picture stays out.
-        std::fs::write(dir.0.join("a/x.txt"), "text").unwrap();
-        Incoming::file(dir.0.join("a/x.txt")).settle(Some(&own)).unwrap();
-        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 2);
+        // One that came there by another hand is not written over, and what an ended rosier
+        // left is.
+        std::fs::write(own.join("x (3).png"), "mine").unwrap();
+        std::fs::write(own.join(".1-7.part"), "hal").unwrap();
+        std::fs::write(&a, "six").unwrap();
+        assert_eq!(keep(&a), own.join("x (4).png"));
+        assert_eq!(std::fs::read_to_string(own.join("x (3).png")).unwrap(), "mine");
+        tidy_folder(&own);
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 4);
     }
 
     #[test]

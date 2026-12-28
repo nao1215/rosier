@@ -595,9 +595,8 @@ impl Rosier {
         // out first, if it has not yet.
         self.boards.gone.remove(&id);
         self.boards.list.insert(0, Listed { id, name: name.clone() });
-        self.save(super::Mark::BoardBack(id, name.clone()));
+        self.save(super::Mark::BoardBack(id, name.clone(), Arc::new(Boards::to_keep(&board))));
         self.boards.show(id, Put { name, board });
-        self.save_board();
         self.board_changed(cx);
     }
 
@@ -694,7 +693,12 @@ impl Rosier {
     }
 
     /// A note in both windows.
+    /// Says why something was not done, also on the board's own window, as the main one may be
+    /// behind it or another app.
     fn board_note(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if let Some(window) = self.boards.window {
+            cx.defer(move |app| _ = window.update(app, |board, _, cx| board.say(key, cx)));
+        }
         self.flash_note(i18n::t(key).to_string(), cx);
     }
 

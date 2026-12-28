@@ -327,7 +327,7 @@ impl BoardView {
         self.drag.is_some()
     }
 
-    fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    pub(crate) fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.says = Some((key, Instant::now()));
         cx.notify();
     }

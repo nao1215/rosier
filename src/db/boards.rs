@@ -88,10 +88,12 @@ pub fn create(conn: &Connection, name: &str, now: i64, board: &Board) -> Result<
     Ok(id)
 }
 
-/// Has the board that was number `id` again, with nothing on it yet.
-pub fn bring_back(conn: &Connection, id: i64, name: &str, now: i64) -> Result<()> {
-    conn.execute(&format!("INSERT INTO board (id, name, used) VALUES (?1, ?3, {LATEST})"), params![id, now, name])?;
-    Ok(())
+/// Has the board that was number `id` again, with `board` on it. All of it is there, or none.
+pub fn bring_back(conn: &Connection, id: i64, name: &str, now: i64, board: &Board) -> Result<()> {
+    all_or_nothing(conn, || {
+        conn.execute(&format!("INSERT INTO board (id, name, used) VALUES (?1, ?3, {LATEST})"), params![id, now, name])?;
+        save(conn, id, board)
+    })
 }
 
 pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<()> {

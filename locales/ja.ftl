@@ -435,6 +435,7 @@ board-there = すでにボードにあります
 board-paste = 画像やファイルを貼り付ける
 board-nothing = 貼り付ける画像がありません
 board-not-kept = 画像を保存できませんでした
+board-many = フォルダの先頭300件だけを置きました
 board-private-files = プライベートのボードに置けるのはファイルだけです
 board-folder = 画像のフォルダを開く
 board-outside = ライブラリにありません

@@ -143,6 +143,8 @@ impl Rosier {
         if key == "v" && shortcut(mods) && self.board_seen() {
             if !ev.is_held {
                 self.paste_on_board(None, cx);
+                // What comes next, such as undoing it, is meant for the board too.
+                self.board_takes_keys(cx);
             }
             return;
         }

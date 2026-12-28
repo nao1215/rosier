@@ -218,6 +218,23 @@ pub enum Screen {
     Split,
 }
 
+/// Whether `path` is of private mode alone. The folders are those added there, those of them
+/// that were kept, those looked at and the files given there. `held` says whether the library
+/// has it.
+fn private_source(
+    [added, kept, looked, given]: [&[PathBuf]; 4],
+    path: &std::path::Path,
+    held: impl FnOnce() -> bool,
+) -> bool {
+    let within = |dirs: &[PathBuf]| dirs.iter().any(|dir| path.starts_with(dir));
+    // A page of a book there is not in the folder itself.
+    let seen = || {
+        path.ancestors().any(|p| given.iter().any(|f| f == p))
+            || path.ancestors().skip(1).any(|dir| looked.iter().any(|d| d == dir))
+    };
+    (within(added) && !within(kept)) || (seen() && !held())
+}
+
 /// A change to save: stars, a favorite, a file hidden or shown again.
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
@@ -228,7 +245,7 @@ pub(crate) enum Mark {
     BoardName(i64, String),
     BoardGone(i64),
     /// One that was deleted is there again.
-    BoardBack(i64, String),
+    BoardBack(i64, String, Arc<crate::board::Board>),
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
@@ -1488,13 +1505,8 @@ impl Rosier {
     /// made of it stays off the disk after the mode too, as the folder is
     /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
-        // A page of a book there is not in the folder itself.
-        let looked = || {
-            let given = path.ancestors().any(|p| self.private_given.iter().any(|f| f == p));
-            given || path.ancestors().skip(1).any(|dir| self.private_looked.iter().any(|d| d == dir))
-        };
-        let within = |dirs: &[PathBuf]| dirs.iter().any(|dir| path.starts_with(dir));
-        (within(&self.private_sources) && !within(&self.kept_in_private)) || (looked() && !self.held(path))
+        let given = [&self.private_sources, &self.kept_in_private, &self.private_looked, &self.private_given];
+        private_source(given.map(Vec::as_slice), path, || self.held(path))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as

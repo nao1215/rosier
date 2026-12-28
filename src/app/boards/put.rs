@@ -3,6 +3,9 @@
 use super::collect::{self, Incoming};
 use super::*;
 
+/// How many files are copied at once.
+const COPIES: usize = 4;
+
 /// The part of a window of `plane` that the bars at its bottom leave free.
 pub(super) fn clear((w, h): (f32, f32)) -> (f32, f32) {
     (w, (h - 56.0).max(h / 2.0))
@@ -37,28 +40,6 @@ impl Rosier {
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
-        let own = self.boards.folder();
-        let mut only_private = false;
-        let all: Vec<Incoming> = all
-            .into_iter()
-            .filter(|i| {
-                let private =
-                    matches!(i, Incoming::There(s) if !self.boards.private() && self.in_private_source(&s.path));
-                only_private |= private;
-                !private
-            })
-            .map(|i| match i {
-                // Another board's, or one only looked at. This one has it for itself.
-                Incoming::There(s) if !self.boards.private() && !self.of_library(&s.path) => {
-                    let of_own = own.as_ref().is_some_and(|own| s.path.starts_with(own));
-                    if of_own { Incoming::There(s) } else { Incoming::File(s) }
-                }
-                i => i,
-            })
-            .collect();
-        if only_private {
-            self.board_note("board.only-private", cx);
-        }
         // Those there already are shown where they are.
         let found = |i: &Incoming| match i {
             Incoming::There(s) => self.boards.board.find(s),
@@ -77,6 +58,7 @@ impl Rosier {
             return;
         }
         self.boards.measuring += 1;
+        let known = self.known();
         let coming = Arc::new(Coming {
             on: (self.boards.id, self.boards.turn),
             at,
@@ -90,24 +72,39 @@ impl Rosier {
             let to = coming.clone();
             let measured = cx.background_executor().spawn(async move {
                 use rayon::prelude::*;
-                let new = collect::spread_out(new);
-                let all = new.len();
-                new.into_par_iter().enumerate().for_each(|(k, new)| {
-                    let new = new.measured(own.as_deref(), &to.lost).map(|new| (k, new));
+                let sorted = known.sorted(new);
+                let all = sorted.go.len();
+                let one = |(k, new): (usize, Incoming)| {
+                    let new = new.measured(known.own.as_deref(), &to.lost).map(|new| (k, new));
                     to.read.lock().unwrap_or_else(|e| e.into_inner()).extend(new);
-                });
-                all
+                };
+                let (copied, there): (Vec<_>, Vec<_>) =
+                    sorted.go.into_iter().enumerate().partition(|(_, i)| !matches!(i, Incoming::There(_)));
+                there.into_par_iter().for_each(one);
+                if let Some(own) = known.own.as_ref().filter(|_| !copied.is_empty()) {
+                    collect::tidy_folder(own);
+                }
+                // A few at a time, as a disk reads one after another fastest.
+                copied.chunks(COPIES).for_each(|few| few.to_vec().into_par_iter().for_each(one));
+                (all, sorted.private, sorted.left_out)
             });
-            let all = measured.await;
+            let (all, private, left_out) = measured.await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
                 this.boards.coming.retain(|c| !Arc::ptr_eq(c, &coming));
                 let came = this.came_to_board(&coming, cx);
-                if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
-                    this.board_note("board.not-kept", cx);
+                let why = if coming.lost.load(std::sync::atomic::Ordering::Relaxed) {
+                    Some("board.not-kept")
+                } else if private {
+                    Some("board.only-private")
                 } else if came < all || all == 0 {
-                    this.board_note("board.unreadable", cx);
+                    Some("board.unreadable")
+                } else {
+                    left_out.then_some("board.many")
+                };
+                if let Some(why) = why {
+                    this.board_note(why, cx);
                 }
                 cx.notify();
             });

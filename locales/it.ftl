@@ -438,6 +438,7 @@ board-there = È già sulla bacheca
 board-paste = Incolla un’immagine o dei file
 board-nothing = Nessuna immagine da incollare
 board-not-kept = Impossibile salvare l’immagine
+board-many = Aggiunti solo i primi 300 file della cartella
 board-private-files = Una bacheca privata accetta file, non immagini copiate
 board-folder = Apri la cartella delle sue immagini
 board-outside = Non è nella libreria
