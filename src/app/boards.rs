@@ -108,6 +108,9 @@ pub(crate) struct Boards {
     /// The board beside the library, when it is open and not `apart`.
     pub(crate) dock: Option<Entity<BoardView>>,
     pub(crate) apart: bool,
+    /// The window was asked for just now, and takes the keys as it opens. After a start or
+    /// the lock it leaves them where they are.
+    to_front: bool,
     /// The window is held where it goes back beside the library when it is let go of.
     pub(crate) homing: bool,
     /// How wide it is there. 0 is as wide as it is at first.
