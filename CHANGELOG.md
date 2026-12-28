@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-28
+
 ### Added
 
 - PDFs and picture EPUBs with a table of contents show it above the page number (#407). Each chapter has its first page's picture, and a click goes there.
@@ -21,9 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A video tile starts to move from the picture it shows. It used to jump ahead first.
 - A video plays in its tile at the size of the tile. A very wide one used to be blurred.
 - Over the seek bar, the parts of a video you watched most are a smooth curve. They used to be steps.
-- Moving video tiles take less memory on Linux. With 300 videos in the library, scrolling takes 2.2 GB, down from 2.6 GB.
-- Scrolling a library of moving videos takes about a fifth less memory on top of that. In a second test, also with 300 videos, it went from 1.4 GB to 1.1 GB. The tiles look the same.
-- If you choose "Less memory" in the settings, about six 1080p videos play in the library at once and the others take turns. The second test then takes 0.5 GB, down from 1.1 GB.
+- Moving video tiles take about a third less memory on Linux. With "Less memory" chosen in the settings, they take only about a third of that, because about six 1080p videos play at once and the others take turns.
 - A picture you click in the library shows sooner. rosier starts to read it when the button goes down. In a test, a 12 MP JPEG showed 44 ms after the button was let go, down from 95 ms.
 - In a window 2,560 pixels wide, a 12 MP JPEG is read in about a quarter less time.
 - Large JPEGs and the previews in RAW files are decoded on several threads. With 8 of them, a 50 MP photo takes 26 ms, down from 106 ms. Progressive JPEGs still use one thread.
@@ -936,7 +936,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.23.1...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/nao1215/rosier/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/nao1215/rosier/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/nao1215/rosier/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/nao1215/rosier/compare/v0.21.0...v0.22.0
