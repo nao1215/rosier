@@ -2190,6 +2190,19 @@ fn nothing_is_done_behind_the_more_menu(cx: &mut TestAppContext) {
     assert_eq!(b.items(), was);
     b.keys("escape r");
     assert_eq!(b.items()[0].turn, 1);
+    // It stays while it is open, though nothing moves, and goes with what was picked.
+    b.click("board-more");
+    let old = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+    let view = b.view.clone();
+    b.board.update(|_, cx| view.update(cx, |v, _| v.sleep_since(old)));
+    b.draw();
+    b.click("board-front");
+    b.click("board-more");
+    b.click("board-off");
+    b.draw();
+    assert!(b.items().is_empty());
+    b.keys("ctrl-z");
+    assert_eq!(b.items().len(), 1);
 }
 
 /// A board that nobody touches is not drawn over and over, once its buttons have faded.

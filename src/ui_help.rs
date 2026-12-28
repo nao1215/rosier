@@ -140,12 +140,15 @@ impl Rosier {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
             Screen::Split => {
+                let turns = self.turns_here(self.focused);
+                let used = |r: &&Row| turns || !matches!(r.1, "help.turn" | "fit.mirror");
                 if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
                     // Left and Right go to the next file, not through the
                     // video: [ and ] seek.
                     let player = PLAYER
                         .iter()
                         .filter(|r| !picture_only(r))
+                        .filter(used)
                         .map(|&(k, l)| if k == ["←", "→"] { (k, "help.prevnextfile") } else { (k, l) })
                         .collect();
                     vec![(Some("help.player"), player), (Some("help.video"), VIDEO.to_vec())]
@@ -158,6 +161,7 @@ impl Rosier {
                     let zooms = self.wheel_zooms(self.focused);
                     let player = PLAYER
                         .iter()
+                        .filter(used)
                         .map(|&(k, l)| match l {
                             "help.prevnext" if zooms && k == ["Wheel"] => (k, "help.zoom"),
                             "help.zoom" if zooms => (k, "help.prevnext"),

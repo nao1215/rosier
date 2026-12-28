@@ -451,15 +451,15 @@ impl Rosier {
         // Scrolling within the top page reuses the uploaded backdrop; only a
         // different frame needs expansion.
         let mut glass_changed = false;
-        if let Some(s) = want.first().and_then(|(e, _)| p.strip.iter().find(|s| s.path == e.path))
-            && !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image))
-        {
-            p.glass_src = Some(s.glass.clone());
-            glass_changed = true;
-            p.full = s.full;
+        if let Some(s) = want.first().and_then(|(e, _)| p.strip.iter().find(|s| s.path == e.path)) {
             p.gray_left = None;
-            if let Some(old) = p.frame.replace(s.image.clone()) {
-                gone.push(old);
+            if !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image)) {
+                p.glass_src = Some(s.glass.clone());
+                glass_changed = true;
+                p.full = s.full;
+                if let Some(old) = p.frame.replace(s.image.clone()) {
+                    gone.push(old);
+                }
             }
         }
         gone.retain(|g| !p.retains_image(g));

@@ -6,11 +6,11 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 /// The place one character, as people count them, after `at` or before it.
 pub fn step(text: &str, at: usize, forward: bool) -> usize {
-    let mut starts = text.grapheme_indices(true).map(|(i, _)| i);
+    // From `at` on, as a pasted text can be long.
     if forward {
-        starts.find(|i| *i > at).unwrap_or(text.len())
+        at + text[at..].graphemes(true).next().map_or(0, str::len)
     } else {
-        starts.take_while(|i| *i < at).last().unwrap_or(0)
+        text[..at].grapheme_indices(true).next_back().map_or(0, |(i, _)| i)
     }
 }
 
@@ -77,5 +77,18 @@ mod tests {
         assert_eq!(selected_in(text, 1, "🦉猫", None), 8..8);
         assert_eq!(selected_in(text, 1, "🦉猫", Some(2..3)), 5..8);
         assert_eq!(selected_in(text, 1, "🦉猫", Some(0..99)), 1..8, "no further than it goes");
+    }
+
+    #[test]
+    fn a_step_in_a_long_text_is_quick() {
+        let text = "a".repeat(1 << 20);
+        let began = std::time::Instant::now();
+        let mut at = text.len();
+        for _ in 0..1000 {
+            at = step(&text, at, false);
+        }
+        assert_eq!(at, text.len() - 1000);
+        assert_eq!(step(&text, at, true), at + 1);
+        assert!(began.elapsed() < std::time::Duration::from_millis(500));
     }
 }

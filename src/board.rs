@@ -103,6 +103,14 @@ impl Item {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 
+    /// Whether a note whose middle is at `(x, y)` is on it. Its edges count, as a picture
+    /// that is turned or mirrored has them on other sides.
+    fn holds(&self, (x, y): (f32, f32)) -> bool {
+        const NEAR: f32 = 0.01;
+        let ((mx, my), (w, h)) = (self.middle(), (self.w / 2.0 + NEAR, self.h / 2.0 + NEAR));
+        (x - mx).abs() <= w && (y - my).abs() <= h
+    }
+
     /// Whether it and the rectangle `(x, y, w, h)` share any of the plane.
     fn meets(&self, (x, y, w, h): Rect) -> bool {
         self.x < x + w && x < self.x + self.w && self.y < y + h && y < self.y + self.h
@@ -396,17 +404,23 @@ impl Board {
     /// The sticky notes that lie on the pictures `ids` and go where those go. A note is on
     /// the picture that its middle is on.
     pub fn stuck_on(&self, ids: &HashSet<u64>) -> HashSet<u64> {
+        self.stuck().filter(|(_, on)| ids.contains(on)).map(|(note, _)| note).collect()
+    }
+
+    /// Each sticky note that lies on a picture, with that picture.
+    fn stuck(&self) -> impl Iterator<Item = (u64, u64)> {
         let items = self.settled();
-        let on = |z: usize, n: &Item| {
-            let middle = (n.x + n.w / 2.0, n.y + n.h / 2.0);
-            items[..z]
-                .iter()
-                .rev()
-                .find(|i| i.source.is_some() && i.contains(middle))
-                .is_some_and(|i| ids.contains(&i.id))
-        };
-        let notes = items.iter().enumerate().filter(|(_, i)| i.source.is_none());
-        notes.filter(|(z, n)| on(*z, n)).map(|(_, n)| n.id).collect()
+        items.iter().enumerate().filter(|(_, i)| i.source.is_none()).filter_map(|(z, n)| {
+            let on = items[..z].iter().rev().find(|i| i.source.is_some() && i.holds(n.middle()))?;
+            Some((n.id, on.id))
+        })
+    }
+
+    /// The sticky notes on each picture that has any.
+    fn notes_of_each(&self) -> HashMap<u64, HashSet<u64>> {
+        let mut each: HashMap<u64, HashSet<u64>> = HashMap::new();
+        self.stuck().for_each(|(note, on)| _ = each.entry(on).or_default().insert(note));
+        each
     }
 
     fn put(&mut self, item: Item) -> u64 {
@@ -670,10 +684,11 @@ impl Board {
     /// Turns the pictures `ids` by `by` (see `turn`), each around its middle. The notes
     /// stuck on one stay on the same part of it.
     pub fn turn(&mut self, ids: &HashSet<u64>, by: u8) -> bool {
+        let mut notes = self.notes_of_each();
         let with: Vec<(u64, HashSet<u64>)> = ids
             .iter()
             .filter(|id| self.is_picture(**id))
-            .map(|id| (*id, self.stuck_on(&HashSet::from([*id]))))
+            .map(|id| (*id, notes.remove(id).unwrap_or_default()))
             .collect();
         self.change(|items| {
             for (id, notes) in with {
@@ -771,10 +786,11 @@ impl Board {
         if to.iter().all(|&(k, r)| there(&self.items[k], r)) {
             return false;
         }
-        let stuck: Vec<(usize, HashSet<u64>)> =
-            to.iter().map(|&(k, _)| (k, self.stuck_on(&HashSet::from([self.items[k].id])))).collect();
+        let mut notes = self.notes_of_each();
+        let stuck: Vec<HashSet<u64>> =
+            to.iter().map(|&(k, _)| notes.remove(&self.items[k].id).unwrap_or_default()).collect();
         self.change(|items| {
-            for ((k, r), (_, notes)) in to.into_iter().zip(stuck) {
+            for ((k, r), notes) in to.into_iter().zip(stuck) {
                 // A note stays on the same part of it, also as that gets smaller.
                 let was = items[k].clone();
                 for n in items.iter_mut().filter(|i| notes.contains(&i.id)) {
@@ -1351,5 +1367,30 @@ mod tests {
         assert!(b.redo() && b.shape_as(1, (600, 600)) && b.undo());
         let i = b.item(1).unwrap();
         assert!((i.w - i.h).abs() < 0.01);
+    }
+
+    /// A note right on the edge of a picture stays on it through a mirror and back, and many
+    /// notes on many pictures are no wait.
+    #[test]
+    fn notes_go_with_a_picture_from_its_edge() {
+        let mut b = with(1);
+        let i = b.item(1).unwrap().clone();
+        b.add_note("a", (i.x - 20.0, i.y + 4.0, 40.0, 20.0), 0).unwrap();
+        let was = b.items().to_vec();
+        for _ in 0..2 {
+            assert!(b.turn(&one(1), crate::turn::MIRROR));
+            assert_eq!(b.stuck_on(&one(1)), one(2));
+        }
+        for (a, b) in b.items().iter().zip(&was) {
+            assert!((a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() < 0.1 && a.turn == b.turn);
+        }
+        let mut b = with(1000);
+        for i in b.items().to_vec() {
+            b.add_note("a", (i.x + 4.0, i.y + 4.0, 20.0, 10.0), 0).unwrap();
+        }
+        let all: HashSet<u64> = b.items().iter().map(|i| i.id).collect();
+        let began = std::time::Instant::now();
+        assert!(b.turn(&all, 1));
+        assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
     }
 }
