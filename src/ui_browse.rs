@@ -189,15 +189,18 @@ impl Rosier {
                     cx.notify();
                 })),
             )
-            .child(
-                one(
-                    "board-open",
-                    if board { Icon::PanelRight } else { Icon::PanelRightOff },
-                    board,
-                    format!("{} (G)", t("board.title")),
+            // In a window of its own the board is nothing of this one.
+            .when(self.boards.window.is_none(), |d| {
+                d.child(
+                    one(
+                        "board-open",
+                        if board { Icon::PanelRight } else { Icon::PanelRightOff },
+                        board,
+                        format!("{} (G)", t("board.title")),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_board(cx))),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_board(cx))),
-            )
+            })
     }
 
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
@@ -859,9 +862,10 @@ impl Rosier {
         const SLIP: f32 = 10.0;
         let (image, view) = (self.thumbs.get(i).cloned(), cx.entity().downgrade());
         let (path, own) = (file.to_path_buf(), file.clone());
-        d.on_drag(TileDrag { path }, move |tile, _, _, app| {
-            let _ = view.update(app, |this, _| this.boards.dragged = Some(tile.path.clone()));
-            app.new(|_| TileGhost(image.clone()))
+        d.on_drag(TileDrag { path }, move |tile, _, window, app| {
+            let dragged = (tile.path.clone(), image.clone());
+            let _ = view.update(app, |this, _| this.boards.dragged = Some(dragged));
+            app.new(|_| TileGhost { image: image.clone(), of: window.window_handle().window_id() })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;

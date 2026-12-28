@@ -28,6 +28,8 @@ pub(crate) const REGRET: Duration = Duration::from_secs(8);
 const SMALL: u32 = 256;
 /// How long a change may take to be saved before the board says that it is not.
 const SAVED_IN: Duration = Duration::from_secs(3);
+/// How close to the right edge of the main window the board's goes back into it.
+const HOME: f32 = 160.0;
 /// What is said when another rosier has the boards.
 const ELSEWHERE: &str = "board.elsewhere";
 
@@ -103,13 +105,17 @@ pub(crate) struct Boards {
     /// The board beside the library, when it is open and not `apart`.
     pub(crate) dock: Option<Entity<BoardView>>,
     pub(crate) apart: bool,
+    /// The window is held where it goes back beside the library when it is let go of.
+    pub(crate) homing: bool,
     /// How wide it is there. 0 is as wide as it is at first.
     pub(crate) dock_w: f32,
     /// How wide it is drawn now, and where a drag of its edge began, with the width.
     pub(crate) dock_shown: f32,
     pub(crate) dock_drag: Option<(f32, f32)>,
-    /// The tile that is dragged, to be put on the board where it is let go of.
-    pub(crate) dragged: Option<PathBuf>,
+    /// The tile that is dragged and its picture, to be put on the board where it is let go
+    /// of. `over` is where it is in the board's own window.
+    pub(crate) dragged: Option<(PathBuf, Option<Arc<RenderImage>>)>,
+    pub(crate) over: Option<(f32, f32)>,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
@@ -447,7 +453,7 @@ impl Rosier {
                 let _ = window.update(app, |_, window, _| window.remove_window());
             });
         }
-        self.boards.apart = apart;
+        (self.boards.apart, self.boards.homing) = (apart, false);
         self.open_board(cx);
         if !apart {
             if self.screen == Screen::Split {
@@ -455,6 +461,43 @@ impl Rosier {
             }
             self.show_main(cx);
         }
+    }
+
+    /// The board's window is held at `at` of the screen, by its bar. Close to the right
+    /// edge of the main window, where the board was, it is about to go back.
+    pub(crate) fn board_held_at(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(main) = self.main_window else { return };
+        let me = cx.entity();
+        cx.defer(move |app| {
+            let Ok(main) = main.update(app, |_, window, _| window.bounds()) else { return };
+            me.update(app, |this, cx| this.board_held_over(at, main, cx));
+        });
+    }
+
+    pub(crate) fn board_held_over(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let edge = gpui::px(HOME);
+        let near = at.x > main.right() - edge && at.x < main.right() + edge / 2.0;
+        let homing = near && at.y > main.top() && at.y < main.bottom();
+        if self.boards.homing != homing {
+            self.boards.homing = homing;
+            cx.notify();
+        }
+    }
+
+    /// The board's window was let go of.
+    pub(crate) fn board_let_go_of(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.boards.homing) {
+            self.set_board_apart(false, cx);
+        }
+    }
+
+    /// Pulled out of the main window by its bar to `at` of the screen, the board is a
+    /// window of its own there.
+    pub(crate) fn pull_board_out(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let size = self.boards.place.map_or(gpui::size(gpui::px(900.0), gpui::px(680.0)), |b| b.size);
+        let origin = at - gpui::point(size.width / 2.0, gpui::px(ui_board::BAR / 2.0));
+        self.boards.place = Some(Bounds { origin, size });
+        self.set_board_apart(true, cx);
     }
 
     pub(crate) fn restore_docked_board(&mut self, cx: &mut Context<Self>) {
@@ -1069,26 +1112,48 @@ impl Rosier {
         }
     }
 
-    /// A tile was let go of at `at`, outside of the main window, which lies at `main`. It
-    /// goes on the board's window when that is there. Where windows do not know their
-    /// place (Wayland) it is taken to be meant for the board.
-    pub(crate) fn tile_dropped_outside(
+    /// Where `at` of the main window, which lies at `main`, is in the board's own window,
+    /// from its top left. None when it is not over that.
+    fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>) -> Option<(f32, f32)> {
+        let board = self.boards.window.and(self.boards.place)?;
+        let there = main.origin + at;
+        let on = there - board.origin;
+        board.contains(&there).then(|| (f32::from(on.x), f32::from(on.y)))
+    }
+
+    /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
+    /// board's window too.
+    pub(crate) fn tile_dragged(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let over = self.over_board(at, main).filter(|_| cx.compositor_name() != "Wayland");
+        if self.boards.over != over {
+            self.boards.over = over;
+            cx.notify();
+        }
+    }
+
+    /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
+    /// Over the board's window it goes there. Where windows do not know their place
+    /// (Wayland), outside of the main one is taken to be the board. Returns whether it
+    /// went there.
+    pub(crate) fn tile_let_go_of(
         &mut self,
         at: gpui::Point<Pixels>,
         main: Bounds<Pixels>,
         cx: &mut Context<Self>,
-    ) {
-        let Some(path) = self.boards.dragged.take() else { return };
-        let Some(board) = self.boards.window.and(self.boards.place) else { return };
-        let there = main.origin + at;
-        if cx.compositor_name() == "Wayland" {
-            return self.drop_tile(&path, None, cx);
-        }
-        if board.contains(&there) {
-            let on = there - board.origin;
-            let at = self.boards.board.view.on_board((f32::from(on.x), f32::from(on.y) - ui_board::BAR));
-            self.drop_tile(&path, Some(at), cx);
-        }
+    ) -> bool {
+        self.boards.over = None;
+        let Some((path, _)) = self.boards.dragged.clone() else { return false };
+        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        let place = if cx.compositor_name() == "Wayland" {
+            (outside && self.boards.window.is_some()).then_some(None)
+        } else {
+            let on = self.over_board(at, main);
+            on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui_board::BAR))))
+        };
+        let Some(place) = place else { return false };
+        self.boards.dragged = None;
+        self.drop_tile(&path, place, cx);
+        true
     }
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
