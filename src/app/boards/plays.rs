@@ -21,6 +21,13 @@ pub(crate) struct Play {
 /// How many videos play on the board at once.
 const PLAYS: usize = 4;
 
+impl Boards {
+    /// Whether a video plays on the board now.
+    pub(crate) fn playing(&self) -> bool {
+        !self.resting && self.plays.iter().any(|p| !p.paused && p.frame.is_some())
+    }
+}
+
 impl Rosier {
     pub(crate) fn board_play(&self, id: u64) -> Option<&Play> {
         self.boards.plays.iter().find(|p| p.id == id)

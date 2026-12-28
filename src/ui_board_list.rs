@@ -1,13 +1,10 @@
 //! The boards in the library's place, where the sidebar has "Boards" chosen.
 
-use std::sync::Arc;
-
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::app::boards::{At, Face};
 use crate::assets::Icon;
-use crate::board::Item;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{icon, identified};

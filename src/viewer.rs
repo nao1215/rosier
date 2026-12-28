@@ -883,6 +883,10 @@ impl Rosier {
                 && self.pair_versions(j).is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
             // Shown again as it was opened, in private mode or not.
             if self.panes[j].current() == Some(i) || beside {
+                // Another pane's animation stays at its frame as well.
+                if self.panes[j].current() == Some(i) {
+                    self.panes[j].turning = Some(entry.path.clone());
+                }
                 self.reload_current(j, cx);
             } else if self.strip_at(j).is_some() {
                 self.fill_strip(j, cx);

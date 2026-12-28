@@ -36,7 +36,7 @@ mod tiles;
 mod writer;
 
 pub(crate) use marks::to_save;
-use marks::{note_place, plays_listed};
+use marks::{note_place, only_compared, plays_listed};
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
 
@@ -1243,6 +1243,9 @@ impl Rosier {
                 v.keep_paused();
             }
         }
+        if self.boards.playing() {
+            self.used(cx);
+        }
         if away {
             return;
         }
@@ -2070,6 +2073,7 @@ impl Rosier {
                     && !pane.opened_private
                     && let Some(i) = pane.current()
                     && plays_listed(&self.lib, pane, i)
+                    && !only_compared(&self.lib, pane, i)
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {

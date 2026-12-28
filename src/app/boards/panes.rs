@@ -110,7 +110,8 @@ impl Rosier {
             }
         }
         self.recompute_shown();
-        self.select(i);
+        // The tile of a burst that the search left out has the photo now.
+        self.select(self.stacks.tile_of(i));
         self.show_main(cx);
         cx.notify();
     }
