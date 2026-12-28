@@ -8,13 +8,13 @@
 
 use std::ops::Range;
 
+use crate::edit_text;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyDownEvent, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, TextRun,
     UTF16Selection, UnderlineStyle, Window, div, fill, point, prelude::*, px, relative, size,
 };
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme;
 
@@ -236,9 +236,9 @@ impl SearchInput {
             "backspace" | "delete" => {
                 if self.selected.is_empty() {
                     let to = if key == "backspace" {
-                        self.previous_boundary(self.cursor())
+                        edit_text::step(&self.content, self.cursor(), false)
                     } else {
-                        self.next_boundary(self.cursor())
+                        edit_text::step(&self.content, self.cursor(), true)
                     };
                     self.select_to(to, cx);
                 }
@@ -247,12 +247,12 @@ impl SearchInput {
             "left" | "right" => {
                 let to = if key == "left" {
                     if self.selected.is_empty() || mods.shift {
-                        self.previous_boundary(self.cursor())
+                        edit_text::step(&self.content, self.cursor(), false)
                     } else {
                         self.selected.start
                     }
                 } else if self.selected.is_empty() || mods.shift {
-                    self.next_boundary(self.cursor())
+                    edit_text::step(&self.content, self.cursor(), true)
                 } else {
                     self.selected.end
                 };
@@ -368,42 +368,6 @@ impl SearchInput {
         line.closest_index_for_x(position.x - bounds.left())
     }
 
-    fn previous_boundary(&self, at: usize) -> usize {
-        self.content.grapheme_indices(true).rev().find_map(|(i, _)| (i < at).then_some(i)).unwrap_or(0)
-    }
-
-    fn next_boundary(&self, at: usize) -> usize {
-        self.content.grapheme_indices(true).find_map(|(i, _)| (i > at).then_some(i)).unwrap_or(self.content.len())
-    }
-
-    fn offset_from_utf16(&self, offset: usize) -> usize {
-        let (mut utf8, mut utf16) = (0, 0);
-        for c in self.content.chars() {
-            if utf16 >= offset {
-                break;
-            }
-            utf16 += c.len_utf16();
-            utf8 += c.len_utf8();
-        }
-        utf8
-    }
-
-    fn offset_to_utf16(&self, offset: usize) -> usize {
-        let (mut utf8, mut utf16) = (0, 0);
-        for c in self.content.chars() {
-            if utf8 >= offset {
-                break;
-            }
-            utf8 += c.len_utf8();
-            utf16 += c.len_utf16();
-        }
-        utf16
-    }
-
-    fn range_to_utf16(&self, r: &Range<usize>) -> Range<usize> {
-        self.offset_to_utf16(r.start)..self.offset_to_utf16(r.end)
-    }
-
     /// Puts `text` in the place of the range given, or else of the marked
     /// text or the selection. Returns where it starts.
     fn splice(&mut self, range_utf16: Option<Range<usize>>, text: &str) -> usize {
@@ -414,7 +378,11 @@ impl SearchInput {
     }
 
     fn range_from_utf16(&self, r: &Range<usize>) -> Range<usize> {
-        self.offset_from_utf16(r.start)..self.offset_from_utf16(r.end)
+        edit_text::range_from_utf16(&self.content, r)
+    }
+
+    fn range_to_utf16(&self, r: &Range<usize>) -> Range<usize> {
+        edit_text::range_to_utf16(&self.content, r)
     }
 }
 
@@ -481,12 +449,7 @@ impl EntityInputHandler for SearchInput {
     ) {
         let start = self.splice(range_utf16, text);
         self.marked = (!text.is_empty()).then(|| start..start + text.len());
-        let start16 = self.offset_to_utf16(start);
-        let len16 = text.encode_utf16().count();
-        self.selected = selected_utf16.map_or_else(
-            || start + text.len()..start + text.len(),
-            |s| self.range_from_utf16(&(start16 + s.start.min(len16)..start16 + s.end.min(len16))),
-        );
+        self.selected = edit_text::selected_in(&self.content, start, text, selected_utf16);
         self.reversed = false;
         window.notify_text_input_changed(&self.focus);
         self.changed(cx);
@@ -516,7 +479,7 @@ impl EntityInputHandler for SearchInput {
         if line.text != self.content {
             return None;
         }
-        Some(self.offset_to_utf16(line.closest_index_for_x(local.x)))
+        Some(edit_text::to_utf16(&self.content, line.closest_index_for_x(local.x)))
     }
 }
 

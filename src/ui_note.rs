@@ -3,13 +3,13 @@
 
 use std::ops::Range;
 
+use crate::edit_text;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, GlobalElementId, KeyDownEvent, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle,
     Window, WrappedLine, div, fill, point, prelude::*, px, relative, size,
 };
-use unicode_segmentation::UnicodeSegmentation as _;
 
 /// How many changes can be taken back.
 const STEPS: usize = 100;
@@ -82,15 +82,6 @@ impl NoteInput {
 
     fn cursor(&self) -> usize {
         if self.reversed { self.selected.start } else { self.selected.end }
-    }
-
-    fn step(&self, at: usize, forward: bool) -> usize {
-        let mut starts = self.text.grapheme_indices(true).map(|(i, _)| i);
-        if forward {
-            starts.find(|i| *i > at).unwrap_or(self.text.len())
-        } else {
-            starts.take_while(|i| *i < at).last().unwrap_or(0)
-        }
     }
 
     fn go_to(&mut self, at: usize, select: bool, cx: &mut Context<Self>) {
@@ -203,7 +194,7 @@ impl NoteInput {
             "enter" => self.replace_text_in_range(None, "\n", window, cx),
             "backspace" | "delete" => {
                 if self.selected.is_empty() {
-                    let to = self.step(self.cursor(), key == "delete");
+                    let to = edit_text::step(&self.text, self.cursor(), key == "delete");
                     self.go_to(to, true, cx);
                 }
                 self.replace_text_in_range(None, "", window, cx);
@@ -211,7 +202,7 @@ impl NoteInput {
             "left" | "right" => {
                 let right = key == "right";
                 let to = match (self.selected.is_empty() || m.shift, right) {
-                    (true, _) => self.step(self.cursor(), right),
+                    (true, _) => edit_text::step(&self.text, self.cursor(), right),
                     (false, true) => self.selected.end,
                     (false, false) => self.selected.start,
                 };
@@ -245,23 +236,8 @@ impl NoteInput {
         cx.stop_propagation();
     }
 
-    fn to_utf16(&self, at: usize) -> usize {
-        self.text[..at.min(self.text.len())].encode_utf16().count()
-    }
-
-    fn index_of_utf16(&self, at: usize) -> usize {
-        let mut n = 0;
-        for (i, c) in self.text.char_indices() {
-            if n >= at {
-                return i;
-            }
-            n += c.len_utf16();
-        }
-        self.text.len()
-    }
-
     fn range_of_utf16(&self, r: &Range<usize>) -> Range<usize> {
-        self.index_of_utf16(r.start)..self.index_of_utf16(r.end)
+        edit_text::range_from_utf16(&self.text, r)
     }
 
     /// Puts `text` in place of `range` or of what is composed or selected. Returns where.
@@ -281,17 +257,17 @@ impl EntityInputHandler for NoteInput {
         _: &mut Context<Self>,
     ) -> Option<String> {
         let range = self.range_of_utf16(&range);
-        actual.replace(self.to_utf16(range.start)..self.to_utf16(range.end));
+        actual.replace(edit_text::range_to_utf16(&self.text, &range));
         Some(self.text[range].to_string())
     }
 
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
-        let range = self.to_utf16(self.selected.start)..self.to_utf16(self.selected.end);
+        let range = edit_text::range_to_utf16(&self.text, &self.selected);
         Some(UTF16Selection { range, reversed: self.reversed })
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.marked.as_ref().map(|r| self.to_utf16(r.start)..self.to_utf16(r.end))
+        self.marked.as_ref().map(|r| edit_text::range_to_utf16(&self.text, r))
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -321,10 +297,7 @@ impl EntityInputHandler for NoteInput {
     ) {
         let start = self.splice(range, text);
         self.marked = (!text.is_empty()).then(|| start..start + text.len());
-        let start16 = self.to_utf16(start);
-        self.selected = selected.map_or(start + text.len()..start + text.len(), |s| {
-            self.range_of_utf16(&(start16 + s.start..start16 + s.end))
-        });
+        self.selected = edit_text::selected_in(&self.text, start, text, selected);
         self.reversed = false;
         self.changed(window, cx);
     }
@@ -347,7 +320,7 @@ impl EntityInputHandler for NoteInput {
 
     fn character_index_for_point(&mut self, p: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         let local = self.bounds.localize(&p)?;
-        Some(self.to_utf16(self.index_at(local)))
+        Some(edit_text::to_utf16(&self.text, self.index_at(local)))
     }
 }
 
