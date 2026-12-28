@@ -527,9 +527,9 @@ impl Rosier {
         let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
         let _ = this.update(cx, |this, cx| {
             // Let go of meanwhile, it is made again when it is asked for.
-            if let Some(place) = this.bookmark_thumbs.get_mut(&page.path) {
-                let old = std::mem::replace(place, image);
-                drop_images(old.into_iter().collect(), cx);
+            match this.bookmark_thumbs.get_mut(&page.path) {
+                Some(place) if place.is_none() => *place = image,
+                _ => drop_images(image.into_iter().collect(), cx),
             }
             cx.notify();
         });

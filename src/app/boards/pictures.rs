@@ -232,7 +232,8 @@ impl Rosier {
                 continue;
             }
             let (dx, dy) = (x + w / 2.0 - size.0 / 2.0, y + h / 2.0 - size.1 / 2.0);
-            if !in_view {
+            // One that plays has its still for when it ends.
+            if !in_view && !b.plays.iter().any(|p| p.id == i.id) {
                 far.push((dx * dx + dy * dy, i.id));
             }
             if !in_view && p.long > 2 * SMALL {
@@ -254,7 +255,7 @@ impl Rosier {
             far.select_nth_unstable_by(OUT_OF_VIEW, |a, b| a.0.total_cmp(&b.0));
             let too_far: HashSet<u64> = far.drain(OUT_OF_VIEW..).map(|(_, id)| id).collect();
             wanted.retain(|w| !too_far.contains(&w.1));
-            let shown = |(id, p): &(&u64, &mut Picture)| p.shows == Shows::Picture && too_far.contains(id);
+            let shown = |(id, p): &(&u64, &mut Picture)| p.image.is_some() && too_far.contains(id);
             for (_, p) in b.pictures.iter_mut().filter(shown) {
                 let_go.extend(p.image.take());
                 (p.long, p.shows) = (0, Shows::Nothing);

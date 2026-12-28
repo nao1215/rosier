@@ -174,6 +174,8 @@ pub struct BoardView {
     /// Where the pointer is over the board, from the top left of the window.
     pointer: (f32, f32),
     menu: bool,
+    /// It was drawn with the list of boards open.
+    had_menu: bool,
     /// The "…" menu of the bar at the bottom is open.
     more: bool,
     help: bool,
@@ -266,6 +268,7 @@ impl BoardView {
             drag: None,
             pointer: (0.0, 0.0),
             menu: false,
+            had_menu: false,
             more: false,
             help: false,
             writing: None,
@@ -848,9 +851,11 @@ impl Render for BoardView {
             }
             r.boards.plane = Some(plane);
         });
-        if !self.menu {
+        // Another view of the board may have its list open.
+        if !self.menu && std::mem::take(&mut self.had_menu) {
             self.rosier.update(cx, |r, cx| r.drop_tiny_boards(cx));
         }
+        self.had_menu |= self.menu;
         self.drawn_awake = self.awake.elapsed() < awake_for();
         let r = self.rosier.read(cx);
         let b = &r.boards;

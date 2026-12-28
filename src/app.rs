@@ -2022,7 +2022,7 @@ impl Rosier {
                     pane.frame_waiting = None;
                     swap_image(&mut pane.frame, image, cx);
                     pane.frame_drawn.set(false);
-                    pane.shown_gen = pane.generation;
+                    pane.frame_arrived();
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);
                 }
