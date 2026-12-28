@@ -15,6 +15,7 @@ use crate::test_dir::TempDir;
 
 mod aside;
 mod board;
+mod board_rough;
 mod book_strip;
 mod books;
 mod comic_info;

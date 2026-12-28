@@ -66,7 +66,7 @@ impl BoardView {
             self.rosier.update(cx, |r, _| (r.boards.picked, r.boards.notes_hidden) = (picked, false));
         }
         self.menu = false;
-        (self.writing, self.keys_back) = (Some((what, field)), false);
+        (self.writing, self.keys_back) = (Some((what, field)), None);
         self.note_draft(cx);
         cx.notify();
     }
@@ -95,7 +95,7 @@ impl BoardView {
     /// Ends the writing, and keeps what was written with `keep`.
     pub(super) fn finish_writing(&mut self, keep: bool, cx: &mut Context<Self>) {
         let Some((what, field)) = self.writing.take() else { return };
-        self.keys_back = true;
+        self.keys_back = Some(field.focus(cx));
         cx.notify();
         if !keep && what != Writes::Name {
             self.rosier.update(cx, |r, _| r.boards.draft = None);

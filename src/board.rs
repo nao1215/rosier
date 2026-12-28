@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The space left around a picture that is added without a place of its own.
 const GAP: f32 = 16.0;
@@ -75,11 +76,13 @@ pub struct Item {
     pub turn: u8,
     /// It shows in black and white.
     pub gray: bool,
+    /// The picture that a note is stuck on, with which it goes wherever that is put.
+    pub on: Option<u64>,
 }
 
 impl Item {
     fn new(source: Option<Source>, stamp: Option<Stamp>, (x, y, w, h): Rect) -> Item {
-        Item { id: 0, source, stamp, x, y, w, h, note: String::new(), color: 0, turn: 0, gray: false }
+        Item { id: 0, source, stamp, x, y, w, h, note: String::new(), color: 0, turn: 0, gray: false, on: None }
     }
 
     fn middle(&self) -> (f32, f32) {
@@ -109,6 +112,14 @@ impl Item {
         const NEAR: f32 = 0.01;
         let ((mx, my), (w, h)) = (self.middle(), (self.w / 2.0 + NEAR, self.h / 2.0 + NEAR));
         (x - mx).abs() <= w && (y - my).abs() <= h
+    }
+
+    /// Where it comes to when `from` goes to `to`, for its middle to stay over the same part
+    /// of that.
+    fn along(&self, from: &Item, to: Rect) -> (f32, f32) {
+        let (mx, my) = self.middle();
+        let (x, y) = ((mx - from.x) / from.w, (my - from.y) / from.h);
+        (to.0 + x * to.2 - self.w / 2.0, to.1 + y * to.3 - self.h / 2.0)
     }
 
     /// Whether it and the rectangle `(x, y, w, h)` share any of the plane.
@@ -246,33 +257,38 @@ impl View {
 /// A board and what was done to it.
 #[derive(Clone, Debug, Default)]
 pub struct Board {
-    /// From the one at the back to the one in front.
-    items: Vec<Item>,
+    /// From the one at the back to the one in front. What a step leaves as it was is shared
+    /// with the steps to undo, of which there are many.
+    items: Vec<Arc<Item>>,
     pub view: View,
     /// Nothing on it moves, changes or goes away. New pictures still come in.
     pub locked: bool,
     last_id: u64,
-    undo: Vec<Vec<Item>>,
-    redo: Vec<Vec<Item>>,
+    undo: Vec<Vec<Arc<Item>>>,
+    redo: Vec<Vec<Arc<Item>>>,
     /// The book whose page the last step turned.
     turned: Option<u64>,
     /// The items as a drag began, until it ends.
-    before_drag: Option<Vec<Item>>,
+    before_drag: Option<Vec<Arc<Item>>>,
+    /// What is dragged, and that with the notes stuck on it.
+    taken: Option<(HashSet<u64>, HashSet<u64>)>,
 }
 
 impl Board {
     /// A board with `items` on it, from the back to the front, as it was kept.
-    pub fn with(items: Vec<Item>, view: View, locked: bool) -> Board {
+    pub fn with(items: Vec<Arc<Item>>, view: View, locked: bool) -> Board {
         let last_id = items.iter().map(|i| i.id).max().unwrap_or(0);
-        Board { items, view, locked, last_id, ..Board::default() }
+        let mut board = Board { items, view, locked, last_id, ..Board::default() };
+        board.stick();
+        board
     }
 
-    pub fn items(&self) -> &[Item] {
+    pub fn items(&self) -> &[Arc<Item>] {
         &self.items
     }
 
     pub fn item(&self, id: u64) -> Option<&Item> {
-        self.items.iter().find(|i| i.id == id)
+        self.items.iter().find(|i| i.id == id).map(Arc::as_ref)
     }
 
     /// The item that shows `source`.
@@ -298,9 +314,13 @@ impl Board {
     /// Has the pictures of file `from` follow it to `to`, on every step to undo too.
     /// Returns whether one shows it.
     pub fn renamed(&mut self, from: &Path, to: &Path) -> bool {
-        let follow = |i: &mut Item| {
-            let source = i.source.as_mut().filter(|s| s.path == from);
-            source.map(|s| s.path = to.to_path_buf()).is_some()
+        let follow = |i: &mut Arc<Item>| {
+            let shows = i.source.as_ref().is_some_and(|s| s.path == from);
+            if shows {
+                let page = i.source.as_ref().and_then(|s| s.page);
+                Arc::make_mut(i).source = Some(Source { path: to.to_path_buf(), page });
+            }
+            shows
         };
         let mut any = false;
         self.items.iter_mut().for_each(|i| any |= follow(i));
@@ -397,23 +417,36 @@ impl Board {
         let before = self.items.clone();
         let (x, y, w, h) = r;
         let id = self.put(Item { note: text.trim_end().into(), color, ..Item::new(None, None, (x, y, w, h)) });
+        self.stick();
         self.done_since(before);
         Some(id)
     }
 
-    /// The sticky notes that lie on the pictures `ids` and go where those go. A note is on
-    /// the picture that its middle is on.
+    /// The sticky notes that are stuck on the pictures `ids` and go where those go.
     pub fn stuck_on(&self, ids: &HashSet<u64>) -> HashSet<u64> {
         self.stuck().filter(|(_, on)| ids.contains(on)).map(|(note, _)| note).collect()
     }
 
-    /// Each sticky note that lies on a picture, with that picture.
+    /// Each sticky note that is stuck on a picture, with that picture.
     fn stuck(&self) -> impl Iterator<Item = (u64, u64)> {
-        let items = self.settled();
-        items.iter().enumerate().filter(|(_, i)| i.source.is_none()).filter_map(|(z, n)| {
-            let on = items[..z].iter().rev().find(|i| i.source.is_some() && i.holds(n.middle()))?;
-            Some((n.id, on.id))
-        })
+        self.settled().iter().filter_map(|i| Some((i.id, i.on?)))
+    }
+
+    /// Sticks each note that is on no picture, or no more, on the one that its middle lies
+    /// on. From then on it stays with that, also as the picture is sized or the text grows.
+    fn stick(&mut self) {
+        let there: HashSet<u64> = self.items.iter().filter(|i| i.source.is_some()).map(|i| i.id).collect();
+        for z in 0..self.items.len() {
+            let n = &self.items[z];
+            if n.source.is_some() || n.on.is_some_and(|on| there.contains(&on)) {
+                continue;
+            }
+            let under = self.items[..z].iter().rev().find(|i| i.source.is_some() && i.holds(n.middle()));
+            let on = under.map(|i| i.id);
+            if n.on != on {
+                Arc::make_mut(&mut self.items[z]).on = on;
+            }
+        }
     }
 
     /// The sticky notes on each picture that has any.
@@ -425,7 +458,7 @@ impl Board {
 
     fn put(&mut self, item: Item) -> u64 {
         self.last_id += 1;
-        self.items.push(Item { id: self.last_id, ..item });
+        self.items.push(Arc::new(Item { id: self.last_id, ..item }));
         self.last_id
     }
 
@@ -441,7 +474,9 @@ impl Board {
     /// `area` each. The first is the one held and lies at `at`, moved as far as it takes for
     /// all to be in `part`. None when they are not free to lie there, nor close to it.
     fn block(&self, pictures: &[New], area: f32, part: Rect, at: (f32, f32)) -> Option<Vec<Rect>> {
-        let new = pictures.iter().filter(|p| self.find(&p.source).is_none());
+        // One that is there twice has one place.
+        let mut once = HashSet::new();
+        let new = pictures.iter().filter(|p| self.find(&p.source).is_none() && once.insert(&p.source));
         let shapes: Vec<f32> = new.map(|p| shape_of(crate::turn::size(p.pixels, p.turn))).collect();
         if shapes.len() < 2 {
             return None;
@@ -495,7 +530,9 @@ impl Board {
     /// Whether nothing lies in `r` or close to it, nor a picture dragged now that goes
     /// back there when that is given up.
     fn is_free(&self, (x, y, w, h): Rect) -> bool {
-        let r = (x - GAP, y - GAP, w + 2.0 * GAP, h + 2.0 * GAP);
+        // What lies a gap away is not in it, however that was rounded.
+        let gap = GAP - 0.1;
+        let r = (x - gap, y - gap, w + 2.0 * gap, h + 2.0 * gap);
         !self.items.iter().chain(self.before_drag.iter().flatten()).any(|i| i.meets(r))
     }
 
@@ -541,13 +578,20 @@ impl Board {
         if self.locked {
             return false;
         }
-        self.before_drag = Some(self.items.clone());
+        (self.before_drag, self.taken) = (Some(self.items.clone()), None);
         true
     }
 
     /// The items as they are to be kept, which is without a drag that is not over.
-    pub fn settled(&self) -> &[Item] {
+    pub fn settled(&self) -> &[Arc<Item>] {
         self.before_drag.as_deref().unwrap_or(&self.items)
+    }
+
+    /// The texts of the notes, also of those that Redo brings, for the tests.
+    #[cfg(test)]
+    pub(crate) fn notes_known(&self) -> Vec<String> {
+        let all = self.items.iter().chain(self.redo.iter().flatten());
+        all.filter(|i| i.source.is_none()).map(|i| i.note.clone()).collect()
     }
 
     /// Whether a drag is under way.
@@ -559,11 +603,16 @@ impl Board {
     /// front of the others, so that none is lost behind one it is put on. The notes
     /// stuck on them come along.
     pub fn drag_to(&mut self, ids: &HashSet<u64>, (dx, dy): (f32, f32)) {
+        if self.before_drag.is_none() {
+            return;
+        }
+        let ids = self.with_notes(ids);
         let Some(before) = &self.before_drag else { return };
-        let ids: HashSet<u64> = ids.union(&self.stuck_on(ids)).copied().collect();
         self.items.sort_by_key(|i| ids.contains(&i.id));
-        for i in self.items.iter_mut().filter(|i| ids.contains(&i.id)) {
-            if let Some(was) = before.iter().find(|was| was.id == i.id) {
+        let was: HashMap<u64, &Arc<Item>> = before.iter().filter(|i| ids.contains(&i.id)).map(|i| (i.id, i)).collect();
+        for i in &mut self.items {
+            if let Some(was) = was.get(&i.id) {
+                let i = Arc::make_mut(i);
                 (i.x, i.y) = (was.x + dx, was.y + dy);
             }
         }
@@ -572,8 +621,10 @@ impl Board {
     /// Sizes picture `id` so that `corner` comes to `to`, as near as its shape
     /// allows. The corner across stays where it was.
     pub fn size_to(&mut self, id: u64, corner: Corner, to: (f32, f32)) {
+        let notes = self.with_notes(&HashSet::from([id]));
         let Some(before) = &self.before_drag else { return };
         let Some((i, was)) = self.items.iter_mut().zip(before).find(|(i, _)| i.id == id) else { return };
+        let i = Arc::make_mut(i);
         let fixed =
             (if corner.right { was.x } else { was.x + was.w }, if corner.bottom { was.y } else { was.y + was.h });
         let (dx, dy) = (
@@ -594,15 +645,44 @@ impl Board {
         (i.w, i.h) = (was.w * by, was.h * by);
         i.x = if corner.right { fixed.0 } else { fixed.0 - i.w };
         i.y = if corner.bottom { fixed.1 } else { fixed.1 - i.h };
+        // The notes stay on the same part of it.
+        let to = (i.x, i.y, i.w, i.h);
+        for (n, had) in self.items.iter_mut().zip(before).filter(|(n, _)| n.id != id && notes.contains(&n.id)) {
+            let n = Arc::make_mut(n);
+            (n.x, n.y) = had.along(was, to);
+        }
+    }
+
+    /// `ids` with the notes stuck on them, as they were when the drag began. They are
+    /// looked for once.
+    fn with_notes(&mut self, ids: &HashSet<u64>) -> HashSet<u64> {
+        if let Some((_, all)) = self.taken.as_ref().filter(|(of, _)| of == ids) {
+            return all.clone();
+        }
+        let all: HashSet<u64> = ids.union(&self.stuck_on(ids)).copied().collect();
+        self.taken = Some((ids.clone(), all.clone()));
+        all
     }
 
     /// Ends a drag. Returns whether it changed anything.
     pub fn drag_ended(&mut self) -> bool {
-        self.before_drag.take().is_some_and(|before| self.done_since(before))
+        let Some(before) = self.before_drag.take() else { return false };
+        let (of, _) = self.taken.take().unwrap_or_default();
+        // A note that was moved itself is where it was let go of, unless its picture went
+        // along.
+        let was: HashMap<u64, (f32, f32)> = before.iter().map(|i| (i.id, (i.x, i.y))).collect();
+        for i in self.items.iter_mut().filter(|i| i.source.is_none() && of.contains(&i.id)) {
+            if i.on.is_some_and(|on| !of.contains(&on)) && was.get(&i.id).is_some_and(|was| *was != (i.x, i.y)) {
+                Arc::make_mut(i).on = None;
+            }
+        }
+        self.stick();
+        self.done_since(before)
     }
 
     /// Puts everything back as it was when the drag began.
     pub fn drag_dropped(&mut self) {
+        self.taken = None;
         if let Some(before) = self.before_drag.take() {
             self.items = before;
         }
@@ -629,8 +709,9 @@ impl Board {
             if text.trim().is_empty() {
                 items.remove(at);
             } else if items[at].note != text.trim_end() {
-                items[at].note = text.trim_end().into();
-                items[at].h = if items[at].color == CLEAR { tall } else { items[at].h.max(tall) };
+                let i = Arc::make_mut(&mut items[at]);
+                i.note = text.trim_end().into();
+                i.h = if i.color == CLEAR { tall } else { i.h.max(tall) };
             }
         })
     }
@@ -640,6 +721,7 @@ impl Board {
     pub fn set_color(&mut self, ids: &HashSet<u64>, color: u8, tall: impl Fn(&Item) -> f32) -> bool {
         self.change(|items| {
             for i in items.iter_mut().filter(|i| i.source.is_none() && ids.contains(&i.id) && i.color != color) {
+                let i = Arc::make_mut(i);
                 i.color = color;
                 if color == CLEAR {
                     i.h = tall(i);
@@ -660,11 +742,17 @@ impl Board {
         }
         let again = self.turned == Some(id);
         let changed = self.change(|items| {
-            items.iter_mut().filter(|i| i.id == id).for_each(|i| i.source = Some(to.clone()));
+            items.iter_mut().filter(|i| i.id == id).for_each(|i| Arc::make_mut(i).source = Some(to.clone()));
         });
         if changed && again {
             // What was there before the first of them is what Undo brings.
             self.undo.pop();
+            let back = |was: &mut Vec<Arc<Item>>| was.iter().any(|i| i.id == id && i.source.as_ref() == Some(&to));
+            if let Some(before) = self.undo.pop_if(back) {
+                // Turned back to where it was, there is no step to undo.
+                (self.items, self.turned) = (before, None);
+                return true;
+            }
         }
         self.turned = changed.then_some(id);
         changed
@@ -675,7 +763,8 @@ impl Board {
     /// have the page in its old shape, and get the right one too.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
         let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
-        let shape_it = |i: &mut Item| i.id == id && i.source == source && i.stamp == stamp && i.take_shape(pixels);
+        let of = |i: &Item| i.id == id && i.source == source && i.stamp == stamp;
+        let shape_it = |i: &mut Arc<Item>| of(i) && Arc::make_mut(i).take_shape(pixels);
         let steps = self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.before_drag);
         steps.flatten().for_each(|i| _ = shape_it(i));
         self.items.iter_mut().any(shape_it)
@@ -693,13 +782,15 @@ impl Board {
         self.change(|items| {
             for (id, notes) in with {
                 let Some(i) = items.iter_mut().find(|i| i.id == id) else { continue };
-                let (was, (mx, my)) = (i.clone(), i.middle());
+                let i = Arc::make_mut(i);
+                let (mx, my) = i.middle();
                 i.turn = crate::turn::then(i.turn, by);
                 if by % 2 == 1 {
                     (i.w, i.h) = (i.h, i.w);
                     (i.x, i.y) = (mx - i.w / 2.0, my - i.h / 2.0);
                 }
                 for n in items.iter_mut().filter(|n| notes.contains(&n.id)) {
+                    let n = Arc::make_mut(n);
                     let (nx, ny) = n.middle();
                     let (mut dx, mut dy) = (nx - mx, ny - my);
                     for _ in 0..by % 4 {
@@ -708,7 +799,6 @@ impl Board {
                     if by & crate::turn::MIRROR != 0 {
                         dx = -dx;
                     }
-                    debug_assert!(dx.abs() <= was.w.max(was.h) && dy.abs() <= was.w.max(was.h));
                     (n.x, n.y) = (mx + dx - n.w / 2.0, my + dy - n.h / 2.0);
                 }
             }
@@ -720,7 +810,8 @@ impl Board {
     pub fn toggle_gray(&mut self, ids: &HashSet<u64>) -> bool {
         let on = !self.is_gray(ids);
         self.change(|items| {
-            items.iter_mut().filter(|i| i.source.is_some() && ids.contains(&i.id)).for_each(|i| i.gray = on);
+            let these = items.iter_mut().filter(|i| i.source.is_some() && ids.contains(&i.id) && i.gray != on);
+            these.for_each(|i| Arc::make_mut(i).gray = on);
         })
     }
 
@@ -742,6 +833,7 @@ impl Board {
         }
         self.change(|items| {
             let Some(i) = items.iter_mut().find(|i| i.id == id && i.source.is_some()) else { return };
+            let i = Arc::make_mut(i);
             i.take_shape(new.pixels);
             (i.source, i.stamp) = (Some(new.source), new.stamp);
         })
@@ -792,12 +884,12 @@ impl Board {
         self.change(|items| {
             for ((k, r), notes) in to.into_iter().zip(stuck) {
                 // A note stays on the same part of it, also as that gets smaller.
-                let was = items[k].clone();
+                let was = Arc::clone(&items[k]);
                 for n in items.iter_mut().filter(|i| notes.contains(&i.id)) {
-                    let on = ((n.x + n.w / 2.0 - was.x) / was.w, (n.y + n.h / 2.0 - was.y) / was.h);
-                    (n.x, n.y) = (r.0 + on.0 * r.2 - n.w / 2.0, r.1 + on.1 * r.3 - n.h / 2.0);
+                    let n = Arc::make_mut(n);
+                    (n.x, n.y) = n.along(&was, r);
                 }
-                let i = &mut items[k];
+                let i = Arc::make_mut(&mut items[k]);
                 (i.x, i.y, i.w, i.h) = r;
             }
         })
@@ -832,24 +924,26 @@ impl Board {
 
     /// Makes one step of `change`, unless the padlock is closed. Returns whether it
     /// changed anything.
-    fn change(&mut self, change: impl FnOnce(&mut Vec<Item>)) -> bool {
+    fn change(&mut self, change: impl FnOnce(&mut Vec<Arc<Item>>)) -> bool {
         if self.locked || self.before_drag.is_some() {
             return false;
         }
         let before = self.items.clone();
         change(&mut self.items);
+        self.stick();
         self.done_since(before)
     }
 
     /// Makes what changed since `before` one step to undo.
-    fn done_since(&mut self, before: Vec<Item>) -> bool {
+    fn done_since(&mut self, before: Vec<Arc<Item>>) -> bool {
         if before == self.items {
             return false;
         }
         self.redo.clear();
         self.turned = None;
         self.undo.push(before);
-        if self.undo.len() > STEPS {
+        // One more, as a page that is turned on takes its own away again.
+        if self.undo.len() > STEPS + 1 {
             self.undo.remove(0);
         }
         true
@@ -972,7 +1066,7 @@ mod tests {
         assert!(b.restack(&one(1), false));
         assert_eq!(b.at((second.x + 5.0, second.y + 5.0), true), Some(2));
         assert!(b.undo() && b.undo());
-        assert_eq!(b.item(1), Some(&first));
+        assert_eq!(b.item(1), Some(&*first));
         b.drag_began();
         b.drag_to(&one(3), (5.0, 0.0));
         b.drag_to(&one(3), (0.0, 0.0));
@@ -980,7 +1074,7 @@ mod tests {
         b.drag_began();
         b.drag_to(&one(1), (5.0, 0.0));
         b.drag_dropped();
-        assert_eq!(b.item(1), Some(&first));
+        assert_eq!(b.item(1), Some(&*first));
     }
 
     /// With the padlock closed nothing moves, changes or goes away. New pictures
@@ -1108,7 +1202,7 @@ mod tests {
         b.add(vec![new(source(13), (300, 200))], None, None);
         assert!(!b.undo() && !b.take_off(&one(2)), "not in the middle of a drag");
         assert!(b.drag_ended() && b.undo());
-        assert_eq!((b.item(1), b.items().len()), (Some(&before[0]), 4));
+        assert_eq!((b.item(1), b.items().len()), (Some(&*before[0]), 4));
         assert!(b.undo() && b.items().len() == 3 && b.undo());
         assert_eq!(b.items(), before);
         assert!(b.redo() && b.items().len() == 3);
@@ -1189,7 +1283,7 @@ mod tests {
     #[test]
     fn several_let_go_of_stay_in_sight() {
         let part = (0.0, 0.0, 540.0, 620.0);
-        let seen = |i: &Item| i.x >= 0.0 && i.y >= 0.0 && i.x + i.w <= part.2 && i.y + i.h <= part.3;
+        let seen = |i: &Arc<Item>| i.x >= 0.0 && i.y >= 0.0 && i.x + i.w <= part.2 && i.y + i.h <= part.3;
         let mut b = Board::default();
         b.add((0..4).map(|k| new(source(k), (300, 200))).collect(), Some(part), Some((270.0, 150.0)));
         assert!(b.items().iter().all(seen) && apart(&b), "{:?}", b.items());
@@ -1202,7 +1296,7 @@ mod tests {
         b.add((4..40).map(|k| new(source(k), (300, 200))).collect(), Some(part), Some((270.0, 450.0)));
         assert_eq!(b.items().len(), 40);
         // Without room in sight the one held goes where it is let go of, over others too.
-        let others: Vec<Item> = b.items().iter().filter(|i| i.id != 5).cloned().collect();
+        let others: Vec<Arc<Item>> = b.items().iter().filter(|i| i.id != 5).cloned().collect();
         assert!(apart(&Board { items: others, ..Board::default() }));
     }
 
@@ -1303,9 +1397,9 @@ mod tests {
         assert!(!b.tidy(Some(&two)), "{was:?} {:?}", b.items());
         // One that gets much smaller keeps its note, which is at its corner.
         let mut b = with(2);
-        b.items[0].w = 1000.0;
-        b.items[0].h = 1000.0;
-        b.items[1].x = 1100.0;
+        Arc::make_mut(&mut b.items[0]).w = 1000.0;
+        Arc::make_mut(&mut b.items[0]).h = 1000.0;
+        Arc::make_mut(&mut b.items[1]).x = 1100.0;
         let i = b.item(1).unwrap().clone();
         b.add_note("a", (i.x + 790.0, i.y + 840.0, 170.0, 110.0), 0).unwrap();
         assert!(b.tidy(Some(&two)) && b.stuck_on(&one(1)) == one(3));
@@ -1392,5 +1486,267 @@ mod tests {
         let began = std::time::Instant::now();
         assert!(b.turn(&all, 1));
         assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+    }
+
+    /// A note stays with the picture it was stuck on, as that is sized or the text grows.
+    #[test]
+    fn a_note_keeps_to_its_picture() {
+        let mut b = with(2);
+        let i = b.item(1).unwrap().clone();
+        let note = b.add_note("mine", (i.x + i.w * 0.6, i.y + i.h * 0.6, 60.0, 40.0), 0).unwrap();
+        let on = |b: &Board| {
+            let (i, n) = (b.item(1).unwrap(), b.item(note).unwrap());
+            ((n.middle().0 - i.x) / i.w, (n.middle().1 - i.y) / i.h)
+        };
+        let was = on(&b);
+        b.drag_began();
+        b.size_to(1, Corner { right: true, bottom: true }, (i.x + i.w / 3.0, i.y + i.h / 3.0));
+        b.drag_ended();
+        let now = on(&b);
+        assert!((was.0 - now.0).abs() < 0.01 && (was.1 - now.1).abs() < 0.01, "{was:?} {now:?}");
+        // Longer than the picture.
+        b.set_note(note, "one\ntwo\nthree", 900.0);
+        let (x, y) = (b.item(note).unwrap().x, b.item(note).unwrap().y);
+        b.drag_began();
+        b.drag_to(&one(1), (100.0, 50.0));
+        b.drag_ended();
+        assert_eq!((b.item(note).unwrap().x, b.item(note).unwrap().y), (x + 100.0, y + 50.0));
+        let mut again = Board::with(b.items().to_vec(), b.view, false);
+        again.turn(&one(1), 1);
+        assert_ne!((again.item(note).unwrap().x, again.item(note).unwrap().y), (x + 100.0, y + 50.0));
+        // Taken off and put down elsewhere it stays there.
+        b.drag_began();
+        b.drag_to(&one(note), (5000.0, 5000.0));
+        b.drag_ended();
+        let there = b.item(note).unwrap().x;
+        b.drag_began();
+        b.drag_to(&one(1), (10.0, 0.0));
+        b.drag_ended();
+        assert_eq!(b.item(note).unwrap().x, there);
+        // Without its picture it is no other's, whatever number that gets.
+        let mut b = with(1);
+        let i = b.item(1).unwrap().clone();
+        let note = b.add_note("mine", (i.x, i.y, 60.0, 40.0), 0).unwrap();
+        b.take_off(&one(1));
+        assert_eq!(b.stuck().count(), 0);
+        b.undo();
+        assert_eq!(b.stuck().collect::<Vec<_>>(), [(note, 1)]);
+    }
+
+    /// Pages turned one after another take no older step away.
+    #[test]
+    fn turning_pages_forgets_no_step() {
+        let mut b = Board::default();
+        b.add(
+            vec![New { source: Source { page: Some(0), ..source(0) }, pixels: (3, 4), turn: 0, stamp: None }],
+            None,
+            None,
+        );
+        while b.undo.len() < STEPS - 1 {
+            b.restack(&one(1), true);
+            b.turn(&one(1), 1);
+        }
+        for page in 1..6 {
+            b.turn_to(1, page);
+        }
+        assert_eq!(b.undo.len(), STEPS);
+        b.turn_to(1, 0);
+        assert_eq!(b.undo.len(), STEPS - 1);
+    }
+
+    /// How long a step takes on a large board: `ROSIER_BOARD_TIMES=1 cargo test --release
+    /// time_of_a_step -- --nocapture`.
+    #[test]
+    fn time_of_a_step() {
+        if std::env::var_os("ROSIER_BOARD_TIMES").is_none() {
+            return;
+        }
+        let mut b = with(2000);
+        b.tidy(None);
+        let all: HashSet<u64> = b.items.iter().map(|i| i.id).collect();
+        for i in b.items.clone().iter().take(300) {
+            b.add_note("a note of a few words", (i.x + 5.0, i.y + 5.0, 60.0, 40.0), 1);
+        }
+        let timed = |what: &str, n: u32, f: &mut dyn FnMut()| {
+            let began = std::time::Instant::now();
+            (0..n).for_each(|_| f());
+            println!("{what}: {:.3} ms", began.elapsed().as_secs_f64() * 1000.0 / f64::from(n));
+        };
+        b.drag_began();
+        let mut k = 0.0;
+        timed("one dragged", 50, &mut || {
+            k += 1.0;
+            b.drag_to(&one(7), (k, k));
+        });
+        timed("all dragged", 20, &mut || {
+            k += 1.0;
+            b.drag_to(&all, (k, k));
+        });
+        b.drag_ended();
+        let around = b.bounds(None).unwrap();
+        timed("a band over all", 50, &mut || assert!(b.within(around, true).len() > 2000));
+        timed("one turned", 50, &mut || assert!(b.turn(&one(7), 1)));
+        timed("all turned", 5, &mut || assert!(b.turn(&all, 1)));
+        timed("kept", 50, &mut || _ = b.settled().to_vec());
+    }
+
+    /// The size in pixels of what each source shows, which are not all of one shape.
+    fn pixels_of(s: &Source) -> (u32, u32) {
+        let k = s.path.to_string_lossy().bytes().map(usize::from).sum::<usize>() + s.page.unwrap_or(0) * 3;
+        [(400, 300), (300, 400), (1600, 200), (90, 1100), (500, 500)][k % 5]
+    }
+
+    /// `(x, y, w, h)` of all that lies on `b`, by its number.
+    fn places(items: &[Arc<Item>]) -> HashMap<u64, Rect> {
+        items.iter().map(|i| (i.id, (i.x, i.y, i.w, i.h))).collect()
+    }
+
+    fn same_places(a: &[Arc<Item>], b: &[Arc<Item>], slack: f32) -> bool {
+        let (a, b) = (places(a), places(b));
+        let near = |p: &Rect, q: &Rect| {
+            [(p.0, q.0), (p.1, q.1), (p.2, q.2), (p.3, q.3)].iter().all(|(p, q)| (p - q).abs() <= slack)
+        };
+        a.len() == b.len() && a.iter().all(|(id, r)| b.get(id).is_some_and(|q| near(r, q)))
+    }
+
+    /// The laws of a board, held to over random runs of all that can be done to it.
+    ///
+    /// Undo is the inverse of every step and Redo that of Undo. Each step undone changes
+    /// something. With the padlock closed only new pictures come. What is kept knows
+    /// nothing of a drag. A picture always has the shape of what it shows, and is there once.
+    #[test]
+    fn the_laws_of_a_board_hold() {
+        let seeds = std::env::var("ROSIER_BOARD_LAWS").ok().and_then(|s| s.parse().ok()).unwrap_or(150u64);
+        for seed in 0..seeds {
+            let mut rng = crate::queue::Rng::of(seed + 1);
+            let mut next = |m: usize| rng.below(m);
+            let mut b = Board::default();
+            let mut done: Vec<String> = Vec::new();
+            for _ in 0..120 {
+                let before = b.items.clone();
+                let steps = b.undo.len();
+                let some: HashSet<u64> = b.items.iter().map(|i| i.id).filter(|_| next(3) == 0).collect();
+                let one = if b.items.is_empty() { 0 } else { b.items[next(b.items.len())].id };
+                let (x, y) = (next(1600) as f32 - 800.0, next(1200) as f32 - 600.0);
+                let locked = b.locked;
+                let what = next(17);
+                let mut comes = false;
+                match what {
+                    0 | 1 => {
+                        let many = 1 + next(4);
+                        let new = (0..many).map(|_| {
+                            let k = next(14);
+                            let page = (k % 3 == 0).then(|| next(4));
+                            let source = Source { path: format!("/p/{k}").into(), page };
+                            New { pixels: pixels_of(&source), source, turn: next(8) as u8, stamp: None }
+                        });
+                        let new: Vec<New> = new.collect();
+                        let at = (next(2) == 0).then_some((x, y));
+                        let seen = (next(4) > 0).then(|| b.view.seen((900.0, 600.0)));
+                        let of: Vec<Source> = new.iter().map(|n| n.source.clone()).collect();
+                        let ids = b.add(new, seen, at);
+                        assert!(ids.iter().zip(&of).all(|(id, s)| b.item(*id).unwrap().source.as_ref() == Some(s)));
+                        // Those there stay where they are.
+                        assert_eq!(b.items[..before.len()], before[..], "{seed} {done:?}");
+                        comes = true;
+                    }
+                    2 => _ = b.add_note("a note", (x, y, 170.0, 110.0), next(6) as u8),
+                    3 | 4 => {
+                        if b.drag_began() {
+                            for _ in 0..1 + next(3) {
+                                b.drag_to(&some, (next(600) as f32 - 300.0, next(600) as f32 - 300.0));
+                            }
+                            assert_eq!(b.settled(), before, "{seed} {done:?}");
+                            if next(4) == 0 {
+                                b.drag_dropped();
+                                assert_eq!(b.items, before);
+                            } else {
+                                b.drag_ended();
+                            }
+                        }
+                    }
+                    5 => {
+                        if b.drag_began() {
+                            let corner = Corner { right: next(2) == 0, bottom: next(2) == 0 };
+                            b.size_to(one, corner, (x, y));
+                            b.drag_ended();
+                        }
+                    }
+                    6 => _ = b.restack(&some, next(2) == 0),
+                    7 if next(3) == 0 => _ = b.take_off(&some),
+                    8 => _ = b.set_note(one, ["", "more", "longer than before"][next(3)], 60.0),
+                    9 => _ = b.set_color(&some, next(6) as u8, |_| 50.0),
+                    10 => {
+                        if b.turn_to(one, next(4)) {
+                            let pixels = pixels_of(b.item(one).unwrap().source.as_ref().unwrap());
+                            b.shape_as(one, pixels);
+                        }
+                    }
+                    11 | 12 => {
+                        let by = [1, 2, 3, 4, 5, 6, 7][next(7)];
+                        let on: Vec<_> = b.stuck().collect();
+                        if b.turn(&some, by) {
+                            // The way back is as good as Undo,
+                            // unless a note came to lie on another picture.
+                            if b.stuck().collect::<Vec<_>>() == on {
+                                let mut back = b.clone();
+                                back.turn(&some, crate::turn::between(by, 0));
+                                assert!(same_places(&back.items, &before, 0.05), "{seed} turn {by} {done:?}");
+                            }
+                        }
+                    }
+                    13 => {
+                        let grays = b.is_gray(&some);
+                        if b.toggle_gray(&some) {
+                            assert_eq!(b.is_gray(&some), !grays);
+                        }
+                    }
+                    14 => {
+                        let ids = (next(2) == 0).then_some(&some);
+                        if b.tidy(ids) {
+                            let mut again = b.clone();
+                            let twice = again.tidy(ids);
+                            let (one, two) = (places(&b.items), places(&again.items));
+                            assert!(!twice, "{seed} tidy twice {ids:?}\n{one:?}\n{two:?}");
+                        }
+                    }
+                    15 => {
+                        if b.undo() {
+                            assert_ne!(b.items, before, "{seed} a step of nothing {done:?}");
+                            let after = b.items.clone();
+                            assert!(b.redo());
+                            assert_eq!(b.items, before);
+                            assert!(b.undo());
+                            assert_eq!(b.items, after);
+                        }
+                    }
+                    16 if next(3) == 0 || locked => b.locked = !b.locked,
+                    _ => {}
+                }
+                done.push(format!("{what} {some:?} {one}"));
+                if locked && !comes {
+                    assert_eq!(b.items, before, "{seed} the padlock is closed {done:?}");
+                }
+                if b.undo.len() > steps {
+                    let mut back = b.clone();
+                    back.locked = false;
+                    assert!(back.undo());
+                    assert!(back.redo());
+                    assert_eq!(back.items, b.items);
+                }
+                assert!(!b.dragging());
+                let ids: HashSet<u64> = b.items.iter().map(|i| i.id).collect();
+                assert_eq!(ids.len(), b.items.len(), "{seed} {done:?}");
+                let sources: HashSet<&Source> = b.items.iter().filter_map(|i| i.source.as_ref()).collect();
+                assert_eq!(sources.len(), b.items.iter().filter(|i| i.source.is_some()).count(), "{seed} {done:?}");
+                for i in &b.items {
+                    assert!([i.x, i.y, i.w, i.h].iter().all(|n| n.is_finite()), "{seed} {i:?} {done:?}");
+                    let Some(s) = &i.source else { continue };
+                    let shape = shape_of(crate::turn::size(pixels_of(s), i.turn));
+                    assert!((i.w / i.h / shape - 1.0).abs() < 0.03, "{seed} {i:?} is not of shape {shape} {done:?}");
+                    assert!(i.w.max(i.h) >= 4.0 && i.w.max(i.h) <= MOST * 1.01, "{seed} {i:?} {done:?}");
+                }
+            }
+        }
     }
 }

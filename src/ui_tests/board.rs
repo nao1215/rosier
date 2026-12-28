@@ -7,26 +7,29 @@ use crate::board::Source;
 use crate::ui_board::BoardView;
 
 /// The board's window, and rosier's.
-struct Open {
-    h: Harness,
-    view: Entity<BoardView>,
-    board: VisualTestContext,
+pub(super) struct Open {
+    pub(super) h: Harness,
+    pub(super) view: Entity<BoardView>,
+    pub(super) board: VisualTestContext,
 }
 
-fn open(cx: &mut TestAppContext) -> Open {
+pub(super) fn open(cx: &mut TestAppContext) -> Open {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     h.update(|r, cx| r.set_board_apart(true, cx));
     of(h, cx)
 }
 
-fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
+pub(super) fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
     h.update(|r, cx| r.set_board_apart(true, cx));
     of(h, cx)
 }
 
-fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
-    let window = h.wait_for(|r| r.boards.window).expect("the board opens");
+pub(super) fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
+    let Some(window) = h.wait_for(|r| r.boards.window) else {
+        let state = |r: &Rosier| (r.boards.unread, r.boards.apart, r.boards.place, r.locked.is_some(), r.screen);
+        panic!("the board does not open: {:?}", h.read(state));
+    };
     let view = window.root(cx).unwrap();
     let board = VisualTestContext::from_window(window.into(), cx);
     board.run_until_parked();
@@ -35,18 +38,21 @@ fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
 
 impl Open {
     /// Quits and starts again. The board is open again too.
-    fn restart(self, cx: &mut TestAppContext) -> Open {
+    pub(super) fn restart(self, cx: &mut TestAppContext) -> Open {
         let Open { h, view, board } = self;
         drop((view, board));
-        of(h.restart(cx), cx)
+        let was = h.view.downgrade();
+        let h = h.restart(cx);
+        was.assert_released();
+        of(h, cx)
     }
 
-    fn settle(&mut self) {
+    pub(super) fn settle(&mut self) {
         self.h.settle();
         self.board.run_until_parked();
     }
 
-    fn put(&mut self, names: &[&str]) {
+    pub(super) fn put(&mut self, names: &[&str]) {
         let dir = self.h.read(|r| r.lib.sources[0].path.clone());
         let sources: Vec<Source> = names.iter().map(|n| Source { path: dir.join(n), page: None }).collect();
         let n = self.items().len() + names.len();
@@ -55,24 +61,24 @@ impl Open {
         self.settle();
     }
 
-    fn items(&mut self) -> Vec<crate::board::Item> {
+    pub(super) fn items(&mut self) -> Vec<std::sync::Arc<crate::board::Item>> {
         self.h.read(|r| r.boards.board.items().to_vec())
     }
 
     /// The middle of item `id` in the board's window.
-    fn at(&mut self, id: u64) -> gpui::Point<gpui::Pixels> {
+    pub(super) fn at(&mut self, id: u64) -> gpui::Point<gpui::Pixels> {
         self.draw();
         middle(&format!("board-item-{id}"))
     }
 
     /// Draws the board's window last, whose elements are then those known.
-    fn draw(&mut self) {
+    pub(super) fn draw(&mut self) {
         crate::ui::forget_drawn();
         self.board.update(|window, _| window.refresh());
         self.board.run_until_parked();
     }
 
-    fn drag(&mut self, from: gpui::Point<gpui::Pixels>, by: (f32, f32)) {
+    pub(super) fn drag(&mut self, from: gpui::Point<gpui::Pixels>, by: (f32, f32)) {
         self.board.simulate_mouse_move(from, None, Modifiers::none());
         self.board.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
         for k in 1..=4 {
@@ -84,7 +90,7 @@ impl Open {
         self.settle();
     }
 
-    fn click(&mut self, name: &str) {
+    pub(super) fn click(&mut self, name: &str) {
         self.draw();
         // The buttons show under the pointer.
         self.board.simulate_mouse_move(point(px(300.0), px(200.0)), None, Modifiers::none());
@@ -96,11 +102,11 @@ impl Open {
     }
 
     /// The folder of the test, as the library names it. On macOS that is another path.
-    fn root(&self) -> PathBuf {
+    pub(super) fn root(&self) -> PathBuf {
         crate::media::canonical_or_original(&self.h._dir.0)
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &str) {
         let keys = if cfg!(target_os = "macos") { keys.replace("ctrl-", "cmd-") } else { keys.to_string() };
         self.board.simulate_keystrokes(&keys);
         self.settle();
@@ -108,7 +114,7 @@ impl Open {
 }
 
 /// The middle of what is drawn as `name`.
-fn middle(name: &str) -> gpui::Point<gpui::Pixels> {
+pub(super) fn middle(name: &str) -> gpui::Point<gpui::Pixels> {
     let floats = || crate::ui::floating().into_iter().find(|(n, _)| n == name).map(|(_, b)| b.center());
     crate::ui::drawn_bounds(name)
         .map(|b| b.center())
@@ -334,7 +340,7 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
 }
 
 /// The library with the board beside it.
-fn docked(cx: &mut TestAppContext) -> Harness {
+pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing && !r.shown.is_empty()).then_some(())).is_some());
     h.keys("g");
@@ -344,19 +350,19 @@ fn docked(cx: &mut TestAppContext) -> Harness {
 }
 
 /// Tiles that show pictures, which not all of the library do.
-fn pictures_shown(h: &mut Harness) -> Vec<usize> {
+pub(super) fn pictures_shown(h: &mut Harness) -> Vec<usize> {
     h.read(|r| {
         let of = |n: &str| r.lib.find(&r.lib.sources[0].path.join(n)).unwrap();
         ["pngs/shot_0.png", "pngs/shot_1.png", "pngs/shot_2.png"].map(of).to_vec()
     })
 }
 
-fn on_plane(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
+pub(super) fn on_plane(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
     let plane = crate::ui::floating().into_iter().find(|(n, _)| n == "board-plane").expect("the board shows").1;
     plane.origin + point(px(x), px(y))
 }
 
-fn drag_in(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+pub(super) fn drag_in(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
     h.cx.simulate_mouse_move(from, None, Modifiers::none());
     h.cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
     for k in 1..=5 {
@@ -897,7 +903,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
 }
 
 /// Puts more pictures in the library, `trip/img_6.jpg` to `img_9.jpg` and `other.png`.
-fn more(b: &mut Open) {
+pub(super) fn more(b: &mut Open) {
     let dir = b.h.read(|r| r.lib.sources[0].path.clone());
     for k in 6..10u8 {
         picture(&dir.join(format!("trip/img_{k}.jpg")), 60, 48, k * 20);
@@ -907,7 +913,7 @@ fn more(b: &mut Open) {
     assert!(b.h.wait_for(|r| r.lib.find(&dir.join("other.png")).filter(|_| !r.indexing)).is_some());
 }
 
-fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
+pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
     let book = b.h.read(|r| r.lib.sources[0].path.join(name));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     crate::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
@@ -1437,7 +1443,7 @@ fn a_drag_that_is_given_up_is_nowhere(cx: &mut TestAppContext) {
     b.h.settle();
     let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
     let kept = || crate::db::boards::load(&conn, 1).unwrap().unwrap();
-    assert_eq!((kept().item(1), kept().items().len()), (was.first(), 2));
+    assert_eq!((kept().item(1), kept().items().len()), (was.first().map(|i| &**i), 2));
     let from = b.at(1);
     b.board.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
     b.board.simulate_mouse_move(from + point(px(90.0), px(30.0)), gpui::MouseButton::Left, Modifiers::none());

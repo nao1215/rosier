@@ -46,45 +46,77 @@ impl Rosier {
         let there: HashSet<u64> = there.iter().filter_map(|s| self.boards.board.find(s)).collect();
         if new.is_empty() {
             if !there.is_empty() {
-                self.boards.picked.clone_from(&there);
+                if !self.boards.board.dragging() {
+                    self.boards.picked.clone_from(&there);
+                }
                 self.boards.show = Some(there);
                 cx.notify();
             }
             return;
         }
         self.boards.measuring += 1;
-        let on = (self.boards.id, self.boards.turn);
+        let coming = Arc::new(Coming {
+            on: (self.boards.id, self.boards.turn),
+            at,
+            there: (there, self.boards.picked.clone()),
+            read: Mutex::default(),
+        });
+        self.boards.coming.push(coming.clone());
+        let gate = self.gate_once("board");
         cx.spawn(async move |this, cx| {
-            let all = new.len();
+            let (all, to) = (new.len(), coming.clone());
             let measured = cx.background_executor().spawn(async move {
                 use rayon::prelude::*;
-                new.into_par_iter().filter_map(measured).collect::<Vec<_>>()
+                new.into_par_iter().enumerate().for_each(|(k, source)| {
+                    let new = measured(source).map(|new| (k, new));
+                    to.read.lock().unwrap_or_else(|e| e.into_inner()).extend(new);
+                });
             });
-            let new = measured.await;
+            measured.await;
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
-                if new.len() < all {
+                this.boards.coming.retain(|c| !Arc::ptr_eq(c, &coming));
+                if this.came_to_board(&coming, cx) < all {
                     this.board_note("board.unreadable", cx);
                 }
-                this.came_to_board(on, new, at, there, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    /// Puts what was read on the board it was for, also when another shows now.
-    fn came_to_board(
+    /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
+    /// not take the others with it.
+    pub(crate) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
+        for coming in std::mem::take(&mut self.boards.coming) {
+            self.came_to_board(&coming, cx);
+        }
+    }
+
+    /// Puts what was read on the board it was for, also when another shows now. Returns how
+    /// many there were.
+    fn came_to_board(&mut self, coming: &Coming, cx: &mut Context<Self>) -> usize {
+        let Coming { on: (id, turn), at, there: (there, picked), read } = coming;
+        let (id, turn, at) = (*id, *turn, *at);
+        let mut new = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
+        new.sort_by_key(|(k, _)| *k);
+        let new: Vec<New> = new.into_iter().map(|(_, new)| new).collect();
+        let many = new.len();
+        if many > 0 {
+            self.put_what_came((id, turn), new, at, (there.clone(), picked), cx);
+        }
+        many
+    }
+
+    fn put_what_came(
         &mut self,
         (id, turn): (Option<i64>, u64),
         new: Vec<New>,
         at: Option<(f32, f32)>,
-        mut added: HashSet<u64>,
+        (mut added, picked): (HashSet<u64>, &HashSet<u64>),
         cx: &mut Context<Self>,
     ) {
-        if new.is_empty() {
-            return;
-        }
         let id = id.map(|id| self.boards.became.get(&id).copied().unwrap_or(id));
         if self.boards.id == id && (id.is_some() || self.boards.turn == turn) {
             return self.on_board(
@@ -94,8 +126,8 @@ impl Rosier {
                     added.extend(b.board.add(new, seen, at));
                     // One is picked, to be moved or sized next. Several are not, as
                     // a drag of one would take the others along. What is looked at or
-                    // dragged now stays what is picked.
-                    if b.looking.is_none() && !b.board.dragging() {
+                    // dragged now, or was picked since, stays what is picked.
+                    if b.looking.is_none() && !b.board.dragging() && b.picked == *picked {
                         b.picked = if added.len() == 1 { added.clone() } else { HashSet::new() };
                     }
                     // Let go of somewhere, it is where the user looks.
@@ -106,6 +138,11 @@ impl Rosier {
             );
         }
         let Some(id) = id else { return };
+        // It may be brought back.
+        if let Some((_, _, board)) = self.boards.deleted.as_mut().filter(|(k, ..)| *k == id) {
+            board.add(new, None, at);
+            return;
+        }
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
         put.board.add(new, None, at);
@@ -183,6 +220,12 @@ impl Rosier {
             (self.boards.over, self.boards.above) = (over, above);
             cx.notify();
         }
+    }
+
+    /// Forgets the tiles that are dragged, as rosier locks or another board comes. Nothing
+    /// shows of them any more, and let go of they go nowhere.
+    pub(crate) fn drop_dragged_tiles(&mut self) {
+        (self.boards.dragged, self.boards.over, self.boards.above) = (None, None, false);
     }
 
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.

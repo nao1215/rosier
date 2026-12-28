@@ -223,6 +223,8 @@ pub enum Screen {
 pub(crate) enum Mark {
     /// What lies on a board.
     Board(i64, Arc<crate::board::Board>, Arc<writer::Saving>),
+    /// How a board is looked at, alone.
+    BoardView(i64, crate::board::View, Arc<writer::Saving>),
     BoardName(i64, String),
     BoardGone(i64),
     Rating(i64, u8),
@@ -305,6 +307,14 @@ impl Mark {
             | Self::Unfinished(id)
             | Self::Heat(id, _)
             | Self::Loop(id, _) => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Who waits for it to be saved.
+    fn saving(&self) -> Option<&writer::Saving> {
+        match self {
+            Self::Board(_, _, saving) | Self::BoardView(_, _, saving) => Some(saving),
             _ => None,
         }
     }

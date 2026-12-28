@@ -24,8 +24,8 @@ fn note_says(text: &str, color: u8, zoom: f32) -> Div {
 }
 
 /// The drawing on an empty board.
-fn empty_picture(light: bool) -> Option<std::sync::Arc<gpui::RenderImage>> {
-    use std::sync::{Arc, LazyLock};
+fn empty_picture(light: bool) -> Option<Arc<gpui::RenderImage>> {
+    use std::sync::LazyLock;
     type Drawn = LazyLock<Option<Arc<gpui::RenderImage>>>;
     fn read(bytes: &[u8]) -> Option<Arc<gpui::RenderImage>> {
         let mut image = image::load_from_memory(bytes).ok()?.into_rgba8();
@@ -86,7 +86,7 @@ impl BoardView {
     /// nothing else is.
     pub(super) fn note_bar(&self, plane: (f32, f32), written: Option<Rect>, cx: &Context<Self>) -> Option<Div> {
         let b = &self.rosier.read(cx).boards;
-        let notes: Vec<&Item> = b.board.items().iter().filter(|i| b.picked.contains(&i.id)).collect();
+        let notes: Vec<&Arc<Item>> = b.board.items().iter().filter(|i| b.picked.contains(&i.id)).collect();
         let only = !notes.is_empty() && notes.iter().all(|i| i.source.is_none());
         let picked = if only && !b.notes_hidden { b.board.bounds(Some(&b.picked)) } else { None };
         let (x, y, _, h) = written.or_else(|| picked.map(|r| b.board.view.on_screen(r)))?;
@@ -133,6 +133,7 @@ impl BoardView {
                 .left(px(at.0))
                 .top(px(at.1))
                 .occlude()
+                .capture_any_mouse_down(self.takes_keys(cx))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -212,12 +213,12 @@ impl BoardView {
     /// under the pointer. The one at the side the book is read to goes on.
     fn page_buttons(&self, id: u64, (x, y, w, h): Rect, cx: &Context<Self>) -> Option<AnyElement> {
         let r = self.rosier.read(cx);
-        let (page, pages, rtl) = r.board_book(id)?;
         let (px_, py) = self.pointer;
         let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < awake_for();
         if !over || r.boards.board.locked || self.drag.is_some() {
             return None;
         }
+        let (page, pages, rtl) = r.board_book(id)?;
         if self.covered(id, (x + w / 2.0 - 60.0, y + h - 36.0, 120.0, 28.0), cx) {
             return None;
         }
@@ -470,6 +471,7 @@ impl BoardView {
                     .bottom(px(12.0))
                     .left(px(12.0))
                     .occlude()
+                    .capture_any_mouse_down(self.takes_keys(cx))
                     .flex()
                     .flex_row()
                     .items_center()

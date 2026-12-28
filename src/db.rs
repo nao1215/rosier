@@ -201,6 +201,8 @@ CREATE TABLE IF NOT EXISTS board_item (
     color    INTEGER NOT NULL DEFAULT 0,
     turn     INTEGER NOT NULL DEFAULT 0,
     gray     INTEGER NOT NULL DEFAULT 0,
+    -- The picture a note is stuck on, or 0.
+    on_item  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (board_id, id)
 );
 CREATE TABLE IF NOT EXISTS playlist (
@@ -251,7 +253,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     // a crash, at the next start.
     add_column(conn, "source", "private")?;
     // Books read to their end.
-    for column in ["color", "turn", "gray"] {
+    for column in ["color", "turn", "gray", "on_item"] {
         add_column(conn, "board_item", column)?;
     }
     add_column(conn, "watch", "finished")?;

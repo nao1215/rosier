@@ -265,7 +265,7 @@ impl Rosier {
 
     /// The tiles, with their scrollbar and the month scrolled to.
     fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let view = cx.entity();
+        let view = cx.entity().downgrade();
         if self.loaded && self.shown.is_empty() && !self.indexing {
             div()
                 .flex_grow_1()
@@ -287,7 +287,8 @@ impl Rosier {
                 .pb(px(4.0))
                 .child(
                     list(self.list.clone(), move |ix, _window, app| {
-                        view.update(app, |this, cx| this.render_row(ix, cx))
+                        let row = view.update(app, |this, cx| this.render_row(ix, cx));
+                        row.unwrap_or_else(|_| div().into_any_element())
                     })
                     .flex_grow_1(),
                 )
@@ -768,7 +769,7 @@ impl Rosier {
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
-        let view = cx.entity();
+        let view = cx.entity().downgrade();
         let board = self.board_open().then(|| self.tile_on_board(i));
         let always =
             [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
@@ -880,7 +881,8 @@ impl Rosier {
                 many
             });
             let many = dragged.unwrap_or(1);
-            app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id() })
+            let rosier = view.clone();
+            app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id(), rosier })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
@@ -1078,10 +1080,10 @@ fn tile_button(id: (&'static str, usize), right: gpui::Pixels, stays: bool, mark
 /// Does `what` to the file of a tile when its button is clicked.
 fn on_file(
     file: &std::rc::Rc<Path>,
-    view: &gpui::Entity<Rosier>,
+    view: &gpui::WeakEntity<Rosier>,
     what: fn(&mut Rosier, usize, &mut Context<Rosier>),
 ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
-    let (file, view) = (file.clone(), view.downgrade());
+    let (file, view) = (file.clone(), view.clone());
     move |_, _, cx| {
         cx.stop_propagation();
         let _ = view.update(cx, |this, cx| {
@@ -1093,7 +1095,7 @@ fn on_file(
 }
 
 /// The heart of tile `i`. A click makes its file a favorite, or no longer.
-fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     let mark = icon(
         if is_fav { Icon::HeartFill } else { Icon::Heart },
         14.0,
@@ -1114,7 +1116,12 @@ fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::Entity<R
 /// The eye left of the heart, crossed out on a hidden file. A click hides the
 /// file from the library or shows it again. The tile stays until the grid
 /// changes list.
-fn hide_button(i: usize, file: &std::rc::Rc<Path>, hidden: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+fn hide_button(
+    i: usize,
+    file: &std::rc::Rc<Path>,
+    hidden: bool,
+    view: &gpui::WeakEntity<Rosier>,
+) -> gpui::Stateful<Div> {
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
     tile_button(("tile-hide", i), px(36.0), hidden, mark).floats_as(|| format!("tile-hide-{i}")).on_click(on_file(
         file,
@@ -1138,7 +1145,7 @@ fn board_mark(i: usize) -> Div {
 
 /// The × left of the eye, in Continue watching only. A click takes the file off
 /// the list.
-fn drop_button(i: usize, file: &std::rc::Rc<Path>, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
+fn drop_button(i: usize, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     tile_button(("tile-drop", i), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
         .on_click(on_file(file, view, |this, i, cx| this.drop_from_continue(i, cx)))
