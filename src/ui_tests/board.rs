@@ -1153,3 +1153,35 @@ fn a_private_search_is_forgotten(cx: &mut TestAppContext) {
     h.keys("escape escape ctrl-shift-n ctrl-f ctrl-z ctrl-z");
     assert_eq!(h.read(|r| r.search.clone()).read_with(&h.cx, |s, _| s.text()), "");
 }
+
+/// Three hundred pictures dropped at once all come, as one step, and moving one of
+/// them after stays quick.
+#[gpui::test]
+fn three_hundred_pictures_are_one_drop(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let dir = b.h._dir.0.join("many");
+    let files: Vec<_> = (0..300u32).map(|k| dir.join(format!("{k:03}.png"))).collect();
+    for (k, f) in files.iter().enumerate() {
+        picture(f, 30 + (k as u32 % 9) * 8, 40, k as u8);
+    }
+    let began = Instant::now();
+    b.h.update(|r, cx| {
+        let new = files.iter().map(|f| Source { path: f.clone(), page: None }).collect();
+        r.put_on_board(new, None, cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 300).then_some(())).is_some());
+    let put = began.elapsed();
+    b.draw();
+    let at = b.at(150);
+    let began = Instant::now();
+    for _ in 0..10 {
+        b.drag(at, (30.0, 10.0));
+        b.drag(at + point(px(30.0), px(10.0)), (-30.0, -10.0));
+    }
+    let moved = began.elapsed() / 20;
+    println!("put in {put:?}, a drag of four moves in {moved:?}");
+    assert!(moved < Duration::from_secs(1), "{moved:?}");
+    b.keys(&["ctrl-z"; 20].join(" "));
+    b.keys("ctrl-z");
+    assert!(b.items().is_empty());
+}
