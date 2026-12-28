@@ -41,9 +41,20 @@ pub struct Session {
     pub in_player: bool,
     /// Where the board's window is, when it is open.
     pub board: Option<[i32; 4]>,
+    pub board_side: BoardSide,
     pub focused: usize,
     /// One per pane; None for a pane showing nothing.
     pub panes: Vec<Option<PaneState>>,
+}
+
+/// The board beside the library.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoardSide {
+    /// It is a window of its own instead.
+    pub apart: bool,
+    pub open: bool,
+    /// Its width, or 0 when it was never set.
+    pub width: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -282,6 +293,10 @@ impl Session {
         if let Some([x, y, w, h]) = self.board {
             put("board", &format!("{x} {y} {w} {h}"));
         }
+        if self.board_side != BoardSide::default() {
+            let BoardSide { apart, open, width } = self.board_side;
+            put("board-side", &format!("{} {} {width}", u8::from(apart), u8::from(open)));
+        }
         put("focused", &self.focused.to_string());
         for p in &self.panes {
             match p {
@@ -381,6 +396,12 @@ impl Session {
                 ("board", v) => {
                     let at: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
                     s.board = at.try_into().ok();
+                }
+                ("board-side", v) => {
+                    let n: Vec<i32> = v.split(' ').filter_map(|n| n.parse().ok()).collect();
+                    if let [apart, open, width] = n[..] {
+                        s.board_side = BoardSide { apart: apart == 1, open: open == 1, width: width.max(0) };
+                    }
                 }
                 ("focused", v) => s.focused = v.parse().unwrap_or(0),
                 ("pane", "favorites") => s.panes.push(Some(PaneState::new(PaneSource::Favorites))),
@@ -500,6 +521,7 @@ mod tests {
             split_side: false,
             in_player: false,
             board: None,
+            board_side: BoardSide::default(),
             focused: 0,
             panes: Vec::new(),
         }
@@ -583,6 +605,7 @@ mod tests {
             split_side: true,
             in_player: true,
             board: Some([-40, 60, 900, 680]),
+            board_side: BoardSide { apart: true, open: false, width: 512 },
             focused: 1,
             panes: vec![
                 Some(PaneState {

@@ -495,6 +495,8 @@ pub const TITLEBAR_H: f32 = 36.0;
 /// (help, minimize, maximize, close), and is the same on the left so the name
 /// stays in the middle.
 const SIDE_W: f32 = 116.0;
+/// How much more those for the sidebar and the board take.
+const PANELS_W: f32 = 64.0;
 
 /// rosier's title bar, with `title` (a file's name and place) or rosier's own
 /// name, the shortcuts (?), and minimize, maximize and close.
@@ -508,15 +510,16 @@ pub fn titlebar(
     over_backdrop: bool,
     title: Option<(String, Option<String>)>,
     search: Option<AnyElement>,
+    panels: Option<gpui::Div>,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    titlebar_with(window, over_backdrop, title, search, Some(Box::new(on_help)))
+    titlebar_with(window, over_backdrop, title, search, panels, Some(Box::new(on_help)))
 }
 
 /// The title bar with rosier's name and the window's own buttons, for the lock
 /// screen.
 pub fn titlebar_alone(window: &Window) -> AnyElement {
-    titlebar_with(window, false, None, None, None)
+    titlebar_with(window, false, None, None, None, None)
 }
 
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
@@ -526,11 +529,13 @@ fn titlebar_with(
     over_backdrop: bool,
     title: Option<(String, Option<String>)>,
     search: Option<AnyElement>,
+    panels: Option<gpui::Div>,
     on_help: Option<OnClick>,
 ) -> AnyElement {
     use gpui::WindowControlArea as Area;
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
+    let side_w = SIDE_W + if panels.is_some() { PANELS_W } else { 0.0 };
     let control = |id: &'static str, ic: Icon, area: Option<Area>| {
         round_button(id, 26.0)
             .when_some(area, |d, a| d.window_control_area(a))
@@ -563,7 +568,7 @@ fn titlebar_with(
         // middle of the window. It is the first to go in a narrow one.
         .child({
             let search = if search.is_some() { crate::ui_browse::SEARCH_W } else { 0.0 };
-            let mut room = div().w(px(SIDE_W + search)).min_w_0();
+            let mut room = div().w(px(side_w + search)).min_w_0();
             room.style().flex_shrink = Some(1000.0);
             room
         })
@@ -591,12 +596,13 @@ fn titlebar_with(
         .children(search.map(|s| div().w(px(crate::ui_browse::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(s)))
         .child(
             div()
-                .w(px(SIDE_W))
+                .w(px(side_w))
                 .flex_none()
                 .flex()
                 .flex_row()
                 .justify_end()
                 .gap_1()
+                .children(panels)
                 .children(on_help.map(|on_help| {
                     control("tb-help", Icon::Help, None).tooltip(tip(crate::i18n::t("help.title"))).on_click(on_help)
                 }))

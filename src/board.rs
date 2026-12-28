@@ -231,10 +231,10 @@ impl Board {
     /// Puts `pictures` on the board and returns the number each has. One that is
     /// there already stays as it is.
     ///
-    /// They go to free space in `seen`, the part of the plane that shows, or beside the
-    /// others when nobody looks. No other picture moves. This works with the padlock
+    /// They go to `at` when they were let go of there. Else to free space in `seen`, the
+    /// part of the plane that shows, or beside the others when nobody looks. No other picture moves. This works with the padlock
     /// closed too, and a drag under way does not take them along.
-    pub fn add(&mut self, pictures: Vec<New>, seen: Option<Rect>) -> Vec<u64> {
+    pub fn add(&mut self, pictures: Vec<New>, seen: Option<Rect>, at: Option<(f32, f32)>) -> Vec<u64> {
         let before = self.before_drag.clone().unwrap_or_else(|| self.items.clone());
         let alone = pictures.len() == 1;
         let area = match seen {
@@ -259,11 +259,16 @@ impl Board {
             // Smaller where that finds one alone a place among the others. Once there is
             // no more room in sight for many, the rest goes around.
             let by = if alone { &SMALLER[..] } else { &SMALLER[..1] };
-            let part = seen.filter(|_| room);
+            let part = seen.filter(|_| room && at.is_none());
             let there =
                 part.and_then(|part| by.iter().find_map(|by| Some((*by, self.free_in(part, (w * by, h * by))?))));
             room = there.is_some();
             let (x, y) = match there {
+                // Each a little further where a burst is let go of.
+                _ if let Some(at) = at => {
+                    let at = (at.0 - w / 2.0, at.1 - h / 2.0);
+                    if ids.is_empty() { at } else { self.on_the_pile(at) }
+                }
                 Some((by, at)) => {
                     (w, h) = (w * by, h * by);
                     at
@@ -627,7 +632,7 @@ mod tests {
     fn with(n: usize) -> Board {
         let mut b = Board::default();
         let sizes = [(4000, 3000), (32, 32), (600, 1800), (8000, 1000), (1920, 1080)];
-        b.add((0..n).map(|k| new(source(k), sizes[k % 5])).collect(), None);
+        b.add((0..n).map(|k| new(source(k), sizes[k % 5])).collect(), None, None);
         b
     }
 
@@ -645,7 +650,7 @@ mod tests {
     fn many_added_at_once_lie_apart_and_go_as_one_step() {
         let mut b = with(12);
         let before = b.items().to_vec();
-        b.add((100..120).map(|k| new(source(k), (300, 200))).collect(), None);
+        b.add((100..120).map(|k| new(source(k), (300, 200))).collect(), None, None);
         assert_eq!(b.items().len(), 32);
         assert_eq!(b.items()[..12], before[..]);
         assert!(apart(&b));
@@ -669,7 +674,7 @@ mod tests {
             b.size_to(id, Corner { right: true, bottom: true }, (i.x + i.w * 2.0, i.y + i.h * 2.0));
             b.drag_ended();
         }
-        let id = b.add(vec![new(source(9), (100, 100))], None)[0];
+        let id = b.add(vec![new(source(9), (100, 100))], None, None)[0];
         let i = b.item(id).unwrap();
         assert!((i.w * i.h / (areas[0] * 4.0) - 1.0).abs() < 0.02);
     }
@@ -678,11 +683,11 @@ mod tests {
     fn one_already_there_is_not_added_again() {
         let mut b = with(3);
         let before = b.items().to_vec();
-        assert_eq!(b.add(vec![new(source(1), (10, 10))], None), vec![2]);
+        assert_eq!(b.add(vec![new(source(1), (10, 10))], None, None), vec![2]);
         assert_eq!(b.items(), before);
         // Two pages of a book are two pictures.
         let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
-        assert_eq!(b.add(vec![new(page(12), (10, 20)), new(page(13), (10, 20))], None), vec![4, 5]);
+        assert_eq!(b.add(vec![new(page(12), (10, 20)), new(page(13), (10, 20))], None, None), vec![4, 5]);
     }
 
     /// Each corner sizes the picture in its shape while the one across stays.
@@ -756,7 +761,7 @@ mod tests {
         assert!(!b.set_note(1, "feet", 50.0) && b.add_heading("A", (0.0, 0.0), (50.0, 20.0)).is_none());
         assert!(!b.undo() && !b.redo() && !b.can_undo());
         assert_eq!(b.items(), before);
-        assert_eq!(b.add(vec![new(source(50), (10, 10))], None), vec![5]);
+        assert_eq!(b.add(vec![new(source(50), (10, 10))], None, None), vec![5]);
         assert_eq!(b.items()[..4], before[..]);
     }
 
@@ -818,7 +823,9 @@ mod tests {
             for step in 0..60 {
                 let id = next(12) + 1;
                 let changed = match next(7) {
-                    0 => b.add(vec![new(source(step + 200), (next(900) as u32, next(900) as u32))], None).is_empty(),
+                    0 => b
+                        .add(vec![new(source(step + 200), (next(900) as u32, next(900) as u32))], None, None)
+                        .is_empty(),
                     1 => b.restack(&one(id), next(2) == 0),
                     2 => b.take_off(&one(id)),
                     3 => b.set_note(id, ["", "a", "b"][next(3) as usize], 50.0),
@@ -857,13 +864,13 @@ mod tests {
         let before = b.items().to_vec();
         b.drag_began();
         b.drag_to(&one(1), (5000.0, 0.0));
-        b.add(vec![new(source(11), (300, 200))], None);
+        b.add(vec![new(source(11), (300, 200))], None, None);
         b.drag_dropped();
         assert!(apart(&b));
         assert_eq!((b.items().len(), &b.items()[..2]), (3, &before[..]));
         b.drag_began();
         b.drag_to(&one(1), (500.0, 0.0));
-        b.add(vec![new(source(13), (300, 200))], None);
+        b.add(vec![new(source(13), (300, 200))], None, None);
         assert!(!b.undo() && !b.take_off(&one(2)), "not in the middle of a drag");
         assert!(b.drag_ended() && b.undo());
         assert_eq!((b.item(1), b.items().len()), (Some(&before[0]), 4));
@@ -906,7 +913,7 @@ mod tests {
     fn three_hundred_at_once_find_their_places() {
         let mut b = Board::default();
         let began = std::time::Instant::now();
-        b.add((0..300).map(|k| new(source(k), (400, 300))).collect(), None);
+        b.add((0..300).map(|k| new(source(k), (400, 300))).collect(), None, None);
         assert!(apart(&b) && b.items().len() == 300);
         assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
     }
@@ -920,15 +927,26 @@ mod tests {
         let seen =
             |i: &Item| i.x >= part.0 && i.y >= part.1 && i.x + i.w <= part.0 + part.2 && i.y + i.h <= part.1 + part.3;
         for k in 10..30 {
-            b.add(vec![new(source(k), (400, 300))], Some(part));
+            b.add(vec![new(source(k), (400, 300))], Some(part), None);
             assert!(seen(b.items().last().unwrap()), "{k}");
         }
         let places: Vec<_> = b.items().iter().map(|i| (i.x as i32, i.y as i32)).collect();
         assert!(places.iter().enumerate().all(|(k, p)| !places[k + 1..].contains(p)), "{places:?}");
         // Many at once lie apart, past the edge too.
         let mut b = with(1);
-        b.add((0..30).map(|k| new(source(k + 50), (400, 300))).collect(), Some(part));
+        b.add((0..30).map(|k| new(source(k + 50), (400, 300))).collect(), Some(part), None);
         assert!(apart(&b));
+    }
+
+    /// One let go of somewhere goes there, over another too.
+    #[test]
+    fn a_picture_goes_where_it_is_let_go_of() {
+        let mut b = with(2);
+        let part = (-500.0, -400.0, 1000.0, 800.0);
+        let id = b.add(vec![new(source(99), (400, 300))], Some(part), Some((7.0, 9.0)))[0];
+        let i = b.item(id).unwrap();
+        assert!((i.x + i.w / 2.0 - 7.0).abs() < 0.1 && (i.y + i.h / 2.0 - 9.0).abs() < 0.1);
+        assert_eq!(b.items().last().unwrap().id, id);
     }
 
     /// The view moves no further than it has to.

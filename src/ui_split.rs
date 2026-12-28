@@ -893,7 +893,7 @@ impl Rosier {
                 button("top-board")
                     .tooltip(crate::ui::tip(format!("{} (G)", t("board.open"))))
                     .child(icon(Icon::Board, 16.0, color))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_board(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_board(cx))),
             )
             .child(
                 button("top-board-add")

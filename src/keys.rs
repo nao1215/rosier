@@ -76,6 +76,19 @@ impl Rosier {
         }
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
+        // The board beside the library has its own. Those of the window go on.
+        if let Some(board) = &self.boards.dock
+            && self.screen == Screen::Browse
+            && board.read(cx).has_keys(window, cx)
+        {
+            let writes = board.read(cx).writes();
+            let of_window = matches!(key, "g" | "f11") && !writes
+                || shortcut(mods) && matches!(key, "f" | "b" | ",")
+                || shortcut(mods) && mods.shift && key == "n";
+            if !of_window {
+                return;
+            }
+        }
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them.
         log::info!(
@@ -188,7 +201,7 @@ impl Rosier {
                     self.tile_to_board(i, cx);
                 }
             }
-            "g" => self.open_board(cx),
+            "g" => self.toggle_board(cx),
             _ => {
                 let known = match self.screen {
                     Screen::Split => self.viewer_key(key, mods, window, cx),

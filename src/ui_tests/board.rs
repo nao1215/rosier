@@ -16,6 +16,7 @@ struct Open {
 fn open(cx: &mut TestAppContext) -> Open {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, _| r.boards.apart = true);
     h.keys("g");
     of(h, cx)
 }
@@ -103,16 +104,6 @@ fn middle(name: &str) -> gpui::Point<gpui::Pixels> {
         .map(|b| b.center())
         .or_else(floats)
         .unwrap_or_else(|| panic!("{name} is not on screen"))
-}
-
-/// Moves the pointer onto tile `i` of the library.
-fn over_tile(h: &mut Harness, i: usize) {
-    h.settle();
-    let at = middle(&format!("tile-{i}"));
-    for dx in [0.0, 4.0] {
-        h.cx.simulate_mouse_move(at + point(px(dx), px(0.0)), None, Modifiers::none());
-    }
-    h.settle();
 }
 
 fn close(a: f32, b: f32) -> bool {
@@ -225,34 +216,153 @@ fn a_note_goes_under_its_picture(cx: &mut TestAppContext) {
     assert_eq!((heading.note.as_str(), heading.source), ("Birds", None));
 }
 
-/// The tile's button puts its picture on the board, and takes it off. Without the
-/// board there is none.
-#[gpui::test]
-fn a_tile_goes_on_the_board_and_off(cx: &mut TestAppContext) {
+/// The library with the board beside it.
+fn docked(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing && !r.shown.is_empty()).then_some(())).is_some());
-    let i = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
-    over_tile(&mut h, i);
-    let button = format!("tile-board-{i}");
-    let there = |name: &str| crate::ui::floating().iter().any(|(n, _)| n == name);
-    assert!(!there(&button));
-    h.update(|r, cx| r.open_board(cx));
+    h.keys("g");
     h.settle();
-    assert!(h.wait_for(|r| r.boards.window).is_some());
-    over_tile(&mut h, i);
-    assert!(there(&button), "{:?}", crate::ui::floating());
-    let press = |h: &mut Harness| {
-        let (_, at) = crate::ui::floating().into_iter().find(|(n, _)| *n == button).unwrap();
-        h.cx.simulate_mouse_move(at.center(), None, Modifiers::none());
-        h.cx.simulate_click(at.center(), Modifiers::none());
-        h.settle();
-    };
-    press(&mut h);
-    assert!(h.wait_for(|r| r.tile_on_board(i).then_some(())).is_some());
+    assert!(h.read(|r| r.boards.dock.is_some() && r.boards.window.is_none()));
+    h
+}
+
+/// Tiles that show pictures, which not all of the library do.
+fn pictures_shown(h: &mut Harness) -> Vec<usize> {
+    h.read(|r| {
+        let of = |n: &str| r.lib.find(&r.lib.sources[0].path.join(n)).unwrap();
+        ["pngs/shot_0.png", "pngs/shot_1.png", "pngs/shot_2.png"].map(of).to_vec()
+    })
+}
+
+fn on_plane(x: f32, y: f32) -> gpui::Point<gpui::Pixels> {
+    let plane = crate::ui::floating().into_iter().find(|(n, _)| n == "board-plane").expect("the board shows").1;
+    plane.origin + point(px(x), px(y))
+}
+
+fn drag_in(h: &mut Harness, from: gpui::Point<gpui::Pixels>, to: gpui::Point<gpui::Pixels>) {
+    h.cx.simulate_mouse_move(from, None, Modifiers::none());
+    h.cx.simulate_mouse_down(from, gpui::MouseButton::Left, Modifiers::none());
+    for k in 1..=5 {
+        let part = k as f32 / 5.0;
+        h.cx.simulate_mouse_move(from + (to - from) * part, gpui::MouseButton::Left, Modifiers::none());
+    }
+    h.cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    press(&mut h);
-    assert!(h.read(|r| r.boards.board.items().is_empty()));
-    assert!(h.read(|r| r.screen == Screen::Browse), "the tile did not open");
+}
+
+/// A tile is dragged onto the board beside the library and lies where it was let go of.
+/// A press that slips a little is a click, and dropped elsewhere nothing happens.
+#[gpui::test]
+fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tiles = pictures_shown(&mut h);
+    let to = on_plane(150.0, 120.0);
+    let from = middle(&format!("tile-{}", tiles[0]));
+    drag_in(&mut h, from, to);
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    h.settle();
+    let at = middle("board-item-1");
+    assert!(close(f32::from(at.x), f32::from(to.x)) && close(f32::from(at.y), f32::from(to.y)), "{at:?} {to:?}");
+    assert!(h.read(|r| r.tile_on_board(tiles[0]) && r.screen == Screen::Browse));
+    // The next one leaves it where it is.
+    let from = middle(&format!("tile-{}", tiles[1]));
+    drag_in(&mut h, from, on_plane(260.0, 300.0));
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    h.settle();
+    assert_eq!(middle("board-item-1"), at);
+    // On another tile it is let go of for nothing.
+    let (one, other) = (middle(&format!("tile-{}", tiles[2])), middle(&format!("tile-{}", tiles[0])));
+    drag_in(&mut h, one, other);
+    assert!(h.read(|r| r.boards.board.items().len() == 2 && r.screen == Screen::Browse));
+    drag_in(&mut h, one, one + point(px(5.0), px(2.0)));
+    assert!(h.read(|r| r.screen == Screen::Split), "it slipped, and is opened");
+    // The board waits in the library.
+    h.keys("escape");
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Browse && r.boards.dock.is_some()));
+    assert_eq!(middle("board-item-1"), at);
+}
+
+/// The board beside the library has the keys once it was pressed, and the library has
+/// them again after a press there. A note takes letters that are keys elsewhere.
+#[gpui::test]
+fn the_board_beside_the_library_has_its_own_keys(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tiles = pictures_shown(&mut h);
+    h.update(|r, _| r.selected = Some(tiles[0]));
+    let from = middle(&format!("tile-{}", tiles[0]));
+    drag_in(&mut h, from, on_plane(150.0, 120.0));
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    h.settle();
+    let at = middle("board-item-1");
+    h.cx.simulate_click(at, Modifiers::none());
+    h.settle();
+    h.keys("n");
+    h.cx.simulate_input("f p g 1");
+    h.keys("enter");
+    let state = |r: &Rosier| (r.boards.board.items()[0].note.clone(), r.boards.dock.is_some(), r.pip.is_some());
+    assert_eq!(h.read(state), ("f p g 1".to_string(), true, false));
+    let favorites = |r: &Rosier| r.lib.favorite_entries().len();
+    h.keys("f z z delete");
+    assert_eq!((h.read(favorites), h.read(|r| r.boards.board.items().len())), (0, 0));
+    h.keys("ctrl-z");
+    assert_eq!(h.read(|r| r.boards.board.items().len()), 1);
+    h.keys("g");
+    assert!(h.read(|r| r.boards.dock.is_none()), "G puts it away from there too");
+    h.keys("g");
+    h.settle();
+    h.keys("delete");
+    assert_eq!(h.read(|r| r.boards.board.items().len()), 1, "the library had the keys");
+}
+
+/// The board goes to a window of its own and back beside the library with all that is on
+/// it and how it is looked at, and starts again the way it was left.
+#[gpui::test]
+fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
+    let mut h = docked(cx);
+    let tile = pictures_shown(&mut h)[0];
+    let from = middle(&format!("tile-{tile}"));
+    drag_in(&mut h, from, on_plane(150.0, 120.0));
+    assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    h.update(|r, _| r.boards.dock_w = 512.0);
+    h.settle();
+    let kept = |r: &Rosier| (r.boards.board.items().to_vec(), r.boards.board.view);
+    let was = h.read(kept);
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.boards.dock.as_ref().map(|_| ())).is_some());
+    h.settle();
+    assert_eq!((h.read(kept), h.read(|r| r.boards.dock_shown)), (was.clone(), 512.0));
+    h.update(|r, cx| r.set_board_apart(true, cx));
+    let mut b = of(h, cx);
+    assert!(b.h.read(|r| r.boards.dock.is_none()));
+    assert_eq!(b.h.read(kept), was);
+    // A tile let go of over that window goes there.
+    let (path, place) = b.h.read(|r| (r.lib.sources[0].path.join("pngs/shot_1.png"), r.boards.place.unwrap()));
+    let main = gpui::Bounds { origin: place.origin - point(px(2000.0), px(0.0)), size: place.size };
+    b.h.update(|r, cx| {
+        r.boards.dragged = Some(path.clone());
+        r.tile_dropped_outside(point(px(-900.0), px(0.0)), main, cx);
+        r.boards.dragged = Some(path);
+        r.tile_dropped_outside(point(px(2200.0), px(242.0)), main, cx);
+    });
+    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    let at = b.at(2);
+    assert!(close(f32::from(at.x), 200.0) && close(f32::from(at.y), 242.0), "{at:?}");
+    let mut b = b.restart(cx);
+    let was = b.h.read(kept);
+    b.click("board-apart");
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    h.settle();
+    assert!(h.read(|r| r.boards.window.is_none() && r.boards.dock.is_some()));
+    assert_eq!(h.read(kept), was);
+    // The lock takes it away, and it is back after.
+    h.keys("q");
+    assert!(h.read(|r| r.boards.dock.is_none()));
+    h.keys("q");
+    h.settle();
+    assert!(h.read(|r| r.boards.dock.is_some()));
 }
 
 /// A board has pictures of the library alone, however they come. One whose folder
@@ -956,6 +1066,7 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
 fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.update(|r, _| r.boards.apart = true);
     let db = h.read(|r| r.db_path.clone());
     let other = crate::cli::boards_lock(&db).unwrap();
     h.keys("g");

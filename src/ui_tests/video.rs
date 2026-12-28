@@ -233,6 +233,9 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     assert_eq!(h.read(|r| r.pane_menu), Some((0, PaneMenu::Speed)));
     let row = (0..40).map(|k| 4.0 + 6.0 * k as f32).find(|y| {
         let at = point(px(x), px(top + y0 + y));
+        if to_board(at) {
+            return false;
+        }
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
         assert!(!h.read(|r| r.layout_open && r.pane_menu.is_some() && *y > 56.0), "the layout over the speeds");

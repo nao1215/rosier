@@ -25,7 +25,7 @@ use crate::{pip, theme};
 
 const TITLE: &str = "Rosier Board";
 /// How high the bar at the top is.
-const BAR: f32 = 42.0;
+pub(crate) const BAR: f32 = 42.0;
 /// How far from a corner it is taken hold of. Wide enough for a pen.
 const HOLD: f32 = 14.0;
 /// How far the pointer goes before a press is a drag.
@@ -43,6 +43,30 @@ const CORNERS: [Corner; 4] = [
     Corner { right: false, bottom: true },
     Corner { right: true, bottom: true },
 ];
+
+/// A tile of the library on its way to the board.
+pub struct TileDrag {
+    pub path: std::path::PathBuf,
+}
+
+/// The picture of the tile under the pointer as it is dragged.
+pub struct TileGhost(pub Option<std::sync::Arc<gpui::RenderImage>>);
+
+impl Render for TileGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        const LONG: f32 = 132.0;
+        let (w, h) = self.0.as_ref().map_or((LONG, LONG), |i| crate::render_images::size_of(i));
+        let by = LONG / w.max(h).max(1.0);
+        let (w, h) = (w * by, h * by);
+        div()
+            .w(px(w))
+            .h(px(h))
+            .opacity(0.85)
+            .shadow_lg()
+            .bg(theme::raised())
+            .children(self.0.as_ref().map(|image| crate::ui::media(image, w, h, true, Some(0))))
+    }
+}
 
 /// What the pressed pointer does.
 #[derive(Clone, Debug)]
@@ -87,6 +111,10 @@ enum Writes {
 
 pub struct BoardView {
     rosier: Entity<Rosier>,
+    /// Beside the library, in the main window. Else it has a window to itself.
+    docked: bool,
+    /// Where it was drawn last in the window.
+    area: Bounds<Pixels>,
     focus: FocusHandle,
     drag: Option<Drag>,
     /// Where the pointer is over the board, from the top left of the window.
@@ -125,15 +153,16 @@ fn between(a: (f32, f32), b: (f32, f32)) -> Rect {
 }
 
 impl BoardView {
-    fn new(rosier: Entity<Rosier>, cx: &mut Context<Self>) -> Self {
+    /// Window number `number`, or beside the library with `docked`.
+    pub(crate) fn new(rosier: Entity<Rosier>, number: u64, docked: bool, cx: &mut Context<Self>) -> Self {
         cx.observe(&rosier, |_, _, cx| cx.notify()).detach();
-        let (r, number) = (rosier.clone(), rosier.read(cx).boards.opened);
+        let r = rosier.clone();
         cx.on_release(move |_, app| {
             // Deferred: the window may close while Rosier is mid-update.
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     // Let go of by the lock already, and another may be open since.
-                    if this.boards.window.is_none() || this.boards.opened != number {
+                    if docked || this.boards.window.is_none() || this.boards.opened != number {
                         return;
                     }
                     this.boards.window = None;
@@ -176,6 +205,8 @@ impl BoardView {
         .detach();
         BoardView {
             rosier,
+            docked,
+            area: Bounds::default(),
             focus: cx.focus_handle(),
             drag: None,
             pointer: (0.0, 0.0),
@@ -189,6 +220,11 @@ impl BoardView {
         }
     }
 
+    /// Whether a note, a heading or a name is being written.
+    pub(crate) fn writes(&self) -> bool {
+        self.writing.is_some()
+    }
+
     fn say(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.says = Some((key, Instant::now()));
         cx.notify();
@@ -199,10 +235,39 @@ impl BoardView {
         self.rosier.update(cx, |r, cx| r.on_board(change, cx));
     }
 
-    /// The size of the plane in the window.
-    fn plane(window: &Window) -> (f32, f32) {
-        let vp = window.viewport_size();
-        (f32::from(vp.width), (f32::from(vp.height) - BAR).max(1.0))
+    /// The size of the plane.
+    fn plane(&self, window: &Window) -> (f32, f32) {
+        let size = if self.docked { self.area.size } else { window.viewport_size() };
+        (f32::from(size.width), (f32::from(size.height) - BAR).max(1.0))
+    }
+
+    /// Where `p` of the window is, from the top left of the board.
+    fn local(&self, p: gpui::Point<Pixels>) -> (f32, f32) {
+        point_of(if self.docked { p - self.area.origin } else { p })
+    }
+
+    pub(crate) fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    /// The bounds the board is drawn at, which a view inside another learns only then.
+    fn measure(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        gpui::canvas(
+            move |bounds, _, app| {
+                let _ = view.update(app, |this, cx| {
+                    if this.area != bounds {
+                        this.area = bounds;
+                        cx.notify();
+                    }
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     fn view(&self, cx: &App) -> View {
@@ -226,7 +291,7 @@ impl BoardView {
         self.finish_writing(true, cx);
         self.menu = false;
         window.focus(&self.focus, cx);
-        let (x, y) = point_of(ev.position);
+        let (x, y) = self.local(ev.position);
         let at = (x, y - BAR);
         self.pointer = at;
         self.awake = Instant::now();
@@ -303,8 +368,13 @@ impl BoardView {
     }
 
     fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let (x, y) = point_of(ev.position);
+        let (x, y) = self.local(ev.position);
         let at = (x, y - BAR);
+        // Over the library it is nothing to the board, unless a drag began here.
+        if self.docked && self.drag.is_none() && !self.area.contains(&ev.position) {
+            self.pointer = at;
+            return;
+        }
         let slept = self.awake.elapsed() >= AWAKE;
         (self.pointer, self.awake) = (at, Instant::now());
         // Let go of where it was not heard.
@@ -416,13 +486,13 @@ impl BoardView {
             ScrollDelta::Lines(l) => l.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / 40.0,
         };
-        let (px, py) = point_of(ev.position);
+        let (px, py) = self.local(ev.position);
         self.zoom(1.15f32.powf(y.clamp(-6.0, 6.0)), (px, py - BAR), cx);
     }
 
     /// Shows all of the board.
     fn show_all(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let plane = Self::plane(window);
+        let plane = self.plane(window);
         self.rosier.update(cx, |r, cx| {
             let around = r.boards.board.bounds(None).unwrap_or((0.0, 0.0, plane.0, plane.1));
             r.boards.board.view.show(around, plane);
@@ -515,7 +585,7 @@ impl BoardView {
         let picked: Vec<u64> = b.picked.iter().copied().collect();
         match picked[..] {
             [] => {
-                let plane = Self::plane(window);
+                let plane = self.plane(window);
                 let at = b.board.view.on_board((plane.0 / 2.0, plane.1 / 2.0));
                 self.write(Writes::Heading(at), window, cx);
             }
@@ -641,7 +711,7 @@ impl BoardView {
                 }
             }
             "=" | "+" | "-" if !looking => {
-                let plane = Self::plane(window);
+                let plane = self.plane(window);
                 self.zoom(if key == "-" { 0.8 } else { 1.25 }, (plane.0 / 2.0, plane.1 / 2.0), cx);
             }
             _ => return,
@@ -762,7 +832,7 @@ impl BoardView {
                 )
                 .into_any_element(),
         };
-        let mac = cfg!(target_os = "macos");
+        let mac = cfg!(target_os = "macos") && !self.docked;
         let lit = !b.unpinned && pip::can_be_above(cx);
         div()
             .absolute()
@@ -779,14 +849,16 @@ impl BoardView {
             .bg(theme::menu_fill())
             .border_b_1()
             .border_color(theme::line())
-            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                // gpui's test windows cannot be moved.
-                if !cfg!(test) {
-                    window.start_window_move();
-                }
+            .when(!self.docked, |d| {
+                d.on_mouse_down(MouseButton::Left, |_, window, _| {
+                    // gpui's test windows cannot be moved.
+                    if !cfg!(test) {
+                        window.start_window_move();
+                    }
+                })
+                // On Windows the system moves it by this.
+                .window_control_area(gpui::WindowControlArea::Drag)
             })
-            // On Windows the system moves it by this.
-            .window_control_area(gpui::WindowControlArea::Drag)
             .child(named)
             .child(div().flex_1().min_w_0())
             .child(self.tool(
@@ -862,14 +934,16 @@ impl BoardView {
                 |this, _, cx| this.padlock(cx),
                 cx,
             ))
-            .child(self.tool(
-                "board-pin",
-                Icon::Pin,
-                ("board.above", "T"),
-                Some(lit),
-                |this, w, cx| this.pin(w, cx),
-                cx,
-            ))
+            .when(!self.docked, |d| {
+                d.child(self.tool(
+                    "board-pin",
+                    Icon::Pin,
+                    ("board.above", "T"),
+                    Some(lit),
+                    |this, w, cx| this.pin(w, cx),
+                    cx,
+                ))
+            })
             .child(self.tool(
                 "board-help",
                 Icon::Help,
@@ -881,14 +955,29 @@ impl BoardView {
                 },
                 cx,
             ))
-            .when(!mac && crate::ui::own_titlebar(window), |d| {
+            .child(self.tool(
+                "board-apart",
+                if self.docked { Icon::External } else { Icon::Attach },
+                (if self.docked { "board.apart" } else { "board.attach" }, ""),
+                Some(false),
+                |this, _, cx| {
+                    let apart = this.docked;
+                    this.rosier.update(cx, |r, cx| r.set_board_apart(apart, cx));
+                },
+                cx,
+            ))
+            .when(self.docked || !mac && crate::ui::own_titlebar(window), |d| {
                 d.child(self.tool(
                     "board-close",
                     Icon::Close,
                     ("board.close", ""),
                     Some(false),
-                    |_, window, _| {
-                        window.remove_window();
+                    |this, window, cx| {
+                        if this.docked {
+                            this.rosier.update(cx, |r, cx| r.close_dock(cx));
+                        } else {
+                            window.remove_window();
+                        }
                     },
                     cx,
                 ))
@@ -1108,7 +1197,7 @@ impl BoardView {
                 ("board.smaller", "−"),
                 Some(false),
                 |this, w, cx| {
-                    let p = Self::plane(w);
+                    let p = this.plane(w);
                     this.zoom(0.8, (p.0 / 2.0, p.1 / 2.0), cx);
                 },
                 cx,
@@ -1127,7 +1216,7 @@ impl BoardView {
                 ("board.larger", "+"),
                 Some(false),
                 |this, w, cx| {
-                    let p = Self::plane(w);
+                    let p = this.plane(w);
                     this.zoom(1.25, (p.0 / 2.0, p.1 / 2.0), cx);
                 },
                 cx,
@@ -1616,7 +1705,11 @@ fn empty_picture(light: bool) -> Option<std::sync::Arc<gpui::RenderImage>> {
 
 impl Render for BoardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let plane = Self::plane(window);
+        if self.docked && self.area.size.width <= px(0.0) {
+            // Measured first, and drawn in the next frame.
+            return div().id("board").size_full().bg(theme::board()).child(self.measure(cx));
+        }
+        let plane = self.plane(window);
         let scale = window.scale_factor();
         let r = self.rosier.read(cx);
         if r.locked.is_some() {
@@ -1643,7 +1736,9 @@ impl Render for BoardView {
                 b.view_unsaved = true;
             }
             r.read_board_pictures(plane, scale, cx);
-            r.boards.place = Some(window.bounds());
+            if !self.docked {
+                r.boards.place = Some(window.bounds());
+            }
             r.boards.plane = Some(plane);
         });
         let r = self.rosier.read(cx);
@@ -1750,7 +1845,8 @@ impl Render for BoardView {
                     cx.stop_propagation();
                 }
             }))
-            .child(crate::ui_lock::watch_mouse(self.rosier.downgrade()))
+            .when(self.docked, |d| d.child(self.measure(cx)))
+            .when(!self.docked, |d| d.child(crate::ui_lock::watch_mouse(self.rosier.downgrade())))
             .child(
                 div()
                     .id("board-plane")
@@ -1766,8 +1862,18 @@ impl Render for BoardView {
                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::pressed))
                     .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.scrolled(ev, cx)))
                     .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
-                        let (x, y) = point_of(ev.position);
+                        let (x, y) = this.local(ev.position);
                         this.zoom(1.0 + ev.delta, (x, y - BAR), cx);
+                    }))
+                    .drag_over::<TileDrag>(|style, _, _, _| style.bg(theme::accent_soft()))
+                    .on_drop(cx.listener(|this, tile: &TileDrag, window, cx| {
+                        let (x, y) = this.local(window.mouse_position());
+                        let at = this.view(cx).on_board((x, y - BAR));
+                        window.focus(&this.focus, cx);
+                        this.rosier.update(cx, |r, cx| {
+                            r.boards.dragged = None;
+                            r.drop_tile(&tile.path, Some(at), cx);
+                        });
                     }))
                     .on_drop(cx.listener(|this, _: &ExternalPaths, _, cx| this.say("board.only-library", cx)))
                     .when(!some, |d| d.child(self.empty(plane)))
@@ -1779,7 +1885,7 @@ impl Render for BoardView {
                     .children(says)
                     .when(awake, |d| d.children(self.picked_bar(cx)))
                     // A narrow window has room for one of the two.
-                    .when(awake && some && b.looking.is_none() && (plane.0 > 540.0 || b.picked.is_empty()), |d| {
+                    .when(awake && some && b.looking.is_none() && (plane.0 > 440.0 || b.picked.is_empty()), |d| {
                         d.child(self.zoom_bar(cx))
                     }),
             )
@@ -1787,7 +1893,7 @@ impl Render for BoardView {
             .child(self.bar(window, cx).when(!awake, |d| d.opacity(0.35)))
             .when(self.menu, |d| d.child(self.name_menu(plane.1 - 12.0, cx)))
             .when(self.help, |d| d.child(self.help_card(cx)))
-            .children(crate::ui::resize_edges(window))
+            .children((!self.docked).then(|| crate::ui::resize_edges(window)).into_iter().flatten())
     }
 }
 
@@ -1848,7 +1954,8 @@ pub fn open(
         },
         |window, cx| {
             window.set_window_title(TITLE);
-            let view = cx.new(|cx| BoardView::new(rosier, cx));
+            let number = rosier.read(cx).boards.opened;
+            let view = cx.new(|cx| BoardView::new(rosier, number, false, cx));
             // The keys work as soon as the window has them, without a click first.
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);

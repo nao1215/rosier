@@ -9,7 +9,7 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
-use crate::session::{PaneState, Session};
+use crate::session::{BoardSide, PaneState, Session};
 use crate::{i18n, session, theme};
 
 impl Rosier {
@@ -59,6 +59,11 @@ impl Rosier {
                 let whole = |p: gpui::Pixels| f32::from(p).round() as i32;
                 [whole(b.origin.x), whole(b.origin.y), whole(b.size.width), whole(b.size.height)]
             }),
+            board_side: BoardSide {
+                apart: self.boards.apart,
+                open: self.board_docked(),
+                width: self.boards.dock_w.round() as i32,
+            },
             focused: self.focused,
             panes,
         }
@@ -123,7 +128,8 @@ impl Rosier {
         let mut now = self.session();
         // Another rosier has the boards, and its window for them stays noted.
         if self.boards.elsewhere() {
-            now.board = Session::parse(&self.saved_session, self.session()).board;
+            let was = Session::parse(&self.saved_session, self.session());
+            (now.board, now.board_side) = (was.board, was.board_side);
         }
         // While pictures of the board have the panes, what was there before is what
         // comes back.
@@ -199,6 +205,7 @@ impl Rosier {
         self.settings = s.settings;
         self.tell_memory();
         self.split_side = s.split_side;
+        (self.boards.apart, self.boards.dock_w) = (s.board_side.apart, s.board_side.width as f32);
         self.panes_before = s.panes.iter().cloned().enumerate().filter_map(|(k, state)| Some((k, state?))).collect();
         self.panes = (0..s.split).map(Pane::at_place).collect();
         self.focused = s.focused.min(s.split - 1);

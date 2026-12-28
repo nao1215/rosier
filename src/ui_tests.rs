@@ -90,6 +90,12 @@ fn shortcut_mods() -> Modifiers {
     if cfg!(target_os = "macos") { Modifiers::command() } else { Modifiers::control() }
 }
 
+/// Whether `at` is on the button that goes to the board, for those that press their way
+/// along the viewer's top bar.
+fn to_board(at: gpui::Point<gpui::Pixels>) -> bool {
+    crate::ui::drawn_bounds("top-board").is_some_and(|b| b.contains(&at))
+}
+
 struct Harness {
     view: Entity<Rosier>,
     cx: VisualTestContext,
