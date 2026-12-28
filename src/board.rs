@@ -43,6 +43,9 @@ pub struct New {
     pub source: Source,
     /// Its width and height, of which only the shape counts.
     pub pixels: (u32, u32),
+    /// The turn it is put here with, which is the one the viewer has for it. Whatever the
+    /// viewer does later, it stays that way here.
+    pub turn: u8,
     pub stamp: Option<Stamp>,
 }
 
@@ -62,7 +65,7 @@ pub struct Item {
     pub note: String,
     /// Which of the colors a sticky note has.
     pub color: u8,
-    /// How a picture is turned here, over what the viewer does (see `turn`).
+    /// How the picture in the file is turned here (see `turn`). The viewer has its own.
     pub turn: u8,
     /// It shows in black and white.
     pub gray: bool,
@@ -318,12 +321,12 @@ impl Board {
         // next of that size.
         let mut out_to: HashMap<(u32, u32), i32> = HashMap::new();
         let mut room = true;
-        for New { source, pixels, stamp } in pictures {
+        for New { source, pixels, turn, stamp } in pictures {
             if let Some(id) = self.find(&source) {
                 ids.push(id);
                 continue;
             }
-            let (mut w, mut h) = sides(area, shape_of(pixels));
+            let (mut w, mut h) = sides(area, shape_of(crate::turn::size(pixels, turn)));
             let ring = out_to.entry((w.to_bits(), h.to_bits())).or_default();
             // Smaller where that finds one alone a place among the others. Once there is
             // no more room in sight for many, the rest goes around.
@@ -349,7 +352,7 @@ impl Board {
                 None if alone && seen.is_some() => self.on_the_pile((near.0 - w / 2.0, near.1 - h / 2.0)),
                 None => self.free_space(near, (w, h), ring),
             };
-            let id = self.put(Item::new(Some(source), stamp, (x, y, w, h)));
+            let id = self.put(Item { turn, ..Item::new(Some(source), stamp, (x, y, w, h)) });
             ids.push(id);
             if let Some(before) = &mut self.before_drag {
                 before.extend(self.items.last().cloned());
@@ -406,7 +409,7 @@ impl Board {
     /// all to be in `part`. None when they are not free to lie there, nor close to it.
     fn block(&self, pictures: &[New], area: f32, part: Rect, at: (f32, f32)) -> Option<Vec<Rect>> {
         let new = pictures.iter().filter(|p| self.find(&p.source).is_none());
-        let shapes: Vec<f32> = new.map(|p| shape_of(p.pixels)).collect();
+        let shapes: Vec<f32> = new.map(|p| shape_of(crate::turn::size(p.pixels, p.turn))).collect();
         if shapes.len() < 2 {
             return None;
         }
@@ -634,13 +637,13 @@ impl Board {
         changed
     }
 
-    /// Gives picture `id` the shape of `(w, h)` pixels, around its middle. It is no step of
+    /// Gives picture `id` the shape of `(w, h)` pixels in the file, around its middle. It is no step of
     /// its own, as it is known only once the page was read. The steps made before that
     /// have the page in its old shape, and get the right one too.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
-        let shape = shape_of(pixels);
         let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
         let shape_it = |i: &mut Item| {
+            let shape = shape_of(crate::turn::size(pixels, i.turn));
             let ill = i.id == id && i.source == source && i.stamp == stamp && (i.w / i.h / shape - 1.0).abs() > 0.02;
             if ill {
                 let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
@@ -839,7 +842,7 @@ mod tests {
     }
 
     fn new(source: Source, pixels: (u32, u32)) -> New {
-        New { source, pixels, stamp: None }
+        New { source, pixels, turn: 0, stamp: None }
     }
 
     fn with(n: usize) -> Board {
@@ -1326,5 +1329,20 @@ mod tests {
         assert!(!b.turn(&one(2), 1), "a note is not turned");
         assert!(b.toggle_gray(&[1, 2].into()) && b.is_gray(&one(1)) && !b.item(2).unwrap().gray);
         assert!(b.toggle_gray(&one(1)) && !b.is_gray(&one(1)) && !b.is_gray(&one(2)));
+    }
+
+    /// A page read again is no other shape for the steps in which it was turned otherwise.
+    #[test]
+    fn each_step_has_the_shape_of_its_turn() {
+        let mut b = Board::default();
+        b.add(vec![new(Source { path: "/p/a.cbz".into(), page: Some(0) }, (600, 900))], None, None);
+        let was = b.items().to_vec();
+        assert!(b.turn(&one(1), 1));
+        assert!(!b.shape_as(1, (600, 900)), "it has it");
+        assert!(b.undo());
+        assert_eq!(b.items(), was);
+        assert!(b.redo() && b.shape_as(1, (600, 600)) && b.undo());
+        let i = b.item(1).unwrap();
+        assert!((i.w - i.h).abs() < 0.01);
     }
 }

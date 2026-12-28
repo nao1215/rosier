@@ -291,6 +291,11 @@ fn entry_of(source: &Source) -> Option<Entry> {
     }
 }
 
+/// The turn that what is read of `e` has already.
+fn viewer_turn(e: &crate::media::Entry) -> u8 {
+    if e.kind == Kind::Video { 0 } else { crate::turn::of(&e.path) }
+}
+
 /// `source` as something to put on a board, with its shape. None when it is no
 /// picture that can be read.
 fn measured(mut source: Source) -> Option<New> {
@@ -308,7 +313,7 @@ fn measured(mut source: Source) -> Option<New> {
     } else {
         thumb::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
     };
-    Some(New { source, pixels, stamp: Some(stamp_of(&file)) })
+    Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp_of(&file)) })
 }
 
 impl Rosier {

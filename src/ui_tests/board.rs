@@ -2138,3 +2138,56 @@ fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
     b.draw();
     assert_eq!(b.h.wait_for(|r| shape(r).filter(|s| s.0 == 2)), Some((2, first.1)), "paused");
 }
+
+/// A picture turned in the viewer lies that way on the board, in its shape. Turned on in the
+/// viewer it stays as it is here, and the other way round.
+#[gpui::test]
+fn the_viewers_turn_and_the_boards_are_two(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let file = b.h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let view = |b: &mut Open, by: u8| {
+        let file = file.clone();
+        b.h.update(|r, cx| {
+            let i = r.lib.find(&file).unwrap();
+            r.play_in_pane(0, i, cx);
+        });
+        assert!(b.h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        b.h.update(|r, cx| r.turn_picture(0, by, cx));
+        b.h.keys("escape escape");
+        b.h.settle();
+    };
+    let shown = |r: &Rosier| {
+        let (p, i) = (r.boards.pictures.get(&1)?, r.boards.board.item(1)?);
+        let s = p.image.as_ref()?.size(0);
+        (p.turn == i.turn).then_some((i.turn, i32::from(s.width) > i32::from(s.height), i.w > i.h))
+    };
+    view(&mut b, 1);
+    b.put(&["trip/img_0.jpg"]);
+    assert_eq!(b.h.wait_for(shown), Some((1, false, false)), "as the viewer has it");
+    view(&mut b, 1);
+    b.h.update(|r, cx| r.drop_board_pictures(cx));
+    b.draw();
+    assert_eq!(b.h.wait_for(shown), Some((1, false, false)), "the viewer turned it on");
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    b.keys("shift-r");
+    b.draw();
+    assert_eq!(b.h.wait_for(shown), Some((0, true, true)));
+    assert_eq!(crate::turn::of(&file), 2);
+}
+
+/// The "…" menu has the keys while it is open, and what is behind it stays.
+#[gpui::test]
+fn nothing_is_done_behind_the_more_menu(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    let at = b.at(1);
+    b.board.simulate_click(at, Modifiers::none());
+    b.draw();
+    let was = b.items();
+    b.click("board-more");
+    b.keys("r b delete");
+    assert_eq!(b.items(), was);
+    b.keys("escape r");
+    assert_eq!(b.items()[0].turn, 1);
+}

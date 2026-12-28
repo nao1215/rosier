@@ -1487,3 +1487,30 @@ fn a_picture_is_mirrored_and_a_pane_gray(cx: &mut TestAppContext) {
     open(&mut h);
     assert!(h.read(|r| r.panes.iter().all(|p| !p.gray)));
 }
+
+/// Held down, Shift+H mirrors once, and an animation that stands still stays at its frame.
+/// Panes that begin to share their settings are all gray, or none.
+#[gpui::test]
+fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let keystroke = gpui::Keystroke::parse("shift-h").unwrap();
+    for is_held in [false, true, true, true] {
+        let keystroke = keystroke.clone();
+        h.cx.simulate_event(gpui::KeyDownEvent { keystroke, is_held, prefer_character_input: false });
+        h.settle();
+    }
+    assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
+    h.keys("2");
+    if h.read(|r| r.sync_settings) {
+        h.keys("e");
+    }
+    h.update(|r, cx| r.toggle_gray(0, cx));
+    assert_eq!(h.read(|r| r.panes.iter().filter(|p| p.gray).count()), 1);
+    h.update(|r, _| r.focused = 0);
+    h.keys("e");
+    assert!(h.read(|r| r.sync_settings && r.panes.iter().all(|p| p.gray)));
+}

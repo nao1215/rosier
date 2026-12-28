@@ -651,15 +651,14 @@ impl BoardView {
         }
         let ctrl = if cfg!(target_os = "macos") { m.platform } else { m.control };
         let looking = self.rosier.read(cx).boards.looking.is_some();
-        if self.help || self.menu {
+        if self.help || self.menu || self.more {
             if matches!(key, "escape" | "?" | "/") {
-                (self.help, self.menu) = (false, false);
+                (self.help, self.menu, self.more) = (false, false, false);
                 cx.notify();
             }
             return;
         }
         match key {
-            "escape" if self.more => self.more = false,
             "escape" if looking => self.look_at(None, cx),
             "escape" => {
                 self.drag = None;

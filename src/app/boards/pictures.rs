@@ -44,7 +44,8 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     } else {
         thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
     };
-    let image = image.and_then(|i| if turn == 0 { Some(i) } else { crate::render_images::turned(&i, turn) });
+    let by = crate::turn::between(super::viewer_turn(&e), turn);
+    let image = image.and_then(|i| if by == 0 { Some(i) } else { crate::render_images::turned(&i, by) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
     let pages = source.page.map_or(0, |_| crate::book::pages(&source.path).map_or(0, |p| p.len()));
     Read { image, shows, seen, pages }
@@ -208,10 +209,10 @@ impl Rosier {
             if p.of.0 != *source || p.of.1 != i.stamp {
                 // The page before stays until the one turned to is read.
                 let page = p.of.0.path == source.path && p.of.1 == i.stamp;
-                let (last, pages) = (p.image.take(), p.pages);
+                let (last, pages, turn) = (p.image.take(), p.pages, p.turn);
                 *p = Picture::new((source.clone(), i.stamp));
                 if page {
-                    (p.image, p.pages) = (last, pages);
+                    (p.image, p.pages, p.turn) = (last, pages, turn);
                 } else {
                     let_go.extend(last);
                 }
@@ -261,9 +262,8 @@ impl Rosier {
                     drop_images(old.into_iter().collect(), cx);
                     if let Some(s) = shape {
                         let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
-                        // Turned on since, it has the other shape by now.
-                        let now = this.boards.board.item(id).map_or(turn, |i| i.turn);
-                        let pixels = crate::turn::size(pixels, crate::turn::between(turn, now));
+                        // As they are in the file.
+                        let pixels = crate::turn::size(pixels, turn);
                         this.on_board(|b| b.board.shape_as(id, pixels), cx);
                     }
                     if !plays {

@@ -64,6 +64,7 @@ const KEYS: [&str; 67] = [
     "[",
     "]",
     "ctrl-r",
+    "shift-h",
     "ctrl-3",
     "ctrl-0",
     "ctrl-b",
@@ -457,7 +458,17 @@ fn restart(mut h: Harness, cx: &mut TestAppContext, pages: bool) -> Harness {
 /// panes, and lends the panes.
 fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
     let (pick, n) = (rng.below(4), rng.below(64));
-    let what = match rng.below(12) {
+    let what = match rng.below(14) {
+        12 | 13 => {
+            h.update(|r, cx| {
+                r.have_board();
+                let ids: HashSet<u64> = r.boards.board.items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
+                let by = [1, 3, crate::turn::MIRROR, 0][pick];
+                r.on_board(|b| if by > 0 { b.board.turn(&ids, by) } else { b.board.toggle_gray(&ids) }, cx);
+                r.look_after_board(cx);
+            });
+            format!("part of the board turned ({pick})")
+        }
         0 | 1 => {
             h.update(|r, cx| {
                 if r.screen != Screen::Onboarding && !r.lib.entries.is_empty() {
