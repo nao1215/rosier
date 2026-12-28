@@ -4,6 +4,7 @@
 //! burst. Only the library's list is folded. The viewer goes through every
 //! photo of a burst, and shows the JPEG of a pair.
 
+use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
@@ -69,7 +70,7 @@ pub fn fold(lib: &Library, shown: &mut Vec<usize>, settings: &Settings) -> Stack
 }
 
 fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
-    let pairs: Vec<(usize, usize)> = shown.iter().filter_map(|&raw| Some((raw, lib.jpeg_beside(raw)?))).collect();
+    let pairs: Vec<(usize, usize)> = shown.par_iter().filter_map(|&raw| Some((raw, lib.jpeg_beside(raw)?))).collect();
     if pairs.is_empty() {
         return;
     }
@@ -86,14 +87,16 @@ fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
 
 fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     // Folder and camera, time taken and place in the list of each photo.
-    let mut photos: Vec<(u64, i64, usize)> = Vec::new();
-    for (at, &i) in shown.iter().enumerate() {
+    // It is done at each letter typed in the search box, which took 25 ms with 100,000 photos
+    // on one core.
+    let photo = |(at, &i): (usize, &usize)| {
         let e = &lib.entries[i];
-        let Some(taken) = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image) else { continue };
+        let taken = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image)?;
         // One hidden just now keeps its own tile, for the eye on it to say so.
-        photos.push((camera(&e.path) ^ u64::from(lib.is_hidden(i)), taken, at));
-    }
-    photos.sort_unstable();
+        Some((camera(&e.path) ^ u64::from(lib.is_hidden(i)), taken, at))
+    };
+    let mut photos: Vec<(u64, i64, usize)> = shown.par_iter().enumerate().filter_map(photo).collect();
+    photos.par_sort_unstable();
     let together = |a: &(u64, i64, usize), b: &(u64, i64, usize)| a.0 == b.0 && b.1 - a.1 <= BURST_GAP;
     for burst in photos.chunk_by(together).filter(|b| b.len() >= BURST_MIN) {
         let mut places: Vec<usize> = burst.iter().map(|p| p.2).collect();
