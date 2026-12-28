@@ -130,9 +130,9 @@ jobs:
           echo "TEMP=${RUNNER_TEMP}" >> "${GITHUB_ENV}"
 
       - name: Run tests
-        # rosier itself at level 2 builds a third faster (203 s to 128 s on four
+        # rosier itself at level 1 builds faster (133 s, 152 s at level 2, on four
         # cores), and the tests take as long.
-        run: cargo test --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=2
+        run: cargo test --release --locked --features vendored-turbojpeg --config profile.release.package.rosier.opt-level=1
 
       # The tests build gpui and its dependencies with test-only features, so
       # the screenshot tests' build found none of its own in the cache and
