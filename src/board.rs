@@ -29,6 +29,19 @@ pub struct Source {
     pub page: Option<usize>,
 }
 
+/// The size, the time in seconds and its nanoseconds of a file when it was put on a
+/// board. Another file under its name has others.
+pub type Stamp = (u64, u64, u32);
+
+/// A picture to put on a board.
+#[derive(Clone, Debug)]
+pub struct New {
+    pub source: Source,
+    /// Its width and height, of which only the shape counts.
+    pub pixels: (u32, u32),
+    pub stamp: Option<Stamp>,
+}
+
 /// What lies on a board, a picture or a heading.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -36,6 +49,7 @@ pub struct Item {
     pub id: u64,
     /// None for a heading, which is its note alone.
     pub source: Option<Source>,
+    pub stamp: Option<Stamp>,
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -169,18 +183,18 @@ impl Board {
         ids
     }
 
-    /// Puts `pictures` on the board, each with its width and height in pixels, and
-    /// returns the number each has. One that is there already stays as it is.
+    /// Puts `pictures` on the board and returns the number each has. One that is
+    /// there already stays as it is.
     ///
     /// They go to free space, the nearest to `near` or beside the others, and no
     /// other picture moves. This works with the padlock closed too.
-    pub fn add(&mut self, pictures: Vec<(Source, (u32, u32))>, near: Option<(f32, f32)>) -> Vec<u64> {
+    pub fn add(&mut self, pictures: Vec<New>, near: Option<(f32, f32)>) -> Vec<u64> {
         let before = self.items.clone();
         let area = self.usual_area();
         let near =
             near.unwrap_or_else(|| self.bounds(None).map_or((0.0, 0.0), |(x, y, w, h)| (x + w / 2.0, y + h / 2.0)));
         let mut ids = Vec::with_capacity(pictures.len());
-        for (source, (w, h)) in pictures {
+        for New { source, pixels: (w, h), stamp } in pictures {
             if let Some(id) = self.find(&source) {
                 ids.push(id);
                 continue;
@@ -188,7 +202,7 @@ impl Board {
             let shape = (w.max(1) as f32 / h.max(1) as f32).clamp(0.02, 50.0);
             let (w, h) = ((area * shape).sqrt(), (area / shape).sqrt());
             let (x, y) = self.free_space(near, (w, h));
-            ids.push(self.put(Item { id: 0, source: Some(source), x, y, w, h, note: String::new() }));
+            ids.push(self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new() }));
         }
         self.done_since(before);
         ids
@@ -201,7 +215,8 @@ impl Board {
             return None;
         }
         let before = self.items.clone();
-        let id = self.put(Item { id: 0, source: None, x: at.0 - w / 2.0, y: at.1 - h / 2.0, w, h, note: text });
+        let id =
+            self.put(Item { id: 0, source: None, stamp: None, x: at.0 - w / 2.0, y: at.1 - h / 2.0, w, h, note: text });
         self.done_since(before);
         Some(id)
     }
@@ -446,10 +461,14 @@ mod tests {
         Source { path: format!("/p/{n}.jpg").into(), page: None }
     }
 
+    fn new(source: Source, pixels: (u32, u32)) -> New {
+        New { source, pixels, stamp: None }
+    }
+
     fn with(n: usize) -> Board {
         let mut b = Board::default();
         let sizes = [(4000, 3000), (32, 32), (600, 1800), (8000, 1000), (1920, 1080)];
-        b.add((0..n).map(|k| (source(k), sizes[k % 5])).collect(), None);
+        b.add((0..n).map(|k| new(source(k), sizes[k % 5])).collect(), None);
         b
     }
 
@@ -467,7 +486,7 @@ mod tests {
     fn many_added_at_once_lie_apart_and_go_as_one_step() {
         let mut b = with(12);
         let before = b.items().to_vec();
-        b.add((100..120).map(|k| (source(k), (300, 200))).collect(), Some((50.0, 50.0)));
+        b.add((100..120).map(|k| new(source(k), (300, 200))).collect(), Some((50.0, 50.0)));
         assert_eq!(b.items().len(), 32);
         assert_eq!(b.items()[..12], before[..]);
         assert!(apart(&b));
@@ -491,7 +510,7 @@ mod tests {
             b.size_to(id, Corner { right: true, bottom: true }, (i.x + i.w * 2.0, i.y + i.h * 2.0));
             b.drag_ended();
         }
-        let id = b.add(vec![(source(9), (100, 100))], None)[0];
+        let id = b.add(vec![new(source(9), (100, 100))], None)[0];
         let i = b.item(id).unwrap();
         assert!((i.w * i.h / (areas[0] * 4.0) - 1.0).abs() < 0.02);
     }
@@ -500,11 +519,11 @@ mod tests {
     fn one_already_there_is_not_added_again() {
         let mut b = with(3);
         let before = b.items().to_vec();
-        assert_eq!(b.add(vec![(source(1), (10, 10))], Some((900.0, 900.0))), vec![2]);
+        assert_eq!(b.add(vec![new(source(1), (10, 10))], Some((900.0, 900.0))), vec![2]);
         assert_eq!(b.items(), before);
         // Two pages of a book are two pictures.
         let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
-        assert_eq!(b.add(vec![(page(12), (10, 20)), (page(13), (10, 20))], None), vec![4, 5]);
+        assert_eq!(b.add(vec![new(page(12), (10, 20)), new(page(13), (10, 20))], None), vec![4, 5]);
     }
 
     /// Each corner sizes the picture in its shape while the one across stays.
@@ -578,7 +597,7 @@ mod tests {
         assert!(!b.set_note(1, "feet") && b.add_heading("A", (0.0, 0.0), (50.0, 20.0)).is_none());
         assert!(!b.undo() && !b.redo() && !b.can_undo());
         assert_eq!(b.items(), before);
-        assert_eq!(b.add(vec![(source(50), (10, 10))], None), vec![5]);
+        assert_eq!(b.add(vec![new(source(50), (10, 10))], None), vec![5]);
         assert_eq!(b.items()[..4], before[..]);
     }
 
@@ -640,7 +659,7 @@ mod tests {
             for step in 0..60 {
                 let id = next(12) + 1;
                 let changed = match next(7) {
-                    0 => b.add(vec![(source(step + 200), (next(900) as u32, next(900) as u32))], None).is_empty(),
+                    0 => b.add(vec![new(source(step + 200), (next(900) as u32, next(900) as u32))], None).is_empty(),
                     1 => b.restack(&one(id), next(2) == 0),
                     2 => b.take_off(&one(id)),
                     3 => b.set_note(id, ["", "a", "b"][next(3) as usize]),
