@@ -1,0 +1,572 @@
+//! The bars of the board: its name and buttons at the top, what can be done with the
+//! pictures picked, and the zoom.
+
+use super::BAR;
+use super::BoardView;
+use super::Drag;
+use super::Field;
+use super::SMALL_BOARD;
+use super::Writes;
+use crate::assets::Icon;
+use crate::i18n::t;
+use crate::pip;
+use crate::search::SearchInput;
+use crate::theme;
+use crate::ui::icon;
+use crate::ui::tip;
+use gpui::Context;
+use gpui::Div;
+use gpui::Entity;
+use gpui::MouseButton;
+use gpui::MouseDownEvent;
+use gpui::SharedString;
+use gpui::Stateful;
+use gpui::Window;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+
+type Act = fn(&mut BoardView, &mut Window, &mut Context<BoardView>);
+
+impl BoardView {
+    /// A button of the bars. `on` is lit, and None cannot be pressed now.
+    pub(super) fn tool(
+        &self,
+        id: &'static str,
+        ic: Icon,
+        (label, key): (&'static str, &str),
+        on: Option<bool>,
+        act: Act,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let color = if on == Some(true) { theme::accent() } else { theme::text_dim() };
+        let key = if cfg!(target_os = "macos") { key.replace("Ctrl+", "⌘") } else { key.to_string() };
+        let hint = if key.is_empty() { t(label).to_string() } else { format!("{} ({key})", t(label)) };
+        crate::ui::identified(id)
+            .size(px(30.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(theme::R_SMALL))
+            .when(on == Some(true), |d| d.bg(theme::accent_soft()))
+            .when(on.is_none(), |d| d.opacity(0.35))
+            .when(on.is_some(), |d| {
+                d.cursor_pointer().hover(|s| s.bg(theme::raised_hover())).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        // A press elsewhere keeps what was being written.
+                        if !matches!(id, "board-done" | "board-cancel") {
+                            this.finish_writing(true, cx);
+                            window.focus(&this.focus, cx);
+                        }
+                        act(this, window, cx);
+                    },
+                ))
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .tooltip(tip(hint))
+            .child(icon(ic, 17.0, color))
+    }
+
+    /// The bar at the top, which moves the window.
+    pub(super) fn bar(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let b = &self.rosier.read(cx).boards;
+        let open = !b.board.locked;
+        let can = |yes: bool| yes.then_some(false);
+        let named = match &self.writing {
+            Some((_, Field::Name(input))) => self.writing_box(input, 200.0, cx).into_any_element(),
+            _ => crate::ui::identified("board-name")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .h(px(30.0))
+                .px_2()
+                .max_w(px(260.0))
+                .rounded(px(theme::R_SMALL))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::raised_hover()))
+                // The board is moved by it too, once the pointer goes on.
+                .when(!self.docked, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            this.name_held = Some(ev.position);
+                            cx.stop_propagation();
+                        }),
+                    )
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.menu = !this.menu;
+                    if this.menu {
+                        this.rosier.update(cx, |r, cx| r.read_tiny_boards(cx));
+                    }
+                    cx.notify();
+                }))
+                .child(div().text_sm().text_color(theme::text()).truncate().child(b.name.clone()))
+                .child(
+                    icon(Icon::Chevron, 11.0, theme::text_faint())
+                        .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
+                )
+                .into_any_element(),
+        };
+        let mac = cfg!(target_os = "macos") && !self.docked;
+        let lit = !b.unpinned && pip::can_be_above(cx);
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(BAR))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_0p5()
+            .pl(px(if mac { 78.0 } else { 6.0 }))
+            .pr(px(6.0))
+            .bg(theme::menu_fill())
+            .border_b_1()
+            .border_color(theme::line())
+            .when(self.docked, |d| {
+                d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.drag = Some(Drag::Out)))
+            })
+            .when(!self.docked, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, _| {
+                        this.held_at = Some(ev.position);
+                        // gpui's test windows cannot be moved.
+                        if !cfg!(test) {
+                            window.start_window_move();
+                        }
+                    }),
+                )
+                // On Windows the system moves it by this.
+                .window_control_area(gpui::WindowControlArea::Drag)
+            })
+            .child(named)
+            .child(div().flex_1().min_w_0())
+            .child(self.tool(
+                "board-undo",
+                Icon::Undo,
+                ("board.undo", "Ctrl+Z"),
+                can(b.board.can_undo()),
+                |this, _, cx| {
+                    this.on_board(|b| b.board.undo(), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-redo",
+                Icon::Redo,
+                ("board.redo", "Ctrl+Shift+Z"),
+                can(b.board.can_redo()),
+                |this, _, cx| {
+                    this.on_board(|b| b.board.redo(), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-note",
+                Icon::Note,
+                ("board.note", "N"),
+                can(open && b.picked.len() < 2),
+                |this, w, cx| {
+                    this.note(w, cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-notes",
+                if b.notes_hidden { Icon::EyeOff } else { Icon::Eye },
+                (if b.notes_hidden { "board.notes-show" } else { "board.notes-hide" }, "Shift+N"),
+                Some(b.notes_hidden),
+                |this, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.toggle_notes(cx));
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-lock",
+                if open { Icon::LockOpen } else { Icon::Lock },
+                ("board.keep", "Z"),
+                Some(!open),
+                |this, _, cx| this.padlock(cx),
+                cx,
+            ))
+            .when(!self.docked, |d| {
+                d.child(self.tool(
+                    "board-pin",
+                    Icon::Pin,
+                    ("board.above", "T"),
+                    Some(lit),
+                    |this, w, cx| this.pin(w, cx),
+                    cx,
+                ))
+            })
+            .child(self.tool(
+                "board-help",
+                Icon::Help,
+                ("help.title", "?"),
+                Some(self.help),
+                |this, _, cx| {
+                    this.help = !this.help;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-apart",
+                if self.docked { Icon::External } else { Icon::Attach },
+                (if self.docked { "board.apart" } else { "board.attach" }, ""),
+                Some(false),
+                |this, _, cx| {
+                    let apart = this.docked;
+                    this.rosier.update(cx, |r, cx| r.set_board_apart(apart, cx));
+                },
+                cx,
+            ))
+            .when(self.docked || !mac && crate::ui::own_titlebar(window), |d| {
+                d.child(self.tool(
+                    "board-close",
+                    Icon::Close,
+                    ("board.close", ""),
+                    Some(false),
+                    |this, window, cx| {
+                        if this.docked {
+                            this.rosier.update(cx, |r, cx| r.close_dock(cx));
+                        } else {
+                            window.remove_window();
+                        }
+                    },
+                    cx,
+                ))
+            })
+    }
+
+    /// The boards to choose from, under the name.
+    pub(super) fn name_menu(&self, room: f32, cx: &Context<Self>) -> Stateful<Div> {
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
+        let small = |of: i64| {
+            let tiny = b.tiny.get(&of).into_iter().flatten().map(|t| {
+                let ((x, y, w, h), side) = (t.at, SMALL_BOARD - 4.0);
+                let (w, h) = ((w * side).max(2.0), (h * side).max(2.0));
+                div()
+                    .absolute()
+                    .left(px(2.0 + x * side))
+                    .top(px(2.0 + y * side))
+                    .w(px(w))
+                    .h(px(h))
+                    .bg(theme::raised_active())
+                    .children(
+                        t.image
+                            .as_ref()
+                            .filter(|_| !r.hidden_on_board(&t.source))
+                            .map(|image| crate::ui::media(image, w, h, true, Some(0))),
+                    )
+            });
+            div()
+                .relative()
+                .flex_none()
+                .size(px(SMALL_BOARD))
+                .rounded(px(theme::R_BADGE))
+                .overflow_hidden()
+                .bg(theme::board())
+                .children(tiny)
+        };
+        let row = |id: SharedString, label: SharedString, ic: Option<Icon>, on: bool| {
+            crate::ui::identified(id)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(px(32.0))
+                .px_2()
+                .rounded(px(theme::R_SMALL))
+                .cursor_pointer()
+                .text_sm()
+                .text_color(theme::text())
+                .when(on, |d| d.bg(theme::raised_active()))
+                .hover(|s| s.bg(theme::raised_hover()))
+                .children(ic.map(|ic| icon(ic, 15.0, theme::text_dim())))
+                .when(!label.is_empty(), |d| d.child(div().truncate().child(label)))
+        };
+        let boards = b.list.iter().map(|of| {
+            let id = of.id;
+            let name = of.name.clone();
+            let row = row(format!("board-of-{id}").into(), "".into(), None, b.current() == Some(id)).py_1();
+            row.child(small(id)).child(div().truncate().child(name)).on_click(cx.listener(move |this, _, _, cx| {
+                this.menu = false;
+                this.rosier.update(cx, |r, cx| r.show_board(id, cx));
+            }))
+        });
+        let act = |id: &'static str, label: &'static str, ic: Icon, act: Act| {
+            row(id.into(), t(label).into(), Some(ic), false).on_click(cx.listener(move |this, _, window, cx| {
+                this.menu = false;
+                act(this, window, cx);
+                cx.notify();
+            }))
+        };
+        crate::ui::menu_surface()
+            .id("board-menu")
+            .occlude()
+            .absolute()
+            .top(px(BAR + 4.0))
+            .left(px(8.0))
+            .w(px(240.0))
+            .max_h(px(room.min(420.0)))
+            .overflow_y_scroll()
+            .p_1()
+            .flex()
+            .flex_col()
+            .when(!b.private(), |d| {
+                d.children(boards)
+                    .child(div().my_1().h(px(1.0)).flex_none().bg(theme::line()))
+                    .child(act("board-new", "board.new", Icon::Plus, |this, _, cx| {
+                        this.rosier.update(cx, |r, cx| r.new_board(cx));
+                    }))
+                    .child(act("board-rename", "board.rename", Icon::Note, |this, w, cx| {
+                        this.write(Writes::Name, w, cx);
+                    }))
+            })
+            .when(!b.board.locked && !b.board.items().is_empty(), |d| {
+                d.child(act("board-empty", "board.empty", Icon::Close, |this, _, cx| {
+                    this.on_board(|b| b.board.empty(), cx);
+                }))
+            })
+            .when(!b.private() && !b.board.locked, |d| {
+                d.child(act("board-delete", "board.delete", Icon::Close, |this, _, cx| {
+                    this.rosier.update(cx, |r, cx| r.delete_board(cx));
+                }))
+            })
+    }
+
+    /// What can be done with the picked pictures.
+    pub(super) fn picked_bar(&self, cx: &Context<Self>) -> Option<Div> {
+        let r = self.rosier.read(cx);
+        let b = &r.boards;
+        let pictures = b.picked_pictures().len();
+        // Notes have their own (`note_bar`).
+        if pictures == 0 || b.looking.is_some() {
+            return None;
+        }
+        let open = !b.board.locked;
+        let can = |yes: bool| yes.then_some(false);
+        let line = || div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line());
+        let named = |id: &'static str, label: &'static str| {
+            crate::ui::primary_button(id, t(label))
+                .h(px(30.0))
+                .px_3()
+                .text_sm()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        };
+        Some(
+            crate::ui::menu_surface()
+                .absolute()
+                .bottom(px(12.0))
+                .left(px(12.0))
+                .occlude()
+                .flex()
+                .flex_row()
+                .items_center()
+                .p_1()
+                // One is looked at larger, and more are looked at beside each other.
+                .when(pictures == 1, |d| {
+                    d.child(named("board-look", "board.look").on_click(cx.listener(|this, _, _, cx| {
+                        let picked = this.rosier.read(cx).boards.picked_pictures();
+                        this.look_at(picked.first().copied(), cx);
+                    })))
+                })
+                .when(pictures > 1, |d| {
+                    d.child(
+                        named("board-panes", "board.panes")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_in_panes(cx))),
+                    )
+                })
+                .when(pictures > 0, |d| d.child(line()))
+                .child(self.tool(
+                    "board-in-library",
+                    Icon::Library,
+                    ("board.in-library", ""),
+                    can(r.board_tile().is_some()),
+                    |this, _, cx| {
+                        this.rosier.update(cx, |r, cx| r.board_in_library(cx));
+                    },
+                    cx,
+                ))
+                .child(line())
+                .child(self.tool(
+                    "board-tidy-picked",
+                    Icon::Tidy,
+                    ("board.tidy", ""),
+                    can(open && pictures > 1),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.tidy(Some(&b.picked)), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-front",
+                    Icon::ToFront,
+                    ("board.front", ""),
+                    can(open),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.restack(&b.picked, true), cx);
+                    },
+                    cx,
+                ))
+                .child(self.tool(
+                    "board-back",
+                    Icon::ToBack,
+                    ("board.back", ""),
+                    can(open),
+                    |this, _, cx| {
+                        this.on_board(|b| b.board.restack(&b.picked, false), cx);
+                    },
+                    cx,
+                ))
+                .when(open, |d| {
+                    d.child(line()).child(
+                        crate::ui::button("board-off")
+                            .h(px(30.0))
+                            .px_2()
+                            .text_sm()
+                            .tooltip(tip(format!("{} (Delete)", t("board.off"))))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.take_off(cx)))
+                            .child(t("board.off-short")),
+                    )
+                }),
+        )
+    }
+
+    pub(super) fn zoom_bar(&self, cx: &Context<Self>) -> Div {
+        let zoom = self.view(cx).zoom;
+        crate::ui::menu_surface()
+            .absolute()
+            .bottom(px(12.0))
+            .right(px(12.0))
+            .occlude()
+            .flex()
+            .flex_row()
+            .items_center()
+            .p_1()
+            .child(self.tool(
+                "board-minus",
+                Icon::Minus,
+                ("board.smaller", "−"),
+                Some(false),
+                |this, w, cx| {
+                    let p = this.plane(w);
+                    this.zoom(0.8, (p.0 / 2.0, p.1 / 2.0), cx);
+                },
+                cx,
+            ))
+            .child(
+                div()
+                    .w(px(44.0))
+                    .text_xs()
+                    .text_center()
+                    .text_color(theme::text_dim())
+                    .child(format!("{:.0}%", zoom * 100.0)),
+            )
+            .child(self.tool(
+                "board-plus",
+                Icon::Plus,
+                ("board.larger", "+"),
+                Some(false),
+                |this, w, cx| {
+                    let p = this.plane(w);
+                    this.zoom(1.25, (p.0 / 2.0, p.1 / 2.0), cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-all",
+                Icon::Fit,
+                ("board.all", "0"),
+                Some(false),
+                |this, w, cx| this.show_all(w, cx),
+                cx,
+            ))
+    }
+
+    /// The box for `input`, with the buttons that a pen has in place of Enter and Esc.
+    fn writing_box(&self, input: &Entity<SearchInput>, w: f32, cx: &Context<Self>) -> Div {
+        crate::ui::menu_surface()
+            .occlude()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_0p5()
+            .p_1()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().w(px(w)).child(input.clone()))
+            .child(self.tool(
+                "board-done",
+                Icon::Check,
+                ("board.done", "Enter"),
+                Some(false),
+                |this, w, cx| {
+                    this.finish_writing(true, cx);
+                    w.focus(&this.focus, cx);
+                },
+                cx,
+            ))
+            .child(self.tool(
+                "board-cancel",
+                Icon::Close,
+                ("board.cancel", "Esc"),
+                Some(false),
+                |this, w, cx| {
+                    this.finish_writing(false, cx);
+                    w.focus(&this.focus, cx);
+                },
+                cx,
+            ))
+    }
+
+    pub(super) fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
+        const KEYS: [(&[&str], &str); 16] = [
+            (&["Z"], "board.keep"),
+            (&["T"], "board.above"),
+            (&["Enter"], "board.look"),
+            (&["Esc"], "board.back-to-all"),
+            (&["0"], "board.all"),
+            (&["N"], "board.note"),
+            (&["Shift", "N"], "board.notes-hide"),
+            (&["Ctrl", "Click"], "board.several"),
+            (&["Space"], "board.play"),
+            (&["Tab"], "tip.next"),
+            (&["P"], "board.panes"),
+            (&["Delete"], "board.off"),
+            (&["Ctrl", "A"], "board.pick-all"),
+            (&["Ctrl", "Z"], "board.undo"),
+            (&["Ctrl", "Shift", "Z"], "board.redo"),
+            (&["Q"], "help.lock"),
+        ];
+        crate::ui::modal_backdrop("board-help-back")
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.help = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(crate::ui::menu_surface().p_4().w(px(340.0)).flex().flex_col().gap_1p5().children(KEYS.map(
+                |(keys, what)| {
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .text_sm()
+                        .text_color(theme::text())
+                        .child(t(what))
+                        .child(div().flex().flex_row().gap_1().children(keys.iter().map(|k| crate::ui::keycap(k))))
+                },
+            )))
+    }
+}

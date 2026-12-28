@@ -1,0 +1,237 @@
+//! Where the board is: beside the library, in a window of its own, or away.
+
+use super::*;
+
+/// How long the board's window stays black as rosier locks, before it closes.
+const CLOSED_AFTER: Duration = Duration::from_millis(80);
+
+/// How close to the right edge of the main window the board's goes back into it.
+const HOME: f32 = 160.0;
+
+impl Rosier {
+    /// Opens the board's window, or brings it to the front (G).
+    pub(crate) fn open_board(&mut self, cx: &mut Context<Self>) {
+        if self.locked.is_some() || self.boards.opening {
+            return;
+        }
+        if let Some(window) = self.boards.window {
+            cx.defer(move |app| {
+                let _ = window.update(app, |_, window, _| window.activate_window());
+            });
+            return;
+        }
+        // On the first screen there is nothing to put on one, unless it was open
+        // before.
+        let no_library = self.lib.sources.is_empty() && self.screen == Screen::Onboarding;
+        if no_library && self.boards.place.is_none() {
+            return;
+        }
+        self.have_board();
+        if self.boards.unread == Some(ELSEWHERE) {
+            return self.board_note(ELSEWHERE, cx);
+        }
+        (self.boards.opened, self.boards.waits) = (self.boards.opened + 1, None);
+        if !self.boards.apart {
+            if self.boards.dock.is_none() {
+                let (me, number) = (cx.entity(), self.boards.opened);
+                self.boards.dock = Some(cx.new(|cx| BoardView::new(me, number, true, cx)));
+                cx.notify();
+            }
+            return;
+        }
+        self.boards.opening = true;
+        let (me, at, above) = (cx.entity(), self.boards.place, !self.boards.unpinned);
+        let main = self.main_window;
+        cx.defer(move |app| {
+            let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
+            let opening = ui_board::open(me.clone(), at, beside, above, app);
+            app.spawn(async move |cx| {
+                let opened = opening.await;
+                me.update(cx, |this, cx| {
+                    this.boards.opening = false;
+                    this.boards.window = opened;
+                    if this.locked.is_some() {
+                        this.hide_board(cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
+    }
+
+    /// Shows the board as someone asks for it. It begins beside the library, also when it
+    /// was last closed in a window of its own. That window comes back with a start of
+    /// rosier and the end of the lock alone.
+    pub(crate) fn bring_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.window.is_none() && !self.boards.opening && self.locked.is_none() {
+            self.boards.apart = false;
+        }
+        self.open_board(cx);
+    }
+
+    /// Whether the board is beside the library, also behind the lock.
+    pub(crate) fn board_docked(&self) -> bool {
+        !self.boards.apart
+            && (self.boards.dock.is_some() || self.boards.ends_open || self.locked.as_ref().is_some_and(|l| l.board))
+    }
+
+    /// Shows the board, or puts it away where it is beside the library (G and the button
+    /// in the title bar). From the viewer it goes to the library, which has it.
+    pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.apart || self.boards.dock.is_none() {
+            self.bring_board(cx);
+        } else if self.screen == Screen::Browse {
+            return self.close_dock(cx);
+        }
+        if self.boards.dock.is_some() && self.screen == Screen::Split {
+            self.go_browse(None, cx);
+        }
+    }
+
+    /// Takes the board from beside the library. What is on it stays.
+    pub(crate) fn close_dock(&mut self, cx: &mut Context<Self>) {
+        if self.boards.dock.take().is_none() {
+            return;
+        }
+        self.boards.board.drag_dropped();
+        self.keep_draft(cx);
+        self.save_board_view();
+        self.drop_board_pictures(cx);
+        self.drop_tiny_boards(cx);
+        // The library has the keys again.
+        self.keys_back = true;
+        cx.notify();
+    }
+
+    /// Makes the board a window of its own, or has it beside the library again.
+    pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
+        self.close_dock(cx);
+        if let Some(window) = self.boards.window.take() {
+            self.boards.board.drag_dropped();
+            self.keep_draft(cx);
+            self.save_board_view();
+            self.drop_board_pictures(cx);
+            cx.defer(move |app| {
+                let _ = window.update(app, |_, window, _| window.remove_window());
+            });
+        }
+        (self.boards.apart, self.boards.homing) = (apart, false);
+        self.open_board(cx);
+        if !apart {
+            if self.screen == Screen::Split {
+                self.go_browse(None, cx);
+            }
+            self.show_main(cx);
+        }
+    }
+
+    /// The board's window is held at `at` of the screen, by its bar. Close to the right
+    /// edge of the main window, where the board was, it is about to go back.
+    pub(crate) fn board_held_at(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(main) = self.main_window else { return };
+        let me = cx.entity();
+        cx.defer(move |app| {
+            let Ok(main) = main.update(app, |_, window, _| window.bounds()) else { return };
+            me.update(app, |this, cx| this.board_held_over(at, main, cx));
+        });
+    }
+
+    pub(crate) fn board_held_over(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let edge = gpui::px(HOME);
+        let near = at.x > main.right() - edge && at.x < main.right() + edge / 2.0;
+        let homing = near && at.y > main.top() && at.y < main.bottom();
+        if self.boards.homing != homing {
+            self.boards.homing = homing;
+            cx.notify();
+        }
+    }
+
+    /// The board's window was let go of.
+    pub(crate) fn board_let_go_of(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.boards.homing) {
+            self.set_board_apart(false, cx);
+        }
+    }
+
+    /// Pulled out of the main window by its bar to `at` of the screen, the board is a
+    /// window of its own there.
+    pub(crate) fn pull_board_out(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
+        let size = self.boards.place.map_or(gpui::size(gpui::px(900.0), gpui::px(680.0)), |b| b.size);
+        let origin = at - gpui::point(size.width / 2.0, gpui::px(ui_board::BAR / 2.0));
+        self.boards.place = Some(Bounds { origin, size });
+        self.set_board_apart(true, cx);
+    }
+
+    pub(crate) fn restore_docked_board(&mut self, cx: &mut Context<Self>) {
+        if let Some(locked) = &mut self.locked {
+            locked.board = true;
+        } else {
+            self.open_board(cx);
+        }
+    }
+
+    /// Whether the window is open, or comes back with the end of the lock.
+    pub(crate) fn board_shown(&self) -> bool {
+        self.boards.apart
+            && (self.boards.window.is_some() || self.boards.ends_open || self.locked.as_ref().is_some_and(|l| l.board))
+    }
+
+    /// The board's window, to close as rosier ends. It is open again at the next
+    /// start.
+    pub(crate) fn board_ends(&mut self, cx: &mut Context<Self>) -> Option<WindowHandle<BoardView>> {
+        self.keep_draft(cx);
+        self.save_board_view();
+        // It holds on to rosier, which would never end with it there.
+        if self.boards.dock.take().is_some() {
+            self.boards.ends_open = true;
+        }
+        let window = self.boards.window.take()?;
+        self.boards.ends_open = true;
+        Some(window)
+    }
+
+    /// Opens the board's window where the last session had it.
+    pub(crate) fn restore_board(&mut self, [x, y, w, h]: [i32; 4], cx: &mut Context<Self>) {
+        self.boards.apart = true;
+        let at = |n: i32| gpui::px(n as f32);
+        self.boards.place =
+            Some(Bounds { origin: gpui::point(at(x), at(y)), size: gpui::size(at(w.max(420)), at(h.max(260))) });
+        if let Some(locked) = &mut self.locked {
+            locked.board = true;
+        } else {
+            self.open_board(cx);
+        }
+    }
+
+    /// Whether the board is on screen, for the button on the tiles.
+    pub(crate) fn board_open(&self) -> bool {
+        self.boards.window.is_some() || self.boards.dock.is_some()
+    }
+
+    /// Closes the window as rosier locks. It opens again where it was with the
+    /// unlocking.
+    pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.dock.is_some() {
+            self.close_dock(cx);
+            if let Some(locked) = &mut self.locked {
+                locked.board = true;
+            }
+        }
+        let Some(window) = self.boards.window.take() else { return };
+        self.boards.board.drag_dropped();
+        self.keep_draft(cx);
+        self.save_board_view();
+        if let Some(locked) = &mut self.locked {
+            locked.board = true;
+        }
+        self.drop_board_pictures(cx);
+        // It is black from the next frame on. Closed right away, it would hold up the
+        // lock's own picture in the main window for as long as closing takes.
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(CLOSED_AFTER).await;
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        })
+        .detach();
+    }
+}

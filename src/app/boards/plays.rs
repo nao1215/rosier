@@ -1,0 +1,159 @@
+//! Videos and books on the board, which play and are turned where they lie.
+
+use super::*;
+
+/// A video that plays on the board.
+pub(crate) struct Play {
+    pub(crate) id: u64,
+    /// Tells it from an earlier one of the same picture.
+    pub(super) number: u64,
+    pub(super) source: Source,
+    pub(crate) video: Option<crate::video::Video>,
+    pub(crate) frame: Option<Arc<RenderImage>>,
+    pub(crate) paused: bool,
+    pub(crate) muted: bool,
+    /// The size its frames are made for.
+    pub(super) size: (u32, u32),
+}
+
+/// How many videos play on the board at once.
+const PLAYS: usize = 4;
+
+impl Rosier {
+    pub(crate) fn board_play(&self, id: u64) -> Option<&Play> {
+        self.boards.plays.iter().find(|p| p.id == id)
+    }
+
+    /// Whether item `id` is a video that can play there now.
+    pub(crate) fn plays_on_board(&self, id: u64) -> bool {
+        let shows = self.boards.pictures.get(&id).is_some_and(|p| p.shows == Shows::Picture);
+        let video = |s: &Source| s.page.is_none() && media::kind_of(&s.path) == Some(Kind::Video);
+        let source = self.boards.board.item(id).and_then(|i| i.source.as_ref());
+        shows && source.is_some_and(video) && self.can_look_at(id)
+    }
+
+    /// The page that item `id` shows of its book, how many it has, and whether it is read
+    /// to the left. None when it is no book, or not read yet.
+    pub(crate) fn board_book(&self, id: u64) -> Option<(usize, usize, bool)> {
+        let source = self.boards.board.item(id)?.source.as_ref()?;
+        let (page, pages) = (source.page?, self.boards.pictures.get(&id)?.pages);
+        let layout = self.lib.layouts.get(&source.path);
+        let rtl = layout.map_or(self.settings.first_book.rtl, |l| l.rtl);
+        (pages > 1).then_some((page, pages, rtl))
+    }
+
+    /// Turns the book that is item `id` to the next page or the one before, past those that
+    /// lie on the board already.
+    pub(crate) fn turn_on_board(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
+        let Some((page, pages, _)) = self.board_book(id) else { return };
+        let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
+        self.on_board(|b| after.into_iter().any(|page| b.board.turn_to(id, page)), cx);
+    }
+
+    /// Plays the video that is item `id`, muted at first, or pauses it. With too many
+    /// playing the one started first stops.
+    pub(crate) fn play_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(p) = self.boards.plays.iter_mut().find(|p| p.id == id) {
+            p.paused = !p.paused;
+            if let Some(v) = &p.video {
+                v.set_paused(p.paused);
+            }
+            return cx.notify();
+        }
+        let Some(source) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
+        if !self.plays_on_board(id) {
+            return;
+        }
+        self.boards.reads += 1;
+        let (number, path) = (self.boards.reads, source.path.clone());
+        let new = Play { id, number, source, video: None, frame: None, paused: false, muted: true, size: (0, 0) };
+        self.boards.plays.push(new);
+        let many = self.boards.plays.len().saturating_sub(PLAYS);
+        let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
+        self.end_board_plays(|p| old.contains(&p.number), cx);
+        cx.spawn(async move |this, cx| {
+            // libmpv takes a while to start, which would hold up the window.
+            let start = move || crate::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
+            let started = cx.background_executor().spawn(async move { start() }).await;
+            let of = |this: &mut Self| this.boards.plays.iter().position(|p| p.number == number);
+            let Ok((video, rx)) = started else {
+                let _ = this.update(cx, |this, cx| this.end_board_plays(|p| p.number == number, cx));
+                return;
+            };
+            video.want_glass(false);
+            let kept = this.update(cx, |this, cx| {
+                let Some(at) = of(this) else { return false };
+                let p = &mut this.boards.plays[at];
+                video.set_paused(p.paused || this.boards.resting);
+                video.set_muted(p.muted);
+                p.video = Some(video);
+                cx.notify();
+                true
+            });
+            if !kept.unwrap_or(false) {
+                return;
+            }
+            while let Ok(msg) = rx.recv().await {
+                let goes_on = this.update(cx, |this, cx| {
+                    let Some(at) = of(this) else { return false };
+                    match msg {
+                        crate::video::Msg::Frame { image, .. } => {
+                            if let Some(image) = crate::render_images::to_render_image(image) {
+                                crate::render_images::swap_image(&mut this.boards.plays[at].frame, image, cx);
+                            }
+                            cx.notify();
+                            true
+                        }
+                        crate::video::Msg::Ended | crate::video::Msg::Failed => {
+                            this.end_board_plays(|p| p.number == number, cx);
+                            false
+                        }
+                    }
+                });
+                if !goes_on.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Turns the sound of the video that is item `id` on or off. One is heard at a time.
+    pub(crate) fn sound_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
+        for p in &mut self.boards.plays {
+            p.muted = p.id != id || !p.muted;
+            if let Some(v) = &p.video {
+                v.set_muted(p.muted);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Has the videos of the board rest while the viewer covers it, and go on after.
+    pub(crate) fn rest_board_plays(&mut self) {
+        let rests = self.screen == Screen::Split && self.boards.dock.is_some();
+        if std::mem::replace(&mut self.boards.resting, rests) != rests {
+            for p in &self.boards.plays {
+                if let Some(v) = &p.video {
+                    v.set_paused(p.paused || rests);
+                }
+            }
+        }
+    }
+
+    pub(super) fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
+        let mut images = Vec::new();
+        self.boards.plays.retain_mut(|p| {
+            let ends = ends(p);
+            if ends {
+                images.extend(p.frame.take());
+            }
+            !ends
+        });
+        if !images.is_empty() {
+            cx.notify();
+        }
+        drop_images(images, cx);
+    }
+}

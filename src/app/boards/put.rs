@@ -1,0 +1,273 @@
+//! What goes on the board, from the tiles and the panes.
+
+use super::*;
+
+/// The part of a window of `plane` that the bars at its bottom leave free.
+pub(super) fn clear((w, h): (f32, f32)) -> (f32, f32) {
+    (w, (h - 56.0).max(h / 2.0))
+}
+
+impl Rosier {
+    /// Whether the file at `path` may go on a board, which has pictures of the library
+    /// alone. One that is only looked at would be forgotten by all but the board.
+    pub(super) fn may_go_on_board(&self, path: &Path) -> bool {
+        crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
+    }
+
+    /// Puts `sources` on the board, where it is seen, as one step to undo.
+    ///
+    /// Only pictures of the library go there. Outside private mode a file that only
+    /// that mode knows is left out, as the board is kept.
+    pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+        self.put_there(sources, None, cx);
+        // The viewer does not show the board that is beside the library.
+        if self.screen == Screen::Split && !self.boards.apart && self.boards.unread.is_none() {
+            self.board_note("board.put", cx);
+        }
+    }
+
+    fn put_there(&mut self, sources: Vec<Source>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        self.have_board();
+        if let Some(why) = self.boards.unread {
+            return self.board_note(why, cx);
+        }
+        let (mut of_library, outside): (Vec<_>, Vec<_>) =
+            sources.into_iter().partition(|s| self.may_go_on_board(&s.path));
+        if !outside.is_empty() {
+            self.board_note("board.only-library", cx);
+        }
+        let all = of_library.len();
+        of_library.retain(|s| self.boards.private() || !self.in_private_source(&s.path));
+        if of_library.len() < all {
+            self.board_note("board.only-private", cx);
+        }
+        // Those there already are shown where they are.
+        let (there, new): (Vec<_>, Vec<_>) = of_library.into_iter().partition(|s| self.boards.board.find(s).is_some());
+        let there: HashSet<u64> = there.iter().filter_map(|s| self.boards.board.find(s)).collect();
+        if new.is_empty() {
+            if !there.is_empty() {
+                self.boards.picked.clone_from(&there);
+                self.boards.show = Some(there);
+                cx.notify();
+            }
+            return;
+        }
+        self.boards.measuring += 1;
+        let on = (self.boards.id, self.boards.turn);
+        cx.spawn(async move |this, cx| {
+            let all = new.len();
+            let measured = cx.background_executor().spawn(async move {
+                use rayon::prelude::*;
+                new.into_par_iter().filter_map(measured).collect::<Vec<_>>()
+            });
+            let new = measured.await;
+            let _ = this.update(cx, |this, cx| {
+                this.boards.measuring -= 1;
+                if new.len() < all {
+                    this.board_note("board.unreadable", cx);
+                }
+                this.came_to_board(on, new, at, there, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Puts what was read on the board it was for, also when another shows now.
+    fn came_to_board(
+        &mut self,
+        (id, turn): (Option<i64>, u64),
+        new: Vec<New>,
+        at: Option<(f32, f32)>,
+        mut added: HashSet<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        if new.is_empty() {
+            return;
+        }
+        let id = id.map(|id| self.boards.became.get(&id).copied().unwrap_or(id));
+        if self.boards.id == id && (id.is_some() || self.boards.turn == turn) {
+            return self.on_board(
+                |b| {
+                    let before = b.board.items().len();
+                    let seen = b.plane.map(|plane| b.board.view.seen(clear(plane)));
+                    added.extend(b.board.add(new, seen, at));
+                    // One is picked, to be moved or sized next. Several are not, as
+                    // a drag of one would take the others along. What is looked at or
+                    // dragged now stays what is picked.
+                    if b.looking.is_none() && !b.board.dragging() {
+                        b.picked = if added.len() == 1 { added.clone() } else { HashSet::new() };
+                    }
+                    // Let go of somewhere, it is where the user looks.
+                    b.show = at.is_none().then_some(added);
+                    b.board.items().len() > before
+                },
+                cx,
+            );
+        }
+        let Some(id) = id else { return };
+        let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
+        let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
+        put.board.add(new, None, at);
+        let board = put.board.clone();
+        self.save_put(id, &board);
+    }
+
+    /// The pictures that tile `i` stands for. A burst is all its photos.
+    fn sources_of_tile(&self, i: usize) -> Vec<Source> {
+        let of = |i: usize| self.lib.entries.get(i);
+        let burst = self.stacks.burst(i).map_or_else(|| vec![i], <[usize]>::to_vec);
+        let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
+        burst.into_iter().filter_map(of).map(source).collect()
+    }
+
+    /// Whether what tile `i` stands for is on the board.
+    pub(crate) fn tile_on_board(&self, i: usize) -> bool {
+        let sources = self.sources_of_tile(i);
+        // A book is there at any of its pages.
+        let there = |s: &Source| match s.page {
+            Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.path == s.path)),
+            None => self.boards.board.find(s).is_some(),
+        };
+        !sources.is_empty() && sources.iter().all(there)
+    }
+
+    /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
+    /// its plane and the others around it, or all where there is room.
+    pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        let tiles: Vec<usize> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
+        if tiles.len() < paths.len() {
+            // Renamed or deleted while they were dragged.
+            self.board_note("board.unreadable", cx);
+        }
+        let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).collect();
+        self.tiles_picked.clear();
+        self.put_there(sources, at, cx);
+    }
+
+    /// Where `at` of the main window, which lies at `main`, is in the board's own window,
+    /// from its top left. None when it is not over that.
+    ///
+    /// Where the main window lies over the board's, `at` is on the main one.
+    fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &gpui::App) -> Option<(f32, f32)> {
+        let board = self.boards.window.and(self.boards.place)?;
+        let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        if on_main && !self.board_in_front(cx) {
+            return None;
+        }
+        let there = main.origin + at;
+        let on = there - board.origin;
+        board.contains(&there).then(|| (f32::from(on.x), f32::from(on.y)))
+    }
+
+    /// Whether the board's window is in front of the main one. It is when it is kept above
+    /// the others, and else as the system says.
+    fn board_in_front(&self, cx: &gpui::App) -> bool {
+        if !self.boards.unpinned && crate::pip::can_be_above(cx) {
+            return true;
+        }
+        let (Some(board), Some(main)) = (self.boards.window, self.main_window) else { return false };
+        let stack = cx.window_stack().unwrap_or_default();
+        let place = |id| stack.iter().position(|w| w.window_id() == id);
+        place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
+    }
+
+    /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
+    /// board's window too.
+    pub(crate) fn tile_dragged(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
+        let blind = cx.compositor_name() == "Wayland";
+        let over = self.over_board(at, main, cx).filter(|_| !blind);
+        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        let above = blind && outside && self.boards.window.is_some();
+        if (self.boards.over, self.boards.above) != (over, above) {
+            (self.boards.over, self.boards.above) = (over, above);
+            cx.notify();
+        }
+    }
+
+    /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
+    /// Over the board's window it goes there. Where windows do not know their place
+    /// (Wayland), outside of the main one is taken to be the board. Returns whether it
+    /// went there.
+    pub(crate) fn tile_let_go_of(
+        &mut self,
+        at: gpui::Point<Pixels>,
+        main: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        (self.boards.over, self.boards.above) = (None, false);
+        let Some((paths, _)) = self.boards.dragged.clone() else { return false };
+        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        let place = if cx.compositor_name() == "Wayland" {
+            (outside && self.boards.window.is_some()).then_some(None)
+        } else {
+            let on = self.over_board(at, main, cx);
+            on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui_board::BAR))))
+        };
+        let Some(place) = place else { return false };
+        self.boards.dragged = None;
+        self.drop_tiles(&paths, place, cx);
+        true
+    }
+
+    /// Puts tile `i` on the board (Shift+G), and opens the window.
+    pub(crate) fn tile_to_board(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.put_on_board(self.sources_of_tile(i), cx);
+        if !self.board_open() {
+            self.bring_board(cx);
+        }
+    }
+
+    /// Puts what pane `ix` shows on the board (Shift+G), a spread as both its pages.
+    pub(crate) fn pane_to_board(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let sources = self.sources_of_pane(ix);
+        if sources.is_empty() {
+            return;
+        }
+        self.put_on_board(sources, cx);
+        if !self.board_open() {
+            self.bring_board(cx);
+        }
+    }
+
+    /// What pane `ix` has on screen. While the next file loads, that is still the one
+    /// before.
+    pub(crate) fn sources_of_pane(&self, ix: usize) -> Vec<Source> {
+        let Some(p) = self.panes.get(ix) else { return Vec::new() };
+        let Some(now) = p.current() else { return Vec::new() };
+        let path = |i: usize| self.lib.path(i).map(Path::to_path_buf);
+        let picture = self.lib.entries[now].kind == Kind::Image;
+        let single = p.book.is_none() && p.layout.is_none();
+        if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
+            let before = p.shown.filter(|&i| self.lib.entries[i].kind != Kind::Book).and_then(path);
+            return before.map(|path| Source { path, page: None }).into_iter().collect();
+        }
+        let Some(path) = path(now) else { return Vec::new() };
+        if let (Some(book), Some(l)) = (&p.book, p.layout) {
+            let shown = l.shown_pages(p.page, book.len(), &self.alone(ix));
+            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
+            pages.dedup();
+            return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
+        }
+        // Its pages are not read yet, so there is none to put there.
+        if self.lib.entries[now].kind == Kind::Book {
+            return Vec::new();
+        }
+        // Pictures of a folder side by side.
+        if let Some((two, _)) = self.book_view(ix) {
+            return two.iter().map(|e| Source { path: e.path.clone(), page: None }).collect();
+        }
+        vec![Source { path, page: None }]
+    }
+
+    /// Puts what every pane shows on the board.
+    pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
+        let all: Vec<Source> = (0..self.panes.len()).flat_map(|ix| self.sources_of_pane(ix)).collect();
+        if !all.is_empty() {
+            self.put_on_board(all, cx);
+        }
+        if !self.board_open() {
+            self.bring_board(cx);
+        }
+    }
+}
