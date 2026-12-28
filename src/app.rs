@@ -1429,8 +1429,11 @@ impl Rosier {
         // it would take that folder's files over, and the parent would stay
         // in the library for good. It is shown as far as the library has it.
         let holds_source = |d: &std::path::Path| self.lib.sources.iter().any(|s| s.path.starts_with(d));
-        let add: Vec<PathBuf> =
-            dirs.iter().filter(|d| !covered(d) && !(self.private && holds_source(d))).cloned().collect();
+        // One that private mode added goes with it, unless it is added again after.
+        let stays_out = |d: &std::path::Path| {
+            if self.private { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
+        };
+        let add: Vec<PathBuf> = dirs.iter().filter(|d| !stays_out(d)).cloned().collect();
         // A file the library has not seen: one outside it is looked at, one
         // in a library folder (saved there a moment ago) goes in first and
         // opens, as from the command line, without waiting for a rescan.
@@ -1764,7 +1767,11 @@ impl Rosier {
         pane.asked = asked;
         pane.compared = self.comparing.take();
         let compared = pane.compared.is_some();
-        pane.kinds = if from_grid { self.kind } else { KindFilter::All };
+        pane.only = if from_grid {
+            crate::library::Only { kind: self.kind, orientation: self.orientation, query: self.query.clone() }
+        } else {
+            crate::library::Only::default()
+        };
         pane.forget_begun();
         pane.jump(pos);
         // One opened from outside at a start that is locked waits.
@@ -1796,6 +1803,11 @@ impl Rosier {
         let as_left = |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.list_shown() == *list;
         // Picture in picture may have gone on to another file since.
         let there = self.panes.get(self.focused).and_then(|p| p.current()).map(|k| self.stacks.tile_of(k)) == Some(i);
+        // Nor is a file in it that was hidden since and is gone from the library.
+        let hidden = |p: &crate::pane::Pane| {
+            p.items.iter().any(|&k| self.lib.is_hidden(k) && !self.shown.contains(&self.stacks.tile_of(k)))
+        };
+        let there = there && !self.panes.iter().any(|p| p.listed && hidden(p));
         if there && self.pip.is_none() && !self.pick_asked && self.left_at.as_ref().is_some_and(as_left) {
             self.go_split(cx);
             return;

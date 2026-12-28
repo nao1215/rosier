@@ -94,9 +94,8 @@ pub struct Pane {
     pub listed: bool,
     /// The list is of files given together from outside, which no other joins.
     pub given: bool,
-    /// Which files the list it was opened from shows (the kinds chosen in the
-    /// library).
-    pub kinds: crate::library::KindFilter,
+    /// Which files the list it was opened from shows.
+    pub only: crate::library::Only,
     /// The item loaded last, as it was then.
     begun: Option<crate::media::Entry>,
     /// The hidden file it was opened with, which the list of its folder leaves out.
@@ -502,7 +501,7 @@ impl Pane {
             source: None,
             listed: false,
             given: false,
-            kinds: crate::library::KindFilter::All,
+            only: crate::library::Only::default(),
             begun: None,
             asked: None,
             queue: Queue::default(),

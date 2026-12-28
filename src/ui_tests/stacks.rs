@@ -137,3 +137,27 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
     assert_eq!(names(&mut h, |r| r.shown.clone()), ["DSC_1.jpg", "DSC_2.jpg"]);
     assert_eq!(h.read(|r| r.stacks.burst(1).map(<[usize]>::len)), Some(3));
 }
+
+/// A search that finds the JPEG without its RAW file marks that file alone. With the search
+/// gone the two are one photo again.
+#[gpui::test]
+fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at)]);
+    let search = h.read(|r| r.search.clone());
+    let look_for = |h: &mut Harness, text: &'static str| {
+        h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(text, cx)));
+        h.settle();
+    };
+    let stars = |h: &mut Harness| h.read(|r| (r.lib.rating(0), r.lib.rating(1)));
+    look_for(&mut h, ".cr2");
+    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.CR2"]);
+    h.update(|r, cx| r.set_rating(0, 5, cx));
+    look_for(&mut h, ".jpg");
+    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.JPG"]);
+    h.update(|r, cx| r.set_rating(1, 1, cx));
+    assert_eq!(stars(&mut h), (5, 1));
+    look_for(&mut h, "");
+    h.update(|r, cx| r.set_rating(1, 3, cx));
+    assert_eq!(stars(&mut h), (3, 3));
+}

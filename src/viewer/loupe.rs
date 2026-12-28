@@ -98,9 +98,12 @@ enum From {
 }
 
 impl From {
-    /// Names what is read, as it is shown, turned by the user and cut.
+    /// Names what is read, as it is now and as it is shown, turned by the user and cut.
     fn name(&self) -> String {
-        let file = |e: &Entry| format!("{:?} {}", e.path, crate::turn::of(&e.path));
+        let file = |e: &Entry| {
+            let version = (e.size, e.mtime, e.mtime_ns);
+            format!("{:?} {version:?} {}", e.path, crate::turn::of(&e.path))
+        };
         match self {
             From::File(e) => file(e),
             From::View { pages, rtl, crop } => {

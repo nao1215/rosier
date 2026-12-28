@@ -855,3 +855,26 @@ fn the_log_names_nothing_private(cx: &mut TestAppContext) {
     assert_eq!(name(&mut h, &secret.join("a.png")), "a private file");
     assert_eq!(name(&mut h, &public), public.display().to_string());
 }
+
+/// A folder dropped in private mode and dropped again after it, still listed, is the
+/// library's for good, with the stars its pictures get then.
+#[gpui::test]
+fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let folder = h._dir.0.join("Elsewhere");
+    picture(&folder.join("a.png"), 20, 20, 1);
+    let folder = folder.canonicalize().unwrap();
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
+    let photo = folder.join("a.png");
+    h.settle();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    assert!(!h.read(|r| r.in_private_source(&photo)));
+    h.update(|r, cx| r.set_rating(i, 4, cx));
+    let mut h = h.restart(cx);
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).expect("the folder stays");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 4);
+}

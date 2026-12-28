@@ -509,6 +509,18 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| (r.panes[1].ab, r.panes[1].current())), (Some((5.0, 15.0)), film));
     }
     assert_eq!(h.read(|r| r.panes[1].shuffle), was);
+    // Set in the pane beside it with the settings in sync too.
+    h.update(|r, cx| {
+        r.sync_settings = true;
+        r.share_settings(cx);
+        r.panes[0].shuffle = !was;
+        r.set_focus(0);
+        r.share_settings(cx);
+    });
+    h.settle();
+    assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
+    assert_eq!(h.read(|r| (r.panes[1].shuffle, r.panes[1].ab)), (!was, Some((5.0, 15.0))));
+    assert!(h.read(picked), "the track");
 }
 
 /// A film left for the library while it is still copied in keeps its place too, and

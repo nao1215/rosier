@@ -512,6 +512,17 @@ fn stepping_back_into_a_book_lands_on_its_end_even_with_a_page_kept(cx: &mut Tes
     h.keys("right");
     assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|b| b.entry == a).then_some(())).is_some());
     assert_eq!(h.read(|r| r.panes[0].page), 5);
+    // It was not read to there, so it is still to be read on from where it was.
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| (r.lib.resume_page(a), r.lib.is_finished(a))), (Some(1), false));
+    // Read on from the page before, it is.
+    h.keys("right");
+    h.update(|r, cx| r.tick(cx));
+    h.keys("left");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| (r.lib.resume_page(a), r.lib.is_finished(a))), (None, true));
 }
 
 /// The same from a picture: past a comic to the picture after it and back is
@@ -2656,4 +2667,39 @@ fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     assert!(h.wait_for(there).is_some());
     assert!(h.read(|r| !r.panes[0].draws_gray()));
+}
+
+/// A slideshow that ends with a book stops on its last page, also when a page of it is
+/// skipped, and the book is read through.
+#[gpui::test]
+fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestAppContext) {
+    let dir = TempDir::new("stop-at-last-page");
+    let src = dir.0.join("Pictures");
+    std::fs::create_dir_all(&src).unwrap();
+    picture(&src.join("a.png"), 40, 60, 9);
+    comic(&src.join("b.cbz"), (0..5).map(|k| png(40, 60, k * 40)));
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 2 && !r.indexing).then_some(())).is_some());
+    h.update(|r, cx| r.play_in_pane(0, 1, cx));
+    assert!(h.wait_frame(0));
+    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| {
+        r.set_layout(0, Some(single), cx);
+        r.toggle_skip(0, 1, cx);
+        r.go_to_page(0, 3, cx);
+    });
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].orig_page(r.panes[0].page)), 4);
+    h.update(|r, cx| {
+        let p = &mut r.panes[0];
+        (p.stop_at_end, p.shuffle, p.repeat_one, p.auto_step_next) = (true, false, false, true);
+        r.advance(0, 1, cx);
+    });
+    let last = |r: &Rosier| {
+        let p = &r.panes[0];
+        (p.book.is_some() && p.resumed && p.on_screen()).then(|| (p.paused, p.orig_page(p.page)))
+    };
+    assert_eq!(h.wait_for(last), Some((true, 4)));
+    h.update(|r, cx| r.tick(cx));
+    assert_eq!(h.read(|r| r.lib.resume_page(1)), None);
 }

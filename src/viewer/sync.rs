@@ -61,8 +61,8 @@ impl Rosier {
             let filled = p.current().is_some();
             // Pages side by side come in the new order (see
             // `cycle_play_order`).
-            if filled && before.shuffle != settings.shuffle && p.layout.is_some() && p.book.is_none() {
-                self.reload_current(ix, cx);
+            if filled && before.shuffle != settings.shuffle {
+                self.order_changed(ix, cx);
             }
             if before.fit != settings.fit {
                 self.set_fit(ix, settings.fit, cx);

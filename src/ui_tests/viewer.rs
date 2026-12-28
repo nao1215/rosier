@@ -1583,3 +1583,33 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.panes[0].current() == Some(last) && r.panes[0].paused && r.panes[0].gray.is_some()));
 }
+
+/// A picture written over while the magnifier is held over it is the new one in there too.
+#[gpui::test]
+fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.read(|r| r.lib.find(&path).unwrap());
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+    let top = h.read(|r| r.titlebar_h);
+    let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
+    h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
+    assert!(h.loupe_done());
+    assert!(
+        h.wait_for(|r| (!r.loupe.as_ref()?.source_sizes().is_empty()).then_some(())).is_some(),
+        "it reads the file"
+    );
+    let before = h.loupe_line();
+    let full = h.read(|r| r.panes[0].full);
+    picture(&path, full.0, full.1, 251);
+    h.update(|r, cx| r.rescan(cx));
+    let changed = (0..300).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        h.update(|r, cx| r.tick(cx));
+        h.settle();
+        h.read(|r| r.loupe.as_ref().is_some_and(|l| l.shown.is_some())) && h.loupe_line() != before
+    });
+    assert!(changed, "it is still {before:?}");
+}
