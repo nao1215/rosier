@@ -332,6 +332,41 @@ fn a_private_drop_added_again_in_public_stays(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.lib.sources.len()), 2, "the folder added in public stays");
 }
 
+/// "Add folder" on a folder inside one added in private mode makes that one the
+/// library's. It stays after a restart with its stars and bookmarks, and the
+/// rest of the private folder goes.
+#[gpui::test]
+fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let secret = h._dir.0.join("secret");
+    picture(&secret.join("a.png"), 20, 20, 1);
+    picture(&secret.join("Keep/b.png"), 20, 20, 1);
+    crate::book::tests::zip_of(&secret.join("Keep/c.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    crate::book::tests::zip_of(&secret.join("d.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    let secret = secret.canonicalize().unwrap();
+    let (photo, book) = (secret.join("Keep/b.png"), secret.join("Keep/c.cbz"));
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).is_some());
+    h.update(|r, cx| r.toggle_private(cx));
+    h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], cx));
+    h.settle();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.set_rating(i, 5, cx);
+        r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.save(crate::app::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
+    });
+    assert!(h.read(|r| r.in_private_source(&secret.join("a.png")) && !r.in_private_source(&photo)));
+    let mut h = h.restart(cx);
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.indexing)).expect("the folder added stays");
+    assert_eq!(h.read(|r| r.lib.rating(i)), 5);
+    assert!(h.read(|r| r.lib.find(&secret.join("a.png")).is_none()), "the rest is forgotten");
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let marked: Vec<_> = crate::db::bookmarks(&conn).unwrap().into_keys().collect();
+    assert_eq!(marked, vec![book]);
+}
+
 /// A folder dropped in private mode that holds a library folder is shown, but
 /// the library does not grow to it, now or after a restart.
 #[gpui::test]

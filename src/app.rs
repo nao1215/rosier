@@ -535,6 +535,9 @@ pub struct Rosier {
     /// Folders a drop added to the library in private mode, forgotten when
     /// rosier quits.
     private_sources: Vec<PathBuf>,
+    /// The folders inside those that were added for good since (see
+    /// `keep_sources`).
+    kept_in_private: Vec<PathBuf>,
     /// The folders looked at that files given in private mode are in.
     private_looked: Vec<PathBuf>,
     /// The files given in private mode, and not in public since.
@@ -862,6 +865,7 @@ impl Rosier {
             pip: None,
             pip_opening: false,
             private_sources: Vec::new(),
+            kept_in_private: Vec::new(),
             private_looked: Vec::new(),
             private_given: Vec::new(),
             private_forgotten: false,
@@ -1422,10 +1426,12 @@ impl Rosier {
     ///
     /// They were added outside private mode, or picked with "Add folder". One
     /// that a private drop added is the library's now, and so is one inside
-    /// them.
+    /// them. Of a private folder around one, only that one is kept.
     fn keep_sources(&mut self, add: &[PathBuf]) {
         let add: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
         self.private_sources.retain(|d| !add.iter().any(|a| d.starts_with(a)));
+        let inside = |a: &PathBuf| self.private_sources.iter().any(|d| a.starts_with(d));
+        self.kept_in_private.extend(add.into_iter().filter(inside));
     }
 
     /// Whether the library holds the file at `path`, or the book it is a page of.
@@ -1442,7 +1448,8 @@ impl Rosier {
             let given = path.ancestors().any(|p| self.private_given.iter().any(|f| f == p));
             given || path.ancestors().skip(1).any(|dir| self.private_looked.iter().any(|d| d == dir))
         };
-        self.private_sources.iter().any(|dir| path.starts_with(dir)) || (looked() && !self.held(path))
+        let within = |dirs: &[PathBuf]| dirs.iter().any(|dir| path.starts_with(dir));
+        (within(&self.private_sources) && !within(&self.kept_in_private)) || (looked() && !self.held(path))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as
@@ -1531,6 +1538,7 @@ impl Rosier {
                 if this.private_sources.contains(dir) {
                     crate::turn::forget_in(dir);
                 }
+                this.kept_in_private.retain(|k| !k.starts_with(dir));
             }
             this.watch_unsaved.retain(|id, _| !ids.contains(id));
             this.heat_unsaved.retain(|id| !ids.contains(id));
