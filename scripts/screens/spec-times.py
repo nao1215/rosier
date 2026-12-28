@@ -5,6 +5,8 @@
     scripts/screens/spec-times.py /tmp/times
 
 Use a pull request's run: one on main also runs the light copies everywhere.
+A display the run did not measure (macOS, on a pull request) keeps its times,
+and a new spec counts there as on the slowest of the others.
 """
 
 import collections
@@ -25,11 +27,20 @@ HEAD = """\
 
 def main() -> None:
     seconds = collections.defaultdict(lambda: dict.fromkeys(DISPLAYS, 0.0))
+    measured = set()
     for report in pathlib.Path(sys.argv[1]).glob("screens-times-*/report.json"):
         display = report.parent.name.split("-")[2]
+        measured.add(display)
         for scenario in json.loads(report.read_text()):
             spec = re.split(r"[/\\]", scenario["spec"])[-1].split(".")[0]
             seconds[spec][display] += scenario["duration_ns"] / 1e9
+    for times in seconds.values():
+        times.update(dict.fromkeys(set(DISPLAYS) - measured, max(times.values())))
+    old = [line.split() for line in OUT.read_text().splitlines() if not line.startswith("#")]
+    for spec, *times in old[1:]:
+        for display, time in zip(old[0][1:], times):
+            if display not in measured and spec in seconds:
+                seconds[spec][display] = float(time)
     rows = [["spec", *DISPLAYS]]
     rows += [[spec, *(str(round(times[d])) for d in DISPLAYS)] for spec, times in sorted(seconds.items())]
     OUT.write_text(HEAD + "".join(" ".join(row) + "\n" for row in rows))
