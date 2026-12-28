@@ -232,15 +232,18 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
         h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
         // The fit button is the second of the bar, after the layout. Left of
         // the bar a click is on the pane there, so the focus is set each time.
-        let opens = (0..60).map(|k| width / 2.0 - 240.0 + 8.0 * k as f32).find(|x| {
-            h.update(|r, cx| {
-                r.set_focus(ix);
-                cx.notify();
+        let opens = (0..60)
+            .map(|k| width / 2.0 - 240.0 + 8.0 * k as f32)
+            .filter(|x| !to_board(point(px(*x), px(y))))
+            .find(|x| {
+                h.update(|r, cx| {
+                    r.set_focus(ix);
+                    cx.notify();
+                });
+                h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
+                h.settle();
+                h.read(|r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit))
             });
-            h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
-            h.settle();
-            h.read(|r| r.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit))
-        });
         assert!(opens.is_some(), "pane {ix}: the fit button");
         assert_eq!(h.read(|r| (r.focused, r.pane_menu)), (ix, Some((ix, PaneMenu::Fit))), "the press stays on the bar");
         // The wheel over it does not step the pane under it either.

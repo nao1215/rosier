@@ -432,6 +432,8 @@ pub struct Rosier {
     /// Where the pointer went down on the sidebar's edge and the width then,
     /// while the edge is dragged.
     pub(crate) sidebar_drag: Option<(f32, f32)>,
+    /// Where the pointer was pressed on a tile.
+    pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
     /// The width the pointer asks for while the edge is dragged, before the
     /// limits. Let go under `SIDEBAR_CLOSE`, the sidebar closes.
     pub(crate) sidebar_pull: f32,
@@ -834,6 +836,7 @@ impl Rosier {
             sidebar_w: theme::SIDEBAR_W,
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
+            tile_pressed_at: Default::default(),
             sidebar_pull: theme::SIDEBAR_W,
             open_folders: HashSet::new(),
             closed_sources: HashSet::new(),
@@ -2307,6 +2310,23 @@ impl Rosier {
     }
 }
 
+impl Rosier {
+    /// Hears a dragged tile let go of outside of the window, where the board's may be.
+    fn tile_let_go(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity().downgrade();
+        ui::on_window(move |window| {
+            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
+                let inside = gpui::Bounds { origin: Default::default(), size: window.viewport_size() };
+                if phase != gpui::DispatchPhase::Capture || inside.contains(&ev.position) {
+                    return;
+                }
+                let (at, main) = (ev.position, window.bounds());
+                let _ = view.update(app, |this, cx| this.tile_dropped_outside(at, main, cx));
+            });
+        })
+    }
+}
+
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -2407,6 +2427,7 @@ impl Render for Rosier {
             .child(self.second_press(cx))
             .child(self.files_after_a_key())
             .child(self.side_buttons(cx))
+            .child(self.tile_let_go(cx))
             .child(self.loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
@@ -2428,7 +2449,15 @@ impl Render for Rosier {
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
                 let search = browse.then(|| self.search.clone().into_any_element());
-                ui::titlebar(window, browse, self.title(), search, cx.listener(|this, _, _, cx| this.toggle_help(cx)))
+                let panels = browse.then(|| self.panel_buttons(cx));
+                ui::titlebar(
+                    window,
+                    browse,
+                    self.title(),
+                    search,
+                    panels,
+                    cx.listener(|this, _, _, cx| this.toggle_help(cx)),
+                )
             }))
             // The overlays cover the body only: the title bar stays usable.
             .child(

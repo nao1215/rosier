@@ -2,11 +2,11 @@
 //! the window that shows one of them.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Bounds, Context, Pixels, RenderImage, WindowHandle};
+use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, WindowHandle};
 
 use super::{Rosier, Screen};
 use crate::board::{Board, New, Source, Stamp};
@@ -98,7 +98,18 @@ struct Put {
 
 #[derive(Default)]
 pub(crate) struct Boards {
+    /// A window of its own has the board, when it is open and `apart`.
     pub(crate) window: Option<WindowHandle<BoardView>>,
+    /// The board beside the library, when it is open and not `apart`.
+    pub(crate) dock: Option<Entity<BoardView>>,
+    pub(crate) apart: bool,
+    /// How wide it is there. 0 is as wide as it is at first.
+    pub(crate) dock_w: f32,
+    /// How wide it is drawn now, and where a drag of its edge began, with the width.
+    pub(crate) dock_shown: f32,
+    pub(crate) dock_drag: Option<(f32, f32)>,
+    /// The tile that is dragged, to be put on the board where it is let go of.
+    pub(crate) dragged: Option<PathBuf>,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet.
     id: Option<i64>,
@@ -354,13 +365,22 @@ impl Rosier {
         }
         // On the first screen there is nothing to put on one, unless it was open
         // before.
-        if self.screen == Screen::Onboarding && self.boards.place.is_none() {
+        let no_library = self.lib.sources.is_empty() && self.screen == Screen::Onboarding;
+        if no_library && self.boards.place.is_none() {
             return;
         }
         self.have_board();
-        self.boards.opened += 1;
         if self.boards.unread == Some(ELSEWHERE) {
             return self.board_note(ELSEWHERE, cx);
+        }
+        self.boards.opened += 1;
+        if !self.boards.apart {
+            if self.boards.dock.is_none() {
+                let (me, number) = (cx.entity(), self.boards.opened);
+                self.boards.dock = Some(cx.new(|cx| BoardView::new(me, number, true, cx)));
+                cx.notify();
+            }
+            return;
         }
         self.boards.opening = true;
         let (me, at, above) = (cx.entity(), self.boards.place, !self.boards.unpinned);
@@ -383,15 +403,82 @@ impl Rosier {
         });
     }
 
+    /// Whether the board is beside the library, also behind the lock.
+    pub(crate) fn board_docked(&self) -> bool {
+        !self.boards.apart
+            && (self.boards.dock.is_some() || self.boards.ends_open || self.locked.as_ref().is_some_and(|l| l.board))
+    }
+
+    /// Shows the board, or puts it away where it is beside the library (G and the button
+    /// in the title bar). From the viewer it goes to the library, which has it.
+    pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.apart || self.boards.dock.is_none() {
+            self.open_board(cx);
+        } else if self.screen == Screen::Browse {
+            return self.close_dock(cx);
+        }
+        if self.boards.dock.is_some() && self.screen == Screen::Split {
+            self.go_browse(None, cx);
+        }
+    }
+
+    /// Takes the board from beside the library. What is on it stays.
+    pub(crate) fn close_dock(&mut self, cx: &mut Context<Self>) {
+        if self.boards.dock.take().is_none() {
+            return;
+        }
+        self.boards.board.drag_dropped();
+        self.save_board_view();
+        self.drop_board_pictures(cx);
+        self.drop_tiny_boards(cx);
+        // The library has the keys again.
+        self.keys_back = true;
+        cx.notify();
+    }
+
+    /// Makes the board a window of its own, or has it beside the library again.
+    pub(crate) fn set_board_apart(&mut self, apart: bool, cx: &mut Context<Self>) {
+        self.close_dock(cx);
+        if let Some(window) = self.boards.window.take() {
+            self.boards.board.drag_dropped();
+            self.save_board_view();
+            self.drop_board_pictures(cx);
+            cx.defer(move |app| {
+                let _ = window.update(app, |_, window, _| window.remove_window());
+            });
+        }
+        self.boards.apart = apart;
+        self.open_board(cx);
+        if !apart {
+            if self.screen == Screen::Split {
+                self.go_browse(None, cx);
+            }
+            self.show_main(cx);
+        }
+    }
+
+    pub(crate) fn restore_docked_board(&mut self, cx: &mut Context<Self>) {
+        if let Some(locked) = &mut self.locked {
+            locked.board = true;
+        } else {
+            self.open_board(cx);
+        }
+    }
+
     /// Whether the window is open, or comes back with the end of the lock.
     pub(crate) fn board_shown(&self) -> bool {
-        self.boards.window.is_some() || self.boards.ends_open || self.locked.as_ref().is_some_and(|l| l.board)
+        self.boards.apart
+            && (self.boards.window.is_some() || self.boards.ends_open || self.locked.as_ref().is_some_and(|l| l.board))
     }
 
     /// The board's window, to close as rosier ends. It is open again at the next
     /// start.
     pub(crate) fn board_ends(&mut self) -> Option<WindowHandle<BoardView>> {
         self.save_board_view();
+        // It holds on to rosier, which would never end with it there.
+        if self.boards.dock.take().is_some() {
+            self.boards.ends_open = true;
+        }
         let window = self.boards.window.take()?;
         self.boards.ends_open = true;
         Some(window)
@@ -399,6 +486,7 @@ impl Rosier {
 
     /// Opens the board's window where the last session had it.
     pub(crate) fn restore_board(&mut self, [x, y, w, h]: [i32; 4], cx: &mut Context<Self>) {
+        self.boards.apart = true;
         let at = |n: i32| gpui::px(n as f32);
         self.boards.place =
             Some(Bounds { origin: gpui::point(at(x), at(y)), size: gpui::size(at(w.max(420)), at(h.max(260))) });
@@ -444,7 +532,7 @@ impl Rosier {
 
     /// Whether the board is on screen, for the button on the tiles.
     pub(crate) fn board_open(&self) -> bool {
-        self.boards.window.is_some()
+        self.boards.window.is_some() || self.boards.dock.is_some()
     }
 
     /// Reads the board shown last, or makes the first one.
@@ -477,7 +565,12 @@ impl Rosier {
     /// Nothing is lost here by it, should no other want them.
     pub(super) fn let_boards_go(&mut self) {
         let b = &mut self.boards;
-        let busy = b.window.is_some() || b.opening || b.measuring > 0 || b.aside.is_some() || b.saving.owes();
+        let busy = b.window.is_some()
+            || b.dock.is_some()
+            || b.opening
+            || b.measuring > 0
+            || b.aside.is_some()
+            || b.saving.owes();
         let locked = self.locked.as_ref().is_some_and(|l| l.board);
         if b.held.is_none() || busy || locked || b.view_unsaved || b.deleted.is_some() || b.private() {
             return;
@@ -568,7 +661,7 @@ impl Rosier {
                 });
                 let Some(read) = read.await else { continue };
                 let goes_on = this.update(cx, |this, cx| {
-                    let wanted = this.boards.tinies == this_time && this.boards.window.is_some();
+                    let wanted = this.boards.tinies == this_time && this.board_open();
                     if wanted {
                         this.boards.tiny.insert(id, read);
                         cx.notify();
@@ -855,6 +948,14 @@ impl Rosier {
     /// Only pictures of the library go there. Outside private mode a file that only
     /// that mode knows is left out, as the board is kept.
     pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+        self.put_there(sources, None, cx);
+        // The viewer does not show the board that is beside the library.
+        if self.screen == Screen::Split && !self.boards.apart && self.boards.unread.is_none() {
+            self.board_note("board.put", cx);
+        }
+    }
+
+    fn put_there(&mut self, sources: Vec<Source>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
@@ -894,7 +995,7 @@ impl Rosier {
                 if new.len() < all {
                     this.board_note("board.unreadable", cx);
                 }
-                this.came_to_board(on, new, there, cx);
+                this.came_to_board(on, new, at, there, cx);
                 cx.notify();
             });
         })
@@ -906,6 +1007,7 @@ impl Rosier {
         &mut self,
         (id, turn): (Option<i64>, u64),
         new: Vec<New>,
+        at: Option<(f32, f32)>,
         mut added: HashSet<u64>,
         cx: &mut Context<Self>,
     ) {
@@ -918,14 +1020,15 @@ impl Rosier {
                 |b| {
                     let before = b.board.items().len();
                     let seen = b.plane.map(|plane| b.board.view.seen(clear(plane)));
-                    added.extend(b.board.add(new, seen));
+                    added.extend(b.board.add(new, seen, at));
                     // One is picked, to be moved or sized next. Several are not, as
                     // a drag of one would take the others along. What is looked at or
                     // dragged now stays what is picked.
                     if b.looking.is_none() && !b.board.dragging() {
                         b.picked = if added.len() == 1 { added.clone() } else { HashSet::new() };
                     }
-                    b.show = Some(added);
+                    // Let go of somewhere, it is where the user looks.
+                    b.show = at.is_none().then_some(added);
                     b.board.items().len() > before
                 },
                 cx,
@@ -934,7 +1037,7 @@ impl Rosier {
         let Some(id) = id else { return };
         let aside = self.boards.aside.as_mut().filter(|(k, _)| *k == id).map(|(_, put)| put);
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
-        put.board.add(new, None);
+        put.board.add(new, None, at);
         let board = put.board.clone();
         self.save_put(id, &board);
     }
@@ -958,23 +1061,40 @@ impl Rosier {
         !sources.is_empty() && sources.iter().all(|s| self.boards.board.find(s).is_some())
     }
 
-    /// Puts tile `i` on the board, or takes it off.
-    pub(crate) fn toggle_tile_on_board(&mut self, i: usize, cx: &mut Context<Self>) {
-        let sources = self.sources_of_tile(i);
-        if !self.tile_on_board(i) {
-            return self.put_on_board(sources, cx);
+    /// Puts the picture of the tile that was dragged on the board, at `at` of its plane or
+    /// where there is room.
+    pub(crate) fn drop_tile(&mut self, path: &Path, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        if let Some(i) = self.lib.find(path) {
+            self.put_there(self.sources_of_tile(i), at, cx);
         }
-        if self.boards.board.locked {
-            return self.board_note("board.closed", cx);
+    }
+
+    /// A tile was let go of at `at`, outside of the main window, which lies at `main`. It
+    /// goes on the board's window when that is there. Where windows do not know their
+    /// place (Wayland) it is taken to be meant for the board.
+    pub(crate) fn tile_dropped_outside(
+        &mut self,
+        at: gpui::Point<Pixels>,
+        main: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.boards.dragged.take() else { return };
+        let Some(board) = self.boards.window.and(self.boards.place) else { return };
+        let there = main.origin + at;
+        if cx.compositor_name() == "Wayland" {
+            return self.drop_tile(&path, None, cx);
         }
-        let ids: HashSet<u64> = sources.iter().filter_map(|s| self.boards.board.find(s)).collect();
-        self.on_board(|b| b.board.take_off(&ids), cx);
+        if board.contains(&there) {
+            let on = there - board.origin;
+            let at = self.boards.board.view.on_board((f32::from(on.x), f32::from(on.y) - ui_board::BAR));
+            self.drop_tile(&path, Some(at), cx);
+        }
     }
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, i: usize, cx: &mut Context<Self>) {
         self.put_on_board(self.sources_of_tile(i), cx);
-        if self.boards.window.is_none() {
+        if !self.board_open() {
             self.open_board(cx);
         }
     }
@@ -986,7 +1106,7 @@ impl Rosier {
             return;
         }
         self.put_on_board(sources, cx);
-        if self.boards.window.is_none() {
+        if !self.board_open() {
             self.open_board(cx);
         }
     }
@@ -1027,7 +1147,7 @@ impl Rosier {
         if !all.is_empty() {
             self.put_on_board(all, cx);
         }
-        if self.boards.window.is_none() {
+        if !self.board_open() {
             self.open_board(cx);
         }
     }
@@ -1285,7 +1405,7 @@ impl Rosier {
         }
         // A drive that does not answer holds up the board on it alone.
         let turn = self.boards.turn;
-        if self.boards.window.is_none() || self.boards.looking_after == Some(turn) {
+        if !self.board_open() || self.boards.looking_after == Some(turn) {
             return;
         }
         self.boards.looking_after = Some(turn);
@@ -1325,6 +1445,12 @@ impl Rosier {
     /// Closes the window as rosier locks. It opens again where it was with the
     /// unlocking.
     pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {
+        if self.boards.dock.is_some() {
+            self.close_dock(cx);
+            if let Some(locked) = &mut self.locked {
+                locked.board = true;
+            }
+        }
         let Some(window) = self.boards.window.take() else { return };
         self.boards.board.drag_dropped();
         self.save_board_view();
@@ -1359,7 +1485,7 @@ impl Rosier {
                 // None was read before the mode.
                 None => {
                     self.boards.loaded = false;
-                    if self.boards.window.is_some() {
+                    if self.board_open() {
                         self.have_board();
                     }
                 }

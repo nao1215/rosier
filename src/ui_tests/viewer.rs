@@ -303,6 +303,7 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
     let at = |h: &mut Harness, open: fn(&Rosier) -> bool| {
         (0..60)
             .map(|k| width / 2.0 - 240.0 + 8.0 * k as f32)
+            .filter(|x| !to_board(point(px(*x), px(y))))
             .find(|x| {
                 h.update(|r, cx| {
                     r.close_menus();

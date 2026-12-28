@@ -14,6 +14,7 @@ use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{Scope, SortBy, Subfolders};
 use crate::media::Kind;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
+use crate::ui_board::{TileDrag, TileGhost};
 use crate::ui_scrollbar::Bar;
 use crate::{grid, theme};
 
@@ -21,6 +22,9 @@ use crate::{grid, theme};
 pub(crate) const SEARCH_W: f32 = 240.0;
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
+/// The least width of the board beside the library, and of the library then.
+const DOCK_MIN: f32 = 400.0;
+const LIBRARY_MIN: f32 = 420.0;
 const SEARCH_ROW_H: f32 = 34.0;
 
 impl Rosier {
@@ -72,41 +76,145 @@ impl Rosier {
                         .flex()
                         .flex_row()
                         .justify_end()
+                        .items_center()
+                        .gap_2()
                         .px(px(theme::GRID_PAD))
                         .pt_2()
+                        .child(self.panel_buttons(cx))
                         .child(div().w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search.clone())),
                 )
             })
             .child(grid)
             .child(self.render_status(cx));
 
+        let library = div().relative().flex_1().min_w_0().h_full().child(
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_row()
+                .gap(px(theme::GUTTER))
+                .p(px(theme::GUTTER))
+                .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
+                .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
+                .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
+        );
         div()
             .relative()
             .size_full()
-            .child(
+            .flex()
+            .flex_row()
+            .child(library)
+            .children(self.boards.dock.clone().map(|board| {
                 div()
                     .relative()
-                    .size_full()
-                    .flex()
-                    .flex_row()
-                    .gap(px(theme::GUTTER))
-                    .p(px(theme::GUTTER))
-                    .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
-                    .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
-                    .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
-            )
+                    .flex_none()
+                    .w(px(self.boards.dock_shown))
+                    .h_full()
+                    .border_l_1()
+                    .border_color(theme::line())
+                    .child(board)
+                    .child(self.dock_edge(cx))
+            }))
             .into_any_element()
+    }
+
+    /// The left edge of the board beside the library, which is dragged to size it.
+    fn dock_edge(&self, cx: &mut Context<Self>) -> Div {
+        let view = cx.entity().downgrade();
+        let follow = gpui::canvas(
+            |_, _, _| {},
+            move |_, (), window, _| {
+                crate::ui_controls::follow_drag(
+                    window,
+                    view,
+                    |this| this.boards.dock_drag.is_some(),
+                    |this, at, _| {
+                        if let Some((from_x, from_w)) = this.boards.dock_drag {
+                            this.boards.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
+                        }
+                    },
+                    |this, _| {
+                        this.boards.dock_drag = None;
+                        // As wide as it could be drawn.
+                        this.boards.dock_w = this.boards.dock_shown;
+                    },
+                );
+            },
+        );
+        div()
+            .absolute()
+            .top_0()
+            .left(px(-3.0))
+            .w(px(6.0))
+            .h_full()
+            .cursor(gpui::CursorStyle::ResizeColumn)
+            .occlude()
+            .child(follow.absolute().size_full())
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                    this.boards.dock_drag = Some((f32::from(ev.position.x), this.boards.dock_shown));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    }
+
+    /// The buttons that show the sidebar and the board or put them away, at the right of
+    /// the title bar. Which side is filled says which it is.
+    pub(crate) fn panel_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let one = |id: &'static str, ic: Icon, on: bool, hint: String| {
+            crate::ui::round_button(id, 26.0)
+                .tooltip(crate::ui::tip(hint))
+                .hover(|s| s.bg(theme::raised_hover()))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(icon(ic, 16.0, if on { theme::accent() } else { theme::text_dim() }))
+        };
+        let (side, board) = (self.sidebar_visible, self.board_open());
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .gap_1()
+            .child(
+                one(
+                    "sidebar-toggle",
+                    if side { Icon::PanelLeft } else { Icon::PanelLeftOff },
+                    false,
+                    t("help.sidebar").to_string(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sidebar_visible = !this.sidebar_visible;
+                    cx.notify();
+                })),
+            )
+            .child(
+                one(
+                    "board-open",
+                    if board { Icon::PanelRight } else { Icon::PanelRightOff },
+                    board,
+                    format!("{} (G)", t("board.title")),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_board(cx))),
+            )
     }
 
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
     fn lay_out_grid(&mut self, window: &Window, cx: &mut Context<Self>) {
         let vp = window.viewport_size();
-        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, f32::from(vp.width));
+        // The board beside it leaves the library room for a column or two.
+        let all_w = f32::from(vp.width);
+        let asked = if self.boards.dock_w > 0.0 { self.boards.dock_w } else { all_w * 0.45 };
+        self.boards.dock_shown = asked.clamp(DOCK_MIN, (all_w - LIBRARY_MIN).max(DOCK_MIN));
+        let library_w = if self.boards.dock.is_some() { all_w - self.boards.dock_shown } else { all_w };
+        self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, library_w);
         let side_w = if self.sidebar_visible { self.sidebar_shown + theme::GUTTER } else { 0.0 };
-        let main_w = f32::from(vp.width) - side_w - 2.0 * theme::GUTTER;
+        let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
-        if self.sidebar_drag.is_some() && !self.justified && cols != self.cols {
+        let dragged = self.sidebar_drag.is_some() || self.boards.dock_drag.is_some();
+        if dragged && !self.justified && cols != self.cols {
             self.anchor_top_left();
         }
         (self.cols, self.cell_w) = (cols, cell_w);
@@ -408,15 +516,6 @@ impl Rosier {
     /// and the sort order and tile size on the right.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let meta = self.status_meta();
-        let toggle = button("sidebar-toggle")
-            .tooltip(crate::ui::tip(t("help.sidebar")))
-            .h(px(24.0))
-            .px_2()
-            .child(icon(Icon::Sidebar, 16.0, if self.sidebar_visible { theme::text_faint() } else { theme::text() }))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                cx.notify();
-            }));
         div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -424,30 +523,17 @@ impl Rosier {
             .flex_row()
             .items_center()
             .gap_3()
-            .pl_1()
+            .pl_3()
             .pr(px(theme::GRID_PAD))
             .bg(theme::glass_fill())
             .border_t_1()
             .border_color(theme::line())
             .text_xs()
             .text_color(theme::text_dim())
-            .child(toggle)
             .child(self.status_crumbs(cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
-            // Left of the sort buttons, so those and the slider keep their
-            // places.
-            .child(
-                button("board-open")
-                    .h(px(24.0))
-                    .px_2()
-                    .text_xs()
-                    .tooltip(crate::ui::tip(format!("{} (G)", t("board.open"))))
-                    .child(icon(Icon::Board, 15.0, if self.board_open() { theme::accent() } else { theme::text_dim() }))
-                    .child(t("board.title"))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_board(cx))),
-            )
             .children(self.subfolders_control(cx))
             .child(self.layout_control(cx))
             .child(self.sort_control(cx))
@@ -683,11 +769,8 @@ impl Rosier {
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
         let view = cx.entity();
         let board = self.board_open().then(|| self.tile_on_board(i));
-        let always = [
-            is_hidden.then(|| hide_button(i, &file, true, &view)),
-            is_fav.then(|| heart(i, &file, true, &view)),
-            board.map(|on| board_button(i, &file, on, &view)),
-        ];
+        let always =
+            [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
             let named = !self.settings.hide_file_names;
@@ -726,6 +809,7 @@ impl Rosier {
             .children(self.tile_progress(i, tile_w))
             .children(self.tile_stars(i))
             .children(always.into_iter().flatten())
+            .children((board == Some(true)).then(|| board_mark(i)))
             .child(over)
             .children(selected.then(|| {
                 div()
@@ -751,17 +835,50 @@ impl Rosier {
                     },
                 ))
             })
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| this.press_picture(i, cx)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                // Click plays the file in the pane being picked for, or else
-                // in the focused pane.
-                let Some(i) = this.lib.find(&file) else { return };
-                this.selected = Some(i);
-                this.side_cursor = None;
-                this.open(i, cx);
-                cx.notify();
-            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                    this.tile_pressed_at = ev.position;
+                    this.press_picture(i, cx);
+                }),
+            )
+            .when(board.is_some(), |d| self.tile_drag(d, i, &file, cx))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_tile(&file, cx)))
             .into_any_element()
+    }
+
+    /// Has tile `d` of `file` be dragged to the board. Let go of where it was taken, it
+    /// was a click all the same, as a pen slips a little.
+    fn tile_drag(
+        &self,
+        d: gpui::Stateful<Div>,
+        i: usize,
+        file: &std::rc::Rc<Path>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        const SLIP: f32 = 10.0;
+        let (image, view) = (self.thumbs.get(i).cloned(), cx.entity().downgrade());
+        let (path, own) = (file.to_path_buf(), file.clone());
+        d.on_drag(TileDrag { path }, move |tile, _, _, app| {
+            let _ = view.update(app, |this, _| this.boards.dragged = Some(tile.path.clone()));
+            app.new(|_| TileGhost(image.clone()))
+        })
+        .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
+            this.boards.dragged = None;
+            let by = window.mouse_position() - this.tile_pressed_at;
+            if *tile.path == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
+                this.open_tile(&own, cx);
+            }
+        }))
+    }
+
+    /// Plays `file` in the pane being picked for, or else in the focused pane.
+    fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
+        let Some(i) = self.lib.find(file) else { return };
+        self.selected = Some(i);
+        self.side_cursor = None;
+        self.open(i, cx);
+        cx.notify();
     }
 
     /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
@@ -944,18 +1061,17 @@ fn hide_button(i: usize, file: &std::rc::Rc<Path>, hidden: bool, view: &gpui::En
     ))
 }
 
-/// The button under the heart while the board is open. A click puts the picture on the
-/// board, or takes it off. It is lit while it is there.
-fn board_button(i: usize, file: &std::rc::Rc<Path>, on: bool, view: &gpui::Entity<Rosier>) -> gpui::Stateful<Div> {
-    // A plus on every picture while the board is open, and a check on those that are
-    // there.
-    let mark = icon(if on { Icon::Check } else { Icon::Plus }, 16.0, gpui::white());
-    tile_button(("tile-board", i), px(8.0), true, mark)
-        .top(px(36.0))
-        .when(on, |d| d.bg(theme::media_accent()).hover(|s| s.bg(theme::media_accent_hover())))
-        .floats_as(|| format!("tile-board-{i}"))
-        .tooltip(crate::ui::tip(t(if on { "board.off" } else { "board.add" })))
-        .on_click(on_file(file, view, |this, i, cx| this.toggle_tile_on_board(i, cx)))
+/// Says that the picture is on the board already.
+fn board_mark(i: usize) -> Div {
+    div()
+        .floats_as(move || format!("tile-board-{i}"))
+        .absolute()
+        .top(px(40.0))
+        .right(px(10.0))
+        .p(px(3.0))
+        .rounded_full()
+        .bg(theme::media_accent())
+        .child(icon(Icon::Check, 12.0, gpui::white()))
 }
 
 /// The × left of the eye, in Continue watching only. A click takes the file off
