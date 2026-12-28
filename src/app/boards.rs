@@ -2,12 +2,14 @@
 //! the window that shows one of them.
 
 mod collect;
+mod list;
 mod panes;
 mod pictures;
 mod plays;
 mod put;
 mod window;
 
+pub(crate) use list::Face;
 pub(crate) use panes::Before;
 use pictures::{SMALL, same_stamp, stamp_now};
 pub(crate) use plays::Play;
@@ -224,6 +226,17 @@ pub(crate) struct Boards {
     said_unsaved: bool,
     /// The small pictures of the boards in the list, while that is open.
     pub(crate) tiny: HashMap<i64, Vec<Tiny>>,
+    /// The boards in the list that has the library's place, while that is shown.
+    pub(crate) faces: HashMap<i64, Face>,
+    face_reading: bool,
+    /// Counts the times the list was left.
+    face_time: u64,
+    /// The board there that the keys are on, and whether they just moved.
+    pub(crate) at: Option<i64>,
+    pub(crate) at_moved: bool,
+    /// How many are side by side.
+    pub(crate) cols: usize,
+    pub(crate) scroll: gpui::ScrollHandle,
     /// Since when something is not saved.
     owing: Option<Instant>,
     /// Counts the windows opened. The lock closes one a moment after it is let go of.
@@ -411,14 +424,16 @@ impl Rosier {
         }
         held.same = true;
         self.boards.held = Some(held);
-        // `ROSIER_DB` may be a name in the current folder.
-        let db = std::path::absolute(&self.db_path).unwrap_or_else(|_| self.db_path.clone());
-        let home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
-        self.boards.home = home;
+        self.find_home();
         if let Err(e) = self.read_first_board() {
             log::warn!("reading the boards: {e:#}");
             self.boards.unread = Some("board.unread");
         }
+    }
+
+    /// Finds where the boards have their folders.
+    fn find_home(&mut self) {
+        self.boards.home = self.db_path.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
     /// Leaves the boards to another rosier once this one shows none and all is saved.
@@ -727,6 +742,9 @@ impl Rosier {
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.drop_dragged_tiles();
         if self.private {
+            if self.scope == Scope::Boards {
+                self.set_scope(Scope::All, cx);
+            }
             self.keep_draft(cx);
             self.save_board_view();
             if let Some(id) = self.boards.id {

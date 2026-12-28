@@ -54,7 +54,8 @@ impl Rosier {
         // Rows drawn this frame say which tiles are on screen.
         self.thumbs.begin_frame();
 
-        let grid = self.render_grid(cx);
+        let boards = self.scope == Scope::Boards;
+        let grid = if boards { self.render_board_list(cx) } else { self.render_grid(cx) };
         let grid_panel = div()
             .flex_grow_1()
             .min_h_0()
@@ -377,6 +378,7 @@ impl Rosier {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
             Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
+            Scope::Boards => vec![(t("side.boards").into(), None)],
             Scope::Rated => vec![(t("side.rated").into(), None)],
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
@@ -517,7 +519,8 @@ impl Rosier {
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
     /// and the sort order and tile size on the right.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let meta = self.status_meta();
+        let boards = self.scope == Scope::Boards;
+        let meta = if boards { Vec::new() } else { self.status_meta() };
         div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -536,10 +539,13 @@ impl Rosier {
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
-            .children(self.subfolders_control(cx))
-            .child(self.layout_control(cx))
-            .child(self.sort_control(cx))
-            .child(self.tile_size_control(cx))
+            // They are for files.
+            .when(!boards, |d| {
+                d.children(self.subfolders_control(cx))
+                    .child(self.layout_control(cx))
+                    .child(self.sort_control(cx))
+                    .child(self.tile_size_control(cx))
+            })
             .into_any_element()
     }
 
@@ -1206,7 +1212,7 @@ fn own_order(scope: &Scope) -> &'static str {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",
         Scope::Continue => "tool.sort.recent",
-        Scope::All | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden => "tool.sort.path",
+        Scope::All | Scope::Boards | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden => "tool.sort.path",
     }
 }
 

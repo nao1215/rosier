@@ -19,6 +19,8 @@ use crate::media::{self, Entry, Kind};
 pub enum Scope {
     All,
     Favorites,
+    /// The boards, which are no files.
+    Boards,
     /// Videos and books not watched or read to their end, those never opened
     /// included.
     Unfinished,
@@ -1606,6 +1608,7 @@ impl Library {
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
+            Scope::Boards => Vec::new(),
             Scope::Unfinished => (0..e.len())
                 .filter(|&i| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i))
                 .collect(),

@@ -24,7 +24,7 @@ pub(super) fn same_stamp(a: Stamp, b: Stamp) -> bool {
 
 /// What a read of a picture came to.
 pub(super) struct Read {
-    image: Option<Arc<RenderImage>>,
+    pub(super) image: Option<Arc<RenderImage>>,
     shows: Shows,
     seen: Option<Stamp>,
     pages: usize,

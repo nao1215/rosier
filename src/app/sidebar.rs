@@ -39,9 +39,12 @@ impl Rosier {
         let n = self.narrowed.as_ref().map_or(&counted, |n| &n.lists);
         let all = lib.source_counts.iter().map(|c| c.of(self.kind)).sum();
         let all = self.narrowed.as_ref().map_or(all, |n| n.all);
+        // Private mode has a board of its own, which is in no list.
+        let boards = if self.private { 0 } else { self.boards.list.len() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
+            (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),

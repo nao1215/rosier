@@ -18,6 +18,7 @@ search-placeholder = 搜尋
 side-library = 圖庫
 side-all = 全部
 side-favorites = 我的最愛
+side-boards = 畫板
 side-unfinished = 未看完
 side-rated = 3 星以上
 side-continue = 繼續觀看
