@@ -83,17 +83,17 @@ fn change<T>(f: impl FnOnce(&mut ByPath<u8>) -> T) -> Option<T> {
 
 /// `b` with the turn `q`.
 pub fn apply(b: Bgra, q: u8) -> Bgra {
-    // As the EXIF orientations that undo a turn the other way.
-    match q % ALL {
-        1 => crate::orient::apply(b, 6),
-        2 => crate::orient::apply(b, 3),
-        3 => crate::orient::apply(b, 8),
-        4 => crate::orient::apply(b, 2),
-        5 => crate::orient::apply(b, 5),
-        6 => crate::orient::apply(b, 4),
-        7 => crate::orient::apply(b, 7),
-        _ => b,
-    }
+    crate::orient::apply(b, orientation(q))
+}
+
+/// The BGRA `pixels` of a picture of size `wh` with the turn `q`.
+pub fn turned(pixels: &[u8], wh: (u32, u32), q: u8) -> Bgra {
+    crate::orient::turned(pixels, wh, orientation(q))
+}
+
+/// The EXIF orientation that asks for the turn `q`.
+fn orientation(q: u8) -> u8 {
+    [1, 6, 3, 8, 2, 5, 4, 7][usize::from(q % ALL)]
 }
 
 /// A size (width, height) after the turn `q`.
