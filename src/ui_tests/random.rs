@@ -10,7 +10,7 @@ use crate::media::Kind;
 use crate::queue::Rng;
 use crate::session::Session;
 
-const KEYS: [&str; 67] = [
+const KEYS: [&str; 68] = [
     "delete",
     "ctrl-z",
     "ctrl-z",
