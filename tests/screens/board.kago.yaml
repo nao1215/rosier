@@ -357,8 +357,44 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
       - shot: private
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: private-board
       - click: [900, 12]
       - key: ctrl-shift-n
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: usual-again
+
+  # A comic's pages beside each other. Pages come from the open book, one from
+  # a spread, and the book is at another page when they go to the panes.
+  - name: board-pages
+    steps:
+      - click: [900, 12]
+      - move: [905, 14]
+      - move: [900, 12]
+      - key: end
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Shift+G puts the page on screen there.
+      - key: shift-g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: shift-g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: left
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: g
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: pages
+      - key: ctrl-a
+        window: active
+      - click: [66, 648]
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - wait: {delay: 1000ms}
+      - shot: page-panes
