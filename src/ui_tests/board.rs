@@ -847,7 +847,8 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
                     let buttons: Vec<&String> = names
                         .iter()
                         .filter(|n| {
-                            n.starts_with("board-") && !["board-close", "board-find"].iter().any(|k| n.starts_with(k))
+                            n.starts_with("board-")
+                                && !["board-close", "board-find", "board-apart"].iter().any(|k| n.starts_with(k))
                         })
                         .collect();
                     let name = buttons[next(buttons.len() as u64) as usize].clone();

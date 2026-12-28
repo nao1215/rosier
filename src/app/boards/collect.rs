@@ -288,9 +288,15 @@ fn keep_set(dir: &Path, first: &Path, later: &[PathBuf]) -> std::io::Result<Path
     let len = |file: &Path| std::fs::metadata(file).map(|md| md.len());
     let has_all =
         |folder: &Path| files.iter().all(|f| len(f).is_ok_and(|len| What::File(f, len).is_in(&in_folder(folder, f))));
+    // Not one that is still written.
+    let whole = |p: &PathBuf| {
+        let half = p.file_name().and_then(|n| part_of(n.to_str()?)).is_some();
+        !half && p.is_dir() && has_all(p)
+    };
+    let there =
+        || -> std::io::Result<_> { Ok(std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path())).find(whole)) };
     std::fs::create_dir_all(dir)?;
-    let mut there = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path()));
-    if let Some(folder) = there.find(|p| p.is_dir() && has_all(p)) {
+    if let Some(folder) = there()? {
         return Ok(in_folder(&folder, first));
     }
     let part = part_in(dir);
@@ -298,6 +304,10 @@ fn keep_set(dir: &Path, first: &Path, later: &[PathBuf]) -> std::io::Result<Path
         std::fs::create_dir(&part)?;
         files.iter().try_for_each(|f| write_new(&in_folder(&part, f), &What::File(f, len(f)?)))?;
         let _naming = NAMING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(folder) = there()? {
+            std::fs::remove_dir_all(&part)?;
+            return Ok(in_folder(&folder, first));
+        }
         let stem = first.file_stem().unwrap_or_default().to_string_lossy();
         // Without what looks like an extension, which the numbers would go before.
         let to = names(&stem.replace('.', " ")).map(|n| dir.join(n)).find(|p| !p.exists()).unwrap_or_default();
@@ -502,6 +512,29 @@ mod tests {
         assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
         names.iter().for_each(|n| std::fs::remove_file(dir.0.join(n)).unwrap());
         assert_eq!(crate::book::pages(&kept).unwrap(), was);
+    }
+
+    /// Copied several times at once, a set of volumes is there once too.
+    #[test]
+    fn a_set_of_volumes_copied_twice_at_once_is_kept_once() {
+        let dir = TempDir::new("kept-set-twice");
+        let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
+        crate::rarset::tests::write(&dir.0, &names, crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true));
+        let first = dir.0.join(names[0]);
+        let later = crate::rarset::later_files(&first);
+        for k in 0..20 {
+            let (own, start) = (dir.0.join(format!("own{k}")), std::sync::Barrier::new(4));
+            let copy = || {
+                start.wait();
+                keep_set(&own, &first, &later).unwrap()
+            };
+            let kept: Vec<PathBuf> = std::thread::scope(|s| {
+                let all: Vec<_> = (0..4).map(|_| s.spawn(copy)).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert!(kept.iter().all(|p| *p == kept[0] && p.is_file()), "{kept:?}");
+            assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
+        }
     }
 
     #[test]

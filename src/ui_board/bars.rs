@@ -370,7 +370,7 @@ impl BoardView {
     pub(super) fn picked_bar(&self, cx: &Context<Self>) -> Option<Div> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let pictures = b.picked_pictures().len();
+        let pictures = b.picked_count();
         // Notes have their own (`note_bar`).
         if pictures == 0 || b.looking.is_some() {
             return None;
@@ -409,7 +409,7 @@ impl BoardView {
                             .on_click(cx.listener(|this, _, _, cx| this.open_in_panes(cx))),
                     )
                 })
-                .when(pictures > 0, |d| d.child(line()))
+                .child(line())
                 .when(pictures == 1, |d| {
                     d.child(self.tool(
                         "board-in-library",
@@ -432,7 +432,7 @@ impl BoardView {
                         cx,
                     ))
                 })
-                .when(pictures > 0, |d| {
+                .map(|d| {
                     let gray = b.board.is_gray(&b.picked);
                     d.child(self.tool(
                         "board-turn",

@@ -341,9 +341,7 @@ impl Rosier {
         // (closed from the system, as on Windows).
         cx.on_app_quit(|this, cx| {
             this.save_video_places();
-            this.keep_what_came(cx);
-            this.keep_draft(cx);
-            this.save_board_view();
+            this.flush_boards_at_quit(cx);
             // The session too: it is written every second, and a change
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();

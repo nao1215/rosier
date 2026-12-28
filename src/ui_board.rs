@@ -690,7 +690,7 @@ impl BoardView {
     }
 
     fn open_in_panes(&mut self, cx: &mut Context<Self>) {
-        let n = self.rosier.read(cx).boards.picked_pictures().len();
+        let n = self.rosier.read(cx).boards.picked_count();
         if n > 4 {
             return self.say("board.fewer", cx);
         }
@@ -891,7 +891,7 @@ impl BoardView {
         if b.board.locked {
             return self.say("board.closed", cx);
         }
-        let all = b.picked_pictures().len() < 2;
+        let all = b.picked_count() < 2;
         self.on_board(|b| b.board.tidy((!all).then_some(&b.picked)), cx);
         if all {
             self.show_all(window, cx);
