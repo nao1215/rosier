@@ -1752,6 +1752,12 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Opens or closes the histogram in the info panel, for every picture.
+    pub(crate) fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
+        self.settings.histogram = !self.settings.histogram;
+        cx.notify();
+    }
+
     /// Shows or hides the clipping overlay in every pane (O).
     pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
         self.show_clipping = !self.show_clipping;
@@ -1774,7 +1780,7 @@ impl Rosier {
     /// Each pane's picture is worked out once. Videos are left out, and so are
     /// the columns of vertical scroll, which are not one picture.
     pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
-        if !self.show_info && !self.show_clipping {
+        if !(self.show_info && self.settings.histogram) && !self.show_clipping {
             return;
         }
         for ix in 0..self.panes.len() {

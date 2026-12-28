@@ -20,6 +20,92 @@ pub struct Generation {
     pub settings: Option<String>,
 }
 
+/// What the info panel gives a line each, by the key of its label. The name in the
+/// settings differs between generators.
+const LINES: [(&str, &[&str]); 5] = [
+    ("info.model", &["Model", "Model hash"]),
+    ("info.seed", &["Seed"]),
+    ("info.steps", &["Steps"]),
+    ("info.cfg", &["CFG scale", "CFG", "Scale"]),
+    ("info.sampler", &["Sampler"]),
+];
+
+impl Generation {
+    /// The settings as lines, each with the key of its label, and the others as they
+    /// are written. A line that the picture says nothing for is left out.
+    pub fn lines(&self) -> (Vec<(&'static str, String)>, Option<String>) {
+        let mut left = self.settings.as_deref().map_or_default(split_settings);
+        let mut take = |name: &str| {
+            let at = left.iter().position(|(n, v)| *n == name && !v.is_empty())?;
+            Some(left.remove(at).1)
+        };
+        let mut lines = Vec::new();
+        for (label, names) in LINES {
+            let Some(mut value) = names.iter().find_map(|n| take(n)) else { continue };
+            // Newer versions write the sampler's schedule apart.
+            if label == "info.sampler"
+                && let Some(schedule) = take("Schedule type").filter(|s| s != "Automatic")
+            {
+                value = format!("{value} {schedule}");
+            }
+            lines.push((label, value));
+        }
+        let loras = loras(&self.prompt, take("Lora hashes"), take("LoRA"));
+        if !loras.is_empty() {
+            let after_model = usize::from(lines.first().is_some_and(|(label, _)| *label == "info.model"));
+            lines.insert(after_model, ("info.lora", loras.join("\n")));
+        }
+        let rest: Vec<String> = left.iter().map(|(n, v)| format!("{n}: {v}")).collect();
+        (lines, (!rest.is_empty()).then(|| rest.join(", ")))
+    }
+}
+
+/// The names and values of "Steps: 20, Lora hashes: \"a: 1, b: 2\", Seed: 3". A
+/// comma parts two only outside quotes and before another name.
+fn split_settings(settings: &str) -> Vec<(&str, String)> {
+    let mut parts: Vec<&str> = Vec::new();
+    let (mut from, mut quoted, mut escaped) = (0, false, false);
+    for (at, c) in settings.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            ',' if !quoted => {
+                let next = settings[at + 1..].split([',', '"']).next().unwrap_or_default();
+                if next.starts_with(' ') && (next.contains(": ") || next.ends_with(':')) {
+                    parts.push(&settings[from..at]);
+                    from = at + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    parts.push(&settings[from..]);
+    parts.into_iter().filter_map(|p| p.trim().split_once(':')).map(|(n, v)| (n.trim(), v.trim().to_string())).collect()
+}
+
+/// The LoRAs a picture was made with, each with its strength where that is known.
+/// AUTOMATIC1111 writes them into the prompt as `<lora:name:0.8>`, and those it
+/// found into "Lora hashes". `given` is the list of other generators.
+fn loras(prompt: &str, hashes: Option<String>, given: Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = given.iter().flat_map(|g| g.split("; ")).map(str::to_string).collect();
+    for tag in prompt.split("<lora:").skip(1).filter_map(|t| t.split_once('>')).map(|(tag, _)| tag) {
+        let mut parts = tag.split(':');
+        let name = parts.next().unwrap_or_default();
+        let lora = parts.next().map_or_else(|| name.to_string(), |strength| format!("{name} {strength}"));
+        if !name.is_empty() && !out.contains(&lora) {
+            out.push(lora);
+        }
+    }
+    let hashes = hashes.unwrap_or_default();
+    for name in hashes.trim_matches('"').split(", ").filter_map(|h| h.split_once(':')).map(|(name, _)| name.trim()) {
+        if !out.iter().any(|l| l == name || l.strip_prefix(name).is_some_and(|rest| rest.starts_with(' '))) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
 /// The generation of the picture at `path`, if a generator wrote one.
 pub fn read(path: &Path) -> Option<Generation> {
     read_up_to(path, PngPart::Whole)
@@ -414,16 +500,22 @@ fn comfyui(graph: &str) -> Option<Generation> {
     let prompt = texts(nodes, &inputs["positive"]).join("\n");
     let negative = texts(nodes, &inputs["negative"]).join("\n");
     let mut settings = Vec::new();
-    for (label, key) in [("Steps", "steps"), ("Sampler", "sampler_name"), ("Seed", "seed"), ("CFG", "cfg")] {
+    for (label, key) in
+        [("Steps", "steps"), ("Sampler", "sampler_name"), ("Seed", "seed"), ("Seed", "noise_seed"), ("CFG", "cfg")]
+    {
         if let Some(v) = inputs.get(key).filter(|v| !v.is_array() && !v.is_null()) {
             settings.push(format!("{label}: {}", plain(v)));
         }
     }
     // The checkpoint this sampler's model comes from (through LoRA loaders
     // and the like): a workflow with a base and a refiner has two.
-    let ckpt = |n: &serde_json::Value| n["inputs"].get("ckpt_name").filter(|v| v.is_string()).map(plain);
-    let model = model_of(nodes, sampler, &ckpt).or_else(|| nodes.values().find_map(ckpt));
+    let ckpt = |n: &serde_json::Value| {
+        ["ckpt_name", "unet_name"].iter().find_map(|k| n["inputs"].get(*k).filter(|v| v.is_string()).map(plain))
+    };
+    let (model, loras) = model_of(nodes, sampler, &ckpt);
+    let model = model.or_else(|| nodes.values().find_map(ckpt));
     settings.extend(model.map(|m| format!("Model: {m}")));
+    settings.extend((!loras.is_empty()).then(|| format!("LoRA: {}", loras.join("; "))));
     if prompt.is_empty() && settings.is_empty() {
         return None;
     }
@@ -435,23 +527,30 @@ fn comfyui(graph: &str) -> Option<Generation> {
     })
 }
 
-/// The first checkpoint found going back from `sampler` along "model"
-/// inputs.
+/// The first checkpoint found going back from `sampler` along "model" inputs, and
+/// the LoRAs on the way, in the order they are put on.
 fn model_of(
     nodes: &serde_json::Map<String, serde_json::Value>,
     sampler: &serde_json::Value,
     ckpt: &dyn Fn(&serde_json::Value) -> Option<String>,
-) -> Option<String> {
-    let mut at = link_id(&sampler["inputs"]["model"])?;
+) -> (Option<String>, Vec<String>) {
+    let (mut model, mut loras) = (None, Vec::new());
+    let mut at = link_id(&sampler["inputs"]["model"]);
     // A chain of loaders, never round in circles.
     for _ in 0..nodes.len() {
-        let node = nodes.get(&at)?;
-        if let Some(name) = ckpt(node) {
-            return Some(name);
+        let Some(node) = at.and_then(|id| nodes.get(&id)) else { break };
+        model = ckpt(node);
+        if model.is_some() {
+            break;
         }
-        at = link_id(&node["inputs"]["model"])?;
+        let inputs = &node["inputs"];
+        if let Some(name) = inputs["lora_name"].as_str() {
+            let strength = inputs["strength_model"].as_f64().map_or_default(|s| format!(" {s}"));
+            loras.insert(0, format!("{name}{strength}"));
+        }
+        at = link_id(&inputs["model"]);
     }
-    None
+    (model, loras)
 }
 
 /// The sampler the saved image came from, looked for back from a SaveImage node
@@ -827,6 +926,63 @@ mod tests {
         assert_eq!(decode_comment(b"short"), None);
     }
 
+    /// Each setting has a line, also where a value has commas of its own.
+    #[test]
+    fn the_settings_are_split_into_lines() {
+        let lines = |text: &str| a1111(text).unwrap().lines();
+        let (known, rest) = lines(
+            "an owl <lora:feathers:0.8>, <lora:light:1:0.5>\nSteps: 30, Sampler: DPM++ 2M, Schedule type: Karras, \
+             CFG scale: 6.5, Seed: 2894017355, Size: 1024x1536, Model hash: 1a2b, Model: owls, v2, \
+             Lora hashes: \"feathers: 9f8e, light: 1b2c, ink: 3d4e\", ADetailer prompt: \"a \\\"b\\\", Seed: 5\", Version: v1.10",
+        );
+        let want = [
+            ("info.model", "owls, v2"),
+            ("info.lora", "feathers 0.8\nlight 1\nink"),
+            ("info.seed", "2894017355"),
+            ("info.steps", "30"),
+            ("info.cfg", "6.5"),
+            ("info.sampler", "DPM++ 2M Karras"),
+        ];
+        assert_eq!(known, want.map(|(label, value)| (label, value.to_string())));
+        let left = "Size: 1024x1536, Model hash: 1a2b, ADetailer prompt: \"a \\\"b\\\", Seed: 5\", Version: v1.10";
+        assert_eq!(rest.as_deref(), Some(left));
+        // Only a hash is known of the model, and nothing of the rest.
+        let (known, rest) = lines("an owl\nSteps: 20, Model hash: 1a2b, Schedule type: Automatic, Sampler: Euler a");
+        let want = [("info.model", "1a2b"), ("info.steps", "20"), ("info.sampler", "Euler a")];
+        assert_eq!((known, rest), (want.map(|(label, value)| (label, value.to_string())).to_vec(), None));
+        assert_eq!(lines("an owl"), (Vec::new(), None));
+        // Broken text: nothing is lost, and nothing panics.
+        for broken in [
+            "Steps: 20, Lora hashes: \"a: 1",
+            "Steps: 20,",
+            "Steps:",
+            "Steps: 20, 夜: \\",
+            "Steps: 1, \"",
+            "Steps: 1, ,: ",
+        ] {
+            let _ = lines(&format!("x\n{broken}"));
+        }
+    }
+
+    /// A Flux workflow loads its model with another node, and LoRAs follow it.
+    #[test]
+    fn comfyui_names_the_model_and_its_loras() {
+        let graph = r#"{
+            "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "flux.safetensors"}},
+            "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "ink", "strength_model": 0.5, "model": ["1", 0]}},
+            "3": {"class_type": "LoraLoader", "inputs": {"lora_name": "owl", "strength_model": 1, "model": ["2", 0]}},
+            "4": {"class_type": "KSamplerAdvanced", "inputs": {"noise_seed": 9, "steps": 4, "model": ["3", 0],
+                  "positive": "an owl", "negative": ""}}
+        }"#;
+        let (lines, rest) = comfyui(graph).unwrap().lines();
+        let of = |label: &str| lines.iter().find(|(l, _)| *l == label).map(|(_, v)| v.as_str());
+        assert_eq!(
+            (of("info.model"), of("info.lora"), of("info.seed")),
+            (Some("flux.safetensors"), Some("ink 0.5\nowl 1"), Some("9"))
+        );
+        assert_eq!(rest, None);
+    }
+
     #[test]
     fn novelai_keeps_its_prompt_in_the_description() {
         let text = vec![
@@ -924,7 +1080,7 @@ mod tests {
             "9": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
         }"#;
         let g = comfyui(graph).unwrap();
-        assert!(g.settings.unwrap().ends_with("Model: refiner.safetensors"));
+        assert!(g.settings.unwrap().ends_with("Model: refiner.safetensors, LoRA: detail.safetensors"));
     }
 
     #[test]

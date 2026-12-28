@@ -133,7 +133,11 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     {
         let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 8, 8);
         enc.set_color(png::ColorType::Rgb);
-        enc.add_text_chunk("parameters".into(), format!("{prompt}\nNegative prompt: {negative}\nSteps: 15")).unwrap();
+        enc.add_text_chunk(
+            "parameters".into(),
+            format!("{prompt}\nNegative prompt: {negative}\nSteps: 15, Seed: 42, Size: 8x8"),
+        )
+        .unwrap();
         enc.write_header().unwrap().write_image_data(&[90; 8 * 8 * 3]).unwrap();
     }
     let path = path.canonicalize().unwrap();
@@ -147,11 +151,21 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
         h.wait_for(|r| r.panes[0].info.as_ref().filter(|(at, info)| *at == i && info.generation.is_some()).map(drop));
     assert!(read.is_some());
     h.settle();
-    for (line, want) in [("info.prompt-0", &prompt), ("info.negative-0", &negative)] {
+    // The seed alone, and all the settings as they are written.
+    let (seed, all) = ("42".to_string(), "Steps: 15, Seed: 42, Size: 8x8".to_string());
+    let lines = [("info.prompt-0", &prompt), ("info.negative-0", &negative), ("info-seed-0", &seed)];
+    for (line, want) in lines.into_iter().chain([("info-settings-0", &all)]) {
         click(&mut h, line);
         assert_eq!(h.cx.read_from_clipboard().and_then(|c| c.text()).as_ref(), Some(want));
     }
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
+    // The histogram closes for every picture, and the prompt moves up.
+    let prompt_y = || middle("info.prompt-0").y;
+    let before = prompt_y();
+    click(&mut h, "info-histogram-0");
+    assert!(h.read(|r| !r.settings.histogram) && prompt_y() < before);
+    let mut h = h.restart(cx);
+    assert!(h.read(|r| !r.settings.histogram), "it stays closed");
 }
 
 /// The layouts picked by mouse, and the row under them that keeps the panes'
