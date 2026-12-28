@@ -6,8 +6,8 @@
 #
 # The libraries the binary links become so: dependencies; libmpv (mpv-libs)
 # is added, since rosier loads it at run time to play video. Needs
-# apk-tools 3 and binutils. With APK_SIGNING_KEY_FILE set, the package is
-# signed with that RSA key (packaging/linux/rosier-apk.rsa.pub verifies it).
+# apk-tools 3 and binutils. The package is not signed: build-artifacts.yml does
+# that apart from the build (packaging/linux/rosier-apk.rsa.pub verifies it).
 set -eu
 cd "$(dirname "$0")/../.."
 tag=$1
@@ -28,7 +28,7 @@ deps=$(readelf -d "$bin" | sed -n 's/.*NEEDED.*\[\(.*\)\]/so:\1/p' | tr '\n' ' '
 mkdir -p dist
 out="dist/rosier-${tag}-${arch}-alpine-linux-musl.apk"
 # apk-tools 3 (Alpine 3.24 and later) writes the package itself.
-apk mkpkg ${APK_SIGNING_KEY_FILE:+--sign-key "$APK_SIGNING_KEY_FILE"} --files "$root" --output "$out" \
+apk mkpkg --files "$root" --output "$out" \
   --info "name:rosier" --info "version:${tag#v}-r0" --info "arch:${arch}" \
   --info "description:Fast viewer for huge folders of pictures and videos" \
   --info "url:https://github.com/nao1215/rosier" --info "license:MIT" \
