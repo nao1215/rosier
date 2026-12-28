@@ -22,6 +22,11 @@ impl Rosier {
             self.note_key(self.focused, text.to_string(), cx);
         }
         if on {
+            // An empty pane chosen for the next picture only takes it.
+            let filled = |p: &&crate::pane::Pane| p.source.is_some();
+            let from = self.panes.get(self.focused).filter(filled).or_else(|| self.panes.iter().find(filled));
+            let gray = from.is_some_and(|p| p.gray);
+            self.panes.iter_mut().for_each(|p| p.gray = gray);
             self.share_settings(cx);
         }
         cx.notify();

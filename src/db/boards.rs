@@ -186,7 +186,7 @@ mod tests {
     use crate::db::tests::tmpdb;
 
     fn new(path: &str, page: Option<usize>) -> New {
-        New { source: Source { path: path.into(), page }, pixels: (400, 300), stamp: None }
+        New { source: Source { path: path.into(), page }, pixels: (400, 300), turn: 0, stamp: None }
     }
 
     fn filled() -> Board {

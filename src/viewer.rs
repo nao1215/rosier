@@ -644,7 +644,10 @@ impl Rosier {
         pane.shown_at = Instant::now();
         pane.shown_gen = pane.generation;
         let old = pane.frame.replace(r.image);
-        pane.frames.restart();
+        // Turned, an animation stays at its frame.
+        if pane.turning.is_none() {
+            pane.frames.restart();
+        }
         // The picture before fades out over the new one; one that was
         // still fading is let go.
         // Only a slideshow fades; a picture the user steps to shows at once.
@@ -787,6 +790,7 @@ impl Rosier {
         let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
+        let turn = crate::turn::of(&entry.path);
         let gate = self.gate_once("prefetch");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_ready(&read, next, long) }).await;
@@ -796,6 +800,7 @@ impl Rosier {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
                     && !this.settings.save_memory
+                    && crate::turn::of(&entry.path) == turn
                     && this.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
                     // Written over meanwhile, it is not what the file holds.
                     && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.panes[ix].items.contains(i))

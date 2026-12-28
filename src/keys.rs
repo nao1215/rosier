@@ -251,7 +251,7 @@ impl Rosier {
             "e", "delete", "escape", "0",
         ];
         let stars = shortcut(mods) && key.parse::<u8>().is_ok();
-        if ev.is_held && (stars || TOGGLES.contains(&key)) {
+        if ev.is_held && (stars || TOGGLES.contains(&key) || key == "h" && mods.shift) {
             return true;
         }
         // The remove dialog takes the keys while it is open: Enter removes,
