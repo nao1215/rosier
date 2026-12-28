@@ -424,3 +424,6 @@ board-back-to-all = Voltar ao quadro
 board-pick-all = Escolher todas
 board-return = Voltar
 board-shown = { $n } do quadro
+board-unread = Não é possível ler o quadro agora. Tentando de novo
+board-unsaved = Ainda não salvo
+board-there = Já está no quadro

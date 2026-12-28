@@ -747,7 +747,16 @@ impl Rosier {
                 return false;
             };
             let says = book.says().clone();
-            let layout = self.book_layout(&entry.path, &says);
+            let mut layout = self.book_layout(&entry.path, &says);
+            let compared = self.compared(ix).cloned();
+            if compared.as_ref().is_some_and(|c| c.alone) {
+                (layout.spread, layout.vertical) = (false, false);
+            }
+            // The page asked for, also one that is skipped.
+            let asked = compared.and_then(|c| c.page).filter(|_| !self.panes[ix].resumed);
+            if let Some(page) = asked {
+                self.peek_at(ix, self.skips(ix, page).then_some(page));
+            }
             let p = &mut self.panes[ix];
             let was = p.layout.replace(layout);
             // Chosen in another pane on the book. Wide pages are whole in vertical
@@ -760,7 +769,10 @@ impl Rosier {
             // Entered at its start (not stepped back into from its end):
             // where reading stopped last time.
             if !p.resumed {
-                if let Some(back) = p.back_at.take() {
+                if let Some(page) = asked {
+                    p.page = p.shown_page(page);
+                    (p.scroll, p.end_seen) = (0.0, true);
+                } else if let Some(back) = p.back_at.take() {
                     p.page = p.page_back_at(back.at);
                     p.scroll = back.scroll;
                     p.end_seen = back.end_seen;
@@ -784,6 +796,10 @@ impl Rosier {
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
             p.layout = p.folder_layout.or_else(|| entry.path.parent().and_then(|d| self.lib.layouts.get(d)).copied());
+            if self.compared(ix).is_some_and(|c| c.alone) {
+                self.panes[ix].layout = None;
+            }
+            let p = &mut self.panes[ix];
             // Shuffled and read as pages: in a random order made once.
             let random = p.shuffle && p.layout.is_some();
             p.arrange(random, &mut self.rng);
@@ -908,6 +924,9 @@ impl Rosier {
     /// Turns book view on or off for the folder or book in pane `ix`, or gives
     /// it another layout. It is remembered for that folder or book.
     pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<crate::book::Layout>, cx: &mut Context<Self>) {
+        if let Some(compared) = &mut self.panes[ix].compared {
+            compared.alone = false;
+        }
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
         let entry = &self.lib.entries[i];
         let in_book = entry.kind == Kind::Book;

@@ -222,7 +222,7 @@ pub enum Screen {
 #[derive(Clone, Debug)]
 pub(crate) enum Mark {
     /// What lies on a board.
-    Board(i64, Arc<crate::board::Board>),
+    Board(i64, Arc<crate::board::Board>, Arc<db::boards::Known>),
     BoardName(i64, String),
     BoardGone(i64),
     Rating(i64, u8),
@@ -268,11 +268,12 @@ struct Opening {
     /// A read of the library that took them in is over, so one still missing is not
     /// there.
     read: bool,
+    compared: Option<crate::pane::Compared>,
 }
 
 impl Opening {
     fn new(files: Vec<PathBuf>, pane: usize) -> Self {
-        Self { files, pane, read: false }
+        Self { files, pane, read: false, compared: None }
     }
 
     /// Which entries of `lib` they are, once they can open. Several wait for each
@@ -666,6 +667,8 @@ pub struct Rosier {
     /// The panes taken away by a smaller split, by their place in it. They come
     /// back when there are that many again, and are forgotten on quit.
     pub(super) set_aside: std::collections::BTreeMap<usize, split::SetAside>,
+    /// What the file opened next is compared as, from the board.
+    pub(super) comparing: Option<crate::pane::Compared>,
     /// The command line's picture, decoding since startup (see `Early`).
     pub(crate) early: Option<crate::viewer::Early>,
     /// The first page of the book opened from it, until the book shows.
@@ -925,6 +928,7 @@ impl Rosier {
             opening: Vec::new(),
             looked: Default::default(),
             set_aside: Default::default(),
+            comparing: None,
             early,
             early_page: None,
             saved_session: String::new(),
@@ -1190,7 +1194,6 @@ impl Rosier {
         }
         self.note_scroll();
         self.turn_tiles(cx);
-        self.go_to_board_pages(cx);
         let away = self.screen != Screen::Split && self.pip.is_none();
         for p in self.panes.iter().filter(|p| p.paused || away) {
             if let Some(v) = &p.video {
@@ -1414,7 +1417,7 @@ impl Rosier {
             } else {
                 read = true;
                 self.opening.retain(|o| o.pane != ix);
-                self.opening.push(Opening::new(files, ix));
+                self.opening.push(Opening { compared: self.comparing.take(), ..Opening::new(files, ix) });
             }
         } else if let Some(dir) = dirs.first() {
             if self.screen == Screen::Split {
@@ -1713,6 +1716,8 @@ impl Rosier {
         pane.listed = own_list;
         pane.given = is_given;
         pane.asked = asked;
+        pane.compared = self.comparing.take();
+        let compared = pane.compared.is_some();
         pane.kinds = if from_grid { self.kind } else { KindFilter::All };
         pane.forget_begun();
         pane.jump(pos);
@@ -1732,7 +1737,10 @@ impl Rosier {
         if self.screen == Screen::Split {
             self.load_waiting_beside(Some(ix), cx);
         }
-        self.note_opened(ix);
+        if !compared {
+            self.note_opened(ix);
+            self.keep_what_opened();
+        }
         cx.notify();
     }
 

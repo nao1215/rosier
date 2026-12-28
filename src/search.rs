@@ -54,6 +54,9 @@ pub struct SearchInput {
     in_dialog: bool,
     /// It takes text to keep, and searches for nothing.
     writes: bool,
+    /// What the text was before each change, and what was taken back.
+    before: Vec<String>,
+    after: Vec<String>,
 }
 
 impl EventEmitter<SearchEvent> for SearchInput {}
@@ -82,6 +85,8 @@ impl SearchInput {
             enabled: true,
             in_dialog: false,
             writes: false,
+            before: Vec::new(),
+            after: Vec::new(),
         }
     }
 
@@ -94,7 +99,18 @@ impl SearchInput {
     pub fn start_with(&mut self, text: &str) {
         self.writes = true;
         self.content = text.to_owned().into();
+        self.searched = text.to_owned();
         self.selected = text.len()..text.len();
+    }
+
+    /// All of the text, with what is still being composed. A button pressed before the
+    /// IME is done keeps that too.
+    pub fn written(&self) -> String {
+        self.content.to_string()
+    }
+
+    pub fn composes(&self) -> bool {
+        self.marked.is_some()
     }
 
     /// The text to search for, without the part being composed.
@@ -163,9 +179,23 @@ impl SearchInput {
         }
         let text = self.text();
         if text != self.searched {
-            self.searched = text;
+            self.after.clear();
+            self.before.push(std::mem::replace(&mut self.searched, text));
             cx.emit(SearchEvent::Changed);
         }
+        cx.notify();
+    }
+
+    /// Takes the last change of the text back, or makes it again.
+    fn step_back(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (from, to) = if back { (&mut self.before, &mut self.after) } else { (&mut self.after, &mut self.before) };
+        let Some(text) = from.pop() else { return };
+        to.push(std::mem::replace(&mut self.searched, text.clone()));
+        self.selected = text.len()..text.len();
+        self.reversed = false;
+        self.content = text.into();
+        window.notify_text_input_changed(&self.focus);
+        cx.emit(SearchEvent::Changed);
         cx.notify();
     }
 
@@ -214,6 +244,7 @@ impl SearchInput {
                 self.move_to(0, cx);
                 self.select_to(self.content.len(), cx);
             }
+            "z" if shortcut => self.step_back(!mods.shift, window, cx),
             "c" | "x" if shortcut => {
                 if !self.selected.is_empty() {
                     cx.write_to_clipboard(ClipboardItem::new_string(self.content[self.selected.clone()].to_string()));

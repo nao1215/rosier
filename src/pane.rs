@@ -270,6 +270,8 @@ pub struct Pane {
     /// The place the library notes will not do, as it is none near an end, and
     /// none in private mode.
     pub back_at: Option<BackAt>,
+    /// What was opened here from the board, to compare it with others.
+    pub compared: Option<Compared>,
     /// Whether the open book's remembered page has been applied since it was
     /// entered, so that turning pages in it (Home too) is not taken back there.
     /// A flag, not the book's entry index, which a rescan can move.
@@ -336,6 +338,19 @@ pub struct Pane {
     /// whether it has reached the end and waits for the next beat.
     pub glided_at: Option<Instant>,
     pub glide_stopped: bool,
+}
+
+/// A picture of the board that a pane was opened with.
+///
+/// While the pane is on that file, one page shows alone, however its book or folder
+/// is read otherwise, and where it is there is not noted as where the user reads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Compared {
+    pub path: PathBuf,
+    /// Counted from 0 in the book's own pages.
+    pub page: Option<usize>,
+    /// False once the user chose another layout.
+    pub alone: bool,
 }
 
 /// A place in a book or a video, to open it at again.
@@ -548,6 +563,7 @@ impl Pane {
             book: None,
             page: 0,
             back_at: None,
+            compared: None,
             resumed: false,
             end_seen: false,
             has_motion: false,

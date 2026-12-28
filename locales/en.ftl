@@ -424,3 +424,6 @@ board-back-to-all = Back to the board
 board-pick-all = Pick all
 board-return = Back
 board-shown = { $n } from the board
+board-unread = The board cannot be read now. Trying again
+board-unsaved = Not saved yet
+board-there = It is on the board already

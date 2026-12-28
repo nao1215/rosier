@@ -121,6 +121,14 @@ impl Rosier {
             return self.write_session(text);
         }
         let mut now = self.session();
+        // While pictures of the board have the panes, what was there before is what
+        // comes back.
+        if self.boards.before.is_some() {
+            let was = Session::parse(&self.saved_session, self.session());
+            (now.panes, now.split, now.split_side) = (was.panes, was.split, was.split_side);
+            (now.focused, now.in_player) = (was.focused, was.in_player);
+            return self.write_session(now.to_text());
+        }
         let looked: Vec<bool> = self.panes.iter().map(|p| self.looking_at(p)).collect();
         let before = looked.contains(&true).then(|| Session::parse(&self.saved_session, self.session()));
         match before {

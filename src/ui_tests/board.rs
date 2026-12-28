@@ -423,10 +423,13 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Missing)).then_some(())).is_some());
     assert_eq!(b.items(), items);
     picture(&file, 41, 30, 9);
-    b.h.update(|r, cx| r.look_for_board_files(cx));
+    b.h.update(|r, cx| r.look_after_board(cx));
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Another)).then_some(())).is_some());
     std::fs::remove_file(&file).unwrap();
-    b.h.update(|r, cx| r.board_file_found(1, &away, cx));
+    b.h.update(|r, cx| {
+        let turn = r.boards.turn;
+        r.board_file_found((1, turn), &away, cx)
+    });
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
     let now = b.items()[0].clone();
     assert_eq!((now.x, now.y, now.w), (items[0].x, items[0].y, items[0].w));
@@ -542,7 +545,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
         let id = b.h.read(|r| r.boards.current().unwrap());
         let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
-        assert_eq!(kept.items(), b.items(), "{done:?}");
+        assert_eq!(kept.0.items(), b.items(), "{done:?}");
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
         let mut b = b.restart(cx);
         assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done:?}");

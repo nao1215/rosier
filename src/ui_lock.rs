@@ -126,9 +126,10 @@ impl Rosier {
     /// Locks the window (Q), from the library, the player or picture in
     /// picture. What is open stays as it is behind the picture.
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
-        // The first screen has nothing to hide, unless picture in picture is
-        // open over it.
-        if self.locked.is_some() || (self.screen == Screen::Onboarding && self.pip.is_none()) {
+        // The first screen has nothing to hide, unless picture in picture or the
+        // board is open over it.
+        let bare = self.screen == Screen::Onboarding && self.pip.is_none() && !self.board_open();
+        if self.locked.is_some() || bare {
             return;
         }
         self.password = lock::read_again(&self.db_path, self.password.take());

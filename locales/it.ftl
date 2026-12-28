@@ -424,3 +424,6 @@ board-back-to-all = Torna alla bacheca
 board-pick-all = Scegli tutte
 board-return = Indietro
 board-shown = { $n } dalla bacheca
+board-unread = Ora la bacheca non si può leggere. Nuovo tentativo in corso
+board-unsaved = Non ancora salvato
+board-there = È già sulla bacheca

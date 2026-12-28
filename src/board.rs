@@ -5,7 +5,7 @@
 //! `ui_board`. Places and sizes are in the board's own units, which are pixels at
 //! 100%.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The space left around a picture that is added without a place of its own.
@@ -67,6 +67,16 @@ impl Item {
     fn meets(&self, (x, y, w, h): Rect) -> bool {
         self.x < x + w && x < self.x + self.w && self.y < y + h && y < self.y + self.h
     }
+}
+
+/// The width over the height of a picture of `(w, h)` pixels.
+fn shape_of((w, h): (u32, u32)) -> f32 {
+    (w.max(1) as f32 / h.max(1) as f32).clamp(0.02, 50.0)
+}
+
+/// The width and height that cover `area` in `shape`.
+fn sides(area: f32, shape: f32) -> (f32, f32) {
+    ((area * shape).sqrt(), (area / shape).sqrt())
 }
 
 /// Left, top, width and height.
@@ -134,6 +144,8 @@ pub struct Board {
     redo: Vec<Vec<Item>>,
     /// The items as a drag began, until it ends.
     before_drag: Option<Vec<Item>>,
+    /// The drop whose pictures the last step put here. More of them join it.
+    joins: Option<u64>,
 }
 
 impl Board {
@@ -156,9 +168,9 @@ impl Board {
         self.items.iter().find(|i| i.source.as_ref() == Some(source)).map(|i| i.id)
     }
 
-    /// The one in front at `at` of the plane.
-    pub fn at(&self, at: (f32, f32)) -> Option<u64> {
-        self.items.iter().rev().find(|i| i.contains(at)).map(|i| i.id)
+    /// The one in front at `at` of the plane, `headings` counted or not.
+    pub fn at(&self, at: (f32, f32), headings: bool) -> Option<u64> {
+        self.items.iter().rev().find(|i| (headings || i.source.is_some()) && i.contains(at)).map(|i| i.id)
     }
 
     /// Those that `r` covers any part of.
@@ -187,24 +199,37 @@ impl Board {
     /// there already stays as it is.
     ///
     /// They go to free space, the nearest to `near` or beside the others, and no
-    /// other picture moves. This works with the padlock closed too.
-    pub fn add(&mut self, pictures: Vec<New>, near: Option<(f32, f32)>) -> Vec<u64> {
-        let before = self.items.clone();
+    /// other picture moves. This works with the padlock closed too. Those that come
+    /// one after another with the same `drop` are one step to undo, and a drag under
+    /// way does not take them along.
+    pub fn add(&mut self, pictures: Vec<New>, near: Option<(f32, f32)>, drop: u64) -> Vec<u64> {
+        let before = self.before_drag.clone().unwrap_or_else(|| self.items.clone());
         let area = self.usual_area();
         let near =
             near.unwrap_or_else(|| self.bounds(None).map_or((0.0, 0.0), |(x, y, w, h)| (x + w / 2.0, y + h / 2.0)));
         let mut ids = Vec::with_capacity(pictures.len());
-        for New { source, pixels: (w, h), stamp } in pictures {
+        // How far out the last one of a size went. All is taken up to there for the
+        // next of that size.
+        let mut out_to: HashMap<(u32, u32), i32> = HashMap::new();
+        for New { source, pixels, stamp } in pictures {
             if let Some(id) = self.find(&source) {
                 ids.push(id);
                 continue;
             }
-            let shape = (w.max(1) as f32 / h.max(1) as f32).clamp(0.02, 50.0);
-            let (w, h) = ((area * shape).sqrt(), (area / shape).sqrt());
-            let (x, y) = self.free_space(near, (w, h));
-            ids.push(self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new() }));
+            let (w, h) = sides(area, shape_of(pixels));
+            let ring = out_to.entry((w.to_bits(), h.to_bits())).or_default();
+            let (x, y) = self.free_space(near, (w, h), ring);
+            let id = self.put(Item { id: 0, source: Some(source), stamp, x, y, w, h, note: String::new() });
+            ids.push(id);
+            if let Some(before) = &mut self.before_drag {
+                before.extend(self.items.last().cloned());
+            }
         }
-        self.done_since(before);
+        if self.joins == Some(drop) {
+            self.redo.clear();
+        } else if self.done_since(before) {
+            self.joins = Some(drop);
+        }
         ids
     }
 
@@ -236,8 +261,9 @@ impl Board {
     }
 
     /// The top left of the place nearest to `near` where one of `(w, h)` lies over
-    /// nothing. Looked for in rings around it.
-    fn free_space(&self, near: (f32, f32), (w, h): (f32, f32)) -> (f32, f32) {
+    /// nothing. Looked for in rings around it, from `first` on, which is then the one
+    /// it was found in.
+    fn free_space(&self, near: (f32, f32), (w, h): (f32, f32), first: &mut i32) -> (f32, f32) {
         let start = (near.0 - w / 2.0, near.1 - h / 2.0);
         let step = (w.min(h) / 4.0).max(8.0);
         let free = |x: f32, y: f32| {
@@ -250,7 +276,7 @@ impl Board {
             far.max(across).max((i.y - start.1).abs()).max((i.y + i.h - start.1).abs())
         });
         let rings = ((far + w.max(h) + 2.0 * GAP) / step).ceil() as i32 + 1;
-        for ring in 0..=rings {
+        for ring in *first..=rings {
             let mut best: Option<(f32, (f32, f32))> = None;
             let mut look = |i: i32, k: i32| {
                 let (dx, dy) = (i as f32 * step, k as f32 * step);
@@ -266,6 +292,7 @@ impl Board {
                 look(ring, i);
             }
             if let Some((_, at)) = best {
+                *first = ring;
                 return at;
             }
         }
@@ -280,6 +307,11 @@ impl Board {
         }
         self.before_drag = Some(self.items.clone());
         true
+    }
+
+    /// Whether a drag is under way.
+    pub fn dragging(&self) -> bool {
+        self.before_drag.is_some()
     }
 
     /// Moves `ids` to `(dx, dy)` from where they were as the drag began. They come in
@@ -339,34 +371,44 @@ impl Board {
         self.change(Vec::clear)
     }
 
-    /// Writes `note` under picture `id`, or has the heading say it. A heading left
-    /// without text goes.
-    pub fn set_note(&mut self, id: u64, note: &str) -> bool {
+    /// Writes `note` under picture `id`, or has the heading say it, which is then
+    /// `wide`. A heading left without text goes.
+    pub fn set_note(&mut self, id: u64, note: &str, wide: f32) -> bool {
         let note = one_line(note);
         self.change(|items| {
             let Some(at) = items.iter().position(|i| i.id == id) else { return };
-            if note.is_empty() && items[at].source.is_none() {
+            let heading = items[at].source.is_none();
+            if note.is_empty() && heading {
                 items.remove(at);
-            } else {
+            } else if items[at].note != note {
                 items[at].note = note;
+                if heading {
+                    items[at].w = wide;
+                }
             }
         })
     }
 
-    /// Has picture `id` be the file at `path`.
-    pub fn relink(&mut self, id: u64, path: PathBuf, stamp: Stamp) -> bool {
+    /// Has picture `id` be `new` from now on. It keeps its middle and its area, and
+    /// takes the shape of what it shows. False when that is on the board already.
+    pub fn relink(&mut self, id: u64, new: New) -> bool {
+        if self.find(&new.source).is_some_and(|k| k != id) {
+            return false;
+        }
         self.change(|items| {
-            if let Some(i) = items.iter_mut().find(|i| i.id == id)
-                && let Some(source) = &mut i.source
-            {
-                source.path = path;
-                i.stamp = Some(stamp);
+            let Some(i) = items.iter_mut().find(|i| i.id == id && i.source.is_some()) else { return };
+            let shape = shape_of(new.pixels);
+            if (i.w / i.h / shape - 1.0).abs() > 0.02 {
+                let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
+                (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
             }
+            (i.source, i.stamp) = (Some(new.source), new.stamp);
         })
     }
 
     /// Lays the pictures `ids`, or all of them, in rows of one height with nothing
-    /// over another, from where the first of them is. Headings stay.
+    /// over another, from where the first of them is. Headings stay. Pictures left
+    /// out are not covered.
     pub fn tidy(&mut self, ids: Option<&HashSet<u64>>) -> bool {
         let of = |i: &Item| i.source.is_some() && ids.is_none_or(|ids| ids.contains(&i.id));
         let all: HashSet<u64> = self.items.iter().filter(|i| of(i)).map(|i| i.id).collect();
@@ -396,6 +438,19 @@ impl Board {
             noted |= !i.note.is_empty();
             x += w + GAP;
         }
+        // A few of them go beside the others when they would lie over those.
+        if ids.is_some() {
+            let (w, h) =
+                to.iter().fold((0.0f32, 0.0f32), |(w, h), (_, r)| (w.max(r.0 + r.2 - left), h.max(r.1 + r.3 - top)));
+            let others = Board {
+                items: self.items.iter().filter(|i| !all.contains(&i.id)).cloned().collect(),
+                ..Board::default()
+            };
+            let at = others.free_space((left + w / 2.0, top + h / 2.0), (w, h), &mut 0);
+            for (_, r) in &mut to {
+                (r.0, r.1) = (r.0 + at.0 - left, r.1 + at.1 - top);
+            }
+        }
         let there = |i: &Item, r: Rect| {
             [(i.x, r.0), (i.y, r.1), (i.w, r.2), (i.h, r.3)].iter().all(|(a, b)| (a - b).abs() < 0.1)
         };
@@ -419,19 +474,21 @@ impl Board {
     }
 
     pub fn undo(&mut self) -> bool {
-        if self.locked {
+        if self.locked || self.before_drag.is_some() {
             return false;
         }
         let Some(before) = self.undo.pop() else { return false };
+        self.joins = None;
         self.redo.push(std::mem::replace(&mut self.items, before));
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        if self.locked {
+        if self.locked || self.before_drag.is_some() {
             return false;
         }
         let Some(after) = self.redo.pop() else { return false };
+        self.joins = None;
         self.undo.push(std::mem::replace(&mut self.items, after));
         true
     }
@@ -439,7 +496,7 @@ impl Board {
     /// Makes one step of `change`, unless the padlock is closed. Returns whether it
     /// changed anything.
     fn change(&mut self, change: impl FnOnce(&mut Vec<Item>)) -> bool {
-        if self.locked {
+        if self.locked || self.before_drag.is_some() {
             return false;
         }
         let before = self.items.clone();
@@ -453,6 +510,7 @@ impl Board {
             return false;
         }
         self.redo.clear();
+        self.joins = None;
         self.undo.push(before);
         if self.undo.len() > STEPS {
             self.undo.remove(0);
@@ -481,10 +539,16 @@ mod tests {
         New { source, pixels, stamp: None }
     }
 
+    /// Puts `pictures` there as a drop of their own.
+    fn put(b: &mut Board, pictures: Vec<New>, near: Option<(f32, f32)>) -> Vec<u64> {
+        let drop = b.last_id + 1000;
+        b.add(pictures, near, drop)
+    }
+
     fn with(n: usize) -> Board {
         let mut b = Board::default();
         let sizes = [(4000, 3000), (32, 32), (600, 1800), (8000, 1000), (1920, 1080)];
-        b.add((0..n).map(|k| new(source(k), sizes[k % 5])).collect(), None);
+        put(&mut b, (0..n).map(|k| new(source(k), sizes[k % 5])).collect(), None);
         b
     }
 
@@ -502,7 +566,7 @@ mod tests {
     fn many_added_at_once_lie_apart_and_go_as_one_step() {
         let mut b = with(12);
         let before = b.items().to_vec();
-        b.add((100..120).map(|k| new(source(k), (300, 200))).collect(), Some((50.0, 50.0)));
+        put(&mut b, (100..120).map(|k| new(source(k), (300, 200))).collect(), Some((50.0, 50.0)));
         assert_eq!(b.items().len(), 32);
         assert_eq!(b.items()[..12], before[..]);
         assert!(apart(&b));
@@ -526,7 +590,7 @@ mod tests {
             b.size_to(id, Corner { right: true, bottom: true }, (i.x + i.w * 2.0, i.y + i.h * 2.0));
             b.drag_ended();
         }
-        let id = b.add(vec![new(source(9), (100, 100))], None)[0];
+        let id = put(&mut b, vec![new(source(9), (100, 100))], None)[0];
         let i = b.item(id).unwrap();
         assert!((i.w * i.h / (areas[0] * 4.0) - 1.0).abs() < 0.02);
     }
@@ -535,11 +599,11 @@ mod tests {
     fn one_already_there_is_not_added_again() {
         let mut b = with(3);
         let before = b.items().to_vec();
-        assert_eq!(b.add(vec![new(source(1), (10, 10))], Some((900.0, 900.0))), vec![2]);
+        assert_eq!(put(&mut b, vec![new(source(1), (10, 10))], Some((900.0, 900.0))), vec![2]);
         assert_eq!(b.items(), before);
         // Two pages of a book are two pictures.
         let page = |page| Source { path: "/b.cbz".into(), page: Some(page) };
-        assert_eq!(b.add(vec![new(page(12), (10, 20)), new(page(13), (10, 20))], None), vec![4, 5]);
+        assert_eq!(put(&mut b, vec![new(page(12), (10, 20)), new(page(13), (10, 20))], None), vec![4, 5]);
     }
 
     /// Each corner sizes the picture in its shape while the one across stays.
@@ -581,9 +645,9 @@ mod tests {
             b.drag_to(&one(1), ((second.x - first.x) * part, (second.y - first.y) * part));
         }
         assert!(b.drag_ended() && !apart(&b));
-        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(1), "the one moved is in front");
+        assert_eq!(b.at((second.x + 5.0, second.y + 5.0), true), Some(1), "the one moved is in front");
         assert!(b.restack(&one(1), false));
-        assert_eq!(b.at((second.x + 5.0, second.y + 5.0)), Some(2));
+        assert_eq!(b.at((second.x + 5.0, second.y + 5.0), true), Some(2));
         assert!(b.undo() && b.undo());
         assert_eq!(b.item(1), Some(&first));
         b.drag_began();
@@ -601,7 +665,7 @@ mod tests {
     #[test]
     fn a_closed_padlock_keeps_everything() {
         let mut b = with(4);
-        b.set_note(1, "hands");
+        b.set_note(1, "hands", 50.0);
         b.locked = true;
         let before = b.items().to_vec();
         let all: HashSet<u64> = (1..=4).collect();
@@ -610,10 +674,10 @@ mod tests {
         b.size_to(1, Corner { right: true, bottom: true }, (900.0, 900.0));
         assert!(!b.drag_ended());
         assert!(!b.restack(&one(1), true) && !b.take_off(&all) && !b.empty() && !b.tidy(None));
-        assert!(!b.set_note(1, "feet") && b.add_heading("A", (0.0, 0.0), (50.0, 20.0)).is_none());
+        assert!(!b.set_note(1, "feet", 50.0) && b.add_heading("A", (0.0, 0.0), (50.0, 20.0)).is_none());
         assert!(!b.undo() && !b.redo() && !b.can_undo());
         assert_eq!(b.items(), before);
-        assert_eq!(b.add(vec![new(source(50), (10, 10))], None), vec![5]);
+        assert_eq!(put(&mut b, vec![new(source(50), (10, 10))], None), vec![5]);
         assert_eq!(b.items()[..4], before[..]);
     }
 
@@ -622,7 +686,7 @@ mod tests {
     #[test]
     fn tidy_and_empty_are_one_step_each() {
         let mut b = with(20);
-        b.set_note(3, "  too \n dark ");
+        b.set_note(3, "  too \n dark ", 50.0);
         assert_eq!(b.item(3).unwrap().note, "too dark");
         b.drag_began();
         b.drag_to(&(1..=20).collect(), (0.0, 0.0));
@@ -638,8 +702,8 @@ mod tests {
         assert_eq!(b.items(), tidied);
         // A heading without text goes, a picture without a note stays.
         let id = b.add_heading("birds", (0.0, -90.0), (80.0, 30.0)).unwrap();
-        assert!(b.set_note(id, " ") && b.item(id).is_none());
-        assert!(b.set_note(3, "") && b.item(3).is_some());
+        assert!(b.set_note(id, " ", 50.0) && b.item(id).is_none());
+        assert!(b.set_note(3, "", 50.0) && b.item(3).is_some());
     }
 
     /// What is under the pointer stays there as the view zooms, and the whole board
@@ -675,10 +739,11 @@ mod tests {
             for step in 0..60 {
                 let id = next(12) + 1;
                 let changed = match next(7) {
-                    0 => b.add(vec![new(source(step + 200), (next(900) as u32, next(900) as u32))], None).is_empty(),
+                    0 => put(&mut b, vec![new(source(step + 200), (next(900) as u32, next(900) as u32))], None)
+                        .is_empty(),
                     1 => b.restack(&one(id), next(2) == 0),
                     2 => b.take_off(&one(id)),
-                    3 => b.set_note(id, ["", "a", "b"][next(3) as usize]),
+                    3 => b.set_note(id, ["", "a", "b"][next(3) as usize], 50.0),
                     4 => b.tidy(None),
                     5 => {
                         b.drag_began();
@@ -704,5 +769,76 @@ mod tests {
             while b.redo() {}
             assert_eq!(b.items(), end);
         }
+    }
+
+    /// Files that come one after another from one drop are one step, whatever is
+    /// dragged meanwhile. The drag is a step of its own, and dropping it takes none
+    /// of them away.
+    #[test]
+    fn a_drop_that_comes_in_parts_is_one_step() {
+        let mut b = with(2);
+        let before = b.items().to_vec();
+        let part = |k: usize| vec![new(source(k), (300, 200))];
+        b.add(part(10), None, 1);
+        b.drag_began();
+        b.drag_to(&one(1), (500.0, 0.0));
+        b.add(part(11), None, 1);
+        b.add(part(12), None, 1);
+        b.drag_dropped();
+        assert_eq!(b.items().len(), 5);
+        assert_eq!(b.items()[..2], before[..]);
+        b.drag_began();
+        b.drag_to(&one(1), (500.0, 0.0));
+        b.add(part(13), None, 2);
+        assert!(!b.undo() && !b.take_off(&one(2)), "not in the middle of a drag");
+        assert!(b.drag_ended() && b.undo());
+        assert_eq!((b.item(1), b.items().len()), (Some(&before[0]), 6));
+        assert!(b.undo() && b.items().len() == 5 && b.undo());
+        assert_eq!(b.items(), before);
+        assert!(b.redo() && b.items().len() == 5);
+        // Past a step in between, the rest of a drop is one of its own.
+        b.add(part(20), None, 3);
+        b.restack(&one(1), true);
+        b.add(part(21), None, 3);
+        assert!(b.undo() && b.items().len() == 6);
+    }
+
+    /// A picture that is another file now has that one's shape, around the same
+    /// middle, and none is there twice.
+    #[test]
+    fn a_found_file_takes_its_own_shape() {
+        let mut b = with(3);
+        let was = b.items()[0].clone();
+        assert!(!b.relink(1, new(source(1), (10, 10))), "it is there already");
+        assert!(b.relink(1, new(source(70), (500, 1000))));
+        let i = b.item(1).unwrap();
+        assert_eq!(i.source, Some(source(70)));
+        assert!((i.w / i.h - 0.5).abs() < 0.01 && (i.w * i.h / (was.w * was.h) - 1.0).abs() < 0.01);
+        assert!((i.x + i.w / 2.0 - was.x - was.w / 2.0).abs() < 0.1);
+        assert!(b.undo());
+        assert_eq!(b.items()[0], was);
+    }
+
+    /// A few pictures laid in rows do not come to lie over those left out.
+    #[test]
+    fn tidying_a_few_covers_no_other() {
+        for n in [4, 9, 20] {
+            let mut b = with(n);
+            let few: HashSet<u64> = (1..=n as u64).filter(|id| id % 2 == 1).collect();
+            assert!(b.tidy(Some(&few)));
+            assert!(apart(&b), "{n}");
+            assert!(!b.tidy(Some(&few)));
+        }
+    }
+
+    /// Three hundred files of one shape find their places without looking through
+    /// what is taken each time.
+    #[test]
+    fn three_hundred_at_once_find_their_places() {
+        let mut b = Board::default();
+        let began = std::time::Instant::now();
+        put(&mut b, (0..300).map(|k| new(source(k), (400, 300))).collect(), Some((0.0, 0.0)));
+        assert!(apart(&b) && b.items().len() == 300);
+        assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
     }
 }

@@ -247,6 +247,7 @@ impl Rosier {
         self.opening = waiting;
         for o in ready {
             if let Some(files) = o.found(&self.lib) {
+                self.comparing = o.compared;
                 self.play_files(o.pane.min(self.panes.len() - 1), files, o.files.len() > 1, cx);
             }
         }

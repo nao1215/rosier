@@ -424,3 +424,6 @@ board-back-to-all = Zurück zur Tafel
 board-pick-all = Alle wählen
 board-return = Zurück
 board-shown = { $n } von der Tafel
+board-unread = Die Pinnwand kann gerade nicht gelesen werden. Neuer Versuch läuft
+board-unsaved = Noch nicht gespeichert
+board-there = Schon auf der Pinnwand

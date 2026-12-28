@@ -421,3 +421,6 @@ board-back-to-all = ボードに戻る
 board-pick-all = すべて選ぶ
 board-return = 元に戻る
 board-shown = ボードの { $n } 枚を表示中
+board-unread = ボードを今は読み込めません。もう一度試しています
+board-unsaved = まだ保存できていません
+board-there = すでにボードにあります
