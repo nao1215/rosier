@@ -191,6 +191,14 @@ pub(crate) fn sets_in(files: &[PathBuf]) -> std::collections::HashMap<PathBuf, V
     firsts.par_iter().filter_map(|p| Some(((*p).clone(), later_stamps(p)?))).collect()
 }
 
+/// The files of the later volumes of the set that `first` begins, none when it begins none.
+pub(crate) fn later_files(first: &Path) -> Vec<PathBuf> {
+    let rar = first.extension().is_some_and(|e| e.eq_ignore_ascii_case("rar") || e.eq_ignore_ascii_case("cbr"));
+    let archive = || rars::ArchiveReader::read_reader(std::io::BufReader::new(std::fs::File::open(first).ok()?)).ok();
+    let set = rar.then(archive).flatten().and_then(|a| open_set(&mut vec![a], first));
+    set.map_or_default(|s| s.paths)
+}
+
 /// The stamps of the later volumes of the set at `first` that were there,
 /// read again only when one of its files changed since the last walk.
 fn later_stamps(first: &Path) -> Option<Vec<Stamp>> {
@@ -240,13 +248,13 @@ fn later_stamps(first: &Path) -> Option<Vec<Stamp>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_dir::TempDir;
 
     /// The bytes of a RAR holding `pages` pictures of 40,000 bytes each,
     /// split into volumes of 60,000 bytes when `split`.
-    fn rar(format: rars::ArchiveVersion, pages: usize, split: bool) -> Vec<Vec<u8>> {
+    pub(crate) fn rar(format: rars::ArchiveVersion, pages: usize, split: bool) -> Vec<Vec<u8>> {
         let mut b = rars::Builder::new(format).store(true);
         if split {
             b = b.volume_size(Some(60_000));
@@ -257,7 +265,7 @@ mod tests {
         if split { b.build_volumes(None).unwrap() } else { vec![b.to_bytes().unwrap()] }
     }
 
-    fn write(dir: &Path, names: &[&str], volumes: Vec<Vec<u8>>) {
+    pub(crate) fn write(dir: &Path, names: &[&str], volumes: Vec<Vec<u8>>) {
         assert_eq!(names.len(), volumes.len());
         for (n, v) in names.iter().zip(volumes) {
             std::fs::write(dir.join(n), v).unwrap();

@@ -258,6 +258,12 @@ impl Boards {
         self.id.is_none() && self.unread.is_none()
     }
 
+    /// Whether something is still to be saved, for the tests.
+    #[cfg(test)]
+    pub(crate) fn owes(&self) -> bool {
+        self.saving.owes()
+    }
+
     /// Whether pictures or the window are still to come, for the E2E tests.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn busy(&self) -> bool {
@@ -427,7 +433,9 @@ impl Rosier {
 
     /// Finds where the boards have their folders.
     fn find_home(&mut self) {
-        self.boards.home = self.db_path.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
+        // `ROSIER_DB` may be a name in the current folder.
+        let db = std::path::absolute(&self.db_path).unwrap_or_else(|_| self.db_path.clone());
+        self.boards.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
     /// Leaves the boards to another rosier once this one shows none and all is saved.
@@ -612,7 +620,9 @@ impl Rosier {
         // out first, if it has not yet.
         self.boards.gone.remove(&id);
         self.boards.list.insert(0, Listed { id, name: name.clone() });
-        self.save(super::Mark::BoardBack(id, name.clone(), Arc::new(Boards::to_keep(&board))));
+        self.boards.saving.gave();
+        let (kept, saving) = (Arc::new(Boards::to_keep(&board)), self.boards.saving.clone());
+        self.save(super::Mark::BoardBack(id, name.clone(), kept, saving));
         self.boards.show(id, Put { name, board });
         self.board_changed(cx);
     }

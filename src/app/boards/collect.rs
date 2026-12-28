@@ -98,6 +98,8 @@ pub(super) struct Sorted {
     pub(super) private: bool,
     /// A folder had more than are put on the board at once.
     pub(super) left_out: bool,
+    /// A part of a folder could not be read.
+    pub(super) unread: bool,
 }
 
 impl Known {
@@ -120,7 +122,9 @@ impl Known {
                         self.sort(Source { path, page }, &mut out);
                         continue;
                     }
-                    let mut files = media::scan(&path).entries;
+                    let scan = media::scan(&path);
+                    out.unread |= !scan.unreadable.is_empty();
+                    let mut files = scan.entries;
                     // One that is hidden is not brought back by its folder.
                     files.retain(|e| !self.is_hidden(&e.path));
                     out.left_out |= files.len() > OF_A_FOLDER;
@@ -210,39 +214,56 @@ fn there_already(dir: &Path, what: &What) -> std::io::Result<Option<PathBuf>> {
     Ok(there.find(|p| media::kind_of(p).is_some() && what.is_in(p)))
 }
 
+/// A name in `dir` for what is not all there yet. Nobody else has it.
+fn part_in(dir: &Path) -> PathBuf {
+    static PARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parts = std::iter::repeat_with(|| PARTS.fetch_add(1, Ordering::Relaxed));
+    let mut parts = parts.map(|n| dir.join(format!(".rosier-{}-{n}.part", std::process::id())));
+    parts.find(|p| !p.exists()).unwrap_or_default()
+}
+
+/// Whether `name` is one that `part_in` gave, and in which process.
+fn part_of(name: &str) -> Option<u32> {
+    let (process, n) = name.strip_prefix(".rosier-")?.strip_suffix(".part")?.split_once('-')?;
+    n.parse::<u64>().ok().and(process.parse().ok())
+}
+
+/// `name`, and names like it for when that is taken.
+fn names(name: &str) -> impl Iterator<Item = String> + use<> {
+    let path = Path::new(name);
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = path.extension().map_or_default(|e| format!(".{}", e.to_string_lossy()));
+    std::iter::once(name.to_owned()).chain((2..).map(move |n| format!("{stem} ({n}){ext}")))
+}
+
+/// For two of the same not to miss each other. It is not held for as long as a copy takes.
+static NAMING: Mutex<()> = Mutex::new(());
+
+/// Writes `what` to the new file `to`.
+fn write_new(to: &Path, what: &What) -> std::io::Result<()> {
+    let mut file = std::fs::File::create_new(to)?;
+    std::io::copy(&mut what.open()?, &mut file)?;
+    file.flush()?;
+    file.sync_all()
+}
+
 /// Puts `what` into the folder `dir` as `name`, or under a name like it where another file
 /// has that. What is there already is not put there again. It has its name once all of it
 /// is written, and no file that is there is written over.
 fn keep_in(dir: &Path, name: &str, what: &What) -> std::io::Result<PathBuf> {
-    // For two of the same not to miss each other, and not for as long as a copy takes.
-    static NAMING: Mutex<()> = Mutex::new(());
-    static PARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     std::fs::create_dir_all(dir)?;
     if let Some(path) = there_already(dir, what)? {
         return Ok(path);
     }
-    let (part, mut file) = loop {
-        let part = dir.join(format!(".{}-{}.part", std::process::id(), PARTS.fetch_add(1, Ordering::Relaxed)));
-        match std::fs::File::create_new(&part) {
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            made => break (part, made?),
-        }
-    };
+    let part = part_in(dir);
     let kept = (|| {
-        std::io::copy(&mut what.open()?, &mut file)?;
-        file.flush()?;
-        file.sync_all()?;
-        drop(file);
+        write_new(&part, what)?;
         let _naming = NAMING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(path) = there_already(dir, what)? {
             std::fs::remove_file(&part)?;
             return Ok(path);
         }
-        let path = Path::new(name);
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let ext = path.extension().map_or_default(|e| format!(".{}", e.to_string_lossy()));
-        let names = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{stem} ({n}){ext}")));
-        for to in names.map(|n| dir.join(n)) {
+        for to in names(name).map(|n| dir.join(n)) {
             // Taking the name first keeps a file that came there meanwhile.
             match std::fs::File::create_new(&to) {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -259,14 +280,43 @@ fn keep_in(dir: &Path, name: &str, what: &What) -> std::io::Result<PathBuf> {
     kept
 }
 
+/// Puts the book of several files that `first` begins into a folder of its own in `dir`.
+/// They find each other by their names, which stay. Returns its first file there.
+fn keep_set(dir: &Path, first: &Path, later: &[PathBuf]) -> std::io::Result<PathBuf> {
+    let files: Vec<&Path> = std::iter::once(first).chain(later.iter().map(PathBuf::as_path)).collect();
+    let in_folder = |folder: &Path, file: &Path| folder.join(file.file_name().unwrap_or_default());
+    let len = |file: &Path| std::fs::metadata(file).map(|md| md.len());
+    let has_all =
+        |folder: &Path| files.iter().all(|f| len(f).is_ok_and(|len| What::File(f, len).is_in(&in_folder(folder, f))));
+    std::fs::create_dir_all(dir)?;
+    let mut there = std::fs::read_dir(dir)?.filter_map(|e| Some(e.ok()?.path()));
+    if let Some(folder) = there.find(|p| p.is_dir() && has_all(p)) {
+        return Ok(in_folder(&folder, first));
+    }
+    let part = part_in(dir);
+    let kept = (|| {
+        std::fs::create_dir(&part)?;
+        files.iter().try_for_each(|f| write_new(&in_folder(&part, f), &What::File(f, len(f)?)))?;
+        let _naming = NAMING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stem = first.file_stem().unwrap_or_default().to_string_lossy();
+        // Without what looks like an extension, which the numbers would go before.
+        let to = names(&stem.replace('.', " ")).map(|n| dir.join(n)).find(|p| !p.exists()).unwrap_or_default();
+        std::fs::rename(&part, &to).map(|()| in_folder(&to, first))
+    })();
+    if kept.is_err() {
+        // Ours, and not whole.
+        let _ = std::fs::remove_dir_all(&part);
+    }
+    kept
+}
+
 /// Removes what a copy left half written when rosier was ended during it. This rosier alone
-/// has the boards, and has none under way for `dir` yet.
+/// has the boards, and what another process began for `dir` is over.
 pub(super) fn tidy_folder(dir: &Path) {
-    let ours = format!(".{}-", std::process::id());
     for path in std::fs::read_dir(dir).into_iter().flatten().filter_map(|e| Some(e.ok()?.path())) {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if name.starts_with('.') && name.ends_with(".part") && !name.starts_with(&ours) {
-            let _ = std::fs::remove_file(&path);
+        let of = path.file_name().and_then(|n| part_of(n.to_str()?));
+        if of.is_some_and(|process| process != std::process::id()) {
+            let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
         }
     }
 }
@@ -286,7 +336,13 @@ impl Incoming {
                 let new = super::measured(source)?;
                 let from = &new.source.path;
                 let name = from.file_name().unwrap_or_default().to_string_lossy();
-                std::fs::metadata(from).and_then(|md| keep_in(dir, &name, &What::File(from, md.len()))).map(|path| {
+                let later = crate::rarset::later_files(from);
+                let kept = if later.is_empty() {
+                    std::fs::metadata(from).and_then(|md| keep_in(dir, &name, &What::File(from, md.len())))
+                } else {
+                    keep_set(dir, from, &later)
+                };
+                kept.map(|path| {
                     let stamp = pictures::stamp_now(&path);
                     Some(New { source: Source { path, page: new.source.page }, stamp, ..new })
                 })
@@ -420,12 +476,32 @@ mod tests {
         // One that came there by another hand is not written over, and what an ended rosier
         // left is.
         std::fs::write(own.join("x (3).png"), "mine").unwrap();
-        std::fs::write(own.join(".1-7.part"), "hal").unwrap();
+        std::fs::write(own.join(".rosier-1-7.part"), "hal").unwrap();
+        // One of somebody else is not rosier's to remove.
+        std::fs::write(own.join(".backup.part"), "mine").unwrap();
         std::fs::write(&a, "six").unwrap();
         assert_eq!(keep(&a), own.join("x (4).png"));
         assert_eq!(std::fs::read_to_string(own.join("x (3).png")).unwrap(), "mine");
         tidy_folder(&own);
-        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 4);
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 5);
+    }
+
+    /// A book in several files is kept with all of them, once, and reads as before.
+    #[test]
+    fn a_set_of_volumes_is_kept_whole() {
+        let dir = TempDir::new("kept-set");
+        let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
+        crate::rarset::tests::write(&dir.0, &names, crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true));
+        let (first, own) = (dir.0.join(names[0]), dir.0.join("own"));
+        let was = crate::book::pages(&first).unwrap();
+        let later = crate::rarset::later_files(&first);
+        assert_eq!(later.len(), 2);
+        let kept = keep_set(&own, &first, &later).unwrap();
+        assert_eq!(kept, own.join("story part1").join(names[0]));
+        assert_eq!(keep_set(&own, &first, &later).unwrap(), kept);
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
+        names.iter().for_each(|n| std::fs::remove_file(dir.0.join(n)).unwrap());
+        assert_eq!(crate::book::pages(&kept).unwrap(), was);
     }
 
     #[test]

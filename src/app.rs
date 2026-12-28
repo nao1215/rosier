@@ -245,7 +245,7 @@ pub(crate) enum Mark {
     BoardName(i64, String),
     BoardGone(i64),
     /// One that was deleted is there again.
-    BoardBack(i64, String, Arc<crate::board::Board>),
+    BoardBack(i64, String, Arc<crate::board::Board>, Arc<writer::Saving>),
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
@@ -333,7 +333,7 @@ impl Mark {
     /// Who waits for it to be saved, and whether it is all of a board.
     fn saving(&self) -> Option<(&writer::Saving, bool)> {
         match self {
-            Self::Board(_, _, saving) => Some((saving, true)),
+            Self::Board(_, _, saving) | Self::BoardBack(_, _, _, saving) => Some((saving, true)),
             Self::BoardView(_, _, saving) => Some((saving, false)),
             _ => None,
         }
