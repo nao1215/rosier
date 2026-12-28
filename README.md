@@ -17,7 +17,7 @@
 
 A fast viewer for huge folders of pictures and videos. Watch up to four at once, or read a comic.
 
-rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages. [Website](https://rosierviewer.com/) · [Privacy policy / プライバシーポリシー](https://rosierviewer.com/privacy/)
+rosier reads your folders where they are and never moves, renames or uploads a file. It runs on Linux, Windows and macOS, in 11 languages. [Website](https://rosierviewer.com/) · [How to use](https://rosierviewer.com/guide/) · [Privacy policy / プライバシーポリシー](https://rosierviewer.com/privacy/)
 
 ![A tour of rosier: browsing the library, stepping through owl photos and zooming in, a video, reading a comic two pages at a time, four slideshows at once, and picture in picture over the library](docs/images/tour.webp)
 
@@ -106,8 +106,8 @@ More from the same machine:
 | <img src="docs/images/info.jpg" alt="A photo of a desert dune with the info panel: Canon EOS 5DS R, 28-300 mm lens, f/11, 1/250 s, ISO 160" width="400"> | <img src="docs/images/ai.jpg" alt="An illustration with the info panel: the prompt, the negative prompt, the model, LoRA, seed, steps, CFG and sampler" width="400"> |
 | A filmstrip under the pointer | An animated picture, paused and stepped like a video |
 | <img src="docs/images/filmstrip.webp" alt="Over a photo, the thumbnails around it grow under the pointer; resting on the right end slides them on into the next folders, and a click shows that photo" width="400"> | <img src="docs/images/animation.webp" alt="An animated picture of an owl plays, pauses and steps on a few frames. A drag along the seek bar goes back, and it plays on" width="400"> |
-| Delete hides a file, and Undo brings it back | |
-| <img src="docs/images/hide.jpg" alt="A barn owl with a note at the bottom saying Hidden from the library, and an Undo button" width="400"> | |
+| Delete hides a file, and Undo brings it back | A magnifier while you hold the right button |
+| <img src="docs/images/hide.jpg" alt="A barn owl with a note at the bottom saying Hidden from the library, and an Undo button" width="400"> | <img src="docs/images/loupe.webp" alt="Over a photo of a church, a magnifier follows the pointer from the tower to the trees" width="400"> |
 
 ### Comics
 
@@ -122,14 +122,16 @@ More from the same machine:
 | <img src="docs/images/video.webp" alt="Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there" width="400"> | <img src="docs/images/seek-preview.webp" alt="Moving the pointer along the seek bar shows the frame and time at each point" width="400"> |
 | Video tiles play under the pointer | Or all at once, if you set it so |
 | <img src="docs/images/library-video.webp" alt="Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way" width="400"> | <img src="docs/images/video-wall.webp" alt="About fifty video tiles play at once, each in its own shape, while the library scrolls down and back up" width="400"> |
-| Motion photos play their few seconds | |
-| <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> | |
+| Motion photos play their few seconds | A-B repeats a part |
+| <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> | <img src="docs/images/ab.webp" alt="A and B are dragged along the seek bar of a video, and the part between them plays again and again" width="400"> |
 
-### Compare
+### Compare and collect
 
-| Compare photos at the same spot | Narrow many down to one |
+| Compare photos at the same spot | Narrow many down to one on the board |
 |:--|:--|
 | <img src="docs/images/compare.webp" alt="The same photos before and after editing, side by side. Both zoom into a church tower, and the next photos come up at the same spot" width="400"> | <img src="docs/images/board.webp" alt="Three photos and a video of kingfishers are dragged onto a board, where the video plays. A photo of an owl is pasted, and one click lines them all up. One photo gets a note, two are picked and open large side by side, and the board comes back" width="400"> |
+| Paste what you copy in a browser | Keep it in front of a paint program |
+| <img src="docs/images/board-paste.webp" alt="A browser with photos of owls beside the board. Three of them are copied and pasted on the board" width="400"> | <img src="docs/images/board-beside.webp" alt="An owl is drawn in GIMP while the board with photos of owls stays in front of it" width="400"> |
 
 ### Several at once
 

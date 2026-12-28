@@ -238,7 +238,7 @@ Unsplash photos, [Unsplash License](https://unsplash.com/license):
 
 ## Sample library
 
-compare.webp shows Reformierte Kirche Scuol, Itsukushima-jinja torii at sunset, Eurasian eagle-owl (44088) and Portrait of a red fox. The version on the left has weaker colors and contrast, made for this recording. board.webp shows twenty of the animals, owls and turtles listed above and the video of a pied kingfisher. The website has the same recordings.
+compare.webp shows Reformierte Kirche Scuol, Itsukushima-jinja torii at sunset, Eurasian eagle-owl (44088) and Portrait of a red fox. The version on the left has weaker colors and contrast, made for this recording. board.webp shows twenty of the animals, owls and turtles listed above and the video of a pied kingfisher. The website has the same recordings. board-paste.webp and board-beside.webp show owls listed above, loupe.webp shows Reformierte Kirche Scuol, and ab.webp shows the pied kingfisher. The How to use pages show the same photos, video and Pepper&Carrot episode.
 
 All the README pictures but library-23k.webp are taken from one sample library (put together by scripts/screens/readme/library.py). Its folders flowers, portraits and sea hold photos listed above under Flowers, Portraits and Sea & Sky (sea also holds West Bay Cliffs1.jpg from Travel); its videos folder holds the clips above. The other folders hold the pictures listed below. The photo book in the books folder is a CBZ made from the first 13 Atacama photos, each cropped to a portrait page.
 
