@@ -1,12 +1,11 @@
 //! Finding the Exif block in a picture and reading it, with kamadak-exif.
 
 use std::io::{BufRead, BufReader, Read, Seek};
-use std::ops::Range;
 use std::path::Path;
 
 use exif::Reader;
 
-use crate::bytes::{Blocks, Bytes as _};
+use crate::bytes::Blocks;
 use crate::meta::{EXIF_IFD, Tiff};
 
 /// The Exif of the picture at `path`.
@@ -77,37 +76,17 @@ fn tiff_exif(path: &Path) -> Option<Option<Vec<u8>>> {
     }
     // Canon CR3, an ISO media file: the first IFD and the Exif IFD each as a
     // TIFF in a box of its own.
-    if file.at::<8>(4)? != *b"ftypcrx " {
+    if !crate::formats::is_cr3(&file) {
         return None;
     }
     let boxed = || {
-        let canon = find_box(&file, find_box(&file, 0..usize::MAX, b"moov")?, b"uuid")?;
-        // After the box's id.
-        let inside = canon.start + 16..canon.end;
-        let part = |name| file.range(find_box(&file, inside.clone(), name)?);
+        let part = |name| file.range(crate::formats::canon_box(&file, name)?);
         let (main, exif) = (part(b"CMT1")?, part(b"CMT2"));
         let exif = exif.as_deref().and_then(Tiff::new);
         let exif = exif.as_ref().and_then(|t| Some((t, t.u32(4)? as usize)));
         Tiff::new(&main[..])?.about(exif)
     };
     Some(boxed())
-}
-
-/// What the first box called `name` holds, among the boxes in `within`.
-fn find_box(file: &Blocks, within: Range<usize>, name: &[u8; 4]) -> Option<Range<usize>> {
-    let mut at = within.start;
-    // Bounded, as a broken file could be all small boxes.
-    for _ in 0..256 {
-        let size = u32::from_be_bytes(file.at(at)?) as usize;
-        let kind: [u8; 4] = file.at(at + 4)?;
-        let (head, size) = if size == 1 { (16, u64::from_be_bytes(file.at(at + 8)?) as usize) } else { (8, size) };
-        let end = at.checked_add(size).filter(|&end| size >= head && end <= within.end)?;
-        if kind == *name {
-            return Some(at + head..end);
-        }
-        at = end;
-    }
-    None
 }
 
 /// The Exif block of the PNG or WebP `r` is at the start of, if it has one.
