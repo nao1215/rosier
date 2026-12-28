@@ -35,7 +35,7 @@ scenarios:
     steps:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both.
-      - click: [900, 12]
+      - click: [820, 12]
       - key: home
       - key: right
       - key: enter
@@ -43,22 +43,22 @@ scenarios:
       - shot: standard
       - move: [640, 300]
       - move: [650, 310]
-      - click: [578, "${top} + 30"]
-      - click: [690, "${top} + 216"]
+      - click: [621, "${top} + 30"]
+      - click: [733, "${top} + 216"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: sharp
   - name: enlarge-page
     steps:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both.
-      - click: [900, 12]
+      - click: [820, 12]
       - key: end
       - key: enter
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: standard
       - move: [640, 300]
       - move: [650, 310]
-      - click: [578, "${top} + 30"]
-      - click: [690, "${top} + 216"]
+      - click: [621, "${top} + 30"]
+      - click: [733, "${top} + 216"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: sharp

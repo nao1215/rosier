@@ -43,9 +43,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - shot: grid
       - key: right
       - key: right
@@ -89,7 +89,7 @@ scenarios:
         mods: [cmdorctrl]
       # Off the tiles first: the one that comes under a resting pointer when
       # the grid moves was drawn hovered now and then on Windows.
-      - move: [900, 12]
+      - move: [820, 12]
       - key: cmdorctrl-b
       - shot: sidebar-hidden
       - key: cmdorctrl-b
@@ -158,6 +158,6 @@ scenarios:
       - wait: {delay: 300ms}
       - shot: filter-orientation
       - click: [264, "${top} + 113"]
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 2s, timeout: 60s}
       - shot: filter-tall

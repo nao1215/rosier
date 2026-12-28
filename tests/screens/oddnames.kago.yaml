@@ -37,9 +37,9 @@ settling:
 scenarios:
   - name: oddnames
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - move: [700, 400]
       - wait: {delay: 1500ms}
       # The fullwidth letters land a pixel apart from run to run with gpui
@@ -58,7 +58,7 @@ scenarios:
   # to level-11, Left again closes it, and Up moves to level-10.
   - name: oddnames-keys
     steps:
-      - click: [900, 12]
+      - click: [820, 12]
       - move: [700, 400]
       - wait: {delay: 1500ms}
       - key: tab

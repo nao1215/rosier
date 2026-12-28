@@ -31,13 +31,13 @@ settling:
 scenarios:
   - name: quit-close-button
     steps:
-      - click: [900, 12]
+      - click: [820, 12]
       # The red traffic light (ui::titlebar_options). No window is left to
       # settle after it.
       - {click: [18, 18], after_input: false}
       - wait: {output: rosier has quit, timeout: 20s}
   - name: quit-key
     steps:
-      - click: [900, 12]
+      - click: [820, 12]
       - {key: super-q, after_input: false}
       - wait: {output: rosier has quit, timeout: 20s}

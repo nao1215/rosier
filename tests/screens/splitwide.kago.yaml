@@ -39,9 +39,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -50,20 +50,20 @@ scenarios:
       # margins).
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [674, "${top} + 30"]
+      - click: [717, "${top} + 30"]
       - wait: {delay: 1s}
-      - click: [690, "${top} + 81"]
+      - click: [733, "${top} + 81"]
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [674, "${top} + 30"]
+      - click: [717, "${top} + 30"]
       - wait: {delay: 1s}
       - shot: menu
-      - click: [690, "${top} + 305"]
+      - click: [733, "${top} + 305"]
       # Pages 1 to 3, then the wide page's right half.
       - key: left
       - key: left
       - key: left
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

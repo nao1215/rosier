@@ -41,9 +41,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -65,7 +65,7 @@ scenarios:
       - move: [640, 400]
       - wait: {delay: 500ms}
       - shot: marked
-      - move: [900, 12]
+      - move: [820, 12]
       # The one shot that waits out the controls' own timer (6 s,
       # ROSIER_CONTROLS_IDLE_MS). The others rest the pointer with busy.rest.
       - wait: {delay: 6500ms}
@@ -74,12 +74,12 @@ scenarios:
       - key: home
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [674, "${top} + 30"]
+      - click: [717, "${top} + 30"]
       - wait: {delay: 1s}
       - shot: menu
       # Its row goes back to pages 2-3.
-      - click: [690, "${top} + 402"]
-      - move: [900, 12]
+      - click: [733, "${top} + 402"]
+      - move: [820, 12]
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: jumped

@@ -37,9 +37,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Pictures only; the third, then the fourth, its slideshow every 7 s.
       - click: [186, "${top} + 43"]
@@ -62,17 +62,17 @@ scenarios:
       # in the same list of pictures (4 / 14, no video), the same slideshow
       # time, the first pane chosen.
       - restart: {}
-      - click: [900, 12]
-      - move: [905, 14]
+      - click: [820, 12]
+      - move: [825, 14]
       - move: [640, 100]
       - wait: {delay: 2s}
       - shot: after-restart
 
   - name: resume-library
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Sorted by size, larger tiles, the sidebar hidden.
       - click: [1076, 772]
@@ -84,9 +84,9 @@ scenarios:
       - wait: {delay: 1500ms}
       - shot: before-restart
       - restart: {}
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1500ms}
       - shot: after-restart
@@ -95,9 +95,9 @@ scenarios:
   # in the library, and a picture opened there comes up beside the other one.
   - name: resume-beside
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: right
@@ -114,9 +114,9 @@ scenarios:
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - restart: {}
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: end
       - key: left

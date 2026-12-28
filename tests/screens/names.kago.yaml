@@ -40,9 +40,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - move: [640, "${top} + 114"]
       - wait: {delay: 300ms}
       - shot: tile
@@ -51,7 +51,7 @@ scenarios:
       - wait: {delay: 1s}
       - shot: folder
       - click: [80, "${top} + 260"]
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {delay: 300ms}
       - shot: crumbs
       - click: [640, "${top} + 114"]
@@ -67,9 +67,9 @@ scenarios:
   # Asked before it leaves the library, a folder has its number and no path.
   - name: names-remove
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - move: [36, "${top} + 263"]
       - wait: {delay: 300ms}
       - click: [222, "${top} + 263"]

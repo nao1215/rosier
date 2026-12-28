@@ -40,9 +40,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - move: [700, 400]
       - wait: {delay: 300ms}
       # Following the system: dark on the Linux runners (no preference stated), light on the macOS and Windows

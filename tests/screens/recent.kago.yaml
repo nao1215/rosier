@@ -38,9 +38,9 @@ settling:
 scenarios:
   - name: recent
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       # Through the whole library by hand: each folder on the way counts.
       - key: right
       - key: enter

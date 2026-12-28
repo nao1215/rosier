@@ -46,9 +46,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -70,9 +70,9 @@ scenarios:
       # A spread back, and rosier quits right away: that spread is kept.
       - key: right
       - restart: {}
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
@@ -83,9 +83,9 @@ scenarios:
   # at is not put back.
   - name: book-resume-file-added
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -107,9 +107,9 @@ scenarios:
   # check takes it off.
   - name: book-resume-read-through
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -136,9 +136,9 @@ scenarios:
   # Vertical scroll to the end of the column: read to its end too.
   - name: book-resume-vertical-end
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter
@@ -146,9 +146,9 @@ scenarios:
       # The book menu on the top bar: Vertical scroll.
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [674, "${top} + 30"]
+      - click: [717, "${top} + 30"]
       - wait: {delay: 500ms}
-      - click: [680, "${top} + 177"]
+      - click: [723, "${top} + 177"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # A narrow column: the last page is shorter than the pane, so at the
       # end the row before it is still at the top.
@@ -170,7 +170,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: vertical-end
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - move: [900, 12]
+      - move: [820, 12]
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: right
@@ -180,9 +180,9 @@ scenarios:
   # shows on hover, left of the eye and the heart.
   - name: book-resume-drop
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: home
       - key: enter

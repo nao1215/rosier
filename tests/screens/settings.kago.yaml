@@ -37,9 +37,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       # The button in the sidebar, then with the pointer off it.
       - click: [223, 766]
       - move: [700, 772]
@@ -99,9 +99,9 @@ scenarios:
       - shot: closed
   - name: settings-languages
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - click: [223, 766]
       - click: [900, "${middle} + 186"]
       - move: [700, 772]
@@ -111,9 +111,9 @@ scenarios:
   - name: settings-narrow
     app: {size: [480, 700]}
     steps:
-      - click: [100, 12]
-      - move: [105, 14]
-      - move: [100, 12]
+      - click: [30, 12]
+      - move: [35, 14]
+      - move: [30, 12]
       - key: cmdorctrl-comma
       - shot: general
       - key: down

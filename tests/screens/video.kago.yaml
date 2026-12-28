@@ -46,9 +46,9 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 2000ms}
       - shot: restored
@@ -75,7 +75,7 @@ scenarios:
       # and the controls go (busy.rest) before the sheet.
       - key: esc
       - move: [640, 400]
-      - move: [900, 12]
+      - move: [820, 12]
       - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: question
@@ -88,9 +88,9 @@ scenarios:
   # its marks stay.
   - name: ab-loop
     steps:
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [640, 400]
       - wait: {delay: 600ms}

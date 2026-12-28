@@ -33,15 +33,15 @@ scenarios:
       # The window takes input once it has been clicked. y 12 is the title
       # bar under X11 and the panel's margin under Wayland, safe on both. A
       # move after the click tells rosier where the pointer is.
-      - click: [900, 12]
-      - move: [905, 14]
-      - move: [900, 12]
+      - click: [820, 12]
+      - move: [825, 14]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: square
       # The layout buttons sit left of the sort buttons: square, then justified.
       # The pointer leaves so no tooltip shows.
       - click: [821, 774]
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: justified
       # Down from the first tile: the tile under its middle in the next row.
@@ -51,6 +51,6 @@ scenarios:
       - shot: down
       # Square again.
       - click: [787, 774]
-      - move: [900, 12]
+      - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: square-again
