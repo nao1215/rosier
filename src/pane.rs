@@ -646,7 +646,12 @@ impl Pane {
     /// Takes the settings of another pane, for the video on screen too.
     pub fn take_settings(&mut self, from: PanePreferences) {
         let slides = self.interval != from.interval;
+        // The fit stays as it is when another setting changed, at actual size too.
+        let fits = (self.preferences().fit == from.fit).then_some((self.fit, self.stretched));
         self.restore_preferences(PanePreferences { muted: self.muted, ..from });
+        if let Some(fits) = fits {
+            (self.fit, self.stretched) = fits;
+        }
         if slides {
             self.shown_at = Instant::now();
         }

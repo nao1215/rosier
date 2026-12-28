@@ -571,7 +571,7 @@ impl Rosier {
                 pane.time = (0.0, 0.0);
                 cx.spawn(async move |this, cx| {
                     while let Ok(msg) = rx.recv().await {
-                        let keep = this.update(cx, |this, cx| this.on_video(ix, generation, msg, cx)).unwrap_or(false);
+                        let keep = this.update(cx, |this, cx| this.on_video(generation, msg, cx)).unwrap_or(false);
                         if !keep {
                             break;
                         }

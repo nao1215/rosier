@@ -678,6 +678,12 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     let stable = h.read(|r| r.ambient.as_ref().unwrap().id);
     h.settle();
     assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+    // Written over in its place, it has the backdrop of what it is now.
+    picture(&entry.path, 77, 55, 200);
+    h.update(|r, cx| r.rescan(cx));
+    let of_now = |r: &Rosier| r.ambient.as_ref().map(|a| a.id).filter(|&id| id != stable);
+    assert!(h.wait_for(of_now).is_some(), "the backdrop of the picture before");
+    assert_eq!(h.read(|r| r.selected), selected);
 }
 
 /// A picture rosier is started on is in its pane from the first frame,

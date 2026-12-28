@@ -672,7 +672,8 @@ pub struct Rosier {
 
     /// Blurred image of the selection, behind the glass panels.
     pub(crate) ambient: Option<Arc<RenderImage>>,
-    ambient_for: Option<usize>,
+    /// The file `ambient` is of, by its id, as it was then.
+    ambient_for: Option<(i64, crate::media::Version)>,
     ambient_size: (u32, u32),
     /// The backdrop for `ambient_for` is being made.
     ambient_loading: bool,
@@ -1319,7 +1320,7 @@ impl Rosier {
         let backdrop = !no_backdrop()
             && self.selected.is_some_and(|i| {
                 self.screen == Screen::Browse
-                    && self.ambient_for != Some(i)
+                    && !self.has_ambient_of(i)
                     && !self.thumbs.failed(i)
                     && self.shown.contains(&i)
             });
@@ -2020,12 +2021,11 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Handles a message from pane `ix`'s video. Returns whether to keep
+    /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
     /// listening.
-    pub(crate) fn on_video(&mut self, ix: usize, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
-        // The pane may have moved (1 pane kept from a split): found by generation.
-        let ix = self.pane_of(generation).unwrap_or(ix);
-        let Some(pane) = self.panes.get_mut(ix).filter(|p| p.generation == generation) else { return false };
+    pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
+        let Some(ix) = self.pane_of(generation) else { return false };
+        let pane = &mut self.panes[ix];
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
         if matches!(msg, Msg::Ended | Msg::Failed)
@@ -2107,17 +2107,15 @@ impl Rosier {
                 false
             }
             Msg::Failed => {
-                if let Some(path) = pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
-                    && self.load_failed(ix, &path, cx)
-                {
-                    return false;
+                match pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from) {
+                    Some(path) if self.load_failed(ix, &path, cx) => return false,
+                    // It says why.
+                    Some(_) => {}
+                    None => {
+                        self.panes[ix].error = Some(crate::pane::PaneError { reason: "pane.reason_format", name: None })
+                    }
                 }
-                let path = self.current_path(&self.panes[ix]);
                 let p = &mut self.panes[ix];
-                p.error = Some(path.map_or_else(
-                    || crate::pane::PaneError { reason: "pane.reason_format", name: None },
-                    |p| crate::viewer::cannot_open(&p),
-                ));
                 // The player that failed goes: left in place, it kept a
                 // slideshow waiting on a video that never ends. The error
                 // shows for the slide's time, then the next item follows.

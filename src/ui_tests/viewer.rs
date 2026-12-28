@@ -1172,7 +1172,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
         r.vol_open = Some(0);
         r.slider_held = Some("vol-0".into());
         let playing = r.panes[0].generation;
-        r.on_video(0, playing, crate::video::Msg::Ended, cx);
+        r.on_video(playing, crate::video::Msg::Ended, cx);
         assert!(r.pane_menu.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
     });
 }
@@ -1458,6 +1458,36 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
     h.keys("0 right");
     assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(size(&mut h), stretched, "the next picture");
+}
+
+/// A pane at actual size stays there when another shares a setting of its own.
+#[gpui::test]
+fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let mut h = Harness::open(cx, true);
+    let tiles = board::pictures_shown(&mut h);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.sync_settings = true;
+        for ix in 0..2 {
+            r.play_in_pane(ix, tiles[ix], cx);
+        }
+    });
+    assert!(h.wait_frame(0) && h.wait_frame(1));
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_fit(0, Fit::Stretch, cx);
+        r.share_settings(cx);
+    });
+    assert_eq!(h.read(|r| r.panes[1].fit), Fit::Stretch, "shared");
+    h.update(|r, cx| {
+        r.toggle_actual_size(0, cx);
+        r.set_focus(1);
+        r.panes[1].volume = 40.0;
+        r.share_settings(cx);
+    });
+    let now = h.read(|r| (r.panes[0].volume, r.panes[0].fit, r.panes[0].stretched, r.panes[1].fit));
+    assert_eq!(now, (40.0, Fit::Actual, Some(Fit::Stretch), Fit::Stretch));
 }
 
 /// Shift+H mirrors a picture as Ctrl+R turns it, in its thumbnail too and after a restart.
