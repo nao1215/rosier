@@ -355,3 +355,52 @@ fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| (r.boards.board.items().len(), r.lib.is_hidden(0))), (0, true));
 }
+
+/// A board that is brought back while the database is busy counts as not saved, and is there
+/// after a restart.
+#[gpui::test]
+fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    copy_picture(&mut b, 90);
+    b.keys("ctrl-v");
+    wait_items(&mut b, 1);
+    let id = b.h.read(|r| r.boards.current());
+    b.h.update(|r, cx| r.delete_board(cx));
+    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    let busy = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    b.h.update(|r, cx| r.bring_board_back(cx));
+    assert!(b.h.read(|r| r.boards.owes()), "it is still to be saved");
+    busy.execute_batch("COMMIT").unwrap();
+    // It is tried again after a while.
+    b.h.cx.run_until_parked();
+    b.h.cx.executor().advance_clock(Duration::from_secs(6));
+    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    let mut b = b.restart(cx);
+    assert_eq!((b.h.read(|r| r.boards.current()), b.items().len()), (id, 1));
+}
+
+/// Without a library the board's window is remembered too.
+#[gpui::test]
+fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    copy_picture(&mut b, 90);
+    b.keys("ctrl-v");
+    wait_items(&mut b, 1);
+    b.h.update(|r, cx| {
+        let id = r.lib.sources[0].id;
+        r.remove_source(id, cx);
+    });
+    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.indexing).then_some(())).is_some());
+    let mut b = b.restart(cx);
+    assert!(b.h.read(|r| r.screen == Screen::Onboarding && r.boards.window.is_some()));
+    b.board.update(|window, _| window.remove_window());
+    b.settle();
+    let Open { mut h, view, board } = b;
+    drop((view, board));
+    h.settle();
+    assert!(h.read(|r| !r.board_open()));
+    let mut h = h.restart(cx);
+    h.settle();
+    assert!(h.read(|r| r.screen == Screen::Onboarding && !r.board_open()));
+}

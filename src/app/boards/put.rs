@@ -86,9 +86,9 @@ impl Rosier {
                 }
                 // A few at a time, as a disk reads one after another fastest.
                 copied.chunks(COPIES).for_each(|few| few.to_vec().into_par_iter().for_each(one));
-                (all, sorted.private, sorted.left_out)
+                (all, sorted.private, sorted.left_out, sorted.unread)
             });
-            let (all, private, left_out) = measured.await;
+            let (all, private, left_out, unread) = measured.await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
@@ -98,7 +98,7 @@ impl Rosier {
                     Some("board.not-kept")
                 } else if private {
                     Some("board.only-private")
-                } else if came < all || all == 0 {
+                } else if came < all || all == 0 || unread {
                     Some("board.unreadable")
                 } else {
                     left_out.then_some("board.many")
