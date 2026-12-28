@@ -878,10 +878,7 @@ fn watch_pointer(view: gpui::WeakEntity<BoardView>) -> impl IntoElement {
                     let far = |at: &mut gpui::Point<Pixels>| apart(point_of(*at), point_of(ev.position)) >= SLACK;
                     if let Some(at) = this.name_held.take_if(far) {
                         this.held_at = Some(at);
-                        // gpui's test windows cannot be moved.
-                        if !cfg!(test) {
-                            window.start_window_move();
-                        }
+                        crate::ui::move_window(window);
                     }
                     this.moved(ev, cx);
                 });

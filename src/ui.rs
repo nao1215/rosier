@@ -442,6 +442,14 @@ pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     identified(id).size(px(size)).flex_none().flex().items_center().justify_center().rounded_full().cursor_pointer()
 }
 
+/// Has the system move the window with the pointer.
+pub fn move_window(window: &Window) {
+    // gpui's test windows cannot be moved.
+    if !cfg!(test) {
+        window.start_window_move();
+    }
+}
+
 /// Container that groups `segment`s into one glass pill.
 pub fn segmented() -> Div {
     div()
@@ -566,7 +574,7 @@ fn titlebar_with(
             if ev.click_count == 2 {
                 window.zoom_window();
             } else {
-                window.start_window_move();
+                move_window(window);
             }
         })
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))

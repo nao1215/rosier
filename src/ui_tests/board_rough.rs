@@ -39,6 +39,15 @@ fn works(b: &mut Open, after: &str) {
     assert_eq!(b.items(), items, "it does not come back after {after}");
 }
 
+/// Closes its windows. Left open they go on drawing, and what they draw is taken for the
+/// next one's.
+fn done_with(b: Open, cx: &mut TestAppContext) {
+    let Open { h, view, board } = b;
+    drop((view, board));
+    h.close();
+    cx.run_until_parked();
+}
+
 const TWO: [&str; 2] = ["trip/img_0.jpg", "trip/img_1.jpg"];
 
 /// The view is moved with the middle button in the middle of a drag. The drag goes on
@@ -85,7 +94,7 @@ fn keys_wait_for_the_end_of_a_drag(cx: &mut TestAppContext) {
         let ((x, y), (wx, wy)) = (of(&now, 1).unwrap(), of(&was, 1).unwrap());
         assert!((x - wx - 40.0).abs() < 1.5 && (y - wy - 20.0).abs() < 1.5, "{key}: {now:?} {was:?}");
         works(&mut b, key);
-        cx.run_until_parked();
+        done_with(b, cx);
     }
 }
 
@@ -164,6 +173,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         h.keys("escape");
         h.keys("ctrl-z");
         assert_eq!(h.read(|r| r.lib.entries.len()), entries);
+        h.close();
     }
 }
 
@@ -230,6 +240,7 @@ fn the_lock_ends_the_drag_of_a_tile(cx: &mut TestAppContext) {
         }
         h.settle();
         assert!(h.read(|r| r.boards.board.items().is_empty()), "{keys}");
+        h.close();
     }
 }
 
@@ -756,9 +767,6 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done}");
             b
         };
-        let Open { h, view, board } = b;
-        drop((view, board));
-        h.close();
-        cx.run_until_parked();
+        done_with(b, cx);
     }
 }
