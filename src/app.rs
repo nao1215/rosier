@@ -311,10 +311,11 @@ impl Mark {
         }
     }
 
-    /// Who waits for it to be saved.
-    fn saving(&self) -> Option<&writer::Saving> {
+    /// Who waits for it to be saved, and whether it is all of a board.
+    fn saving(&self) -> Option<(&writer::Saving, bool)> {
         match self {
-            Self::Board(_, _, saving) | Self::BoardView(_, _, saving) => Some(saving),
+            Self::Board(_, _, saving) => Some((saving, true)),
+            Self::BoardView(_, _, saving) => Some((saving, false)),
             _ => None,
         }
     }
