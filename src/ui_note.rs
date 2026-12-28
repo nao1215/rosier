@@ -337,7 +337,10 @@ impl EntityInputHandler for NoteInput {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let range = self.range_of_utf16(&range);
-        let (a, b) = (self.place_of(range.start, false), self.place_of(range.end, true));
+        let (mut a, b) = (self.place_of(range.start, false), self.place_of(range.end, true));
+        if range.is_empty() && range.start == self.cursor() {
+            a = self.cursor_place();
+        }
         let wide = if a.y == b.y { b.x - a.x } else { px(1.0) };
         Some(Bounds::new(bounds.origin + a, size(wide, self.line_h)))
     }

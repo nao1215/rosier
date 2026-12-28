@@ -176,6 +176,8 @@ pub struct BoardView {
     menu: bool,
     help: bool,
     writing: Option<(Writes, Field)>,
+    /// The writing ended, and the board has the keys again.
+    keys_back: bool,
     /// The board that is written on and dragged (see `Boards::turn`). What was begun is
     /// not done to another.
     turn: u64,
@@ -266,6 +268,7 @@ impl BoardView {
             menu: false,
             help: false,
             writing: None,
+            keys_back: false,
             turn: 0,
             says: None,
             awake: Instant::now(),
@@ -797,9 +800,10 @@ impl Render for BoardView {
             // Another board, on which nothing was begun yet.
             self.turn = turn;
             self.drag = None;
-            if self.writing.take().is_some() {
-                window.focus(&self.focus, cx);
-            }
+            self.keys_back |= self.writing.take().is_some();
+        }
+        if std::mem::take(&mut self.keys_back) {
+            window.focus(&self.focus, cx);
         }
         self.rosier.update(cx, |r, cx| {
             theme::set_light(r.light_scheme(window));

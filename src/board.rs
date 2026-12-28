@@ -75,6 +75,35 @@ impl Item {
     }
 }
 
+/// Rows of pictures of `shapes`, each `height` tall, from (0, 0), and how large all of it
+/// is. Of the ways to break them it is the one nearest to 4 : 3 that is no larger than
+/// `most`, if there is one.
+fn rows(shapes: &[f32], height: f32, most: (f32, f32)) -> Option<(Vec<Rect>, (f32, f32))> {
+    let broken = |row_w: f32| {
+        let (mut x, mut y, mut wide) = (0.0, 0.0, 0.0f32);
+        let mut out = Vec::with_capacity(shapes.len());
+        for shape in shapes {
+            let w = shape * height;
+            if x > 0.0 && x + w > row_w {
+                (x, y) = (0.0, y + height + GAP);
+            }
+            out.push((x, y, w, height));
+            wide = wide.max(x + w);
+            x += w + GAP;
+        }
+        (out, (wide, y + height))
+    };
+    // As wide as the first one, the first two and so on, past what a square of them takes.
+    let few = 2 * shapes.len().isqrt() + 2;
+    let widths = shapes.iter().take(few).scan(-GAP, |w, shape| {
+        *w += shape * height + GAP;
+        Some(*w + 0.5)
+    });
+    let off = |(w, h): (f32, f32)| (w / h * 0.75).ln().abs();
+    let all = widths.map(broken).filter(|(_, (w, h))| *w <= most.0 && *h <= most.1);
+    all.min_by(|a, b| off(a.1).total_cmp(&off(b.1)))
+}
+
 /// The width over the height of a picture of `(w, h)` pixels.
 fn shape_of((w, h): (u32, u32)) -> f32 {
     (w.max(1) as f32 / h.max(1) as f32).clamp(0.02, 50.0)
@@ -271,6 +300,7 @@ impl Board {
         };
         let middle = |(x, y, w, h): Rect| (x + w / 2.0, y + h / 2.0);
         let near = at.unwrap_or_else(|| seen.or_else(|| self.bounds(None)).map_or((0.0, 0.0), middle));
+        let mut block = seen.zip(at).and_then(|(part, at)| self.block(&pictures, area, part, at)).into_iter().flatten();
         let mut ids = Vec::with_capacity(pictures.len());
         // How far out the last one of a size went. All is taken up to there for the
         // next of that size.
@@ -288,9 +318,13 @@ impl Board {
             let by = if alone { &SMALLER[..] } else { &SMALLER[..1] };
             let part = seen.filter(|_| room && at.is_none());
             let there =
-                part.and_then(|part| by.iter().find_map(|by| Some((*by, self.free_in(part, (w * by, h * by))?))));
+                part.and_then(|part| by.iter().find_map(|by| Some((*by, self.free_in(part, near, (w * by, h * by))?))));
             room = there.is_some();
             let (x, y) = match there {
+                _ if let Some(r) = block.next() => {
+                    (w, h) = (r.2, r.3);
+                    (r.0, r.1)
+                }
                 _ if let Some(at) = at => {
                     let at = (at.0 - w / 2.0, at.1 - h / 2.0);
                     // The rest of several goes around the first.
@@ -355,6 +389,30 @@ impl Board {
         areas.get(areas.len() / 2).copied().unwrap_or(USUAL_AREA)
     }
 
+    /// Where several of `pictures` let go of at `at` lie together, in rows that cover about
+    /// `area` each. The first is the one held and lies at `at`, moved as far as it takes for
+    /// all to be in `part`. None when they are not free to lie there, nor close to it.
+    fn block(&self, pictures: &[New], area: f32, part: Rect, at: (f32, f32)) -> Option<Vec<Rect>> {
+        let new = pictures.iter().filter(|p| self.find(&p.source).is_none());
+        let shapes: Vec<f32> = new.map(|p| shape_of(p.pixels)).collect();
+        if shapes.len() < 2 {
+            return None;
+        }
+        let height = (area * shapes.len() as f32 / shapes.iter().sum::<f32>()).sqrt().max(LEAST);
+        let (most_w, most_h) = (part.2 - 2.0 * GAP, part.3 - 2.0 * GAP);
+        let (mut all, (w, h)) = rows(&shapes, height, (most_w, most_h))?;
+        let (across, down) = (most_w - w, most_h - h);
+        let held = all[0];
+        let (left, top) = (part.0 + GAP, part.1 + GAP);
+        let x = (at.0 - held.0 - held.2 / 2.0).clamp(left, left + across);
+        let y = (at.1 - held.1 - held.3 / 2.0).clamp(top, top + down);
+        let to = if self.is_free((x, y, w, h)) { (x, y) } else { self.free_in(part, at, (w, h))? };
+        for r in &mut all {
+            (r.0, r.1) = (r.0 + to.0, r.1 + to.1);
+        }
+        Some(all)
+    }
+
     /// `at`, or a little aside where a picture has that place, so that both are seen.
     fn on_the_pile(&self, at: (f32, f32)) -> (f32, f32) {
         let taken = |(x, y): (f32, f32)| {
@@ -365,8 +423,8 @@ impl Board {
         (0..36).map(spot).find(|at| !taken(*at)).unwrap_or(at)
     }
 
-    /// The place in `part` nearest to its middle where one of `(w, h)` lies over nothing.
-    fn free_in(&self, part: Rect, (w, h): (f32, f32)) -> Option<(f32, f32)> {
+    /// The place in `part` nearest to `near` where one of `(w, h)` lies over nothing.
+    fn free_in(&self, part: Rect, near: (f32, f32), (w, h): (f32, f32)) -> Option<(f32, f32)> {
         let (across, down) = (part.2 - w - 2.0 * GAP, part.3 - h - 2.0 * GAP);
         if across < 0.0 || down < 0.0 {
             return None;
@@ -377,8 +435,8 @@ impl Board {
         for k in 0..=N * (N + 2) {
             let (i, j) = (k % (N + 1), k / (N + 1));
             let (dx, dy) = (spot(i, across), spot(j, down));
-            let apart = (dx - GAP - across / 2.0).hypot(dy - GAP - down / 2.0);
             let at = (part.0 + dx, part.1 + dy);
+            let apart = (at.0 + w / 2.0 - near.0).hypot(at.1 + h / 2.0 - near.1);
             if best.is_none_or(|(b, _)| apart < b) && self.is_free((at.0, at.1, w, h)) {
                 best = Some((apart, at));
             }
@@ -529,9 +587,16 @@ impl Board {
         })
     }
 
-    pub fn set_color(&mut self, ids: &HashSet<u64>, color: u8) -> bool {
+    /// Gives the notes `ids` the color. Without paper one is as tall as its text, which
+    /// `tall` tells.
+    pub fn set_color(&mut self, ids: &HashSet<u64>, color: u8, tall: impl Fn(&Item) -> f32) -> bool {
         self.change(|items| {
-            items.iter_mut().filter(|i| i.source.is_none() && ids.contains(&i.id)).for_each(|i| i.color = color);
+            for i in items.iter_mut().filter(|i| i.source.is_none() && ids.contains(&i.id) && i.color != color) {
+                i.color = color;
+                if color == CLEAR {
+                    i.h = tall(i);
+                }
+            }
         })
     }
 
@@ -562,9 +627,9 @@ impl Board {
     /// have the page in its old shape, and get the right one too.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
         let shape = shape_of(pixels);
-        let Some(source) = self.item(id).map(|i| i.source.clone()) else { return false };
+        let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
         let shape_it = |i: &mut Item| {
-            let ill = i.id == id && i.source == source && (i.w / i.h / shape - 1.0).abs() > 0.02;
+            let ill = i.id == id && i.source == source && i.stamp == stamp && (i.w / i.h / shape - 1.0).abs() > 0.02;
             if ill {
                 let (middle, (w, h)) = ((i.x + i.w / 2.0, i.y + i.h / 2.0), sides(i.w * i.h, shape));
                 (i.x, i.y, i.w, i.h) = (middle.0 - w / 2.0, middle.1 - h / 2.0, w, h);
@@ -607,26 +672,14 @@ impl Board {
             (area, shapes) = (area + i.w * i.h, shapes + i.w / i.h);
         }
         let height = (area / shapes).sqrt().max(LEAST);
-        // About as wide as four thirds of its height.
-        let across = shapes * height + all.len() as f32 * GAP;
-        let row_w = (across * height * 4.0 / 3.0).sqrt().max(height);
         let mut order: Vec<usize> = (0..self.items.len()).filter(|&k| all.contains(&self.items[k].id)).collect();
         order.sort_by_key(|&k| self.items[k].id);
-        let (mut x, mut y) = (left, top);
-        let mut to = Vec::with_capacity(order.len());
-        for k in order {
-            let i = &self.items[k];
-            let w = i.w / i.h * height;
-            if x > left && x + w > left + row_w {
-                (x, y) = (left, y + height + GAP);
-            }
-            to.push((k, (x, y, w, height)));
-            x += w + GAP;
-        }
+        let each: Vec<f32> = order.iter().map(|&k| self.items[k].w / self.items[k].h).collect();
+        let Some((placed, (w, h))) = rows(&each, height, (f32::MAX, f32::MAX)) else { return false };
+        let mut to: Vec<(usize, Rect)> =
+            order.into_iter().zip(placed).map(|(k, r)| (k, (r.0 + left, r.1 + top, r.2, r.3))).collect();
         // A few of them go beside the others when they would lie over those.
         if ids.is_some() {
-            let (w, h) =
-                to.iter().fold((0.0f32, 0.0f32), |(w, h), (_, r)| (w.max(r.0 + r.2 - left), h.max(r.1 + r.3 - top)));
             // Their own notes go with them, and are not in the way.
             let with: HashSet<u64> = all.union(&self.stuck_on(&all)).copied().collect();
             let others = Board {
@@ -648,10 +701,11 @@ impl Board {
             to.iter().map(|&(k, _)| (k, self.stuck_on(&HashSet::from([self.items[k].id])))).collect();
         self.change(|items| {
             for ((k, r), (_, notes)) in to.into_iter().zip(stuck) {
-                let was = (items[k].x + items[k].w / 2.0, items[k].y + items[k].h / 2.0);
-                let by = (r.0 + r.2 / 2.0 - was.0, r.1 + r.3 / 2.0 - was.1);
+                // A note stays on the same part of it, also as that gets smaller.
+                let was = items[k].clone();
                 for n in items.iter_mut().filter(|i| notes.contains(&i.id)) {
-                    (n.x, n.y) = (n.x + by.0, n.y + by.1);
+                    let on = ((n.x + n.w / 2.0 - was.x) / was.w, (n.y + n.h / 2.0 - was.y) / was.h);
+                    (n.x, n.y) = (r.0 + on.0 * r.2 - n.w / 2.0, r.1 + on.1 * r.3 - n.h / 2.0);
                 }
                 let i = &mut items[k];
                 (i.x, i.y, i.w, i.h) = r;
@@ -853,7 +907,7 @@ mod tests {
         b.size_to(1, Corner { right: true, bottom: true }, (900.0, 900.0));
         assert!(!b.drag_ended());
         assert!(!b.restack(&one(1), true) && !b.take_off(&all) && !b.empty() && !b.tidy(None));
-        assert!(!b.set_note(5, "feet", 50.0) && !b.set_color(&one(5), 2));
+        assert!(!b.set_note(5, "feet", 50.0) && !b.set_color(&one(5), 2, |_| 1.0));
         assert!(b.add_note("A", (0.0, 0.0, 50.0, 20.0), 0).is_none());
         assert!(!b.undo() && !b.redo() && !b.can_undo());
         assert_eq!(b.items(), before);
@@ -1040,6 +1094,28 @@ mod tests {
         assert_eq!(b.items().last().unwrap().id, id);
     }
 
+    /// The rest of several let go of near an edge is in sight, and past what there is room
+    /// for it lies apart all the same.
+    #[test]
+    fn several_let_go_of_stay_in_sight() {
+        let part = (0.0, 0.0, 540.0, 620.0);
+        let seen = |i: &Item| i.x >= 0.0 && i.y >= 0.0 && i.x + i.w <= part.2 && i.y + i.h <= part.3;
+        let mut b = Board::default();
+        b.add((0..4).map(|k| new(source(k), (300, 200))).collect(), Some(part), Some((270.0, 150.0)));
+        assert!(b.items().iter().all(seen) && apart(&b), "{:?}", b.items());
+        // The one held is where it was let go of, as far as the others leave it there.
+        let mut wide = Board::default();
+        let large = (0.0, 0.0, 1600.0, 1200.0);
+        wide.add((0..3).map(|k| new(source(k), (300, 200))).collect(), Some(large), Some((600.0, 500.0)));
+        let i = &wide.items()[0];
+        assert!((i.x + i.w / 2.0 - 600.0).abs() < 0.1 && (i.y + i.h / 2.0 - 500.0).abs() < 0.1, "{i:?}");
+        b.add((4..40).map(|k| new(source(k), (300, 200))).collect(), Some(part), Some((270.0, 450.0)));
+        assert_eq!(b.items().len(), 40);
+        // Without room in sight the one held goes where it is let go of, over others too.
+        let others: Vec<Item> = b.items().iter().filter(|i| i.id != 5).cloned().collect();
+        assert!(apart(&Board { items: others, ..Board::default() }));
+    }
+
     /// The view moves no further than it has to.
     #[test]
     fn the_view_moves_as_little_as_it_can() {
@@ -1084,7 +1160,10 @@ mod tests {
         b.drag_ended();
         assert_eq!((b.item(a).unwrap().w, b.item(a).unwrap().h), (300.0, NOTE_LEAST.1));
         assert!(b.set_note(a, "longer", 77.0) && b.item(a).unwrap().h == 77.0);
-        assert!(b.set_color(&one(a), 2) && !b.set_color(&one(1), 2));
+        assert!(b.set_color(&one(a), 2, |_| 1.0) && !b.set_color(&one(1), 2, |_| 1.0));
+        let h = b.item(a).unwrap().h;
+        assert!(b.set_color(&one(a), CLEAR, |i| i.note.len() as f32 + 40.0) && b.item(a).unwrap().h == 46.0);
+        assert!(b.undo() && b.item(a).unwrap().h == h);
         assert!(b.set_note(a, " \n", 0.0) && b.item(a).is_none() && b.undo());
         assert_eq!(b.item(a).unwrap().note, "longer");
     }
@@ -1132,6 +1211,15 @@ mod tests {
         b.tidy(Some(&two));
         let was = b.items().to_vec();
         assert!(!b.tidy(Some(&two)), "{was:?} {:?}", b.items());
+        // One that gets much smaller keeps its note, which is at its corner.
+        let mut b = with(2);
+        b.items[0].w = 1000.0;
+        b.items[0].h = 1000.0;
+        b.items[1].x = 1100.0;
+        let i = b.item(1).unwrap().clone();
+        b.add_note("a", (i.x + 790.0, i.y + 840.0, 170.0, 110.0), 0).unwrap();
+        assert!(b.tidy(Some(&two)) && b.stuck_on(&one(1)) == one(3));
+        assert!(!b.tidy(Some(&two)));
     }
 
     /// Notes that are not seen are not picked, and a picture says what lies over it. A
