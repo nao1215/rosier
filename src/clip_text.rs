@@ -9,10 +9,12 @@ use std::ops::Range;
 use std::path::Path;
 
 use crate::bytes::{Blocks, Bytes};
-use crate::formats::find_box;
+use crate::formats::{box_at, find_box};
 
-/// The most of one text that is read. A made-up file can name a longer one.
+/// The most of all texts of a file together, and of a name. A made-up file can name longer
+/// ones, or one of them many times.
 const TEXT_MAX: usize = 4 << 20;
+const NAME_MAX: usize = 256;
 /// The most texts read of one file, or parts looked at to find them.
 const PARTS_MAX: usize = 1024;
 
@@ -28,20 +30,34 @@ pub fn read(path: &Path) -> Vec<(String, String)> {
     if file.at(0) == Some(EBML) { matroska(&file) } else { mp4(&file) }.unwrap_or_default()
 }
 
-fn text(file: &Blocks, at: Range<usize>) -> Option<String> {
-    (at.len() <= TEXT_MAX).then(|| file.range(at))?.map(|b| String::from_utf8_lossy(&b).into_owned())
+/// The text at `at`, of no more than `most` bytes.
+fn text(file: &Blocks, at: Range<usize>, most: usize) -> Option<String> {
+    (at.len() <= most).then(|| file.range(at))?.map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// The texts found, while there is room for more.
+#[derive(Default)]
+struct Texts {
+    all: Vec<(String, String)>,
+    read: usize,
+}
+
+impl Texts {
+    fn add(&mut self, file: &Blocks, name: String, at: Range<usize>) {
+        if let Some(value) = text(file, at.clone(), TEXT_MAX - self.read) {
+            self.read += at.len();
+            self.all.push((name, value));
+        }
+    }
 }
 
 /// The boxes in `within`, each with its name.
 fn boxes(file: &Blocks, within: Range<usize>) -> impl Iterator<Item = ([u8; 4], Range<usize>)> {
     let mut at = within.start;
     std::iter::from_fn(move || {
-        let size = u32::from_be_bytes(file.at(at)?) as usize;
-        let name = file.at(at + 4)?;
-        let end = at.checked_add(size).filter(|&end| size >= 8 && end <= within.end)?;
-        let held = at + 8..end;
-        at = end;
-        Some((name, held))
+        let found = (at < within.end).then(|| box_at(file, at..within.end))??;
+        at = found.1.end;
+        Some(found)
     })
     .take(PARTS_MAX)
 }
@@ -49,37 +65,39 @@ fn boxes(file: &Blocks, within: Range<usize>) -> impl Iterator<Item = ([u8; 4], 
 fn mp4(file: &Blocks) -> Option<Vec<(String, String)>> {
     let movie = find_box(file, 0..usize::MAX, b"moov")?;
     let user = find_box(file, movie.clone(), b"udta");
-    let mut out = Vec::new();
+    let mut out = Texts::default();
     for within in user.into_iter().chain([movie]) {
         let Some(mut meta) = find_box(file, within, b"meta") else { continue };
         // An MP4's has a version first, a MOV's has not.
         if file.at(meta.start + 4) != Some(*b"hdlr") {
             meta.start += 4;
         }
-        out.extend(meta_texts(file, meta).unwrap_or_default());
+        meta_texts(file, meta, &mut out);
     }
-    Some(out)
+    Some(out.all)
 }
 
 /// The texts of one `meta` box. The name of each is in the list `keys`, which its
 /// box says the place in, or is the box's own.
-fn meta_texts(file: &Blocks, meta: Range<usize>) -> Option<Vec<(String, String)>> {
+fn meta_texts(file: &Blocks, meta: Range<usize>, out: &mut Texts) -> Option<()> {
     let list = find_box(file, meta.clone(), b"ilst")?;
     let keys: Vec<Range<usize>> = find_box(file, meta, b"keys")
         .filter(|k| k.len() > 8)
         .map_or_default(|k| boxes(file, k.start + 8..k.end).map(|(_, name)| name).collect());
-    let mut out = Vec::new();
     for (name, held) in boxes(file, list) {
         let name = match (u32::from_be_bytes(name) as usize).checked_sub(1).and_then(|k| keys.get(k)) {
-            Some(key) => text(file, key.clone())?,
+            Some(key) => match text(file, key.clone(), NAME_MAX) {
+                Some(name) => name,
+                None => continue,
+            },
             None if name == *b"\xa9cmt" => "comment".into(),
             None => continue,
         };
         // Its type and language come first.
         let Some(data) = find_box(file, held, b"data").filter(|d| d.len() >= 8) else { continue };
-        out.extend(text(file, data.start + 8..data.end).map(|value| (name, value)));
+        out.add(file, name, data.start + 8..data.end);
     }
-    Some(out)
+    Some(())
 }
 
 /// What a WebM or Matroska file starts with.
@@ -158,12 +176,14 @@ fn matroska(file: &Blocks) -> Option<Vec<(String, String)>> {
         }
     }
     let within = |held, want| elements(file, held).filter(move |(name, _)| *name == want).map(|(_, held)| held);
-    let mut out = Vec::new();
+    let mut out = Texts::default();
     for simple in within(tags?, TAG).flat_map(|tag| within(tag, SIMPLE_TAG)).take(PARTS_MAX) {
-        let of = |want| within(simple.clone(), want).next().and_then(|at| text(file, at));
-        out.extend(of(TAG_NAME).zip(of(TAG_STRING)));
+        let of = |want| within(simple.clone(), want).next();
+        if let (Some(name), Some(value)) = (of(TAG_NAME).and_then(|at| text(file, at, NAME_MAX)), of(TAG_STRING)) {
+            out.add(file, name, value);
+        }
     }
-    Some(out)
+    Some(out.all)
 }
 
 #[cfg(test)]
@@ -228,6 +248,40 @@ mod tests {
         }
         assert_eq!(of(b""), []);
         assert!(may_have(Path::new("a.MP4")) && may_have(Path::new("a.webm")) && !may_have(Path::new("a.avi")));
+    }
+
+    /// One long name or text that is named many times is not read each time.
+    #[test]
+    fn a_text_named_many_times_does_not_fill_the_memory() {
+        let dir = crate::test_dir::TempDir::new("clip-text-many");
+        let path = dir.join("a");
+        let long = vec![b'a'; TEXT_MAX / 4];
+        for (name, each) in [(&long[..], &b"b"[..]), (b"prompt", &long)] {
+            let keys = [&[0; 4][..], &1u32.to_be_bytes(), &boxed(b"mdta", name)].concat();
+            let one = boxed(&1u32.to_be_bytes(), &boxed(b"data", &[&[0; 8], each].concat()));
+            let meta =
+                [&[0; 4][..], &boxed(b"hdlr", &[0; 25]), &boxed(b"keys", &keys), &boxed(b"ilst", &one.repeat(12))];
+            std::fs::write(&path, boxed(b"moov", &boxed(b"udta", &boxed(b"meta", &meta.concat())))).unwrap();
+            let bytes: usize = read(&path).iter().map(|(a, b)| a.len() + b.len()).sum();
+            assert!(bytes <= TEXT_MAX + 12 * NAME_MAX, "{bytes}");
+        }
+    }
+
+    /// The last box may say that it goes on to the end, and any may have a long size.
+    #[test]
+    fn boxes_of_other_sizes_are_read_too() {
+        let dir = crate::test_dir::TempDir::new("clip-text-sizes");
+        let path = dir.join("a");
+        let mut file = mp4s()[0].clone();
+        let moov = file.windows(4).position(|w| w == b"moov").unwrap() - 4;
+        file[moov..moov + 4].fill(0);
+        std::fs::write(&path, &file).unwrap();
+        assert_eq!(read(&path).len(), 2);
+        let mut file = mp4s()[0].clone();
+        let long = (file.len() - moov + 8) as u64;
+        file.splice(moov..moov + 8, [&1u32.to_be_bytes()[..], b"moov", &long.to_be_bytes()].concat());
+        std::fs::write(&path, &file).unwrap();
+        assert_eq!(read(&path).len(), 2);
     }
 
     /// Cut anywhere, or with any byte changed, nothing panics and nothing takes long.
