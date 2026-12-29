@@ -167,12 +167,18 @@ fn known_in_another_case(conn: &Connection, source: i64, path: &Path) -> Result<
     Ok(None)
 }
 
+/// Notes a rename in case only, which nothing else about the files tells another rosier.
+pub(super) fn count_case_rename(conn: &Connection) -> Result<()> {
+    let count = "INSERT INTO case_renames (one, n) VALUES (1, 1) ON CONFLICT(one) DO UPDATE SET n = n + 1";
+    conn.prepare_cached(count)?.execute([])?;
+    Ok(())
+}
+
 /// Has file `id`, and what is kept by path, follow it from `old` to `new`, which
 /// differ in case only. The folders it is in may be what changed.
 fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<()> {
     conn.prepare_cached("UPDATE item SET path = ?2 WHERE id = ?1")?.execute(params![id, path_blob(new)])?;
-    conn.prepare_cached("INSERT INTO case_renames (one, n) VALUES (1, 1) ON CONFLICT(one) DO UPDATE SET n = n + 1")?
-        .execute([])?;
+    count_case_rename(conn)?;
     // What an earlier file of the new name left (a folder removed keeps turns
     // and bookmarks by path) gives way to the file's own.
     for table in super::BY_PATH {

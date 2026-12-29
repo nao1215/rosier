@@ -2040,7 +2040,7 @@ impl Rosier {
                 self.away_since = None;
                 if since.elapsed() >= FULL_KEPT {
                     for ix in 0..self.panes.len() {
-                        if self.panes[ix].book.is_some() {
+                        if self.reads_pages(ix) {
                             self.prefetch_spread(ix, cx);
                         } else {
                             self.prefetch(ix, cx);

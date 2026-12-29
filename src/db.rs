@@ -465,24 +465,24 @@ fn near_but_case(a: &Path, b: &Path) -> bool {
 /// its files under the name `now`. Under both names it would be in the library twice, once
 /// without what was hidden.
 ///
-/// The next scan finds the files renamed.
+/// All that is kept by path goes along at once. Between a hidden folder and its files, one
+/// renamed before the other would show them.
 fn rename_source_in_case(conn: &Connection, s: &mut Source, now: PathBuf) -> Result<()> {
     if s.path == now || !same_but_case(&s.path, &now) {
         return Ok(());
     }
-    conn.execute("UPDATE source SET path = ?2 WHERE id = ?1", params![s.id, path_blob(&now)])?;
-    for table in ["excluded", "kept_folder", "drive", "folder_color", "recent"] {
-        let mut st = conn.prepare(&format!("SELECT DISTINCT path FROM {table}"))?;
-        let all = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?.collect::<Result<Vec<_>, _>>()?;
-        for old in all {
-            let Ok(rest) = old.strip_prefix(&s.path) else { continue };
-            let new = if rest.as_os_str().is_empty() { now.clone() } else { now.join(rest) };
-            conn.execute(
-                &format!("UPDATE OR IGNORE {table} SET path = ?2 WHERE path = ?1"),
-                params![path_blob(&old), path_blob(&new)],
-            )?;
-        }
+    let by_path = ["source", "item", "board_item", "excluded", "kept_folder", "drive", "folder_color", "recent"];
+    for table in by_path.into_iter().chain(BY_PATH) {
+        conn.execute(
+            &format!(
+                "UPDATE OR IGNORE {table} SET path = CAST(?2 || substr(path, length(?1) + 1) AS BLOB)
+                 WHERE substr(path, 1, length(?1)) = ?1
+                   AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN (x'2f', x'5c'))"
+            ),
+            params![path_blob(&s.path), path_blob(&now)],
+        )?;
     }
+    scan::count_case_rename(conn)?;
     s.path = now;
     Ok(())
 }
@@ -505,7 +505,9 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
     let mut existing = sources(&tx)?;
     if cfg!(any(windows, target_os = "macos")) {
         for s in &mut existing {
+            // One in private mode goes as that ends, by the name it was added under.
             if near_but_case(&s.path, &path)
+                && !is_private(&tx, s.id)
                 && let Ok(now) = s.path.canonicalize()
             {
                 rename_source_in_case(&tx, s, now)?;
@@ -1345,6 +1347,14 @@ mod tests {
         let (old, now) = (PathBuf::from("/x/Photos"), PathBuf::from("/x/PHOTOS"));
         add_source(&c, &old).unwrap();
         c.execute("INSERT INTO excluded (path) VALUES (?1)", [path_blob(&old.join("private"))]).unwrap();
+        for (k, path) in ["private/a.jpg", "b.jpg"].iter().enumerate() {
+            let put = "INSERT INTO item (id, source_id, path, kind, size, mtime) VALUES (?1, 1, ?2, 0, 1, 1)";
+            c.execute(put, params![k as i64 + 1, path_blob(&old.join(path))]).unwrap();
+        }
+        // A bookmark in a book since deleted, and a folder that only starts the same.
+        for path in ["/x/Photos/gone.cbz", "/x/Photos2/other.cbz"] {
+            c.execute("INSERT INTO bookmark (path, page) VALUES (?1, 3)", [path_blob(Path::new(path))]).unwrap();
+        }
         let mut s = sources(&c).unwrap().remove(0);
         assert!(near_but_case(&s.path, &now) && near_but_case(&s.path, Path::new("/x/photos/trip")));
         assert!(!near_but_case(&s.path, Path::new("/x/Photos2")));
@@ -1353,6 +1363,11 @@ mod tests {
         rename_source_in_case(&c, &mut s, now.clone()).unwrap();
         assert_eq!((s.path, sources(&c).unwrap()[0].path.clone()), (now.clone(), now.clone()));
         assert_eq!(excluded(&c).unwrap(), [now.join("private")]);
+        let seen: Vec<PathBuf> = visible_items(&c).unwrap().into_iter().map(|e| e.path).collect();
+        assert_eq!(seen, [now.join("b.jpg")], "at once, before a scan");
+        let mut st = c.prepare("SELECT path FROM bookmark ORDER BY path").unwrap();
+        let kept: Vec<_> = st.query_map([], |r| Ok(blob_path(r.get(0)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(kept, [PathBuf::from("/x/PHOTOS/gone.cbz"), PathBuf::from("/x/Photos2/other.cbz")]);
         add_source(&c, &now).unwrap();
         assert_eq!(sources(&c).unwrap().len(), 1);
     }
