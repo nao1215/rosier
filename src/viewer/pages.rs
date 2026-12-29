@@ -931,6 +931,7 @@ impl Rosier {
         let gate = self.gate_once("prefetch pages");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_pages(&read, rtl, long, crop) }).await;
+            let _ = this.update(cx, |this, _| this.came_in("prefetch pages"));
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.

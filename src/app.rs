@@ -657,6 +657,8 @@ pub struct Rosier {
     /// all (see `repeats`).
     pub(crate) key_down: Option<(String, Instant)>,
     pub(crate) keys_go_up: bool,
+    /// Whether the key going down now repeats.
+    pub(crate) key_repeats: bool,
     /// Where the press that last closed a menu from outside went down, and the
     /// menu's name.
     ///
@@ -1000,6 +1002,7 @@ impl Rosier {
             window_was_active: false,
             key_down: None,
             keys_go_up: false,
+            key_repeats: false,
             menu_closed_at: None,
             pointer_moved_at: Instant::now(),
             used_at: std::time::SystemTime::now(),
@@ -2681,6 +2684,7 @@ impl Render for Rosier {
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
         root.track_focus(&self.focus)
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, _| this.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
                 this.key_went_up();

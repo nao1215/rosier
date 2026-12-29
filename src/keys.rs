@@ -75,7 +75,7 @@ impl Rosier {
     /// Whether `ev` is a key held down that repeats. X11 says so of none, and tells no key
     /// up between, so one that comes again at once without that repeats too. It goes
     /// for all windows, as one may open or close another.
-    pub(crate) fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
+    fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
         // The longest that X11 is set to wait for the first repeat, more or less.
         const AGAIN: Duration = Duration::from_millis(700);
         let now = Instant::now();
@@ -86,13 +86,19 @@ impl Rosier {
                 && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
     }
 
+    /// Hears a key go down in any window, before whatever it is for. One press may come to
+    /// more than one, as those the board beside the library leaves.
+    pub(crate) fn key_goes_down(&mut self, ev: &KeyDownEvent) {
+        self.key_repeats = self.repeats(ev);
+    }
+
     /// Hears that a key went up, in any window.
     pub(crate) fn key_went_up(&mut self) {
         (self.key_down, self.keys_go_up) = (None, true);
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let ev = &KeyDownEvent { is_held: self.repeats(ev), ..ev.clone() };
+        let ev = &KeyDownEvent { is_held: self.key_repeats, ..ev.clone() };
         if self.locked.is_some() {
             return self.locked_key(ev, window, cx);
         }
@@ -357,7 +363,7 @@ impl Rosier {
                 cx.notify();
                 return true;
             }
-            if self.side_cursor.is_some() && self.sidebar_visible && self.side_key(key, cx) {
+            if self.side_cursor.is_some() && self.sidebar_drawn() && self.side_key(key, cx) {
                 cx.notify();
                 return true;
             }

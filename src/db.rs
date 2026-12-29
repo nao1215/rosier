@@ -1265,13 +1265,20 @@ fn forget_replaced(conn: &Connection, id: i64, path: &Path) -> Result<()> {
 /// Puts by what is kept by path of the folder at `path` and of all in it, which is added in
 /// private mode now. It was in the library before, and has that again after the mode.
 fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> {
-    let within = path.join("");
+    let inside = "(path = ? OR substr(path, 1, length(?)) = ?)";
+    let mut dirs = vec![path.to_path_buf()];
+    // What a folder in it had was put by when that was added in private mode.
+    dirs.extend(sources(conn)?.into_iter().map(|s| s.path).filter(|p| p != path && p.starts_with(path)));
+    let only = format!("{inside}{}", format!(" AND NOT {inside}").repeat(dirs.len() - 1));
+    let within: Vec<PathBuf> = dirs.iter().map(|d| d.join("")).collect();
+    let of = || {
+        let each = dirs.iter().zip(&within).flat_map(|(d, w)| [path_blob(d), path_blob(w), path_blob(w)]);
+        rusqlite::params_from_iter(each)
+    };
     for table in BY_PATH {
         conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS public_{table} AS SELECT * FROM {table} WHERE 0"))?;
-        let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
-        let of = params![path_blob(path), path_blob(&within)];
-        conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), of)?;
-        conn.execute(&format!("INSERT INTO public_{table} SELECT * FROM {table} WHERE {inside}"), of)?;
+        conn.execute(&format!("DELETE FROM public_{table} WHERE {only}"), of())?;
+        conn.execute(&format!("INSERT INTO public_{table} SELECT * FROM {table} WHERE {only}"), of())?;
     }
     Ok(())
 }
@@ -1490,6 +1497,30 @@ mod tests {
         set_excluded(&c, &other, true).unwrap();
         remove_source(&c, src.id).unwrap();
         assert_eq!(excluded(&c).unwrap(), vec![other], "only the other folder's hidden folder stays");
+    }
+
+    /// A folder looked at in private mode, and then the one around it, both have back what they
+    /// had before the mode.
+    #[test]
+    fn a_folder_around_a_private_one_leaves_what_that_had() {
+        let (d, c) = tmpdb();
+        let outer = d.0.join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        let (outer, inner) = (outer.canonicalize().unwrap(), inner.canonicalize().unwrap());
+        let (book, other) = (inner.join("b.cbz"), outer.join("a.cbz"));
+        set_bookmark(&c, &book, 1, true).unwrap();
+        set_bookmark(&c, &other, 3, true).unwrap();
+        add_source_in(&c, &inner, true).unwrap();
+        set_bookmark(&c, &book, 1, false).unwrap();
+        set_bookmark(&c, &book, 2, true).unwrap();
+        add_source_in(&c, &outer, true).unwrap();
+        forget_private_source(&c, &outer).unwrap();
+        let now = bookmarks(&c).unwrap();
+        assert_eq!(
+            (now[&book].iter().collect::<Vec<_>>(), now[&other].iter().collect::<Vec<_>>()),
+            (vec![&1], vec![&3])
+        );
     }
 
     /// What a folder had in the library is back once private mode forgets it, but for a folder in

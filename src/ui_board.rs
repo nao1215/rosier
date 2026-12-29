@@ -747,7 +747,7 @@ impl BoardView {
         if self.writing.is_some() || self.docked && self.rosier.read(cx).dialog_open() {
             return;
         }
-        let held = self.rosier.update(cx, |r, _| r.repeats(ev));
+        let held = self.rosier.read(cx).key_repeats;
         if crate::ui_lock::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             // The library around it would take the same press for the one that unlocks.
@@ -1078,6 +1078,12 @@ impl Render for BoardView {
         div()
             .id("board")
             .track_focus(&self.focus)
+            // Beside the library, its window has heard it.
+            .when(!self.docked, |d| {
+                d.capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                    this.rosier.update(cx, |r, _| r.key_goes_down(ev));
+                }))
+            })
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.key_went_up())))
             .capture_any_mouse_down(self.takes_keys(cx))

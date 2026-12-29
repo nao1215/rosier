@@ -208,9 +208,15 @@ fn rename_file(conn: &Connection, src: &Source, id: i64, old: &Path, new: &Path)
 /// Has what is kept of the folder `was`, and of those in it, follow it to `now`.
 fn rename_folder(conn: &Connection, was: &Path, now: &Path) -> Result<()> {
     for table in ["book_layout", "folder_color", "excluded", "kept_folder", "recent"] {
+        // A book not followed yet takes its own along (see `rename_file`).
+        let of_folders = if table == "book_layout" {
+            "AND NOT EXISTS (SELECT 1 FROM item WHERE item.path = book_layout.path)"
+        } else {
+            ""
+        };
         conn.prepare_cached(&format!(
             "UPDATE OR REPLACE {table} SET path = CAST(?2 || substr(path, length(?1) + 1) AS BLOB)
-             WHERE substr(path, 1, length(?1)) = ?1
+             WHERE substr(path, 1, length(?1)) = ?1 {of_folders}
                AND (length(path) = length(?1) OR substr(path, length(?1) + 1, 1) IN (x'2f', x'5c'))"
         ))?
         .execute(params![path_blob(was), path_blob(now)])?;
@@ -552,6 +558,7 @@ fn note_found(
     let mut insert = tx.prepare(&insert_item("INSERT"))?;
     let mut update =
         tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
+    let mut in_case = std::collections::BTreeSet::new();
     for e in scanned {
         let kind = kind_code(e.kind);
         let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -569,11 +576,7 @@ fn note_found(
             let from = blob_path(old.clone());
             rename_file(tx, src, was.0, &from, &e.path)?;
             for (was, now) in folders_in_case(&from, &e.path) {
-                rename_folder(tx, was, now)?;
-                let folder = (was.to_path_buf(), now.to_path_buf());
-                if !stats.renamed_folders.contains(&folder) {
-                    stats.renamed_folders.push(folder);
-                }
+                in_case.insert((was.to_path_buf(), now.to_path_buf()));
             }
             stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
             stats.renamed.push((blob_path(old), e.path.clone()));
@@ -630,10 +633,11 @@ fn note_found(
             }
         }
     }
-    for (was, now) in &moved.folders {
-        rename_folder(tx, was, now)?;
+    // Once for each, after the files in them.
+    for (was, now) in in_case.into_iter().chain(moved.folders.iter().cloned()) {
+        rename_folder(tx, &was, &now)?;
+        stats.renamed_folders.push((was, now));
     }
-    stats.renamed_folders.extend(moved.folders.iter().cloned());
     Ok(())
 }
 
@@ -763,6 +767,41 @@ fn sync_scan_since(
 mod tests {
     use super::super::tests::tmpdb;
     use super::*;
+
+    /// Every comic of a folder renamed keeps its layout, and so does the folder, whether in case
+    /// only or not, and whether one of them is opened before the scan.
+    #[test]
+    fn each_comic_of_a_renamed_folder_keeps_its_layout() {
+        for (to, opened_first) in [("VOLUMES", false), ("VOLUMES", true), ("Read", false), ("Read", true)] {
+            let (d, mut c) = tmpdb();
+            let root = d.0.join("media");
+            std::fs::create_dir_all(root.join("Volumes")).unwrap();
+            let root = root.canonicalize().unwrap();
+            let names = ["a.cbz", "b.cbz", "c.cbz"];
+            names.iter().for_each(|n| std::fs::write(root.join("Volumes").join(n), n).unwrap());
+            add_source(&c, &root).unwrap();
+            let src = sources(&c).unwrap().remove(0);
+            sync_source_with(&mut c, &src, true).unwrap();
+            let all = |dir: &str| [vec![root.join(dir)], names.map(|n| root.join(dir).join(n)).to_vec()].concat();
+            for (bits, path) in all("Volumes").iter().enumerate() {
+                set_layout(&c, path, Some(bits as i64)).unwrap();
+            }
+            std::fs::rename(root.join("Volumes"), root.join(to)).unwrap();
+            if opened_first {
+                add_file_with(&c, &root.join(to).join("a.cbz"), true).unwrap();
+            }
+            let stats = sync_source_with(&mut c, &src, true).unwrap();
+            assert_eq!((stats.added, stats.missing), (0, 0), "{to} {opened_first}");
+            let kept: Vec<_> = {
+                let of = |p: &PathBuf| {
+                    let sql = "SELECT bits FROM book_layout WHERE path = ?1";
+                    c.query_row(sql, [path_blob(p)], |r| r.get::<_, i64>(0)).optional().unwrap()
+                };
+                all(to).iter().map(of).collect()
+            };
+            assert_eq!(kept, [Some(0), Some(1), Some(2), Some(3)], "{to} {opened_first}");
+        }
+    }
 
     /// What a scan makes of files renamed and moved, some of them alike.
     #[test]

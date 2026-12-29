@@ -153,7 +153,7 @@ impl Rosier {
     pub(crate) fn toggle_side_focus(&mut self) {
         self.side_cursor = match self.side_cursor {
             Some(_) => None,
-            None if self.sidebar_visible => Some(self.scope.clone()),
+            None if self.sidebar_drawn() => Some(self.scope.clone()),
             None => None,
         };
         self.settle_side_cursor();

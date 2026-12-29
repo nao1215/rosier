@@ -232,7 +232,7 @@ impl PipView {
     /// With the window focused, Space plays or pauses, and Left and Right step, as
     /// in the main player. P, which opened it, and Esc close it.
     fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let held = self.rosier.update(cx, |r, _| r.repeats(ev));
+        let held = self.rosier.read(cx).key_repeats;
         if crate::ui_lock::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             return;
@@ -297,6 +297,9 @@ impl Render for PipView {
             .id("pip")
             .group("pip")
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                this.rosier.update(cx, |r, _| r.key_goes_down(ev));
+            }))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.key_went_up())))
             .cursor(gpui::CursorStyle::Arrow)
