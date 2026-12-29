@@ -1,0 +1,45 @@
+# Three pictures chosen with Ctrl + click get a tag, and a click on the tag in the
+# sidebar shows them.
+session sort date
+idle
+# Folds the folders, so that the tags below them are in sight.
+click 15 299
+idle
+move 900 12
+wait 300
+record tag
+wait 900
+ctrlclick 1140 175
+wait 500
+ctrlclick 640 425
+wait 500
+ctrlclick 890 175
+wait 900
+key t
+wait 900
+key t
+wait 90
+key o
+wait 90
+key space
+wait 90
+key p
+wait 90
+key r
+wait 90
+key i
+wait 90
+key n
+wait 90
+key t
+wait 700
+key Return
+wait 1000
+key Escape
+wait 500
+key Escape
+wait 700
+click 90 401
+wait 2400
+stop
+shot tagged

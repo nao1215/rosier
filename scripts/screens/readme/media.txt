@@ -2,9 +2,6 @@
 # flows here (see README.md). Times are seconds into each recording.
 
 still library.jpg library-library
-still library-light.jpg library-light-library
-still owls.jpg library-owls crop 0 0 1280 560
-still compare.jpg compare-compare
 still info.jpg info-info
 still picture-4k.jpg picture-4k-whole
 still picture-4k-zoomed.jpg picture-4k-zoomed
@@ -37,9 +34,6 @@ cut pip-pip 1.5 13.5
 anim video.webp width 800 quality 60
 cut video-play 0 end
 
-anim seek-preview.webp crop 200 500 880 300 width 704
-cut video-play 4.2 10.0
-
 anim library-video.webp width 960
 cut library-video-hover 0 end
 
@@ -60,3 +54,9 @@ cut book-flip-tiles 0.3 end
 
 anim recent-row.webp width 960
 cut recent-row 0 end
+
+anim tags.webp width 960
+cut tags-tag 0.3 end
+
+anim scenes.webp width 800 quality 60
+cut scenes-play 0.2 14.5

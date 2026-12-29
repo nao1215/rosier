@@ -1,0 +1,42 @@
+# An A-B loop is set in three parts of a film, and the scenes then play one after
+# another. The two ends of a loop start at the ends of the seek bar.
+session scenes 1
+session player 1
+session pane-folder @LIB@/videos/Big Buck Bunny
+session file @LIB@/videos/Big Buck Bunny/big_buck_bunny_02.mp4
+idle
+move 640 400
+wait 600
+click 851 760
+drag 397 756 420 756
+drag 768 756 444 756
+key Next
+idle
+move 645 405
+wait 600
+click 851 760
+drag 397 756 500 756
+drag 768 756 524 756
+key Next
+idle
+move 640 400
+wait 600
+click 851 760
+drag 397 756 600 756
+drag 768 756 624 756
+wait 500
+key Escape
+idle
+move 900 12
+wait 600
+record play
+wait 700
+click 90 219
+wait 1600
+click 390 250
+wait 600
+move 640 500
+wait 2600
+move 900 12
+wait 9500
+stop
