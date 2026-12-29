@@ -116,7 +116,7 @@ async fn prompts_of(
     read_and_keep(
         db_path,
         batch,
-        |e| crate::ai_meta::searched(&e.path),
+        |e| (!not_here(e)).then(|| crate::ai_meta::searched(&e.path)).flatten(),
         |conn, e, text| match text {
             Some(text) if keep.contains(&e.id) && wanted() => db::set_prompt_if_unchanged(conn, e, text),
             _ => Ok(false),
@@ -125,11 +125,28 @@ async fn prompts_of(
     .await
 }
 
-/// What was read of the picture `e`, or `none` where it says nothing. None when
-/// the file cannot be opened, which tells nothing about it.
-fn told<T>(e: &Entry, read: Option<T>, none: T) -> Option<T> {
-    read.or_else(|| std::fs::File::open(&e.path).is_ok().then_some(none))
+/// What `read` tells of the picture `e`, or `none` where it says nothing. None when
+/// the file cannot be opened, which tells nothing about it, or is `not_here`.
+fn told<T>(e: &Entry, read: impl FnOnce() -> Option<T>, none: T) -> Option<T> {
+    if not_here(e) {
+        return None;
+    }
+    read().or_else(|| std::fs::File::open(&e.path).is_ok().then_some(none))
 }
+
+/// Whether `e` would have to be fetched from the internet first. The readers here go through
+/// the whole library, and would have all of a OneDrive folder downloaded.
+fn not_here(e: &Entry) -> bool {
+    #[cfg(test)]
+    if ONLINE.with_borrow(|online| online.contains(&e.path)) {
+        return true;
+    }
+    crate::files::only_online(&e.path)
+}
+
+// What `not_here` says is only online, for the tests.
+#[cfg(test)]
+std::thread_local! { static ONLINE: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
 /// What is under way of the reading here, and what of it failed.
 pub(crate) struct Readers {
@@ -285,6 +302,12 @@ impl Rosier {
                     loop {
                         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                         let Some(e) = next else { return };
+                        if not_here(&e) {
+                            if one_tx.send((e, Err(true))).await.is_err() {
+                                return;
+                            }
+                            continue;
+                        }
                         after_the_thumbnails(&e.path).await;
                         let d = probe_with_retry(
                             || {
@@ -395,7 +418,7 @@ impl Rosier {
                     cx,
                     &path,
                     batch,
-                    |e| told(e, crate::camera::taken(&e.path), 0),
+                    |e| told(e, || crate::camera::taken(&e.path), 0),
                     |conn, e, at| at.map_or(Ok(false), |at| db::set_taken_if_unchanged(conn, e, at)),
                 )
                 .await;
@@ -666,7 +689,7 @@ impl Rosier {
                     cx,
                     &path,
                     batch,
-                    |e| told(e, thumb::header_shape(e), (0, 0)),
+                    |e| told(e, || thumb::header_shape(e), (0, 0)),
                     |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
                 )
                 .await;
@@ -816,7 +839,7 @@ impl Rosier {
                 while !stop.load(Relaxed) {
                     let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                     let Some(e) = next else { return };
-                    let wh = thumb::decoded_shape(&e).map_err(|_| away(&e));
+                    let wh = if not_here(&e) { Err(true) } else { thumb::decoded_shape(&e).map_err(|_| away(&e)) };
                     if tx.send_blocking((e, wh)).is_err() {
                         return;
                     }
@@ -911,6 +934,17 @@ impl Rosier {
 #[cfg(test)]
 mod tests {
     use super::{Duration, Instant, Relist};
+
+    /// OneDrive has a file by its name alone until it is opened, and the readers open every
+    /// file of the library.
+    #[test]
+    fn what_is_only_online_is_not_read() {
+        let e = crate::library::tests::entry(1, "/cloud/a.jpg", Kind::Image, 5, 1);
+        super::ONLINE.with_borrow_mut(|online| online.push(e.path.clone()));
+        assert_eq!(super::told(&e, || -> Option<i32> { panic!("opened") }, 0), None);
+        super::ONLINE.take();
+        assert_eq!(super::told(&e, || Some(3), 0), Some(3));
+    }
 
     #[test]
     fn the_grid_is_not_listed_again_for_every_few_dates() {
