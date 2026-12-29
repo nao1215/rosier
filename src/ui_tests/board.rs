@@ -2531,3 +2531,62 @@ fn the_list_of_boards_keeps_no_pictures(cx: &mut TestAppContext) {
     b.draw();
     assert!(b.h.read(|r| r.boards.tiny.is_empty()));
 }
+
+/// Text goes from one note to another and in from other apps, by the keys other editors
+/// have.
+#[gpui::test]
+fn text_is_copied_cut_and_pasted_in_a_note(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("n");
+    b.board.simulate_input("light from the left");
+    b.keys("ctrl-c");
+    assert!(b.board.read_from_clipboard().is_none(), "nothing is selected");
+    b.keys("shift-left shift-left shift-left shift-left ctrl-x");
+    let clip = |b: &mut Open| b.board.read_from_clipboard().and_then(|c| c.text());
+    assert_eq!(clip(&mut b).as_deref(), Some("left"));
+    b.board.simulate_input("right, not ");
+    b.keys("ctrl-v ctrl-a ctrl-c end");
+    assert_eq!(clip(&mut b).as_deref(), Some("light from the right, not left"));
+    // Lines as Windows and old Macs end them.
+    b.board.write_to_clipboard(gpui::ClipboardItem::new_string("\r\nsoft\rwarm".into()));
+    b.keys("ctrl-v escape");
+    assert_eq!(b.items()[1].note, "light from the right, not left\nsoft\nwarm");
+}
+
+/// An input method writes in a note as it does in the search box, and is told where its
+/// letters are, on whichever line.
+#[gpui::test]
+fn an_input_method_writes_in_a_note(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler as _;
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("n");
+    b.board.simulate_input("朝");
+    b.keys("enter");
+    let view = b.view.clone();
+    let input = b.board.update(|_, cx| view.read(cx).note_input().unwrap());
+    b.board.update(|window, cx| {
+        input.update(cx, |i, cx| i.replace_and_mark_text_in_range(None, "ひかり", None, window, cx));
+    });
+    // The keys are the input method's while it composes, Esc too.
+    b.keys("escape");
+    b.board.update(|window, cx| {
+        input.update(cx, |i, cx| {
+            assert_eq!(i.marked_text_range(window, cx), Some(2..5));
+            let [first, second] =
+                [0..1, 2..5].map(|r| i.bounds_for_range(r, gpui::Bounds::default(), window, cx).unwrap());
+            assert!(second.origin.y > first.origin.y && second.size.width > first.size.width, "{first:?} {second:?}");
+            i.replace_text_in_range(None, "光", window, cx);
+            assert_eq!((i.text_length_utf16(window, cx), i.marked_text_range(window, cx)), (Some(3), None));
+            i.set_selected_text_range(0..1, window, cx);
+            assert_eq!(i.selected_text_range(false, window, cx).map(|s| s.range), Some(0..1));
+            let mut actual = None;
+            assert_eq!(i.text_for_range(0..3, &mut actual, window, cx).as_deref(), Some("朝\n光"));
+            i.replace_and_mark_text_in_range(None, "夕", None, window, cx);
+            i.unmark_text(window, cx);
+        })
+    });
+    b.keys("escape");
+    assert_eq!(b.items()[1].note, "夕\n光");
+}
