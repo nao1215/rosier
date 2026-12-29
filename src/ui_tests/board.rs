@@ -2585,7 +2585,7 @@ fn an_input_method_writes_in_a_note(cx: &mut TestAppContext) {
             assert_eq!(i.text_for_range(0..3, &mut actual, window, cx).as_deref(), Some("朝\n光"));
             i.replace_and_mark_text_in_range(None, "夕", None, window, cx);
             i.unmark_text(window, cx);
-        })
+        });
     });
     b.keys("escape");
     assert_eq!(b.items()[1].note, "夕\n光");
