@@ -136,10 +136,56 @@ fn prompts_kept_are_read_at_the_first_search(cx: &mut TestAppContext) {
     let path = h.read(|r| r.db_path.clone());
     crate::db::open(&path)
         .unwrap()
-        .execute("UPDATE prompt SET text = 'kept' WHERE text = 'aredfoxinsnow'", [])
+        .execute("UPDATE prompt SET text = 'kept' WHERE text LIKE 'aredfoxinsnow%'", [])
         .unwrap();
     assert_eq!(h.read(|r| r.lib.prompts.len()), 0);
     assert_eq!(found(&mut h, "kept"), ["001.png"]);
+}
+
+/// `steps:15` names a setting while prompts are searched, and is a word as any other
+/// while they are not. The list follows as the setting is turned on and off.
+#[gpui::test]
+fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
+    let mut h = generated(cx, "prompts-named");
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    picture(&src.join("steps 15.png"), 8, 8, 5);
+    std::fs::copy("tests/fixtures/generated/comfyui.webm", src.join("clip.webm")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
+    assert_eq!(found(&mut h, "steps:15"), ["steps 15.png"], "off at first");
+    turn(&mut h, true);
+    assert!(h.wait_for(|r| (r.shown.len() == 2 && r.reading.prompts.is_none()).then_some(())).is_some());
+    assert_eq!(found(&mut h, "steps:10-20"), ["001.png", "002.png"]);
+    assert_eq!(found(&mut h, "steps:10-20 -fox"), ["002.png"]);
+    assert_eq!(found(&mut h, "model:owl"), ["clip.webm"], "a video too");
+    assert_eq!(found(&mut h, "774411"), ["clip.webm"], "a seed without its name");
+    assert_eq!(found(&mut h, "model:").len(), 5, "nothing to look for yet");
+    assert_eq!(found(&mut h, "steps:15").len(), 2);
+    turn(&mut h, false);
+    assert_eq!(h.read(|r| r.shown.len()), 1);
+}
+
+/// The info panel of a video says how it was made, and a video that says nothing
+/// has no such lines.
+#[gpui::test]
+fn the_info_panel_reads_a_generated_video(cx: &mut TestAppContext) {
+    let dir = TempDir::new("prompts-video-info");
+    let src = dir.0.join("Videos");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::copy("tests/fixtures/generated/comfyui.mp4", src.join("a.mp4")).unwrap();
+    std::fs::copy("tests/fixtures/clip.webm", src.join("b.webm")).unwrap();
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    assert!(h.wait_for(|r| (r.lib.entries.len() == 2).then_some(())).is_some());
+    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    assert!(h.read(|r| r.panes[0].info.is_none()), "read only for the panel");
+    let info = |h: &mut Harness, i: usize| {
+        h.wait_for(|r| r.panes[0].info.clone().filter(|(at, _)| *at == i).map(|(_, info)| info.generation))
+    };
+    h.keys("i");
+    let made = info(&mut h, 0).unwrap().unwrap();
+    assert_eq!((made.tool, made.prompt.as_str()), ("ComfyUI", "an owl on a snowy branch, 梟"));
+    h.keys("right");
+    assert_eq!(info(&mut h, 1), Some(None));
 }
 
 #[gpui::test]

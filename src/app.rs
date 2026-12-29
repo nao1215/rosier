@@ -2079,29 +2079,34 @@ impl Rosier {
     }
 
     /// Reads what the info panel says about the item pane `ix` shows, in the
-    /// background: a picture's Exif lines and prompt, or a book's
-    /// ComicInfo.xml.
+    /// background: a picture's Exif lines and prompt, a video's prompt, or a
+    /// book's ComicInfo.xml.
     pub(crate) fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
         if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
             return;
         }
-        // A book is asked again only for an open panel: it was as it opened.
-        let wanted = |kind| kind == Kind::Image || kind == Kind::Book && self.show_info;
+        // A book is asked again only for an open panel: it was as it opened. A video
+        // says nothing that shows elsewhere.
+        let wanted = |kind| kind == Kind::Image || self.show_info;
         let Some(e) = self.lib.entries.get(i).filter(|e| wanted(e.kind)) else { return };
         let read_from = e.clone();
         let generation = self.panes[ix].generation;
-        let path = e.path.clone();
+        let (path, kind) = (e.path.clone(), e.kind);
         cx.spawn(async move |this, cx| {
             let info = cx
                 .background_executor()
                 .spawn(async move {
-                    if crate::media::kind_of(&path) == Some(Kind::Book) {
+                    if kind == Kind::Book {
                         let comic = crate::book::comic_info(&path, None);
                         return crate::camera::Info { comic, ..Default::default() };
                     }
+                    let generation = crate::ai_meta::read(&path);
+                    if kind == Kind::Video {
+                        return crate::camera::Info { generation, ..Default::default() };
+                    }
                     let mut info = crate::camera::info(&path);
-                    info.generation = crate::ai_meta::read(&path);
+                    info.generation = generation;
                     info.canvas = crate::layered::larger_canvas(&path);
                     info
                 })

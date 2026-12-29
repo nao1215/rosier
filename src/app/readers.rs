@@ -587,6 +587,12 @@ impl Rosier {
     /// then.
     pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
         self.settings.search_prompts ^= true;
+        // `model:` and the like name a setting only now, or no longer.
+        let query = crate::query::Query::new(&self.search.read(cx).text(), self.settings.search_prompts);
+        if query != self.query {
+            self.query = query;
+            self.recompute_shown();
+        }
         if !self.settings.search_prompts {
             self.reading.prompts_turn.fetch_add(1, Relaxed);
             self.reading.prompts_to_forget = true;

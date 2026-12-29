@@ -6,12 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Search finds a generated picture by its model, LoRA or seed too, while the prompts are searched. `model:`, `lora:`, `seed:`, `steps:`, `cfg:`, `sampler:` and `size:` look in one setting, as in `model:xl`, `steps:20-30` or `size:832x1216`. `-model:xl` leaves pictures out. The first search after the update reads the prompts again.
+- The info panel and search read the prompt and settings in animated WebP files and in MP4 and WebM videos from ComfyUI, those of the VideoHelperSuite nodes among them, and in PNG, JPEG and WebP files from EasyDiffusion. The info panel also shows the size a picture was generated at.
+
 ### Fixed
 
 - A file or folder you rename or move within a library folder keeps its stars, favorite, bookmarks, reading place and turn. A picture or folder you hid stays hidden. It counted as new before, and still does when another file has the same name, size and time and Rosier cannot tell which one moved.
 - The library, the viewer and your boards stay with a folder that is renamed while they show it.
 - Ctrl+Z after Delete brings a video back where it was, with its loop and its tracks.
 - Looking at a folder in private mode no longer deletes the bookmarks, turns and book settings it had from when it was in the library.
+- The info panel no longer shows ComfyUI's workflow of a WebP file as the name of a camera.
 - Stars given to a JPEG in a burst that a search found without its RAW file no longer go to the RAW file too.
 - A picture opened again from the rated ones goes through those rated now, not those of the time before.
 - A hidden picture you make a favorite no longer shows in a pane that goes through the favorites.

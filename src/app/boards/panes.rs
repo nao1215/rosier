@@ -102,7 +102,7 @@ impl Rosier {
             self.set_scope(Scope::All, cx);
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
-            self.query = crate::query::Query::new("");
+            self.query = crate::query::Query::new("", false);
             if let (Some(main), search) = (self.main_window, self.search.clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));

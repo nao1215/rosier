@@ -83,7 +83,9 @@ fn info_inner(path: &Path) -> Info {
         Value::Rational(v) => v.first().filter(|r| r.denom != 0).map(|r| (r.num, r.denom)),
         _ => None,
     };
-    let camera = camera_name(text(Tag::Make), text(Tag::Model));
+    // ComfyUI writes its graph there, as `prompt:{...}` and `workflow:{...}`.
+    let device = |tag| text(tag).filter(|s| s.split_once(":{").is_none_or(|(name, _)| name.contains(' ')));
+    let camera = camera_name(device(Tag::Make), device(Tag::Model));
     let iso = exif.get_field(Tag::PhotographicSensitivity, In::PRIMARY).and_then(|f| f.value.get_uint(0));
     let exposure = exposure_line(rational(Tag::FNumber), rational(Tag::ExposureTime), iso, rational(Tag::FocalLength));
     Info {

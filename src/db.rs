@@ -119,8 +119,9 @@ CREATE TABLE IF NOT EXISTS shape (
     w       INTEGER NOT NULL,
     h       INTEGER NOT NULL
 );
--- What the search compares of the prompt an AI image generator wrote into each
--- picture (empty: it has none). Filled only while prompts are searched.
+-- What the search compares of the prompt and settings an AI image generator
+-- wrote into each picture or video (crate::query::Made, empty: it has none).
+-- Filled only while prompts are searched.
 CREATE TABLE IF NOT EXISTS prompt (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     text    TEXT NOT NULL
@@ -269,23 +270,10 @@ fn migrate(conn: &Connection) -> Result<()> {
              PRAGMA user_version = 1;",
         )?;
     }
-    // Prompts are read from the pixels too now. A PNG noted without one is
-    // looked at again.
-    if version < 2 {
-        conn.execute_batch(
-            "DELETE FROM prompt WHERE text = '' AND item_id IN (SELECT id FROM item
-                WHERE lower(substr(CAST(path AS TEXT), -4)) = '.png');
-             PRAGMA user_version = 2;",
-        )?;
-    }
-    // More generators are known now. Those noted without a prompt are looked at
-    // again, and those whose whole JSON was taken for one (as `query::fold`
-    // leaves it).
-    if version < 3 {
-        conn.execute_batch(
-            "DELETE FROM prompt WHERE text = '' OR text LIKE '%suiimageparams%' OR text LIKE '%basemodelhash%';
-             PRAGMA user_version = 3;",
-        )?;
+    // What is kept of a prompt has the settings too now, and more generators are
+    // known: every picture is looked at once more when something is searched for.
+    if version < 4 {
+        conn.execute_batch("DELETE FROM prompt; PRAGMA user_version = 4;")?;
     }
     Ok(())
 }
@@ -2071,39 +2059,27 @@ mod tests {
         assert_eq!(dated(&open(&d.0.join("t.db")).unwrap()).len(), 4, "once");
     }
 
-    /// A picture noted without a prompt, or with the JSON of a generator for one,
-    /// before that generator was known is looked at again, once.
+    /// What was kept of the pictures before their settings were is read again, once.
     #[test]
-    fn pictures_of_a_generator_not_known_before_are_looked_at_again() {
+    fn prompts_kept_without_the_settings_are_read_again() {
         let (d, mut c) = tmpdb();
         let folder = d.0.join("media");
         std::fs::create_dir_all(&folder).unwrap();
-        for file in ["a.PNG", "b.jpg", "c.png", "d.png"] {
-            std::fs::write(folder.join(file), b"x").unwrap();
-        }
+        std::fs::write(folder.join("a.png"), b"x").unwrap();
         add_source(&c, &folder).unwrap();
         let src = sources(&c).unwrap().remove(0);
         sync_source(&mut c, &src).unwrap();
-        let json = crate::query::fold(r#"{ "sui_image_params": { "prompt": "an owl" } }"#);
         let note = |c: &Connection| {
-            for e in present_items(c).unwrap() {
-                let text = match e.path.file_name().unwrap().to_str().unwrap() {
-                    "c.png" => "anowl",
-                    "d.png" => json.as_str(),
-                    _ => "",
-                };
-                assert!(set_prompt_if_unchanged(c, &e, text).unwrap());
-            }
+            assert!(set_prompt_if_unchanged(c, &present_items(c).unwrap()[0], "anowl").unwrap());
         };
-        for version in 1..=2 {
+        for version in 1..=3 {
             note(&c);
             c.execute_batch(&format!("PRAGMA user_version = {version}")).unwrap();
             c = open(&d.0.join("t.db")).unwrap();
-            let left: Vec<_> = prompts(&c).unwrap().into_values().map(|(_, text)| text).collect();
-            assert_eq!(left, ["anowl".into()], "from version {version}");
+            assert!(prompts(&c).unwrap().is_empty(), "from version {version}");
         }
         note(&c);
-        assert_eq!(prompts(&open(&d.0.join("t.db")).unwrap()).unwrap().len(), 4, "once");
+        assert_eq!(prompts(&open(&d.0.join("t.db")).unwrap()).unwrap().len(), 1, "once");
     }
 
     /// Only the last opened are kept, and an older time does not take a
