@@ -112,6 +112,7 @@ const MARKS: Group = (
     &[
         (&["F"], "help.fav"),
         (&["Ctrl", "1–5"], "help.rate"),
+        (&["T"], "side.tags"),
         (&["Delete"], "help.hide"),
         (&["Ctrl", "Z"], "help.unhide"),
     ],

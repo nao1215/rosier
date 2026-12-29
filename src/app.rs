@@ -52,7 +52,6 @@ use crate::queue::Rng;
 use crate::render_images::{swap_image, to_render_image};
 use crate::session::Session;
 use crate::thumbcache::{self, ThumbCache};
-use crate::ui_tags::Room;
 use crate::video::Msg;
 use crate::viewer::loupe::HeldBy;
 use crate::{db, desktop, grid, i18n, pip, session, theme, thumbpool, ui, watch};
@@ -531,6 +530,8 @@ pub struct Rosier {
     /// The tiles picked with Ctrl or Shift, by their files, and the one a range begins
     /// at. They are dragged to the board together.
     pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
+    /// The tile selected is the first of the list, which nobody chose.
+    pub(crate) selected_first: bool,
     pub(crate) tagging: tags::Tagging,
     pub(crate) keeping: saved::Keeping,
     pub(crate) tiles_from: Option<PathBuf>,
@@ -961,6 +962,7 @@ impl Rosier {
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
             tiles_picked: Default::default(),
+            selected_first: true,
             tagging: Default::default(),
             keeping: Default::default(),
             tiles_from: None,
@@ -1694,30 +1696,6 @@ impl Rosier {
 
     fn current_path(&self, p: &Pane) -> Option<PathBuf> {
         p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
-    }
-
-    /// The actions for the tiles chosen as the title bar has them, with where they begin and
-    /// what gives way to them.
-    fn chosen_in_titlebar(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> (f32, Option<Room>, Option<gpui::AnyElement>) {
-        if self.screen != Screen::Browse {
-            return (0.0, None, None);
-        }
-        // Over the tiles, unless that leaves too little. The system's own buttons are first on
-        // macOS.
-        let first = if cfg!(target_os = "macos") { 84.0 } else { 12.0 };
-        let over =
-            if self.sidebar_drawn() { self.sidebar_shown + 2.0 * theme::GUTTER + theme::GRID_PAD + 1.0 } else { first };
-        let (all, panels) = (f32::from(window.viewport_size().width), ui::titlebar_side(true));
-        let row = |left: f32, cx: &mut Context<Self>| Some((left, self.chosen_row(all - left, panels, cx)?));
-        let found = row(over.max(first), cx).filter(|(_, (room, _))| matches!(room, Room::Names | Room::Icons));
-        match found.or_else(|| row(first, cx)) {
-            Some((left, (room, row))) => (left, Some(room), Some(row)),
-            None => (0.0, None, None),
-        }
     }
 
     pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
@@ -2789,14 +2767,12 @@ impl Render for Rosier {
             // The library's backdrop reaches under the title bar.
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
-                let (left, room, chosen) = self.chosen_in_titlebar(window, cx);
-                let as_box = !room.is_some_and(Room::search_is_icon);
-                let search = browse.then(|| (self.search_in(room, cx), as_box));
-                let panels = browse.then(|| self.panel_buttons(cx)).filter(|_| room.is_none_or(Room::has_panels));
+                let search = browse.then(|| self.search_box(cx));
+                let panels = browse.then(|| self.panel_buttons(cx));
                 ui::titlebar(
                     window,
                     browse,
-                    chosen.map_or_else(|| ui::Name::Of(self.title()), |row| ui::Name::Instead(row, left)),
+                    self.title(),
                     search,
                     panels,
                     cx.listener(|this, _, _, cx| this.toggle_help(cx)),

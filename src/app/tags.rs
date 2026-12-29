@@ -32,14 +32,25 @@ impl TagMenu {
     pub(crate) const DELETE: usize = 1;
 }
 
+/// What the open list of tags is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TagsOf {
+    /// The tiles chosen.
+    Tiles,
+    /// The file that pane shows.
+    Pane(usize, std::path::PathBuf),
+}
+
 /// What of the tags is open on screen.
 #[derive(Default)]
 pub(crate) struct Tagging {
-    /// The list of tags for the tiles chosen is open.
-    pub open: bool,
+    /// The list of tags is open, for these files.
+    pub open: Option<TagsOf>,
     pub cursor: Option<usize>,
     pub writing: Option<(Writes, Entity<SearchInput>)>,
     pub menu: Option<TagMenu>,
+    /// The tag whose × was clicked once, and asks again.
+    pub sure: Option<String>,
     /// Every tag for the sidebar, with how many files it lists. None is any tag.
     pub counts: Vec<(Option<String>, usize)>,
     pub scroll: gpui::ScrollHandle,
@@ -47,14 +58,12 @@ pub(crate) struct Tagging {
     pub private: Vec<String>,
     /// The star under the pointer among those for the tiles chosen.
     pub star_over: Option<u8>,
-    /// The search box is shown where only it or the actions have room.
-    pub search_shown: bool,
 }
 
 impl Tagging {
     /// Closes the menus. A name that is written in the sidebar is none.
     pub(super) fn close(&mut self) {
-        (self.open, self.cursor, self.menu) = (false, None, None);
+        (self.open, self.cursor, self.menu, self.sure) = (None, None, None, None);
         self.writing.take_if(|(what, _)| *what == Writes::ForChosen);
     }
 }
@@ -85,12 +94,36 @@ impl Rosier {
             self.tiles_picked.insert(path.to_path_buf());
             self.tiles_from = Some(path.to_path_buf());
         }
+        self.open_tag_list(TagsOf::Tiles, window, cx);
+    }
+
+    /// Opens the tags for the file pane `ix` shows, if the library keeps it.
+    pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let kept = |i: &usize| self.lib.entries.get(*i).is_some_and(|e| crate::library::kept(e.id));
+        let Some(path) = self.mark_target(ix).filter(kept).and_then(|i| self.lib.path(i)) else { return };
+        self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
+    }
+
+    fn open_tag_list(&mut self, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus();
-        (self.tagging.open, self.tagging.search_shown) = (true, false);
+        self.tagging.open = Some(of);
         if self.lib.tags.is_empty() {
             self.write_tag(Writes::ForChosen, window, cx);
         }
         cx.notify();
+    }
+
+    /// Whether the tags for the file of pane `ix` are open.
+    pub(crate) fn pane_tags_open(&self, ix: usize) -> bool {
+        matches!(&self.tagging.open, Some(TagsOf::Pane(at, _)) if *at == ix)
+    }
+
+    /// The files the open list of tags is for.
+    pub(crate) fn files_to_tag(&self) -> Vec<usize> {
+        match &self.tagging.open {
+            Some(TagsOf::Pane(_, path)) => self.lib.find(path).into_iter().collect(),
+            _ => self.tiles_to_mark(),
+        }
     }
 
     /// Has the name of a tag be written.
@@ -129,7 +162,7 @@ impl Rosier {
         cx.notify();
         let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
             // Nothing else is in a list without tags.
-            self.tagging.open &= !self.lib.tags.is_empty();
+            self.tagging.open.take_if(|_| self.lib.tags.is_empty());
             return;
         };
         let there = self.lib.tags.like(&name);
@@ -179,9 +212,9 @@ impl Rosier {
         changed
     }
 
-    /// Puts the tag `name` on all tiles chosen, or takes it off them.
+    /// Puts the tag `name` on all files the list is for, or takes it off them.
     pub(crate) fn tag_chosen(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
-        let mut files = self.tiles_to_mark();
+        let mut files = self.files_to_tag();
         let raws: Vec<usize> = files.iter().flat_map(|&i| self.raws_with(i)).collect();
         files.extend(raws);
         for i in files {
@@ -194,6 +227,17 @@ impl Rosier {
     fn tags_changed(&mut self, cx: &mut Context<Self>) {
         if matches!(self.scope, Scope::Tag(_)) {
             self.recompute_keeping_place();
+        }
+        cx.notify();
+    }
+
+    /// Deletes the tag `name` once its × is clicked a second time.
+    pub(crate) fn delete_tag_if_sure(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.tagging.sure.as_deref() == Some(name) {
+            self.tagging.sure = None;
+            self.delete_tag(name, cx);
+        } else {
+            self.tagging.sure = Some(name.into());
         }
         cx.notify();
     }
@@ -246,11 +290,11 @@ impl Rosier {
         }
     }
 
-    /// Puts the tag `name` on the tiles chosen, or takes it off once all have it.
+    /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
     pub(crate) fn pick_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         // Another rosier may have deleted it since the list was drawn.
         if self.lib.tags.has(name) {
-            let on = self.tag_on_chosen(&self.tiles_to_mark(), name) != Some(true);
+            let on = self.tag_on_chosen(&self.files_to_tag(), name) != Some(true);
             self.tag_chosen(name, on, cx);
         }
     }
@@ -290,9 +334,21 @@ impl Rosier {
     /// screen can bring.
     pub(super) fn settle_tagging(&mut self) {
         let browse = self.screen == Screen::Browse && !matches!(self.scope, Scope::Boards | Scope::Scenes);
-        if !browse || self.tiles_picked.is_empty() {
-            self.tagging.open = false;
+        let chosen = browse && !self.tiles_picked.is_empty();
+        if !chosen {
             self.tagging.star_over = None;
+        }
+        let there = match &self.tagging.open {
+            Some(TagsOf::Tiles) => chosen,
+            // Not once the pane went on to another file.
+            Some(TagsOf::Pane(ix, path)) => {
+                let shows = self.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
+                self.screen == Screen::Split && shows == Some(path.as_path())
+            }
+            None => false,
+        };
+        if !there {
+            self.tagging.open = None;
             self.tagging.writing.take_if(|(what, _)| *what == Writes::ForChosen);
         }
         let side = self.screen == Screen::Browse && self.sidebar_drawn();

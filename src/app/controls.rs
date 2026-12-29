@@ -136,6 +136,7 @@ impl Rosier {
         // An open menu keeps its controls up.
         self.pane_menu.is_some_and(|(at, _)| at == ix)
             || self.stars_open == Some(ix)
+            || self.pane_tags_open(ix)
             || self.vol_open == Some(ix)
             || self.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).

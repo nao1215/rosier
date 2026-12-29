@@ -81,6 +81,11 @@ impl Tags {
         self.files.get(name).is_some_and(|files| files.contains(&id))
     }
 
+    /// Whether file `id` has one.
+    pub fn any_on(&self, id: i64) -> bool {
+        self.files.values().any(|files| files.contains(&id))
+    }
+
     /// Those that file `id` has.
     pub fn of(&self, id: i64) -> Vec<String> {
         self.files.iter().filter(|(_, files)| files.contains(&id)).map(|(name, _)| name.clone()).collect()

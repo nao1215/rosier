@@ -147,7 +147,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     // Letters are the name's, not shortcuts.
     write(&mut h, "fig 1");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("fig 1", 2)]));
-    assert!(h.read(|r| r.tagging.open && r.tagging.writing.is_none() && r.tiles_picked.len() == 2));
+    assert!(h.read(|r| r.tagging.open.is_some() && r.tagging.writing.is_none() && r.tiles_picked.len() == 2));
     press(&mut h, "tag-new", left);
     write(&mut h, "  Bear ");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 2), ("fig 1", 2)]));
@@ -158,7 +158,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     press(&mut h, "tag-pick-0", left);
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
     h.keys("escape");
-    assert!(h.read(|r| !r.tagging.open && r.tiles_picked.len() == 2), "Escape closes the list first");
+    assert!(h.read(|r| r.tagging.open.is_none() && r.tiles_picked.len() == 2), "Escape closes the list first");
     h.keys("escape");
     // One selected alone, by the keys. It has some of what is chosen with it.
     h.keys("home t down down enter");
@@ -229,24 +229,98 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
 }
 
 /// In a small window the search box gives its room to the actions, and has it back while
-/// something is searched for.
+/// The bar for the tiles chosen is under the library, in its middle, and fits in a small
+/// window beside the sidebar too.
 #[gpui::test]
-fn the_actions_and_the_search_box_share_a_small_window(cx: &mut TestAppContext) {
+fn the_bar_for_the_tiles_chosen_is_in_the_middle_of_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
-    h.settle();
+    let bounds = crate::ui::drawn_bounds;
     click(&mut h, 0, shortcut_mods());
-    h.settle();
-    let bounds = |name: &str| crate::ui::drawn_bounds(name);
-    let (row, search) = (bounds("chosen").unwrap(), bounds("search-open").unwrap());
-    let hide = bounds("chosen-hide").unwrap();
-    assert!(hide.right() <= search.left() && row.left() < hide.left(), "{hide:?} {search:?}");
-    assert!(search.right() <= px(560.0));
-    press(&mut h, "search-open", gpui::MouseButton::Left);
-    assert!(bounds("chosen").is_none() && bounds("search-open").is_none());
+    for (w, side) in [(1280.0, true), (480.0, false), (480.0, true)] {
+        h.update(|r, _| r.sidebar_visible = side);
+        h.cx.simulate_resize(gpui::size(px(w), px(700.0)));
+        h.settle();
+        h.settle();
+        let (bar, hide) = (bounds("chosen").unwrap(), bounds("chosen-hide").unwrap());
+        let library = h.read(|r| if r.sidebar_drawn() { r.sidebar_shown } else { 0.0 });
+        let middle = f32::midpoint(library, w);
+        assert!((f32::from(bar.center().x) - middle).abs() < 14.0, "{w} {side}: {bar:?} around {middle}");
+        assert!(f32::from(bar.origin.x) >= library && f32::from(hide.right()) <= w, "{w} {side}: {bar:?}");
+        assert!(f32::from(bar.origin.y) > 600.0, "at the bottom");
+    }
+}
+
+/// The tile with the frame looks chosen, so the next one chosen with Ctrl joins it. The
+/// first tile has the frame before anyone gave it.
+#[gpui::test]
+fn the_tile_with_the_frame_is_chosen_with_the_next(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let picked = |h: &mut Harness| h.read(|r| r.picked_shown_at());
+    click(&mut h, 2, shortcut_mods());
+    assert_eq!(picked(&mut h), [2], "not the first tile of itself");
+    h.keys("escape right");
+    click(&mut h, 1, shortcut_mods());
+    assert_eq!(picked(&mut h), [1, 3]);
+    // Once some are chosen the frame is of those, and a click takes one away.
+    click(&mut h, 3, shortcut_mods());
+    assert_eq!(picked(&mut h), [1]);
+    // Back from the viewer the one seen last has it.
+    h.keys("escape home right right enter");
+    assert!(h.wait_frame(0));
     h.keys("escape");
+    click(&mut h, 4, shortcut_mods());
+    assert_eq!(picked(&mut h), [2, 4]);
+}
+
+/// The tags of the file on screen in the viewer, with the button and with T.
+#[gpui::test]
+fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    open_named(&mut h, "img_1.jpg");
+    let id = h.read(|r| r.lib.entries[r.panes[0].current().unwrap()].id);
+    h.keys("t");
+    write(&mut h, "owl");
+    assert_eq!(h.read(|r| (r.lib.tags.of(id), r.tiles_picked.len())), (vec!["owl".to_string()], 0));
+    h.keys("escape");
+    assert!(h.read(|r| r.tagging.open.is_none() && r.screen == Screen::Split));
+    // The bar comes up under the pointer.
+    h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
+    press(&mut h, "tags-0", left);
+    press(&mut h, "tag-pick-0", left);
+    assert!(h.read(|r| r.lib.tags.of(id).is_empty() && r.tagging.open.is_some()));
+    // The next file is another, and the list goes.
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
-    assert!(bounds("chosen").is_some());
+    assert!(h.read(|r| r.tagging.open.is_none()));
+}
+
+/// The × at the end of a tag's row deletes it at the second click, in the list and in the
+/// sidebar. It asks no more once the pointer left the row.
+#[gpui::test]
+fn a_tag_is_deleted_with_its_cross(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    for name in ["bear", "owl"] {
+        press(&mut h, "side-tag-new", left);
+        write(&mut h, name);
+    }
+    click(&mut h, 0, shortcut_mods());
+    press(&mut h, "chosen-tags", left);
+    press(&mut h, "tag-drop-0", left);
+    assert!(h.read(|r| r.lib.tags.has("bear") && r.tagging.sure.is_some()));
+    press(&mut h, "tag-drop-0", left);
+    assert!(h.read(|r| !r.lib.tags.has("bear") && r.tagging.open.is_some()));
+    h.keys("escape escape");
+    let k = h.read(|r| r.tagging.counts.iter().position(|(name, _)| name.as_deref() == Some("owl")).unwrap());
+    let cross = format!("side-tag-x-{k}");
+    press(&mut h, &cross, left);
+    h.cx.simulate_mouse_move(point(px(900.0), px(400.0)), None, Modifiers::none());
+    h.settle();
+    assert!(h.read(|r| r.lib.tags.has("owl") && r.tagging.sure.is_none()));
+    press(&mut h, &cross, left);
+    press(&mut h, &cross, left);
+    assert!(h.read(|r| r.lib.tags.is_empty() && r.scope == Scope::All), "the click is not the row's");
 }
 
 /// A tag made in private mode that no file of the library has is gone after rosier quits, also

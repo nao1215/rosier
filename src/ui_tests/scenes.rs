@@ -24,7 +24,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
     h.update(|r, cx| {
         r.lib.set_loop(at[0], Some((0.2, 1.7)));
         r.lib.set_loop(at[1], Some((0.5, 2.0)));
-        r.settings.scenes = true;
+        r.settings.scenes = crate::prefs::ScenesOf::Both;
         r.count_narrowed();
         cx.notify();
     });
@@ -66,7 +66,7 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scene_count()), 0, "pictures have none");
     h.update(|r, _| {
         r.kind = crate::library::KindFilter::All;
-        (r.settings.scenes, r.scope) = (false, Scope::All);
+        (r.settings.scenes, r.scope) = (crate::prefs::ScenesOf::None, Scope::All);
         r.recompute_shown();
     });
     assert_eq!(h.read(row), None);
@@ -474,7 +474,9 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
         r.show_settings_page(crate::ui_settings::Page::Library, cx);
     });
     h.click("settings-reset");
-    assert!(h.read(|r| !r.settings.scenes && r.scope == Scope::All && r.scene_count() == 0));
+    assert!(
+        h.read(|r| r.settings.scenes == crate::prefs::ScenesOf::None && r.scope == Scope::All && r.scene_count() == 0)
+    );
     // Pressed again, it is as it was.
     h.click("settings-reset");
     assert_eq!(h.read(|r| r.scene_count()), 2);

@@ -76,7 +76,7 @@ impl Rosier {
         self.folder_menu.is_some()
             || self.filter_menu.is_some()
             || self.recent_menu.is_some()
-            || self.tagging.open
+            || self.tagging.open.is_some()
             || self.tagging.menu.is_some()
             || self.keeping.open
             || self.keeping.writing.is_some()
