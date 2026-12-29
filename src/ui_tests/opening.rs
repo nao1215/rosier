@@ -354,6 +354,57 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(tile));
 }
 
+/// The picture the player was left at, chosen again after a drop, is not replaced by what was
+/// dropped.
+#[gpui::test]
+fn the_tile_left_at_opened_after_a_drop_stays(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let outside = h._dir.0.join("Downloads/dl.png");
+    picture(&outside, 20, 20, 1);
+    let tile = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("escape");
+    assert!(h.read(|r| r.screen == Screen::Browse));
+    h.update(|r, cx| {
+        r.dropped(std::slice::from_ref(&outside), None, cx);
+        r.open(i, cx);
+    });
+    assert!(h.wait_for(|r| (!r.indexing && !r.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(tile));
+}
+
+/// A file rosier does not open, dropped after a picture, leaves that to open. A file given by the
+/// system opens in the pane that had the keys, whichever has them once the disk answers.
+#[gpui::test]
+fn a_drop_opens_whatever_happens_before_the_disk_answers(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let out = h._dir.0.canonicalize().unwrap();
+    let (a, b, notes) = (out.join("A/a.png"), out.join("B/b.png"), out.join("notes.txt"));
+    picture(&a, 20, 20, 1);
+    picture(&b, 20, 20, 1);
+    std::fs::write(&notes, "x").unwrap();
+    let shows = |r: &Rosier, ix: usize, file: &Path| {
+        (r.panes[ix].current().and_then(|i| r.lib.path(i)) == Some(file)).then_some(())
+    };
+    h.update(|r, cx| {
+        r.dropped(std::slice::from_ref(&a), Some(0), cx);
+        r.dropped(std::slice::from_ref(&notes), Some(0), cx);
+    });
+    assert!(h.wait_for(|r| shows(r, 0, &a)).is_some());
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.focused = 0;
+        r.open_given(std::slice::from_ref(&b), cx);
+        r.focused = 1;
+    });
+    assert!(h.wait_for(|r| shows(r, 0, &b)).is_some());
+    assert!(h.read(|r| shows(r, 1, &b).is_none()));
+}
+
 /// Dropped one after the other on the same pane, the last one stays, and dropped on two panes
 /// both open. A folder dropped before a tile was opened joins the library behind it.
 #[gpui::test]

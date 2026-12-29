@@ -493,6 +493,8 @@ impl Rosier {
             return;
         }
         self.reading.prompts = Some(0);
+        // What was searched for in private mode is kept nowhere, nor after it.
+        let private = self.private;
         let turn = self.reading.prompts_turn.load(Relaxed);
         let turns = self.reading.prompts_turn.clone();
         let path = self.db_path.clone();
@@ -521,7 +523,7 @@ impl Rosier {
                     cx.notify();
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
-                    let keep = |e: &Entry| !this.private && !this.in_private_source(&e.path);
+                    let keep = |e: &Entry| !private && !this.private && !this.in_private_source(&e.path);
                     (this.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });

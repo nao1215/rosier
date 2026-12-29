@@ -244,7 +244,15 @@ pub fn scan(root: &Path) -> Scan {
 /// a library that holds the profile would take them in as photos and make
 /// thumbnails of them in turn.
 pub fn own_dirs() -> Vec<PathBuf> {
-    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_or_original(d)).collect()
+    [crate::dirs::rosier_data(), crate::dirs::rosier_cache()].iter().map(|d| canonical_once_there(d)).collect()
+}
+
+/// The canonical form `path` has, or gets once it is made.
+fn canonical_once_there(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+        (Some(dir), Some(name)) if !dir.as_os_str().is_empty() => canonical_once_there(dir).join(name),
+        _ => path.to_path_buf(),
+    })
 }
 
 /// [`own_dirs`] as the system said them a moment ago. A board asks for each of its pictures
@@ -256,7 +264,6 @@ fn own_dirs_lately() -> Arc<Vec<PathBuf>> {
     match &*lately {
         Some((at, own)) if at.elapsed() < Duration::from_secs(2) => own.clone(),
         _ => {
-            // One made in a moment may have another name then, for two seconds.
             let own = Arc::new(own_dirs());
             *lately = Some((Instant::now(), own.clone()));
             own

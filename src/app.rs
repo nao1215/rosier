@@ -1484,7 +1484,10 @@ impl Rosier {
                 let waits = this.opening.iter().position(|o| o.looking == Some(id));
                 let waits = waits.map(|k| this.opening.remove(k).pane);
                 // One dropped there before, on a slower drive, is not to come after it.
-                this.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+                // One with nothing in it for rosier changes nothing.
+                if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
+                    this.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+                }
                 // Dropped in private mode, it is not for what comes after that.
                 if private && !this.private {
                     return;
@@ -1495,7 +1498,11 @@ impl Rosier {
                     this.screen = Screen::Browse;
                 }
                 match waits {
-                    Some(ix) => this.take_dropped(dropped, pane.map(|_| ix), true, cx),
+                    Some(ix) => {
+                        // Files open in the pane that had the keys at the drop.
+                        let pane = pane.map(|_| ix).or((!dropped.files.is_empty()).then_some(ix));
+                        this.take_dropped(dropped, pane, true, cx);
+                    }
                     // Something else was opened there since. A folder joins the library all
                     // the same.
                     None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
@@ -1552,9 +1559,10 @@ impl Rosier {
             self.leave_last_session();
             let ix = pane.unwrap_or(self.focused);
             // One only looked at is read again when it was written over since.
+            let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
             let as_it_was = |i: &usize| {
                 let e = &self.lib.entries[*i];
-                crate::library::kept(e.id) || now.iter().any(|now| now.path == e.path && now.same_version(e))
+                crate::library::kept(e.id) || now.get(e.path.as_path()).is_some_and(|now| now.same_version(e))
             };
             let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();
             if found.len() == files.len() {
@@ -1905,6 +1913,8 @@ impl Rosier {
         };
         let there = there && !self.panes.iter().any(|p| p.listed && hidden(p));
         if there && self.pip.is_none() && !self.pick_asked && self.left_at.as_ref().is_some_and(as_left) {
+            // Chosen after what was dropped and is still looked at, as in `play`.
+            self.opening.retain(|o| o.pane != self.focused);
             self.go_split(cx);
             return;
         }

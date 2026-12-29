@@ -56,6 +56,8 @@ impl Rosier {
                 {
                     drop_images(vec![old], cx);
                 }
+                // A paused video draws nothing new by itself.
+                cx.notify();
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_hover;
                 if now.is_some_and(|f| crate::pane::preview_second(f, p.time.1) as u32 != key) {

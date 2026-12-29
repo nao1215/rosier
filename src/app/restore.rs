@@ -89,6 +89,10 @@ impl Rosier {
             p.quiet_at = p.video.as_ref().filter(|_| self.private).map(|video| video.status().0);
         }
         self.private = !self.private;
+        // Opened in private mode, it is not for what comes after that.
+        if !self.private {
+            self.opening.clear();
+        }
         // What is looked at in private mode leaves no thumbnail on disk.
         self.thumbs.keep = !self.private;
         self.strip_thumbs.keep = !self.private;
