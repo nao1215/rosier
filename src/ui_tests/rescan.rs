@@ -724,6 +724,27 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
     });
 }
 
+/// A folder added shows as soon as it is read, however long the others take.
+#[gpui::test]
+fn a_new_folder_shows_before_the_others_are_read_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let new = h._dir.0.join("Added");
+    std::fs::create_dir_all(&new).unwrap();
+    picture(&new.join("new.jpg"), 20, 20, 1);
+    let late = h.read(|r| r.lib.sources[0].path.join("late.jpg"));
+    let (open, gate) = async_channel::bounded(1);
+    h.update(|r, _| r.test_gates.insert("folders", gate));
+    picture(&late, 20, 20, 1);
+    h.update(|r, cx| r.folders_picked(vec![new.clone()], cx));
+    let new = crate::media::canonical_or_original(&new).join("new.jpg");
+    assert!(h.wait_for(|r| r.lib.find(&new)).is_some(), "it waits for the other folder");
+    assert!(h.read(|r| r.indexing && r.lib.find(&late).is_none()));
+    drop(open);
+    assert!(h.wait_for(|r| r.lib.find(&late).filter(|_| !r.indexing)).is_some(), "the others are read too");
+    assert!(h.read(|r| r.lib.find(&new).is_some()));
+}
+
 /// A new file that another rosier on the same library put in the index
 /// first shows here too (#308).
 #[gpui::test]
