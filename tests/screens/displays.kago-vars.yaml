@@ -16,3 +16,8 @@ middle: {x11: 18, wayland: 0, windows: 18, macos: 18}
 # Where the system draws the window's own buttons, no Close is beside it. The window is
 # narrower where it fits beside the main one.
 attach: {x11: 846, wayland: 878, windows: 546, macos: 578}
+# The bookmark in the library's search box, which is in the title bar or over the tiles.
+keep_x: {x11: 1048, wayland: 1215, windows: 1048, macos: 1048}
+keep_y: {x11: 17, wayland: 29, windows: 17, macos: 17}
+# The eye on a tile of the first row, which is lower where the search box is over the tiles.
+eye_y: {x11: 72, wayland: 69, windows: 72, macos: 72}

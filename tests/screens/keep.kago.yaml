@@ -1,0 +1,53 @@
+# Keeping a search under a name and running it again from the empty search box.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: keep
+app:
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    # The session rosier starts from, next to its database.
+    - path: data/session
+      content: ''
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: keep
+    steps:
+      # The window takes input once it has been clicked, here on the panel's edge.
+      - click: [262, "${top} + 400"]
+      - key: cmdorctrl-f
+      - type: "pic -03"
+      - click: ["${keep_x}", "${keep_y}"]
+      - type: "Landscapes"
+      - move: [262, "${top} + 420"]
+      - shot: name
+      - key: enter
+      - key: cmdorctrl-f
+      - type: "psd"
+      - click: ["${keep_x}", "${keep_y}"]
+      - type: "Layers"
+      - key: enter
+      - key: cmdorctrl-f
+      - key: esc
+      - key: down
+      - key: down
+      - move: [262, "${top} + 420"]
+      - shot: list
+      - key: enter
+      - move: [262, "${top} + 420"]
+      - shot: again

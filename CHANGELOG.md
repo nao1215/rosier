@@ -10,8 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Stars, favorites and hiding go to all the files you choose in the library with Ctrl (Command on macOS) + click and Shift + click. A row over the tiles has buttons for them, and Ctrl+1 to 5 and F do the same.
 - Tags of your own. Make one in the sidebar, or with "Tags" in the row over the tiles. T opens the same list for the selected file. A click on a tag in the sidebar shows its files, and a right-click renames or deletes it. Tags are kept in Rosier's database and never written into the files.
+- Keep a search under a name with the bookmark in the search box, together with the filters for kind and orientation. The empty search box lists the ones you kept, the last used first, and typing part of a name finds one. It shows the files that match now.
 - Search finds a generated picture by its model, LoRA or seed too, while the prompts are searched. `model:`, `lora:`, `seed:`, `steps:`, `cfg:`, `sampler:` and `size:` look in one setting, as in `model:xl`, `steps:20-30` or `size:832x1216`. `-model:xl` leaves pictures out. The first search after the update reads the prompts again.
 - The info panel and search read the prompt and settings in animated WebP files and in MP4 and WebM videos from ComfyUI, those of the VideoHelperSuite nodes among them, and in PNG, JPEG and WebP files from EasyDiffusion. The info panel also shows the size a picture was generated at.
+
+### Changed
+
+- The sidebar lists your boards, favorites and rated files first, then what you have not finished. Hidden files are at its foot, under the hidden folders.
 
 ### Fixed
 

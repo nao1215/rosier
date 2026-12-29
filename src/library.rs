@@ -53,25 +53,6 @@ pub struct ListCounts {
     pub hidden: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum KindFilter {
-    All,
-    Photos,
-    Videos,
-    Books,
-}
-
-/// Which files the library lists by their shape.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Orientation {
-    #[default]
-    All,
-    Tall,
-    Wide,
-    /// See `is_square`.
-    Square,
-}
-
 /// Whether a picture of these sides is square, one no more than 5% longer than
 /// the other.
 fn is_square((w, h): (u32, u32)) -> bool {
@@ -664,6 +645,7 @@ pub struct Library {
 }
 
 pub use crate::db::BookShift;
+pub use crate::filters::{KindFilter, Orientation};
 use crate::recent::Recent;
 
 /// Where a pane takes its items from.
@@ -707,17 +689,6 @@ pub struct Only {
 impl Default for Only {
     fn default() -> Self {
         Only { kind: KindFilter::All, orientation: Orientation::All, query: crate::query::Query::default() }
-    }
-}
-
-impl KindFilter {
-    pub fn takes(self, kind: Kind) -> bool {
-        match self {
-            KindFilter::All => true,
-            KindFilter::Photos => kind == Kind::Image,
-            KindFilter::Videos => kind == Kind::Video,
-            KindFilter::Books => kind == Kind::Book,
-        }
     }
 }
 

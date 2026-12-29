@@ -115,7 +115,7 @@ impl Rosier {
             .cursor_pointer()
             .when(keyed, |d| d.bg(theme::raised_hover()))
             .hover(|s| s.bg(theme::raised_hover()))
-            .child(icon(Icon::RibbonOutline, 15.0, if keyed { theme::accent() } else { theme::text_dim() }))
+            .child(icon(Icon::Bookmark, 15.0, if keyed { theme::accent() } else { theme::text_dim() }))
             .child(
                 div()
                     .flex_grow_1()

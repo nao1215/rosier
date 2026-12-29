@@ -29,10 +29,10 @@ impl Rosier {
     /// The lists at the top of the sidebar, with the id, icon, label and count
     /// of each.
     ///
-    /// All, Favorites and Rated are always there. Not finished shows once there
-    /// is a video or book to finish, Continue once there is one to continue and
-    /// Hidden once a file is hidden. Each of these also shows while it is the
-    /// open list.
+    /// What people chose themselves comes first, and then what is left to watch
+    /// or read. All, Favorites and Rated are always there. Not finished shows
+    /// once there is a video or book to finish, and Continue once there is one
+    /// to continue. Each of these also shows while it is the open list.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
         let lib = &self.lib;
         let counted = lib.list_counts(self.kind);
@@ -43,18 +43,27 @@ impl Rosier {
         let boards = if self.private { 0 } else { self.boards.list.len() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
-            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
-            (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
+            (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
+            (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
-            (Scope::Hidden, "side-hidden-files", Icon::EyeOff, "side.hidden_files", n.hidden, false),
         ];
         lists
             .into_iter()
             .filter(|(scope, _, _, _, n, always)| *always || *n > 0 || self.scope == *scope)
             .map(|(scope, id, ic, label, n, _)| (scope, id, ic, label, n))
             .collect()
+    }
+
+    /// How many files are hidden, for the row at the foot of the sidebar. None
+    /// when it has none and does not list them.
+    pub(crate) fn side_hidden_files(&self) -> Option<usize> {
+        let n = match &self.narrowed {
+            Some(n) => n.lists.hidden,
+            None => self.lib.list_counts(self.kind).hidden,
+        };
+        (n > 0 || self.scope == Scope::Hidden).then_some(n)
     }
 
     /// The rows the sidebar shows, top to bottom.
@@ -80,7 +89,9 @@ impl Rosier {
             }));
         }
         let tags = self.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
-        rows.extend(tags.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
+        let hidden = self.side_hidden_files().map(|_| Scope::Hidden);
+        let lists = tags.chain(hidden);
+        rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
         rows
     }
 

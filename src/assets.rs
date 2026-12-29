@@ -92,6 +92,8 @@ icons! {
     BookRtl => "book-rtl",
     BookScroll => "book-scroll",
     Book => "book",
+    Bookmark => "bookmark",
+    BookmarkFill => "bookmark-fill",
     Ribbon => "ribbon",
     RibbonOutline => "ribbon-outline",
     Captions => "captions",
