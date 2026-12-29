@@ -45,11 +45,7 @@ impl Generation {
         for (label, value) in self.lines().0 {
             match label {
                 "info.model" => made.add(Setting::Model, &value),
-                // Without its strength.
-                "info.lora" => value.lines().for_each(|lora| {
-                    let name = lora.rsplit_once(' ').filter(|(_, s)| s.parse::<f64>().is_ok());
-                    made.add(Setting::Lora, name.map_or(lora, |(name, _)| name));
-                }),
+                "info.lora" => value.lines().for_each(|lora| made.add(Setting::Lora, lora)),
                 "info.seed" => made.add(Setting::Seed, &value),
                 "info.steps" => made.add(Setting::Steps, &value),
                 "info.cfg" => made.add(Setting::Cfg, &value),
@@ -190,10 +186,10 @@ fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
         let exif = crate::exif_block::read_lenient(path)?;
         return user_comment(&exif)
             .and_then(|text| from_comment(&text))
-            .or_else(|| comfyui(&graph_in_exif(&exif)?, &MOVING));
+            .or_else(|| comfyui(&graph_in_exif(&exif)?, savers_of(path)));
     }
     if crate::clip_text::may_have(path) {
-        return from_clip_text(&crate::clip_text::read(path));
+        return from_clip_text(&crate::clip_text::read(path), savers_of(path));
     }
     None
 }
@@ -413,7 +409,7 @@ fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
         let one = |(k, v): &(String, String)| (k.clone(), serde_json::Value::String(v.clone()));
         return easydiffusion(&text.iter().map(one).collect());
     }
-    comfyui(get("prompt")?, &STILL)
+    comfyui(get("prompt")?, &IN_PNG)
 }
 
 /// Whether only EasyDiffusion calls a setting `keyword`.
@@ -441,10 +437,12 @@ fn easydiffusion(json: &serde_json::Map<String, serde_json::Value>) -> Option<Ge
     settings.extend(get("width").zip(get("height")).map(|(w, h)| format!("Size: {w}x{h}")));
     settings.extend(get("use_stable_diffusion_model").map(|m| format!("Model: {m}")));
     // One, or a list of them and one of their strengths.
-    let list = |name| -> Vec<String> {
-        let all = get(name).unwrap_or_default();
-        let bare = |one: &str| one.trim().trim_matches(['"', '\'']).to_string();
-        all.trim_matches(['[', ']']).split(',').map(bare).filter(|one| !one.is_empty()).collect()
+    let list = |name: &str| {
+        let names = EASY_KEYWORDS.iter().find(|names| names[0] == name);
+        match names.and_then(|names| names.iter().find_map(|k| json.get(*k))) {
+            Some(serde_json::Value::Array(all)) => all.iter().filter_map(given).collect(),
+            _ => python_list(&get(name).unwrap_or_default()),
+        }
     };
     let strengths = list("lora_alpha");
     let one = |(k, name): (usize, String)| strengths.get(k).map_or_else(|| name.clone(), |s| format!("{name} {s}"));
@@ -459,15 +457,34 @@ fn easydiffusion(json: &serde_json::Map<String, serde_json::Value>) -> Option<Ge
     })
 }
 
+/// The values of a list as Python prints it (`['a', "b's"]`), or parted by commas alone.
+fn python_list(text: &str) -> Vec<String> {
+    let text = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')).unwrap_or(text);
+    let (mut all, mut one) = (Vec::new(), String::new());
+    let (mut quoted, mut escaped) = (None, false);
+    for c in text.chars() {
+        match (c, quoted) {
+            _ if std::mem::take(&mut escaped) => one.push(c),
+            ('\\', Some(_)) => escaped = true,
+            (c, Some(q)) if c == q => quoted = None,
+            ('"' | '\'', None) if one.trim().is_empty() => quoted = Some(c),
+            (',', None) => all.push(std::mem::take(&mut one)),
+            _ => one.push(c),
+        }
+    }
+    all.push(one);
+    all.into_iter().map(|one| one.trim().to_string()).filter(|one| !one.is_empty()).collect()
+}
+
 /// The graph ComfyUI saved with a video. A comment with JSON is of the VideoHelperSuite
 /// nodes up to 2025, where the graph may be a text within the JSON.
-fn from_clip_text(text: &[(String, String)]) -> Option<Generation> {
+fn from_clip_text(text: &[(String, String)], savers: &[&str]) -> Option<Generation> {
     let get = |k: &str| text.iter().find(|(key, _)| key.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str());
     if let Some(graph) = get("prompt") {
-        return comfyui(graph, &MOVING);
+        return comfyui(graph, savers);
     }
     let comment: serde_json::Value = serde_json::from_str(get("comment").filter(|c| c.starts_with('{'))?).ok()?;
-    comfyui(&plain(comment.get("prompt")?), &MOVING)
+    comfyui(&plain(comment.get("prompt")?), savers)
 }
 
 /// The graph ComfyUI writes into a WebP as `prompt:{...}`, where a camera has its model.
@@ -657,10 +674,20 @@ fn plain(v: &serde_json::Value) -> String {
     }
 }
 
-/// The nodes that save a file, those of its kind first. A graph can save a video and
-/// pictures of it.
-const STILL: [&str; 6] = ["SaveImage", "VideoCombine", "SaveAnimated", "SaveVideo", "SaveWEBM", "Save"];
-const MOVING: [&str; 6] = ["VideoCombine", "SaveAnimated", "SaveVideo", "SaveWEBM", "SaveImage", "Save"];
+/// The nodes that save a file, those of its format first. One graph can save a video, a
+/// moving picture and stills, each of another sampler.
+const IN_PNG: [&str; 6] = ["SaveImage", "VideoCombine", "SaveAnimated", "SaveVideo", "SaveWEBM", "Save"];
+const IN_WEBP: [&str; 6] = ["SaveAnimatedWEBP", "VideoCombine", "SaveImage", "SaveVideo", "SaveWEBM", "Save"];
+const IN_WEBM: [&str; 6] = ["SaveWEBM", "VideoCombine", "SaveVideo", "SaveAnimated", "SaveImage", "Save"];
+const IN_MP4: [&str; 6] = ["SaveVideo", "VideoCombine", "SaveWEBM", "SaveAnimated", "SaveImage", "Save"];
+
+fn savers_of(path: &Path) -> &'static [&'static str] {
+    match crate::media::ext_lower(path).as_deref() {
+        Some("webp") => &IN_WEBP,
+        Some("webm" | "mkv") => &IN_WEBM,
+        _ => &IN_MP4,
+    }
+}
 
 /// What ComfyUI's graph says of the sampler whose result was saved: its
 /// settings, and the text its positive and negative inputs were encoded from. `savers`
@@ -717,11 +744,17 @@ fn comfyui(graph: &str, savers: &[&str]) -> Option<Generation> {
 /// The size of the empty picture `sampler` began with, or of the one it was enlarged to
 /// before.
 fn latent_size(nodes: &serde_json::Map<String, serde_json::Value>, sampler: &serde_json::Value) -> Option<(u64, u64)> {
-    let mut node = sampler;
+    let (mut node, mut larger) = (sampler, 1.0);
     for _ in 0..nodes.len() {
         let inputs = &node["inputs"];
         if let (Some(w), Some(h)) = (inputs["width"].as_u64(), inputs["height"].as_u64()) {
-            return Some((w, h));
+            // A latent has a point for every 8 pixels.
+            let side = |n: u64| (n as f64 / 8.0 * larger).round() as u64 * 8;
+            return Some(if larger == 1.0 { (w, h) } else { (side(w), side(h)) });
+        }
+        // One from another node is not known.
+        if let Some(by) = inputs.get("scale_by") {
+            larger *= by.as_f64()?;
         }
         let from = ["latent_image", "samples", "latent"].iter().find_map(|k| link_id(&inputs[*k]))?;
         node = nodes.get(&from)?;
@@ -918,25 +951,71 @@ mod tests {
         });
         for prompt in [graph.clone(), graph.to_string().into()] {
             let comment = serde_json::json!({"prompt": prompt, "workflow": {}}).to_string();
-            let g = from_clip_text(&[("comment".to_string(), comment)]).unwrap();
+            let g = from_clip_text(&[("comment".to_string(), comment)], &IN_MP4).unwrap();
             assert_eq!((g.prompt.as_str(), g.settings.as_deref()), ("a whale", Some("Seed: 5")));
         }
         for other in ["a holiday", "{}", "{\"prompt\": 3}", "{broken"] {
-            assert_eq!(from_clip_text(&[("comment".to_string(), other.to_string())]), None, "{other}");
+            assert_eq!(from_clip_text(&[("comment".to_string(), other.to_string())], &IN_MP4), None, "{other}");
         }
     }
 
-    /// A video saved beside pictures of its own is of the sampler that made it.
+    /// Each file one graph saves is of the sampler that made it.
     #[test]
-    fn a_video_and_a_picture_of_one_graph_each_have_their_sampler() {
+    fn a_video_and_pictures_of_one_graph_each_have_their_sampler() {
         let graph = r#"{
             "1": {"class_type": "KSampler", "inputs": {"seed": 1, "positive": "a still", "negative": ""}},
-            "2": {"class_type": "KSampler", "inputs": {"seed": 2, "positive": "moving", "negative": ""}},
-            "3": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
-            "4": {"class_type": "SaveVideo", "inputs": {"video": ["2", 0]}}
+            "2": {"class_type": "KSampler", "inputs": {"seed": 2, "positive": "a video", "negative": ""}},
+            "3": {"class_type": "KSampler", "inputs": {"seed": 3, "positive": "a loop", "negative": ""}},
+            "4": {"class_type": "KSampler", "inputs": {"seed": 4, "positive": "a clip", "negative": ""}},
+            "5": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+            "6": {"class_type": "SaveVideo", "inputs": {"video": ["2", 0]}},
+            "7": {"class_type": "SaveAnimatedWEBP", "inputs": {"images": ["3", 0]}},
+            "8": {"class_type": "SaveWEBM", "inputs": {"images": ["4", 0]}}
         }"#;
-        assert_eq!(comfyui(graph, &STILL).unwrap().prompt, "a still");
-        assert_eq!(comfyui(graph, &MOVING).unwrap().prompt, "moving");
+        assert_eq!(comfyui(graph, &IN_PNG).unwrap().prompt, "a still");
+        for (file, prompt) in [("a.mp4", "a video"), ("a.webp", "a loop"), ("a.webm", "a clip")] {
+            assert_eq!(comfyui(graph, savers_of(Path::new(file))).unwrap().prompt, prompt, "{file}");
+        }
+    }
+
+    /// An upscale between the empty picture and the sampler counts, and one of an unknown
+    /// factor leaves the size out.
+    #[test]
+    fn the_size_of_a_comfyui_picture_is_the_one_it_was_enlarged_to() {
+        let of = |by: &str| {
+            let graph = format!(
+                r#"{{"1": {{"class_type": "EmptyLatentImage", "inputs": {{"width": 512, "height": 768}}}},
+                    "2": {{"class_type": "LatentUpscaleBy", "inputs": {{"scale_by": {by}, "samples": ["1", 0]}}}},
+                    "3": {{"class_type": "KSampler", "inputs": {{"seed": 1, "positive": "x", "negative": "", "latent_image": ["2", 0]}}}}}}"#
+            );
+            comfyui(&graph, &IN_PNG).unwrap().settings.unwrap()
+        };
+        assert_eq!(of("2"), "Seed: 1, Size: 1024x1536");
+        assert_eq!(of("1.5"), "Seed: 1, Size: 768x1152");
+        assert_eq!(of(r#"["9", 0]"#), "Seed: 1");
+    }
+
+    #[test]
+    fn a_list_of_loras_keeps_the_commas_in_a_name() {
+        assert_eq!(python_list(r#"['ink, wash', "owl's"]"#), ["ink, wash", "owl's"]);
+        assert_eq!(python_list(r"['it\'s', 'b']"), ["it's", "b"]);
+        assert_eq!(python_list("feathers, snow"), ["feathers", "snow"]);
+        assert_eq!(python_list("[0.7, 0.5]"), ["0.7", "0.5"]);
+        assert_eq!((python_list("[]").len(), python_list("['open").len()), (0, 1));
+        let json = serde_json::json!({"use_stable_diffusion_model": "m", "use_lora_model": ["ink, wash", "snow"], "lora_alpha": [0.7, 0.5]});
+        let g = easydiffusion(json.as_object().unwrap()).unwrap();
+        assert_eq!(g.lines().0[1].1, "ink, wash 0.7\nsnow 0.5");
+    }
+
+    /// A LoRA whose name ends in a number is found by all of it, its strength known or not.
+    #[test]
+    fn a_lora_with_a_number_in_its_name_is_found() {
+        for text in ["x\nSteps: 20, Lora hashes: \"Style 2: abc123\"", "x <lora:Style 2:0.7>\nSteps: 20"] {
+            let made = a1111(text).unwrap().searched();
+            for word in ["lora:style2", "lora:style"] {
+                assert!(crate::query::Query::new(word, true).matches_either("", &made), "{word} in {text}");
+            }
+        }
     }
 
     /// Bits written as NovelAI does, down each column.
@@ -1275,7 +1354,7 @@ mod tests {
             "4": {"class_type": "KSamplerAdvanced", "inputs": {"noise_seed": 9, "steps": 4, "model": ["3", 0],
                   "positive": "an owl", "negative": ""}}
         }"#;
-        let (lines, rest) = comfyui(graph, &STILL).unwrap().lines();
+        let (lines, rest) = comfyui(graph, &IN_PNG).unwrap().lines();
         let of = |label: &str| lines.iter().find(|(l, _)| *l == label).map(|(_, v)| v.as_str());
         assert_eq!(
             (of("info.model"), of("info.lora"), of("info.seed")),
@@ -1312,7 +1391,7 @@ mod tests {
             "10": {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["6", 0], "conditioning_2": ["9", 0]}},
             "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "watermark, text", "clip": ["4", 1]}}
         }"#;
-        let g = comfyui(graph, &STILL).unwrap();
+        let g = comfyui(graph, &IN_PNG).unwrap();
         assert_eq!(g.tool, "ComfyUI");
         assert_eq!(g.prompt, "a castle at night\nstars");
         assert_eq!(g.negative.as_deref(), Some("watermark, text"));
@@ -1323,8 +1402,8 @@ mod tests {
         // A loop in a broken graph ends.
         let looped = r#"{"1": {"inputs": {"positive": ["2", 0], "negative": ["2", 0]}},
                          "2": {"inputs": {"conditioning": ["2", 0]}}}"#;
-        assert_eq!(comfyui(looped, &STILL), None);
-        assert_eq!(comfyui("not json", &STILL), None);
+        assert_eq!(comfyui(looped, &IN_PNG), None);
+        assert_eq!(comfyui("not json", &IN_PNG), None);
     }
 
     #[test]
@@ -1358,7 +1437,7 @@ mod tests {
             "6": {"class_type": "CLIPTextEncodeSDXL", "inputs": {"text_g": "a red fox", "text_l": "in snow"}},
             "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
         }"#;
-        let g = comfyui(graph, &STILL).unwrap();
+        let g = comfyui(graph, &IN_PNG).unwrap();
         assert_eq!(g.prompt, "a red fox\nin snow");
         assert_eq!(g.negative.as_deref(), Some("blurry"));
         assert!(g.settings.unwrap().starts_with("Steps: 30"), "the sampler of the saved image");
@@ -1380,7 +1459,7 @@ mod tests {
             "8": {"class_type": "CLIPTextEncode", "inputs": {"text": "a fox"}},
             "9": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
         }"#;
-        let g = comfyui(graph, &STILL).unwrap();
+        let g = comfyui(graph, &IN_PNG).unwrap();
         assert!(g.settings.unwrap().ends_with("Model: refiner.safetensors, LoRA: detail.safetensors"));
     }
 
@@ -1394,7 +1473,7 @@ mod tests {
         nodes.push(r#""40": {"inputs": {"text": "deep"}}"#.to_string());
         let graph = format!("{{{}}}", nodes.join(","));
         WALKED.set(0);
-        let _ = comfyui(&graph, &STILL);
+        let _ = comfyui(&graph, &IN_PNG);
         assert!((40..1000).contains(&WALKED.get()), "{} nodes looked at", WALKED.get());
     }
 
@@ -1405,7 +1484,7 @@ mod tests {
             r#""0": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["1", 0]}}"#.to_string(),
         ];
         nodes.extend((1..200_000).map(|k| format!(r#""{k}": {{"inputs": {{"a": ["{}", 0]}}}}"#, k + 1)));
-        let _ = comfyui(&format!("{{{}}}", nodes.join(",")), &STILL);
+        let _ = comfyui(&format!("{{{}}}", nodes.join(",")), &IN_PNG);
     }
 
     #[test]

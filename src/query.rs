@@ -133,7 +133,9 @@ const NAMED: char = '\u{1F}';
 
 impl Made {
     /// `prompt` is folded.
-    pub fn new(prompt: String) -> Self {
+    pub fn new(mut prompt: String) -> Self {
+        // One in the text would part it.
+        prompt.retain(|c| !c.is_control());
         Self { any: prompt, named: String::new() }
     }
 
@@ -143,6 +145,7 @@ impl Made {
             Setting::Seed | Setting::Steps | Setting::Cfg | Setting::Size => plain_digits(value),
         };
         // Of a real one all of it. A file made to be large does not fill the memory.
+        let value: String = value.chars().filter(|c| !c.is_control()).collect();
         let value = value.char_indices().nth(1000).map_or(&*value, |(at, _)| &value[..at]);
         let text = if setting.in_any_word() { &mut self.any } else { &mut self.named };
         text.extend(['\n', setting.mark()]);
@@ -212,11 +215,15 @@ impl Word {
                 // One end can be left open, as it is while the range is typed.
                 let (from, to) = match (from.is_empty(), to.is_empty()) {
                     (true, true) => return None,
-                    (_, true) => (number(from), f64::INFINITY),
-                    (true, _) => (0.0, number(to)),
+                    (_, true) => (number(from), Some(f64::INFINITY)),
+                    (true, _) => (Some(0.0), number(to)),
                     _ => (number(from), number(to)),
                 };
-                Word::From(setting, from.min(to), from.max(to))
+                match from.zip(to) {
+                    Some((from, to)) => Word::From(setting, from.min(to), from.max(to)),
+                    // Not a number, which no picture has.
+                    None => Word::From(setting, f64::INFINITY, f64::NEG_INFINITY),
+                }
             }
             Setting::Size => {
                 let (w, h) = digits.split_once(['x', '×', '*']).map_or((&*digits, None), |(w, h)| (w, Some(h)));
@@ -244,9 +251,8 @@ impl Word {
     }
 }
 
-/// The number in `s`. Anything else is none that a picture has.
-fn number(s: &str) -> f64 {
-    s.parse().ok().filter(|n: &f64| n.is_finite()).unwrap_or(-1.0)
+fn number(s: &str) -> Option<f64> {
+    s.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
 /// The most words a search looks for.
@@ -469,6 +475,8 @@ mod tests {
             "steps:2",
             "steps:25-30",
             "steps:abc",
+            "steps:abc-30",
+            "steps:20-abc",
             "steps:-10",
             "cfg:6",
             "cfg:65",
@@ -487,6 +495,17 @@ mod tests {
             assert!(!Query::new(text, true).matches_either(&name, ""), "{text}");
         }
         assert!(Query::new("-model:xl", true).matches_either(&name, ""));
+    }
+
+    /// A sign that parts the settings is none within a prompt or a model's name.
+    #[test]
+    fn control_characters_in_a_prompt_part_nothing() {
+        let mut made = Made::new(fold("owl\u{1F}\u{1}pony snow"));
+        made.add(Setting::Lora, "ink\u{1F}\n\u{1}xl");
+        let made = made.text();
+        let finds = |text: &str| Query::new(text, true).matches_either("", &made);
+        assert!(finds("snow owl lora:ink") && !finds("model:pony") && !finds("model:xl"));
+        assert!(finds("-steps:abc-30"));
     }
 
     #[test]

@@ -387,16 +387,26 @@ pub(crate) fn find_box(file: &(impl Bytes + ?Sized), within: Range<usize>, name:
     let mut at = within.start;
     // Bounded, as a broken file could be all small boxes.
     for _ in 0..256 {
-        let size = u32::from_be_bytes(file.at(at)?) as usize;
-        let kind: [u8; 4] = file.at(at + 4)?;
-        let (head, size) = if size == 1 { (16, u64::from_be_bytes(file.at(at + 8)?) as usize) } else { (8, size) };
-        let end = at.checked_add(size).filter(|&end| size >= head && end <= within.end)?;
+        let (kind, held) = box_at(file, at..within.end)?;
         if kind == *name {
-            return Some(at + head..end);
+            return Some(held);
         }
-        at = end;
+        at = held.end;
     }
     None
+}
+
+/// The name of the box `within` starts with, and what that holds.
+pub(crate) fn box_at(file: &(impl Bytes + ?Sized), within: Range<usize>) -> Option<([u8; 4], Range<usize>)> {
+    let at = within.start;
+    let kind: [u8; 4] = file.at(at.checked_add(4)?)?;
+    let (head, end) = match u32::from_be_bytes(file.at(at)?) as usize {
+        // To the end of what it is in.
+        0 => (8, within.end),
+        1 => (16, at.checked_add(usize::try_from(u64::from_be_bytes(file.at(at + 8)?)).ok()?)?),
+        size => (8, at.checked_add(size)?),
+    };
+    (end <= within.end && at + head <= end).then_some((kind, at + head..end))
 }
 
 /// Where the header of a Fujifilm RAF says its preview is. None for another
