@@ -80,7 +80,11 @@ impl Rosier {
         let (loved, hidden) = (all(&|i| self.lib.is_favorite(i)), all(&|i| self.lib.is_hidden(i)));
         let line = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme::glass_edge());
         let action = |id: &'static str, ic: Icon, name: &'static str, on: bool| {
-            let color = if on { theme::accent() } else { theme::text_dim() };
+            let color = match on {
+                true if matches!(ic, Icon::HeartFill) => theme::heart(),
+                true => theme::accent(),
+                false => theme::text_dim(),
+            };
             identified(id)
                 .flex_none()
                 .flex()
