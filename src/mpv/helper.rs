@@ -426,8 +426,11 @@ mod tests {
 
     use super::*;
 
+    /// Long enough for a helper to start on a CI machine that is busy with everything else.
+    const START: Duration = Duration::from_secs(60);
+
     fn ping(pool: &Pool) -> u32 {
-        assert!(matches!(pool.call(Request::Sleep(0), Duration::from_secs(5)).unwrap(), Some(Reply::Duration(0.0))));
+        assert!(matches!(pool.call(Request::Sleep(0), START).unwrap(), Some(Reply::Duration(0.0))));
         pool.state.lock().unwrap().idle[0].0.child.id()
     }
 
@@ -467,7 +470,7 @@ mod tests {
         let pool = Pool::new(3);
         std::thread::scope(|scope| {
             for _ in 0..3 {
-                scope.spawn(|| pool.call(Request::Sleep(200), Duration::from_secs(5)).unwrap());
+                scope.spawn(|| pool.call(Request::Sleep(200), START).unwrap());
             }
         });
         let pids: Vec<u32> = pool.state.lock().unwrap().idle.iter().map(|(h, _)| h.child.id()).collect();
@@ -500,10 +503,7 @@ mod tests {
             for _ in 0..6 {
                 let pool = &pool;
                 calls.push(scope.spawn(move || {
-                    assert!(matches!(
-                        pool.call(Request::Sleep(30), Duration::from_secs(5)).unwrap(),
-                        Some(Reply::Duration(0.0))
-                    ));
+                    assert!(matches!(pool.call(Request::Sleep(30), START).unwrap(), Some(Reply::Duration(0.0))));
                 }));
             }
             for call in calls {
@@ -519,7 +519,7 @@ mod tests {
     fn spawn_failure_allows_fallback_and_releases_the_reservation() {
         let pool = Pool::new(1);
         let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-helper/rosier");
-        let reply = pool.call_with_executable(Request::Sleep(0), Duration::from_secs(5), || Ok(missing)).unwrap();
+        let reply = pool.call_with_executable(Request::Sleep(0), START, || Ok(missing)).unwrap();
         assert!(reply.is_none(), "only spawn failure requests in-process fallback");
         assert_eq!(pool.state.lock().unwrap().count, 0);
         ping(&pool);
@@ -563,7 +563,7 @@ mod tests {
         }
         let pool = Pool::new(1);
         let pid = ping(&pool);
-        let reply = pool.call(Request::Probe("/no/such/video.webm".into()), Duration::from_secs(5)).unwrap().unwrap();
+        let reply = pool.call(Request::Probe("/no/such/video.webm".into()), START).unwrap().unwrap();
         assert!(reply.result().is_err());
         assert_eq!(ping(&pool), pid, "an ordinary decoder error leaves a usable helper");
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

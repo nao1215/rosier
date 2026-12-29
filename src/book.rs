@@ -72,6 +72,12 @@ pub fn close_unused(now: Instant, shown: &[std::path::PathBuf]) {
     drop(unused);
 }
 
+/// Closes the archives in `dir`, which Windows does not let be renamed before.
+#[cfg(test)]
+pub fn close_in(dir: &Path) {
+    OPEN.lock().unwrap().retain(|o| !o.key.0.starts_with(dir));
+}
+
 /// Takes out of `open` what `close_unused` closes.
 fn take_unused(open: &mut Vec<Opened>, now: Instant, shown: &[std::path::PathBuf]) -> Vec<Opened> {
     let (kept, unused) = std::mem::take(open)

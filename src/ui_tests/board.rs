@@ -838,6 +838,36 @@ fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (of(r).as_ref() == Some(&file)).then_some(())).is_some());
 }
 
+/// A picture on a board of the library that is renamed while its folder is only seen in private
+/// mode keeps the name the board knows. The new one was given in that mode.
+#[gpui::test]
+fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let out = b.root().canonicalize().unwrap().join("Elsewhere");
+    let (old, new) = (out.join("a.png"), out.join("secret.png"));
+    picture(&old, 40, 30, 1);
+    b.h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.indexing)).is_some());
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: old.clone(), page: None }], cx));
+    let of = |r: &Rosier| r.boards.board.item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
+    assert_eq!(b.h.wait_for(of), Some(old.clone()));
+    b.h.update(|r, cx| {
+        let id = r.lib.sources.iter().find(|s| s.path == out).unwrap().id;
+        r.remove_source(id, cx);
+    });
+    assert!(b.h.wait_for(|r| (!r.indexing && r.lib.find(&old).is_none()).then_some(())).is_some());
+    b.h.update(|r, cx| {
+        r.toggle_private(cx);
+        r.dropped(std::slice::from_ref(&out), None, cx);
+    });
+    assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.indexing)).is_some());
+    std::fs::rename(&old, &new).unwrap();
+    b.h.update(|r, cx| r.rescan(cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&new).filter(|_| !r.indexing)).is_some());
+    b.h.update(|r, cx| r.toggle_private(cx));
+    assert_eq!(b.h.wait_for(of), Some(old));
+}
+
 /// Whatever is pressed, dragged and typed, the board stays sound. Its database says
 /// what is on it, all of it undoes to what was there first, and nothing is lost by a
 /// restart.

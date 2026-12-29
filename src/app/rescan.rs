@@ -145,7 +145,9 @@ impl ReadAgain {
             let known: HashSet<PathBuf> = total.renamed.iter().map(|(_, to)| to.clone()).collect();
             let renamed = items.iter().filter(|e| crate::library::kept(e.id) && !known.contains(&e.path));
             let renamed = renamed.filter_map(|e| {
-                let same = |w: &&&Entry| w.same_version(e) || db::same_but_case(&w.path, &e.path);
+                let same = |w: &&&Entry| {
+                    w.same_version(e) || db::same_but_case(&w.path, &e.path) || db::same_set(w.version(), e)
+                };
                 let was = was.get(&e.id).filter(|w| w.path != e.path).filter(same)?;
                 Some((was.path.clone(), e.path.clone()))
             });
@@ -265,8 +267,7 @@ impl Rosier {
         let (lib, gone) = (&self.lib, &total.replaced_ids);
         total.replaced.retain(|p| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id)));
         self.lib.apply_sync(&total);
-        let named = total.renamed.iter().filter(|(_, to)| self.private || !self.in_private_source(to));
-        self.board_follows(&named.cloned().collect::<Vec<_>>());
+        self.board_follows(&total.renamed);
         if let Some(hidden) = &mut self.just_hidden {
             hidden.renamed(&total.renamed);
         }

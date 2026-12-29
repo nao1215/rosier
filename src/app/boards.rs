@@ -690,14 +690,18 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Has the boards follow files that were renamed.
+    /// Has the boards follow files that were renamed. Only private mode's own board takes a
+    /// name given in that mode.
     pub(super) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         if renamed.is_empty() {
             return;
         }
-        let renamed = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
+        let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
+        let renamed: HashMap<&Path, &Path> =
+            all.iter().filter(|(_, to)| !self.in_private_source(to)).map(|(from, to)| (*from, *to)).collect();
+        let shown = if self.boards.private() { &all } else { &renamed };
         let b = &mut self.boards;
-        let shows = b.board.renamed(&renamed);
+        let shows = b.board.renamed(shown);
         let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
         others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(&renamed));
         if shows {
