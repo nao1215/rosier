@@ -159,27 +159,32 @@ pub fn good() -> Rgba {
     pick(rgb(0x5fd39a), rgb(0x1c7f4f))
 }
 
-/// The one accent, rose after the app's name, for selection and favorites.
+/// The one accent, for selection and what is on. It is a blue of one hue, lighter in the
+/// dark scheme and over pictures, where the deep one could not be told from what is behind.
 pub fn accent() -> Rgba {
-    pick(media_accent(), rgb(0xc2335f))
+    pick(media_accent(), rgb(0x2a5caa))
 }
 pub fn accent_hover() -> Rgba {
-    pick(media_accent_hover(), rgb(0xa82a52))
+    pick(media_accent_hover(), rgb(0x1f4a8c))
 }
 /// The accent of marks drawn over pictures, which is the dark scheme's in both.
 pub fn media_accent() -> Rgba {
-    rgb(0xe8678f)
+    if std::env::var_os("ROSIER_ACC").is_some() { rgb(0x2a5caa) } else { rgb(0x588fe4) }
 }
 pub fn media_accent_hover() -> Rgba {
-    rgb(0xf283a6)
+    if std::env::var_os("ROSIER_ACC").is_some() { rgb(0x4772b5) } else { rgb(0x71a4f4) }
 }
-/// Stars of a rating, in warm gold apart from the rose of favorites. They are
+/// The heart of a favorite, over pictures and on the bars.
+pub fn heart() -> Rgba {
+    rgb(0xef4444)
+}
+/// Stars of a rating, in warm gold apart from the red of favorites. They are
 /// drawn over pictures, so they are the same in both schemes.
 pub fn star() -> Rgba {
     rgb(0xf5c451)
 }
 pub fn accent_soft() -> Rgba {
-    pick(rgba(0xe8678f2e), rgba(0xc2335f24))
+    pick(rgba(0x588fe42e), rgba(0x2a5caa24))
 }
 /// Primary button, off-white on dark glass and the reverse on light glass. Its
 /// text is the opposite.

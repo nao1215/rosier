@@ -129,7 +129,7 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<
                 .w(gpui::relative(at(b) - at(a)))
                 .h(px(10.0))
                 .rounded_full()
-                .bg(gpui::rgba(0xe8678fb0)),
+                .bg(gpui::rgba(0x588fe4b0)),
         ),
         _ => None,
     };
@@ -171,7 +171,15 @@ fn bar_toggle(
         .when_some(tip.filter(|_| shown), |d, tip| d.tooltip(crate::ui::tip(t(tip))))
         .when(on, |d| d.bg(gpui::rgba(0xffffff26)))
         .hover(|s| s.bg(gpui::rgba(0xffffff30)))
-        .child(icon(ic, 17.0, if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) }))
+        .child(icon(
+            ic,
+            17.0,
+            match on {
+                true if matches!(ic, Icon::HeartFill) => theme::heart(),
+                true => theme::accent_hover(),
+                false => gpui::rgba(0xffffffd0),
+            },
+        ))
 }
 
 impl Rosier {

@@ -1148,7 +1148,7 @@ fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEnti
     let mark = icon(
         if is_fav { Icon::HeartFill } else { Icon::Heart },
         14.0,
-        if is_fav { theme::media_accent_hover() } else { gpui::rgba(0xffffffe0) },
+        if is_fav { theme::heart() } else { gpui::rgba(0xffffffe0) },
     );
     tile_button(("tile-fav", i), px(8.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
         file,
