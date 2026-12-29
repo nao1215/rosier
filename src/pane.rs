@@ -220,6 +220,8 @@ pub struct Pane {
     /// around in as (V), None when it is flat. `sphere_view` is where the
     /// camera looks.
     pub sphere: Option<crate::sphere::Mode>,
+    /// What the picture on screen says it is of these, whatever V made of it.
+    pub sphere_told: Option<crate::sphere::Mode>,
     pub sphere_view: crate::sphere::View,
     /// The mode the video's name gives only weakly, with the degrees it says.
     /// It is taken at the first frame, if the video has the shape for it.
@@ -564,6 +566,7 @@ impl Pane {
             detail_busy: false,
             detail_again: false,
             sphere: None,
+            sphere_told: None,
             sphere_view: crate::sphere::View::default(),
             sphere_named: None,
             sphere_image: None,
@@ -837,7 +840,7 @@ impl Pane {
             && !self.is_ready(entry)
         {
             let r = Ready {
-                sphere: None,
+                sphere: self.sphere_told,
                 complete: true,
                 first_missing: false,
                 entry,
@@ -859,7 +862,7 @@ impl Pane {
         self.detail_again = false;
         gone.extend(self.detail.take().map(|v| v.0));
         // Each item says for itself whether it is a sphere.
-        self.sphere = None;
+        (self.sphere, self.sphere_told) = (None, None);
         self.sphere_view = crate::sphere::View::default();
         self.sphere_named = None;
         self.sphere_busy = false;

@@ -83,6 +83,8 @@ impl Rosier {
             }
         }
         self.scheme_choice = to.light;
+        // A picture for the lock screen that is still read is not to come after this.
+        self.lock_pick += 1;
         if now.crop_margins != to.crop_margins {
             self.toggle_crop(cx);
         }

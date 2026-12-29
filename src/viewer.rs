@@ -662,6 +662,7 @@ impl Rosier {
         let detect =
             pane.shown != Some(r.entry) && pane.sphere.is_none() && pane.book.is_none() && pane.layout.is_none();
         pane.shown = Some(r.entry);
+        pane.sphere_told = r.sphere.or(pane.sphere_told);
         pane.decoded_long = r.long;
         pane.frame_long = r.long;
         pane.full = r.full;

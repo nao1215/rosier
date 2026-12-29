@@ -1801,3 +1801,28 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     let now = h.wait_for(shape).unwrap();
     assert_eq!(now.width > now.height, was.width < was.height);
 }
+
+/// A panorama stepped back to is one still.
+#[gpui::test]
+fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h.read(|r| r.lib.sources[0].path.join("round"));
+    let wide = dir.join("a.jpg");
+    picture(&wide, 400, 200, 1);
+    picture(&dir.join("b.jpg"), 40, 40, 1);
+    let mut bytes = std::fs::read(&wide).unwrap();
+    let told = b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta GPano:ProjectionType=\"equirectangular\"/>";
+    let len = u16::try_from(told.len() + 2).unwrap().to_be_bytes();
+    bytes.splice(2..2, [&[0xff, 0xe1][..], &len, told].concat());
+    std::fs::write(&wide, bytes).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&wide).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    let round = |r: &Rosier| r.panes[0].sphere.is_some().then_some(());
+    assert!(h.wait_for(round).is_some(), "it is no panorama");
+    h.keys("right");
+    assert!(h.wait_for(|r| (round(r).is_none() && r.panes[0].frame.is_some()).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    h.keys("left");
+    assert!(h.wait_for(round).is_some(), "flat");
+}

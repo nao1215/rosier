@@ -745,6 +745,29 @@ fn a_new_folder_shows_before_the_others_are_read_again(cx: &mut TestAppContext) 
     assert!(h.read(|r| r.lib.find(&new).is_some()));
 }
 
+/// A folder hidden while the folders are read again stays hidden when that read ends.
+#[gpui::test]
+fn a_folder_hidden_during_a_rescan_stays_hidden(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let file = trip.join("img_2.jpg");
+    let (open, gate) = async_channel::bounded(1);
+    h.update(|r, _| r.test_gates.insert("folders", gate));
+    picture(&trip.join("late.jpg"), 20, 20, 1);
+    h.update(|r, cx| r.rescan(cx));
+    // The read is over, and what it found waits.
+    let db = h.read(|r| r.db_path.clone());
+    let read = || crate::db::present_items(&crate::db::open(&db).unwrap()).unwrap();
+    assert!(h.wait_for(|_| read().iter().any(|e| e.path.ends_with("late.jpg")).then_some(())).is_some());
+    std::thread::sleep(Duration::from_millis(100));
+    h.update(|r, cx| r.set_hidden(trip.clone(), true, cx));
+    assert!(h.wait_for(|r| r.lib.find(&file).is_none().then_some(())).is_some());
+    drop(open);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.read(|r| r.lib.find(&file).is_none()), "it came back");
+}
+
 /// A new file that another rosier on the same library put in the index
 /// first shows here too (#308).
 #[gpui::test]
