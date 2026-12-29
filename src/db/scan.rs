@@ -21,6 +21,8 @@ pub struct SyncStats {
     /// Files deleted while their folder was there and made again under the
     /// same name. Their turns and bookmarks are forgotten with them.
     pub replaced: Vec<PathBuf>,
+    /// The paths where a deleted file was that another one was moved to.
+    pub moved_onto: Vec<PathBuf>,
     /// The ids of the files `replaced` dropped. SQLite may give the new
     /// file the same id, so what is kept in memory by id is dropped too.
     pub replaced_ids: Vec<i64>,
@@ -49,6 +51,7 @@ impl SyncStats {
             missing,
             unreadable,
             replaced,
+            moved_onto,
             replaced_ids,
             renamed,
             renamed_folders,
@@ -61,6 +64,7 @@ impl SyncStats {
         self.missing += missing;
         self.unreadable += unreadable;
         self.replaced.extend(replaced);
+        self.moved_onto.extend(moved_onto);
         self.replaced_ids.extend(replaced_ids);
         self.renamed.extend(renamed);
         self.renamed_folders.extend(renamed_folders);
@@ -596,7 +600,7 @@ fn note_found(
         {
             if let Some((id, ..)) = found {
                 super::forget_replaced(tx, id, &e.path)?;
-                stats.replaced.push(e.path.clone());
+                stats.moved_onto.push(e.path.clone());
                 stats.replaced_ids.push(id);
             }
             let from = blob_path(old.clone());
@@ -912,7 +916,7 @@ mod tests {
         drop(tx);
         let stats = sync_source(&mut c, &src).unwrap();
         assert_eq!((stats.renamed.len(), stats.added), (1, 0), "{stats:?}");
-        assert_eq!(stats.replaced, [root.join("B/photo.jpg")]);
+        assert_eq!(stats.moved_onto, [root.join("B/photo.jpg")]);
         assert_eq!(id(&c, "B/photo.jpg"), Some(moves));
         assert_eq!(crate::db::ratings(&c).unwrap(), HashMap::from([(moves, 5)]));
     }

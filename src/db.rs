@@ -744,18 +744,11 @@ pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
     Ok(())
 }
 
-/// The same, but for the tags another rosier made in private mode. `own` are those of this
-/// one.
-pub fn tags_here(conn: &Connection, own: &[String]) -> Result<HashMap<String, HashSet<i64>>> {
-    let mut all = tags(conn)?;
+/// The names of the tags made in private mode, by whichever rosier.
+pub fn private_tags(conn: &Connection) -> Result<HashSet<String>> {
     let mut st = conn.prepare("SELECT name FROM tag WHERE private")?;
-    for name in st.query_map([], |r| r.get::<_, String>(0))? {
-        let name = name?;
-        if !own.contains(&name) {
-            all.remove(&name);
-        }
-    }
-    Ok(all)
+    let names = st.query_map([], |r| r.get(0))?;
+    Ok(names.collect::<Result<_, _>>()?)
 }
 
 /// The files of every tag, by its name.
@@ -829,37 +822,68 @@ pub fn searches(conn: &Connection) -> Result<Vec<crate::saved::Search>> {
     Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect())
 }
 
+/// Makes `change` to the searches. Another rosier can have kept another search under the
+/// name meanwhile. Both stay, as nobody was asked, and the later one has a number after its
+/// name.
 pub fn change_searches(conn: &Connection, change: &crate::saved::Change) -> Result<()> {
-    use crate::saved::Change;
-    match change {
-        // Another rosier can have kept another search under the name meanwhile. Both stay, as
-        // nobody was asked.
-        Change::New(s) => {
-            let same = "SELECT text = ?2 AND kind = ?3 AND orientation = ?4 FROM search WHERE name = ?1";
-            let mut same = conn.prepare(same)?;
-            let mut there = |name: &str| {
-                let what = params![name, s.text, s.kind as i64, s.orientation as i64];
-                same.query_row(what, |r| r.get::<_, bool>(0)).optional()
-            };
-            let mut name = s.name.clone();
-            for n in 2.. {
-                match there(&name)? {
-                    Some(true) => return Ok(()),
-                    Some(false) => name = format!("{} {n}", s.name),
-                    None => break,
-                }
+    use crate::saved::{Change, Search};
+    let of = |s: &Search| (s.text.clone(), s.kind as i64, s.orientation as i64);
+    // The one row `s` is, by its name or the one with a number.
+    let row = |s: &Search| -> Result<Option<i64>> {
+        let (text, kind, orientation) = of(s);
+        let mut st = conn.prepare(
+            "SELECT rowid, name FROM search WHERE text = ?1 AND kind = ?2 AND orientation = ?3 ORDER BY name <> ?4, rowid",
+        )?;
+        let rows =
+            st.query_map(params![text, kind, orientation, s.name], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (id, name) = row?;
+            let number = name.strip_prefix(s.name.as_str());
+            let numbered = |n: &str| n.strip_prefix(' ').is_some_and(|n| n.parse::<u32>().is_ok());
+            if number.is_some_and(|n| n.is_empty() || numbered(n)) {
+                return Ok(Some(id));
             }
-            conn.execute(
-                "INSERT INTO search (name, text, kind, orientation, used) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![name, s.text, s.kind as i64, s.orientation as i64, s.used],
-            )?
         }
-        Change::Rename { from, to } => {
-            conn.execute("UPDATE OR IGNORE search SET name = ?2 WHERE name = ?1", [from, to])?
-        }
-        Change::Used(name, at) => conn.execute("UPDATE search SET used = ?2 WHERE name = ?1", params![name, at])?,
-        Change::Delete(name) => conn.execute("DELETE FROM search WHERE name = ?1", [name])?,
+        Ok(None)
     };
+    // `name`, with a number if another has it.
+    let free = |name: &str, but: Option<i64>| -> Result<String> {
+        let mut st = conn.prepare("SELECT 1 FROM search WHERE name = ?1 AND rowid IS NOT ?2")?;
+        let mut new = name.to_string();
+        for n in 2.. {
+            if !st.exists(params![new, but])? {
+                break;
+            }
+            new = format!("{name} {n}");
+        }
+        Ok(new)
+    };
+    match change {
+        Change::New(s) => {
+            if row(s)?.is_none() {
+                let (text, kind, orientation) = of(s);
+                conn.execute(
+                    "INSERT INTO search (name, text, kind, orientation, used) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![free(&s.name, None)?, text, kind, orientation, s.used],
+                )?;
+            }
+        }
+        Change::Rename { search, to } => {
+            if let Some(id) = row(search)? {
+                conn.execute("UPDATE search SET name = ?2 WHERE rowid = ?1", params![id, free(to, Some(id))?])?;
+            }
+        }
+        Change::Used(s, at) => {
+            if let Some(id) = row(s)? {
+                conn.execute("UPDATE search SET used = ?2 WHERE rowid = ?1", params![id, at])?;
+            }
+        }
+        Change::Delete(s) => {
+            if let Some(id) = row(s)? {
+                conn.execute("DELETE FROM search WHERE rowid = ?1", [id])?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -2313,9 +2337,9 @@ mod tests {
             change_searches(&c, &Change::New(s.clone())).unwrap();
         }
         assert_eq!(searches(&c).unwrap(), all);
-        change_searches(&c, &Change::Rename { from: "a".into(), to: "z".into() }).unwrap();
-        change_searches(&c, &Change::Used("b".into(), 9)).unwrap();
-        change_searches(&c, &Change::Delete("c".into())).unwrap();
+        change_searches(&c, &Change::Rename { search: all[0].clone(), to: "z".into() }).unwrap();
+        change_searches(&c, &Change::Used(all[1].clone(), 9)).unwrap();
+        change_searches(&c, &Change::Delete(all[2].clone())).unwrap();
         (all[0].name, all[1].used) = ("z".into(), 9);
         all.remove(2);
         let mut now = searches(&c).unwrap();
@@ -2435,17 +2459,11 @@ mod tests {
         let tag = |name: &str, private| crate::tags::Change::New { name: name.into(), private };
         change_tags(&c, &tag("owl", false)).unwrap();
         change_tags(&c, &tag("secret", true)).unwrap();
-        let names = |own: &[String]| {
-            let mut names: Vec<_> = tags_here(&c, own).unwrap().into_keys().collect();
-            names.sort();
-            names
-        };
-        assert_eq!(names(&[]), ["owl"]);
-        assert_eq!(names(&["secret".into()]), ["owl", "secret"]);
+        assert_eq!(private_tags(&c).unwrap(), HashSet::from(["secret".to_string()]));
         // Made here too, it stays when the other one quits.
         change_tags(&c, &tag("secret", false)).unwrap();
         forget_private_tag(&c, "secret").unwrap();
-        assert_eq!(names(&[]), ["owl", "secret"]);
+        assert!(private_tags(&c).unwrap().is_empty() && tags(&c).unwrap().contains_key("secret"));
 
         let kept = |name: &str, text: &str| Search {
             name: name.into(),
@@ -2459,10 +2477,15 @@ mod tests {
         keep(kept("Print", "model:bear"));
         // Tried again after a failure.
         keep(kept("Print", "model:owl"));
-        change_searches(&c, &crate::saved::Change::Rename { from: "Print 2".into(), to: "Print".into() }).unwrap();
+        let change = |change| change_searches(&c, &change).unwrap();
+        change(crate::saved::Change::Rename { search: kept("Print 2", "model:bear"), to: "Print".into() });
         let mut all: Vec<_> = searches(&c).unwrap().into_iter().map(|s| (s.name, s.text)).collect();
         all.sort();
         assert_eq!(all, [("Print".into(), "model:owl".into()), ("Print 2".to_string(), "model:bear".to_string())]);
+        // The rosier that kept the second one knows it as "Print".
+        change(crate::saved::Change::Delete(kept("Print", "model:bear")));
+        let left: Vec<_> = searches(&c).unwrap().into_iter().map(|s| s.text).collect();
+        assert_eq!(left, ["model:owl"]);
     }
 
     /// A new file never gets the number of one that went. Another rosier that

@@ -265,7 +265,9 @@ impl Rosier {
         }
         // A file read in since under that name may have marks of its own.
         let (lib, gone) = (&self.lib, &total.replaced_ids);
-        total.replaced.retain(|p| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id)));
+        let old = |p: &PathBuf| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id));
+        total.replaced.retain(old);
+        total.moved_onto.retain(old);
         self.lib.apply_sync(&total);
         self.board_follows(&total.renamed);
         if let Some(hidden) = &mut self.just_hidden {

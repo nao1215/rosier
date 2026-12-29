@@ -718,6 +718,7 @@ impl BoardView {
                     .max_w_full()
                     .max_h_full()
                     .overflow_y_scroll()
+                    .track_scroll(&self.help_scroll)
                     .child(crate::ui_help::key_columns(keys, wide + 20.0)),
             )
     }

@@ -119,7 +119,7 @@ impl Rosier {
         self.read_shapes(cx);
         self.keys_back = true;
         if !self.private {
-            self.change_searches(Change::Used(s.name, super::now_secs() * 1000));
+            self.change_searches(Change::Used(s, super::now_secs() * 1000));
         }
         cx.notify();
     }
@@ -175,7 +175,10 @@ impl Rosier {
             return self.flash_note(i18n::tf("keep.taken", &[("name", name)]), cx);
         }
         let change = match from {
-            Some(from) => Change::Rename { from, to: name },
+            Some(from) => match self.lib.searches.all().iter().find(|s| s.name == from).cloned() {
+                Some(search) => Change::Rename { search, to: name },
+                None => return,
+            },
             None => {
                 let (text, kind, orientation) = self.searches_now(cx);
                 Change::New(Search { name, text, kind, orientation, used: super::now_secs() * 1000 })
@@ -188,7 +191,9 @@ impl Rosier {
     pub(crate) fn delete_search(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.keeping.sure.as_deref() == Some(name) {
             self.keeping.sure = None;
-            self.change_searches(Change::Delete(name.into()));
+            if let Some(search) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() {
+                self.change_searches(Change::Delete(search));
+            }
         } else {
             self.keeping.sure = Some(name.into());
         }
