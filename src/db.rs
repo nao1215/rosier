@@ -219,6 +219,8 @@ CREATE TABLE IF NOT EXISTS playlist_item (
 -- Deleting an item looks its rows here up by item alone. Without this, a
 -- folder taken out read every favorite once per file in it.
 CREATE INDEX IF NOT EXISTS playlist_item_item ON playlist_item(item_id);
+-- A folder renamed looks each of its files up on the boards.
+CREATE INDEX IF NOT EXISTS board_item_path ON board_item(path);
 ";
 
 /// Opens the database at `path`, creating it and its tables if needed.

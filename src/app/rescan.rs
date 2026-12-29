@@ -131,7 +131,10 @@ impl ReadAgain {
             let known: HashSet<PathBuf> = total.replaced.iter().cloned().collect();
             let new: HashMap<&std::path::Path, &Entry> =
                 items.iter().filter(|e| !was.contains_key(&e.id)).map(|e| (e.path.as_path(), e)).collect();
-            for w in entries.iter().filter(|w| crate::library::kept(w.id) && !known.contains(&w.path)) {
+            // One with its own number still has another name, not another file.
+            let ids: HashSet<i64> = items.iter().map(|e| e.id).collect();
+            let went = |w: &&Entry| crate::library::kept(w.id) && !known.contains(&w.path) && !ids.contains(&w.id);
+            for w in entries.iter().filter(went) {
                 if new.get(w.path.as_path()).is_some_and(|e| !w.same_version(e)) {
                     total.replaced_ids.push(w.id);
                     total.replaced.push(w.path.clone());
@@ -262,7 +265,8 @@ impl Rosier {
         let (lib, gone) = (&self.lib, &total.replaced_ids);
         total.replaced.retain(|p| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id)));
         self.lib.apply_sync(&total);
-        self.board_follows(&total.renamed);
+        let named = total.renamed.iter().filter(|(_, to)| self.private || !self.in_private_source(to));
+        self.board_follows(&named.cloned().collect::<Vec<_>>());
         if let Some(hidden) = &mut self.just_hidden {
             hidden.renamed(&total.renamed);
         }

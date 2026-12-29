@@ -7,6 +7,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::library::PaneSource;
+use crate::media::Entry;
 use crate::pane::{BackAt, Pane};
 use crate::render_images::drop_images;
 
@@ -34,8 +35,8 @@ pub(crate) struct JustHidden {
     files: Vec<PathBuf>,
     /// The lists they were in, that of the pane it was on screen in first.
     queues: Vec<Queue>,
-    /// Where the pane was in the file.
-    place: Option<BackAt>,
+    /// Where the pane was in the file, as that was then.
+    place: Option<(Entry, BackAt)>,
     at: Instant,
 }
 
@@ -201,7 +202,8 @@ impl Rosier {
         }
         // Where a video stopped is kept with it.
         self.note_video_places();
-        let place = self.panes[ix].place_in(self.lib.path(i).map(Path::to_path_buf));
+        let file = self.lib.entries[i].clone();
+        let place = self.panes[ix].place_in(Some(file.path.clone())).map(|place| (file, place));
         let mut files: Vec<usize> =
             self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
@@ -364,8 +366,9 @@ impl Rosier {
             p.replace_items(items, order, at, true, Some);
             if back && files[0].is_some() {
                 p.shown = None;
-                let path = files[0].and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
-                p.back_at = last.place.clone().zip(path).map(|(place, path)| BackAt { path, ..place });
+                let now = files[0].and_then(|i| self.lib.entries.get(i));
+                let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
+                p.back_at = place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() });
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
             } else {
