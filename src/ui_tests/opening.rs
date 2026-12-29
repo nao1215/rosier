@@ -333,6 +333,36 @@ fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
     assert!(shown.is_some(), "the new file opens with its folder");
 }
 
+/// Two files opened one after the other from a folder both stay when the read for the first
+/// ends last.
+#[gpui::test]
+fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    let out = h._dir.0.canonicalize().unwrap().join("Downloads");
+    let (a, b) = (out.join("a.png"), out.join("b.png"));
+    picture(&a, 20, 20, 1);
+    let (open, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, cx| {
+        r.test_gates.insert("library", gate);
+        r.dropped(std::slice::from_ref(&a), None, cx);
+    });
+    let shows =
+        |r: &Rosier, file: &Path| (r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(file)).then_some(());
+    let took = |r: &Rosier| (!r.test_gates.contains_key("library") && !r.looks_at_drops()).then_some(());
+    assert!(h.wait_for(took).is_some());
+    std::thread::sleep(Duration::from_millis(200));
+    picture(&b, 20, 20, 2);
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&b), None, cx));
+    assert!(h.wait_for(|r| shows(r, &b)).is_some());
+    drop(open);
+    h.settle();
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    h.settle();
+    assert!(h.read(|r| shows(r, &b).is_some()), "the pane went back");
+    assert!(h.read(|r| r.lib.find(&a).is_some() && r.lib.find(&b).is_some()));
+}
+
 /// A library tile opened after a file was dropped from outside, but before the
 /// dropped file's folder is read, stays.
 #[gpui::test]

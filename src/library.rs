@@ -1069,10 +1069,12 @@ impl Library {
         self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
     }
 
-    /// Whether the file `e` was written over since. What is in no list (a page
-    /// of a book) was not.
+    /// Whether the file `e`, or the book it is a page of, was written over since.
+    /// What is in no list was not.
     pub fn rewritten(&self, e: &Entry) -> bool {
-        self.find(&e.path).is_some_and(|i| !self.entries[i].same_version(e))
+        let book = |p: &Path| (media::kind_of(p) == Some(Kind::Book)).then(|| self.find(p)).flatten();
+        let at = self.find(&e.path).or_else(|| e.path.ancestors().skip(1).find_map(book));
+        at.is_some_and(|i| !self.entries[i].same_version(e))
     }
 
     /// As `unchanged`, also under a name that changed in case only. It is for

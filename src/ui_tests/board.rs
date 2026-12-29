@@ -801,6 +801,43 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     assert_eq!((now.x, now.y, now.w), (items[0].x, items[0].y, items[0].w));
 }
 
+/// Of two files chosen one after the other in place of a missing one the last shows, though the
+/// first is read later.
+#[gpui::test]
+fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let dir = crate::media::canonical_or_original(&b.root().join("Pictures"));
+    let [file, first, last] = ["gone.png", "first.png", "last.png"].map(|name| dir.join(name));
+    for (k, f) in [&file, &first, &last].into_iter().enumerate() {
+        picture(f, 40, 30, k as u8);
+    }
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], cx));
+    assert!(b.h.wait_for(|r| r.boards.board.item(1).map(|_| ())).is_some());
+    let (open, gate) = async_channel::bounded::<()>(1);
+    b.h.update(|r, cx| {
+        let turn = r.boards.turn;
+        r.test_gates.insert("board file", gate);
+        r.board_file_found((1, turn), &first, cx);
+        r.board_file_found((1, turn), &last, cx);
+    });
+    let of = |r: &Rosier| r.boards.board.item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
+    assert!(b.h.wait_for(|r| (of(r).as_ref() == Some(&last)).then_some(())).is_some());
+    // The other way round, the first read comes while the last is still read.
+    let (late, gate) = async_channel::bounded::<()>(1);
+    b.h.update(|r, cx| {
+        let turn = r.boards.turn;
+        r.board_file_found((1, turn), &first, cx);
+        r.test_gates.insert("board file", gate);
+        r.board_file_found((1, turn), &file, cx);
+    });
+    drop(open);
+    b.h.settle();
+    std::thread::sleep(Duration::from_millis(100));
+    b.h.settle();
+    drop(late);
+    assert!(b.h.wait_for(|r| (of(r).as_ref() == Some(&file)).then_some(())).is_some());
+}
+
 /// Whatever is pressed, dragged and typed, the board stays sound. Its database says
 /// what is on it, all of it undoes to what was there first, and nothing is lost by a
 /// restart.

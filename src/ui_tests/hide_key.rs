@@ -26,6 +26,31 @@ fn delete_hides_the_picture_and_goes_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].items.len()), list.len() - 1);
 }
 
+/// A picture renamed in case only after it was hidden comes back with the undo.
+#[gpui::test]
+fn a_hidden_picture_renamed_in_case_comes_back(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_1.jpg");
+    assert!(h.wait_for(|r| r.mark_target(0)).is_some());
+    let old = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
+    let new = old.with_file_name("IMG_1.jpg");
+    h.keys("delete");
+    h.settle();
+    h.update(|r, _| r.hold_rescans = true);
+    std::fs::rename(&old, &new).unwrap();
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
+    assert_eq!(found.renamed.len(), 1);
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let i = h.wait_for(|r| r.lib.find(&new).filter(|_| !r.indexing)).unwrap();
+    assert!(h.read(|r| r.lib.is_hidden(i)));
+    h.keys("secondary-z");
+    assert!(h.read(|r| !r.lib.is_hidden(r.lib.find(&new).unwrap())));
+}
+
 /// The filmstrip would cover the note, and moving to its button brings the bars
 /// up.
 #[gpui::test]

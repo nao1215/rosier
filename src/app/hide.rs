@@ -37,6 +37,17 @@ pub(crate) struct JustHidden {
     at: Instant,
 }
 
+impl JustHidden {
+    /// Has the undo find the files under the names `renamed` gave them.
+    pub(super) fn renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        for file in &mut self.files {
+            if let Some((_, to)) = renamed.iter().find(|(from, _)| from == file) {
+                file.clone_from(to);
+            }
+        }
+    }
+}
+
 /// Where the hidden files were in the list of a pane.
 struct Queue {
     /// The pane's place in the split (see `Pane::place`), as its number changes

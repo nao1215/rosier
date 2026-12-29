@@ -80,6 +80,10 @@ impl Rosier {
         }
         // The board waits for it, also with its window closed.
         self.boards.measuring += 1;
+        let latest = self.boards.relinks.entry(id).or_default();
+        *latest += 1;
+        let this_one = *latest;
+        let gate = self.gate_once("board file");
         cx.spawn(async move |this, cx| {
             let is_book = media::kind_of(&source.path) == Some(Kind::Book);
             let fits = is_book == source.page.is_some();
@@ -88,11 +92,13 @@ impl Rosier {
                 fits.then(|| of.measured(own.as_deref(), &Default::default())).flatten()
             });
             let found = found.await;
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.boards.measuring -= 1;
-                // Another file was found for it meanwhile.
+                // Another file was found for it meanwhile, or chosen and is still read.
                 let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
-                if this.boards.turn != turn || now != Some(&was) {
+                let latest = this.boards.relinks.get(&id) == Some(&this_one);
+                if this.boards.turn != turn || now != Some(&was) || !latest {
                     return;
                 }
                 let Some(found) = found else { return this.board_note("board.unreadable", cx) };
