@@ -1013,7 +1013,8 @@ impl Rosier {
             return self.open_tile(file, cx);
         }
         self.selected = self.lib.find(file);
-        self.selected_first = false;
+        // The last one taken out again keeps the frame, and is not chosen by it.
+        self.selected_first = self.tiles_picked.is_empty();
         cx.notify();
     }
 
