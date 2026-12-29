@@ -76,6 +76,8 @@ impl Rosier {
         self.folder_menu.is_some()
             || self.filter_menu.is_some()
             || self.recent_menu.is_some()
+            || self.tagging.open
+            || self.tagging.menu.is_some()
             || self.top_more
             || of_pane
     }
@@ -93,6 +95,7 @@ impl Rosier {
             self.pane_menu = None;
             self.layout_open = false;
         }
+        self.settle_tagging();
         // What came after a video or an animation may need no "…".
         self.pane_menu.take_if(|(ix, menu)| {
             *menu == PaneMenu::More && !self.panes.get(*ix).is_some_and(crate::ui_controls::bar_has_more)
@@ -108,6 +111,7 @@ impl Rosier {
         self.folder_menu = None;
         self.filter_menu = None;
         self.recent_menu = None;
+        self.tagging.close();
         self.layout_open = false;
         self.pane_menu = None;
         self.top_more = false;

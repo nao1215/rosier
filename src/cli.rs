@@ -575,6 +575,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                 "favorites",
                 "watch_records",
                 "heat_records",
+                "tagged",
                 "hidden",
                 "dry_run",
             ]);

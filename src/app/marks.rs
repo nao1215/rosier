@@ -258,7 +258,7 @@ impl Rosier {
     /// The RAW files of the JPEG at `i` while they are one tile. What is marked
     /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
     /// that file.
-    fn raws_with(&self, i: usize) -> Vec<usize> {
+    pub(super) fn raws_with(&self, i: usize) -> Vec<usize> {
         let alone = !self.query.is_empty() && !self.stacks.has_raw(i) && self.shown.contains(&self.stacks.tile_of(i));
         if self.settings.raw_with_jpeg && !alone { self.lib.raws_beside(i) } else { Vec::new() }
     }

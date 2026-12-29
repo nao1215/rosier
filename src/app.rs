@@ -31,6 +31,7 @@ mod rescan;
 mod restore;
 mod sidebar;
 mod split;
+pub(crate) mod tags;
 pub(crate) mod tile_play;
 mod tiles;
 mod writer;
@@ -49,6 +50,7 @@ use crate::queue::Rng;
 use crate::render_images::{swap_image, to_render_image};
 use crate::session::Session;
 use crate::thumbcache::{self, ThumbCache};
+use crate::ui_tags::Room;
 use crate::video::Msg;
 use crate::viewer::loupe::HeldBy;
 use crate::{db, desktop, grid, i18n, pip, session, theme, thumbpool, ui, watch};
@@ -249,6 +251,7 @@ pub(crate) enum Mark {
     Rating(i64, u8),
     Favorite(i64, bool),
     Hidden(i64, bool),
+    Tag(crate::tags::Change),
     /// Where a video stopped, and how long it is.
     Watch(i64, db::Watch),
     /// A video or book is not finished after all.
@@ -371,7 +374,8 @@ impl Mark {
             | Self::Watch(id, _)
             | Self::Unfinished(id)
             | Self::Heat(id, _)
-            | Self::Loop(id, _) => Some(*id),
+            | Self::Loop(id, _)
+            | Self::Tag(crate::tags::Change::Put { id, .. }) => Some(*id),
             _ => None,
         }
     }
@@ -520,6 +524,7 @@ pub struct Rosier {
     /// The tiles picked with Ctrl or Shift, by their files, and the one a range begins
     /// at. They are dragged to the board together.
     pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
+    pub(crate) tagging: tags::Tagging,
     pub(crate) tiles_from: Option<PathBuf>,
     /// Where the pointer was pressed on a tile.
     pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
@@ -947,6 +952,7 @@ impl Rosier {
             sidebar_shown: theme::SIDEBAR_W,
             sidebar_drag: None,
             tiles_picked: Default::default(),
+            tagging: Default::default(),
             tiles_from: None,
             tile_pressed_at: Default::default(),
             sidebar_pull: theme::SIDEBAR_W,
@@ -1661,13 +1667,36 @@ impl Rosier {
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        if !self.private_sources.is_empty() && !std::mem::replace(&mut self.private_forgotten, true) {
+        if (self.private || !self.private_sources.is_empty()) && !std::mem::replace(&mut self.private_forgotten, true) {
             self.save(Mark::ForgetPrivate(self.private_sources.clone()));
         }
     }
 
     fn current_path(&self, p: &Pane) -> Option<PathBuf> {
         p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
+    }
+
+    /// The actions for the tiles chosen as the title bar has them, with where they begin and
+    /// what gives way to them.
+    fn chosen_in_titlebar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (f32, Option<Room>, Option<gpui::AnyElement>) {
+        if self.screen != Screen::Browse {
+            return (0.0, None, None);
+        }
+        // Over the tiles, unless that leaves too little. The system's own buttons are first on
+        // macOS.
+        let first = if cfg!(target_os = "macos") { 84.0 } else { 12.0 };
+        let over = if self.sidebar_drawn() { self.sidebar_shown + 2.0 * theme::GUTTER + 4.0 } else { first };
+        let (all, panels) = (f32::from(window.viewport_size().width), ui::titlebar_side(true));
+        let row = |left: f32, cx: &mut Context<Self>| Some((left, self.chosen_row(all - left, panels, cx)?));
+        let found = row(over.max(first), cx).filter(|(_, (room, _))| matches!(room, Room::Names | Room::Icons));
+        match found.or_else(|| row(first, cx)) {
+            Some((left, (room, row))) => (left, Some(room), Some(row)),
+            None => (0.0, None, None),
+        }
     }
 
     pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
@@ -2723,12 +2752,14 @@ impl Render for Rosier {
             // The library's backdrop reaches under the title bar.
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
-                let search = browse.then(|| self.search.clone().into_any_element());
-                let panels = browse.then(|| self.panel_buttons(cx));
+                let (left, room, chosen) = self.chosen_in_titlebar(window, cx);
+                let as_box = !matches!(room, Some(Room::SearchIcon | Room::Alone));
+                let search = browse.then(|| (self.search_in(room, cx), as_box));
+                let panels = browse.then(|| self.panel_buttons(cx)).filter(|_| room != Some(Room::Alone));
                 ui::titlebar(
                     window,
                     browse,
-                    self.title(),
+                    chosen.map_or_else(|| ui::Name::Of(self.title()), |row| ui::Name::Instead(row, left)),
                     search,
                     panels,
                     cx.listener(|this, _, _, cx| this.toggle_help(cx)),

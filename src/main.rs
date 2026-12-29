@@ -81,6 +81,7 @@ mod sphere;
 mod stacks;
 mod strip;
 #[cfg(test)]
+mod tags;
 mod test_dir;
 #[cfg(test)]
 mod test_tiff;
@@ -113,6 +114,7 @@ mod ui_secret;
 mod ui_settings;
 mod ui_sidebar;
 mod ui_split;
+mod ui_tags;
 #[cfg(test)]
 mod ui_tests;
 mod video;

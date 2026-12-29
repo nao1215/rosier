@@ -251,6 +251,7 @@ impl Rosier {
             self.follow_in_pane(ix, &old, was, cx);
         }
         self.leave_gone_folder();
+        self.leave_gone_tag();
         // The folder the keys are on may have gone, or been hidden.
         self.settle_side_cursor();
         self.recompute_shown();

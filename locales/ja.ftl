@@ -442,3 +442,16 @@ board-folder = 画像のフォルダを開く
 board-outside = ライブラリにありません
 board-play = 再生・一時停止
 board-sound = 音
+
+chosen-count = { $n } 件を選択
+chosen-none = 選択を解除
+side-tags = タグ
+tag-all = すべて
+tag-new = 新しいタグ
+tag-name = タグの名前
+tag-taken = 「{ $name }」というタグはもうあります
+tag-delete = 削除
+tag-delete-sure = 本当に削除
+help-choose = 複数選ぶ
+help-choose-range = そこまでまとめて選ぶ
+key-click = クリック

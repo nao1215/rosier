@@ -79,6 +79,8 @@ impl Rosier {
                 open: self.open_folders.contains(&f.path),
             }));
         }
+        let tags = self.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
+        rows.extend(tags.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
         rows
     }
 
