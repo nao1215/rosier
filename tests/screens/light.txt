@@ -35,6 +35,7 @@ samesecond samesecond
 scroll scroll
 session resume-library
 settings settings
+several several
 titlebar titlebar
 turn turn
 video video

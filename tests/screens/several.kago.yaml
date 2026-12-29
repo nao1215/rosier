@@ -1,18 +1,12 @@
-# Several pictures given at once (chosen in a file manager, or on the command
-# line) from different folders, one of them in the library. They are a list of
-# their own, in the library's order, and the arrow keys go through them alone.
+# Choosing several files in the library, marking them together, and the user's own tags.
+#
+# The library has four columns of tiles, in the middle of which x is 391, 640, 889 and 1138.
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
   name: several
 app:
-  command: >-
-    set -e;
-    mkdir -p "${workdir}/one" "${workdir}/two";
-    cp "${specdir}/library/pic_00.jpg" "${specdir}/library/pic_05.jpg" "${workdir}/one/";
-    cp "${specdir}/library/pic_07.jpg" "${specdir}/library/pic_09.jpg" "${workdir}/two/";
-    "${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null;
-    exec "${env:ROSIER_BIN}" "${workdir}/two/pic_07.jpg" "${workdir}/one/pic_05.jpg" "${workdir}/lib/a.jpg"
+  command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
   size: [1280, 800]
   timeout: 60s
@@ -22,37 +16,76 @@ app:
     LANGUAGE: en
     ROSIER_DB: '${workdir}/data/rosier.db'
     ROSIER_BUSY_FILE: '${workdir}/busy'
-    ROSIER_CONTROLS_IDLE_MS: '6000'
     ROSIER_SERIAL_THUMBS: '1'
     ROSIER_NO_BACKDROP: '1'
   fixtures:
+    # The session rosier starts from, next to its database.
     - path: data/session
       content: ''
-    - path: lib/a.jpg
-      from: library/pic_03.jpg
   idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
   quit: {file: busy.quit, timeout: 10s}
 settling:
   stable_for: 400ms
   timeout: 60s
 scenarios:
+  # Someone picks a few pictures, gives them stars and a tag, and looks at that tag.
   - name: several
     steps:
-      # As in lookat.kago.yaml.
-      - click: [820, 12]
-      - move: [825, 14]
-      - move: [820, 12]
+      # The window takes input once it has been clicked, here on the panel's edge.
+      - click: [262, "${top} + 400"]
+      - click: [640, "${top} + 150"]
+        mods: [cmdorctrl]
+      - click: [889, "${top} + 150"]
+        mods: [cmdorctrl]
+      - click: [640, "${top} + 400"]
+        mods: [cmdorctrl]
+      - key: cmdorctrl-4
+      - key: f
+      - move: [262, "${top} + 420"]
+      - shot: chosen
+      - key: t
+      - type: owl
+      - key: enter
+      - key: down
+      - key: down
+      - key: enter
+      - type: to print
+      - key: enter
+      - key: esc
+      # One more, which has neither of the tags yet.
+      - click: [1138, "${top} + 150"]
+        mods: [cmdorctrl]
+      - key: t
+      - move: [262, "${top} + 420"]
+      - shot: tags
+      - key: esc
+      - key: esc
+      - click: [80, "${top} + 385"]
+      - move: [262, "${top} + 420"]
+      - shot: one-tag
+  # In a small window the actions have no names, and the search box is a button.
+  - name: several-narrow
+    app: {size: [480, 700]}
+    steps:
+      - click: [200, "${top} + 9"]
+      - key: cmdorctrl-b
+      # Not the video, which would play under the pointer.
+      - click: [120, "${top} + 340"]
+        mods: [cmdorctrl]
+      - click: [350, "${top} + 130"]
+        mods: [cmdorctrl]
+      - move: [240, 690]
+      - shot: chosen
+  # Beside the board too.
+  - name: several-board
+    steps:
+      - click: [262, "${top} + 400"]
+      - key: g
+      - key: cmdorctrl-b
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - exec: {command: 'echo busy > busy && touch busy.rest', shell: true}
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      # A key puts the bars away for good, as under Wayland they were there still.
-      - key: home
-      - shot: {name: first-of-three, masks: [[240, "${top} + 64", 800, 48]]}
-      - key: right
-      - shot: {name: second-from-another-folder, masks: [[240, "${top} + 64", 800, 48]]}
-      # The bars show the three in the filmstrip.
-      - key: right
-      - move: [640, 400]
-      - move: [645, 405]
-      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
-      - shot: {name: third-with-the-bars, masks: [[240, "${top} + 64", 800, 48]]}
+      - click: [360, "${top} + 150"]
+        mods: [cmdorctrl]
+      - click: [590, "${top} + 150"]
+        mods: [cmdorctrl]
+      - move: [1240, "${top} + 60"]
+      - shot: chosen

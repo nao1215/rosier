@@ -1689,7 +1689,8 @@ impl Rosier {
         // Over the tiles, unless that leaves too little. The system's own buttons are first on
         // macOS.
         let first = if cfg!(target_os = "macos") { 84.0 } else { 12.0 };
-        let over = if self.sidebar_drawn() { self.sidebar_shown + 2.0 * theme::GUTTER + 4.0 } else { first };
+        let over =
+            if self.sidebar_drawn() { self.sidebar_shown + 2.0 * theme::GUTTER + theme::GRID_PAD + 1.0 } else { first };
         let (all, panels) = (f32::from(window.viewport_size().width), ui::titlebar_side(true));
         let row = |left: f32, cx: &mut Context<Self>| Some((left, self.chosen_row(all - left, panels, cx)?));
         let found = row(over.max(first), cx).filter(|(_, (room, _))| matches!(room, Room::Names | Room::Icons));

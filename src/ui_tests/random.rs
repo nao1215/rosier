@@ -134,8 +134,57 @@ fn check(r: &Rosier) {
         assert!(menu.is_none_or(|ix| ix < r.panes.len()), "the menu of a pane that went");
     }
     assert!(r.lib.loops.values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops);
+    let gone = matches!(&r.scope, crate::library::Scope::Tag(Some(name)) if !r.lib.tags.has(name));
+    assert!(!gone || !r.loaded, "the library lists a tag that is no more: {:?}", r.scope);
     assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");
     assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
+}
+
+/// Something done with the user's tags.
+fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
+    use crate::library::Scope;
+    use crate::tags::Change;
+    let name = ["owl", "bear", "to print"][rng.below(3)];
+    let (from, n) = (rng.below(1000), rng.below(4));
+    match rng.below(8) {
+        0..=3 => {
+            let on = rng.below(4) > 0;
+            h.update(|r, cx| {
+                let tiles = r.shown.iter().skip(from % r.shown.len().max(1)).take(n + 1);
+                r.tiles_picked = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
+                r.tag_chosen(name, on, cx);
+            });
+            format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
+        }
+        4 => {
+            let on = rng.below(2) == 0;
+            h.update(|r, cx| r.set_favorites(&r.tiles_to_mark(), on, cx));
+            format!("the chosen are favorites: {on}")
+        }
+        5 => {
+            h.update(|r, cx| r.delete_tag(name, cx));
+            format!("deleted the tag {name}")
+        }
+        6 => {
+            let to = ["owl", "bear", "to print"][rng.below(3)];
+            h.update(|r, _| {
+                if r.lib.tags.has(name) && !r.lib.tags.has(to) {
+                    r.change_tag(Change::Rename { from: name.into(), to: to.into() });
+                    r.leave_gone_tag();
+                }
+            });
+            format!("the tag {name} is {to}")
+        }
+        _ => {
+            let scope = Scope::Tag((n > 0).then(|| name.to_string()));
+            h.update(|r, cx| {
+                if !r.lib.tags.is_empty() && (n == 0 || r.lib.tags.has(name)) {
+                    r.set_scope(scope.clone(), cx);
+                }
+            });
+            format!("{scope:?}")
+        }
+    }
 }
 
 /// A picture as four by four means of its colors, whatever its size.
@@ -535,7 +584,13 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     }
     let Done { made, away, .. } = done;
     let src = h._dir.0.join("Pictures");
-    match rng.below(96) {
+    match rng.below(99) {
+        96 | 97 => tag_step(h, rng),
+        98 => {
+            // What is written or open may be so as anything else happens.
+            h.keys("t");
+            format!("t, the tags open: {}", h.read(|r| r.tagging.open))
+        }
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.
             use gpui::{MouseButton, MouseDownEvent, MouseUpEvent};
@@ -1345,6 +1400,10 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         let mut stars = h.read(|r| r.lib.ratings.clone());
         stars.retain(|&id, n| crate::library::kept(id) && *n > 0);
         assert_eq!(stars, crate::db::ratings(&conn).unwrap(), "stars");
+        let mut tags: std::collections::HashMap<String, HashSet<i64>> =
+            h.read(|r| r.lib.tags.names().into_iter().map(|n| (n.clone(), r.lib.tags.files(Some(&n)))).collect());
+        tags.values_mut().for_each(|files| files.retain(|&id| crate::library::kept(id)));
+        assert_eq!(tags, crate::db::tags(&conn).unwrap(), "tags");
         let mut loops = h.read(|r| r.lib.loops.clone());
         loops.retain(|&id, _| crate::library::kept(id));
         assert_eq!(loops, crate::db::loops(&conn).unwrap(), "loops");
