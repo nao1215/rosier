@@ -69,7 +69,13 @@ jobs:
           fi
           # Asked of GitHub, as a checkout took most of this job's time and
           # the heavy jobs wait for it. A file moved counts by both names.
-          paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty')
+          # Cargo.toml and Cargo.lock do not count when only the version of
+          # rosier changes in them, as in a release. main checks that one.
+          paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[]
+            | select(((.filename | test("^Cargo[.](toml|lock)$"))
+              and (.patch // "" | test("\n name = \"rosier\"\n-version = \"[^\"]+\"\n[+]version = \"[^\"]+\"\n")
+                and ([scan("\n[+-]")] | length) == 2)) | not)
+            | .filename, .previous_filename // empty')
           if grep -qE '^(src/|tests/[^/]+\.rs|tests/fixtures/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|\.github/workflows/rust\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
