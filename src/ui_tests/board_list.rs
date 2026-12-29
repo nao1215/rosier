@@ -5,14 +5,6 @@ use super::*;
 use crate::app::boards::At;
 use crate::library::Scope;
 
-fn click(h: &mut Harness, name: &str) {
-    h.settle();
-    let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
-    h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-}
-
 fn faces(r: &Rosier) -> Vec<(usize, usize)> {
     let all = r.boards.listed();
     all.iter().filter_map(|b| r.boards.faces.get(&b.id)).map(|f| (f.items.len(), f.images.len())).collect()
@@ -46,22 +38,22 @@ fn two_boards(cx: &mut TestAppContext) -> Harness {
 #[gpui::test]
 fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
-    click(&mut h, &format!("board-tile-{}", ids[0]));
+    h.click(&format!("board-tile-{}", ids[0]));
     h.settle();
     assert_eq!(h.read(|r| (r.boards.current(), r.boards.name.clone())), (Some(ids[0]), "Owls".into()));
     assert!(h.read(|r| r.boards.dock.is_some() && r.scope == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
     h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
-    click(&mut h, "board-tile-new");
+    h.click("board-tile-new");
     h.settle();
     wait_faces(&mut h, &[(2, 2), (1, 1), (0, 0)]);
     h.update(|r, cx| r.delete_board(cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
-    click(&mut h, "side-all");
+    h.click("side-all");
     assert!(h.read(|r| r.boards.faces.is_empty() && !r.shown.is_empty()));
 }
 
@@ -92,7 +84,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| r.toggle_hidden(i, cx));
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
     h.settle();
@@ -103,7 +95,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     assert!(crate::ui::drawn_bounds("side-boards").is_none());
     h.keys("ctrl-shift-n");
     h.settle();
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
 }
 
@@ -116,11 +108,11 @@ fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
     assert!(crate::ui::drawn_bounds("side-boards").is_none());
     h.keys("g");
     h.settle();
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     h.update(|r, cx| r.set_scope(Scope::Boards, cx));
     wait_faces(&mut h, &[(0, 0)]);
     h.keys("g");
-    click(&mut h, "board-tile-new");
+    h.click("board-tile-new");
     assert_eq!(h.read(|r| (r.boards.list.len(), r.boards.dock.is_some())), (2, true));
 }
 
@@ -128,7 +120,7 @@ fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keys_make_a_new_board_from_the_list(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     h.keys("right right right right");
     assert_eq!(h.read(|r| r.boards.at), Some(At::New));
@@ -142,13 +134,13 @@ fn the_keys_make_a_new_board_from_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
         h.keys("tab");
         assert!(h.read(|r| r.side_cursor.is_some()));
-        click(&mut h, &tile);
+        h.click(&tile);
         assert!(h.read(|r| r.side_cursor.is_none()), "{tile}");
         assert_eq!(h.read(|r| (r.boards.list.len(), r.scope.clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
@@ -163,7 +155,7 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| r.toggle_hidden(i, cx));
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.update(|r, cx| r.toggle_hidden(i, cx));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
@@ -185,7 +177,7 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.update(|r, cx| r.go_browse(Some(0), cx));
     h.settle();
-    click(&mut h, "side-boards");
+    h.click("side-boards");
     assert!(h.read(|r| r.screen == Screen::Browse && r.picking_for.is_some() && r.pick_asked));
     h.keys("escape");
     h.settle();

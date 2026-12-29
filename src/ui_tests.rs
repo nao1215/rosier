@@ -209,6 +209,15 @@ impl Harness {
         out
     }
 
+    /// Moves the pointer to the middle of what is drawn as `name`, and clicks there.
+    fn click(&mut self, name: &str) {
+        self.settle();
+        let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
     /// Types `keys`. The tests write shortcuts with ctrl, which is Command on
     /// macOS (`keys::shortcut`).
     fn keys(&mut self, keys: &str) {
