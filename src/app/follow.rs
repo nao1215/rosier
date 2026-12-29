@@ -308,11 +308,26 @@ impl Rosier {
         .detach();
     }
 
+    /// Whether the picture pane `ix` shows by itself is in a folder that was set to be read as
+    /// pages.
+    fn reads_as_pages_after_all(&self, ix: usize) -> bool {
+        let p = &self.panes[ix];
+        let now = p.current().and_then(|i| self.lib.entries.get(i));
+        now.filter(|e| e.kind == Kind::Image && crate::library::kept(e.id))
+            .and_then(|e| self.lib.layouts.get(e.path.parent()?))
+            .is_some()
+            && p.layout.is_none()
+            && p.folder_layout.is_none()
+            && !self.compared(ix).is_some_and(|c| c.alone)
+    }
+
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
     fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
         let PaneBefore { wanted, current, kept, next, random, unshuffled, pair } = was;
         let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
+        // Given at the start, it was shown before anything was known of its folder.
+        let given = wanted.as_ref().is_some_and(|e| !crate::library::kept(e.id));
         drop_images(self.panes[ix].clear_ready(), cx);
         // The files shuffle went through, by their new places.
         let p = &self.panes[ix];
@@ -410,14 +425,15 @@ impl Rosier {
         }
         // The second of two side by side went, moved or was written over.
         let pair_changed = pair.is_some() && self.pair_versions(ix) != pair;
+        let as_pages = given && self.reads_as_pages_after_all(ix);
         let p = &mut self.panes[ix];
         if moved {
             // One the user is shown now, in the mode it is now.
             p.shown = None;
             self.load_current(ix, cx);
-        } else if book_again || repaired || pair_changed || (rewritten && p.shown == p.current()) {
+        } else if book_again || repaired || pair_changed || as_pages || (rewritten && p.shown == p.current()) {
             self.reload_current(ix, cx);
-        } else if p.shown.is_some() {
+        } else if self.panes[ix].shown.is_some() {
             self.prefetch(ix, cx);
         }
         // Pages skipped, or shown again, in another rosier.

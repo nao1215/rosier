@@ -471,7 +471,7 @@ impl Rosier {
     /// list's own `scroll_to_reveal_item` counts only rows it has drawn since
     /// the last rebuild, so End stopped a page or so down instead of at the
     /// end.
-    pub(super) fn reveal(&mut self, i: usize) {
+    pub(crate) fn reveal(&mut self, i: usize) {
         let Some(row) = self.rows.row_of(i) else { return };
         let h = self.cell_w.max(1.0);
         let top = self.scroll_top();

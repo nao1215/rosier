@@ -250,6 +250,12 @@ impl Rosier {
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
+            if std::mem::take(&mut this.reveal_again)
+                && let Some(i) = this.selected
+            {
+                this.reveal(i);
+                cx.notify();
+            }
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
             let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));

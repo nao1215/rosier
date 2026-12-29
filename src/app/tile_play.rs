@@ -314,6 +314,8 @@ impl Rosier {
                         this.moving_tiles.pointed = Some(i);
                         this.turn_tiles(cx);
                     } else {
+                        // The tiles may have been resized since.
+                        let px = if this.screen == Screen::Browse { this.tile_size_of(i).1 } else { px };
                         let play = this.new_play(i, px);
                         let id = play.id;
                         this.tile_play = Some(play);
@@ -389,9 +391,25 @@ impl Rosier {
         }
     }
 
+    /// Has the tile under the pointer play at the size it is drawn at now. A book starts to
+    /// flip again for that.
+    fn fit_hovered(&mut self, cx: &mut Context<Self>) {
+        let Some(play) = self.tile_play.as_ref().filter(|_| self.screen == Screen::Browse) else { return };
+        let (i, now) = (play.entry, self.tile_size_of(play.entry).1);
+        if play.px == now {
+            return;
+        }
+        if play.video.is_some() {
+            self.resize_videos();
+        } else {
+            self.hover_tile(Some(i), now, cx);
+        }
+    }
+
     /// Takes note of where the grid was drawn. The tiles that left the screen
     /// stop, and those still there go on as it scrolls.
     pub(crate) fn tiles_drawn(&mut self, cx: &mut Context<Self>) {
+        self.fit_hovered(cx);
         let top = self.scroll_top();
         if top != self.moving_tiles.scroll.0 {
             self.moving_tiles.scroll = (top, self.ticks);
@@ -508,13 +526,10 @@ impl Rosier {
     /// play on, as all of them started again while the tiles were being resized.
     fn resize_videos(&mut self) {
         let blur = self.tile_blur();
-        for k in 0..self.moving_tiles.plays.len() {
-            let p = &self.moving_tiles.plays[k];
-            if p.blur != blur || p.video.is_none() {
-                continue;
-            }
-            let (px, size) = (self.tile_size_of(p.entry).1, self.tile_pixels(p.entry));
-            let p = &mut self.moving_tiles.plays[k];
+        let videos = self.tile_plays().filter(|p| p.blur == blur && p.video.is_some());
+        let sizes = videos.map(|p| (p.id, self.tile_size_of(p.entry).1, self.tile_pixels(p.entry)));
+        for (id, px, size) in sizes.collect::<Vec<_>>() {
+            let Some(p) = self.play_of(id) else { continue };
             p.px = px;
             let size = if blur.is_some() { p.made_at() } else { size };
             if p.frames != size

@@ -597,11 +597,13 @@ impl Rosier {
     }
 
     /// Tells the panes not laid out yet how large they will be. What they show first is
-    /// decoded before the viewer is drawn, and was decoded for a small one.
+    /// decoded before the viewer is drawn, and picture in picture can show them without it.
     pub(crate) fn foresee_panes(&mut self, window: &Window) {
-        if self.panes.iter().any(|p| p.rect.2 <= 1.0) {
-            let (.., phys) = self.pane_size(pane::layout(self.split(), self.split_side), window);
-            self.panes.iter_mut().filter(|p| p.rect.2 <= 1.0).for_each(|p| p.px_size = phys);
+        if self.panes.iter().any(|p| !p.laid_out) {
+            let (w, h, phys) = self.pane_size(pane::layout(self.split(), self.split_side), window);
+            for p in self.panes.iter_mut().filter(|p| !p.laid_out) {
+                (p.rect, p.px_size) = ((0.0, 0.0, w, h), phys);
+            }
         }
     }
 
@@ -611,24 +613,34 @@ impl Rosier {
         let (cols, rows) = pane::layout(self.split(), self.split_side);
         let (pane_w, pane_h, phys) = self.pane_size((cols, rows), window);
         for ix in 0..self.panes.len() {
+            // A column's width goes with the pane, and where it is scrolled to with that.
+            let column = self.strip_rows(ix).map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
             let rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
             // A new pane size (layout or window change) needs a new cut-out
             // for pictures drawn from one.
-            let resized = (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
-            p.rect = rect;
-            p.px_size = phys;
+            let resized = !p.laid_out || (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
+            (p.rect, p.px_size, p.laid_out) = (rect, phys, true);
             if resized {
                 // One that fits now is all in view again.
                 p.keep_in_view();
-            }
-            if resized {
+                let end = column.and_then(|(was, end)| {
+                    let now = self.strip_rows(ix)?.3;
+                    self.panes[ix].scroll *= now / was.max(1.0);
+                    end
+                });
                 cx.defer_in(window, move |this, _, cx| {
                     this.refresh_glass(ix, cx);
+                    match end {
+                        Some(private) => this.strip_to_end(ix, private, cx),
+                        None if this.strip_at(ix).is_some() => this.keep_strip_within(ix, cx),
+                        None => {}
+                    }
                     this.sharpen_for_size(ix, cx);
                 });
             }
+            let p = &mut self.panes[ix];
             if resized && p.wants_detail() {
                 cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
             }
