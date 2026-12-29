@@ -530,7 +530,8 @@ pub struct Rosier {
     /// The tiles picked with Ctrl or Shift, by their files, and the one a range begins
     /// at. They are dragged to the board together.
     pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
-    /// The tile selected is the first of the list, which nobody chose.
+    /// Nobody chose the tile selected. It is the first of the list, or took the place of one
+    /// that left it.
     pub(crate) selected_first: bool,
     pub(crate) tagging: tags::Tagging,
     pub(crate) keeping: saved::Keeping,
@@ -1392,6 +1393,12 @@ impl Rosier {
         // What is looked at through the magnifier stays, and has its whole
         // time again once the magnifier is gone.
         if let Some(p) = self.loupe.as_ref().and_then(|l| self.panes.get_mut(l.pane)) {
+            p.shown_at = Instant::now();
+        }
+        // So does the one whose tags are open, which would close with it.
+        if let Some(tags::TagsOf::Pane(ix, _)) = &self.tagging.open
+            && let Some(p) = self.panes.get_mut(*ix)
+        {
             p.shown_at = Instant::now();
         }
         // A picture still loading is not skipped: its time starts when it shows.
@@ -2683,6 +2690,10 @@ impl Render for Rosier {
         }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
         self.settle_keeping(window, cx);
+        // What was written just closed with what it was for.
+        if std::mem::take(&mut self.keys_back) {
+            window.focus(&self.focus, cx);
+        }
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }

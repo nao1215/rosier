@@ -9,6 +9,7 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
+use crate::prefs::ScenesOf;
 use crate::session::{BoardSide, PaneState, Session};
 use crate::{i18n, session, theme};
 
@@ -204,7 +205,7 @@ impl Rosier {
 
     /// Applies the library settings of a session. The panes wait for the
     /// library.
-    pub(super) fn apply_view(&mut self, s: &Session) {
+    pub(crate) fn apply_view(&mut self, s: &Session) {
         self.scope = s.scope.clone();
         self.kind = s.kind;
         self.orientation = s.orientation;
@@ -221,6 +222,10 @@ impl Rosier {
         self.crop_margins = s.crop_margins;
         self.split_wide = s.split_wide;
         self.settings = s.settings;
+        // Turned off in private mode, where the list noted before stays noted.
+        if self.scope == Scope::Scenes && self.settings.scenes == ScenesOf::None {
+            self.scope = Scope::All;
+        }
         self.tell_memory();
         self.split_side = s.split_side;
         (self.boards.apart, self.boards.dock_w) = (s.board_side.apart, s.board_side.width as f32);

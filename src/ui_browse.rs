@@ -1021,6 +1021,7 @@ impl Rosier {
     fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
         let Some(i) = self.lib.find(file) else { return };
         self.selected = Some(i);
+        self.selected_first = false;
         self.side_cursor = None;
         self.open(i, cx);
         cx.notify();

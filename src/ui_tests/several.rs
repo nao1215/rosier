@@ -297,6 +297,73 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.tagging.open.is_none()));
 }
 
+/// The list of tags of a pane goes when another pane is chosen, as the keys would still be
+/// for it with nothing on screen. A name half written then gives the keys back.
+#[gpui::test]
+fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| r.lib.tags.change(&crate::tags::Change::New { name: "owl".into(), private: false }));
+    open_named(&mut h, "img_1.jpg");
+    h.keys("2");
+    h.update(|r, _| r.set_focus(0));
+    h.settle();
+    h.keys("t down");
+    assert!(h.read(|r| r.pane_tags_open(0)));
+    h.update(|r, _| r.set_focus(1));
+    h.settle();
+    assert!(h.read(|r| r.tagging.open.is_none()));
+    h.update(|r, _| r.set_focus(0));
+    h.settle();
+    h.keys("t up enter");
+    h.cx.simulate_input("bea");
+    h.update(|r, _| r.set_focus(1));
+    h.settle();
+    h.keys("1");
+    assert_eq!(h.read(|r| (r.tagging.writing.is_none(), r.panes.len())), (true, 1));
+}
+
+/// A slideshow waits while the tags of its picture are open, and goes on after.
+#[gpui::test]
+fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_1.jpg");
+    assert!(h.wait_frame(0));
+    h.keys("t");
+    let late = std::time::Instant::now() - std::time::Duration::from_secs(60);
+    let at = h.read(|r| r.panes[0].pos);
+    h.update(|r, cx| {
+        r.panes[0].slideshow = true;
+        r.panes[0].shown_at = late;
+        r.tick(cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].pos, r.pane_tags_open(0))), (at, true));
+    h.keys("escape");
+    h.update(|r, cx| {
+        r.panes[0].shown_at = late;
+        r.tick(cx);
+    });
+    assert_ne!(h.read(|r| r.panes[0].pos), at);
+}
+
+/// The frame that goes to the next file by itself, once a list lost the one that had it, was
+/// not given by anyone.
+#[gpui::test]
+fn a_frame_that_moved_by_itself_is_not_chosen(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        for i in [1, 2, 3] {
+            let _ = r.lib.toggle_favorite(i);
+        }
+        r.set_scope(Scope::Favorites, cx);
+    });
+    h.settle();
+    h.keys("right left f");
+    assert_eq!(h.read(|r| r.shown.len()), 2);
+    click(&mut h, 1, shortcut_mods());
+    assert_eq!(h.read(|r| r.picked_shown_at()), [1]);
+}
+
 /// The × at the end of a tag's row deletes it at the second click, in the list and in the
 /// sidebar. It asks no more once the pointer left the row.
 #[gpui::test]
