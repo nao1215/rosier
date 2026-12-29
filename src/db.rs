@@ -362,6 +362,7 @@ pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static st
         ),
         ("watch_records", "SELECT COUNT(*) FROM watch JOIN item ON item.id = watch.item_id WHERE source_id = ?1"),
         ("heat_records", "SELECT COUNT(*) FROM heat JOIN item ON item.id = heat.item_id WHERE source_id = ?1"),
+        ("hidden", "SELECT COUNT(*) FROM hidden_item h JOIN item ON item.id = h.item_id WHERE source_id = ?1"),
     ];
     queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [source], |r| r.get(0))?))).collect()
 }

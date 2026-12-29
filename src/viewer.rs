@@ -334,6 +334,8 @@ impl Rosier {
             pane.turning = None;
         }
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
+        self.let_go_of_seek_bar(ix);
+        let pane = &mut self.panes[ix];
         pane.begin_with(pane.current().and_then(|i| self.lib.entries.get(i)).cloned().as_ref());
         let images = pane.begin_item(video_next);
         drop_images(images, cx);
@@ -1375,7 +1377,8 @@ impl Rosier {
         // The only item, by hand: nowhere to go. Loaded again it lost its
         // zoom, and a video its tracks and A-B loop. One that failed to
         // open is tried again, and a slideshow plays its one video again.
-        let stays = p.items.len() == 1 && p.book.is_none() && !p.auto_step && p.error.is_none();
+        let one_page = p.book.as_ref().is_none_or(|b| b.len() == 1);
+        let stays = p.items.len() == 1 && one_page && !p.auto_step && p.error.is_none();
         // A book is entered from its first page, or going back from its last.
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,

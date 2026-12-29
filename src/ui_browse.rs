@@ -96,9 +96,9 @@ impl Rosier {
                 .flex_row()
                 .gap(px(theme::GUTTER))
                 .p(px(theme::GUTTER))
-                .when(self.sidebar_visible, |d| d.child(self.render_sidebar(cx)))
+                .when(self.sidebar_drawn(), |d| d.child(self.render_sidebar(cx)))
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
-                .when(self.sidebar_visible, |d| d.child(self.render_sidebar_edge(cx))),
+                .when(self.sidebar_drawn(), |d| d.child(self.render_sidebar_edge(cx))),
         );
         div()
             .relative()
@@ -202,6 +202,11 @@ impl Rosier {
             })
     }
 
+    /// Whether the sidebar is there, which the board beside the library may leave no room for.
+    pub(crate) fn sidebar_drawn(&self) -> bool {
+        self.sidebar_visible && !self.sidebar_gives_way
+    }
+
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
     fn lay_out_grid(&mut self, window: &Window, cx: &mut Context<Self>) {
         let vp = window.viewport_size();
@@ -211,7 +216,10 @@ impl Rosier {
         self.boards.dock_shown = asked.clamp(DOCK_MIN, (all_w - LIBRARY_MIN).max(DOCK_MIN));
         let library_w = if self.boards.dock.is_some() { all_w - self.boards.dock_shown } else { all_w };
         self.sidebar_shown = theme::sidebar_fit(self.sidebar_w, library_w);
-        let side_w = if self.sidebar_visible { self.sidebar_shown + theme::GUTTER } else { 0.0 };
+        // In a small window the board and the sidebar left no tile in view.
+        let left = library_w - self.sidebar_shown - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
+        self.sidebar_gives_way = self.boards.dock.is_some() && left < 120.0;
+        let side_w = if self.sidebar_drawn() { self.sidebar_shown + theme::GUTTER } else { 0.0 };
         let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         let (cols, cell_w) = grid::columns(avail, self.tile_size, theme::TILE_GAP);
@@ -340,9 +348,8 @@ impl Rosier {
                     {
                         return;
                     }
-                    let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-                    if dy != 0.0 {
-                        resize(if dy > 0.0 { 1.08 } else { 1.0 / 1.08 }, ev.position, app);
+                    if let Some(factor) = crate::ui_split::wheel_factor(1.08, &ev.delta) {
+                        resize(factor, ev.position, app);
                     }
                 });
             },

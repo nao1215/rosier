@@ -205,7 +205,7 @@ impl PipView {
                     .on_click(act(|this, ix, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx))),
             )
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
-                if let Some(p) = this.panes.get_mut(ix) {
+                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current().is_some()) {
                     p.play_pause();
                 }
             })))
@@ -232,7 +232,8 @@ impl PipView {
     /// With the window focused, Space plays or pauses, and Left and Right step, as
     /// in the main player. P, which opened it, and Esc close it.
     fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if crate::ui_lock::is_lock_key(&ev.keystroke) && !ev.is_held {
+        let held = self.rosier.update(cx, |r, _| r.repeats(ev));
+        if crate::ui_lock::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             return;
         }
@@ -240,7 +241,11 @@ impl PipView {
             return;
         }
         let key = ev.keystroke.key.clone();
-        if !ev.is_held && matches!(key.as_str(), "p" | "escape") {
+        // Held down, only the steps go on.
+        if held && !matches!(key.as_str(), "left" | "right") {
+            return;
+        }
+        if matches!(key.as_str(), "p" | "escape") {
             window.remove_window();
             return;
         }
@@ -293,6 +298,7 @@ impl Render for PipView {
             .group("pip")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.key_went_up())))
             .cursor(gpui::CursorStyle::Arrow)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
@@ -646,6 +652,8 @@ impl Rosier {
             return false;
         }
         match key {
+            // An empty pane plays nothing, nor what is chosen for it next.
+            "space" if self.panes[ix].current().is_none() => return false,
             "space" => self.panes[ix].play_pause(),
             "right" => self.step_by_hand(ix, self.screen_step(ix, true), cx),
             "left" => self.step_by_hand(ix, self.screen_step(ix, false), cx),

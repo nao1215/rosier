@@ -22,6 +22,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Two files opened one after the other from the same folder both stay in it, and the second one stays on screen.
 - Of two files you choose one after the other for a missing picture on a board, the last one is used.
 - A comic opens when it is renamed in case only just as you open it, and a bookmark's small picture is of the comic as it is now.
+- On Linux with X11, holding Delete hides one picture and not one after another. Holding Q locks and no longer unlocks again.
+- Zooming with two fingers on a touchpad and Ctrl held goes by how far they move. Small moves zoomed far too fast. The size of the tiles does the same.
+- What you scroll over one pane with a touchpad no longer counts for the next pane, the volume or the seek bar.
+- `0` shows a very small or a very long picture at its actual size.
+- The size, volume and seek sliders end where you let go, also after a quick drag. A seek bar you hold no longer seeks in the next video.
+- The slideshow interval stops changing when you leave the viewer while its button is held.
+- With the board beside the library in a small window, the sidebar gives way so that tiles stay in reach.
+- The only page of the only comic in a folder keeps its zoom when you press Page Down.
+- Ctrl+R and Shift+H work while the fit menu that shows them is open.
+- Space in picture in picture no longer starts a slideshow in an empty pane, and held down it plays or pauses once.
+- The speed and track menus close with the video, and do not come back with the next one.
+- The filmstrip numbers the pages as the counter does when wide pages are split.
+- Speeds and percentages have the decimal comma in the languages that use one.
+- `rosier scan` leaves out a folder that private mode left behind when Rosier was killed.
+- `rosier add` names the folder it cannot find, and exits with 4 when Rosier is running whatever else is wrong. `rosier remove --dry-run` also counts the files hidden one by one. A command whose output nobody reads to the end no longer reports a crash.
 
 ## [0.25.2] - 2026-12-29
 

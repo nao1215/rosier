@@ -209,13 +209,14 @@ fn library_round_trip_and_dry_run_counts() {
         INSERT INTO playlist VALUES (1, 'favorites', 0);
         INSERT INTO playlist_item SELECT 1, id, id FROM item;
         INSERT INTO watch (item_id, duration, position, at) SELECT id, 30, 5, 1 FROM item WHERE kind=1;
-        INSERT INTO heat SELECT id, x'00000000' FROM item WHERE kind=1;",
+        INSERT INTO heat SELECT id, x'00000000' FROM item WHERE kind=1;
+        INSERT INTO hidden_item SELECT id FROM item WHERE kind=0;",
     )
     .unwrap();
     let dry = s.text(&["remove".as_ref(), "--dry-run".as_ref(), folder.as_os_str()], 0);
     assert!(dry.contains("RATINGS") && dry.contains("WATCH_RECORDS"));
     let row: Vec<_> = dry.lines().nth(1).unwrap().split_whitespace().collect();
-    assert_eq!(&row[row.len() - 6..], &["2", "2", "2", "1", "1", "true"]);
+    assert_eq!(&row[row.len() - 7..], &["2", "2", "2", "1", "1", "1", "true"]);
     assert_eq!(c.query_row("SELECT COUNT(*) FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     std::fs::remove_file(folder.join("a.jpg")).unwrap();
     std::fs::write(folder.join("b.mp4"), b"changed").unwrap();
@@ -250,10 +251,14 @@ fn locks_block_writers_but_allow_inspection() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("close rosier"));
     }
     s.run(&["remove".as_ref(), "--dry-run".as_ref(), folder.as_os_str()], 4);
+    // Whatever else is wrong. Without it, the folder that is not there is named.
+    let both = ["add".as_ref(), folder.as_os_str(), "Offline".as_ref()];
+    s.run(&both, 4);
     s.run(&["list".as_ref()], 0);
     assert!(s.text(&["info".as_ref(), "--json".as_ref()], 0).contains("\"gui_running\":true"));
     drop(first);
     drop(second);
+    assert!(String::from_utf8_lossy(&s.run(&both, 1).stderr).contains("Offline"));
     let writer = s.lock();
     writer.lock().unwrap();
     s.run(&["scan".as_ref()], 4);
@@ -411,4 +416,31 @@ fn list_leaves_out_a_private_folder() {
     s.conn().execute("UPDATE source SET private = 1 WHERE CAST(path AS TEXT) LIKE '%secret'", []).unwrap();
     let list = s.text(&["list".as_ref(), "--json".as_ref()], 0);
     assert!(list.contains("open") && !list.contains("secret"), "{list}");
+    std::fs::write(secret.join("a.jpg"), b"a").unwrap();
+    let scan = s.text(&["scan".as_ref(), "--json".as_ref()], 0);
+    assert!(scan.contains("open") && !scan.contains("secret"), "{scan}");
+    assert_eq!(s.conn().query_row("SELECT COUNT(*) FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+/// Whoever reads what a command says may stop, which is no failure of the command.
+#[test]
+fn nobody_reading_the_answer_is_no_failure() {
+    let s = Sandbox::new();
+    let folder = s.folder("photos");
+    s.run(&["add".as_ref(), folder.as_os_str()], 0);
+    for (args, code) in [(vec!["scan", "--json"], 0), (vec!["list", "x"], 2)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let out = Command::new(env!("CARGO_BIN_EXE_rosier"))
+            .args(args)
+            .env("ROSIER_DB", &s.db)
+            .env("HOME", &s.root)
+            .env("XDG_CACHE_HOME", s.root.join("cache"))
+            .stdout(writer)
+            .stderr(std::process::Stdio::piped())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.code() == Some(code) && !said.contains("panicked"), "{:?}: {said}", out.status);
+    }
 }

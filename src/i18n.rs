@@ -200,6 +200,20 @@ fn number_seps(lang: usize) -> (char, char) {
     }
 }
 
+/// How many times as fast or large, with the reader's decimal mark: 1.5× / 1,5×.
+pub fn times(n: f64) -> String {
+    format!("{}×", decimal_in(current(), &n.to_string()))
+}
+
+/// `share` in percent with one digit after the reader's decimal mark.
+pub fn percent(share: f32) -> String {
+    decimal_in(current(), &if share > 0.0 && share < 0.001 { "<0.1%".into() } else { format!("{:.1}%", share * 100.0) })
+}
+
+fn decimal_in(lang: usize, n: &str) -> String {
+    n.replace('.', &number_seps(lang).1.to_string())
+}
+
 /// `n` with the reader's digit grouping: 1,234 / 1.234 / 1 234.
 pub fn thousands(n: usize) -> String {
     thousands_in(current(), n)
@@ -279,6 +293,14 @@ pub fn tn(key: &'static str, count: usize, args: &[(&str, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speeds_and_shares_have_the_readers_decimal_mark() {
+        let lang = |code: &str| LANGS.iter().position(|l| l.0 == code).unwrap();
+        for (code, said) in [("en", "1.25"), ("ja", "1.25"), ("fr", "1,25"), ("de", "1,25"), ("ru", "1,25")] {
+            assert_eq!(decimal_in(lang(code), "1.25"), said, "{code}");
+        }
+    }
 
     #[test]
     fn clock_formats() {
