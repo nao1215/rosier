@@ -362,8 +362,37 @@ impl Motion {
     }
 }
 
+/// Where `key` takes the keys in a list of large tiles, of which `last` is the last, in
+/// `cols` columns. From none it is the first. None for a key that moves nothing.
+pub fn step_in_tiles(key: &str, at: Option<usize>, cols: usize, last: usize) -> Option<usize> {
+    let cols = cols.max(1);
+    let to = match (key, at) {
+        ("home", _) | ("right" | "l" | "left" | "h" | "down" | "j" | "up" | "k", None) => 0,
+        ("end", _) => last,
+        ("right" | "l", Some(at)) => at + 1,
+        ("left" | "h", Some(at)) => at.saturating_sub(1),
+        ("down" | "j", Some(at)) => at + cols,
+        ("up" | "k", Some(at)) => at.checked_sub(cols).unwrap_or(at),
+        _ => return None,
+    };
+    Some(to.min(last))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn keys_step_through_large_tiles() {
+        // Seven of them in three columns.
+        let step = |key, at| super::step_in_tiles(key, at, 3, 6);
+        for key in ["right", "l", "left", "h", "down", "j", "up", "k", "home"] {
+            assert_eq!(step(key, None), Some(0), "{key} from none");
+        }
+        assert_eq!([step("right", Some(6)), step("down", Some(5)), step("end", Some(1))], [Some(6); 3]);
+        assert_eq!([step("left", Some(0)), step("up", Some(0)), step("home", Some(5))], [Some(0); 3]);
+        assert_eq!((step("up", Some(2)), step("up", Some(5)), step("down", Some(1))), (Some(2), Some(2), Some(4)));
+        assert_eq!((step("enter", Some(2)), step("x", None)), (None, None));
+    }
+
     use super::*;
 
     #[test]
