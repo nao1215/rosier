@@ -1196,7 +1196,9 @@ impl Pane {
         let base = self.base(fw as f32, fh as f32);
         // Already one to one: the other way is the whole picture.
         let target = if self.fit == Fit::Actual { fit_rect(fw as f32, fh as f32, w, h).2 } else { fw as f32 / scale };
-        self.zoom_by(target / base.2, (0.0, 0.0))
+        // A tiny picture is less than the wheel zooms out to, and a very long one more than it
+        // zooms in.
+        self.zoom_to(target / base.2, (0.0, 0.0))
     }
 
     /// Handles the play button and Space. On a still image the first press
@@ -1470,9 +1472,13 @@ impl Pane {
     /// Returns the long side to decode the image at when the zoom outgrew the
     /// current decode.
     pub fn zoom_by(&mut self, factor: f32, at: (f32, f32)) -> Option<u32> {
+        self.zoom_to((self.zoom * factor).clamp(self.zoom.min(0.25), self.zoom.max(16.0)), at)
+    }
+
+    /// The same, to the zoom `new`.
+    fn zoom_to(&mut self, new: f32, at: (f32, f32)) -> Option<u32> {
         let old = self.zoom;
         // Below 1 the image shrinks inside the pane; above 1 it pans.
-        let new = (old * factor).clamp(0.25, 16.0);
         if (new - old).abs() < f32::EPSILON {
             return None;
         }

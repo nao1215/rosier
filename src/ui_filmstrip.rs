@@ -491,7 +491,8 @@ impl Rosier {
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
         let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
-        let number = own + 1;
+        // As the counter says it, where the halves of a wide page are two.
+        let number = k + 1;
         let skipped = self.skips(ix, own);
         let pages = pages.clone();
         place

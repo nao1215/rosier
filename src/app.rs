@@ -281,6 +281,15 @@ pub(crate) enum Mark {
     Again,
 }
 
+/// What the wheel or the touchpad scrolls by whole notches, by the pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WheelOver {
+    Picture(usize),
+    Magnifier(usize),
+    SeekBar(usize),
+    Volume(usize),
+}
+
 /// Files given from outside that open in a pane once the library has them.
 struct Opening {
     /// In the library's order. Several are a list of their own.
@@ -498,6 +507,8 @@ pub struct Rosier {
     pub(crate) confirm_remove: Option<i64>,
     /// Whether the library sidebar is shown (Ctrl+B).
     pub(crate) sidebar_visible: bool,
+    /// See `sidebar_drawn`.
+    pub(crate) sidebar_gives_way: bool,
     /// Light or dark as chosen in the settings; None follows the system.
     pub(crate) scheme_choice: Option<bool>,
     pub(crate) sidebar_w: f32,
@@ -635,13 +646,17 @@ pub struct Rosier {
     /// The pane under the pointer. The controls and the cursor hide when
     /// `pointer_moved_at` is `CONTROLS_IDLE` ago.
     pub(crate) hover_pane: Option<usize>,
-    /// Touchpad scrolling not yet worth a whole wheel notch.
-    pub(crate) wheel_rest: f32,
+    /// Touchpad scrolling not yet worth a whole wheel notch, and what it was over.
+    pub(crate) wheel_rest: (WheelOver, f32),
     /// The magnifier, while the right button or X holds it up. `loupe_zoom` is
     /// how much larger it shows things.
     pub(crate) loupe: Option<crate::viewer::loupe::Loupe>,
     pub(crate) loupe_zoom: f32,
     window_was_active: bool,
+    /// The key pressed last, while it was not heard to go up, and whether that is heard at
+    /// all (see `repeats`).
+    pub(crate) key_down: Option<(String, Instant)>,
+    pub(crate) keys_go_up: bool,
     /// Where the press that last closed a menu from outside went down, and the
     /// menu's name.
     ///
@@ -686,6 +701,8 @@ pub struct Rosier {
     /// The slider the left button went down on and still holds. It follows the
     /// pointer anywhere in the window until let go.
     pub(crate) slider_held: Option<gpui::SharedString>,
+    /// Where the pointer was last heard of on the slider held.
+    pub(crate) slider_at: Option<gpui::Point<gpui::Pixels>>,
     /// When a slider was last let go (see `DRAG_TAIL`).
     pub(crate) slider_let_go: Option<Instant>,
     /// The star under the pointer in the open row: the rating a click gives.
@@ -922,6 +939,7 @@ impl Rosier {
             help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             sidebar_visible: true,
+            sidebar_gives_way: false,
             scheme_choice: None,
             sidebar_w: theme::SIDEBAR_W,
             sidebar_shown: theme::SIDEBAR_W,
@@ -976,10 +994,12 @@ impl Rosier {
             private_given: Vec::new(),
             private_forgotten: false,
             hover_pane: None,
-            wheel_rest: 0.0,
+            wheel_rest: (WheelOver::Picture(0), 0.0),
             loupe: None,
             loupe_zoom: crate::viewer::loupe::FIRST_ZOOM,
             window_was_active: false,
+            key_down: None,
+            keys_go_up: false,
             menu_closed_at: None,
             pointer_moved_at: Instant::now(),
             used_at: std::time::SystemTime::now(),
@@ -997,6 +1017,7 @@ impl Rosier {
             stars_open: None,
             vol_open: None,
             slider_held: None,
+            slider_at: None,
             slider_let_go: None,
             star_hover: None,
             layout_open: false,
@@ -2157,24 +2178,19 @@ impl Rosier {
     /// listening.
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.pane_of(generation) else { return false };
-        let pane = &mut self.panes[ix];
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
-        if matches!(msg, Msg::Ended | Msg::Failed)
-            && self.slider_held.as_ref().is_some_and(|h| {
-                h.as_ref() == format!("seek-{ix}")
-                    || h.as_ref() == format!("ab-a-{ix}")
-                    || h.as_ref() == format!("ab-b-{ix}")
-            })
-        {
-            self.slider_held = None;
+        if matches!(msg, Msg::Ended | Msg::Failed) {
+            self.let_go_of_seek_bar(ix);
         }
+        let pane = &mut self.panes[ix];
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
             let volume = format!("vol-{ix}");
             self.slider_held.take_if(|h| h.as_ref() == volume);
             self.vol_open.take_if(|open| *open == ix);
-            self.pane_menu.take_if(|open| *open == (ix, PaneMenu::More));
+            let of_video = [PaneMenu::More, PaneMenu::Speed, PaneMenu::Tracks];
+            self.pane_menu.take_if(|(at, menu)| *at == ix && of_video.contains(menu));
         }
         match msg {
             Msg::Frame {
@@ -2589,6 +2605,9 @@ impl Render for Rosier {
         {
             self.close_loupe(cx);
         }
+        if self.window_was_active && !window.is_window_active() {
+            self.interval_held = None;
+        }
         self.window_was_active = window.is_window_active();
         if std::mem::take(&mut self.keys_back) {
             window.focus(&self.focus, cx);
@@ -2664,6 +2683,7 @@ impl Render for Rosier {
         root.track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
+                this.key_went_up();
                 if ev.keystroke.key == "x" {
                     this.loupe_down(HeldBy::Key, cx);
                 }

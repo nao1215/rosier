@@ -1,5 +1,7 @@
 //! Keyboard shortcuts. The full list is in the help sheet (`ui_help`).
 
+use std::time::{Duration, Instant};
+
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Rosier, Screen};
@@ -70,7 +72,27 @@ impl Rosier {
         })
     }
 
+    /// Whether `ev` is a key held down that repeats. X11 says so of none, and tells no key
+    /// up between, so one that comes again at once without that repeats too. It goes
+    /// for all windows, as one may open or close another.
+    pub(crate) fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
+        // The longest that X11 is set to wait for the first repeat, more or less.
+        const AGAIN: Duration = Duration::from_millis(700);
+        let now = Instant::now();
+        let last = self.key_down.replace((ev.keystroke.key.clone(), now));
+        // Until any key was heard to go up, that cannot be told.
+        ev.is_held
+            || self.keys_go_up
+                && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
+    }
+
+    /// Hears that a key went up, in any window.
+    pub(crate) fn key_went_up(&mut self) {
+        (self.key_down, self.keys_go_up) = (None, true);
+    }
+
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ev = &KeyDownEvent { is_held: self.repeats(ev), ..ev.clone() };
         if self.locked.is_some() {
             return self.locked_key(ev, window, cx);
         }
@@ -258,9 +280,9 @@ impl Rosier {
         // down they repeat, and flipped it back and forth. Delete held would
         // hide one file after another, and stars go to the file that took the
         // place of one gone from the list. Escape goes one step back.
-        const TOGGLES: [&str; 24] = [
+        const TOGGLES: [&str; 25] = [
             "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
-            "e", "delete", "escape", "0",
+            "e", "delete", "escape", "0", "g",
         ];
         let stars = shortcut(mods) && key.parse::<u8>().is_ok();
         if ev.is_held && (stars || TOGGLES.contains(&key) || key == "h" && mods.shift) {
@@ -309,9 +331,11 @@ impl Rosier {
             self.folder_menu_key(key, cx);
             return true;
         }
-        // The fit menu shows the key of one of its rows.
-        let of_menu =
-            key == "0" && !mods.modified() && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
+        // The fit menu shows the keys of some of its rows.
+        let of_row = key == "0" && !mods.modified()
+            || key == "r" && shortcut(mods)
+            || key == "h" && mods.shift && !shortcut(mods);
+        let of_menu = of_row && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
         if self.menu_open() && !of_menu {
             return true;
         }
@@ -537,7 +561,7 @@ impl Rosier {
     /// Says the speed of a video or animation over its pane: "1.5×".
     fn note_speed(&mut self, ix: usize, cx: &mut Context<Self>) {
         if self.panes[ix].video.is_some() || self.panes[ix].is_animation() {
-            let text = format!("{}×", self.panes[ix].speed);
+            let text = i18n::times(self.panes[ix].speed);
             self.note_key(ix, text, cx);
         }
     }

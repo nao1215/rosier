@@ -4,6 +4,7 @@
 //! filmstrip along its bottom. The top bar holds the layout and how the chosen
 //! pane shows pictures.
 
+use crate::app::WheelOver;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
     img, prelude::*, px,
@@ -394,12 +395,14 @@ impl Rosier {
             .as_ref()
             .filter(|t| std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
             .and_then(|t| t.histogram.clone());
-        let percent = |share: f32| {
-            if share > 0.0 && share < 0.001 { "<0.1%".to_string() } else { format!("{:.1}%", share * 100.0) }
-        };
         let clipped = worked_out.as_ref().map_or_else(
             || "\u{a0}".to_string(),
-            |h| tf("info.clipped", &[("high", percent(h.highlights)), ("low", percent(h.shadows))]),
+            |h| {
+                tf(
+                    "info.clipped",
+                    &[("high", crate::i18n::percent(h.highlights)), ("low", crate::i18n::percent(h.shadows))],
+                )
+            },
         );
         let on = self.show_clipping;
         let chart = gpui::canvas(
@@ -1067,16 +1070,15 @@ impl Rosier {
         if swapped && !held {
             // By whole notches, as it steps: a light swipe on a touchpad
             // reports many small moves.
-            let n = notches(&mut self.wheel_rest, &ev.delta);
+            let n = self.notches(WheelOver::Picture(ix), &ev.delta);
             if n != 0 {
                 self.zoom_under(ix, 1.15_f32.powi(n), ev.position, cx);
             }
             return;
         }
         if held && !swapped {
-            let dy = f32::from(ev.delta.pixel_delta(px(20.0)).y);
-            if dy != 0.0 {
-                self.zoom_under(ix, if dy > 0.0 { 1.15 } else { 1.0 / 1.15 }, ev.position, cx);
+            if let Some(factor) = wheel_factor(1.15, &ev.delta) {
+                self.zoom_under(ix, factor, ev.position, cx);
             }
             return;
         }
@@ -1091,7 +1093,7 @@ impl Rosier {
             self.scroll_strip(ix, dy, cx);
             return;
         }
-        let n = notches(&mut self.wheel_rest, &ev.delta);
+        let n = self.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
             // Wheel up (away from the user) goes back.
             self.step_by_hand(ix, -n as isize, cx);
@@ -1226,7 +1228,7 @@ impl Rosier {
                 }
                 // What the fingers scrolled on the way into the pinch is not
                 // the start of a step to the next picture.
-                this.wheel_rest = 0.0;
+                this.wheel_rest.1 = 0.0;
                 this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
             }))
             .on_mouse_down(
@@ -1449,7 +1451,7 @@ const RIBBON_OPACITY: f32 = 0.75;
 /// A mouse wheel reports lines, one notch each. A touchpad reports pixels,
 /// which add up in `rest` until they make a notch, so a light swipe does not
 /// skip several items.
-pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
+fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
     match delta {
         gpui::ScrollDelta::Lines(p) => {
             *rest = 0.0;
@@ -1467,6 +1469,28 @@ pub(crate) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
             *rest -= n * WHEEL_NOTCH_PX;
             n as i32
         }
+    }
+}
+
+/// How much larger `delta` makes what a notch of the wheel makes `by` times larger. A
+/// touchpad's many small moves make it as much as one long one.
+pub(crate) fn wheel_factor(by: f32, delta: &gpui::ScrollDelta) -> Option<f32> {
+    let notches = match delta {
+        gpui::ScrollDelta::Lines(p) if p.y != 0.0 => p.y.signum(),
+        gpui::ScrollDelta::Lines(_) => 0.0,
+        gpui::ScrollDelta::Pixels(p) => f32::from(p.y) / WHEEL_NOTCH_PX,
+    };
+    (notches != 0.0).then(|| by.powf(notches))
+}
+
+impl Rosier {
+    /// Whole wheel notches in `delta` over `over` (see `notches`). What a touchpad scrolled
+    /// over something else does not count.
+    pub(crate) fn notches(&mut self, over: WheelOver, delta: &gpui::ScrollDelta) -> i32 {
+        if self.wheel_rest.0 != over {
+            self.wheel_rest = (over, 0.0);
+        }
+        notches(&mut self.wheel_rest.1, delta)
     }
 }
 

@@ -384,7 +384,7 @@ impl Rosier {
             .max_h(self.list_max_h(ix))
             .overflow_y_scroll()
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
-                menu_row(format!("speed-{ix}-{k}").into(), format!("{s}×"), s == current).on_click(cx.listener(
+                menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.pane_menu = None;
                         if let Some(p) = this.panes.get_mut(ix) {
