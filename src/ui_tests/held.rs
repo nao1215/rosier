@@ -31,6 +31,12 @@ fn middle_of(h: &mut Harness, ix: usize) -> gpui::Point<gpui::Pixels> {
     point(px(x + w / 2.0), px(top + y + ph / 2.0))
 }
 
+/// Has the key held come again at once, however slow the machine is.
+fn again(h: &mut Harness, key: &'static str) {
+    h.update(|r, _| r.key_down.as_mut().unwrap().1 = Instant::now());
+    down(h, key);
+}
+
 /// X11 tells a key that repeats as one pressed again. Held, Delete hides one file all the
 /// same, and Q locks and does not unlock.
 #[gpui::test]
@@ -43,7 +49,7 @@ fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     down(&mut h, "delete");
     for _ in 0..3 {
         assert!(h.wait_for(|r| r.mark_target(0)).is_some());
-        down(&mut h, "delete");
+        again(&mut h, "delete");
     }
     assert_eq!(hidden(&mut h), 1);
     // Pressed again it hides another.
@@ -51,10 +57,12 @@ fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     down(&mut h, "delete");
     assert_eq!(hidden(&mut h), 2);
     up(&mut h, "delete");
+    down(&mut h, "q");
     for _ in 0..3 {
-        down(&mut h, "q");
         assert!(h.read(|r| r.locked.is_some()));
+        again(&mut h, "q");
     }
+    assert!(h.read(|r| r.locked.is_some()));
     up(&mut h, "q");
     down(&mut h, "q");
     assert!(h.read(|r| r.locked.is_none()));
