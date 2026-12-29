@@ -22,8 +22,8 @@ NO_GRID = {a: "no thumbnail grid" for a in ("imv", "qview", "geeqie", "loupe")}
 # One set of files for a light page and one for a dark page (names ending in
 # "-dark"), each on the page color of GitHub's theme.
 THEMES = {
-    "": {"page": "#ffffff", "ink": "#343a42", "soft": "#59636e", "ours": "#2a5caa", "other": "#b6bdc6", "on_bar": "#1f2328", "line": "#d1d9e0"},
-    "-dark": {"page": "#0d1117", "ink": "#dde3ea", "soft": "#a5aeb8", "ours": "#588fe4", "other": "#5d6671", "on_bar": "#f0f6fc", "line": "#3d444d"},
+    "": {"page": "#ffffff", "ink": "#343a42", "soft": "#59636e", "ours": "#2a5caa", "other": "#b6bdc6", "on_bar": "#1f2328", "on_ours": "#ffffff", "line": "#d1d9e0"},
+    "-dark": {"page": "#0d1117", "ink": "#dde3ea", "soft": "#a5aeb8", "ours": "#588fe4", "other": "#5d6671", "on_bar": "#f0f6fc", "on_ours": "#0d1117", "line": "#3d444d"},
 }
 plt.rcParams.update({"font.family": "DejaVu Sans"})
 # The README shows a chart 830 px wide. Sizes are in those pixels, and the file
@@ -51,7 +51,7 @@ def panel(ax, look, title, data, xmax, missing={}, timeout="not shown in time", 
         cut = v > xmax
         ax.barh(y, min(v, xmax), height=0.62, color=look["ours" if ours else "other"], edgecolor="none")
         ax.text(xmax * 0.97 if cut else v + xmax * 0.025, y, f"{v:.{digits}f} {unit}" + (" ▸" if cut else ""), va="center",
-                ha="right" if cut else "left", fontsize=9.4, color=look["on_bar" if cut else "ink"])
+                ha="right" if cut else "left", fontsize=9.4, color=look["ink" if not cut else "on_ours" if ours else "on_bar"])
     ax.set_ylim(-0.6, len(apps) - 0.4)
     ax.set_xlim(0, xmax)
     ax.set_title(title, loc="left", fontsize=9.8, color=look["ink"], pad=5)
