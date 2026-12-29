@@ -912,11 +912,6 @@ impl Library {
         self.set_index(index);
     }
 
-    /// The file whose number in the library is `id`.
-    pub fn path_of(&self, id: i64) -> Option<&Path> {
-        self.path(*self.id_index.get(&id)?)
-    }
-
     /// Replaces the file list, keeping sources and favorites.
     pub fn set_index(&mut self, index: Index) {
         let Index { entries, id_index, dirs, source_counts, side_folders, keys } = index;
