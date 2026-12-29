@@ -256,6 +256,7 @@ impl Rosier {
             }
             "g" => self.toggle_board(cx),
             "t" if self.screen == Screen::Browse && !mods.modified() => self.open_tags(window, cx),
+            "t" if self.screen == Screen::Split && !mods.modified() => self.open_pane_tags(self.focused, window, cx),
             _ => {
                 let known = match self.screen {
                     Screen::Split => self.viewer_key(key, mods, window, cx),
@@ -344,7 +345,7 @@ impl Rosier {
             self.folder_menu_key(key, cx);
             return true;
         }
-        if self.tagging.open || self.tagging.menu.is_some() {
+        if self.tagging.open.is_some() || self.tagging.menu.is_some() {
             self.tags_key(key, window, cx);
             return true;
         }
@@ -440,7 +441,7 @@ impl Rosier {
                 }
             }
             "f" if !mods.modified() => self.toggle_favorites_picked(cx),
-            "escape" if !self.tiles_picked.is_empty() => self.tiles_picked.clear(),
+            "escape" if !self.tiles_picked.is_empty() => self.pick_no_tiles(),
             _ => return false,
         }
         true

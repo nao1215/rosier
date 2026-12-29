@@ -9,7 +9,7 @@ use gpui::{Bounds, Canvas, Context, PathBuilder, Pixels, Rgba, Styled, Window, c
 
 use crate::app::Rosier;
 use crate::media::Kind;
-use crate::prefs::TileMotion;
+use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme::{self, Sketch};
 
 /// The size of a drawing.
@@ -169,32 +169,47 @@ impl Pen<'_> {
     }
 }
 
-/// A long video, and with `on` the parts of it that come down one after another to play
-/// as one.
-pub(super) fn scenes_drawing(on: bool, frame: u32) -> Canvas<()> {
-    const HIGH: f32 = 11.0;
-    // Each part's place in the video, and how wide it is.
-    const PARTS: [(f32, f32); 3] = [(10.0, 20.0), (42.0, 12.0), (70.0, 18.0)];
-    let (video, accent) = (theme::sketch(false).sky, theme::accent());
+/// A long video with the parts of it that `of` picks, which come down one after another to
+/// play as one. A loop is between its two marks, and what is watched often has a hill over it.
+pub(super) fn scenes_drawing(of: ScenesOf, frame: u32) -> Canvas<()> {
+    const HIGH: f32 = 9.0;
+    const TOP: f32 = 15.0;
+    // Each part's place in the video, how wide it is, and whether it is a loop.
+    const PARTS: [(f32, f32, bool); 3] = [(8.0, 20.0, true), (40.0, 14.0, false), (68.0, 18.0, false)];
+    let (video, accent, hill) = (theme::sketch(false).sky, theme::accent(), theme::text_faint());
     let round = frame as f32 / FRAMES as f32;
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
             let mut pen = Pen { window, at: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)) };
             let (left, wide) = (2.0, DRAWING.0 - 4.0);
-            let top = if on { 9.0 } else { (DRAWING.1 - HIGH) / 2.0 };
+            let picked: Vec<_> =
+                PARTS.into_iter().filter(|&(.., ab)| if ab { of.loops() } else { of.watched() }).collect();
+            let top = if picked.is_empty() { (DRAWING.1 - HIGH) / 2.0 } else { TOP };
             pen.rect((left, top), (wide, HIGH), ROUND, video);
-            if !on {
-                return;
-            }
-            let joined: f32 = PARTS.iter().map(|(_, w)| w + 1.0).sum::<f32>() - 1.0;
+            let joined: f32 = picked.iter().map(|(_, w, _)| w + 1.0).sum::<f32>() - 1.0;
             let mut to = left + (wide - joined) / 2.0;
-            for (k, (from, w)) in PARTS.into_iter().enumerate() {
+            for (k, (from, w, ab)) in picked.into_iter().enumerate() {
                 let from = left + from;
                 pen.rect((from, top), (w, HIGH), 0.0, accent);
+                if ab {
+                    for x in [from - 1.0, from + w - 1.0] {
+                        pen.rect((x, top - 5.0), (2.0, HIGH + 7.0), 1.0, accent);
+                    }
+                } else {
+                    let mut path = PathBuilder::fill();
+                    let at = |x: f32, y: f32| pen.to((x, y));
+                    path.move_to(at(from - 4.0, top - 1.5));
+                    path.curve_to(at(from + w / 2.0, top - 11.0), at(from + w * 0.2, top - 2.0));
+                    path.curve_to(at(from + w + 4.0, top - 1.5), at(from + w * 0.8, top - 2.0));
+                    path.close();
+                    if let Ok(path) = path.build() {
+                        pen.window.paint_path(path, hill);
+                    }
+                }
                 let down = ease(((round - 0.1 * k as f32) / 0.2).clamp(0.0, 1.0));
                 if down > 0.0 {
-                    pen.rect((from + (to - from) * down, top + 26.0 * down), (w, HIGH), 0.0, accent);
+                    pen.rect((from + (to - from) * down, top + 21.0 * down), (w, HIGH), 0.0, accent);
                 }
                 to += w + 1.0;
             }

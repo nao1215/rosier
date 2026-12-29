@@ -34,7 +34,7 @@ impl Rosier {
                 self.top_more,
                 self.pane_menu.is_some(),
                 self.show_info,
-                self.tagging.open,
+                self.tagging.open.is_some(),
                 self.tagging.menu.is_some(),
                 self.keeping.open || self.keeping.writing.is_some(),
             ],

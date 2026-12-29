@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Orientation, Scope, SortBy};
 use crate::prefs::{
-    Background, FirstView, Fit, MAX_VOLUME, PanePreferences, PlayOrder, Settings, TileMotion, clamp_interval,
+    Background, FirstView, Fit, MAX_VOLUME, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval,
 };
 
 /// What rosier starts with the next time, one line each in the session file.
@@ -189,8 +189,8 @@ fn put_settings(s: &Settings, put: &mut impl FnMut(&str, &str)) {
     if s.book_tiles != usual.book_tiles {
         put("book-tiles", s.book_tiles.key());
     }
-    if s.scenes {
-        put("scenes", "1");
+    if s.scenes != ScenesOf::None {
+        put("scenes", s.scenes.key());
     }
     if !s.raw_with_jpeg {
         put("raw-with-jpeg", "0");
@@ -372,7 +372,7 @@ impl Session {
                 ("book-tiles", v) => {
                     s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
                 }
-                ("scenes", v) => s.settings.scenes = v == "1",
+                ("scenes", v) => s.settings.scenes = ScenesOf::from_key(v).unwrap_or(s.settings.scenes),
                 ("raw-with-jpeg", v) => s.settings.raw_with_jpeg = v != "0",
                 ("stack-bursts", v) => s.settings.stack_bursts = v != "0",
                 ("search-prompts", v) => s.settings.search_prompts = v == "1",
@@ -599,7 +599,7 @@ mod tests {
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
-                scenes: true,
+                scenes: ScenesOf::Watched,
                 sharp_photos: true,
                 sharp_books: true,
                 raw_with_jpeg: false,
@@ -667,7 +667,7 @@ mod tests {
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,
-            scenes: true,
+            scenes: ScenesOf::Watched,
             sharp_photos: true,
             sharp_books: true,
             raw_with_jpeg: false,

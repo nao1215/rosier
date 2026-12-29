@@ -106,13 +106,13 @@ impl Rosier {
                     return cx.notify();
                 }
                 self.selected = self.shown.first().copied();
-                self.tagging.search_shown = false;
+                self.selected_first = false;
                 // The keys go to the tiles, also when the box was clicked
                 // while the sidebar had them.
                 self.side_cursor = None;
             }
             SearchEvent::Leave => {
-                (self.side_cursor, self.tagging.search_shown) = (None, false);
+                self.side_cursor = None;
                 self.keeping.close();
             }
             SearchEvent::Step(down) => self.step_searches(*down, cx),
@@ -125,8 +125,6 @@ impl Rosier {
     /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.side_cursor = None;
-        // Where only it or the actions for the tiles chosen have room.
-        self.tagging.search_shown = true;
         self.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
@@ -165,7 +163,7 @@ impl Rosier {
     }
 
     /// Lets go of the tiles picked, which the list may not have any more.
-    fn pick_no_tiles(&mut self) {
+    pub(crate) fn pick_no_tiles(&mut self) {
         self.tiles_picked.clear();
         self.tiles_from = None;
     }
@@ -229,7 +227,10 @@ impl Rosier {
         self.list.reset(self.rows.rows.len());
         match self.selected {
             Some(i) if self.rows.contains(i) => self.reveal(i),
-            _ => self.selected = self.rows.order.first().copied(),
+            _ => {
+                self.selected = self.rows.order.first().copied();
+                self.selected_first = true;
+            }
         }
         let keep = self.scroll_keep.take();
         if let Some((entry, frac, py)) = self.resize_anchor.take()
@@ -492,6 +493,7 @@ impl Rosier {
 
     pub(crate) fn select(&mut self, i: usize) {
         self.selected = Some(i);
+        self.selected_first = false;
         self.reveal(i);
     }
 
@@ -587,6 +589,7 @@ impl Rosier {
         let first = shown.iter().find(|(_, part)| *part >= 0.5).map_or(top, |&(r, _)| r);
         let Some(&i) = self.rows.rows[first].first() else { return false };
         self.selected = Some(i);
+        self.selected_first = false;
         true
     }
 

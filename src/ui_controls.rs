@@ -302,6 +302,10 @@ impl Rosier {
             row_items.extend(marks);
         } else {
             more.extend(marks);
+            // The "…" menu its button is in gives way to it.
+            if let Some(i) = pane.current().filter(|_| self.pane_tags_open(ix)) {
+                row_items.push(div().relative().child(self.tag_list(&[i], cx)).into_any_element());
+            }
         }
         if keep_slides {
             row_items.extend(slides);
@@ -563,6 +567,24 @@ impl Rosier {
         ];
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
+            if let Some(e) = self.lib.entries.get(i).filter(|e| crate::library::kept(e.id)) {
+                let (open, on) = (self.pane_tags_open(ix), self.lib.tags.any_on(e.id));
+                marks.push(
+                    div()
+                        .drawn_as(|| format!("tags-{ix}"))
+                        .relative()
+                        .child(
+                            bar_toggle(shown, format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags"))
+                                .on_click(cx.listener(move |this, ev, window, cx| {
+                                    if !this.click_closed(ev, "tag-list") {
+                                        this.open_pane_tags(ix, window, cx);
+                                    }
+                                })),
+                        )
+                        .children(open.then(|| self.tag_list(&[i], cx)))
+                        .into_any_element(),
+                );
+            }
         }
         marks
     }
@@ -1153,12 +1175,12 @@ fn contents_w(has: bool) -> f32 {
 /// position and a video's speaker always stay.
 ///
 /// A button takes 36 px with its gap, the interval control 124, the stars at
-/// rest 44, the speed 44, a video's seek bar at least 120 with its times, and
+/// rest 44, the tags 36, the speed 44, a video's seek bar at least 120 with its times, and
 /// the A-B button 44.
 pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool) {
     let room = w - 24.0;
     let core = if is_video { 16.0 + 108.0 + 104.0 + 120.0 + 36.0 + 44.0 } else { 16.0 + 108.0 + 60.0 };
-    let marks = 36.0 + 44.0;
+    let marks = 36.0 + 44.0 + 36.0;
     let slides = if is_video { 72.0 } else { 124.0 + 108.0 };
     let sound = if is_video { 44.0 + if has_tracks { 36.0 } else { 0.0 } } else { 0.0 };
     if core + marks + slides + sound <= room {
@@ -1289,14 +1311,14 @@ mod tests {
         assert_eq!(bar_fits(false, false, 400.0), (false, true));
         assert_eq!(bar_fits(false, false, 250.0), (false, false));
         // A video's bar is longer (with the A-B button): at 660 its speed,
-        // tracks and slideshow go; at 684 all of it fits.
+        // tracks and slideshow go; at 720 all of it fits.
         assert_eq!(bar_fits(true, true, 660.0), (false, true));
-        assert_eq!(bar_fits(true, true, 684.0), (true, true));
+        assert_eq!(bar_fits(true, true, 720.0), (true, true));
         assert_eq!(bar_fits(true, false, 900.0), (true, true));
         assert_eq!(bar_fits(true, false, 464.0), (false, false));
         // The "…" button needs its room too: just wide enough for core and
         // marks without it is not enough with it.
-        let core_and_marks = 16.0 + 108.0 + 60.0 + 36.0 + 44.0 + 24.0;
+        let core_and_marks = 16.0 + 108.0 + 60.0 + 36.0 + 44.0 + 36.0 + 24.0;
         assert_eq!(bar_fits(false, false, core_and_marks), (false, false));
         assert_eq!(bar_fits(false, false, core_and_marks + MORE_W), (false, true));
     }

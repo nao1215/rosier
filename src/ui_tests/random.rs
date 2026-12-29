@@ -209,7 +209,7 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             r.give_loop(i, ab);
             return format!("the loop of {:?} is {ab:?}", r.lib.path(i));
         }
-        r.settings.scenes = true;
+        r.settings.scenes = crate::prefs::ScenesOf::Both;
         r.scenes_switched(cx);
         if r.screen == Screen::Browse {
             r.set_scope(crate::library::Scope::Scenes, cx);
@@ -624,7 +624,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         98 => {
             // What is written or open may be so as anything else happens.
             h.keys("t");
-            format!("t, the tags open: {}", h.read(|r| r.tagging.open))
+            format!("t, the tags open: {}", h.read(|r| r.tagging.open.is_some()))
         }
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.

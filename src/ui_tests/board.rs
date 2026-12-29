@@ -2101,7 +2101,7 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     });
     assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
     h.cx.simulate_click(at(tiles[0]), shortcut_mods());
-    assert_eq!(h.read(|r| r.tiles_picked.len()), 1);
+    assert_eq!(h.read(|r| r.tiles_picked.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
         r.kind = crate::library::KindFilter::Videos;
         r.recompute_shown();

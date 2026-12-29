@@ -61,7 +61,7 @@ struct SideRow<'a> {
     /// What stands for the name while folder names are hidden.
     alias: Option<String>,
     colors: &'a [Color],
-    count: usize,
+    count: Option<usize>,
     /// The library shows this one.
     active: bool,
     indent: f32,
@@ -77,7 +77,7 @@ struct SideRow<'a> {
 impl SideRow<'_> {
     fn draw(self) -> Stateful<Div> {
         let SideRow { id, icon: ic, name: label, alias, colors, count, active, indent, group, path, tips } = self;
-        let count_el = div().flex_none().text_xs().text_color(theme::text_faint()).child(thousands(count));
+        let count_el = div().flex_none().text_xs().text_color(theme::text_faint()).children(count.map(thousands));
         let count_el = match group {
             Some(g) => count_el.group_hover(g, |s| s.opacity(0.0)),
             None => count_el,
@@ -138,20 +138,18 @@ impl SideRow<'_> {
 }
 
 /// The row of a list, which is no folder.
-pub(crate) fn list_row(id: SharedString, icon: Icon, name: String, count: usize, active: bool) -> Stateful<Div> {
-    let row = SideRow {
-        id,
-        icon,
-        name,
-        alias: None,
-        colors: &[],
-        count,
-        active,
-        indent: 0.0,
-        group: None,
-        path: None,
-        tips: true,
-    };
+///
+/// `group` is of the buttons over its end that show under the pointer.
+pub(crate) fn list_row(
+    id: SharedString,
+    icon: Icon,
+    name: String,
+    count: Option<usize>,
+    active: bool,
+    group: Option<&'static str>,
+) -> Stateful<Div> {
+    let row =
+        SideRow { id, icon, name, alias: None, colors: &[], count, active, indent: 0.0, group, path: None, tips: true };
     row.draw()
 }
 
@@ -386,7 +384,7 @@ impl Rosier {
             name: grid::source_name(src),
             alias: self.row_alias(si, None),
             colors: self.lib.colors_of(&src.path),
-            count,
+            count: Some(count),
             active: self.scope == Scope::Folder(path.clone()),
             indent: 0.0,
             group: Some("side-src"),
@@ -512,7 +510,7 @@ impl Rosier {
             name: f.name.clone(),
             alias: self.row_alias(si, Some(fi)),
             colors: self.lib.colors_of(&f.path),
-            count: self.narrowed.as_ref().map_or_else(|| f.count.of(self.kind), |n| n.folder(&f.path)),
+            count: Some(self.narrowed.as_ref().map_or_else(|| f.count.of(self.kind), |n| n.folder(&f.path))),
             active: self.scope == Scope::Folder(p.clone()),
             indent,
             group: Some("side-sub"),
@@ -675,7 +673,7 @@ impl Rosier {
         };
         for (scope, id, ic, label, count) in self.side_lists() {
             let cursor = self.side_cursor.as_ref() == Some(&scope);
-            let row = list_row(id.into(), ic, t(label).into(), count, self.scope == scope);
+            let row = list_row(id.into(), ic, t(label).into(), Some(count), self.scope == scope, None);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             push(&mut rows, row, cursor);
         }
@@ -699,7 +697,8 @@ impl Rosier {
         }
         if let Some(n) = files {
             let on = self.scope == Scope::Hidden;
-            let row = list_row("side-hidden-files".into(), Icon::EyeOff, t("side.hidden_files").into(), n, on);
+            let row =
+                list_row("side-hidden-files".into(), Icon::EyeOff, t("side.hidden_files").into(), Some(n), on, None);
             let row = row.on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)));
             push(&mut rows, row, self.side_cursor == Some(Scope::Hidden));
         }
@@ -735,7 +734,7 @@ impl Rosier {
 
 /// The button at the right end of a folder's row, seen under the pointer over the
 /// row, which is of the group `row`.
-fn row_button(id: impl Into<gpui::ElementId>, row: &'static str, mark: Icon) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn row_button(id: impl Into<gpui::ElementId>, row: &'static str, mark: Icon) -> gpui::Stateful<gpui::Div> {
     crate::ui::identified(id)
         .absolute()
         .right(px(8.0))

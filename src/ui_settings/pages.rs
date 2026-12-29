@@ -7,7 +7,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::media::Kind;
-use crate::prefs::{FirstBook, FirstView, TileMotion};
+use crate::prefs::{FirstBook, FirstView, ScenesOf, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_controls::SliderStyle;
@@ -472,12 +472,17 @@ impl Rosier {
         );
         let scenes = self.cards(
             ("settings-scenes", self.settings.scenes),
-            &[(false, t("settings.scenes-off")), (true, t("settings.scenes-on"))],
+            &[
+                (ScenesOf::None, t("settings.scenes-none")),
+                (ScenesOf::Loops, t("settings.scenes-loops")),
+                (ScenesOf::Watched, t("settings.scenes-watched")),
+                (ScenesOf::Both, t("settings.scenes-both")),
+            ],
             stacked,
             cx,
-            |on, _| moving::scenes_drawing(on, frame),
-            |this, on, cx| {
-                this.settings.scenes = on;
+            |of, _| moving::scenes_drawing(of, frame),
+            |this, of, cx| {
+                this.settings.scenes = of;
                 this.scenes_switched(cx);
             },
         );
@@ -494,7 +499,8 @@ impl Rosier {
             .child(videos)
             .child(heading(t("settings.book-tiles")))
             .child(books)
-            .child(heading(t("settings.scenes")))
+            .child(heading(t("settings.scenes")).pb(px(1.0)).text_color(theme::text_dim()))
+            .child(div().px_1().pb(px(6.0)).text_xs().text_color(theme::text_faint()).child(t("settings.scenes-about")))
             .child(scenes)
             .child(heading(t("settings.group-photos")))
             .child(group(vec![

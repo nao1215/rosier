@@ -16,7 +16,6 @@ use crate::media::Kind;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_board::{TileDrag, TileGhost};
 use crate::ui_scrollbar::Bar;
-use crate::ui_tags::Room;
 use crate::{grid, theme};
 
 /// The most the search box is wide.
@@ -49,6 +48,11 @@ impl Rosier {
             .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()))
     }
 
+    /// The search box, with the searches kept under it.
+    pub(crate) fn search_box(&self, cx: &mut Context<Self>) -> AnyElement {
+        div().relative().child(self.search.clone()).children(self.searches_kept(cx)).into_any_element()
+    }
+
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.lay_out_grid(window, cx);
         self.load_after_drawing(window, cx);
@@ -75,9 +79,6 @@ impl Rosier {
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
             .when(self.titlebar_h == 0.0, |d| {
-                let panels = if self.boards.window.is_none() { 72.0 } else { 42.0 };
-                let (room, chosen) = self.chosen_row(self.grid_w, panels, cx).unzip();
-                let as_box = !room.is_some_and(Room::search_is_icon);
                 d.child(
                     div()
                         .flex_none()
@@ -89,16 +90,12 @@ impl Rosier {
                         .h(px(SEARCH_ROW_H))
                         .px(px(theme::GRID_PAD))
                         .pt_2()
-                        .children(chosen.map(|row| div().flex_1().min_w_0().child(row)))
-                        .when(room.is_none_or(Room::has_panels), |d| d.child(self.panel_buttons(cx)))
-                        .child(
-                            div()
-                                .when(as_box, |d| d.w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1())
-                                .child(self.search_in(room, cx)),
-                        ),
+                        .child(self.panel_buttons(cx))
+                        .child(div().w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search_box(cx))),
                 )
             })
             .child(grid)
+            .children(self.chosen_bar(self.grid_w, cx))
             .child(self.render_status(cx));
 
         let library = div().relative().flex_1().min_w_0().h_full().child(
@@ -825,6 +822,8 @@ impl Rosier {
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
         let selected = self.selected == Some(i);
         let picked = self.tiles_picked.contains(&entry.path);
+        // With some chosen all of those have the frame, and where the keys are has a thin one.
+        let (frame, keys_here) = (picked || selected && self.tiles_picked.is_empty(), selected && !picked);
         div()
             .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i))
@@ -859,7 +858,11 @@ impl Rosier {
                     .opacity(0.35)
             }))
             .child(over)
-            .children(selected.then(|| {
+            .children((keys_here && !frame).then(|| {
+                let here = div().absolute().top_0().left_0().size_full().rounded(px(theme::R_TILE));
+                here.border_1().border_color(gpui::rgba(0xffffffc0))
+            }))
+            .children(frame.then(|| {
                 div()
                     .absolute()
                     .top_0()
@@ -949,6 +952,13 @@ impl Rosier {
         if self.tiles_picked.is_empty() { Vec::new() } else { self.shown.iter().copied().filter(picked).collect() }
     }
 
+    /// The places in the list of the tiles picked.
+    #[cfg(test)]
+    pub(crate) fn picked_shown_at(&self) -> Vec<usize> {
+        let picked = self.picked_shown();
+        (0..self.shown.len()).filter(|&k| picked.contains(&self.shown[k])).collect()
+    }
+
     /// The tiles that stars, favorites and the like go to. They are those picked, or
     /// with none the selected one.
     pub(crate) fn tiles_to_mark(&self) -> Vec<usize> {
@@ -977,15 +987,20 @@ impl Rosier {
             }
         } else if crate::keys::shortcut(&m) {
             if !self.tiles_picked.remove(file) {
+                // The one with the frame before looks chosen, and is. Only the first tile of
+                // a list has it of itself.
+                let framed = self.selected.filter(|_| self.tiles_picked.is_empty() && !self.selected_first);
+                let framed = framed.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.path(i));
+                self.tiles_picked.extend(framed.map(Path::to_path_buf));
                 self.tiles_picked.insert(file.to_path_buf());
             }
             self.tiles_from = Some(file.to_path_buf());
         } else {
-            self.tiles_picked.clear();
-            self.tiles_from = None;
+            self.pick_no_tiles();
             return self.open_tile(file, cx);
         }
         self.selected = self.lib.find(file);
+        self.selected_first = false;
         cx.notify();
     }
 

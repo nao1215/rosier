@@ -1576,17 +1576,20 @@ impl Library {
 
     /// The videos in the library that have scenes, in its order, with those (see
     /// `scenes::of_video`).
-    pub fn scenes(&self) -> Vec<(usize, Vec<crate::scenes::Scene>)> {
-        let ids: BTreeSet<i64> = self.loops.keys().chain(self.heat.keys()).copied().filter(|&id| kept(id)).collect();
-        let of = |id: i64| {
+    pub fn scenes(&self, of: crate::prefs::ScenesOf) -> Vec<(usize, Vec<crate::scenes::Scene>)> {
+        let loops = self.loops.keys().filter(|_| of.loops());
+        let ids: BTreeSet<i64> =
+            loops.chain(self.heat.keys().filter(|_| of.watched())).copied().filter(|&id| kept(id)).collect();
+        let of_video = |id: i64| {
             let i = self.find_id(id).filter(|&i| self.entries[i].kind == Kind::Video && !self.is_hidden(i))?;
-            let bins = self.heat.get(&id).map_or(&[][..], |bins| bins);
-            let parts = crate::scenes::of_video(self.loops.get(&id).copied(), bins, self.duration(i));
+            let bins = self.heat.get(&id).filter(|_| of.watched()).map_or(&[][..], |bins| bins);
+            let ab = self.loops.get(&id).copied().filter(|_| of.loops());
+            let parts = crate::scenes::of_video(ab, bins, self.duration(i));
             let scenes: Vec<_> =
                 parts.into_iter().map(|(from, to)| crate::scenes::Scene { item: id, from, to }).collect();
             (!scenes.is_empty()).then_some((i, scenes))
         };
-        let mut out: Vec<_> = ids.into_iter().filter_map(of).collect();
+        let mut out: Vec<_> = ids.into_iter().filter_map(of_video).collect();
         out.sort_unstable_by_key(|&(i, _)| i);
         out
     }

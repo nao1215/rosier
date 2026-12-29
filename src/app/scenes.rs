@@ -51,8 +51,8 @@ impl Rosier {
 
     /// The lists as they are now.
     pub(crate) fn scene_lists(&self) -> Vec<Listed> {
-        let on = self.settings.scenes && !self.private && matches!(self.kind, KindFilter::All | KindFilter::Videos);
-        let of_videos = if on { self.lib.scenes() } else { Vec::new() };
+        let on = !self.private && matches!(self.kind, KindFilter::All | KindFilter::Videos);
+        let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
         // In the order of their paths, those of a folder are in a row, but for
@@ -83,7 +83,7 @@ impl Rosier {
 
     /// Has the sidebar go by the setting, which changed.
     pub(crate) fn scenes_switched(&mut self, cx: &mut Context<Self>) {
-        if !self.settings.scenes && self.scope == Scope::Scenes {
+        if self.settings.scenes == crate::prefs::ScenesOf::None && self.scope == Scope::Scenes {
             self.set_scope(Scope::All, cx);
         }
         self.count_narrowed();

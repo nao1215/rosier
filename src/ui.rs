@@ -554,16 +554,8 @@ const SIDE_W: f32 = 116.0;
 const PANELS_W: f32 = 64.0;
 
 /// The room at the end of the title bar, with the buttons for the `panels` or without.
-pub fn titlebar_side(panels: bool) -> f32 {
+fn titlebar_side(panels: bool) -> f32 {
     SIDE_W + if panels { PANELS_W } else { 0.0 }
-}
-
-/// What is in the middle of the title bar.
-pub enum Name {
-    /// A file's name and place, or with None rosier's own name.
-    Of(Option<(String, Option<String>)>),
-    /// This in its place, so far from the left.
-    Instead(AnyElement, f32),
 }
 
 /// rosier's title bar, with `title` (a file's name and place) or rosier's own
@@ -576,8 +568,8 @@ pub enum Name {
 pub fn titlebar(
     window: &Window,
     over_backdrop: bool,
-    title: Name,
-    search: Option<(AnyElement, bool)>,
+    title: Option<(String, Option<String>)>,
+    search: Option<AnyElement>,
     panels: Option<gpui::Div>,
     on_help: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
@@ -587,7 +579,7 @@ pub fn titlebar(
 /// The title bar with rosier's name and the window's own buttons, for the lock
 /// screen.
 pub fn titlebar_alone(window: &Window) -> AnyElement {
-    titlebar_with(window, false, Name::Of(None), None, None, None)
+    titlebar_with(window, false, None, None, None, None)
 }
 
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
@@ -595,8 +587,8 @@ type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App)>;
 fn titlebar_with(
     window: &Window,
     over_backdrop: bool,
-    title: Name,
-    search: Option<(AnyElement, bool)>,
+    title: Option<(String, Option<String>)>,
+    search: Option<AnyElement>,
     panels: Option<gpui::Div>,
     on_help: Option<OnClick>,
 ) -> AnyElement {
@@ -604,8 +596,6 @@ fn titlebar_with(
     let maximized = window.is_maximized();
     let mac = cfg!(target_os = "macos");
     let side_w = titlebar_side(panels.is_some());
-    // As a button it takes only its own room.
-    let search_w = |as_box: bool| if as_box { crate::ui_browse::SEARCH_W } else { 26.0 };
     let control = |id: &'static str, ic: Icon, area: Option<Area>| {
         round_button(id, 26.0)
             .when_some(area, |d, a| d.window_control_area(a))
@@ -634,21 +624,17 @@ fn titlebar_with(
         })
         .on_mouse_down(MouseButton::Right, |ev, window, _| window.show_window_menu(ev.position))
         .window_control_area(Area::Drag)
-        .children(match &title {
-            // As wide as what is on the other side, so the name stays in the
-            // middle of the window. It is the first to go in a narrow one.
-            Name::Of(_) => {
-                let search = search.as_ref().map_or(0.0, |(_, as_box)| search_w(*as_box));
-                let mut room = div().w(px(side_w + search)).min_w_0();
-                room.style().flex_shrink = Some(1000.0);
-                Some(room)
-            }
-            Name::Instead(_, left) => Some(div().flex_none().w(px((left - 8.0).max(0.0)))),
+        // As wide as what is on the other side, so the name stays in the middle of the window.
+        // It is the first to go in a narrow one.
+        .child({
+            let search = if search.is_some() { crate::ui_browse::SEARCH_W } else { 0.0 };
+            let mut room = div().w(px(side_w + search)).min_w_0();
+            room.style().flex_shrink = Some(1000.0);
+            room
         })
-        .child(match title {
-            Name::Instead(row, _) => div().flex_grow_1().min_w_0().child(row),
-            // It is cut before it runs under the search box.
-            Name::Of(title) => div()
+        // It is cut before it runs under the search box.
+        .child(
+            div()
                 .flex_grow_1()
                 .min_w_0()
                 .overflow_hidden()
@@ -664,12 +650,10 @@ fn titlebar_with(
                     ),
                     None => d.child(div().drawn_as(|| "tb-name".into()).truncate().child(crate::i18n::t("app.title"))),
                 }),
-        })
+        )
         // The library's search box, left of the buttons. It gives up width
         // first in a narrow window.
-        .children(search.map(|(s, as_box)| {
-            div().w(px(search_w(as_box))).when(as_box, |d| d.min_w(px(120.0)).flex_shrink_1()).child(s)
-        }))
+        .children(search.map(|s| div().w(px(crate::ui_browse::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(s)))
         .child(
             div()
                 .w(px(side_w))

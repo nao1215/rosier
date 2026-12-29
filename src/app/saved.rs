@@ -107,7 +107,6 @@ impl Rosier {
     pub(crate) fn run_search(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() else { return };
         self.keeping.close();
-        self.tagging.search_shown = false;
         (self.kind, self.orientation) = (s.kind, s.orientation);
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.

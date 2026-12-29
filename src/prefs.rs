@@ -81,8 +81,8 @@ pub struct Settings {
     pub video_tiles: TileMotion,
     /// When a book flips through its pages in its tile.
     pub book_tiles: TileMotion,
-    /// The sidebar has the scenes of videos, to play one after another.
-    pub scenes: bool,
+    /// Which scenes of videos the sidebar has, to play one after another.
+    pub scenes: ScenesOf,
     /// The RAW and JPEG of a photo are one tile.
     pub raw_with_jpeg: bool,
     /// The photos of a burst are one tile.
@@ -128,7 +128,7 @@ impl Default for Settings {
             wheel_zooms: false,
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
-            scenes: false,
+            scenes: ScenesOf::None,
             raw_with_jpeg: true,
             stack_bursts: true,
             search_prompts: false,
@@ -203,6 +203,44 @@ impl Background {
 
     pub fn from_key(k: &str) -> Option<Background> {
         Background::ALL.into_iter().find(|b| b.key() == k)
+    }
+}
+
+/// Which parts of videos are scenes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScenesOf {
+    None,
+    /// The A-B loops.
+    Loops,
+    /// The parts watched again and again.
+    Watched,
+    Both,
+}
+
+impl ScenesOf {
+    pub const ALL: [ScenesOf; 4] = [ScenesOf::None, ScenesOf::Loops, ScenesOf::Watched, ScenesOf::Both];
+
+    pub fn loops(self) -> bool {
+        matches!(self, ScenesOf::Loops | ScenesOf::Both)
+    }
+
+    pub fn watched(self) -> bool {
+        matches!(self, ScenesOf::Watched | ScenesOf::Both)
+    }
+
+    /// The word in the session file.
+    pub fn key(self) -> &'static str {
+        match self {
+            ScenesOf::None => "none",
+            ScenesOf::Loops => "loops",
+            ScenesOf::Watched => "watched",
+            ScenesOf::Both => "both",
+        }
+    }
+
+    /// 0.26.0 knew all or none, and wrote 1 for all.
+    pub fn from_key(k: &str) -> Option<ScenesOf> {
+        if k == "1" { Some(ScenesOf::Both) } else { ScenesOf::ALL.into_iter().find(|s| s.key() == k) }
     }
 }
 
