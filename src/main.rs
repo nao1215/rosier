@@ -80,8 +80,8 @@ mod solid;
 mod sphere;
 mod stacks;
 mod strip;
-#[cfg(test)]
 mod tags;
+#[cfg(test)]
 mod test_dir;
 #[cfg(test)]
 mod test_tiff;

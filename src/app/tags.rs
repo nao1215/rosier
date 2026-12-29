@@ -158,7 +158,7 @@ impl Rosier {
         self.change_tag(Change::New { name: name.into(), private: self.private });
     }
 
-    pub(super) fn change_tag(&mut self, change: Change) -> bool {
+    pub(crate) fn change_tag(&mut self, change: Change) -> bool {
         let changed = self.lib.tags.change(&change);
         if changed {
             self.save(Mark::Tag(change));
@@ -194,7 +194,7 @@ impl Rosier {
     }
 
     /// Leaves the list of a tag that is no more, here or by another rosier.
-    pub(super) fn leave_gone_tag(&mut self) {
+    pub(crate) fn leave_gone_tag(&mut self) {
         let gone = |scope: &Scope| match scope {
             Scope::Tag(Some(name)) => !self.lib.tags.has(name),
             Scope::Tag(None) => self.lib.tags.is_empty(),
