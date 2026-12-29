@@ -352,6 +352,27 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.panes[0].pos), at);
 }
 
+/// A video that ends while its tags are open goes on to the next once they close.
+#[gpui::test]
+fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    open_named(&mut h, "img_1.jpg");
+    assert!(h.wait_frame(0));
+    h.keys("t");
+    let at = h.read(|r| r.panes[0].pos);
+    h.update(|r, cx| {
+        let playing = r.panes[0].generation;
+        r.on_video(playing, crate::video::Msg::Ended, cx);
+        r.tick(cx);
+    });
+    h.settle();
+    assert_eq!(h.read(|r| (r.panes[0].pos, r.pane_tags_open(0))), (at, true));
+    h.keys("escape");
+    h.update(|r, cx| r.tick(cx));
+    assert_ne!(h.read(|r| r.panes[0].pos), at);
+    assert!(h.read(|r| r.tagging.ended.is_none()));
+}
+
 /// The frame that goes to the next file by itself, once a list lost the one that had it, was
 /// not given by anyone.
 #[gpui::test]

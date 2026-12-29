@@ -192,14 +192,13 @@ struct Parted {
 impl Letters {
     /// None without a letter. `written` is how the text that is searched is.
     fn new(typed: &str, written: impl Fn(&str) -> String) -> Option<Self> {
-        let typed = typed.trim_end_matches(STARS);
         // As many as words, for the same reason.
-        let mut pieces: Vec<String> =
-            typed.split(STARS).map(&written).filter(|p| !p.is_empty()).take(MAX_WORDS).collect();
+        let read = typed.split(STARS).map(|typed| (typed, written(typed))).filter(|(_, p)| !p.is_empty());
+        let (typed, mut pieces): (Vec<&str>, Vec<String>) = read.take(MAX_WORDS).unzip();
         if pieces.len() < 2 {
             return pieces.pop().map(Letters::All);
         }
-        let last = typed.rsplit(STARS).next().and_then(|last| last.rsplit_once(['.', '．']));
+        let last = typed.last().and_then(|last| last.rsplit_once(['.', '．']));
         let end = last.map(|(name, extension)| (written(name), format!(".{}", written(extension))));
         Some(Letters::Parted(Parted { pieces, end: end.filter(|(name, _)| !name.is_empty()) }))
     }
@@ -669,6 +668,7 @@ mod tests {
             ("*.jpg", "a.jpg"),
             ("beach*12.jpg", "beach-12.jpg"),
             ("beach*12.j", "beach-12.jpg"),
+            ("beach*12.jpg*.", "beach-12.jpg"),
             ("vol*1.5", "vol 1.5.cbz"),
             ("a*b*c", "a1b2c3.png"),
             ("-b*a", "ab.png"),
@@ -684,6 +684,8 @@ mod tests {
             ("beach*.jpg", "beach.png"),
             ("beach*12.jpg", "beach-12-b.jpg"),
             ("beach*12.jpg", "beach-12.png"),
+            // The seventeenth is not looked for, nor what it says of the extension.
+            ("a*b*c*d*e*f*g*h*i*j*k*l*m*n*o*p*q.jpg", "abcdefghijklmnoq.jpg"),
             ("beach*jpg", "beach.jpg"),
             ("-a*b", "a1b.png"),
         ] {

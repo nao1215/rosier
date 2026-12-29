@@ -54,6 +54,9 @@ pub(crate) struct Tagging {
     /// Every tag for the sidebar, with how many files it lists. None is any tag.
     pub counts: Vec<(Option<String>, usize)>,
     pub scroll: gpui::ScrollHandle,
+    /// The video that came to its end while its tags were open, by its generation. It goes
+    /// on to the next once they close, unless it plays again.
+    pub ended: Option<u64>,
     /// Those made in private mode since the start.
     pub private: Vec<String>,
     /// The star under the pointer among those for the tiles chosen.
