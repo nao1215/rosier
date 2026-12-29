@@ -263,6 +263,12 @@ fn the_tile_with_the_frame_is_chosen_with_the_next(cx: &mut TestAppContext) {
     h.keys("escape right");
     click(&mut h, 1, shortcut_mods());
     assert_eq!(picked(&mut h), [1, 3]);
+    // Let go of, the frame stays on the last, which is not chosen by that.
+    h.keys("escape");
+    click(&mut h, 4, shortcut_mods());
+    assert_eq!(picked(&mut h), [4]);
+    h.keys("escape home right right right");
+    click(&mut h, 1, shortcut_mods());
     // Once some are chosen the frame is of those, and a click takes one away.
     click(&mut h, 3, shortcut_mods());
     assert_eq!(picked(&mut h), [1]);

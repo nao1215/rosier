@@ -138,6 +138,12 @@ fn check(r: &Rosier) {
         assert!(menu.is_none_or(|ix| ix < r.panes.len()), "the menu of a pane that went");
     }
     assert!(r.lib.loops.values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops);
+    // The keys go to the open list of tags, so it is one that shows.
+    if let Some(crate::app::tags::TagsOf::Pane(ix, path)) = &r.tagging.open {
+        let now = r.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.lib.path(i));
+        assert!(r.screen == Screen::Split && *ix == r.focused, "the tags of pane {ix}, with the keys on {}", r.focused);
+        assert_eq!(now, Some(path.as_path()), "the tags of a file no longer in pane {ix}");
+    }
     let gone = matches!(&r.scope, crate::library::Scope::Tag(Some(name)) if !r.lib.tags.has(name));
     assert!(!gone || !r.loaded, "the library lists a tag that is no more: {:?}", r.scope);
     assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");

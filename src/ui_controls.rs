@@ -264,11 +264,14 @@ impl Rosier {
         // An animated picture has a video's bar, with its frames for the time.
         let moves = is_video || pane.is_animation();
         let has_tracks = has_tracks(pane);
+        // What a narrow bar has no room for goes into the "…" menu at its
+        // end, so every control can still be reached.
+        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w - contents_w(self.has_contents(ix)));
         // The bar's parts, in groups: what always stays, and what a pane too
         // narrow for all of it leaves out (first the slideshow's, then
         // favourite and stars).
         let mut core = self.transport(ix, cx);
-        let marks = self.mark_buttons(ix, cx);
+        let marks = self.mark_buttons(ix, keep_marks, cx);
         let mut slides: Vec<AnyElement> = Vec::new();
         let mut sound: Vec<AnyElement> = Vec::new();
         if is_video {
@@ -293,9 +296,6 @@ impl Rosier {
             sound.push(self.tracks_button(ix, cx));
         }
 
-        // What a narrow bar has no room for goes into the "…" menu at its
-        // end, so every control can still be reached.
-        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w - contents_w(self.has_contents(ix)));
         let mut row_items = core;
         let mut more: Vec<AnyElement> = Vec::new();
         if keep_marks {
@@ -545,8 +545,9 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The heart and the stars.
-    fn mark_buttons(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The heart, the stars and the tags, whose list opens over their button where
+    /// `with_list`.
+    fn mark_buttons(&self, ix: usize, with_list: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let pane = &self.panes[ix];
         let shown = self.bar_visible(ix);
         let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
@@ -581,7 +582,7 @@ impl Rosier {
                                     }
                                 })),
                         )
-                        .children(open.then(|| self.tag_list(&[i], cx)))
+                        .children((open && with_list).then(|| self.tag_list(&[i], cx)))
                         .into_any_element(),
                 );
             }
