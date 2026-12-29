@@ -11,8 +11,6 @@
 [![crates.io downloads](https://img.shields.io/crates/d/rosier?label=crates.io%20downloads)](https://crates.io/crates/rosier)
 [![License](https://img.shields.io/github/license/nao1215/rosier)](./LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nao1215/rosier/badge)](https://scorecard.dev/viewer/?uri=github.com/nao1215/rosier)
-[![Listed in awesome-gpui](https://img.shields.io/badge/awesome-gpui-2A5CAA?logo=awesomelists&logoColor=white)](https://github.com/zed-industries/awesome-gpui)
-[![Listed in awesome-rust-apps](https://img.shields.io/badge/awesome-rust--apps-2A5CAA?logo=awesomelists&logoColor=white)](https://github.com/jaywcjlove/awesome-rust-apps)
 [![Listed in Awesome macOS open source applications](https://img.shields.io/badge/awesome-macOS%20apps-2A5CAA?logo=awesomelists&logoColor=white)](https://github.com/serhii-londar/open-source-mac-os-apps)
 
 
