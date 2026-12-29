@@ -1000,6 +1000,146 @@ fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     assert!((h.read(width) - usual).abs() < 0.5);
 }
 
+/// Opens a comic of `pages` in vertical scroll.
+fn in_a_column(h: &mut Harness, pages: Vec<Vec<u8>>) {
+    let path = h._dir.0.join("Pictures/comics/column.cbz");
+    comic(&path, pages.into_iter());
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    let read = |r: &Rosier| (r.panes[0].strip_loading.is_empty() && !r.panes[0].strip.is_empty()).then_some(());
+    assert!(h.wait_for(read).is_some());
+}
+
+/// Where the last page that shows ends in the pane, how many show, and the pane's height.
+fn end_of_column(r: &Rosier) -> (f32, usize, f32) {
+    let shown = r.strip_visible(0).unwrap().1;
+    let end = shown.last().map_or(f32::NAN, |p| p.1 + p.3);
+    (end, shown.len(), r.panes[0].rect.3)
+}
+
+/// In a smaller window the pages are smaller, and the column is where it was in them.
+#[gpui::test]
+fn a_column_keeps_its_place_when_the_window_shrinks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(1200.0), px(800.0)));
+    in_a_column(&mut h, vec![png(100, 150, 9), png(100, 150, 90), png(100, 600, 200)]);
+    h.keys("end");
+    assert!(h.wait_for(|r| r.panes[0].strip_loading.is_empty().then_some(())).is_some());
+    h.settle();
+    let (end, _, view) = h.read(end_of_column);
+    assert!((end - view).abs() < 1.0, "{end} of {view}");
+    let height = |r: &Rosier| r.strip_visible(0).unwrap().1[0].3;
+    for (at_end, to) in [(true, 400.0), (false, 700.0)] {
+        if !at_end {
+            h.update(|r, cx| r.scroll_strip(0, -200.0, cx));
+        }
+        let part = h.read(|r| r.panes[0].scroll / height(r));
+        h.cx.simulate_resize(gpui::size(px(1200.0), px(to)));
+        h.settle();
+        let (end, _, view) = h.read(end_of_column);
+        if at_end {
+            assert!((end - view).abs() < 1.0, "{end} of {view}");
+        } else {
+            let now = h.read(|r| r.panes[0].scroll / height(r));
+            assert!((now - part).abs() < 0.01, "{part} of the page, then {now}");
+        }
+    }
+}
+
+/// The height of a page not read yet is a guess. One that turns out shorter leaves no gap
+/// under the last page.
+#[gpui::test]
+fn the_last_page_jumped_to_sits_at_the_bottom(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    in_a_column(&mut h, (1..=12).map(|k| png(120, 60, k * 20)).collect());
+    h.update(|r, cx| r.go_to_page(0, 11, cx));
+    assert!(h.wait_for(|r| r.panes[0].strip_loading.is_empty().then_some(())).is_some());
+    h.settle();
+    let (end, shown, view) = h.read(end_of_column);
+    assert!((end - view).abs() < 1.0 && shown > 1, "{end} of {view}, {shown} pages");
+}
+
+/// Picture in picture opened from the library after a restart shows a book in the column it
+/// was read in, and turns its pages.
+#[gpui::test]
+fn pip_after_a_restart_reads_the_column(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    in_a_column(&mut h, (1..=12).map(|k| png(120, 60, k * 20)).collect());
+    h.update(|r, cx| r.go_browse(None, cx));
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| r.panes[0].source.as_ref().map(|_| ())).is_some());
+    h.keys("p");
+    assert!(h.wait_for(|r| r.pip.map(|_| ())).is_some());
+    let column = |r: &Rosier| r.strip_visible(0).filter(|(_, shown)| shown.len() > 1 && shown[0].4.is_some());
+    assert!(h.wait_for(|r| column(r).map(|_| ())).is_some(), "{:?}", h.read(|r| r.panes[0].rect));
+    let page = h.read(|r| r.panes[0].page);
+    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    assert!(h.read(|r| r.panes[0].page) > page);
+}
+
+/// The tiles are made larger with the pointer on a book that flips. Its pages follow.
+#[gpui::test]
+fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h._dir.0.join("Pictures/a.cbz");
+    comic(&path, (1..=4).map(|k| png(900, 900, k * 50)));
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| {
+        r.settings.book_tiles = crate::prefs::TileMotion::Pointed;
+        r.tile_size = crate::theme::TILE_MIN;
+        r.rescan(cx);
+    });
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.thumbs.visible.contains(i))).unwrap();
+    h.update(|r, cx| {
+        r.pointer_moved = true;
+        r.hover_tile(Some(i), r.tile_size_of(i).1, cx);
+    });
+    let wide = |r: &Rosier| r.tile_frame(i).map(|f| i32::from(f.size(0).width) as u32);
+    let flips = |h: &mut Harness| {
+        h.cx.executor().advance_clock(Duration::from_secs(1));
+        h.wait_for(wide)
+    };
+    let small = flips(&mut h).expect("it flips");
+    h.update(|r, cx| {
+        r.tile_size = crate::theme::TILE_MIN * 2.0;
+        cx.notify();
+    });
+    h.settle();
+    let now = flips(&mut h).expect("it still flips");
+    assert!(now * 2 >= small * 3 && now == h.read(|r| r.tile_size_of(i).1.0), "{small} wide, then {now}");
+}
+
+/// A spread zoomed in stays as sharp in a larger window.
+#[gpui::test]
+fn a_zoomed_spread_is_sharp_in_a_larger_window(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(640.0), px(440.0)));
+    let path = h._dir.0.join("Pictures/comics/large.cbz");
+    comic(&path, (1..=2).map(|k| png(2400, 3600, k * 60)));
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.zoom_pane(0, 2.0, (0.0, 0.0), cx));
+    h.settle();
+    h.cx.simulate_resize(gpui::size(px(1280.0), px(880.0)));
+    let sharp = |r: &Rosier| {
+        let p = &r.panes[0];
+        let high = i32::from(p.frame.as_ref()?.size(0).height) as f32;
+        (high * 1.3 >= (p.rect.3 * 2.0 * p.zoom).min(3600.0)).then_some(())
+    };
+    let state = |r: &Rosier| (r.panes[0].frame.as_ref().map(|f| f.size(0)), r.panes[0].zoom, r.panes[0].rect);
+    assert!(h.wait_for(sharp).is_some(), "{:?}", h.read(state));
+}
+
 #[gpui::test]
 fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -1780,7 +1920,8 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
         h.read(|r| {
             let image = r.tile_play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
             let bytes = image.as_bytes(0)?;
-            let k = (48 * 96 + 48) * 4;
+            let (w, h) = (i32::from(image.size(0).width) as usize, i32::from(image.size(0).height) as usize);
+            let k = (h / 2 * w + w / 2) * 4;
             Some([bytes[k], bytes[k + 1], bytes[k + 2]])
         })
     };

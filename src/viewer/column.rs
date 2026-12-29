@@ -58,7 +58,7 @@ impl Rosier {
 
     /// The rows of pane `ix`'s column (their first pages), the row the top page
     /// is in, the column's width and a page's width in it.
-    pub(super) fn strip_rows(&self, ix: usize) -> Option<(Rows, usize, f32, f32)> {
+    pub(crate) fn strip_rows(&self, ix: usize) -> Option<(Rows, usize, f32, f32)> {
         let (top, n) = self.strip_at(ix)?;
         let p = &self.panes[ix];
         let layout = p.layout?;
@@ -167,6 +167,14 @@ impl Rosier {
         }
         self.fill_strip(ix, cx);
         cx.notify();
+    }
+
+    /// Moves pane `ix`'s column back to its end if it is scrolled past that. That is not the
+    /// user reading on.
+    pub(crate) fn keep_strip_within(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let private = self.panes[ix].opened_private;
+        self.scroll_strip(ix, 0.0, cx);
+        self.panes[ix].opened_private = private;
     }
 
     /// Scrolls pane `ix`'s column to its end, and again once a page there is
@@ -559,8 +567,10 @@ impl Rosier {
             }
             None => p.strip.push(page),
         }
-        if let Some(private) = end {
-            self.strip_to_end(ix, private, cx);
+        match end {
+            Some(private) => self.strip_to_end(ix, private, cx),
+            // Shorter than was thought, it may leave the column past its end.
+            None => self.keep_strip_within(ix, cx),
         }
         self.fill_strip(ix, cx);
         cx.notify();

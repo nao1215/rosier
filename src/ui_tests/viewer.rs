@@ -1514,6 +1514,36 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     assert!(now.is_some(), "{:?}", h.read(|r| (r.panes[0].decoded_long, r.panes[0].px_size)));
 }
 
+/// At actual size, or filling the pane, the next picture shows its own pixels as the one the
+/// fit was chosen on does.
+#[gpui::test]
+fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
+    use crate::pane::Fit;
+    let dir = TempDir::new("fit-next");
+    picture(&dir.0.join("Pictures/1.png"), 600, 600, 1);
+    picture(&dir.0.join("Pictures/2.jpg"), 3600, 900, 2);
+    let src = dir.0.join("Pictures");
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    // Before anything is decoded for a larger one.
+    h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing && r.lib.entries.len() == 2).then_some(())).is_some());
+    h.keys("home enter");
+    assert!(h.wait_frame(0));
+    for fit in [Fit::Actual, Fit::Cover] {
+        h.update(|r, cx| r.set_fit(0, fit, cx));
+        h.keys("right");
+        let sharp = |r: &Rosier| {
+            let p = &r.panes[0];
+            let whole = p.frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
+            (p.full == (3600, 900) && p.on_screen() && (p.detail.is_some() || whole * 5 / 4 >= 3600)).then_some(())
+        };
+        let state = |r: &Rosier| (r.panes[0].full, r.panes[0].decoded_long, r.panes[0].detail.is_some());
+        assert!(h.wait_for(sharp).is_some(), "{fit:?}: {:?}", h.read(state));
+        h.keys("left");
+        assert!(h.wait_for(|r| (r.panes[0].full == (600, 600)).then_some(())).is_some());
+    }
+}
+
 /// The next picture is kept ready in the viewer, and not behind the library for good.
 #[gpui::test]
 fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {

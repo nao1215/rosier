@@ -681,6 +681,9 @@ pub struct Rosier {
     /// it is.
     ambient_missing: bool,
 
+    /// The selected tile is to be in view once the grid is drawn.
+    pub(crate) reveal_again: bool,
+
     /// Since when the viewer is not on screen, nor picture in picture.
     pub(crate) away_since: Option<Instant>,
 
@@ -965,6 +968,7 @@ impl Rosier {
             ambient_size: (1, 1),
             ambient_loading: false,
             ambient_missing: false,
+            reveal_again: false,
             away_since: None,
             #[cfg(test)]
             hold_rescans: false,
@@ -2317,6 +2321,8 @@ impl Rosier {
             let last = self.panes.get(self.focused).and_then(|p| p.current());
             if let Some(i) = last.map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i)) {
                 self.select(i);
+                // The window may have another height now, which is known once it is drawn.
+                self.reveal_again = true;
                 self.left_at = Some((self.lib.entries[i].id, self.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.

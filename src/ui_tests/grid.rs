@@ -631,6 +631,32 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     assert!(h.read(row) > Some(1), "{:?}", h.read(row));
 }
 
+/// The window was made shorter in the viewer. Back in the library the picture just seen is in
+/// view.
+#[gpui::test]
+fn the_picture_seen_last_is_in_view_in_a_shorter_window(cx: &mut TestAppContext) {
+    let dir = TempDir::new("shorter");
+    let src = dir.0.join("Pictures");
+    for i in 0..150u8 {
+        picture(&src.join(format!("p{i:03}.png")), 16, 16, i);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.settle();
+    h.cx.simulate_resize(gpui::size(px(1100.0), px(1050.0)));
+    h.settle();
+    h.keys("home enter end");
+    assert!(h.wait_frame(0));
+    h.cx.simulate_resize(gpui::size(px(1100.0), px(460.0)));
+    h.settle();
+    h.keys("escape");
+    h.settle();
+    let (top, tile, view) = h.read(|r| {
+        let row = r.rows.row_of(r.selected.unwrap()).unwrap();
+        (row as f32 * r.cell_w - r.scroll_top(), r.cell_w, r.rows_view_h())
+    });
+    assert!(top >= -0.5 && top + tile <= view + 0.5, "{top} + {tile} in {view}");
+}
+
 /// Page Down and Up move the view with the selection. The selected tile stays
 /// at the same height on screen until an end of the list stops the view.
 #[gpui::test]

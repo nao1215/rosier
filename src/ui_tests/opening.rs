@@ -682,6 +682,30 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.selected), selected);
 }
 
+/// A picture double-clicked in a folder read as a column shows in it once that is known.
+#[gpui::test]
+fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    assert!(h.wait_frame(0));
+    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: true };
+    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    h.settle();
+    let dir = h.close();
+    let db_path = dir.0.join("data/rosier.db");
+    let args = vec![file.clone()];
+    let early = crate::viewer::Early::start(&args, &db_path);
+    let window = cx.add_window(|_, cx| Rosier::new(db_path, args, early, cx));
+    let view = window.root(cx).unwrap();
+    let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
+    let read = |r: &Rosier| (!r.indexing && r.loaded && r.strip_at(0).is_some()).then_some(());
+    assert!(h.wait_for(read).is_some(), "{:?}", h.read(|r| r.panes[0].layout));
+    let shown = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    assert_eq!(shown, Some(file));
+}
+
 /// A picture rosier is started on is in its pane from the first frame,
 /// before the database or its folder is read. The rest of the folder comes
 /// around it after, and a file of the library keeps its stars.

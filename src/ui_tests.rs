@@ -463,7 +463,7 @@ fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
     p.frame = Some(ready_color(entry, 10).image);
     p.full = (64, 64);
     p.rect = (0.0, 0.0, 64.0, 64.0);
-    p.px_size = (64, 64);
+    (p.px_size, p.laid_out) = ((64, 64), true);
     p.zoom = 2.0;
     assert!(p.wants_detail());
 }
@@ -472,7 +472,7 @@ fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
     p.queue_for_test().items = vec![entry];
     p.layout = Some(crate::book::Layout { spread: false, vertical: true, ..Default::default() });
     p.rect = (0.0, 0.0, 600.0, 900.0);
-    p.px_size = (600, 900);
+    (p.px_size, p.laid_out) = ((600, 900), true);
 }
 
 /// Presses the left button at `at`, then lets it go right after a rescan

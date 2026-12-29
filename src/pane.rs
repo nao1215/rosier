@@ -181,6 +181,8 @@ pub struct Pane {
     pub drag: Option<(f32, f32)>,
     /// Pane rectangle in window coordinates at the last layout.
     pub rect: (f32, f32, f32, f32),
+    /// Whether the viewer was drawn with it. Until then `rect` and `px_size` are as foreseen.
+    pub laid_out: bool,
     /// Long side the current image was decoded at, or is being decoded at
     /// again, to know when zooming in needs a sharper decode.
     pub decoded_long: u32,
@@ -552,6 +554,7 @@ impl Pane {
             zoom: 1.0,
             pan: (0.0, 0.0),
             drag: None,
+            laid_out: false,
             rect: (0.0, 0.0, 1.0, 1.0),
             decoded_long: 0,
             frame_long: 0,

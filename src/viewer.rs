@@ -684,20 +684,12 @@ impl Rosier {
         // further than this one reaches past the pane, zoomed in or not:
         // keep it in view.
         self.panes[ix].clamp_pan();
-        // A locked, zoomed-in view: decode the new picture as sharp as the
-        // zoom needs, and cut its full-size part past 8K.
-        let pane = &self.panes[ix];
-        let mut sharpening = false;
-        if pane.zoom > 1.0 {
-            let need = ((view_long(pane) as f32) * pane.zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if self.panes[ix].request_sharper(need) {
-                self.sharpen(ix, need, cx);
-                sharpening = true;
-            }
+        // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
+        // while it was read: decode the new picture as sharp as it is drawn, and cut its
+        // full-size part past 8K.
+        let sharpening = self.sharpen_for_size(ix, cx);
+        if self.panes[ix].zoom > 1.0 || self.panes[ix].wants_detail() {
             self.update_detail(ix, cx);
-        } else {
-            // The pane may have grown while it was read.
-            sharpening |= self.sharpen_for_size(ix, cx);
         }
         // An animation shows its first frame at once; every frame follows.
         if r.partial && !sharpening {
@@ -727,14 +719,7 @@ impl Rosier {
         self.pane_menu.take_if(|(_, menu)| *menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
-        let p = &self.panes[ix];
-        if p.video.is_none() && p.full.0 > 0 && p.rect.2 > 0.0 {
-            let base = p.base(p.full.0 as f32, p.full.1 as f32);
-            let need = (base.2.max(base.3) * p.px_size.0 as f32 / p.rect.2).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if self.panes[ix].request_sharper(need) {
-                self.sharpen(ix, need, cx);
-            }
-        }
+        self.sharpen_for_size(ix, cx);
         self.update_detail(ix, cx);
         self.mirror_view(ix, cx);
         cx.notify();
@@ -1037,6 +1022,21 @@ impl Rosier {
         cx.notify();
     }
 
+    /// The long side, in pixels, that pane `ix` draws its picture at, or each page of its
+    /// spread, as it is fitted and zoomed.
+    fn long_drawn(&self, ix: usize) -> u32 {
+        let p = &self.panes[ix];
+        let fitted = match self.book_view(ix) {
+            Some((pages, _)) => page_long(p, pages.len()) as f32,
+            None if p.full.0 > 0 && p.rect.2 > 0.0 => {
+                let base = p.base(p.full.0 as f32, p.full.1 as f32);
+                (base.2.max(base.3) * p.px_size.0 as f32 / p.rect.2).max(view_long(p) as f32)
+            }
+            None => view_long(p) as f32,
+        };
+        (fitted * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
+    }
+
     /// Decodes what pane `ix` shows again when the pane grew (fewer panes, a
     /// larger window) and is now much larger than it was decoded for. A
     /// column's pages are filled in again.
@@ -1048,15 +1048,11 @@ impl Rosier {
             self.fill_strip(ix, cx);
             return false;
         }
-        let pages = self.book_view(ix).map(|(pages, _)| pages.len());
         let p = &self.panes[ix];
         if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
             return false;
         }
-        let need = match pages {
-            Some(n) => page_long(p, n),
-            None => ((view_long(p) as f32) * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32,
-        };
+        let need = self.long_drawn(ix);
         let again = self.panes[ix].request_sharper(need);
         if again {
             self.sharpen(ix, need, cx);

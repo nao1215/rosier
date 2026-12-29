@@ -497,6 +497,9 @@ fn run(
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
     let mut first = true;
+    // What the last frame was drawn for. Paused, a video in a window made larger draws its
+    // frame again.
+    let mut drawn_for = 0;
     // When the file is open, to ask again for a first frame that does not come.
     let mut restarted_at: Option<Instant> = None;
     let mut nudged = false;
@@ -543,7 +546,7 @@ fn run(
             let at = player.get_string("time-pos").unwrap_or_else(|| "0".into());
             let _ = player.command(&["seek", &at, "absolute+exact"]);
         }
-        let ready = player.frame_ready();
+        let ready = player.frame_ready() || !first && target.load(Relaxed) != drawn_for;
         // A file that shows no picture is not waited for longer.
         if first && !ready && restarted_at.is_some_and(|t| t.elapsed() > NO_FRAME) {
             moves.start(player);
@@ -560,6 +563,7 @@ fn run(
             let rotation = player.rotation();
             let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
             let t = target.load(Relaxed);
+            drawn_for = t;
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
             let (across, down) = (f64::from(tw) / f64::from(vw), f64::from(th) / f64::from(vh));
             // A tile is filled, and cuts off what is over. It is not worth more
@@ -653,6 +657,43 @@ mod tests {
         assert_eq!((one.width, one.height, four.width, four.height), (48, 32, 48, 32));
         assert!(one.pixels.iter().max() > one.pixels.iter().min(), "it has something to compare");
         assert!(one.pixels == four.pixels);
+    }
+
+    /// Paused in a small window that is then made larger, a video draws the frame it has
+    /// again.
+    #[test]
+    fn a_paused_video_is_drawn_for_a_larger_window() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm");
+        let (video, rx) = Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
+        video.set_target(64, 48);
+        video.set_paused(true);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut quiet = Instant::now();
+        let mut first = None;
+        // Until no frame comes any more.
+        while first.is_none() || quiet.elapsed() < Duration::from_millis(600) {
+            assert!(Instant::now() < deadline);
+            match rx.try_recv() {
+                Ok(Msg::Frame { image, .. }) => (first, quiet) = (Some(image.width), Instant::now()),
+                Ok(_) => panic!("it ended"),
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        let at = video.status().0;
+        video.set_target(256, 192);
+        loop {
+            assert!(Instant::now() < deadline, "still {first:?} wide");
+            if let Ok(Msg::Frame { image, .. }) = rx.try_recv() {
+                assert!(image.width > first.unwrap() * 2, "{} wide after {first:?}", image.width);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(video.status().0, at, "it stays where it was");
     }
 
     /// What was asked for before the first frame is done after it.

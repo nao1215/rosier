@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The first picture you open after a start, and the one Rosier comes back to, is as sharp as the window. In a window wider than about 1,600 pixels it was read at 1,280 and stayed blurred until you zoomed or resized.
+- With Actual size or Fill chosen, the next picture is as sharp as the one you chose it on.
+- A paused video, a comic you zoomed in on, and a comic that flips under the pointer in the library stay sharp when the window or the tiles get larger.
+- In vertical scroll, a smaller window keeps the place in the page. After End it could leave the pane black.
+- In vertical scroll, going straight to a short last page no longer leaves a gap under it.
+- Back in the library, the picture you saw last is in view even if you made the window shorter meanwhile.
+- A picture you open from the file manager shows in the column or the spreads its folder is set to. Before, only the next one did.
+- Picture in picture opened right after a start shows a comic in its column and turns its pages.
 - A picture you turn while the viewer is still reading it ahead is shown turned.
 - Transparent parts of an AVIF or HEIC picture show the checkerboard, as in other pictures.
 - A comic whose cover is transparent keeps the same tile after a restart.
