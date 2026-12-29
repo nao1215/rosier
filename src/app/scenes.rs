@@ -117,22 +117,15 @@ impl Rosier {
     /// The keys of the lists of scenes. Whether `key` is one.
     pub(crate) fn scene_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(last) = self.scenes.lists.len().checked_sub(1) else { return false };
-        let cols = self.scenes.cols.max(1);
-        let to = match (key, self.scenes.at) {
-            ("enter", Some(at)) => {
-                self.open_scenes(at, cx);
-                return true;
-            }
-            ("right" | "l" | "left" | "h" | "down" | "j" | "up" | "k", None) => 0,
-            ("right" | "l", Some(at)) => at + 1,
-            ("left" | "h", Some(at)) => at.saturating_sub(1),
-            ("down" | "j", Some(at)) => at + cols,
-            ("up" | "k", Some(at)) => at.checked_sub(cols).unwrap_or(at),
-            ("home", _) => 0,
-            ("end", _) => last,
-            _ => return false,
-        };
-        self.scenes.at = Some(to.min(last));
+        if let ("enter", Some(at)) = (key, self.scenes.at) {
+            self.open_scenes(at, cx);
+            return true;
+        }
+        let to = crate::grid::step_in_tiles(key, self.scenes.at, self.scenes.cols, last);
+        if to.is_none() {
+            return false;
+        }
+        self.scenes.at = to;
         self.scenes.at_moved = true;
         true
     }

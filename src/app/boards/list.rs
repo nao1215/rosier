@@ -188,26 +188,15 @@ impl Rosier {
         let mut all: Vec<At> = self.boards.listed().iter().map(|b| At::Board(b.id)).collect();
         all.push(At::New);
         let at = self.boards.at.and_then(|at| all.iter().position(|a| *a == at));
-        let last = all.len() - 1;
-        let cols = self.boards.cols.max(1);
-        let to = match (key, at) {
-            ("enter", Some(at)) => {
-                match all[at] {
-                    At::Board(id) => self.open_listed(id, cx),
-                    At::New => self.new_listed(cx),
-                }
-                return true;
+        if let ("enter", Some(at)) = (key, at) {
+            match all[at] {
+                At::Board(id) => self.open_listed(id, cx),
+                At::New => self.new_listed(cx),
             }
-            ("right" | "l" | "left" | "h" | "down" | "j" | "up" | "k", None) => 0,
-            ("right" | "l", Some(at)) => at + 1,
-            ("left" | "h", Some(at)) => at.saturating_sub(1),
-            ("down" | "j", Some(at)) => at + cols,
-            ("up" | "k", Some(at)) => at.checked_sub(cols).unwrap_or(at),
-            ("home", _) => 0,
-            ("end", _) => last,
-            _ => return false,
-        };
-        self.boards.at = Some(all[to.min(last)]);
+            return true;
+        }
+        let Some(to) = crate::grid::step_in_tiles(key, at, self.boards.cols, all.len() - 1) else { return false };
+        self.boards.at = Some(all[to]);
         self.boards.at_moved = true;
         true
     }
