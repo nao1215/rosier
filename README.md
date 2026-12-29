@@ -397,7 +397,7 @@ rosier info
 
 ```text
 FIELD            VALUE
-version          0.25.1
+version          0.25.2
 os               linux
 architecture     x86_64
 database         /home/you/.local/share/rosier/rosier.db
