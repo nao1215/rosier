@@ -223,7 +223,7 @@ fn path_arg(path: &std::path::Path) -> CString {
     cstr(&path.to_string_lossy())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrackKind {
     Audio,
     Sub,

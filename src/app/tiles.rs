@@ -42,6 +42,7 @@ impl Rosier {
     pub(crate) fn count_narrowed(&mut self) {
         self.narrowed = self.lib.narrowed(self.kind, self.orientation);
         self.count_tags();
+        self.list_scenes();
         self.narrowed_stale = false;
     }
 

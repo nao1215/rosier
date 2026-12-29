@@ -9,6 +9,7 @@ use super::{Rosier, Screen};
 use crate::library::PaneSource;
 use crate::media::Entry;
 use crate::pane::{BackAt, Pane};
+use crate::reel::Playing;
 use crate::render_images::drop_images;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
@@ -80,6 +81,8 @@ struct Queue {
     left: bool,
     /// What it showed, and what it went to as it was paired anew.
     paired: Option<(PathBuf, PathBuf)>,
+    /// The scenes it played.
+    reel: Option<Playing>,
     /// The file was opened in private mode, which it still is when it comes
     /// back.
     private: bool,
@@ -158,6 +161,7 @@ fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
         emptied: items.is_empty(),
         left: false,
         paired: None,
+        reel: p.reel.as_ref().map(Playing::parked),
         private: p.opened_private,
         places: places_in,
     };
@@ -366,11 +370,19 @@ impl Rosier {
             p.source.clone_from(&queue.source);
             p.listed = queue.listed;
             p.replace_items(items, order, at, true, Some);
+            if let (Some(playing), Some(was)) = (&mut p.reel, &queue.reel) {
+                playing.reel.restore(&was.reel);
+            } else if back {
+                p.reel = queue.reel.as_ref().map(Playing::parked);
+            }
             if back && files[0].is_some() {
                 p.shown = None;
                 let now = files[0].and_then(|i| self.lib.entries.get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
                 p.back_at = place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() });
+                if let (Some(playing), Some(now)) = (&mut p.reel, now) {
+                    playing.meet(now.id, p.back_at.as_ref().map(|b| b.at));
+                }
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
             } else {

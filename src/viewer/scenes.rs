@@ -1,0 +1,173 @@
+//! Goes from scene to scene in a pane that plays them as one video.
+//!
+//! The pane goes through the videos the scenes are of, and its `reel` says which
+//! scene plays.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use gpui::Context;
+
+use crate::app::Rosier;
+use crate::library::Library;
+use crate::pane::{BackAt, Pane};
+use crate::prefs::PlayOrder;
+use crate::video::INTO_CHAPTER;
+
+/// How long before a scene ends the next one is opened, in seconds.
+const AHEAD: f64 = 6.0;
+
+/// Where the video `item` is in the list of `pane`.
+fn place_of(pane: &Pane, lib: &Library, item: i64) -> Option<usize> {
+    pane.items.iter().position(|&i| lib.entries.get(i).is_some_and(|e| e.id == item))
+}
+
+/// Leaves out the scenes of `pane` whose video went, is hidden or has another content now
+/// (see `Playing::keep`). With none left it plays its list as any other.
+fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
+    let Some(mut playing) = pane.reel.take() else { return };
+    let listed: HashSet<usize> = pane.items.iter().copied().collect();
+    let now = |item: i64| {
+        let i = lib.find_id(item).filter(|i| listed.contains(i) && !lib.is_hidden(*i))?;
+        lib.entries.get(i)
+    };
+    if playing.keep(current, now) {
+        pane.reel = Some(playing);
+    }
+}
+
+/// Has the list of `pane` be at the video of its scene, or the scene be one of the video it
+/// is at. That was stepped to by itself (Home), or came in the place of one that went.
+pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
+    keep_scenes(pane, lib, false);
+    let at = pane.current().and_then(|i| lib.entries.get(i)).map(|e| e.id);
+    if let Some(playing) = &mut pane.reel
+        && !at.is_some_and(|item| playing.meet(item, None))
+    {
+        let item = playing.reel.scene().item;
+        if let Some(pos) = place_of(pane, lib, item) {
+            pane.go_to(pos);
+        }
+    }
+}
+
+impl Rosier {
+    /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
+    pub(crate) fn keep_scenes(&mut self) {
+        for pane in &mut self.panes {
+            keep_scenes(pane, &self.lib, true);
+        }
+    }
+
+    /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
+    pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[ix];
+        let Some(playing) = &mut pane.reel else { return };
+        playing.go(k, pos);
+        let item = playing.reel.scene().item;
+        if let Some(pos) = place_of(pane, &self.lib, item) {
+            pane.go_to(pos);
+        }
+        pane.shown = None;
+        self.load_current(ix, cx);
+    }
+
+    /// Leaves out the scene of pane `ix`, of which nothing showed, and plays the next.
+    /// Returns false when it was the last.
+    pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let Some(mut playing) = self.panes[ix].reel.take() else { return false };
+        if !playing.reel.leave_out() {
+            // Its list is not what was asked for. The slideshow would play it.
+            self.panes[ix].slideshow = false;
+            return false;
+        }
+        let k = playing.reel.at();
+        self.panes[ix].reel = Some(playing);
+        self.go_scene(ix, k, None, cx);
+        true
+    }
+
+    /// Goes `delta` scenes on in pane `ix`. Back from well into one is to its start.
+    ///
+    /// Past either end it goes round. Not `by_hand`, it stops after the last if
+    /// the pane plays in order.
+    pub(super) fn step_scene(&mut self, ix: usize, delta: isize, by_hand: bool, cx: &mut Context<Self>) {
+        let pane = &mut self.panes[ix];
+        keep_scenes(pane, &self.lib, true);
+        let Some(playing) = &pane.reel else { return };
+        // Over while the seek bar was held in another one, or before that was opened.
+        if let Some(secs) = playing.sought.filter(|_| !by_hand) {
+            let (k, pos) = playing.reel.find(secs);
+            return self.go_scene(ix, k, Some(pos), cx);
+        }
+        let (at, n) = (playing.reel.at() as isize, playing.reel.len() as isize);
+        let into = pane.time.0 - playing.reel.scene().from;
+        if by_hand && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
+            return self.go_scene(ix, at as usize, None, cx);
+        }
+        let round = !(0..n).contains(&(at + delta));
+        if round && !by_hand && pane.order == PlayOrder::InOrder {
+            pane.paused = true;
+        }
+        self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
+        if round && by_hand && n > 1 {
+            self.note(ix, Some(delta > 0), cx);
+        }
+    }
+
+    /// Goes where the seek bar was left in another scene. While it is held only the
+    /// frame there shows, as each scene passed over would be opened.
+    pub(crate) fn settle_scenes(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.panes.len() {
+            if self.slider_held.as_ref().is_some_and(|h| h.as_ref() == format!("seek-{ix}")) {
+                continue;
+            }
+            let pane = &mut self.panes[ix];
+            let Some(playing) = &mut pane.reel else { continue };
+            let Some(secs) = playing.sought else { continue };
+            let (k, pos) = playing.reel.find(secs);
+            if k != playing.reel.at() {
+                self.go_scene(ix, k, Some(pos), cx);
+            } else if playing.from.is_none() {
+                pane.seek_to(secs);
+            }
+        }
+    }
+
+    /// Opens the scene that comes next in each pane, a little before it does.
+    pub(crate) fn open_scenes_ahead(&mut self) {
+        for pane in &mut self.panes {
+            let Some(playing) = &pane.reel else { continue };
+            let round = pane.order != PlayOrder::InOrder;
+            let left = (playing.reel.scene().to - pane.time.0) / pane.speed.max(0.1);
+            let waits = playing.from.is_some() || playing.sought.is_some();
+            if pane.video.is_none() || pane.paused || waits || left > AHEAD {
+                continue;
+            }
+            let Some(scene) = playing.reel.next(round) else { continue };
+            if playing.ahead.as_ref().is_some_and(|a| a.scene == scene) {
+                continue;
+            }
+            let Some(at) = place_of(pane, &self.lib, scene.item) else { continue };
+            let entry = &self.lib.entries[pane.items[at]];
+            let (sound, size) = ((pane.muted, pane.volume, pane.speed), pane.px_size);
+            if let Some(playing) = &mut pane.reel {
+                playing.open_ahead(scene, entry, sound, size);
+            }
+        }
+    }
+
+    /// Leaves the scenes of pane `ix` for the video of the one that plays, which goes
+    /// on from there with the rest of its folder.
+    pub(crate) fn leave_scenes(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let (Some(playing), Some(i)) = (&pane.reel, pane.current()) else { return };
+        let Some(path) = self.lib.path(i).map(Path::to_path_buf) else { return };
+        let at = playing.from.unwrap_or(pane.time.0).max(playing.reel.scene().from);
+        pane.reel = None;
+        let (ab, ab_off) = (None, self.lib.loop_of(i));
+        pane.back_at =
+            Some(BackAt { path, at, ab, ab_off, tracks: None, scroll: 0.0, end_seen: false, sent_back: false });
+        self.play_with_folder(ix, i, cx);
+    }
+}

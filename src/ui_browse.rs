@@ -55,8 +55,11 @@ impl Rosier {
         // Rows drawn this frame say which tiles are on screen.
         self.thumbs.begin_frame();
 
-        let boards = self.scope == Scope::Boards;
-        let grid = if boards { self.render_board_list(cx) } else { self.render_grid(cx) };
+        let grid = match self.scope {
+            Scope::Boards => self.render_board_list(cx),
+            Scope::Scenes => self.render_scene_list(cx),
+            _ => self.render_grid(cx),
+        };
         let grid_panel = div()
             .flex_grow_1()
             .min_h_0()
@@ -402,6 +405,7 @@ impl Rosier {
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
             Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
             Scope::Boards => vec![(t("side.boards").into(), None)],
+            Scope::Scenes => vec![(t("side.scenes").into(), None)],
             Scope::Rated => vec![(t("side.rated").into(), None)],
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
@@ -544,8 +548,8 @@ impl Rosier {
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
     /// and the sort order and tile size on the right.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let boards = self.scope == Scope::Boards;
-        let meta = if boards { Vec::new() } else { self.status_meta() };
+        let files = !matches!(self.scope, Scope::Boards | Scope::Scenes);
+        let meta = if !files { Vec::new() } else { self.status_meta() };
         div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -565,7 +569,7 @@ impl Rosier {
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
             // They are for files.
-            .when(!boards, |d| {
+            .when(files, |d| {
                 d.children(self.subfolders_control(cx))
                     .child(self.layout_control(cx))
                     .child(self.sort_control(cx))
@@ -1229,7 +1233,7 @@ fn name_and_size(file: &Path, named: bool, size: u64) -> Div {
 const RAW_BADGE_ROOM: f32 = 180.0;
 
 /// The mark in a tile's corner, an icon and, once known, a label.
-fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
+pub(crate) fn tile_badge(ic: Icon, size: f32, label: Option<String>) -> gpui::Div {
     div()
         .absolute()
         .top_2()
@@ -1255,9 +1259,13 @@ fn own_order(scope: &Scope) -> &'static str {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",
         Scope::Continue => "tool.sort.recent",
-        Scope::All | Scope::Boards | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden | Scope::Tag(_) => {
-            "tool.sort.path"
-        }
+        Scope::All
+        | Scope::Boards
+        | Scope::Scenes
+        | Scope::Folder(_)
+        | Scope::Unfinished
+        | Scope::Hidden
+        | Scope::Tag(_) => "tool.sort.path",
     }
 }
 

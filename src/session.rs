@@ -71,7 +71,7 @@ pub struct PaneState {
 }
 
 /// The lines of the session file that the settings window sets.
-const SETTINGS_KEYS: [&str; 27] = [
+const SETTINGS_KEYS: [&str; 28] = [
     "scheme",
     "fade",
     "crop-margins",
@@ -81,6 +81,7 @@ const SETTINGS_KEYS: [&str; 27] = [
     "wheel",
     "video-tiles",
     "book-tiles",
+    "scenes",
     "raw-with-jpeg",
     "stack-bursts",
     "search-prompts",
@@ -186,6 +187,9 @@ fn put_settings(s: &Settings, put: &mut impl FnMut(&str, &str)) {
     if s.book_tiles != usual.book_tiles {
         put("book-tiles", s.book_tiles.key());
     }
+    if s.scenes {
+        put("scenes", "1");
+    }
     if !s.raw_with_jpeg {
         put("raw-with-jpeg", "0");
     }
@@ -249,6 +253,7 @@ impl Session {
             Scope::All => put("scope", "all"),
             Scope::Favorites => put("scope", "favorites"),
             Scope::Boards => put("scope", "boards"),
+            Scope::Scenes => put("scope", "scenes"),
             Scope::Rated => put("scope", "rated"),
             Scope::Unfinished => put("scope", "unfinished"),
             Scope::Continue => put("scope", "continue"),
@@ -322,6 +327,7 @@ impl Session {
                 ("scope", "all") => s.scope = Scope::All,
                 ("scope", "favorites") => s.scope = Scope::Favorites,
                 ("scope", "boards") => s.scope = Scope::Boards,
+                ("scope", "scenes") => s.scope = Scope::Scenes,
                 ("scope", "rated") => s.scope = Scope::Rated,
                 ("scope", "unfinished") => s.scope = Scope::Unfinished,
                 ("scope", "continue") => s.scope = Scope::Continue,
@@ -364,6 +370,7 @@ impl Session {
                 ("book-tiles", v) => {
                     s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
                 }
+                ("scenes", v) => s.settings.scenes = v == "1",
                 ("raw-with-jpeg", v) => s.settings.raw_with_jpeg = v != "0",
                 ("stack-bursts", v) => s.settings.stack_bursts = v != "0",
                 ("search-prompts", v) => s.settings.search_prompts = v == "1",
@@ -590,6 +597,7 @@ mod tests {
                 wheel_zooms: true,
                 video_tiles: TileMotion::Never,
                 book_tiles: TileMotion::All,
+                scenes: true,
                 sharp_photos: true,
                 sharp_books: true,
                 raw_with_jpeg: false,
@@ -657,6 +665,7 @@ mod tests {
             wheel_zooms: true,
             video_tiles: TileMotion::Never,
             book_tiles: TileMotion::All,
+            scenes: true,
             sharp_photos: true,
             sharp_books: true,
             raw_with_jpeg: false,
@@ -701,6 +710,7 @@ mod tests {
             Scope::All,
             Scope::Favorites,
             Scope::Boards,
+            Scope::Scenes,
             Scope::Unfinished,
             Scope::Rated,
             Scope::Continue,

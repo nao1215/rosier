@@ -470,6 +470,21 @@ impl Rosier {
                 this.hover_tile(None, (0, 0), cx);
             },
         );
+        let scenes = self.cards(
+            ("settings-scenes", self.settings.scenes),
+            &[(false, t("settings.scenes-off")), (true, t("settings.scenes-on"))],
+            stacked,
+            cx,
+            |on, _| moving::scenes_drawing(on, frame),
+            |this, on, cx| {
+                this.settings.scenes = on;
+                // The row goes from the sidebar.
+                if !on && this.scope == crate::library::Scope::Scenes {
+                    this.set_scope(crate::library::Scope::All, cx);
+                }
+                this.count_narrowed();
+            },
+        );
         let pairs = self.switch("settings-raw-jpeg", self.settings.raw_with_jpeg, cx, |this, _| {
             this.settings.raw_with_jpeg ^= true;
             this.reshow();
@@ -483,6 +498,8 @@ impl Rosier {
             .child(videos)
             .child(heading(t("settings.book-tiles")))
             .child(books)
+            .child(heading(t("settings.scenes")))
+            .child(scenes)
             .child(heading(t("settings.group-photos")))
             .child(group(vec![
                 drawn_row("settings-row-raw", Icon::RawJpeg, t("settings.raw-jpeg"), pairs),

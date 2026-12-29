@@ -41,6 +41,7 @@ mod random;
 mod recent;
 mod rescan;
 mod saved;
+mod scenes;
 mod session;
 mod settings;
 mod several;

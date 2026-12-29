@@ -1,0 +1,87 @@
+# The scenes of videos played one after another. An A-B loop is set in two
+# videos, the settings turn the scenes on, and the sidebar then has them, for
+# the whole library and for each folder.
+version: '1'
+vars_from: displays.kago-vars.yaml
+suite:
+  name: scenes
+app:
+  command: '"${env:ROSIER_BIN}" index "${workdir}/lib" > /dev/null && exec "${env:ROSIER_BIN}"'
+  shell: true
+  size: [1280, 800]
+  timeout: 60s
+  env:
+    LANG: en_US.UTF-8
+    LC_ALL: en_US.UTF-8
+    LANGUAGE: en
+    ROSIER_DB: '${workdir}/data/rosier.db'
+    ROSIER_BUSY_FILE: '${workdir}/busy'
+    ROSIER_CONTROLS_IDLE_MS: '6000'
+    ROSIER_SERIAL_THUMBS: '1'
+    ROSIER_NO_BACKDROP: '1'
+  fixtures:
+    - path: data/session
+      content: ''
+    - path: lib/films/one.webm
+      from: replaced/long.webm
+    - path: lib/trips/two.webm
+      from: replaced/long.webm
+  idle: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+  quit: {file: busy.quit, timeout: 10s}
+settling:
+  stable_for: 400ms
+  timeout: 60s
+scenarios:
+  - name: scenes
+    steps:
+      - click: [820, 12]
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # Paused, so that the time shown does not depend on the machine.
+      - key: space
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - click: [852, 760]
+      - drag: [397, 756, 450, 756]
+      - drag: [768, 756, 550, 756]
+      - key: right
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [645, 405]
+      - wait: {delay: 600ms}
+      - click: [852, 760]
+      - drag: [397, 756, 600, 756]
+      - drag: [768, 756, 650, 756]
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      # The Library page of the settings.
+      - click: [223, 766]
+      - click: [300, "${middle} + 295"]
+      - move: [640, "${middle} + 90"]
+      - shot: off
+      - click: [860, "${middle} + 506"]
+      - move: [640, "${middle} + 90"]
+      - shot: on
+      - key: esc
+      - click: [100, "${top} + 184"]
+      - move: [640, 600]
+      - shot: list
+      - key: right
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: space
+      - move: [645, 405]
+      - wait: {delay: 600ms}
+      # Into the second scene.
+      - click: [750, 756]
+      - move: [645, 405]
+      - wait: {delay: 600ms}
+      - shot: playing
+      # On with the video itself, from there.
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: space
+      - wait: {delay: 600ms}
+      - click: [680, 756]
+      - move: [645, 405]
+      - wait: {delay: 600ms}
+      - shot: video

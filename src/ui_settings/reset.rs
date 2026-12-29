@@ -49,6 +49,7 @@ impl Kept {
             }
             Page::Library => {
                 (s.video_tiles, s.book_tiles) = (usual.video_tiles, usual.book_tiles);
+                s.scenes = usual.scenes;
                 (s.raw_with_jpeg, s.stack_bursts) = (usual.raw_with_jpeg, usual.stack_bursts);
             }
             Page::Privacy => {

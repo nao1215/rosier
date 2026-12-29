@@ -140,6 +140,7 @@ icons! {
     Repeat => "repeat",
     Search => "search",
     RepeatOne => "repeat-one",
+    Scenes => "scenes",
     Settings => "settings",
     Shuffle => "shuffle",
     Star => "star",

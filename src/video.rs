@@ -85,6 +85,8 @@ struct Shared {
     glass: AtomicBool,
     filters: Mutex<Filters>,
     moves: Moves,
+    /// Where a part of it begins, in seconds.
+    from: Option<f64>,
 }
 
 /// The video filters in use, which mpv takes as one chain. Tone mapping an HDR
@@ -116,6 +118,25 @@ impl Video {
         speed: f64,
         start: f64,
     ) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::start_between(path, looping, (muted, volume, speed), (start, None))
+    }
+
+    /// Opens the part from `from` to `to` (seconds) of a video, paused. It ends there.
+    /// `sound` is whether it is muted, its volume and its speed.
+    pub fn start_part(
+        path: &Path,
+        sound: (bool, f64, f64),
+        (from, to): (f64, f64),
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
+        Self::start_between(path, false, sound, (from, Some(to)))
+    }
+
+    fn start_between(
+        path: &Path,
+        looping: bool,
+        (muted, volume, speed): (bool, f64, f64),
+        (start, end): (f64, Option<f64>),
+    ) -> Result<(Self, async_channel::Receiver<Msg>)> {
         let (volume, speed) = (format!("{volume:.0}"), format!("{speed}"));
         let volume_max = format!("{:.0}", crate::prefs::MAX_VOLUME);
         let sound = [
@@ -125,7 +146,10 @@ impl Video {
             ("volume", volume.as_str()),
             ("speed", speed.as_str()),
         ];
-        let start = (start > 0.0).then(|| format!("{start:.1}"));
+        let start = (start > 0.0).then(|| format!("{start:.3}"));
+        let end = end.map(|end| format!("{end:.3}"));
+        let part = end.as_deref().map(|end| [("end", end), ("pause", "yes")]);
+        let sound: Vec<_> = sound.into_iter().chain(part.into_iter().flatten()).collect();
         Self::open(path, looping, start.as_deref(), &sound, (640, 360), (false, false))
     }
 
@@ -176,6 +200,7 @@ impl Video {
             glass: AtomicBool::new(true),
             filters: Mutex::default(),
             moves: Moves::default(),
+            from: start.filter(|_| sound.iter().any(|(k, _)| *k == "end")).and_then(|at| at.parse().ok()),
         });
         let (tx, rx) = async_channel::bounded(2);
         #[cfg(feature = "devtools")]
@@ -492,7 +517,7 @@ fn run(
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
-    let Shared { stop, target, soft, light, glass, filters, moves } = shared;
+    let Shared { stop, target, soft, light, glass, filters, moves, from } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -553,6 +578,11 @@ fn run(
         }
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
+        // A scene of a file that is shorter now. mpv would show its last frame.
+        if first && ready && from.is_some_and(|from| player.get_f64("duration").is_some_and(|long| from >= long)) {
+            let _ = tx.force_send(Msg::Failed);
+            return;
+        }
         if ready {
             let Some(stored) = player.video_size() else { continue };
             if first && *light && player.decoded_pixels().is_some_and(|n| n > LIGHT_PIXELS) {
@@ -902,5 +932,46 @@ mod tests {
             at(&fps, 1.0),
             rss.parse::<u64>().unwrap() / 1024,
         );
+    }
+
+    /// A part opened for later waits at its first frame, and once played ends where the
+    /// part does.
+    #[test]
+    fn a_part_waits_at_its_start_and_ends_at_its_end() {
+        if !crate::mpv::can_load() {
+            eprintln!("libmpv not found: skipped");
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv");
+        for (from, to) in [(0.0, 0.3), (0.2, 0.6), (12.34, 12.7)] {
+            let (video, rx) = Video::start_part(&clip, (true, 0.0, 1.0), (from, to)).unwrap();
+            let first = within(&rx, 5.0);
+            assert!(matches!(first, Some(Msg::Frame { .. })), "nothing shows at {from}");
+            let at = video.status().0;
+            assert!((at - from).abs() < 0.26, "waits at {at}, not {from}");
+            assert!(video.is_paused());
+            video.set_paused(false);
+            let mut last = at;
+            loop {
+                match within(&rx, 5.0) {
+                    Some(Msg::Frame { .. }) => last = last.max(video.status().0),
+                    Some(Msg::Ended) => break,
+                    _ => panic!("it neither shows nor ends after {last}"),
+                }
+            }
+            assert!(last <= to + 0.05, "it went on to {last}, past {to}");
+        }
+    }
+
+    /// The next message, if one comes in `secs`.
+    fn within(rx: &async_channel::Receiver<Msg>, secs: f64) -> Option<Msg> {
+        let until = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < until {
+            if let Ok(msg) = rx.try_recv() {
+                return Some(msg);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
     }
 }

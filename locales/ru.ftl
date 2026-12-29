@@ -19,6 +19,14 @@ side-library = Библиотека
 side-all = Все файлы
 side-favorites = Избранное
 side-boards = Доски
+side-scenes = Сцены
+scenes-all = Вся библиотека
+scenes-none = Здесь появятся видео с повтором A-B или часто просматриваемым местом
+scenes-count = { $count ->
+    [one] { $n } сцена
+    [few] { $n } сцены
+   *[many] { $n } сцен
+}
 side-unfinished = Не завершено
 side-rated = 3 звезды и выше
 side-continue = Продолжить просмотр
@@ -160,6 +168,7 @@ help-frame = На кадр назад или вперёд
 help-speed = Видео медленнее или быстрее; Backspace: обычная скорость
 help-speed-of-animation = Медленнее или быстрее; Backspace: обычная скорость
 help-chapter = Предыдущая, следующая глава (без глав — файл)
+help-scene-video = Смотреть это видео дальше
 help-subs = Субтитры
 help-audio = Звуковая дорожка
 help-volume = Громкость
@@ -234,6 +243,7 @@ tip-fade = Плавная смена снимков в слайд-шоу (все
 tip-tracks = Субтитры и звуковые дорожки
 tip-speed = Скорость воспроизведения
 tip-ab = Повтор A-B
+tip-scene-video = Смотреть это видео дальше
 tip-split1 = Одна панель
 tip-split2stacked = Две панели, друг над другом
 tip-split2side = Две панели, рядом
@@ -311,6 +321,9 @@ settings-magnifier = Лупа
 settings-filmstrip = Лента кадров
 settings-video-tiles = Миниатюры видео
 settings-book-tiles = Миниатюры комиксов и книг
+settings-scenes = Воспроизводить подряд повторы A-B и часто просматриваемые места
+settings-scenes-off = Выкл.
+settings-scenes-on = Вкл.
 settings-group-photos = Объединение фото
 settings-raw-jpeg = RAW и JPEG одного снимка
 settings-bursts = Серии снимков

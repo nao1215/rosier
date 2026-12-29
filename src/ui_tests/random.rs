@@ -119,6 +119,10 @@ fn check(r: &Rosier) {
         if p.source == Some(PaneSource::Favorites) {
             assert!(p.items.iter().all(|&i| r.lib.is_favorite(i)), "pane {ix} keeps a file that is no favorite");
         }
+        if let Some(playing) = &p.reel {
+            let now = p.current().map(|i| r.lib.entries[i].id);
+            assert_eq!(now, Some(playing.reel.scene().item), "pane {ix} is not in the video of its scene");
+        }
         if let Some(order) = &p.unshuffled {
             let set = |v: &[usize]| v.iter().copied().collect::<HashSet<_>>();
             assert_eq!(set(order), set(&p.items), "pane {ix}: two orders of the same files");
@@ -185,6 +189,31 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             format!("{scope:?}")
         }
     }
+}
+
+/// Sets a loop in one of the videos or takes it off, or opens a list of scenes.
+fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
+    let (what, n) = (rng.below(3), rng.below(1000));
+    h.update(|r, cx| {
+        let videos: Vec<usize> = (0..r.lib.entries.len()).filter(|&i| r.lib.entries[i].kind == Kind::Video).collect();
+        if what == 0 && !videos.is_empty() {
+            let i = videos[n % videos.len()];
+            let ab = (r.lib.loop_of(i).is_none() && crate::library::kept(r.lib.entries[i].id)).then_some((0.2, 0.5));
+            r.lib.set_loop(i, ab);
+            r.count_narrowed();
+            return format!("the loop of {:?} is {ab:?}", r.lib.path(i));
+        }
+        r.settings.scenes = true;
+        r.count_narrowed();
+        if r.screen == Screen::Browse {
+            r.set_scope(crate::library::Scope::Scenes, cx);
+        }
+        let k = n % r.scenes.lists.len().max(1);
+        if what == 2 {
+            r.open_scenes(k, cx);
+        }
+        format!("scenes {k} of {}, opened: {}", r.scenes.lists.len(), what == 2)
+    })
 }
 
 /// A picture as four by four means of its colors, whatever its size.
@@ -668,6 +697,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
         }
         6 => {
+            if rng.below(3) == 0 {
+                return scenes(h, rng);
+            }
             let scope = [
                 Scope::All,
                 Scope::Favorites,
