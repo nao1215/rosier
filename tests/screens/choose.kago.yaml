@@ -4,7 +4,7 @@
 version: '1'
 vars_from: displays.kago-vars.yaml
 suite:
-  name: several
+  name: choose
 app:
   command: '"${env:ROSIER_BIN}" index "${specdir}/library" > /dev/null && exec "${env:ROSIER_BIN}"'
   shell: true
@@ -29,7 +29,7 @@ settling:
   timeout: 60s
 scenarios:
   # Someone picks a few pictures, gives them stars and a tag, and looks at that tag.
-  - name: several
+  - name: choose
     steps:
       # The window takes input once it has been clicked, here on the panel's edge.
       - click: [262, "${top} + 400"]
@@ -64,7 +64,7 @@ scenarios:
       - move: [262, "${top} + 420"]
       - shot: one-tag
   # In a small window the actions have no names, and the search box is a button.
-  - name: several-narrow
+  - name: choose-narrow
     app: {size: [480, 700]}
     steps:
       - click: [200, "${top} + 9"]
@@ -77,7 +77,7 @@ scenarios:
       - move: [240, 690]
       - shot: chosen
   # Beside the board too.
-  - name: several-board
+  - name: choose-board
     steps:
       - click: [262, "${top} + 400"]
       - key: g
