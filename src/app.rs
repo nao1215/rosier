@@ -2473,6 +2473,7 @@ impl Render for Rosier {
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
         self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
+        self.foresee_panes(window);
         self.scale = window.scale_factor();
         self.settle_viewer_thumbs(self.scale, cx);
         if self.screen != Screen::Split {

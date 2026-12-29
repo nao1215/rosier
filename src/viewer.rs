@@ -480,7 +480,7 @@ impl Rosier {
                             // large screen needs: shown now, sharpened.
                             let short = r.long < long;
                             this.show_ready(ix, r, cx);
-                            if short {
+                            if short && this.panes[ix].decoded_long < long {
                                 this.panes[ix].decoded_long = long;
                                 this.sharpen(ix, long, cx);
                             }
@@ -695,6 +695,9 @@ impl Rosier {
                 sharpening = true;
             }
             self.update_detail(ix, cx);
+        } else {
+            // The pane may have grown while it was read.
+            sharpening |= self.sharpen_for_size(ix, cx);
         }
         // An animation shows its first frame at once; every frame follows.
         if r.partial && !sharpening {
@@ -1038,24 +1041,27 @@ impl Rosier {
     /// larger window) and is now much larger than it was decoded for. A
     /// column's pages are filled in again.
     ///
-    /// It used to stay at the smaller size, blurred, until the next picture.
-    pub(crate) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) {
+    /// It used to stay at the smaller size, blurred, until the next picture. Returns whether a
+    /// picture or a spread is decoded again.
+    pub(crate) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         if self.strip_at(ix).is_some() {
             self.fill_strip(ix, cx);
-            return;
+            return false;
         }
         let pages = self.book_view(ix).map(|(pages, _)| pages.len());
         let p = &self.panes[ix];
         if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
-            return;
+            return false;
         }
         let need = match pages {
             Some(n) => page_long(p, n),
             None => ((view_long(p) as f32) * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32,
         };
-        if self.panes[ix].request_sharper(need) {
+        let again = self.panes[ix].request_sharper(need);
+        if again {
             self.sharpen(ix, need, cx);
         }
+        again
     }
 
     /// Decodes pane `ix`'s picture again with a long side of `need`, after

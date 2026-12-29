@@ -1490,6 +1490,30 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     assert_eq!(now, (40.0, Fit::Actual, Some(Fit::Stretch), Fit::Stretch));
 }
 
+/// The picture of the last session is read before the window has its size. It is as sharp as
+/// one opened by hand.
+#[gpui::test]
+fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
+    let dir = TempDir::new("last-sharp");
+    let file = dir.0.join("Pictures/large.png");
+    picture(&file, 5000, 3000, 7);
+    let mut h = Harness::open_in(cx, dir, vec![file.parent().unwrap().to_path_buf()]);
+    let i = h.wait_for(|r| r.lib.entries.first().map(|_| 0)).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    let sharp = |r: &Rosier| {
+        let p = &r.panes[0];
+        let long = crate::render_images::image_long(p.frame.as_ref()?);
+        // One a little smaller is left as it is (see `request_sharper`).
+        (p.on_screen() && long * 5 / 4 >= p.px_size.0).then_some(())
+    };
+    assert!(h.wait_for(sharp).is_some());
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_frame(0));
+    let now = h.wait_for(sharp);
+    assert!(now.is_some(), "{:?}", h.read(|r| (r.panes[0].decoded_long, r.panes[0].px_size)));
+}
+
 /// The next picture is kept ready in the viewer, and not behind the library for good.
 #[gpui::test]
 fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {

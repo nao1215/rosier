@@ -586,17 +586,30 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// The width and height of each of `cols` x `rows` panes, and that in pixels.
+    fn pane_size(&self, (cols, rows): (usize, usize), window: &Window) -> (f32, f32, (u32, u32)) {
+        let (vp, scale) = (window.viewport_size(), window.scale_factor());
+        // Panes fill the window below rosier's own title bar (if any); the
+        // toolbar floats over them.
+        let w = f32::from(vp.width) / cols as f32;
+        let h = (f32::from(vp.height) - self.titlebar_h) / rows as f32;
+        (w, h, ((w * scale) as u32, (h * scale) as u32))
+    }
+
+    /// Tells the panes not laid out yet how large they will be. What they show first is
+    /// decoded before the viewer is drawn, and was decoded for a small one.
+    pub(crate) fn foresee_panes(&mut self, window: &Window) {
+        if self.panes.iter().any(|p| p.rect.2 <= 1.0) {
+            let (.., phys) = self.pane_size(pane::layout(self.split(), self.split_side), window);
+            self.panes.iter_mut().filter(|p| p.rect.2 <= 1.0).for_each(|p| p.px_size = phys);
+        }
+    }
+
     /// Gives each pane its place in the window, and has those of another size now
     /// draw for it. Returns the columns and rows.
     fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
-        let vp = window.viewport_size();
-        let scale = window.scale_factor();
         let (cols, rows) = pane::layout(self.split(), self.split_side);
-        // Panes fill the window below rosier's own title bar (if any); the
-        // toolbar floats over them.
-        let pane_w = f32::from(vp.width) / cols as f32;
-        let pane_h = (f32::from(vp.height) - self.titlebar_h) / rows as f32;
-        let phys = ((pane_w * scale) as u32, (pane_h * scale) as u32);
+        let (pane_w, pane_h, phys) = self.pane_size((cols, rows), window);
         for ix in 0..self.panes.len() {
             let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
