@@ -35,11 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pictures that OneDrive or iCloud keeps online only are not downloaded to read their dates, sizes and prompts. They still are when their tile comes into view or you open them.
 - On Windows, a folder on a network drive is watched again after the connection was lost for a moment.
 - On Windows, a tile dragged to a board on a screen with another scale lands where you let go of it.
+- A folder you hide while Rosier checks the library's folders stays hidden.
+- A file you drop in private mode no longer opens after you have left the mode, which it did if the disk was slow to answer.
+- The small picture over the seek bar of a paused video follows the pointer to where it stops.
+- The info panel shows the details of a picture that was written over while you read its folder in vertical scroll.
 
 ### Changed
 
 - Zooming in on a photo reads it once more and not twice. For a photo of 24 megapixels that is about 96 MB less while it is read.
 - The window no longer stands still on a slow or sleeping drive when you drop files on it, turn a photo, open a panorama or a file that cannot be opened, or search while a board looks at its pictures.
+- A folder you add shows as soon as it has been read. It waited until every other folder of the library was checked.
 - A board with many pictures draws faster beside the library, and so does a long folder in vertical scroll.
 - A video in picture in picture takes much less memory while the main window is minimized. Each frame was kept for five seconds.
 - Ten seconds after you go back to the library, Rosier lets go of the pictures it had ready in the viewer. They are up to three for each pane.
