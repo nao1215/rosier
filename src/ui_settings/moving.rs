@@ -169,6 +169,42 @@ impl Pen<'_> {
     }
 }
 
+/// A long video, and with `on` the parts of it that come down one after another to play
+/// as one.
+pub(super) fn scenes_drawing(on: bool, frame: u32) -> Canvas<()> {
+    const HIGH: f32 = 11.0;
+    // Each part's place in the video, and how wide it is.
+    const PARTS: [(f32, f32); 3] = [(10.0, 20.0), (42.0, 12.0), (70.0, 18.0)];
+    let (video, accent) = (theme::sketch(false).sky, theme::accent());
+    let round = frame as f32 / FRAMES as f32;
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let mut pen = Pen { window, at: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)) };
+            let (left, wide) = (2.0, DRAWING.0 - 4.0);
+            let top = if on { 9.0 } else { (DRAWING.1 - HIGH) / 2.0 };
+            pen.rect((left, top), (wide, HIGH), ROUND, video);
+            if !on {
+                return;
+            }
+            let joined: f32 = PARTS.iter().map(|(_, w)| w + 1.0).sum::<f32>() - 1.0;
+            let mut to = left + (wide - joined) / 2.0;
+            for (k, (from, w)) in PARTS.into_iter().enumerate() {
+                let from = left + from;
+                pen.rect((from, top), (w, HIGH), 0.0, accent);
+                let down = ease(((round - 0.1 * k as f32) / 0.2).clamp(0.0, 1.0));
+                if down > 0.0 {
+                    pen.rect((from + (to - from) * down, top + 26.0 * down), (w, HIGH), 0.0, accent);
+                }
+                to += w + 1.0;
+            }
+        },
+    )
+    .w(px(DRAWING.0))
+    .h(px(DRAWING.1))
+    .flex_none()
+}
+
 /// Tiles of `kind`, those moving that `motion` moves, in `frame`.
 pub(super) fn drawing(kind: Kind, motion: TileMotion, frame: u32) -> Canvas<()> {
     // The colors of the scheme this is drawn in, not of the next window's.

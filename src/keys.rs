@@ -425,6 +425,7 @@ impl Rosier {
             // Only a pane that asked for a file has something to take back.
             "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
             _ if self.scope == crate::library::Scope::Boards => return self.board_list_key(key, cx),
+            _ if self.scope == crate::library::Scope::Scenes => return self.scene_list_key(key, cx),
             "right" | "l" => self.step_selection(1),
             "left" | "h" => self.step_selection(-1),
             "down" | "j" => self.vertical_selection(1),
@@ -457,6 +458,7 @@ impl Rosier {
             "x" if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
             "v" if !mods.modified() => self.cycle_sphere(self.focused, cx),
             "escape" => self.go_browse(None, cx),
+            "enter" if self.panes[f].reel.is_some() => self.leave_scenes(f, cx),
             "tab" => self.set_focus((f + 1) % self.panes.len()),
             // A book read right to left turns its pages the other way.
             "right" | "l" => self.step_by_hand(f, self.screen_step(f, true), cx),
@@ -548,6 +550,9 @@ impl Rosier {
     /// only the panes in sync with it go on.
     fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
         let p = &self.panes[f];
+        if p.reel.is_some() {
+            return self.step_by_hand(f, delta, cx);
+        }
         let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
         match &p.video {
             Some(v) if !chapters.is_empty() => {

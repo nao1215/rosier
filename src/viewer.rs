@@ -11,6 +11,7 @@ pub(crate) mod crisp;
 pub(crate) mod decode;
 pub(crate) mod loupe;
 pub(crate) mod pages;
+mod scenes;
 mod sync;
 
 use decode::{decode_pages_zoomed, decode_ready};
@@ -319,6 +320,7 @@ impl Rosier {
         }
         let view = self.synced_view(ix);
         let pane = &mut self.panes[ix];
+        scenes::meet_scene(pane, &self.lib);
         pane.gray_left = Some(pane.draws_gray());
         // Pictures that are read as pages, several at once, are gray together.
         let now = pane.current().and_then(|i| self.lib.path(i));
@@ -563,10 +565,14 @@ impl Rosier {
         let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
         let (generation, muted) = (pane.generation, pane.muted);
-        let looping = pane.order == PlayOrder::RepeatOne;
+        let looping = pane.repeats_video();
         let back = pane.back_at.as_ref().map(|b| b.at);
         let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
-        match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
+        let started = match &mut pane.reel {
+            Some(playing) => playing.open(&entry, (muted, pane.volume, pane.speed), pane.px_size),
+            None => Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start),
+        };
+        match started {
             Ok((video, rx)) => {
                 video.set_target(pane.px_size.0, pane.px_size.1);
                 // Not the size of the picture before: the video's
@@ -581,7 +587,7 @@ impl Rosier {
                         video.set_track(crate::mpv::TrackKind::Audio, audio);
                         video.set_track(crate::mpv::TrackKind::Sub, sub);
                     }
-                } else {
+                } else if pane.reel.is_none() {
                     // Off, for A-B to start.
                     pane.ab_off = self.lib.loop_of(entry_ix);
                 }
@@ -1163,6 +1169,10 @@ impl Rosier {
             return;
         }
         let by_hand = !self.panes[ix].auto_step_next;
+        if self.panes[ix].reel.is_some() {
+            self.panes[ix].auto_step_next = false;
+            return self.step_scene(ix, delta, by_hand, cx);
+        }
         let (before, before_page, before_scroll) = (self.panes[ix].pos, self.panes[ix].page, self.panes[ix].scroll);
         let item = self.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
@@ -1261,7 +1271,7 @@ impl Rosier {
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let dur = p.video_length();
-        if p.video.is_none() || dur <= 0.0 {
+        if p.video.is_none() || dur <= 0.0 || p.reel.is_some() {
             return;
         }
         if p.ab.is_some() {
@@ -1354,7 +1364,7 @@ impl Rosier {
         }
         let p = self.panes.get(self.focused)?;
         let path = self.lib.path(p.current()?)?;
-        let (_, n) = p.place();
+        let n = p.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
         let place = (n > 1).then(|| self.counter(self.focused));
         match self.file_name_of(path) {
             Some(name) => Some((name, place)),
@@ -1497,6 +1507,10 @@ impl Rosier {
             return;
         }
         let p = &self.panes[ix];
+        if let Some(playing) = &p.reel {
+            let last = playing.reel.len() - 1;
+            return self.go_scene(ix, if end { last } else { 0 }, None, cx);
+        }
         let (_, n) = p.place();
         if n == 0 {
             return;
@@ -1526,6 +1540,9 @@ impl Rosier {
     /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
     pub(crate) fn counter(&self, ix: usize) -> String {
         let pane = &self.panes[ix];
+        if let Some(playing) = &pane.reel {
+            return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
+        }
         let (start, n) = pane.place();
         let alone = self.alone(ix);
         let shown = pane.layout.map(|l| {

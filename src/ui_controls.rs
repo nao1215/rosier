@@ -281,7 +281,9 @@ impl Rosier {
             core.push(self.page_number(ix, cx));
             slides.push(self.interval_steps(ix, cx));
         }
-        slides.push(self.order_button(ix, cx));
+        if pane.reel.is_none() {
+            slides.push(self.order_button(ix, cx));
+        }
         if moves {
             sound.push(self.speed_button(ix, cx));
         } else {
@@ -376,6 +378,7 @@ impl Rosier {
             .h(px(PILL_H))
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
+            .children(self.scene_label(ix, cx))
             .children((self.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some()).then(|| self.track_menu_el(ix, cx)))
             .children((self.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
             // Over the filmstrip, which is drawn after the bar.
@@ -423,21 +426,22 @@ impl Rosier {
         let pane = &self.panes[ix];
         let shown = self.bar_visible(ix);
         let mut out: Vec<AnyElement> = Vec::new();
-        let (pos, dur) = pane.time;
+        let (pos, dur) = pane.bar_time();
         out.push(div().flex_none().w(px(52.0)).text_right().child(clock(pos)).into_any_element());
         out.push(self.seek_bar(ix, cx));
         out.push(div().flex_none().w(px(52.0)).text_color(gpui::rgba(0xffffffb0)).child(clock(dur)).into_any_element());
         // A-B loop, right of the length: on (A and B marks on the seek
         // bar to drag), then off. Lit while on.
+        // Scenes are such stretches themselves.
         let on = pane.ab.is_some();
-        out.push(
+        out.extend(pane.reel.is_none().then(|| {
             text_button(("ab", ix))
                 .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.ab"))))
                 .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
                 .child("A-B")
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_ab(ix, cx)))
-                .into_any_element(),
-        );
+                .into_any_element()
+        }));
         // The speed: a button opening the speeds where there is room
         // (with the sound's controls), else only when it is not normal.
         if pane.speed != 1.0 && !bar_fits(true, has_tracks(pane), w).0 {
@@ -649,7 +653,12 @@ impl Rosier {
     /// chapters, and the frame under the pointer while it hovers.
     pub(crate) fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
-        let (pos, dur) = pane.time;
+        let (pos, dur) = pane.bar_time();
+        // Scenes have a notch where each begins, as chapters do.
+        let marks = match &pane.reel {
+            Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
+            None => seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab),
+        };
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let at = move |x: Pixels| {
@@ -691,7 +700,7 @@ impl Rosier {
                 // In a loop, what plays starts at A.
                 pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
                 SliderStyle::on_glass(),
-                Some(seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)),
+                Some(marks),
                 false,
                 cx,
                 move |this, f| this.seek_pane(ix, f),
@@ -1235,6 +1244,7 @@ pub(crate) fn follow_drag(
                 moved(this, ev.position, cx);
             } else {
                 this.let_go_of_slider();
+                this.settle_scenes(cx);
                 release(this, cx);
             }
             cx.notify();
@@ -1249,6 +1259,7 @@ pub(crate) fn follow_drag(
                         on_move(this, ev.position, cx);
                     }
                     this.let_go_of_slider();
+                    this.settle_scenes(cx);
                     on_release(this, cx);
                     cx.notify();
                 }

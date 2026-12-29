@@ -10,7 +10,7 @@ pub const SHOWN: usize = 30;
 /// are kept but not shown.
 pub const KEPT: usize = 200;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Recent {
     /// Newest first, each with when it was opened (milliseconds since 1970).
     opened: Vec<(PathBuf, i64)>,

@@ -81,6 +81,8 @@ pub struct Settings {
     pub video_tiles: TileMotion,
     /// When a book flips through its pages in its tile.
     pub book_tiles: TileMotion,
+    /// The sidebar has the scenes of videos, to play one after another.
+    pub scenes: bool,
     /// The RAW and JPEG of a photo are one tile.
     pub raw_with_jpeg: bool,
     /// The photos of a burst are one tile.
@@ -126,6 +128,7 @@ impl Default for Settings {
             wheel_zooms: false,
             video_tiles: TileMotion::Pointed,
             book_tiles: TileMotion::Pointed,
+            scenes: false,
             raw_with_jpeg: true,
             stack_bursts: true,
             search_prompts: false,
