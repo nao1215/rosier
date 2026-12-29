@@ -26,6 +26,8 @@ pub(crate) const SEARCH_W: f32 = 240.0;
 const DOCK_MIN: f32 = 400.0;
 const LIBRARY_MIN: f32 = 420.0;
 const SEARCH_ROW_H: f32 = 34.0;
+/// The library from this wide on has the size of the tiles beside the actions on those chosen.
+const CHOSEN_WITH_SIZE: f32 = 880.0;
 
 impl Rosier {
     /// The library's ambient backdrop, which is the stage and on it the
@@ -95,7 +97,6 @@ impl Rosier {
                 )
             })
             .child(grid)
-            .children(self.chosen_bar(self.grid_w, cx))
             .child(self.render_status(cx));
 
         let library = div().relative().flex_1().min_w_0().h_full().child(
@@ -543,11 +544,10 @@ impl Rosier {
     }
 
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
-    /// and the sort order and tile size on the right.
+    /// and the sort order and tile size on the right. While tiles are chosen it has what is
+    /// done to them instead, so nothing above it moves.
     fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let files = !matches!(self.scope, Scope::Boards | Scope::Scenes);
-        let meta = if !files { Vec::new() } else { self.status_meta() };
-        div()
+        let bar = div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
             .flex()
@@ -560,8 +560,21 @@ impl Rosier {
             .border_t_1()
             .border_color(theme::line())
             .text_xs()
-            .text_color(theme::text_dim())
-            .child(self.status_crumbs(cx))
+            .text_color(theme::text_dim());
+        if let Some(chosen) = self.chosen_row(self.grid_w, cx) {
+            // As much on each side of it keeps it in the middle.
+            let side = || div().flex_1().min_w_0().flex().flex_row();
+            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(self.sync_note.clone());
+            let size = (self.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
+            return bar
+                .child(side().child(note))
+                .child(chosen)
+                .child(side().justify_end().children(size))
+                .into_any_element();
+        }
+        let files = !matches!(self.scope, Scope::Boards | Scope::Scenes);
+        let meta = if !files { Vec::new() } else { self.status_meta() };
+        bar.child(self.status_crumbs(cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())

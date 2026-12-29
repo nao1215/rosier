@@ -228,14 +228,16 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.scope.clone()), Scope::All);
 }
 
-/// In a small window the search box gives its room to the actions, and has it back while
 /// The bar for the tiles chosen is under the library, in its middle, and fits in a small
 /// window beside the sidebar too.
 #[gpui::test]
 fn the_bar_for_the_tiles_chosen_is_in_the_middle_of_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let bounds = crate::ui::drawn_bounds;
+    let grid = |h: &mut Harness| h.read(|r| r.list.viewport_bounds());
+    let before = grid(&mut h);
     click(&mut h, 0, shortcut_mods());
+    assert_eq!(grid(&mut h), before, "it takes the place of the status bar, and the tiles keep theirs");
     for (w, side) in [(1280.0, true), (480.0, false), (480.0, true)] {
         h.update(|r, _| r.sidebar_visible = side);
         h.cx.simulate_resize(gpui::size(px(w), px(700.0)));

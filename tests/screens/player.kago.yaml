@@ -48,7 +48,7 @@ scenarios:
       - wait: {delay: 400ms}
       - shot: controls
       # Resting on a button shows what it does.
-      - move: [796, 759]
+      - move: [814, 759]
       - wait: {delay: 1500ms}
       - shot: tooltip
       # The fit button opens a menu of how the picture fills the pane.
@@ -143,13 +143,13 @@ scenarios:
       - key: enter
       - move: [640, 400]
       - wait: {delay: 400ms}
-      - click: [673, 759]
-      - click: [759, 759]
-      - click: [796, 759]
-      - click: [796, 759]
-      - click: [796, 759]
-      - click: [831, 759]
-      - click: [831, 759]
+      - click: [691, 759]
+      - click: [777, 759]
+      - click: [814, 759]
+      - click: [814, 759]
+      - click: [814, 759]
+      - click: [849, 759]
+      - click: [849, 759]
       # Over pictures the shortcut sheet lists the player's keys, not a video's.
       # The pointer leaves the bar first, so no tooltip shows behind the sheet.
       - move: [640, 400]

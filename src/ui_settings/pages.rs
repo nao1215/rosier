@@ -499,8 +499,7 @@ impl Rosier {
             .child(videos)
             .child(heading(t("settings.book-tiles")))
             .child(books)
-            .child(heading(t("settings.scenes")).pb(px(1.0)).text_color(theme::text_dim()))
-            .child(div().px_1().pb(px(6.0)).text_xs().text_color(theme::text_faint()).child(t("settings.scenes-about")))
+            .child(heading(t("settings.scenes")))
             .child(scenes)
             .child(heading(t("settings.group-photos")))
             .child(group(vec![

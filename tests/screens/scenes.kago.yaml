@@ -41,16 +41,16 @@ scenarios:
       - key: space
       - move: [640, 400]
       - wait: {delay: 600ms}
-      - click: [852, 760]
-      - drag: [397, 756, 450, 756]
-      - drag: [768, 756, 550, 756]
+      - click: [815, 760]
+      - drag: [397, 756, 445, 756]
+      - drag: [732, 756, 535, 756]
       - key: right
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - move: [645, 405]
       - wait: {delay: 600ms}
-      - click: [852, 760]
-      - drag: [397, 756, 600, 756]
-      - drag: [768, 756, 650, 756]
+      - click: [815, 760]
+      - drag: [397, 756, 580, 756]
+      - drag: [732, 756, 625, 756]
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # The Library page of the settings.
@@ -58,7 +58,8 @@ scenarios:
       - click: [300, "${middle} + 295"]
       - move: [640, "${middle} + 90"]
       - shot: off
-      - click: [860, "${middle} + 506"]
+      # "Both", the last of the four.
+      - click: [933, "${middle} + 529"]
       - move: [640, "${middle} + 90"]
       - shot: on
       - key: esc
@@ -72,7 +73,7 @@ scenarios:
       - move: [645, 405]
       - wait: {delay: 600ms}
       # Into the second scene.
-      - click: [750, 756]
+      - click: [714, 756]
       - move: [645, 405]
       - wait: {delay: 600ms}
       - shot: playing
@@ -81,7 +82,7 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: space
       - wait: {delay: 600ms}
-      - click: [680, 756]
+      - click: [648, 756]
       - move: [645, 405]
       - wait: {delay: 600ms}
       - shot: video

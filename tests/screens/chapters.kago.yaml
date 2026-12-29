@@ -42,7 +42,7 @@ scenarios:
       - move: [640, 400]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 400ms}
-      - click: [566, 760]
+      - click: [548, 760]
       - move: [640, 640]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 400ms}
