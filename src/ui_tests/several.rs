@@ -290,3 +290,44 @@ fn the_keys_go_through_many_tags(cx: &mut TestAppContext) {
     h.keys("enter");
     assert_eq!(h.read(|r| r.lib.tags.files(Some("tag 69")).len()), 1);
 }
+
+/// Files moved to another folder stay chosen, and so does the one that Shift goes from.
+#[gpui::test]
+fn files_moved_stay_chosen(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    for name in ["trip/img_1.jpg", "trip/img_3.jpg"] {
+        let i = h.read(|r| r.lib.find(&src.join(name)).unwrap());
+        let n = h.read(|r| r.shown.iter().position(|&k| k == i).unwrap());
+        click(&mut h, n, shortcut_mods());
+    }
+    std::fs::create_dir_all(src.join("best")).unwrap();
+    std::fs::rename(src.join("trip/img_3.jpg"), src.join("best/img_3.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let there = src.join("best/img_3.jpg");
+    h.wait_for(|r| r.lib.find(&there).filter(|_| !r.indexing)).unwrap();
+    assert_eq!(h.read(|r| r.tiles_picked.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
+    assert_eq!(h.read(|r| r.tiles_from.clone()), Some(there));
+}
+
+/// A file hidden just now stays in the grid, but the numbers in the sidebar are of what is
+/// in each list when it is opened.
+#[gpui::test]
+fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let i = r.shown[1];
+        r.change_tag(crate::tags::Change::New { name: "print".into(), private: false });
+        let id = r.lib.entries[i].id;
+        r.change_tag(crate::tags::Change::Put { id, name: "print".into(), on: true });
+        r.set_favorites(&[i], true, cx);
+        r.count_narrowed();
+        r.toggle_tile_hidden(i, cx);
+        r.count_narrowed();
+        assert!(r.shown.contains(&i), "it is in the grid still");
+        let n = r.lib.list_counts(r.kind);
+        assert_eq!((n.favorites, r.tagging.counts.iter().map(|c| c.1).collect::<Vec<_>>()), (0, vec![0, 0]));
+        r.set_scope(Scope::Tag(Some("print".into())), cx);
+        assert_eq!(r.shown.len(), 0);
+    });
+}

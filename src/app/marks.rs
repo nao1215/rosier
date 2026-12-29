@@ -309,11 +309,8 @@ impl Rosier {
     /// change of mind ends with the last one saved. A save that fails says so
     /// in the status bar instead of going unnoticed, and is tried again while the
     /// database is only out of reach (see `Writer`).
-    pub(super) fn start_marks(
-        db_path: PathBuf,
-        cx: &mut Context<Self>,
-    ) -> async_channel::Sender<(Mark, Option<PathBuf>)> {
-        let (tx, rx) = async_channel::unbounded::<(Mark, Option<PathBuf>)>();
+    pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<super::Given> {
+        let (tx, rx) = async_channel::unbounded::<super::Given>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let timer = cx.background_executor().clone();
@@ -413,7 +410,8 @@ impl Rosier {
             _ => true,
         };
         if keep {
-            let file = id.and_then(|id| self.lib.path_of(id)).map(PathBuf::from);
+            let file = id.and_then(|id| self.lib.find_id(id)).and_then(|i| self.lib.entries.get(i));
+            let file = file.map(|e| (e.path.clone(), e.version()));
             let _ = self.marks.try_send((mark, file));
         }
     }

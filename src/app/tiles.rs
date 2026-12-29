@@ -57,12 +57,18 @@ impl Rosier {
         let filter = (self.kind, self.orientation);
         self.shown = self.lib.shown_matching(scope, subfolders, filter, self.sort, self.sort_dir, &self.query);
         self.count_narrowed();
-        // None is picked that is not seen.
-        if !self.tiles_picked.is_empty() {
-            let shown: std::collections::HashSet<_> = self.shown.iter().filter_map(|&i| self.lib.path(i)).collect();
-            self.tiles_picked.retain(|p| shown.contains(p.as_path()));
-        }
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
+        // None is picked that is not seen. One that went under another's tile is that one.
+        if !self.tiles_picked.is_empty() || self.tiles_from.is_some() {
+            let shown: std::collections::HashSet<usize> = self.shown.iter().copied().collect();
+            let tile = |p: &Path| {
+                let i = self.lib.find(p).map(|i| self.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
+                self.lib.path(i).map(Path::to_path_buf)
+            };
+            let picked = self.tiles_picked.iter().filter_map(|p| tile(p)).collect();
+            let from = self.tiles_from.as_deref().and_then(tile);
+            (self.tiles_picked, self.tiles_from) = (picked, from);
+        }
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
         self.resize_anchor = self.resize_anchor.map(|(i, x, y)| (self.stacks.tile_of(i), x, y));

@@ -1204,10 +1204,10 @@ impl Library {
         let unfinished =
             |&i: &usize| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && !self.is_hidden(i);
         out.lists = ListCounts {
-            favorites: count(&mut self.favorite_iter()),
+            favorites: count(&mut self.favorite_iter().filter(|&i| !self.is_hidden(i))),
             unfinished: count(&mut (0..e.len()).filter(unfinished)),
-            rated: count(&mut self.rated_iter()),
-            continued: count(&mut self.continue_iter().map(|(_, i)| i)),
+            rated: count(&mut self.rated_iter().filter(|&i| !self.is_hidden(i))),
+            continued: count(&mut self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i))),
             hidden: count(&mut self.hidden_iter()),
         };
         Some(out)
@@ -1228,10 +1228,11 @@ impl Library {
     /// `kind`, without building the lists. The sidebar asks on every frame.
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
         ListCounts {
-            favorites: self.count_kind(self.favorite_iter(), kind),
+            // One hidden just now is in the grid still, and in no list opened next.
+            favorites: self.count_kind(self.favorite_iter().filter(|&i| !self.is_hidden(i)), kind),
             unfinished: self.count_unfinished(kind),
-            rated: self.count_kind(self.rated_iter(), kind),
-            continued: self.count_kind(self.continue_iter().map(|(_, i)| i), kind),
+            rated: self.count_kind(self.rated_iter().filter(|&i| !self.is_hidden(i)), kind),
+            continued: self.count_kind(self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i)), kind),
             hidden: self.count_kind(self.hidden_iter(), kind),
         }
     }
@@ -1334,8 +1335,12 @@ impl Library {
     /// Every tag in the order the sidebar has them, with how many files the filters leave of
     /// it. The first is for the files with any.
     pub fn count_tags(&self, kind: KindFilter, orientation: Orientation) -> Vec<(Option<String>, usize)> {
-        let left =
-            |&i: &usize| self.is_kind(i, kind) && (orientation == Orientation::All || self.listed_as(i, orientation));
+        // One hidden just now is in the grid still, and in no list opened next.
+        let left = |&i: &usize| {
+            !self.is_hidden(i)
+                && self.is_kind(i, kind)
+                && (orientation == Orientation::All || self.listed_as(i, orientation))
+        };
         let names = self.tags.names().into_iter().map(Some);
         let names = (!self.tags.is_empty()).then_some(None).into_iter().chain(names);
         names.map(|name| (name.clone(), self.tagged_iter(name.as_deref()).filter(left).count())).collect()
@@ -1567,7 +1572,7 @@ impl Library {
     pub fn scenes(&self) -> Vec<(usize, Vec<crate::scenes::Scene>)> {
         let ids: BTreeSet<i64> = self.loops.keys().chain(self.heat.keys()).copied().filter(|&id| kept(id)).collect();
         let of = |id: i64| {
-            let i = self.find_id(id).filter(|&i| self.entries[i].kind == Kind::Video && self.listed(i))?;
+            let i = self.find_id(id).filter(|&i| self.entries[i].kind == Kind::Video && !self.is_hidden(i))?;
             let bins = self.heat.get(&id).map_or(&[][..], |bins| bins);
             let parts = crate::scenes::of_video(self.loops.get(&id).copied(), bins, self.duration(i));
             let scenes: Vec<_> =
@@ -2726,6 +2731,8 @@ pub(crate) mod tests {
         lib.set_rating(b, 4);
         lib.set_rating(clip, 3);
         lib.toggle_hidden(b);
+        // The lists are those opened after it was hidden.
+        lib.lingering.clear();
         for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books] {
             assert_eq!(
                 lib.list_counts(kind),

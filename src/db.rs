@@ -465,15 +465,21 @@ pub fn source_of(sources: &[Source], path: &Path) -> Option<usize> {
     sources.iter().position(|s| path.starts_with(&s.path))
 }
 
-/// Whether file `id` of the library is not `file` but another. A name changed in
-/// case only is the same file's where the system ignores case.
-pub fn is_another(conn: &Connection, id: i64, file: &Path) -> Result<bool> {
-    let now = conn.query_row("SELECT path FROM item WHERE id = ?1", [id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
+/// Whether file `id` of the library is not `file` but another. One that another rosier
+/// found moved has the same size and time, and a name changed in case only is the same
+/// file's where the system ignores case. With `content` one written over since is another too.
+pub fn is_another(conn: &Connection, id: i64, file: &Path, was: Version, content: bool) -> Result<bool> {
+    let row = |r: &rusqlite::Row| {
+        let version =
+            Version { size: r.get::<_, i64>(1)? as u64, mtime: r.get::<_, i64>(2)? as u64, mtime_ns: r.get(3)? };
+        Ok((r.get::<_, Vec<u8>>(0)?, version))
+    };
+    let now = conn.query_row("SELECT path, size, mtime, mtime_ns FROM item WHERE id = ?1", [id], row).optional()?;
     let same = |now: &[u8]| {
         let ignore_case = cfg!(any(windows, target_os = "macos"));
         now == path_blob(file) || (ignore_case && scan::fold(now) == scan::fold(path_blob(file)))
     };
-    Ok(now.is_some_and(|now| !same(&now)))
+    Ok(now.is_some_and(|(path, version)| !version.same_as(was) && (content || !same(&path))))
 }
 
 /// Whether two paths differ at most in case.
@@ -738,6 +744,20 @@ pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
     Ok(())
 }
 
+/// The same, but for the tags another rosier made in private mode. `own` are those of this
+/// one.
+pub fn tags_here(conn: &Connection, own: &[String]) -> Result<HashMap<String, HashSet<i64>>> {
+    let mut all = tags(conn)?;
+    let mut st = conn.prepare("SELECT name FROM tag WHERE private")?;
+    for name in st.query_map([], |r| r.get::<_, String>(0))? {
+        let name = name?;
+        if !own.contains(&name) {
+            all.remove(&name);
+        }
+    }
+    Ok(all)
+}
+
 /// The files of every tag, by its name.
 pub fn tags(conn: &Connection) -> Result<HashMap<String, HashSet<i64>>> {
     let mut st = conn.prepare("SELECT name, item_id FROM tag LEFT JOIN item_tag ON tag = name")?;
@@ -757,7 +777,13 @@ pub fn change_tags(conn: &Connection, change: &crate::tags::Change) -> Result<()
             .execute(params![name, private])
     };
     match change {
-        Change::New { name, private } => _ = new(name, *private)?,
+        Change::New { name, private } => {
+            new(name, *private)?;
+            // Made in private mode by another rosier, it is there for this one from now on.
+            if !private {
+                conn.execute("UPDATE tag SET private = 0 WHERE name = ?1", [name])?;
+            }
+        }
         Change::Delete(name) => _ = conn.execute("DELETE FROM tag WHERE name = ?1", [name])?,
         Change::Rename { from, to } => {
             // Onto another one, its files are added to that one's.
@@ -806,12 +832,30 @@ pub fn searches(conn: &Connection) -> Result<Vec<crate::saved::Search>> {
 pub fn change_searches(conn: &Connection, change: &crate::saved::Change) -> Result<()> {
     use crate::saved::Change;
     match change {
-        Change::New(s) => conn.execute(
-            "INSERT OR REPLACE INTO search (name, text, kind, orientation, used) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![s.name, s.text, s.kind as i64, s.orientation as i64, s.used],
-        )?,
+        // Another rosier can have kept another search under the name meanwhile. Both stay, as
+        // nobody was asked.
+        Change::New(s) => {
+            let same = "SELECT text = ?2 AND kind = ?3 AND orientation = ?4 FROM search WHERE name = ?1";
+            let mut same = conn.prepare(same)?;
+            let mut there = |name: &str| {
+                let what = params![name, s.text, s.kind as i64, s.orientation as i64];
+                same.query_row(what, |r| r.get::<_, bool>(0)).optional()
+            };
+            let mut name = s.name.clone();
+            for n in 2.. {
+                match there(&name)? {
+                    Some(true) => return Ok(()),
+                    Some(false) => name = format!("{} {n}", s.name),
+                    None => break,
+                }
+            }
+            conn.execute(
+                "INSERT INTO search (name, text, kind, orientation, used) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![name, s.text, s.kind as i64, s.orientation as i64, s.used],
+            )?
+        }
         Change::Rename { from, to } => {
-            conn.execute("UPDATE OR REPLACE search SET name = ?2 WHERE name = ?1", [from, to])?
+            conn.execute("UPDATE OR IGNORE search SET name = ?2 WHERE name = ?1", [from, to])?
         }
         Change::Used(name, at) => conn.execute("UPDATE search SET used = ?2 WHERE name = ?1", params![name, at])?,
         Change::Delete(name) => conn.execute("DELETE FROM search WHERE name = ?1", [name])?,
@@ -2358,14 +2402,60 @@ mod tests {
             present_items(conn).unwrap().remove(0)
         };
         let a = add(&mut conn, "a");
-        assert!(!is_another(&conn, a.id, &a.path).unwrap());
+        let v = a.version();
+        assert!(!is_another(&conn, a.id, &a.path, v, false).unwrap());
+        // Found moved by another rosier it is the same file, and written over since what is in
+        // it is another.
+        assert!(!is_another(&conn, a.id, &dir.join("moved/1.jpg"), v, true).unwrap());
+        let edited = Version { size: v.size + 1, ..v };
+        assert!(!is_another(&conn, a.id, &a.path, edited, false).unwrap());
+        assert!(is_another(&conn, a.id, &a.path, edited, true).unwrap());
         let source = sources(&conn).unwrap()[0].id;
         remove_source(&conn, source).unwrap();
         // As a rosier up to 0.23 does.
         give_numbers_again(&conn);
         let b = add(&mut conn, "b");
         assert_eq!(a.id, b.id);
-        assert!(is_another(&conn, a.id, &a.path).unwrap());
+        assert!(is_another(&conn, a.id, &a.path, Version { mtime: v.mtime + 1, ..v }, false).unwrap());
+    }
+
+    /// Two rosiers on one library do not take each other's tags and searches.
+    #[test]
+    fn what_two_rosiers_name_alike_stays_apart() {
+        use crate::saved::Search;
+        let dir = TempDir::new("alike");
+        let c = open(&dir.join("r.db")).unwrap();
+        let tag = |name: &str, private| crate::tags::Change::New { name: name.into(), private };
+        change_tags(&c, &tag("owl", false)).unwrap();
+        change_tags(&c, &tag("secret", true)).unwrap();
+        let names = |own: &[String]| {
+            let mut names: Vec<_> = tags_here(&c, own).unwrap().into_keys().collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&[]), ["owl"]);
+        assert_eq!(names(&["secret".into()]), ["owl", "secret"]);
+        // Made here too, it stays when the other one quits.
+        change_tags(&c, &tag("secret", false)).unwrap();
+        forget_private_tag(&c, "secret").unwrap();
+        assert_eq!(names(&[]), ["owl", "secret"]);
+
+        let kept = |name: &str, text: &str| Search {
+            name: name.into(),
+            text: text.into(),
+            kind: crate::filters::KindFilter::All,
+            orientation: crate::filters::Orientation::All,
+            used: 1,
+        };
+        let keep = |s: Search| change_searches(&c, &crate::saved::Change::New(s)).unwrap();
+        keep(kept("Print", "model:owl"));
+        keep(kept("Print", "model:bear"));
+        // Tried again after a failure.
+        keep(kept("Print", "model:owl"));
+        change_searches(&c, &crate::saved::Change::Rename { from: "Print 2".into(), to: "Print".into() }).unwrap();
+        let mut all: Vec<_> = searches(&c).unwrap().into_iter().map(|s| (s.name, s.text)).collect();
+        all.sort();
+        assert_eq!(all, [("Print".into(), "model:owl".into()), ("Print 2".to_string(), "model:bear".to_string())]);
     }
 
     /// A new file never gets the number of one that went. Another rosier that
