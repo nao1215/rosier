@@ -6,6 +6,10 @@ name: Release Smoke
 # points into Homebrew) shows up before the tag instead of halfway through a
 # release. Both call build-artifacts.yml, so they cannot drift.
 #
+# The run on main after a release pull request is merged builds the archives
+# the tag publishes: release.yml waits for it and takes them, and builds them
+# itself only when no run on main passed for the tagged commit.
+#
 # On pull requests the four builds run only when the pull request changes the
 # version (Cargo.toml's version, or a new ## [x.y.z] section in the
 # changelog), so every release pull request is held to them whatever its
