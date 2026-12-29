@@ -63,7 +63,7 @@ fn is_square((w, h): (u32, u32)) -> bool {
 
 /// How many files each list and folder of the sidebar holds of one kind and
 /// orientation, counted as the list is made. `Counts` has them of all.
-#[derive(Default)]
+#[derive(Default, PartialEq, Debug)]
 pub struct Narrowed {
     pub lists: ListCounts,
     pub all: usize,
