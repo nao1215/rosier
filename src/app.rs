@@ -1384,6 +1384,7 @@ impl Rosier {
         });
         [
             (self.indexing, "indexing"),
+            (self.looks_at_drops(), "what was dropped"),
             (self.reading.lengths, "video lengths"),
             (self.reading.taken, "dates taken"),
             (self.reading.prompts.is_some(), "prompts"),
@@ -1460,6 +1461,12 @@ impl Rosier {
     /// what they are. A drive that is asleep or gone takes a while to.
     pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
         self.look_at_dropped(paths, pane, false, cx);
+    }
+
+    /// Whether the disk is still asked about something that was dropped.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn looks_at_drops(&self) -> bool {
+        self.opening.iter().any(|o| o.looking.is_some())
     }
 
     /// `dropped`. `given` by the system, a file opens from the first screen too.
@@ -1551,7 +1558,8 @@ impl Rosier {
                 self.play_files(ix, found, several, cx);
             } else {
                 read = true;
-                self.opening.retain(|o| o.pane != ix);
+                // What was dropped there later is still looked at.
+                self.opening.retain(|o| o.pane != ix || o.looking.is_some());
                 self.opening.push(Opening { several, compared: self.comparing.take(), ..Opening::new(files, ix) });
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
