@@ -853,7 +853,12 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.wait_for(|r| r.lib.find(&old.join("extra/bonus.png")).is_none().then_some(())).is_some());
     let page = h.read(|r| r.panes[0].page);
-    std::fs::rename(&old, &new).unwrap();
+    // Windows renames no folder with an open file in it.
+    let renamed = h.wait_for(|_| {
+        crate::book::close_in(&old);
+        std::fs::rename(&old, &new).ok()
+    });
+    assert!(renamed.is_some());
     h.update(|r, cx| r.rescan(cx));
     let marks = |h: &mut Harness| {
         let i = find(h, new.join("shown.png")).expect("the new name");

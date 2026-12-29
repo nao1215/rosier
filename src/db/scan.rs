@@ -225,8 +225,9 @@ pub fn folders_in_case<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item =
 }
 
 /// The folders that went as a whole with the files `moves` moved, from and to. Such a
-/// folder is not there any more, all that is known of it went to one place, nothing else
-/// went there, and none of the files `known` before was there.
+/// folder is not there any more, its files that are found again are in one place, no other
+/// folder went there, and none of the files `known` before was there. A file of it may be
+/// gone, as one is deleted as well.
 pub fn folders_moved<'a>(
     moves: &'a [(PathBuf, PathBuf)],
     known: impl Iterator<Item = &'a Path>,
@@ -374,7 +375,8 @@ fn moves(scanned: &[Entry], known: &Known, on_disk: &HashSet<&Path>, gone: impl 
 /// moved follow it, with its folder if all of that went. Whether there was one.
 fn moved_here(conn: &Connection, src: &Source, e: &Entry) -> Result<bool> {
     let known = known_files(conn, src)?;
-    let drives = known_drives(conn, src)?;
+    let mut drives = known_drives(conn, src)?;
+    drives.retain(|d| own_device(d) != Some(true));
     // A file on a drive that is out is not gone.
     let gone = |old: &Path, _, missing| missing != OUT && !drives.iter().any(|d| old.starts_with(d));
     let paths: Vec<PathBuf> = known.keys().map(|k| blob_path(k.clone())).collect();

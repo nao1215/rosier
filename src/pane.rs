@@ -1008,9 +1008,9 @@ impl Pane {
     }
 
     /// The number the counter gives the book's own `page`, where the halves of a wide one count
-    /// as two.
+    /// as two and skipped ones count too.
     pub fn number_of(&self, page: usize) -> usize {
-        self.shown_page(page) + 1
+        self.book.as_ref().and_then(|b| b.place_of_own(page)).unwrap_or(page) + 1
     }
 
     /// The page on screen for `at`, a place noted in a book (see `BackAt`).

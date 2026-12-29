@@ -741,6 +741,12 @@ impl Library {
             .contains(&true)
     }
 
+    /// How many database reads are under way.
+    #[cfg(test)]
+    pub fn reads(&self) -> usize {
+        self.reads
+    }
+
     pub fn read_ended(&mut self) {
         self.reads = self.reads.saturating_sub(1);
     }
@@ -1101,7 +1107,9 @@ impl Library {
     /// renamed or moved file kept its id.
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
-        self.renamed(was).or_else(|| self.find(&was.path))
+        // The version of a comic in volumes changes with its name (see `db::same_set`).
+        let set = || self.find_id(was.id).filter(|&k| crate::db::same_set(was.version(), &self.entries[k]));
+        self.renamed(was).or_else(|| self.find(&was.path)).or_else(set)
     }
 
     /// The same, and where a JPEG went that stood for its RAW file, that one.
@@ -2055,6 +2063,10 @@ pub(crate) mod tests {
         assert_eq!(lib.moved(&old, 0), Some(1));
         assert_eq!(lib.moved(&old, 1), None);
         assert_eq!((lib.same_file(&old[0]), lib.same_file(&old[1])), (Some(1), None));
+        // What is known of a comic in volumes has their names in it.
+        let of = |path: &str, ns: u32| Entry { mtime_ns: ns, ..entry(3, path, Kind::Book, 9, 9) };
+        lib.replace(sources.clone(), Index::build(&sources, vec![of("/a/new/c.part1.rar", 7)]), vec![], vec![]);
+        assert_eq!(lib.moved(&[of("/a/old/c.part1.rar", 5)], 0), Some(0));
     }
 
     /// Sorting reads each file's date once, and only of what the search

@@ -314,6 +314,7 @@ impl Rosier {
             if let Ok((_, looked, _)) = read {
                 self.looked = looked.union(&self.looked);
             }
+            self.lib.read_ended();
             return self.load_library(Vec::new(), cx);
         }
         self.loads.1 = load;

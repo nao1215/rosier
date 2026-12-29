@@ -1280,12 +1280,19 @@ fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> {
 fn forget_private_marks(conn: &Connection, path: &Path) -> Result<()> {
     forget_kept_by_path(conn, path)?;
     let within = path.join("");
+    // A folder in it that stays in the library keeps what it has now.
+    let stay: Vec<Source> = sources(conn)?.into_iter().filter(|s| s.path.starts_with(path)).collect();
     for table in BY_PATH {
         // Added before anything was put by.
         if !has_column(conn, &format!("public_{table}"), "path")? {
             continue;
         }
         let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
+        for s in &stay {
+            let within = s.path.join("");
+            let own = params![path_blob(&s.path), path_blob(&within)];
+            conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), own)?;
+        }
         let of = params![path_blob(path), path_blob(&within)];
         conn.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM public_{table} WHERE {inside}"), of)?;
         conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), of)?;
@@ -1482,6 +1489,29 @@ mod tests {
         set_excluded(&c, &other, true).unwrap();
         remove_source(&c, src.id).unwrap();
         assert_eq!(excluded(&c).unwrap(), vec![other], "only the other folder's hidden folder stays");
+    }
+
+    /// What a folder had in the library is back once private mode forgets it, but for a folder in
+    /// it that was added for good since. That keeps what it has by then.
+    #[test]
+    fn a_folder_kept_from_private_mode_keeps_its_marks_as_they_are() {
+        let (d, c) = tmpdb();
+        let outer = d.0.join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        let (outer, inner) = (outer.canonicalize().unwrap(), inner.canonicalize().unwrap());
+        let books = [outer.join("a.cbz"), inner.join("b.cbz")];
+        books.iter().for_each(|b| set_bookmark(&c, b, 1, true).unwrap());
+        add_source_in(&c, &outer, true).unwrap();
+        add_source_in(&c, &inner, false).unwrap();
+        for b in &books {
+            set_bookmark(&c, b, 1, false).unwrap();
+            set_bookmark(&c, b, 2, true).unwrap();
+        }
+        forget_private_source(&c, &outer).unwrap();
+        let now = bookmarks(&c).unwrap();
+        let pages = |b: &PathBuf| now[b].iter().copied().collect::<Vec<_>>();
+        assert_eq!(books.each_ref().map(pages), [[1], [2]]);
     }
 
     /// A folder added in private mode is forgotten at the next start, with what

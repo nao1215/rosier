@@ -684,6 +684,9 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     // The counter and the list of bookmarks number the pages alike.
     let number = |h: &mut Harness, page: usize| h.read(|r| r.panes[0].number_of(page));
     assert_eq!([0, 1, 2, 3].map(|page| number(&mut h, page)), [1, 2, 4, 5]);
+    h.update(|r, cx| r.go_to_page(0, 4, cx));
+    assert_eq!(h.read(|r| r.counter(0)), "5 / 5");
+    h.update(|r, cx| r.go_to_page(0, 2, cx));
     // Whole again: still on page 2, still bookmarked.
     h.update(|r, cx| r.toggle_split_wide(cx));
     assert_eq!((pages(&mut h), h.read(|r| r.panes[0].page)), (Some(4), 1));
