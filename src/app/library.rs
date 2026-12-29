@@ -152,6 +152,10 @@ impl Reading {
     }
 }
 
+fn index_error(e: &anyhow::Error) -> String {
+    i18n::tf("status.index_error", &[("error", format!("{e:#}"))])
+}
+
 /// The library folders, but for those another rosier shows in private mode.
 pub(super) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
     let mut sources = db::sources(conn)?;
@@ -311,8 +315,10 @@ impl Rosier {
         // A read that began later is over already, and saw the library as it is now. All
         // of it is read once more, with what this one was to open.
         if self.loads.1 > load {
-            if let Ok((_, looked, _)) = read {
-                self.looked = looked.union(&self.looked);
+            match read {
+                Ok((_, looked, _)) => self.looked = looked.union(&self.looked),
+                // A folder it was to add may not be in.
+                Err(e) => self.sync_note = Some(index_error(&e)),
             }
             self.lib.read_ended();
             return self.load_library(Vec::new(), cx);
@@ -361,7 +367,7 @@ impl Rosier {
             }
             Err(e) => {
                 self.lib.read_ended();
-                self.sync_note = Some(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                self.sync_note = Some(index_error(&e));
                 cx.notify();
             }
         }

@@ -2727,7 +2727,8 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
         r.test_gates.insert("prefetch pages", gate);
         r.set_layout(0, Some(crate::book::Layout { spread: false, ..Default::default() }), cx);
     });
-    assert!(h.wait_for(|r| (!r.test_gates.contains_key("prefetch pages")).then_some(())).is_some());
+    // Decoded as it was, and held before it is taken in.
+    assert!(h.wait_for(|r| r.test_decode_completed.get("prefetch pages").copied()).is_some());
     h.update(|r, cx| r.turn_picture(1, 1, cx));
     assert!(h.wait_for(|r| (r.panes[1].full == (90, 60)).then_some(())).is_some());
     drop(open);

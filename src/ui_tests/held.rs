@@ -74,6 +74,29 @@ fn a_key_not_heard_to_go_up_works_again(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.board_open()));
 }
 
+/// A key the board beside the library leaves to its window is one press, not one that
+/// repeats. With the sidebar out of the way, Tab does not give it the keys.
+#[gpui::test]
+fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
+    let mut h = super::board::docked(cx);
+    h.cx.simulate_click(super::board::on_plane(60.0, 60.0), Modifiers::none());
+    h.settle();
+    up(&mut h, "enter");
+    down(&mut h, "g");
+    assert!(!h.read(|r| r.board_open()), "G is heard");
+    up(&mut h, "g");
+    down(&mut h, "g");
+    assert!(h.read(|r| r.board_open()));
+    h.cx.simulate_resize(gpui::size(px(640.0), px(600.0)));
+    h.settle();
+    h.update(|r, cx| {
+        assert!(!r.sidebar_drawn());
+        r.toggle_side_focus();
+        cx.notify();
+    });
+    assert_eq!(h.read(|r| r.side_cursor.clone()), None);
+}
+
 /// Twenty small moves of a touchpad zoom as far as one of twenty times the length, on a
 /// picture and on the tiles.
 #[gpui::test]

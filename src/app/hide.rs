@@ -203,7 +203,9 @@ impl Rosier {
         // Where a video stopped is kept with it.
         self.note_video_places();
         let file = self.lib.entries[i].clone();
-        let place = self.panes[ix].place_in(Some(file.path.clone())).map(|place| (file, place));
+        // An old video that plays on after its file was written over has its own place.
+        let of_it = super::marks::plays_listed(&self.lib, &self.panes[ix], i);
+        let place = self.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
         let mut files: Vec<usize> =
             self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
