@@ -196,7 +196,7 @@ Checked in December 2026. ? means we found no clear answer. Photos is Windows 11
 
 | OS | Install with | Other ways |
 |:--|:--|:--|
-| Windows | Microsoft Store (x64 and ARM) | Scoop or the zip (x64 and ARM) |
+| Windows | Microsoft Store or winget (x64 and ARM) | Scoop or the zip (x64 and ARM) |
 | macOS 15 or later | Homebrew (Apple silicon) | `.dmg` or `.zip` |
 | Linux | `.deb`, `.rpm`, `.apk`, AUR or AppImage (x86_64 and ARM) | `.tar.gz`, crates.io |
 
@@ -207,6 +207,12 @@ The files are on [Releases](https://github.com/nao1215/rosier/releases). `x86_64
 <a href="https://apps.microsoft.com/detail/9mzhbm21ch39"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"/></a>
 
 The Microsoft Store build runs on Windows 10 22H2 and later, on x64 and ARM PCs.
+
+winget installs the same Store build from a terminal.
+
+```sh
+winget install Rosier --source msstore
+```
 
 <details>
 <summary>With Scoop</summary>
