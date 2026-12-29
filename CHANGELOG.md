@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A file or folder you rename or move within a library folder keeps its stars, favorite, bookmarks, reading place and turn. A picture or folder you hid stays hidden. It counted as new before, and still does when another file has the same name, size and time and Rosier cannot tell which one moved.
+- The library, the viewer and your boards stay with a folder that is renamed while they show it.
+- Ctrl+Z after Delete brings a video back where it was, with its loop and its tracks.
+- Looking at a folder in private mode no longer deletes the bookmarks, turns and book settings it had from when it was in the library.
+- Stars given to a JPEG in a burst that a search found without its RAW file no longer go to the RAW file too.
+- A picture opened again from the rated ones goes through those rated now, not those of the time before.
+- A hidden picture you make a favorite no longer shows in a pane that goes through the favorites.
+- Favorites opened with only wide or tall pictures shown stay that way after a restart.
+- A comic taken off Continue on the first half of its last wide page counts as read once you turn to the other half.
+- The list of bookmarks and the table of contents number the pages as the counter does when wide pages are split.
+- Locking pauses the videos of panes that are not on screen as well.
+- Two files opened one after the other from the same folder both stay in it, and the second one stays on screen.
+- Of two files you choose one after the other for a missing picture on a board, the last one is used.
+- A comic opens when it is renamed in case only just as you open it, and a bookmark's small picture is of the comic as it is now.
+
 ## [0.25.2] - 2026-12-29
 
 ### Fixed
