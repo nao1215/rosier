@@ -117,12 +117,17 @@ impl Writer {
         // may be another's now.
         // These are of what is in the file.
         let content = matches!(mark, Mark::Watch(..) | Mark::Heat(..) | Mark::Loop(..));
+        // A scan that finds the file written over does so before the look at it here or
+        // after the save.
+        let held = content
+            .then(|| rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate))
+            .transpose()?;
         if let (Some(id), Some((path, version))) = (mark.id(), file)
             && db::is_another(c, id, path, *version, content)?
         {
             return Ok(());
         }
-        match mark {
+        let saved = match mark {
             Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
             Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
             Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
@@ -155,7 +160,12 @@ impl Writer {
                 Ok(())
             }
             Mark::Again => Ok(()),
+        };
+        saved?;
+        if let Some(tx) = held {
+            tx.commit()?;
         }
+        Ok(())
     }
 }
 

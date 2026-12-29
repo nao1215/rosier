@@ -28,19 +28,22 @@ use gpui::prelude::*;
 use gpui::px;
 
 /// The keys of the board.
-pub(super) const KEYS: &[crate::ui_help::Group] = &[
+const KEYS: &[crate::ui_help::Group] = &[
     (
         "help.view",
         &[
             (&["Enter"], "board.look"),
-            (&["Esc"], "board.back-to-all"),
             (&["0"], "board.all"),
+            (&["−", "+"], "help.zoom"),
             (&["Tab"], "tip.next"),
             (&["P"], "board.panes"),
             (&["Space"], "board.play"),
         ],
     ),
-    ("help.choosing", &[(&["Ctrl", "Click"], "board.several"), (&["Ctrl", "A"], "board.pick-all")]),
+    (
+        "help.choosing",
+        &[(&["Ctrl", "Click"], "board.several"), (&["Ctrl", "A"], "board.pick-all"), (&["Esc"], "chosen.none")],
+    ),
     (
         "help.arranging",
         &[
@@ -57,7 +60,15 @@ pub(super) const KEYS: &[crate::ui_help::Group] = &[
             (&["Ctrl", "Shift", "Z"], "board.redo"),
         ],
     ),
-    ("help.app", &[(&["T"], "board.above"), (&["Q"], "help.lock")]),
+    WINDOW,
+];
+
+const WINDOW: crate::ui_help::Group = ("help.app", &[(&["T"], "board.above"), (&["Q"], "help.lock")]);
+
+/// Those while one picture of it is looked at.
+const LOOKING: &[crate::ui_help::Group] = &[
+    ("help.view", &[(&["←", "→"], "help.prevnext"), (&["Space"], "board.play"), (&["Esc"], "board.back-to-all")]),
+    WINDOW,
 ];
 
 type Act = fn(&mut BoardView, &mut Window, &mut Context<BoardView>);
@@ -682,7 +693,8 @@ impl BoardView {
     }
 
     pub(super) fn help_card(&self, wide: f32, cx: &Context<Self>) -> Stateful<Div> {
-        let mut keys = crate::ui_help::named(KEYS);
+        let looking = self.rosier.read(cx).boards.looking.is_some();
+        let mut keys = crate::ui_help::named(if looking { LOOKING } else { KEYS });
         if self.docked {
             // It stays above others only in a window of its own.
             keys.iter_mut().for_each(|(_, rows)| rows.retain(|row| row.1 != "board.above"));
@@ -706,7 +718,7 @@ impl BoardView {
                     .max_w_full()
                     .max_h_full()
                     .overflow_y_scroll()
-                    .child(crate::ui_help::key_columns(keys, wide)),
+                    .child(crate::ui_help::key_columns(keys, wide + 20.0)),
             )
     }
 }
