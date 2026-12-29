@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The first picture you open after a start, and the one Rosier comes back to, is as sharp as the window. In a window wider than about 1,600 pixels it was read at 1,280 and stayed blurred until you zoomed or resized.
 - A picture you turn while the viewer is still reading it ahead is shown turned.
 - Transparent parts of an AVIF or HEIC picture show the checkerboard, as in other pictures.
 - A comic whose cover is transparent keeps the same tile after a restart.
