@@ -84,7 +84,7 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 
 ## Library
 
-- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too, and finds them by model, LoRA or seed. `model:xl`, `steps:20-30` and `size:832x1216` look in that setting alone, and so do `lora:`, `seed:`, `cfg:` and `sampler:`.
+- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too, and finds them by model, LoRA or seed. `model:xl`, `steps:20-30` and `size:832x1216` look in that setting alone. `lora:detail`, `seed:12345`, `cfg:7` and `sampler:euler` work the same way.
 - Keep a search under a name with the bookmark in the search box, together with the filters for kind and shape. The empty box lists the ones you kept.
 - Show photos, videos or books alone, and only the tall, wide or square ones. The two buttons over the lists open the choices.
 - Sort by name, date taken, date modified or size. Click the button again to turn the order round.
