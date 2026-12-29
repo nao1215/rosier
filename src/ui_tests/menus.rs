@@ -1,6 +1,6 @@
 //! The menus and small buttons over the viewer, used with the mouse.
 
-use super::pointer::{click, middle, over_pane};
+use super::pointer::{middle, over_pane};
 use super::*;
 use crate::book::Layout;
 use crate::ui::drawn_bounds;
@@ -21,7 +21,7 @@ fn in_book_menu(h: &mut Harness, name: &str) {
         cx.notify();
     });
     h.settle();
-    click(h, name);
+    h.click(name);
     assert!(h.read(|r| r.pane_menu.is_none()), "{name} closes the menu");
 }
 
@@ -87,7 +87,7 @@ fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext
         cx.notify();
     });
     h.settle();
-    click(&mut h, "bookmark-remove-0-1");
+    h.click("bookmark-remove-0-1");
     assert_eq!((h.read(|r| r.panes[0].page), marks(&mut h)), (3, Some(vec![3])));
     assert!(h.read(|r| r.pane_menu.is_some()), "the menu stays, for the next one");
 }
@@ -115,7 +115,7 @@ fn the_star_clicked_again_takes_the_rating_away(cx: &mut TestAppContext) {
             h.update(|_, cx| cx.notify());
             h.settle();
         }
-        click(&mut h, &format!("star-0-{star}"));
+        h.click(&format!("star-0-{star}"));
         assert_eq!(h.read(|r| r.lib.rating(i)), want);
     }
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i), "nothing else was pressed");
@@ -155,14 +155,14 @@ fn a_click_copies_the_whole_prompt(cx: &mut TestAppContext) {
     let (seed, all) = ("42".to_string(), "Steps: 15, Seed: 42, Size: 8x8".to_string());
     let lines = [("info.prompt-0", &prompt), ("info.negative-0", &negative), ("info-seed-0", &seed)];
     for (line, want) in lines.into_iter().chain([("info-settings-0", &all)]) {
-        click(&mut h, line);
+        h.click(line);
         assert_eq!(h.cx.read_from_clipboard().and_then(|c| c.text()).as_ref(), Some(want));
     }
     assert_eq!(h.read(|r| r.panes[0].current()), Some(i));
     // The histogram closes for every picture, and the prompt moves up.
     let prompt_y = || middle("info.prompt-0").y;
     let before = prompt_y();
-    click(&mut h, "info-histogram-0");
+    h.click("info-histogram-0");
     assert!(h.read(|r| !r.settings.histogram) && prompt_y() < before);
     let mut h = h.restart(cx);
     assert!(h.read(|r| !r.settings.histogram), "it stays closed");
@@ -182,7 +182,7 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
         h.cx.simulate_mouse_move(button, None, Modifiers::none());
         h.settle();
         assert!(h.read(|r| r.layout_open), "it opens under the pointer");
-        click(&mut h, row);
+        h.click(row);
         assert_eq!(h.read(|r| (r.split(), r.split_side, r.layout_open)), (panes, side, false), "{row}");
         assert_eq!(h.read(|r| r.panes[0].current()), first);
     }
@@ -191,7 +191,7 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(button, None, Modifiers::none());
     h.settle();
     let before = h.read(|r| r.sync_settings);
-    click(&mut h, "sync-settings-row");
+    h.click("sync-settings-row");
     assert_eq!(h.read(|r| r.sync_settings), !before);
 }
 
@@ -205,13 +205,13 @@ fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
     over_pane(&mut h, 1);
     let before = h.read(|r| (r.panes[0].current(), r.panes[1].current(), r.sync_view));
     assert!(drawn_bounds("split-sync").is_none(), "not in the bar");
-    click(&mut h, "split-more");
-    click(&mut h, "split-sync");
+    h.click("split-more");
+    h.click("split-sync");
     assert_eq!(h.read(|r| r.sync_view), !before.2);
     if !h.read(|r| r.top_more) {
-        click(&mut h, "split-more");
+        h.click("split-more");
     }
-    click(&mut h, "split-pip");
+    h.click("split-pip");
     assert!(h.wait_for(|r| r.pip.is_some().then_some(())).is_some(), "picture in picture opens");
     assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[1].current())), (before.0, before.1));
 }

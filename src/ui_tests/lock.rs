@@ -6,12 +6,6 @@ use crate::lock::Password;
 use crate::ui::drawn_bounds;
 use crate::ui_settings::Page;
 
-fn click(h: &mut Harness, name: &str) {
-    let at = drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-}
-
 fn drawn(name: &str) -> bool {
     drawn_bounds(name).is_some()
 }
@@ -39,7 +33,7 @@ fn type_in(h: &mut Harness, text: &str) {
 
 fn open_privacy(h: &mut Harness) {
     h.keys("ctrl-,");
-    click(h, &format!("settings-{:?}", Page::Privacy));
+    h.click(&format!("settings-{:?}", Page::Privacy));
 }
 
 #[gpui::test]
@@ -72,7 +66,7 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.show_help));
     h.keys("escape");
     open_privacy(&mut h);
-    click(&mut h, "lock-now");
+    h.click("lock-now");
     assert!(locked(&mut h) && !drawn("lock-now"));
     h.keys("q");
     assert!(h.read(|r| r.settings_window.as_ref().unwrap().page == Page::Privacy) && drawn("lock-now"));
@@ -154,13 +148,13 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
 
     // A click opens the box too, and Esc puts it away with what was typed.
     h.keys("q");
-    click(&mut h, "lock-screen");
+    h.click("lock-screen");
     type_in(&mut h, "fo");
     h.keys("escape");
     assert!(!drawn("lock-ask") && locked(&mut h));
     h.keys("space");
     type_in(&mut h, "fox-1");
-    click(&mut h, "lock-go");
+    h.click("lock-go");
     waits_for(&mut h, "unlocked", |r| r.locked.is_none());
 }
 
@@ -220,7 +214,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
         h.read(move |r| r.password.as_ref().is_some_and(|q| q.is(&p)) && crate::lock::read(&r.db_path).unwrap().is(&p))
     };
     assert!(!drawn("lock-change"));
-    click(&mut h, "lock-password");
+    h.click("lock-password");
     assert!(drawn("password-dialog") && drawn("password-1") && !drawn("password-2"));
     // Too short: Enter goes on, and the button comes back to it.
     type_in(&mut h, "abc");
@@ -233,12 +227,12 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     h.keys("enter enter");
     assert!(drawn("password-dialog") && h.read(|r| r.password.is_none()));
     type_in(&mut h, "d");
-    click(&mut h, "password-ok");
+    h.click("password-ok");
     waits_for(&mut h, "set", |r| r.password.is_some());
     assert!(is(&mut h, "abcd") && !drawn("password-dialog") && drawn("lock-change"));
 
     // Another, with the one in use first.
-    click(&mut h, "lock-change");
+    h.click("lock-change");
     type_in(&mut h, "nope");
     h.keys("tab");
     type_in(&mut h, "Fox!2");
@@ -248,16 +242,16 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     waits_for(&mut h, "asked", |r| r.password.as_ref().is_some_and(|p| p.wait(u64::MAX) == 0 && !p.is("Fox!2")));
     assert!(drawn("password-dialog") && is(&mut h, "abcd"));
     type_in(&mut h, "abcd");
-    click(&mut h, "password-ok");
+    h.click("password-ok");
     waits_for(&mut h, "changed", |r| r.password.as_ref().is_some_and(|p| p.is("Fox!2")));
     assert!(is(&mut h, "Fox!2"));
 
     // Off. Esc leaves it on.
-    click(&mut h, "lock-password");
+    h.click("lock-password");
     assert!(drawn("password-0") && !drawn("password-1"));
     h.keys("escape");
     assert!(!drawn("password-dialog") && drawn("settings-window") && h.read(|r| r.password.is_some()));
-    click(&mut h, "lock-password");
+    h.click("lock-password");
     type_in(&mut h, "Fox!2");
     h.keys("enter");
     waits_for(&mut h, "off", |r| r.password.is_none());
@@ -276,9 +270,9 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
 fn the_end_of_a_long_password_stays_in_view(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_privacy(&mut h);
-    click(&mut h, "lock-password");
-    click(&mut h, "password-0-eye");
-    click(&mut h, "password-0");
+    h.click("lock-password");
+    h.click("password-0-eye");
+    h.click("password-0");
     let (field, eye) = (drawn_bounds("password-0").unwrap(), drawn_bounds("password-0-eye").unwrap());
     let text = || drawn_bounds("password-0-text").unwrap();
     let mut went_out = 0;
@@ -311,13 +305,13 @@ fn the_end_of_a_long_password_stays_in_view(cx: &mut TestAppContext) {
 fn the_keys_come_back_from_a_box_in_the_settings(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("ctrl-,");
-    click(&mut h, "settings-About");
-    click(&mut h, "about-licenses");
+    h.click("settings-About");
+    h.click("about-licenses");
     waits_for(&mut h, "read", |r| {
         r.settings_window.as_ref().unwrap().licenses.as_ref().is_some_and(|l| l.all.is_some())
     });
     h.keys("ctrl-f w e b");
-    click(&mut h, "settings-close");
+    h.click("settings-close");
     h.keys("q");
     assert!(locked(&mut h));
 }
@@ -352,7 +346,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     with_password(&mut h, "1234");
     open_privacy(&mut h);
-    click(&mut h, "lock-password");
+    h.click("lock-password");
     type_in(&mut h, "1234");
     h.update(|r, cx| {
         r.change_password(cx);
@@ -395,12 +389,12 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut h), Some((72, 48)));
     open_privacy(&mut h);
     waits_for(&mut h, "read", ready);
-    click(&mut h, "lock-screen-mist");
+    h.click("lock-screen-mist");
     assert_eq!(h.read(previews), 6);
     assert_eq!(shown(&mut h), OURS);
-    click(&mut h, "lock-screen-own");
+    h.click("lock-screen-own");
     assert_eq!(shown(&mut h), Some((72, 48)));
-    click(&mut h, "lock-screen-remove");
+    h.click("lock-screen-remove");
     assert_eq!(h.read(previews), 5);
     assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Mist, "not the press's");
     assert_eq!(shown(&mut h), OURS);
@@ -418,7 +412,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     // One of rosier's picked while another picture is still read.
     let from = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
-    click(&mut h, "lock-screen-dunes");
+    h.click("lock-screen-dunes");
     h.settle();
     assert!(h.read(|r| !r.settings.own_background));
     assert_eq!(shown(&mut h), OURS);
@@ -454,7 +448,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     let sharp = detail(&mut h, "bars.png").unwrap();
     assert!(sharp > 2000, "{sharp}");
     open_privacy(&mut h);
-    click(&mut h, "settings-blur");
+    h.click("settings-blur");
     h.keys("escape");
     let i = h.read(|r| name(r, "bars.png"));
     h.update(|r, cx| {
@@ -534,11 +528,11 @@ fn the_lock_fits_in_every_language(cx: &mut TestAppContext) {
                 let b = drawn_bounds(name).unwrap();
                 assert!(b.left() >= window.left() && b.right() <= window.right(), "{code} {size:?} {name} {b:?}");
             }
-            click(&mut h, "lock-change");
+            h.click("lock-change");
             let dialog = drawn_bounds("password-dialog").unwrap();
             assert!(dialog.top() >= window.top() && dialog.bottom() <= window.bottom(), "{code} {size:?} {dialog:?}");
             assert!(dialog.left() >= window.left() && dialog.right() <= window.right(), "{code} {size:?} {dialog:?}");
-            click(&mut h, "password-1");
+            h.click("password-1");
             h.keys("a");
             let dialog = drawn_bounds("password-dialog").unwrap();
             assert!(dialog.bottom() <= window.bottom(), "{code} {size:?} {dialog:?}");
@@ -580,8 +574,8 @@ fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
     left_for(&mut h, 600);
     assert!(!locked(&mut h), "off as rosier comes");
     open_privacy(&mut h);
-    click(&mut h, "lock-after");
-    click(&mut h, "lock-after-5");
+    h.click("lock-after");
+    h.click("lock-after-5");
     assert_eq!(h.read(|r| (r.settings.lock_after, r.settings_window.as_ref().unwrap().list)), (5, None));
     h.keys("escape");
     left_for(&mut h, 4);

@@ -4,13 +4,6 @@ use super::*;
 use crate::library::{KindFilter, Orientation};
 use crate::ui::drawn_bounds;
 
-fn click(h: &mut Harness, name: &str) {
-    let at = drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
-    h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-}
-
 /// A library of pictures and a book of every shape in two folders. One picture
 /// is in a format whose header is not read.
 fn shapes(cx: &mut TestAppContext) -> Harness {
@@ -50,9 +43,9 @@ fn lists(h: &mut Harness, want: &[&str]) {
 #[gpui::test]
 fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     let mut h = shapes(cx);
-    click(&mut h, "filter-orientation");
+    h.click("filter-orientation");
     assert!(drawn_bounds("filter-orientation-1").is_some() && drawn_bounds("filter-kind-1").is_none());
-    click(&mut h, "filter-orientation-1");
+    h.click("filter-orientation-1");
     assert!(drawn_bounds("filter-orientation-1").is_none(), "closed");
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let counts = |h: &mut Harness| {
@@ -63,20 +56,20 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(counts(&mut h), (3, 3, vec![2, 1], 3));
-    click(&mut h, "filter-kind");
-    click(&mut h, "filter-kind-1");
+    h.click("filter-kind");
+    h.click("filter-kind-1");
     lists(&mut h, &["tall.png", "tall.webp"]);
     assert_eq!(counts(&mut h), (2, 2, vec![2, 0], 2));
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| (r.kind, r.orientation)), (KindFilter::Photos, Orientation::Tall));
     lists(&mut h, &["tall.png", "tall.webp"]);
     for (k, want) in [(2, &["wide.png", "wide.jpg"][..]), (3, &["nearly.png", "square.png"][..])] {
-        click(&mut h, "filter-orientation");
-        click(&mut h, &format!("filter-orientation-{k}"));
+        h.click("filter-orientation");
+        h.click(&format!("filter-orientation-{k}"));
         lists(&mut h, want);
     }
-    click(&mut h, "filter-orientation");
-    click(&mut h, "filter-orientation-0");
+    h.click("filter-orientation");
+    h.click("filter-orientation-0");
     assert_eq!(names(&mut h).len(), 6);
     assert!(h.read(|r| r.narrowed.is_none()));
 }
@@ -88,10 +81,10 @@ fn a_filter_menu_closes(cx: &mut TestAppContext) {
     let mut h = shapes(cx);
     let open = || drawn_bounds("filter-kind-0").is_some();
     for close in ["button", "escape", "outside", "other"] {
-        click(&mut h, "filter-kind");
+        h.click("filter-kind");
         assert!(open(), "{close}");
         match close {
-            "button" => click(&mut h, "filter-kind"),
+            "button" => h.click("filter-kind"),
             "escape" => h.keys("escape"),
             "outside" => {
                 let at = point(px(700.0), px(300.0));
@@ -100,7 +93,7 @@ fn a_filter_menu_closes(cx: &mut TestAppContext) {
                 h.settle();
             }
             _ => {
-                click(&mut h, "filter-orientation");
+                h.click("filter-orientation");
                 assert!(drawn_bounds("filter-orientation-0").is_some(), "the other opens at once");
             }
         }
@@ -114,8 +107,8 @@ fn a_filter_menu_closes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     let mut h = shapes(cx);
-    click(&mut h, "filter-orientation");
-    click(&mut h, "filter-orientation-2");
+    h.click("filter-orientation");
+    h.click("filter-orientation-2");
     lists(&mut h, &["wide.png", "wide.jpg"]);
     let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("a/wide.png"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -137,8 +130,8 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
         picture(&src.join(name), w, h, 7);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    click(&mut h, "filter-orientation");
-    click(&mut h, "filter-orientation-3");
+    h.click("filter-orientation");
+    h.click("filter-orientation-3");
     lists(&mut h, &["a.png", "b.png"]);
     let counts = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().map(|n| (n.lists.favorites, n.lists.hidden, n.all)));
     assert_eq!(counts(&mut h), Some((0, 0, 2)));
@@ -155,8 +148,8 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
     let mut h = shapes(cx);
-    click(&mut h, "filter-orientation");
-    click(&mut h, "filter-orientation-1");
+    h.click("filter-orientation");
+    h.click("filter-orientation-1");
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     for moved in [false, true] {
         let first = h.read(|r| r.shown[0]);
@@ -185,8 +178,8 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     let mut h = shapes(cx);
-    click(&mut h, "filter-orientation");
-    click(&mut h, "filter-orientation-1");
+    h.click("filter-orientation");
+    h.click("filter-orientation-1");
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let begun = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().unwrap().lists.continued);
     assert_eq!(begun(&mut h), 0);
@@ -223,7 +216,7 @@ fn a_tile_the_filters_leave_out_is_let_go(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("home");
     assert!(h.read(|r| r.selected.is_some()));
-    click(&mut h, "filter-kind");
-    click(&mut h, "filter-kind-2");
+    h.click("filter-kind");
+    h.click("filter-kind-2");
     assert_eq!(h.read(|r| (r.kind, r.selected)), (crate::library::KindFilter::Videos, None));
 }

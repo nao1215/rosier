@@ -473,9 +473,9 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
         r.open_settings(cx);
         r.show_settings_page(crate::ui_settings::Page::Library, cx);
     });
-    super::settings::click(&mut h, "settings-reset");
+    h.click("settings-reset");
     assert!(h.read(|r| !r.settings.scenes && r.scope == Scope::All && r.scene_count() == 0));
     // Pressed again, it is as it was.
-    super::settings::click(&mut h, "settings-reset");
+    h.click("settings-reset");
     assert_eq!(h.read(|r| r.scene_count()), 2);
 }

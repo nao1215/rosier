@@ -11,13 +11,6 @@ pub(super) fn middle(name: &str) -> Point<Pixels> {
     drawn_bounds(name).unwrap_or_else(|| panic!("{name} is not on screen")).center()
 }
 
-pub(super) fn click(h: &mut Harness, name: &str) {
-    let at = middle(name);
-    h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    h.cx.simulate_click(at, Modifiers::none());
-    h.settle();
-}
-
 /// Presses the left button at `from`, moves it to each of `to` and lets go
 /// there.
 fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
@@ -91,9 +84,9 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.screen, r.pending_sources.len())), (Screen::Onboarding, 0), "cancelled");
     h.update(|r, cx| r.dropped(&[src.clone(), other.clone()], None, cx));
     h.settle();
-    click(&mut h, "onboard-remove-0");
+    h.click("onboard-remove-0");
     assert_eq!(h.read(|r| r.pending_sources.clone()), vec![other]);
-    click(&mut h, "onboard-remove-0");
+    h.click("onboard-remove-0");
     assert_eq!(h.read(|r| (r.screen, r.pending_sources.len())), (Screen::Onboarding, 0));
 }
 
@@ -104,11 +97,11 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let sources = |h: &mut Harness| h.read(|r| (r.lib.sources.len(), r.confirm_remove.is_some()));
-    click(&mut h, "side-remove-0");
+    h.click("side-remove-0");
     assert_eq!(sources(&mut h), (1, true), "it asks");
-    click(&mut h, "remove-source-cancel");
+    h.click("remove-source-cancel");
     assert_eq!(sources(&mut h), (1, false));
-    click(&mut h, "side-remove-0");
+    h.click("side-remove-0");
     // The card, and then the dimmed window beside it.
     let card = middle("remove-source-cancel") - point(px(40.0), px(30.0));
     h.cx.simulate_click(card, Modifiers::none());
@@ -118,8 +111,8 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, false), "a click beside it closes it");
-    click(&mut h, "side-remove-0");
-    click(&mut h, "remove-source-confirm");
+    h.click("side-remove-0");
+    h.click("remove-source-confirm");
     assert!(h.wait_for(|r| r.lib.sources.is_empty().then_some(())).is_some(), "removed");
     assert!(src.join("trip/img_0.jpg").is_file(), "the files stay");
 }
@@ -133,11 +126,11 @@ fn a_folder_is_hidden_and_shown_again_with_the_mouse(cx: &mut TestAppContext) {
         hide = hide.or_else(|| Some(format!("side-hide-0-{fi}")).filter(|name| drawn_bounds(name).is_some()));
     }
     let hide = hide.expect("a folder's eye");
-    click(&mut h, &hide);
+    h.click(&hide);
     let fewer = h.wait_for(|r| (r.shown.len() < all).then_some(r.shown.len()));
     assert!(fewer.is_some(), "its files are gone from the library");
     assert!(h.wait_for(|_| drawn_bounds("side-show-0").map(|_| ())).is_some(), "it is listed as hidden");
-    click(&mut h, "side-show-0");
+    h.click("side-show-0");
     assert!(h.wait_for(|r| (r.shown.len() == all).then_some(())).is_some(), "and back");
 }
 
@@ -193,19 +186,19 @@ fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext)
     open(&mut h, PaneMenu::Speed);
     let rows: Vec<_> = (0..12).filter(|k| drawn_bounds(&format!("speed-1-{k}")).is_some()).collect();
     assert!(rows.len() > 3, "{rows:?}");
-    click(&mut h, &format!("speed-1-{}", rows[rows.len() - 1]));
+    h.click(&format!("speed-1-{}", rows[rows.len() - 1]));
     let faster = h.read(|r| (r.panes[0].speed, r.panes[1].speed));
     assert!(faster.1 != speed && faster.0 == speed, "only that pane's: {faster:?}");
 
     let other = h.read(|r| ids(r, TrackKind::Audio).into_iter().find(|&id| Some(id) != picked(r, TrackKind::Audio)));
     let other = other.expect("a second sound");
     open(&mut h, PaneMenu::Tracks);
-    click(&mut h, &format!("aid-1-{other}"));
+    h.click(&format!("aid-1-{other}"));
     assert!(ticked(&mut h, |r| picked(r, TrackKind::Audio) == Some(other)));
     let subtitle = h.read(|r| ids(r, TrackKind::Sub)[0]);
     for (row, want) in [(format!("sid-1-{subtitle}"), Some(subtitle)), ("sid-1-off".to_string(), None)] {
         open(&mut h, PaneMenu::Tracks);
-        click(&mut h, &row);
+        h.click(&row);
         assert!(ticked(&mut h, |r| picked(r, TrackKind::Sub) == want), "{row}");
     }
 }
@@ -219,7 +212,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let shown = h.read(|r| r.panes[0].current());
     over_pane(&mut h, 0);
-    click(&mut h, "split-full");
+    h.click("split-full");
     assert!(full_screen(&mut h));
     for open in ["?", "menu"] {
         if open == "menu" {
@@ -402,11 +395,11 @@ fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
     h.settle();
     assert_eq!(h.read(|r| r.shown.len()), 1);
     let up = (0..5).rev().map(|k| format!("crumb-{k}")).filter(|name| drawn_bounds(name).is_some()).nth(1);
-    click(&mut h, &up.expect("the folder above"));
+    h.click(&up.expect("the folder above"));
     assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Folder(trip), 7));
-    click(&mut h, "subfolders-Excluded");
+    h.click("subfolders-Excluded");
     assert_eq!(h.read(|r| r.shown.len()), 6, "without day2");
-    click(&mut h, "subfolders-Included");
+    h.click("subfolders-Included");
     assert_eq!(h.read(|r| r.shown.len()), 7);
 
     let bar = drawn_bounds("tile-size").expect("the size of the tiles");

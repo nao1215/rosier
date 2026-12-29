@@ -1568,7 +1568,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     // them.
     let check = point(px(316.0), px(70.0));
     assert!(!h.read(|r| r.lib.has_books()));
-    super::pointer::click(&mut h, "filter-kind");
+    h.click("filter-kind");
     assert!(crate::ui::drawn_bounds("filter-kind-3").is_none(), "no book, no filter for them");
     h.keys("escape");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1577,8 +1577,8 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     let path = dir.canonicalize().unwrap().join("a.cbz");
     let a = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.settle();
-    super::pointer::click(&mut h, "filter-kind");
-    super::pointer::click(&mut h, "filter-kind-3");
+    h.click("filter-kind");
+    h.click("filter-kind-3");
     assert_eq!(h.read(|r| (r.kind, r.shown.clone())), (KindFilter::Books, vec![a]));
     // Read to its end, then back to the library.
     h.update(|r, cx| r.play_in_pane(0, a, cx));
