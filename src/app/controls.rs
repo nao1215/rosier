@@ -28,17 +28,14 @@ impl Rosier {
         if dur <= 0.0 || p.preview_busy {
             return;
         }
-        let secs = crate::pane::preview_second(f, dur);
-        let key = secs as u32;
+        let (key, secs) = p.preview_at(f);
         if p.preview.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
         p.preview_busy = true;
-        // Of the scene there, in its own video.
-        let scene = p.reel.as_ref().map(|playing| playing.reel.find(secs));
-        let of = scene.and_then(|(k, _)| self.lib.find_id(p.reel.as_ref()?.reel.item(k)));
+        // A scene is of a video of its own.
+        let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
         let path = self.lib.entries[of.unwrap_or(i)].path.clone();
-        let secs = scene.map_or(secs, |(_, pos)| pos);
         let generation = p.generation;
         #[cfg(test)]
         {
@@ -64,7 +61,7 @@ impl Rosier {
                 cx.notify();
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_hover;
-                if now.is_some_and(|f| crate::pane::preview_second(f, p.bar_time().1) as u32 != key) {
+                if now.is_some_and(|f| p.preview_at(f).0 != key) {
                     this.hover_seek(ix, now, cx);
                 }
             });

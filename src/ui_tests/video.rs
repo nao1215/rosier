@@ -1127,7 +1127,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(matches!(key, Some(22 | 23)), "the frame at 0:22 of 0:30, got {key:?}");
+    assert!(matches!(key, Some((_, 22 | 23))), "the frame at 0:22 of 0:30, got {key:?}");
     h.update(|r, cx| r.hover_seek(0, None, cx));
     assert_eq!(h.read(|r| r.panes[0].seek_hover), None);
 

@@ -206,10 +206,10 @@ impl Rosier {
                         .filter(used)
                         .map(|&(k, l)| if k == ["←", "→"] { (k, "help.prevnextfile") } else { (k, l) })
                         .collect();
-                    vec![
-                        (Some("help.player"), player),
-                        (Some("help.video"), VIDEO.iter().filter(used).copied().collect()),
-                    ]
+                    // Scenes are stepped through as chapters are.
+                    let step = |&(k, l): &Row| (k, if scenes && l == "help.chapter" { "help.scene" } else { l });
+                    let video = VIDEO.iter().filter(used).map(step).collect();
+                    vec![(Some("help.player"), player), (Some("help.video"), video)]
                 } else {
                     // Read right to left, Left is the next page; in vertical
                     // scroll, Ctrl + wheel makes the column wider.

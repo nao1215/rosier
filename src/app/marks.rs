@@ -278,6 +278,11 @@ impl Rosier {
             return;
         }
         let ab = p.ab_marks().filter(|&ab| !p.is_whole(ab));
+        self.give_loop(i, ab);
+    }
+
+    /// Keeps `ab` as the loop of the video at entry `i`, or that it has none.
+    pub(crate) fn give_loop(&mut self, i: usize, ab: Option<(f64, f64)>) {
         if let Some(id) = self.lib.set_loop(i, ab) {
             self.save(Mark::Loop(id, ab));
             // It is a scene.

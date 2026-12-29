@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::Rosier;
-use crate::library::KindFilter;
+use crate::library::{KindFilter, Scope};
 use crate::media::Kind;
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
@@ -70,8 +70,24 @@ impl Rosier {
         if let Some(face) = longest.map(|s| s.item) {
             lists.insert(0, Listed { folder: None, face, scenes: all });
         }
-        self.scenes.at = self.scenes.at.filter(|&k| k < lists.len());
+        let on = self.scenes.at.and_then(|k| self.scenes.lists.get(k)).map(|l| l.folder.clone());
+        self.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
         self.scenes.lists = lists;
+    }
+
+    /// Has the sidebar go by the setting, which changed.
+    pub(crate) fn scenes_switched(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.scenes && self.scope == Scope::Scenes {
+            self.set_scope(Scope::All, cx);
+        }
+        self.count_narrowed();
+    }
+
+    /// Plays the scenes of `folder`, or of the whole library with None.
+    pub(crate) fn open_scenes_of(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
+        if let Some(k) = self.scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
+            self.open_scenes(k, cx);
+        }
     }
 
     pub(crate) fn scene_count(&self) -> usize {

@@ -98,6 +98,9 @@ impl Rosier {
         if stacks(&now.settings) != stacks(&to.settings) {
             self.reshow();
         }
+        if now.settings.scenes != to.settings.scenes {
+            self.scenes_switched(cx);
+        }
         if now.settings.first_book != to.settings.first_book {
             self.set_first_book(to.settings.first_book, cx);
         }

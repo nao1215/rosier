@@ -8,7 +8,7 @@ use crate::ui::drawn_bounds;
 use crate::ui_settings::{Page, STORE_REVIEW_URL};
 
 /// Clicks the element drawn as `name`.
-fn click(h: &mut Harness, name: &str) {
+pub(super) fn click(h: &mut Harness, name: &str) {
     let at = drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();

@@ -166,6 +166,7 @@ help-frame = One frame back or forward
 help-speed = Slower or faster video; Backspace: normal speed
 help-speed-of-animation = Slower or faster; Backspace: normal speed
 help-chapter = Previous, next chapter (file if none)
+help-scene = Previous, next scene
 help-scene-video = Go on with this video
 help-subs = Subtitles
 help-audio = Audio track

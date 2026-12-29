@@ -440,7 +440,7 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         p.glass = Some(images[1].clone());
         p.fade_from = Some((images[2].clone(), Instant::now()));
         p.detail = Some((images[3].clone(), [0.0; 4]));
-        p.preview = Some((0, images[4].clone()));
+        p.preview = Some(((0, 0), images[4].clone()));
         p.motion_frame = Some(images[5].clone());
         p.strip.push(crate::pane::StripPage {
             path: PathBuf::new(),

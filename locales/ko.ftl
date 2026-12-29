@@ -160,6 +160,7 @@ help-frame = 한 프레임 뒤로 또는 앞으로
 help-speed = 동영상 느리게 또는 빠르게 (Backspace: 보통 속도)
 help-speed-of-animation = 느리게 또는 빠르게 (Backspace: 보통 속도)
 help-chapter = 이전·다음 챕터 (없으면 파일)
+help-scene = 이전·다음 장면
 help-scene-video = 이 동영상 이어서 보기
 help-subs = 자막
 help-audio = 오디오 트랙

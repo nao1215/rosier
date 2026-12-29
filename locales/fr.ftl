@@ -166,6 +166,7 @@ help-frame = Une image en arrière ou en avant
 help-speed = Vidéo plus lente ou plus rapide ; Retour arrière : vitesse normale
 help-speed-of-animation = Plus lent ou plus rapide ; Retour arrière : vitesse normale
 help-chapter = Chapitre précédent, suivant (sinon fichier)
+help-scene = Scène précédente, suivante
 help-scene-video = Continuer cette vidéo
 help-subs = Sous-titres
 help-audio = Piste audio

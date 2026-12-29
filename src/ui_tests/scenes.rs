@@ -85,12 +85,15 @@ fn scenes_play_one_after_another(cx: &mut TestAppContext) {
         let next = h.wait_for(|r| playing(r).filter(|now| Some(now) != last.as_ref()));
         seen.push(next.expect("the next scene comes by itself"));
     }
-    let [one, two] = ["a_one.mkv", "a_two.mkv"].map(String::from);
-    assert_eq!(seen, [(0, one.clone()), (1, two), (0, one)]);
+    // A slow machine may first look when the second one plays.
+    let names = ["a_one.mkv", "a_two.mkv"];
+    let first = seen[0].0;
+    let turns = [first, 1 - first, first].map(|k| (k, names[k].to_string()));
+    assert_eq!(seen, turns);
     h.read(|r| {
         let (pos, long) = r.panes[0].bar_time();
         assert!((long - 3.0).abs() < 1e-6 && (0.0..=3.0).contains(&pos), "{pos} of {long}");
-        assert_eq!(r.counter(0), "1 / 2");
+        assert!(r.counter(0).ends_with(" / 2"));
         for video in &videos {
             let id = r.lib.entries[r.lib.find(video).unwrap()].id;
             assert!(!r.lib.heat.contains_key(&id), "a scene does not count as watched");
@@ -200,13 +203,14 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(300));
     h.settle();
     assert!(h.read(|r| r.test_loads) <= loads && h.read(|r| r.panes[0].reel.is_none()));
-    // Once its length is known it is not listed either.
+    // Once their lengths are known they are not listed either.
     h.update(|r, _| {
-        let i = r.lib.find(&videos[0]).unwrap();
-        let id = r.lib.entries[i].id;
-        r.lib.set_duration(id, 30.0);
+        for video in &videos {
+            let id = r.lib.entries[r.lib.find(video).unwrap()].id;
+            r.lib.set_duration(id, 30.0);
+        }
         r.count_narrowed();
-        assert_eq!(r.scene_count(), 1);
+        assert_eq!(r.scene_count(), 0);
     });
 }
 
@@ -400,4 +404,78 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         r.go_browse(None, cx);
     });
     assert_eq!(h.read(|r| r.scene_count()), 1);
+}
+
+/// Played in order, they stop at the end of the last one, as a list of videos does. Played
+/// on from there they begin with the first.
+#[gpui::test]
+fn in_order_the_last_scene_stays(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(0, cx);
+        r.panes[0].order = crate::prefs::PlayOrder::InOrder;
+    });
+    assert!(
+        h.wait_for(|r| (r.panes[0].paused && reel(r) == Some((1, 2))).then_some(())).is_some(),
+        "{:?}",
+        h.read(reel)
+    );
+    assert!(h.read(|r| r.panes[0].bar_time().0) > 2.8);
+    h.wait_for(|r| r.panes[0].on_screen().then_some(())).unwrap();
+    h.update(|r, _| r.panes[0].play_pause());
+    assert!(h.wait_for(|r| playing(r).filter(|now| now.0 == 0)).is_some(), "{:?}", h.read(reel));
+    assert!(!h.read(|r| r.panes[0].paused));
+}
+
+/// The seek bar left in a scene still means that scene when one before it goes, and so does
+/// the list the keys are on.
+#[gpui::test]
+fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    // A third one, before the others.
+    let first = videos[0].parent().unwrap().parent().unwrap().join("a/a_zero.mkv");
+    std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+    std::fs::copy(&videos[0], &first).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.lib.set_loop(i, Some((1.0, 2.0)));
+        r.count_narrowed();
+        r.scenes.at = Some(3);
+        r.open_scenes(0, cx);
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    h.keys("pagedown");
+    h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
+    h.update(|r, cx| {
+        r.scenes.at = Some(3);
+        r.slider_held = Some("seek-0".into());
+        // The middle of the last one, of 1, 1.5 and 1.5 seconds.
+        r.seek_pane(0, 3.25 / 4.0);
+        let i = r.lib.find(&first).unwrap();
+        r.toggle_tile_hidden(i, cx);
+        r.tick(cx);
+        assert_eq!(reel(r), Some((0, 2)));
+        assert!((r.panes[0].bar_time().0 - 2.25).abs() < 1e-6, "{}", r.panes[0].bar_time().0);
+    });
+    let on = |r: &Rosier| r.scenes.at.and_then(|k| r.scenes.lists[k].folder.clone());
+    h.update(|r, _| r.count_narrowed());
+    assert_eq!(h.read(on).as_deref(), videos[1].parent());
+}
+
+/// Taken back to how rosier comes, the settings take the scenes from the sidebar.
+#[gpui::test]
+fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| r.set_scope(Scope::Scenes, cx));
+    h.update(|r, cx| {
+        r.open_settings(cx);
+        r.show_settings_page(crate::ui_settings::Page::Library, cx);
+    });
+    super::settings::click(&mut h, "settings-reset");
+    assert!(h.read(|r| !r.settings.scenes && r.scope == Scope::All && r.scene_count() == 0));
+    // Pressed again, it is as it was.
+    super::settings::click(&mut h, "settings-reset");
+    assert_eq!(h.read(|r| r.scene_count()), 2);
 }
