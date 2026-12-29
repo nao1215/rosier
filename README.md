@@ -94,8 +94,10 @@ More from the same machine:
 | 23,112 photos, in real time | Your whole library, transparency shown |
 |:--|:--|
 | <img src="docs/images/library-23k.webp" alt="rosier scrolling through 23,112 photos, jumping to the end, resizing the tiles and zooming into a photo" width="400"> | <img src="docs/images/library.jpg" alt="The library sorted by date modified: flowers with transparent backgrounds over a checkerboard, portraits, owls, turtles and the sea" width="400"> |
-| Search narrows the tiles as you type | Colors and a menu on sidebar folders |
-| <img src="docs/images/search.webp" alt="Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back" width="400"> | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
+| Search narrows the tiles as you type | Keep a search under a name |
+| <img src="docs/images/search.webp" alt="Typing owl in the search box leaves only the owls, one letter at a time; typing sunset leaves the sunsets, and Esc brings every picture back" width="400"> | <img src="docs/images/search-keep.webp" alt="A search for owl is kept under the name Owls with the bookmark in the search box, and picked again from the empty box" width="400"> |
+| Choose several files and tag them at once | Colors and a menu on sidebar folders |
+| <img src="docs/images/tags.webp" alt="Three pictures are chosen with Ctrl + click and get the tag to print. A click on the tag in the sidebar shows the three" width="400"> | <img src="docs/images/folders.webp" alt="A right-click on a sidebar folder opens its menu. Color shows the colors beside it, and the folder takes the one picked. Then the library folder closes and opens with the arrow left of its icon" width="260"> |
 
 ### Board
 
@@ -127,13 +129,13 @@ Lay pictures, videos and comics out as you like. G opens the board.
 
 ### Videos
 
-| Video | The frame under the pointer on the seek bar |
+| Video | A-B repeats a part |
 |:--|:--|
-| <img src="docs/images/video.webp" alt="Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there" width="400"> | <img src="docs/images/seek-preview.webp" alt="Moving the pointer along the seek bar shows the frame and time at each point" width="400"> |
+| <img src="docs/images/video.webp" alt="Big Buck Bunny playing; the control bar appears, the pointer moves along the seek bar showing the frame at each point, and a click jumps there" width="400"> | <img src="docs/images/ab.webp" alt="A and B are dragged along the seek bar of a video, and the part between them plays again and again" width="400"> |
+| Your A-B loops and most watched parts, one after another | Motion photos play their few seconds |
+| <img src="docs/images/scenes.webp" alt="Scenes opens in the sidebar, and three scenes of Big Buck Bunny play one after another with marks on the seek bar between them" width="400"> | <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> |
 | Video tiles play under the pointer | Or all at once, if you set it so |
 | <img src="docs/images/library-video.webp" alt="Resting the pointer on video tiles plays them, muted; tiles show each length, and Continue watching lists videos stopped part way" width="400"> | <img src="docs/images/video-wall.webp" alt="About fifty video tiles play at once, each in its own shape, while the library scrolls down and back up" width="400"> |
-| Motion photos play their few seconds | A-B repeats a part |
-| <img src="docs/images/motion-photo.webp" alt="A motion photo opens: its few seconds of motion play once over the still, then it rests on the still" width="400"> | <img src="docs/images/ab.webp" alt="A and B are dragged along the seek bar of a video, and the part between them plays again and again" width="400"> |
 
 ### Several at once
 
@@ -163,8 +165,8 @@ Lay pictures, videos and comics out as you like. G opens the board.
 | Comics | CBZ, CBR, CB7, CBT, PDF and picture EPUB, two pages at a time or one long column |
 | Videos | MP4, MKV, WebM, MOV and more, 0.25× to 4×, with subtitles |
 | 360° and VR180 | Look around with the mouse, no headset needed |
-| Search | By file name as you type. A setting adds the prompts of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI, SwarmUI, Fooocus, InvokeAI) |
-| Library | Sort, stars, favorites, folder colors |
+| Search | By file name as you type. A setting adds the prompts, models and seeds of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI, SwarmUI, Fooocus, InvokeAI, EasyDiffusion). Keep the searches you use again under a name |
+| Library | Sort, stars, favorites, tags, folder colors |
 | Where you left off | Panes, videos and books open where you stopped |
 | Languages | 11, following the system or picked in the settings |
 
@@ -420,14 +422,16 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 |:--|:--|:--|
 | ←, → | Move | Previous, next (the other way in a book read right to left; back through what was shown when shuffled) |
 | ↑, ↓ | Move | Scroll in vertical scroll; volume for a video |
-| PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them |
+| PgUp, PgDn | Page up, down, the view with the selection | Previous, next (a screen in vertical scroll); chapters for a video that has them; scenes while they play |
 | Home, End | First, last | First, last (top, end in vertical scroll) |
-| Enter | Open (on the first screen: add a folder, then open) | In an empty pane, open the folder or book chosen with ← → |
+| Enter | Open (on the first screen: add a folder, then open) | In an empty pane, open the folder or book chosen with ← →; while scenes play, go on with the video itself |
 | Tab | Keys to the sidebar or back to the tiles; in the sidebar ↑ ↓ move, → opens, ← closes, Enter shows the folder, C opens its colors | Next pane |
 | Ctrl + F | Search | |
 | Ctrl + B | Show or hide the sidebar | |
 | Ctrl + , | Settings | Settings |
 | F | Favorite | Favorite |
+| T | Tags | |
+| Ctrl + click, Shift + click | Choose one more, or all up to there (Esc clears the choice) | |
 | Space | | Play or pause; on a still picture, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
 | Ctrl + wheel, or a pinch on a touchpad | Tile size | Zoom; column width in vertical scroll (also Ctrl + −, +) |

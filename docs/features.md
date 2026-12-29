@@ -44,7 +44,7 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - GIF, WebP and PNG animations play. They pause, seek, change speed and step frame by frame like a video.
 - Embedded color profiles (Display P3, Adobe RGB) are shown as meant. OpenEXR, Radiance HDR and HDR pictures (PQ, HLG) are tone-mapped.
 - AVIF and HEIC are read through libmpv, as videos are.
-- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI, SwarmUI, Fooocus, InvokeAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text. The model, LoRAs, seed and other settings have a line each. Click the file name, the path, a prompt or a setting to copy it. Click the heading of the histogram to close it.
+- The info panel shows the histogram, and the prompt of AI-generated pictures (AUTOMATIC1111, Forge, ComfyUI, NovelAI, SwarmUI, Fooocus, InvokeAI). A NovelAI prompt is also found in the pixels of a PNG that lost its text. The model, LoRAs, seed and other settings have a line each. Click the file name, the path, a prompt or a setting to copy it. Click the heading of the histogram to close it. Prompts in animated WebP files, in MP4 and WebM videos from ComfyUI and in pictures from EasyDiffusion are read too.
 - Krita, OpenRaster and CLIP STUDIO PAINT files show the finished picture saved in them, not their layers. A .clip file of a large canvas holds a smaller copy, so it looks soft when you zoom in.
 - O marks clipped highlights and shadows.
 - Sharpen when enlarged, in the fit menu and the settings, makes a photo smaller than the screen less blurry. Zoomed in by hand to twice its size or more, a picture still shows its own pixels.
@@ -73,6 +73,8 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Play at 0.25× to 4×, or step frame by frame.
 - Choose audio tracks, subtitles and chapters. A subtitle file beside the video with the same name (`film.srt`, `film.ja.ass`) is among them.
 - Turn the volume up to 150% for quiet videos.
+- A-B repeats a part, and rosier remembers it for each video.
+- Scenes plays your A-B loops and the parts of videos you watch most, one after another, as if they were one video. Turn it on in the settings, on the Library page. The sidebar then has the scenes of the whole library and of each folder. PgUp and PgDn go from scene to scene, and Enter goes on with the video itself.
 
 ## 360° and VR180
 
@@ -82,17 +84,21 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 
 ## Library
 
-- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too.
+- Search narrows the tiles as you type. It doesn't mind hiragana or katakana, hyphens or spaces. `-draft` leaves files out, and `.png` finds an extension. With a switch in the settings, it looks in the prompts of AI-generated pictures too, and finds them by model, LoRA or seed. `model:xl`, `steps:20-30` and `size:832x1216` look in that setting alone, and so do `lora:`, `seed:`, `cfg:` and `sampler:`.
+- Keep a search under a name with the bookmark in the search box, together with the filters for kind and shape. The empty box lists the ones you kept.
 - Show photos, videos or books alone, and only the tall, wide or square ones. The two buttons over the lists open the choices.
 - Sort by name, date taken, date modified or size. Click the button again to turn the order round.
 - Sorted by date, the year and month show beside the scrollbar while you scroll.
 - A photo saved as RAW and JPEG is one tile, and so is a burst of three or more photos. The viewer shows the JPEG of a pair and every photo of a burst. The Library page of the settings turns either off.
 - Tiles are square, or keep the picture's shape and pack into rows.
+- Choose several files with Ctrl + click and Shift + click to give them all stars, a favorite mark or tags, or to hide them.
+- Make tags of your own in the sidebar, or with T for the files you chose. A click on a tag shows its files. rosier keeps tags in its database and never writes them into the files.
 - Give files a favorite mark or 1 to 5 stars, and hide folders and files. In the viewer, Delete hides the one on screen and goes on to the next.
 - New files appear while rosier runs, and the arrow keys in the viewer reach them too while the library still shows the list you opened. You can drag and drop files and folders in. Drop several files at once and the arrow keys go through those alone.
 
 ## Sidebar
 
+- Your boards, favorites and rated files are at the top, then what you have not finished, then folders and tags. Hidden folders and files are at its foot.
 - Folders open and close as a tree, library folders included.
 - Folders can have colors, red to gray and several at once. On macOS these are Finder tags, read and written.
 - Right-click a folder to open it in Finder, File Explorer or the file manager.
