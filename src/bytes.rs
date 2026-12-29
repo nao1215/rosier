@@ -11,6 +11,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::Path;
 
+/// Bytes that are looked up by position.
 pub trait Bytes {
     /// The `N` bytes at `at`; None past the end.
     fn at<const N: usize>(&self, at: usize) -> Option<[u8; N]>;

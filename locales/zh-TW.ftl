@@ -121,6 +121,7 @@ status-colors-error = 無法儲存「{ $name }」的顏色
 help-title = 鍵盤快速鍵
 help-moving = 移動
 help-choosing = 選取
+help-arranging = 排列
 help-marks = 標記與隱藏
 help-view = 顯示
 help-panes = 窗格

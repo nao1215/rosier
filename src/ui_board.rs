@@ -1178,7 +1178,7 @@ impl Render for BoardView {
             .child(watch_pointer(cx.entity().downgrade()))
             .child(self.bar(window, cx).when(!awake, |d| d.opacity(0.35)))
             .when(self.menu, |d| d.child(self.name_menu(plane.1 - 12.0, cx)))
-            .when(self.help, |d| d.child(self.help_card(cx)))
+            .when(self.help, |d| d.child(self.help_card(plane.0, cx)))
             .children((!self.docked).then(|| crate::ui::resize_edges(window)).into_iter().flatten())
     }
 }

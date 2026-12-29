@@ -15,6 +15,7 @@ use crate::pixels::Bgra;
 
 const MAX_TEXT: u64 = 1024 * 1024;
 
+/// What rosier asks the helper for.
 #[derive(Debug, PartialEq)]
 pub(super) enum Request {
     Grab { path: PathBuf, start: String, max_long: u32, viewer: bool },
@@ -26,6 +27,7 @@ pub(super) enum Request {
     Exit,
 }
 
+/// What the helper answers.
 pub(super) enum Reply {
     Image(Bgra, (u32, u32)),
     Duration(f64),

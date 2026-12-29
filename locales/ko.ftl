@@ -121,6 +121,7 @@ status-colors-error = “{ $name }”의 색상을 저장하지 못했습니다
 help-title = 키보드 단축키
 help-moving = 이동
 help-choosing = 선택
+help-arranging = 배치
 help-marks = 표시와 숨김
 help-view = 보기
 help-panes = 창

@@ -28,6 +28,7 @@ pub enum Change {
     },
 }
 
+/// The tags, and the item ids of the files that have each.
 #[derive(Debug, Default)]
 pub struct Tags {
     files: HashMap<String, HashSet<i64>>,

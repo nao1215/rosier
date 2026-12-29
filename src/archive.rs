@@ -52,8 +52,10 @@ impl Seek for Span {
     }
 }
 
+/// An open comic, whichever kind of file it is.
 pub(crate) struct Archive(Inner);
 
+/// A page, as the file has it or drawn from a PDF.
 pub(crate) enum Picture {
     Encoded(Vec<u8>),
     Rendered(hayro::vello_cpu::Pixmap),

@@ -42,6 +42,7 @@ pub enum Kind {
     Book,
 }
 
+/// A file of the library, as the index has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Row id in the index. 0 for files that are not indexed (bench tools), and

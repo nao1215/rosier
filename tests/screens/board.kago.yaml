@@ -359,12 +359,24 @@ scenarios:
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - key: "?"
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: keys
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: [1226, "${top} + 20"]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 1000ms}
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - wait: {delay: 300ms}
       - shot: apart
+      - key: "?"
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: keys-apart
+      - key: esc
+        window: active
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - click: ["${attach}", 20]
         window: active
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}

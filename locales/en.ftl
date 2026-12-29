@@ -127,6 +127,7 @@ status-colors-error = Couldn't save the colors of “{ $name }”
 help-title = Keyboard shortcuts
 help-moving = Move around
 help-choosing = Select
+help-arranging = Arrange
 help-marks = Mark and hide
 help-view = View
 help-panes = Panes

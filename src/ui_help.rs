@@ -8,10 +8,11 @@ use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 
+/// Keys, and the text for what they do.
 type Row = (&'static [&'static str], &'static str);
 type Rows = Vec<Row>;
 /// The name of a group of keys that belong together, and the keys.
-type Group = (&'static str, &'static [Row]);
+pub(crate) type Group = (&'static str, &'static [Row]);
 
 const BROWSE: &[Group] = &[
     (
@@ -183,8 +184,9 @@ const AROUND: f32 = 80.0;
 const SHORT: usize = 12;
 const LONG: usize = 26;
 
-/// The height of a key and of the name of a group, with the room over it.
+/// The height of a key, that in a long single column, and that of the name of a group, with the room over it.
 const KEY: f32 = 30.0;
+const TIGHT: f32 = 26.0;
 const TITLE: f32 = 40.0;
 
 fn height(group: &(Option<&'static str>, Rows)) -> f32 {
@@ -230,7 +232,7 @@ fn columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> Vec<Vec<(Opt
 }
 
 /// A key, and what it does.
-fn line((keys, label): &Row) -> gpui::Div {
+fn line((keys, label): &Row, high: f32) -> gpui::Div {
     div()
         .flex()
         .flex_row()
@@ -238,7 +240,7 @@ fn line((keys, label): &Row) -> gpui::Div {
         .gap_2()
         // Long labels (German, Russian) wrap onto a second line instead of running into
         // the next column.
-        .min_h(px(KEY - 2.0))
+        .min_h(px(high - 2.0))
         .child(div().w(px(130.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))))
         .child(
             div()
@@ -250,22 +252,38 @@ fn line((keys, label): &Row) -> gpui::Div {
         )
 }
 
-fn column(groups: &[(Option<&'static str>, Rows)]) -> gpui::Div {
-    div().flex().flex_col().gap_3().w(px(COLUMN)).children(groups.iter().map(|(title, rows)| {
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .children(title.map(|text| {
-                div()
-                    .h(px(TITLE - 14.0))
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(theme::text())
-                    .child(t(text))
-            }))
-            .children(rows.iter().map(line))
-    }))
+fn column(groups: &[(Option<&'static str>, Rows)], high: f32) -> gpui::Div {
+    div().flex().flex_col().gap(px(high - 18.0)).w(px(COLUMN)).max_w_full().children(groups.iter().map(
+        |(title, rows)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .children(title.map(|text| {
+                    div()
+                        .h(px(TITLE - 14.0))
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme::text())
+                        .child(t(text))
+                }))
+                .children(rows.iter().map(|row| line(row, high)))
+        },
+    ))
+}
+
+/// The keys of `groups` in columns, in a window `wide`.
+pub(crate) fn key_columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> gpui::Div {
+    let columns = columns(groups, wide);
+    // A long list in one column takes less room, or more of it would have to be scrolled to.
+    let long = columns.len() == 1 && columns[0].iter().map(|g| g.1.len()).sum::<usize>() > SHORT;
+    let high = if long { TIGHT } else { KEY };
+    div().flex().flex_row().gap(px(BETWEEN)).children(columns.iter().map(|groups| column(groups, high)))
+}
+
+/// `groups` as the lists take them.
+pub(crate) fn named(groups: &[Group]) -> Vec<(Option<&'static str>, Rows)> {
+    groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect()
 }
 
 impl Rosier {
@@ -274,10 +292,9 @@ impl Rosier {
     /// In the library they are the library's. In the viewer they are those of what the
     /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        let all = |groups: &[Group]| groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect();
         match self.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
-            Screen::Browse => all(BROWSE),
+            Screen::Browse => named(BROWSE),
             Screen::Split => {
                 let pane = self.panes.get(self.focused);
                 let video = pane.is_some_and(|p| p.video.is_some());
@@ -286,7 +303,7 @@ impl Rosier {
                     .iter()
                     .map(|&group| if animation && group.0 == "help.slideshow" { ANIMATION } else { group })
                     .collect();
-                let mut groups: Vec<(Option<&'static str>, Rows)> = all(&groups);
+                let mut groups = named(&groups);
                 for (_, rows) in &mut groups {
                     *rows = rows.iter().filter_map(|&row| self.help_row(row)).collect();
                 }
@@ -342,7 +359,7 @@ impl Rosier {
     }
 
     pub(crate) fn render_help(&mut self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
-        let columns = columns(self.help_groups(), wide);
+        let keys = key_columns(self.help_groups(), wide);
         modal_backdrop("help")
             .p_4()
             .overflow_hidden()
@@ -375,13 +392,7 @@ impl Rosier {
                             .flex_col()
                             .gap_5()
                             .child(div().text_lg().child(t("help.title")))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap(px(BETWEEN))
-                                    .children(columns.iter().map(|groups| column(groups))),
-                            )
+                            .child(keys)
                             .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
                     ),
             )
@@ -394,10 +405,6 @@ mod tests {
     use super::*;
 
     const WIDE: f32 = 1280.0;
-
-    fn named(groups: &[Group]) -> Vec<(Option<&'static str>, Rows)> {
-        groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect()
-    }
 
     #[test]
     fn a_long_list_has_as_many_columns_as_there_is_room_for() {

@@ -14,6 +14,7 @@ use anyhow::Result;
 use crate::mpv::{Event, Player, Track, TrackKind};
 use crate::pixels::Bgra;
 
+/// What a running video tells the pane.
 pub enum Msg {
     /// A frame, and the blurred strip for the glass controls over it while
     /// they are shown.

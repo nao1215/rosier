@@ -127,6 +127,7 @@ status-colors-error = Não foi possível salvar as cores de “{ $name }”
 help-title = Atalhos de teclado
 help-moving = Navegar
 help-choosing = Selecionar
+help-arranging = Organizar
 help-marks = Marcar e ocultar
 help-view = Exibição
 help-panes = Painéis
