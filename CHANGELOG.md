@@ -8,7 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The viewer's bar has a tag button beside the star. It opens the list of tags for the picture, video or book on screen, and T does the same.
+- An × at the end of a tag's row deletes it, in the sidebar and in the list of tags. The first click asks, the second deletes.
+- Scenes can be made of A-B loops only, of the parts watched often only, or of both. The setting is on the Library page. If you had scenes on, both stay on.
 - On Windows, `winget install Rosier --source msstore` installs the Microsoft Store version from a terminal (#271). The README and rosierviewer.com show the command beside the Store and Scoop.
+
+### Changed
+
+- What you do to the files you chose is in the bar under the library. It takes the place of the sort order while files are chosen, and the tiles stay where they are. It was in the title bar, off center.
+- Every file you chose has a frame. Only the last one had it, which was hard to see with blurred thumbnails.
+
+### Fixed
+
+- Ctrl + click on a second file keeps the first one, the one with the frame, among those chosen.
 
 ## [0.26.0] - 2026-12-29
 

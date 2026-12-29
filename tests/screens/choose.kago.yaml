@@ -63,6 +63,34 @@ scenarios:
       - click: [80, "${top} + 419"]
       - move: [262, "${top} + 420"]
       - shot: one-tag
+  # The tile the arrow keys are on is chosen along with the ones clicked, a single file gets a tag in the viewer, and the tag goes with its x.
+  - name: choose-one
+    steps:
+      - click: [262, "${top} + 400"]
+      - key: right
+      - key: right
+      - click: [889, "${top} + 150"]
+        mods: [cmdorctrl]
+      - move: [262, "${top} + 420"]
+      - shot: chosen
+      - key: esc
+      - key: enter
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [640, 400]
+      - wait: {delay: 600ms}
+      - key: t
+      - type: owl
+      - key: enter
+      - wait: {delay: 400ms}
+      - shot: viewer
+      - key: esc
+      - key: esc
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - move: [120, "${top} + 419"]
+      - shot: sidebar
+      - click: [230, "${top} + 419"]
+      - move: [120, "${top} + 420"]
+      - shot: sure
   # In a small window the actions have no names, and the search box is a button.
   - name: choose-narrow
     app: {size: [480, 700]}

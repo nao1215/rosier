@@ -1,4 +1,4 @@
-//! What is done to the tiles chosen, in a bar under the library, with the list of tags
+//! What is done to the tiles chosen, in the bar under the library, with the list of tags
 //! that opens there and in the viewer, and the tags in the sidebar.
 
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
@@ -13,16 +13,15 @@ use crate::ui::{DrawnAs as _, FloatsOver as _, icon, identified};
 /// The room the actions take with their names, and with the stars.
 const WITH_NAMES: f32 = 590.0;
 const WITH_STARS: f32 = 270.0;
-const BAR_H: f32 = 44.0;
 
 /// The rows of tags in the list, and in the sidebar, for what shows under the pointer.
 const TAG_ROW: &str = "tag-row";
 const SIDE_TAG: &str = "side-tag";
 
 impl Rosier {
-    /// The bar under the library, `w` wide, with what is done to the tiles chosen. None with
-    /// no tile chosen.
-    pub(crate) fn chosen_bar(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What is done to the tiles chosen, for the bar under the library, `w` wide. None with no
+    /// tile chosen.
+    pub(crate) fn chosen_row(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chosen = self.tiles_to_mark();
         if self.tiles_picked.is_empty() || chosen.is_empty() {
             return None;
@@ -59,6 +58,7 @@ impl Rosier {
         let open = self.tagging.open == Some(TagsOf::Tiles);
         let row = div()
             .drawn_as(|| "chosen".into())
+            .flex_none()
             .flex()
             .flex_row()
             .items_center()
@@ -116,8 +116,7 @@ impl Rosier {
                     this.set_tiles_hidden(&tiles, hide, cx);
                 })),
             );
-        let bar = div().flex_none().flex().items_center().justify_center().h(px(BAR_H));
-        Some(bar.border_t_1().border_color(theme::line()).child(row).into_any_element())
+        Some(row.into_any_element())
     }
 
     /// Five stars, lit as those chosen have them in common. A click gives all of them so many,

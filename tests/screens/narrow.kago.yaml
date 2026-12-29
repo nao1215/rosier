@@ -47,7 +47,7 @@ scenarios:
       - wait: {delay: 400ms}
       - shot: bars
       # The player bar's "…": the slideshow's controls.
-      - click: [352, 660]
+      - click: [370, 660]
       - wait: {delay: 500ms}
       - shot: bar-more
       - key: esc
