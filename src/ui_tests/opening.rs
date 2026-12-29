@@ -346,6 +346,44 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     assert_eq!(shown, Some(tile));
 }
 
+/// Dropped one after the other on the same pane, the last one stays, and dropped on two panes
+/// both open. A folder dropped before a tile was opened joins the library behind it.
+#[gpui::test]
+fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let out = |h: &Harness, name: &str| h._dir.0.canonicalize().unwrap().join(name);
+    for name in ["A/a.png", "B/b.png", "C/c.png"] {
+        picture(&out(&h, name), 20, 20, 1);
+    }
+    let shown = |h: &mut Harness, ix: usize| {
+        h.read(|r| r.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf))
+    };
+    let (a, b) = (out(&h, "A/a.png"), out(&h, "B/b.png"));
+    h.update(|r, cx| {
+        r.dropped(std::slice::from_ref(&a), None, cx);
+        r.dropped(std::slice::from_ref(&b), None, cx);
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_frame(0));
+    assert_eq!(shown(&mut h, 0), Some(b.clone()));
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.dropped(std::slice::from_ref(&b), Some(0), cx);
+        r.dropped(std::slice::from_ref(&a), Some(1), cx);
+    });
+    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert_eq!((shown(&mut h, 0), shown(&mut h, 1)), (Some(b), Some(a)));
+    let folder = out(&h, "C");
+    let tile = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
+    h.update(|r, cx| {
+        r.set_split(1, cx);
+        r.dropped(std::slice::from_ref(&folder), None, cx);
+        r.open(tile, cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&folder.join("c.png")).filter(|_| !r.indexing)).is_some());
+    assert!(h.read(|r| r.screen == Screen::Split && r.lib.sources.iter().any(|s| s.path == folder)));
+}
+
 /// A library file dropped on the same pane while a file dropped from outside is
 /// read stays.
 #[gpui::test]

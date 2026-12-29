@@ -447,6 +447,7 @@ fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosie
 fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
     let b = crate::pixels::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
     crate::pane::Ready {
+        sphere: None,
         entry,
         long: 1280,
         image: crate::render_images::to_render_image(b.clone()).unwrap(),

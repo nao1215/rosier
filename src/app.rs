@@ -285,7 +285,11 @@ pub(crate) enum Mark {
 struct Opening {
     /// In the library's order. Several are a list of their own.
     files: Vec<PathBuf>,
+    /// Whether several were given, also when one is left of them.
+    several: bool,
     pane: usize,
+    /// The number of the drop, while the disk is asked what it is. `files` is empty then.
+    looking: Option<u64>,
     /// A read of the library that took them in is over, so one still missing is not
     /// there.
     read: bool,
@@ -294,7 +298,14 @@ struct Opening {
 
 impl Opening {
     fn new(files: Vec<PathBuf>, pane: usize) -> Self {
-        Self { files, pane, read: false, compared: None }
+        let several = files.len() > 1;
+        Self { files, several, pane, looking: None, read: false, compared: None }
+    }
+
+    /// What was dropped on `pane`, while the disk is asked about it. Whatever else is opened
+    /// there meanwhile takes its place, as it does of files being read.
+    fn looked_at(pane: usize, id: u64) -> Self {
+        Self { looking: Some(id), ..Self::new(Vec::new(), pane) }
     }
 
     /// Which entries of `lib` they are, once they can open. Several wait for each
@@ -302,6 +313,32 @@ impl Opening {
     fn found(&self, lib: &Library) -> Option<Vec<usize>> {
         let found: Vec<usize> = self.files.iter().filter_map(|f| lib.find(f)).collect();
         (!found.is_empty() && (self.read || found.len() == self.files.len())).then_some(found)
+    }
+}
+
+/// What was dropped, as the disk says.
+///
+/// Sources and files are kept by their canonical path (/private/var on macOS, \\?\C:\ on
+/// Windows), so these are looked up the same way.
+pub(crate) struct Dropped {
+    dirs: Vec<PathBuf>,
+    folders_as_given: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+    /// Whether several files were given, also when one is left of them.
+    several: bool,
+    /// The files as they are now.
+    now: Vec<crate::media::Entry>,
+}
+
+impl Dropped {
+    pub(crate) fn look(paths: &[PathBuf]) -> Self {
+        let folders_as_given: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
+        let dirs = folders_as_given.iter().map(|p| crate::media::canonical_or_original(p)).collect();
+        let files = given_files(paths);
+        let entry = |f: &PathBuf| crate::media::entry(f.clone(), || std::fs::metadata(f).ok());
+        let now = files.iter().filter_map(entry).collect();
+        let several = paths.iter().filter(|p| crate::media::kind_of(p).is_some() && !folders_as_given.contains(p));
+        Dropped { dirs, several: several.count() > 1, folders_as_given, files, now }
     }
 }
 
@@ -681,6 +718,9 @@ pub struct Rosier {
     /// it is.
     ambient_missing: bool,
 
+    /// How often something was dropped on the window.
+    drops: u64,
+
     /// The selected tile is to be in view once the grid is drawn.
     pub(crate) reveal_again: bool,
 
@@ -968,6 +1008,7 @@ impl Rosier {
             ambient_size: (1, 1),
             ambient_loading: false,
             ambient_missing: false,
+            drops: 0,
             reveal_again: false,
             away_since: None,
             #[cfg(test)]
@@ -1412,38 +1453,64 @@ impl Rosier {
     /// Opens `paths`, given to the rosier that runs by the system (the Finder's
     /// "Open With").
     pub(crate) fn open_given(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        // The first screen asks for folders. A file opens all the same, as one
-        // given at the start does.
-        if self.screen == Screen::Onboarding && !given_files(paths).is_empty() {
-            self.screen = Screen::Browse;
-        }
-        self.dropped(paths, None, cx);
+        self.look_at_dropped(paths, None, true, cx);
     }
 
-    /// Takes files or folders dropped on the window, or on pane `pane`.
+    /// Takes files or folders dropped on the window, or on pane `pane`, once the disk has said
+    /// what they are. A drive that is asleep or gone takes a while to.
+    pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
+        self.look_at_dropped(paths, pane, false, cx);
+    }
+
+    /// `dropped`. `given` by the system, a file opens from the first screen too.
+    fn look_at_dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Self>) {
+        let (paths, private) = (paths.to_vec(), self.private);
+        self.drops += 1;
+        let id = self.drops;
+        self.opening.push(Opening::looked_at(pane.unwrap_or(self.focused), id));
+        cx.spawn(async move |this, cx| {
+            let dropped = cx.background_executor().spawn(async move { Dropped::look(&paths) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let waits = this.opening.iter().position(|o| o.looking == Some(id));
+                let waits = waits.map(|k| this.opening.remove(k).pane);
+                // One dropped there before, on a slower drive, is not to come after it.
+                this.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+                // Dropped in private mode, it is not for what comes after that.
+                if private && !this.private {
+                    return;
+                }
+                // The first screen asks for folders. A file opens all the same, as one
+                // given at the start does.
+                if given && this.screen == Screen::Onboarding && !dropped.files.is_empty() {
+                    this.screen = Screen::Browse;
+                }
+                match waits {
+                    Some(ix) => this.take_dropped(dropped, pane.map(|_| ix), true, cx),
+                    // Something else was opened there since. A folder joins the library all
+                    // the same.
+                    None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Takes what was dropped on the window, or on pane `pane`.
     ///
     /// A folder is shown in the library (added first if it is new). A picture,
     /// video or book opens in `pane` or the focused one. One from outside the
     /// library opens with its folder, which is only looked at (see `looked`).
-    pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
-        // Sources and files are kept by their canonical path (/private/var
-        // on macOS, \\?\C:\ on Windows), so dropped ones are looked up the
-        // same way. The onboarding list shows them as the user dropped them.
-        let paths: Vec<PathBuf> = if self.screen == Screen::Onboarding {
-            paths.to_vec()
-        } else {
-            paths.iter().map(|p| crate::media::canonical_or_original(p)).collect()
-        };
+    /// Without `show` a folder is only added.
+    pub(crate) fn take_dropped(&mut self, dropped: Dropped, pane: Option<usize>, show: bool, cx: &mut Context<Self>) {
         // The first screen lists the folders to add, in the order dropped
         // (the list leaves out repeats). It takes folders only. A picture
         // dropped there brought in its whole folder, more than was chosen.
+        // It shows them as the user dropped them.
         if self.screen == Screen::Onboarding {
-            let add = paths.iter().filter(|p| p.is_dir()).cloned().collect();
-            self.folders_picked(add, cx);
+            self.folders_picked(dropped.folders_as_given, cx);
             return;
         }
-        let dirs: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
-        let files = given_files(&paths);
+        let Dropped { dirs, files, now, several, .. } = dropped;
         let covered = |p: &std::path::Path| db::source_of(&self.lib.sources, p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
@@ -1477,18 +1544,17 @@ impl Rosier {
             // One only looked at is read again when it was written over since.
             let as_it_was = |i: &usize| {
                 let e = &self.lib.entries[*i];
-                let now = || crate::media::entry(e.path.clone(), || std::fs::metadata(&e.path).ok());
-                crate::library::kept(e.id) || now().is_some_and(|now| now.same_version(e))
+                crate::library::kept(e.id) || now.iter().any(|now| now.path == e.path && now.same_version(e))
             };
             let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();
             if found.len() == files.len() {
-                self.play_files(ix, found, files.len() > 1, cx);
+                self.play_files(ix, found, several, cx);
             } else {
                 read = true;
                 self.opening.retain(|o| o.pane != ix);
-                self.opening.push(Opening { compared: self.comparing.take(), ..Opening::new(files, ix) });
+                self.opening.push(Opening { several, compared: self.comparing.take(), ..Opening::new(files, ix) });
             }
-        } else if let Some(dir) = dirs.first() {
+        } else if let Some(dir) = dirs.first().filter(|_| show) {
             if self.screen == Screen::Split {
                 self.leave_player();
             }
@@ -1502,7 +1568,7 @@ impl Rosier {
         if self.private {
             self.private_sources.extend(add.iter().cloned());
         } else {
-            self.keep_sources(&add);
+            self.keep_sources(add.clone());
         }
         if !add.is_empty() || read {
             self.load_library(add, cx);
@@ -1515,8 +1581,7 @@ impl Rosier {
     /// They were added outside private mode, or picked with "Add folder". One
     /// that a private drop added is the library's now, and so is one inside
     /// them. Of a private folder around one, only that one is kept.
-    fn keep_sources(&mut self, add: &[PathBuf]) {
-        let add: Vec<PathBuf> = add.iter().map(|p| crate::media::canonical_or_original(p)).collect();
+    fn keep_sources(&mut self, add: Vec<PathBuf>) {
         self.private_sources.retain(|d| !add.iter().any(|a| d.starts_with(a)));
         let inside = |a: &PathBuf| self.private_sources.iter().any(|d| a.starts_with(d));
         self.kept_in_private.extend(add.into_iter().filter(inside));
@@ -1585,7 +1650,7 @@ impl Rosier {
             }
             cx.notify();
         } else {
-            self.keep_sources(&paths);
+            self.keep_sources(paths.iter().map(|p| crate::media::canonical_or_original(p)).collect());
             self.load_library(paths, cx);
         }
     }
@@ -1734,7 +1799,7 @@ impl Rosier {
         let is_given = several.is_some();
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
-        self.opening.retain(|o| o.pane != ix);
+        self.opening.retain(|o| o.pane != ix || from_outside && o.looking.is_some());
         // The favorites leave out one that is hidden or only looked at.
         let picked = !from_outside && self.scope == Scope::Favorites && self.lib.is_favorite(i);
         let source = if picked && self.lib.favorite_entries().contains(&i) {
@@ -2143,7 +2208,7 @@ impl Rosier {
             }
             Msg::Failed => {
                 match pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from) {
-                    Some(path) if self.load_failed(ix, &path, cx) => return false,
+                    Some(path) if self.load_failed(ix, &path, crate::viewer::Failure::of(&path), cx) => return false,
                     // It says why.
                     Some(_) => {}
                     None => {

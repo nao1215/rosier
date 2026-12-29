@@ -256,9 +256,9 @@ fn own_dirs_lately() -> Arc<Vec<PathBuf>> {
     match &*lately {
         Some((at, own)) if at.elapsed() < Duration::from_secs(2) => own.clone(),
         _ => {
+            // One made in a moment may have another name then, for two seconds.
             let own = Arc::new(own_dirs());
-            // One made in a moment may have another name then.
-            *lately = own.iter().all(|d| d.exists()).then(|| (Instant::now(), own.clone()));
+            *lately = Some((Instant::now(), own.clone()));
             own
         }
     }

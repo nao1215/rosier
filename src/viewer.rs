@@ -45,6 +45,24 @@ pub(crate) fn cannot_open(path: &Path) -> PaneError {
     PaneError { reason, name: path.file_name().map(|n| n.to_string_lossy().into_owned()) }
 }
 
+/// Why a file does not show, and whether it is still there.
+pub(crate) struct Failure {
+    error: PaneError,
+    /// Only when the system says so. A folder that cannot be searched any more keeps its
+    /// files, said to be unreadable.
+    gone: bool,
+    folder_gone: bool,
+}
+
+impl Failure {
+    /// Asks the disk about `path`.
+    pub(crate) fn of(path: &Path) -> Self {
+        let gone = matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let folder_gone = gone && path.parent().is_some_and(|d| !d.exists());
+        Failure { error: cannot_open(path), gone, folder_gone }
+    }
+}
+
 /// How long a step by hand shows where it landed.
 pub(crate) const NOTE_TIME: std::time::Duration = std::time::Duration::from_millis(1500);
 
@@ -463,6 +481,14 @@ impl Rosier {
                     None => cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await,
                 };
                 gate.pass().await;
+                // Off this thread too, as a share that is gone answers after half a minute.
+                let failure = match &res {
+                    Ok(_) => None,
+                    Err(_) => {
+                        let path = path.clone();
+                        Some(cx.background_executor().spawn(async move { Failure::of(&path) }).await)
+                    }
+                };
                 let _ = this.update(cx, |this, cx| {
                     let Some((ix, entry)) = this.still_showing(generation, &path) else { return };
                     // Written over while it was read, it is read again as it is now.
@@ -486,7 +512,7 @@ impl Rosier {
                             }
                         }
                         Err(_) => {
-                            if this.load_failed(ix, &path, cx) {
+                            if failure.is_some_and(|failure| this.load_failed(ix, &path, failure, cx)) {
                                 return;
                             }
                         }
@@ -582,7 +608,7 @@ impl Rosier {
             }
             Err(_) => {
                 let path = entry.path.clone();
-                self.load_failed(ix, &path, cx);
+                self.load_failed(ix, &path, Failure::of(&path), cx);
             }
         }
     }
@@ -595,14 +621,12 @@ impl Rosier {
     /// file shows at once instead of after a rescan. With nothing left in any
     /// pane the library opens. For a file still there the pane says it cannot
     /// show it.
-    pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, cx: &mut Context<Self>) -> bool {
-        // Gone only when the system says so: a folder that cannot be
-        // searched any more keeps its files, said to be unreadable.
-        if !matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
-            self.panes[ix].error = Some(cannot_open(path));
+    pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, failure: Failure, cx: &mut Context<Self>) -> bool {
+        let Failure { error, gone, folder_gone } = failure;
+        if !gone {
+            self.panes[ix].error = Some(error);
             return false;
         }
-        let folder_gone = path.parent().is_some_and(|d| !d.exists());
         let lib = &self.lib;
         let pane = &mut self.panes[ix];
         let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
@@ -610,7 +634,7 @@ impl Rosier {
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {
-            self.panes[ix].error = Some(cannot_open(path));
+            self.panes[ix].error = Some(error);
             if self.panes.iter().all(|p| p.items.is_empty()) {
                 self.go_browse(None, cx);
             }
@@ -633,13 +657,9 @@ impl Rosier {
         }
         let pane = &mut self.panes[ix];
         // A picture new on screen that says it is a 360° one (a sharper
-        // decode of the same picture keeps the mode the user chose). Only
-        // 2:1 pictures are read for it.
-        let detect = pane.shown != Some(r.entry)
-            && pane.sphere.is_none()
-            && pane.book.is_none()
-            && pane.layout.is_none()
-            && r.full.0 == r.full.1 * 2;
+        // decode of the same picture keeps the mode the user chose).
+        let detect =
+            pane.shown != Some(r.entry) && pane.sphere.is_none() && pane.book.is_none() && pane.layout.is_none();
         pane.shown = Some(r.entry);
         pane.decoded_long = r.long;
         pane.frame_long = r.long;
@@ -696,8 +716,7 @@ impl Rosier {
             let long = self.panes[ix].decoded_long;
             self.sharpen(ix, long, cx);
         }
-        if detect && let Some(mode) = self.lib.entries.get(r.entry).and_then(|e| crate::sphere::detect(&e.path, false))
-        {
+        if let Some(mode) = r.sphere.filter(|_| detect) {
             self.panes[ix].sphere = Some(mode);
             self.apply_sphere(ix, cx);
         } else if self.panes[ix].sphere.is_some() {
@@ -847,7 +866,7 @@ impl Rosier {
         // Read ahead as its tile was pressed, it has the turn before.
         self.early.take_if(|e| e.is_of(&entry));
         self.save(crate::app::Mark::Turn(entry.path.clone(), q));
-        crate::thumb::forget(&entry);
+        // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.
         self.rows_dirty = true;

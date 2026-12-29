@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Zooming in on a photo reads it once more and not twice. For a photo of 24 megapixels that is about 96 MB less while it is read.
+- The window no longer stands still on a slow or sleeping drive when you drop files on it, turn a photo, open a panorama or a file that cannot be opened, or search while a board looks at its pictures.
 - A board with many pictures draws faster beside the library, and so does a long folder in vertical scroll.
 - A video in picture in picture takes much less memory while the main window is minimized. Each frame was kept for five seconds.
 - Ten seconds after you go back to the library, Rosier lets go of the pictures it had ready in the viewer. They are up to three for each pane.

@@ -188,7 +188,8 @@ impl Rosier {
     pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
-        let files: Vec<Vec<PathBuf>> = self.opening.iter().map(|o| o.files.clone()).collect();
+        let files: Vec<Vec<PathBuf>> =
+            self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
         self.indexing = true;
         let saved = self.lib.read_started().then(|| self.saved());
@@ -262,7 +263,10 @@ impl Rosier {
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if !self.opening.is_empty() && self.set_aside.is_empty() && self.panes.iter().all(|p| p.source.is_none()) {
+        if self.opening.iter().any(|o| o.looking.is_none())
+            && self.set_aside.is_empty()
+            && self.panes.iter().all(|p| p.source.is_none())
+        {
             self.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
         }
     }
