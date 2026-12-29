@@ -263,10 +263,12 @@ impl Rosier {
         let generation = self.panes[ix].generation;
         cx.spawn(async move |this, cx| {
             let tail = cx.background_executor().spawn(async move { crate::media::tail(&file.path, file.size) }).await;
-            let _ = this.update(cx, |this, _| {
+            let _ = this.update(cx, |this, cx| {
                 // The pane may have moved meanwhile (one kept from a split).
                 if let Some(ix) = this.pane_of(generation) {
                     this.panes[ix].video_tail = tail;
+                    // It may have grown by now, and a rescan found it.
+                    this.follow_a_growing_file(ix, cx);
                 }
             });
         })

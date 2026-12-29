@@ -193,6 +193,9 @@ impl Rosier {
         self.let_go_of_looked(&files.concat());
         self.added_sources.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
         self.indexing = true;
+        self.loads.0 += 1;
+        let load = self.loads.0;
+        let gate = self.gate_once("library");
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
             db_path: self.db_path.clone(),
@@ -217,7 +220,8 @@ impl Rosier {
                 let _ = this.update(cx, |this, cx| this.show_early_read(early, cx));
             }
             let read = read.await;
-            let _ = this.update(cx, |this, cx| this.show_library(read, &files, cx));
+            gate.pass().await;
+            let _ = this.update(cx, |this, cx| this.show_library(read, &files, load, cx));
         })
         .detach();
     }
@@ -296,11 +300,12 @@ impl Rosier {
     }
 
     /// Shows the library that was read, and has its folders read again. `files` waited
-    /// to open as the read began.
+    /// to open as the read began, which was the `load`th.
     fn show_library(
         &mut self,
         read: anyhow::Result<(Snapshot, Looked, db::Stamp)>,
         files: &[Vec<PathBuf>],
+        load: u64,
         cx: &mut Context<Self>,
     ) {
         for o in self.opening.iter_mut().filter(|o| files.contains(&o.files)) {
@@ -314,12 +319,16 @@ impl Rosier {
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
-                if !looked.covers(&self.looked) {
-                    let all = self.looked.union(&looked);
+                // A read that began later may be over already, and saw the folders as
+                // they are now.
+                let late = self.loads.1 > load;
+                self.loads.1 = self.loads.1.max(load);
+                let all = if late { looked.union(&self.looked) } else { self.looked.union(&looked) };
+                if late || !looked.covers(&self.looked) {
                     let items = std::mem::take(&mut snapshot.index).into_entries();
                     snapshot.index = Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                 }
-                self.looked = self.looked.union(&looked);
+                self.looked = all;
                 let board = self.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
                 self.list_boards();
@@ -342,6 +351,7 @@ impl Rosier {
                 }
                 self.restore_panes(cx);
                 self.watch_sources(cx);
+                self.index_stale |= late;
                 self.rescan(cx);
             }
             Err(e) => {

@@ -253,6 +253,9 @@ impl Rosier {
         total.replaced.retain(|p| lib.find(p).is_none_or(|i| gone.contains(&lib.entries[i].id)));
         self.lib.apply_sync(&total);
         self.board_follows(&total.renamed);
+        if let Some(hidden) = &mut self.just_hidden {
+            hidden.renamed(&total.renamed);
+        }
         for (from, to) in total.renamed.iter().flat_map(|(from, to)| crate::recent::renamed_folders(from, to)) {
             self.kept_in_private.iter_mut().filter(|k| *k == from).for_each(|k| *k = to.to_path_buf());
         }

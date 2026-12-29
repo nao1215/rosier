@@ -213,6 +213,8 @@ pub(crate) struct Boards {
     turning: HashSet<gpui::ImageId>,
     /// How many times files are being looked at, to be put on a board.
     measuring: usize,
+    /// The files last chosen in place of another, by the picture, counted.
+    relinks: HashMap<u64, u64>,
     /// What is being read for a board, to be put there as far as it came when rosier ends.
     coming: Vec<Arc<Coming>>,
     /// The board whose files are being looked at, for what changed (see `turn`).

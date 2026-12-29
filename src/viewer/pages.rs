@@ -522,10 +522,15 @@ impl Rosier {
         let work = page.clone();
         let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
         let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
+        if let Ok(gate) = this.update(cx, |this, _| this.gate_once("page picture")) {
+            gate.pass().await;
+        }
         let _ = this.update(cx, |this, cx| {
-            // Let go of meanwhile, it is made again when it is asked for.
+            // Let go of meanwhile, it is made again when it is asked for. That of a book
+            // written over since is not the page's.
+            let old = this.lib.rewritten(&page);
             match this.bookmark_thumbs.get_mut(&page.path) {
-                Some(place) if place.is_none() => *place = image,
+                Some(place) if place.is_none() && !old => *place = image,
                 _ => drop_images(image.into_iter().collect(), cx),
             }
             cx.notify();
@@ -921,13 +926,18 @@ impl Rosier {
         }
         let generation = self.panes[ix].generation;
         let read = pages.clone();
+        let turns = |pages: &[Entry]| pages.iter().map(|e| crate::turn::of(&e.path)).collect::<Vec<_>>();
+        let turned = turns(&pages);
+        let gate = self.gate_once("prefetch pages");
         cx.spawn(async move |this, cx| {
             let res = cx.background_executor().spawn(async move { decode_pages(&read, rtl, long, crop) }).await;
+            gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 if let (Ok(r), Some(ix)) = (res, this.pane_of(generation))
                     && !this.settings.save_memory
                     && !pages.iter().any(|e| this.lib.rewritten(e))
+                    && turns(&pages) == turned
                 {
                     let p = &mut this.panes[ix];
                     let evicted = p.keep_book_ready(key, r);

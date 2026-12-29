@@ -2632,6 +2632,103 @@ fn a_bookmarks_picture_follows_the_book(cx: &mut TestAppContext) {
     assert!(now.abs_diff(200) < 5, "of the old book: {now}");
 }
 
+/// The small picture of a bookmarked page that was still made of the old book does not
+/// take the place of the new one's.
+#[gpui::test]
+fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let path = h.read(|r| r.lib.sources[0].path.join("marked.cbz"));
+    comic(&path, (1..=3).map(|_| png(60, 90, 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].book.is_some()).then_some(())).is_some());
+    let (open, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, cx| {
+        r.test_gates.insert("page picture", gate);
+        r.toggle_bookmark(0, cx);
+        r.make_bookmark_thumbs(0, cx);
+    });
+    assert!(h.wait_for(|r| (!r.test_gates.contains_key("page picture")).then_some(())).is_some());
+    comic(&path, (1..=4).map(|_| png(60, 90, 200)));
+    h.update(|r, cx| r.rescan(cx));
+    let new = |r: &Rosier| (r.panes[0].book.as_ref()?.own_pages().len() == 4 && r.panes[0].on_screen()).then_some(());
+    assert!(h.wait_for(new).is_some());
+    let (last, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, cx| {
+        r.test_gates.insert("page picture", gate);
+        r.make_bookmark_thumbs(0, cx);
+    });
+    drop(open);
+    h.settle();
+    std::thread::sleep(Duration::from_millis(50));
+    h.settle();
+    drop(last);
+    let gray = h.wait_for(|r| r.bookmark_thumb(0, 0)).unwrap().as_bytes(0).unwrap()[0];
+    assert!(gray.abs_diff(200) < 5, "of the old book: {gray}");
+}
+
+/// A comic renamed in case only while its pages are listed opens all the same.
+#[gpui::test]
+fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h.read(|r| r.lib.sources[0].path.clone());
+    let (old, new) = (dir.join("Late.cbz"), dir.join("LATE.cbz"));
+    comic(&old, (1..=3).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&old).filter(|_| !r.indexing)).unwrap();
+    let (open, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, cx| {
+        r.test_gates.insert("book", gate);
+        r.hold_rescans = true;
+        r.play_in_pane(0, i, cx);
+    });
+    std::fs::rename(&old, &new).unwrap();
+    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
+    assert_eq!(found.renamed.len(), 1);
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    assert!(h.wait_for(|r| r.lib.find(&new).filter(|_| !r.indexing)).is_some());
+    drop(open);
+    assert_eq!(h.wait_for(|r| r.panes[0].book.as_ref().map(|b| b.own_pages().len())), Some(3));
+}
+
+/// A page read ahead is not shown as it was before it was turned in another pane.
+#[gpui::test]
+fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
+    let dir = TempDir::new("turned-ahead");
+    let src = dir.0.join("Pictures");
+    for k in 1..=4u8 {
+        picture(&src.join(format!("0{k}.png")), 60, 90, k);
+    }
+    let mut h = Harness::open_in(cx, dir, vec![src.join("01.png")]);
+    assert!(h.wait_frame(0));
+    // The other pane shows its pictures one at a time, where they can be turned.
+    let next = h.read(|r| r.panes[0].items[1]);
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.play_in_pane(1, next, cx);
+    });
+    assert!(h.wait_frame(1));
+    let (open, gate) = async_channel::bounded::<()>(1);
+    h.update(|r, cx| {
+        r.test_gates.insert("prefetch pages", gate);
+        r.set_layout(0, Some(crate::book::Layout { spread: false, ..Default::default() }), cx);
+    });
+    assert!(h.wait_for(|r| (!r.test_gates.contains_key("prefetch pages")).then_some(())).is_some());
+    h.update(|r, cx| r.turn_picture(1, 1, cx));
+    assert!(h.wait_for(|r| (r.panes[1].full == (90, 60)).then_some(())).is_some());
+    drop(open);
+    h.settle();
+    std::thread::sleep(Duration::from_millis(50));
+    h.update(|r, cx| r.advance(0, 1, cx));
+    let shown = h.wait_for(|r| (r.panes[0].pos == 1 && r.panes[0].on_screen()).then(|| r.panes[0].full));
+    assert_eq!(shown, Some((90, 60)));
+}
+
 /// Stars given to a pair of pictures whose first cannot be read go to none. They
 /// went to the one not seen.
 #[gpui::test]
