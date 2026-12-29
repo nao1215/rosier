@@ -12,7 +12,7 @@ name: Build release artifacts
 #            libmpv and its libraries bundled.
 #   Alpine   rosier-<tag>-<arch>-alpine-linux-musl.apk       built on Alpine (musl),
 #            depending on mpv-libs.
-#   Windows  rosier-<tag>-<arch>-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll
+#   Windows  rosier-<tag>-<arch>-pc-windows-msvc.zip         rosier.exe + libmpv-2.dll + vulkan-1.dll
 #   macOS    rosier-<tag>-<arch>-apple-darwin.zip            Rosier.app, libmpv and its
 #            libraries in Contents/Frameworks, ad-hoc signed, not notarized;
 #            the same app in rosier-<tag>-<arch>-apple-darwin.dmg.
