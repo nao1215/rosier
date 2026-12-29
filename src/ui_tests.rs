@@ -11,6 +11,7 @@ use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, poi
 use crate::app::{PaneMenu, Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
 use crate::mpv::TrackKind;
+use crate::prefs::PlayOrder;
 use crate::test_dir::TempDir;
 
 mod aside;

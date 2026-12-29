@@ -215,7 +215,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
         r.panes[0].slideshow = true;
         r.panes[0].interval = Duration::from_secs(1);
         r.panes[0].paused = false;
-        r.panes[0].stop_at_end = true;
+        r.panes[0].order = PlayOrder::InOrder;
         r.panes[0].auto_step_next = true;
         r.advance(0, 1, cx);
     });

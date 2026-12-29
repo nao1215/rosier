@@ -243,7 +243,7 @@ impl Rosier {
     /// whether the step went round, as the list order cannot tell.
     pub(super) fn step_book(&mut self, ix: usize, delta: isize) {
         let p = &self.panes[ix];
-        let step = (!p.shuffle)
+        let step = (!p.shuffled())
             .then(|| {
                 let paths: Option<Vec<&std::path::Path>> = p.items.iter().map(|&i| self.lib.path(i)).collect();
                 crate::pane::book_step(p.pos, &paths?, delta > 0)
@@ -818,7 +818,7 @@ impl Rosier {
             }
             let p = &mut self.panes[ix];
             // Shuffled and read as pages: in a random order made once.
-            let random = p.shuffle && p.layout.is_some();
+            let random = p.shuffled() && p.layout.is_some();
             p.arrange(random, &mut self.rng);
             let p = &self.panes[ix];
             if let Some(l) = p.layout {

@@ -188,7 +188,7 @@ fn keys_that_play_do_nothing_in_an_empty_pane(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.focused), 1);
     let set = |r: &Rosier| {
         let p = &r.panes[1];
-        (p.slideshow, p.paused, p.muted, p.speed, p.interval, p.shuffle, p.repeat_one, p.stop_at_end, p.lock_view)
+        (p.slideshow, p.paused, p.muted, p.speed, p.interval, p.order, p.lock_view)
     };
     let before = h.read(set);
     h.keys("space s m > r z = .");

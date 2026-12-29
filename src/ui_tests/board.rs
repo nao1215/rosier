@@ -1410,7 +1410,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
     let ended = (0..500).any(|_| {
         b.h.update(|r, cx| {
             let p = &mut r.panes[0];
-            (p.repeat_one, p.stop_at_end) = (false, true);
+            p.order = PlayOrder::InOrder;
             if p.time.0 < 28.0 {
                 r.seek_pane(0, 0.95);
             }

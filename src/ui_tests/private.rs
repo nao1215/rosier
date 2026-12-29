@@ -254,12 +254,12 @@ fn a_folder_opened_in_private_and_shuffled_after_stays_out_of_the_session(cx: &m
         };
         h.update(|r, cx| {
             r.set_focus(ix);
-            while !r.panes[ix].shuffle {
+            while !r.panes[ix].shuffled() {
                 r.cycle_play_order(ix, cx);
             }
         });
         h.settle();
-        assert!(h.read(|r| r.panes[1].shuffle), "sync {sync}");
+        assert!(h.read(|r| r.panes[1].shuffled()), "sync {sync}");
         assert!(h.read(|r| r.session().panes[1].is_none()), "not recorded, sync {sync}");
     }
 }
@@ -704,7 +704,7 @@ fn a_slideshow_stopping_after_private_mode_records_nothing(cx: &mut TestAppConte
     h.update(|r, cx| {
         r.panes[0].jump(last);
         r.load_current(0, cx);
-        r.panes[0].stop_at_end = true;
+        r.panes[0].order = PlayOrder::InOrder;
     });
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::RenderImage;
 
+use crate::prefs::PlayOrder;
 use crate::queue::{Queue, Rng};
 use crate::video::Video;
 
@@ -17,16 +18,6 @@ use crate::video::Video;
 pub struct PaneError {
     pub reason: &'static str,
     pub name: Option<String>,
-}
-
-/// What the play order button steps through: in order stopping after the last,
-/// shuffled, round and round, and one again and again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlayOrder {
-    InOrder,
-    Shuffle,
-    Loop,
-    RepeatOne,
 }
 
 /// Video speeds the speed keys step through.
@@ -103,11 +94,7 @@ pub struct Pane {
     /// The hidden file it was opened with, which the list of its folder leaves out.
     pub asked: Option<PathBuf>,
     pub slideshow: bool,
-    pub shuffle: bool,
-    /// Whether one item plays again and again. This and `stop_at_end` are as in
-    /// `PanePreferences`.
-    pub repeat_one: bool,
-    pub stop_at_end: bool,
+    pub order: PlayOrder,
     /// Zoom and pan carry over to the next picture (Z), to compare the
     /// same spot across a series.
     pub lock_view: bool,
@@ -519,9 +506,7 @@ impl Pane {
             asked: None,
             queue: Queue::default(),
             slideshow: false,
-            shuffle: preferences.shuffle,
-            repeat_one: preferences.repeat_one,
-            stop_at_end: preferences.stop_at_end,
+            order: preferences.order,
             lock_view: preferences.lock_view,
             fit: preferences.fit,
             gray: None,
@@ -622,9 +607,7 @@ impl Pane {
 
     pub fn preferences(&self) -> PanePreferences {
         PanePreferences {
-            shuffle: self.shuffle,
-            repeat_one: self.repeat_one,
-            stop_at_end: self.stop_at_end,
+            order: self.order,
             lock_view: self.lock_view,
             fit: self.stretched.unwrap_or(self.fit),
             muted: self.muted,
@@ -637,9 +620,7 @@ impl Pane {
     /// Takes `preferences` before playback starts. Whether the pane is paused
     /// is up to the session.
     pub fn restore_preferences(&mut self, preferences: PanePreferences) {
-        self.shuffle = preferences.shuffle;
-        self.repeat_one = preferences.repeat_one;
-        self.stop_at_end = preferences.stop_at_end;
+        self.order = preferences.order;
         self.lock_view = preferences.lock_view;
         self.fit = preferences.fit;
         self.stretched = None;
@@ -670,7 +651,7 @@ impl Pane {
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
             v.set_speed(self.speed);
-            v.set_looping(self.repeat_one);
+            v.set_looping(self.order == PlayOrder::RepeatOne);
         }
     }
 
@@ -988,17 +969,14 @@ impl Pane {
     /// Which play order the pane is in, for a video on screen (`video`) or a
     /// picture. For a picture, one again and again counts as round and round.
     pub fn mode(&self, video: bool) -> PlayOrder {
-        if self.shuffle {
-            PlayOrder::Shuffle
-        } else if self.repeat_one && video {
-            PlayOrder::RepeatOne
-        } else if self.repeat_one {
-            PlayOrder::Loop
-        } else if self.stop_at_end {
-            PlayOrder::InOrder
-        } else {
-            PlayOrder::Loop
+        match self.order {
+            PlayOrder::RepeatOne if !video => PlayOrder::Loop,
+            order => order,
         }
+    }
+
+    pub fn shuffled(&self) -> bool {
+        self.order == PlayOrder::Shuffle
     }
 
     /// Page `k` of the book on screen, among the book's own pages.
@@ -1041,7 +1019,7 @@ impl Pane {
     /// Whether a step picks the next item at random. It does when shuffle is on
     /// and the items are not already in a random order (see `unshuffled`).
     pub fn steps_at_random(&self) -> bool {
-        self.queue.at_random(self.shuffle)
+        self.queue.at_random(self.shuffled())
     }
 
     /// See `Queue::arrange`.
@@ -1051,7 +1029,7 @@ impl Pane {
 
     /// See `Queue::step`.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
-        self.queue.step(delta, self.shuffle, rng);
+        self.queue.step(delta, self.shuffled(), rng);
     }
 
     /// Forgets where shuffle went, as the list it went through changed.
@@ -1077,7 +1055,7 @@ impl Pane {
         if !self.went_back {
             return self.peek_next(rng);
         }
-        self.queue.previous(self.shuffle)
+        self.queue.previous(self.shuffled())
     }
 
     /// Whether the video, `pos` seconds into its `dur`, is watched to its end
@@ -1092,7 +1070,7 @@ impl Pane {
 
     /// The position one step forward will go to.
     pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
-        self.queue.next(self.shuffle, rng)
+        self.queue.next(self.shuffled(), rng)
     }
 
     /// Takes the ready picture of `entry` if it was decoded at `long` or
@@ -1244,15 +1222,15 @@ impl Pane {
     /// round (after the last the first), and, for a video (`video`), that one
     /// again and again. A picture has no "one again", as it would only stay.
     pub fn next_mode(&mut self, video: bool) {
-        (self.stop_at_end, self.shuffle, self.repeat_one) = match self.mode(video) {
-            PlayOrder::InOrder => (false, true, false),
-            PlayOrder::Shuffle => (false, false, false),
-            PlayOrder::Loop if video => (false, false, true),
-            PlayOrder::Loop | PlayOrder::RepeatOne => (true, false, false),
+        self.order = match self.mode(video) {
+            PlayOrder::InOrder => PlayOrder::Shuffle,
+            PlayOrder::Shuffle => PlayOrder::Loop,
+            PlayOrder::Loop if video => PlayOrder::RepeatOne,
+            PlayOrder::Loop | PlayOrder::RepeatOne => PlayOrder::InOrder,
         };
         self.shown_at = Instant::now();
         if let Some(v) = &self.video {
-            v.set_looping(self.repeat_one);
+            v.set_looping(self.order == PlayOrder::RepeatOne);
         }
     }
 
@@ -2182,7 +2160,7 @@ mod tests {
     fn a_shuffle_step_picked_before_the_list_changed_is_picked_anew() {
         let mut rng = Rng::of(1);
         let mut p = pane(50);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         // Picked ahead in a long list, then the pane is given a short one.
         let mut u = p.peek_next(&mut rng).unwrap();
         while u < 5 {
@@ -2263,7 +2241,7 @@ mod tests {
         assert_eq!(p.pos, 0);
         p.step(4, &mut rng);
         assert_eq!(p.pos, 1);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         for _ in 0..50 {
             let before = p.pos;
             p.step(1, &mut rng);
@@ -2280,7 +2258,7 @@ mod tests {
     fn holding_back_in_shuffle_keeps_a_bounded_history() {
         let mut rng = Rng::of(5);
         let mut p = pane(2);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         for _ in 0..5000 {
             p.step(-1, &mut rng);
         }
@@ -2291,7 +2269,7 @@ mod tests {
     fn shuffle_goes_back_through_what_was_shown() {
         let mut rng = Rng::of(11);
         let mut p = pane(20);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         let mut seen = vec![p.pos];
         for _ in 0..5 {
             p.step(1, &mut rng);
@@ -2311,7 +2289,7 @@ mod tests {
         // Past the first shown: another picture at random, and forward from
         // there comes back.
         let mut q = pane(20);
-        q.shuffle = true;
+        q.order = PlayOrder::Shuffle;
         q.step(-1, &mut rng);
         assert_ne!(q.pos, 0);
         q.step(1, &mut rng);
@@ -2324,9 +2302,9 @@ mod tests {
         q.jump(3);
         q.step(-1, &mut rng);
         assert_ne!(q.pos, 3);
-        q.shuffle = false;
+        q.order = PlayOrder::Loop;
         q.step(-1, &mut rng);
-        q.shuffle = true;
+        q.order = PlayOrder::Shuffle;
         assert!(q.shuffle_back.is_empty() && q.shuffle_ahead.is_empty());
     }
 
@@ -2451,14 +2429,14 @@ mod tests {
         assert_eq!(p.peek(&mut rng), Some(p.items.len() - 1), "round to the last one going back");
         p.jump(0);
         assert_eq!(p.peek(&mut rng), Some(1), "forward again after a jump");
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         let next = p.peek_next(&mut rng).unwrap();
         assert_eq!(p.peek_next(&mut rng), Some(next), "asking again gives the same answer");
         p.step(1, &mut rng);
         assert_eq!(p.pos, next);
         assert_eq!(pane(0).peek_next(&mut rng), None);
         let mut one = pane(1);
-        one.shuffle = true;
+        one.order = PlayOrder::Shuffle;
         assert_eq!(one.peek_next(&mut rng), Some(0));
     }
 
@@ -2757,7 +2735,7 @@ mod tests {
     fn shuffle_remembers_the_last_thousand() {
         let mut rng = Rng::of(3);
         let mut p = pane(50);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         let mut seen = Vec::new();
         for _ in 0..1200 {
             seen.push(p.pos);
@@ -2770,7 +2748,7 @@ mod tests {
     fn shuffle_going_back_passes_over_what_is_gone_or_on_screen() {
         let mut rng = Rng::of(3);
         let mut p = pane(5);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         p.queue.pos = 2;
         p.queue.shuffle_back = vec![4, 5, 9, 2];
         p.step(-1, &mut rng);
@@ -2787,7 +2765,7 @@ mod tests {
     #[test]
     fn the_next_step_is_picked_anew_after_a_reset() {
         let mut p = pane(5);
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         p.queue.upcoming = Some(3);
         assert_eq!(p.peek_next(&mut Rng::of(1)), Some(3));
         p.queue.forget_shuffle();

@@ -578,7 +578,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             h.update(|r, cx| {
                 // Again and again: on a slow computer the two seconds were
                 // over first, and the next video took the pane.
-                r.panes[0].repeat_one = true;
+                r.panes[0].order = PlayOrder::RepeatOne;
                 r.play_in_pane(0, i, cx);
                 r.panes[0].paused = paused;
                 if let Some(v) = &r.panes[0].video {
@@ -1115,7 +1115,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.panes[0].stop_at_end = true;
+        r.panes[0].order = PlayOrder::InOrder;
         r.panes[0].slideshow = true;
         r.panes[0].paused = false;
         r.panes[0].auto_step_next = true;
@@ -1124,7 +1124,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     assert_eq!(h.read(|r| r.panes[0].pos), last, "stays on the last");
     assert!(h.read(|r| r.panes[0].paused), "and pauses");
     h.update(|r, cx| {
-        r.panes[0].stop_at_end = false;
+        r.panes[0].order = PlayOrder::Loop;
         r.panes[0].paused = false;
         r.panes[0].auto_step_next = true;
         r.advance(0, 1, cx);
@@ -1136,7 +1136,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         let p = &mut r.panes[0];
         p.queue_for_test().items.truncate(1);
         p.jump(0);
-        p.stop_at_end = true;
+        p.order = PlayOrder::InOrder;
         p.paused = false;
         p.auto_step_next = true;
         r.advance(0, 1, cx);
@@ -1704,7 +1704,7 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, last, cx);
         let p = &mut r.panes[0];
-        (p.stop_at_end, p.shuffle, p.repeat_one) = (true, false, false);
+        p.order = PlayOrder::InOrder;
     });
     assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(last, a);
