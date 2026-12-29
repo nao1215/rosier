@@ -19,7 +19,7 @@ pub mod boards;
 mod scan;
 #[cfg(test)]
 pub(crate) use scan::sync_source_with;
-pub use scan::{SyncStats, add_file, same_set, sync_source};
+pub use scan::{SyncStats, add_file, folders_in_case, folders_moved, same_set, sync_source};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS source (
@@ -53,7 +53,7 @@ CREATE TRIGGER IF NOT EXISTS item_gone AFTER DELETE ON item BEGIN
     INSERT INTO last_gone (one, id) VALUES (1, OLD.id)
         ON CONFLICT(one) DO UPDATE SET id = MAX(id, excluded.id);
 END;
--- How many files were renamed in case only, which no sum over the files tells.
+-- How many files were renamed, which no sum over the files tells.
 CREATE TABLE IF NOT EXISTS case_renames (
     one INTEGER PRIMARY KEY CHECK (one = 1),
     n   INTEGER NOT NULL
@@ -482,7 +482,7 @@ fn rename_source_in_case(conn: &Connection, s: &mut Source, now: PathBuf) -> Res
             params![path_blob(&s.path), path_blob(&now)],
         )?;
     }
-    scan::count_case_rename(conn)?;
+    scan::count_rename(conn)?;
     s.path = now;
     Ok(())
 }
@@ -535,6 +535,9 @@ pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()
         params![path_blob(&path), now(), i64::from(private)],
     )?;
     let parent = tx.last_insert_rowid();
+    if private {
+        put_public_marks_by(&tx, &path)?;
+    }
     // Keep item ids: favorites, ratings and playback history refer to them.
     for child in existing.iter().filter(|s| s.path.starts_with(&path)) {
         tx.execute("UPDATE item SET source_id = ?1 WHERE source_id = ?2", params![parent, child.id])?;
@@ -1148,7 +1151,7 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
         // knows any more that there is something to forget.
         let private = is_private(conn, id);
         forget_source(conn, &path)?;
-        if private { forget_kept_by_path(conn, &path) } else { Ok(()) }
+        if private { forget_private_marks(conn, &path) } else { Ok(()) }
     })?;
     Ok(files)
 }
@@ -1194,7 +1197,7 @@ pub fn forget_private_source(conn: &Connection, path: &Path) -> Result<()> {
         }
         keep_folders_in(conn, path)?;
         forget_source(conn, path)?;
-        forget_kept_by_path(conn, path)
+        forget_private_marks(conn, path)
     })
 }
 
@@ -1252,6 +1255,38 @@ fn forget_replaced(conn: &Connection, id: i64, path: &Path) -> Result<()> {
     conn.prepare_cached("DELETE FROM item WHERE id = ?1")?.execute([id])?;
     for table in OF_THE_FILE {
         conn.prepare_cached(&format!("DELETE FROM {table} WHERE path = ?1"))?.execute([path_blob(path)])?;
+    }
+    Ok(())
+}
+
+/// Puts by what is kept by path of the folder at `path` and of all in it, which is added in
+/// private mode now. It was in the library before, and has that again after the mode.
+fn put_public_marks_by(conn: &Connection, path: &Path) -> Result<()> {
+    let within = path.join("");
+    for table in BY_PATH {
+        conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS public_{table} AS SELECT * FROM {table} WHERE 0"))?;
+        let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
+        let of = params![path_blob(path), path_blob(&within)];
+        conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), of)?;
+        conn.execute(&format!("INSERT INTO public_{table} SELECT * FROM {table} WHERE {inside}"), of)?;
+    }
+    Ok(())
+}
+
+/// Deletes what private mode kept by path of the folder at `path` and of all in it, and puts back
+/// what was there before (see `put_public_marks_by`).
+fn forget_private_marks(conn: &Connection, path: &Path) -> Result<()> {
+    forget_kept_by_path(conn, path)?;
+    let within = path.join("");
+    for table in BY_PATH {
+        // Added before anything was put by.
+        if !has_column(conn, &format!("public_{table}"), "path")? {
+            continue;
+        }
+        let inside = "path = ?1 OR substr(path, 1, length(?2)) = ?2";
+        let of = params![path_blob(path), path_blob(&within)];
+        conn.execute(&format!("INSERT OR IGNORE INTO {table} SELECT * FROM public_{table} WHERE {inside}"), of)?;
+        conn.execute(&format!("DELETE FROM public_{table} WHERE {inside}"), of)?;
     }
     Ok(())
 }

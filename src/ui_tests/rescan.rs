@@ -150,8 +150,8 @@ fn prompts_stay_with_their_pictures_across_a_rescan(cx: &mut TestAppContext) {
     assert_eq!(prompt(&mut h), Some(("b.png".into(), "a bird".into())));
 }
 
-/// When the folder the grid shows was renamed outside, the nearest folder still
-/// there shows instead. The grid said "Nothing here matches", and so it did
+/// The grid stays in the folder it shows when that is renamed outside. When it was
+/// deleted, the nearest folder still there shows instead. The grid said "Nothing here matches", and so it did
 /// after a restart.
 #[gpui::test]
 fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
@@ -161,15 +161,18 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     std::fs::rename(src.join("trip/day2"), src.join("trip/day3")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
-    assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src.join("trip")));
-    assert_eq!(h.read(|r| r.shown.len()), 7);
+    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Folder(src.join("trip/day3")), 1));
+    std::fs::remove_dir_all(src.join("trip/day3")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Folder(src.join("trip")), 6));
     // The next one up has files only in its folders: shown with "own files
     // only", as the folder left was, it would be empty.
     h.update(|r, _| r.subfolders = Subfolders::Excluded);
     std::fs::remove_dir_all(src.join("trip")).unwrap();
     std::fs::remove_file(src.join("broken.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&src.join("trip/img_1.jpg")).is_none().then_some(())).is_some());
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(src));
     assert_eq!(h.read(|r| r.shown.len()), 3);
 }
@@ -818,6 +821,132 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     assert!(
         h.read(|r| r.lib.bookmarks.get(&new).is_some_and(|b| b.contains(&1)) && r.lib.bookmarks.get(&old).is_none())
     );
+}
+
+/// A folder renamed in the file manager keeps what the user set for it and for its files, on
+/// screen, in the library and after a restart.
+#[gpui::test]
+fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let (old, new) = (root.join("Volume"), root.join("Read"));
+    for (k, name) in ["shown.png", "hidden.png", "extra/bonus.png"].into_iter().enumerate() {
+        picture(&old.join(name), 30 + k as u32, 20, k as u8);
+    }
+    comic(&old.join("book.cbz"), (1..=6).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.rescan(cx));
+    let find = |h: &mut Harness, file: PathBuf| h.wait_for(|r| r.lib.find(&file).filter(|_| !r.indexing));
+    let [shown, hidden, book] =
+        ["shown.png", "hidden.png", "book.cbz"].map(|name| find(&mut h, old.join(name)).unwrap());
+    h.update(|r, cx| {
+        r.set_rating(shown, 5, cx);
+        r.toggle_favorite(shown, cx);
+        r.toggle_hidden(hidden, cx);
+        r.set_hidden(old.join("extra"), true, cx);
+        r.play_in_pane(0, book, cx);
+    });
+    assert!(h.wait_for(|r| (r.panes[0].on_screen() && r.panes[0].book.is_some()).then_some(())).is_some());
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    h.update(|r, cx| r.toggle_bookmark(0, cx));
+    assert!(h.read(|r| r.lib.bookmarks.get(&old.join("book.cbz")).is_some()));
+    h.settle();
+    assert!(h.wait_for(|r| r.lib.find(&old.join("extra/bonus.png")).is_none().then_some(())).is_some());
+    let page = h.read(|r| r.panes[0].page);
+    std::fs::rename(&old, &new).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let marks = |h: &mut Harness| {
+        let i = find(h, new.join("shown.png")).expect("the new name");
+        h.settle();
+        let hidden = find(h, new.join("hidden.png")).unwrap();
+        h.read(|r| {
+            assert_eq!((r.lib.rating(i), r.lib.is_favorite(i)), (5, true));
+            assert!(r.lib.is_hidden(hidden), "the hidden picture shows");
+            assert!(r.lib.find(&new.join("extra/bonus.png")).is_none(), "the hidden folder shows");
+            assert!(r.lib.bookmarks.get(&new.join("book.cbz")).is_some_and(|b| b.len() == 1));
+            assert!(r.lib.find(&old.join("shown.png")).is_none());
+        });
+    };
+    marks(&mut h);
+    let on = h.read(|r| (r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf(), r.panes[0].page));
+    assert_eq!(on, (new.join("book.cbz"), page), "the pane left the book");
+    h.keys("right");
+    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    let mut h = h.restart(cx);
+    marks(&mut h);
+}
+
+/// So it does when a file of it is opened from the file manager before the library is read.
+#[gpui::test]
+fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let names = ["img_1.jpg", "img_2.jpg"];
+    let old = names.map(|name| h.read(|r| r.lib.find(&root.join("trip").join(name)).unwrap()));
+    h.update(|r, cx| old.iter().for_each(|&i| r.set_rating(i, 4, cx)));
+    h.update(|r, cx| r.set_hidden(root.join("trip/day2"), true, cx));
+    h.settle();
+    h.update(|r, _| r.hold_rescans = true);
+    std::fs::rename(root.join("trip"), root.join("journey")).unwrap();
+    let new = names.map(|name| root.join("journey").join(name));
+    h.update(|r, cx| r.open_given(std::slice::from_ref(&new[0]), cx));
+    let stars = |r: &Rosier, file: &Path| r.lib.find(file).map(|i| r.lib.rating(i));
+    assert_eq!(h.wait_for(|r| stars(r, &new[0])), Some(4));
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    assert_eq!(h.wait_for(|r| stars(r, &new[1]).filter(|_| !r.indexing)), Some(4));
+    assert!(h.read(|r| r.lib.find(&root.join("journey/day2/late.jpg")).is_none()), "the hidden folder shows");
+}
+
+/// A picture renamed, or moved to another folder, keeps its stars. A copy has none of its own,
+/// and when it cannot be told which is which neither has.
+#[gpui::test]
+fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let [a, moved, renamed, copy, twin] =
+        ["Out/a.png", "Sorted/2026/a.png", "Sorted/2026/best.png", "Copy/best.png", "Twin/best.png"]
+            .map(|name| root.join(name));
+    picture(&a, 30, 20, 1);
+    picture(&a.with_file_name("stays.png"), 31, 20, 2);
+    h.update(|r, cx| r.rescan(cx));
+    let find = |h: &mut Harness, file: &Path| h.wait_for(|r| r.lib.find(file).filter(|_| !r.indexing)).unwrap();
+    let i = find(&mut h, &a);
+    h.update(|r, cx| r.set_rating(i, 4, cx));
+    h.settle();
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    for (from, to) in [(&a, &moved), (&moved, &renamed)] {
+        std::fs::rename(from, to).unwrap();
+        h.update(|r, cx| r.rescan(cx));
+        let i = find(&mut h, to);
+        assert_eq!(h.read(|r| r.lib.rating(i)), 4, "{to:?}");
+    }
+    let same_time = |to: &Path| {
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(&renamed, to).unwrap();
+        let time = std::fs::metadata(&renamed).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(to).unwrap().set_modified(time).unwrap();
+    };
+    same_time(&copy);
+    h.update(|r, cx| r.rescan(cx));
+    let i = find(&mut h, &copy);
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.lib.rating(r.lib.find(&renamed).unwrap()))), (0, 4));
+    // Gone from one place, and in two new ones.
+    std::fs::remove_file(&copy).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.find(&copy).is_none()).then_some(())).is_some());
+    h.update(|r, _| r.hold_rescans = true);
+    same_time(&twin);
+    same_time(&root.join("Third/best.png"));
+    std::fs::remove_file(&renamed).unwrap();
+    h.update(|r, cx| {
+        r.hold_rescans = false;
+        r.rescan(cx);
+    });
+    let i = find(&mut h, &twin);
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.lib.rating(r.lib.find(&root.join("Third/best.png")).unwrap()))), (0, 0));
 }
 
 /// A folder another rosier added to the library comes in with a rescan, and

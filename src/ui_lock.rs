@@ -142,6 +142,9 @@ impl Rosier {
                 v.set_paused(true);
             }
         }
+        for aside in self.set_aside.values_mut() {
+            aside.pause();
+        }
         self.close_menus();
         self.close_loupe(cx);
         self.drop_dragged_tiles();

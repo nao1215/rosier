@@ -24,14 +24,16 @@ pub struct SyncStats {
     /// The ids of the files `replaced` dropped. SQLite may give the new
     /// file the same id, so what is kept in memory by id is dropped too.
     pub replaced_ids: Vec<i64>,
-    /// Files renamed in case only on a folder that ignores case, from and
-    /// to. Their turns and bookmarks go with them.
+    /// Files renamed or moved within their source, from and to. What the user
+    /// set for them goes with them.
     pub renamed: Vec<(PathBuf, PathBuf)>,
+    /// The folders renamed or moved with all that was in them.
+    pub renamed_folders: Vec<(PathBuf, PathBuf)>,
     /// How many items indexed before rosier kept the nanoseconds of mtime now
     /// have them. Nothing changed for the user, but the index is read again so
     /// the next change within a second is seen.
     pub backfilled: usize,
-    /// Files deleted, edited or renamed in case, as they were. Their thumbnails are
+    /// Files deleted, edited or renamed, as they were. Their thumbnails are
     /// of no more use. Not those of a drive taken out, which come back.
     pub gone: Vec<Entry>,
 }
@@ -49,6 +51,7 @@ impl SyncStats {
             replaced,
             replaced_ids,
             renamed,
+            renamed_folders,
             backfilled,
             gone,
         } = other;
@@ -60,6 +63,7 @@ impl SyncStats {
         self.replaced.extend(replaced);
         self.replaced_ids.extend(replaced_ids);
         self.renamed.extend(renamed);
+        self.renamed_folders.extend(renamed_folders);
         self.backfilled += backfilled;
         self.gone.extend(gone);
     }
@@ -101,7 +105,13 @@ fn add_file_with(conn: &Connection, path: &Path, ignore_case: bool) -> Result<bo
     let Some(e) = media::entry_in_folder(path) else { return Ok(false) };
     if ignore_case && let Some((id, old)) = known_in_another_case(conn, src.id, &e.path)? {
         // Its marks follow it, as in a scan.
-        all_or_nothing(conn, || rename_in_case(conn, id, &old, &e.path))?;
+        all_or_nothing(conn, || {
+            rename_file(conn, id, &old, &e.path)?;
+            folders_in_case(&old, &e.path).try_for_each(|(was, now)| rename_folder(conn, was, now))
+        })?;
+        return Ok(false);
+    }
+    if moved_here(conn, src, &e)? {
         return Ok(false);
     }
     // One the last scan did not find, back since. As in a scan, another file of the
@@ -167,18 +177,17 @@ fn known_in_another_case(conn: &Connection, source: i64, path: &Path) -> Result<
     Ok(None)
 }
 
-/// Notes a rename in case only, which nothing else about the files tells another rosier.
-pub(super) fn count_case_rename(conn: &Connection) -> Result<()> {
+/// Notes a rename, which nothing else about the files tells another rosier.
+pub(super) fn count_rename(conn: &Connection) -> Result<()> {
     let count = "INSERT INTO case_renames (one, n) VALUES (1, 1) ON CONFLICT(one) DO UPDATE SET n = n + 1";
     conn.prepare_cached(count)?.execute([])?;
     Ok(())
 }
 
-/// Has file `id`, and what is kept by path, follow it from `old` to `new`, which
-/// differ in case only. The folders it is in may be what changed.
-fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<()> {
+/// Has file `id`, and what is kept by path of it, follow it from `old` to `new`.
+fn rename_file(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<()> {
     conn.prepare_cached("UPDATE item SET path = ?2 WHERE id = ?1")?.execute(params![id, path_blob(new)])?;
-    count_case_rename(conn)?;
+    count_rename(conn)?;
     // What an earlier file of the new name left (a folder removed keeps turns
     // and bookmarks by path) gives way to the file's own.
     for table in super::BY_PATH {
@@ -188,20 +197,143 @@ fn rename_in_case(conn: &Connection, id: i64, old: &Path, new: &Path) -> Result<
     }
     conn.prepare_cached("UPDATE board_item SET path = ?2 WHERE path = ?1")?
         .execute(params![path_blob(old), path_blob(new)])?;
-    let follow = |table: &str, was: &Path, now: &Path| -> Result<()> {
+    conn.prepare_cached("UPDATE OR REPLACE recent SET path = ?2 WHERE path = ?1")?
+        .execute(params![path_blob(old), path_blob(new)])?;
+    Ok(())
+}
+
+/// Has what is kept of the folder `was` follow it to `now`.
+fn rename_folder(conn: &Connection, was: &Path, now: &Path) -> Result<()> {
+    for table in ["book_layout", "folder_color", "excluded", "kept_folder", "recent"] {
         conn.prepare_cached(&format!("UPDATE OR REPLACE {table} SET path = ?2 WHERE path = ?1"))?
             .execute(params![path_blob(was), path_blob(now)])?;
-        Ok(())
-    };
-    for (was, now) in crate::recent::renamed(old, new) {
-        follow("recent", was, now)?;
-    }
-    for (was, now) in crate::recent::renamed_folders(old, new) {
-        for table in ["book_layout", "folder_color", "excluded", "kept_folder"] {
-            follow(table, was, now)?;
-        }
     }
     Ok(())
+}
+
+/// The folders a file renamed from `from` to `to` in case only is in, by their
+/// names before and now, those with a new name.
+pub fn folders_in_case<'a>(from: &'a Path, to: &'a Path) -> impl Iterator<Item = (&'a Path, &'a Path)> {
+    from.ancestors().zip(to.ancestors()).skip(1).take_while(|(a, b)| a != b)
+}
+
+/// The folders that went as a whole with the files `moves` moved, from and to. Such a
+/// folder is not there any more, and none of the files `known` before was where it is now.
+pub fn folders_moved<'a>(
+    moves: &'a [(PathBuf, PathBuf)],
+    known: impl Iterator<Item = &'a Path>,
+) -> Vec<(PathBuf, PathBuf)> {
+    if moves.is_empty() {
+        return Vec::new();
+    }
+    let mut had_files: HashSet<&Path> = HashSet::new();
+    for file in known {
+        file.ancestors().skip(1).take_while(|dir| had_files.insert(dir)).for_each(drop);
+    }
+    // By where it was. The first file tells, should they have gone to several places.
+    let mut folders: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut seen: HashMap<&Path, bool> = HashMap::new();
+    for (from, to) in moves {
+        for (was, now) in from.ancestors().zip(to.ancestors()).skip(1).take_while(|(was, now)| was != now) {
+            let whole = *seen.entry(was).or_insert_with(|| {
+                let whole = !was.exists() && !had_files.contains(now);
+                if whole {
+                    folders.push((was.to_path_buf(), now.to_path_buf()));
+                }
+                whole
+            });
+            // Under another name, the folders around them are not the same.
+            if !whole || was.file_name() != now.file_name() {
+                break;
+            }
+        }
+    }
+    folders
+}
+
+/// Whether the file that was `was` in the folder of `old` may be `e` under another name. A file
+/// renamed or moved keeps its size and time. Of a new name, the time has to be a
+/// precise one.
+fn same_elsewhere(old: &Path, was: media::Version, e: &Entry) -> bool {
+    let renamed = || {
+        old.parent() == e.path.parent()
+            && old.extension() == e.path.extension()
+            && was.mtime_ns != 0
+            && was.mtime_ns == e.mtime_ns
+    };
+    let same_name = old.file_name() == e.path.file_name();
+    let same = was.same_as(e.version()) || same_name && same_set(was, e);
+    e.size > 0 && same && (same_name || renamed())
+}
+
+/// The files `scanned` finds under a name not `known`, with the name each had. That is
+/// the one file `gone` of that size and time, and it is nobody's when two of either could be
+/// meant.
+fn moved_files(scanned: &[Entry], known: &Known, gone: impl Fn(&Path, i64, i64) -> bool) -> HashMap<PathBuf, Vec<u8>> {
+    /// Of one size and time, the new files and the names of those gone.
+    type Alike<'a> = (Vec<&'a Entry>, Vec<&'a Vec<u8>>);
+    let mut by_version: HashMap<(u64, u64), Alike> = HashMap::new();
+    if known.is_empty() {
+        return HashMap::new();
+    }
+    for e in scanned.iter().filter(|e| !known.contains_key(path_blob(&e.path))) {
+        by_version.entry((e.size, e.mtime)).or_default().0.push(e);
+    }
+    if by_version.is_empty() {
+        return HashMap::new();
+    }
+    for (path, (id, was, missing)) in known {
+        if let Some(found) = by_version.get_mut(&(was.size, was.mtime))
+            && gone(&blob_path(path.clone()), *id, *missing)
+        {
+            found.1.push(path);
+        }
+    }
+    let mut moved = HashMap::new();
+    for (new, old) in by_version.values().filter(|(_, old)| !old.is_empty()) {
+        let fits = |e: &Entry, old: &[u8]| same_elsewhere(&blob_path(old.to_vec()), known[old].1, e);
+        for e in new {
+            let mut from = old.iter().filter(|old| fits(e, old));
+            if let (Some(from), None) = (from.next(), from.next())
+                && new.iter().filter(|e| fits(e, from)).count() == 1
+            {
+                moved.insert(e.path.clone(), (*from).clone());
+            }
+        }
+    }
+    moved
+}
+
+/// Has the file of the index that `e`, not known by its name, was before it was renamed or
+/// moved follow it, with its folder if all of that went. Whether there was one.
+fn moved_here(conn: &Connection, src: &Source, e: &Entry) -> Result<bool> {
+    let known = known_files(conn, src)?;
+    let drives = known_drives(conn, src)?;
+    // A file on a drive that is out is not gone.
+    let gone = |old: &Path, _, _| !drives.iter().any(|d| old.starts_with(d)) && !old.exists();
+    let Some(old) = moved_files(std::slice::from_ref(e), &known, gone).remove(&e.path) else { return Ok(false) };
+    let (id, _, _) = known[&old];
+    let moves = [(blob_path(old), e.path.clone())];
+    let files: Vec<PathBuf> = known.keys().map(|k| blob_path(k.clone())).collect();
+    all_or_nothing(conn, || {
+        rename_file(conn, id, &moves[0].0, &moves[0].1)?;
+        conn.execute("UPDATE item SET missing = 0 WHERE id = ?1", [id])?;
+        folders_moved(&moves, files.iter().map(PathBuf::as_path))
+            .iter()
+            .try_for_each(|(was, now)| rename_folder(conn, was, now))
+    })?;
+    Ok(true)
+}
+
+/// What the index knows of the files of `src`.
+fn known_files(conn: &Connection, src: &Source) -> Result<Known> {
+    let mut st = conn.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
+    let rows = st.query_map([src.id], |r| {
+        let was =
+            media::Version { size: r.get::<_, i64>(2)? as u64, mtime: r.get::<_, i64>(3)? as u64, mtime_ns: r.get(4)? };
+        Ok((r.get(0)?, (r.get(1)?, was, r.get(5)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The file at `path` as the index had it.
@@ -210,7 +342,7 @@ fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
     Entry { id, path, kind, size: was.size, mtime: was.mtime, mtime_ns: was.mtime_ns }
 }
 
-/// Whether the book `e`, renamed in case, is what it was then. The names of a RAR set's
+/// Whether the book `e`, renamed, is what it was then. The names of a RAR set's
 /// volumes are in its nanoseconds (see `media::entry_in_folder`), and change with its folder's.
 pub fn same_set(was: media::Version, e: &Entry) -> bool {
     crate::rarset::is_first(&e.path) && (was.size, was.mtime) == (e.size, e.mtime)
@@ -326,15 +458,18 @@ fn insert_item(verb: &str) -> String {
 type Known = HashMap<Vec<u8>, (i64, media::Version, i64)>;
 
 /// Writes the files `scan` found, new, edited or back, and takes them out of
-/// `known`.
+/// `known`. Those in `moved` had another name there.
 fn note_found(
     tx: &Connection,
     src: &Source,
     ignore_case: bool,
     scan: &media::Scan,
     known: &mut Known,
+    moved: &HashMap<PathBuf, Vec<u8>>,
     stats: &mut SyncStats,
 ) -> Result<()> {
+    let files: Vec<PathBuf> =
+        if moved.is_empty() { Vec::new() } else { known.keys().map(|k| blob_path(k.clone())).collect() };
     let scanned = &scan.entries;
     // Where names ignore case, a file renamed in case only ("Photo.jpg" to
     // "PHOTO.jpg") is the same file, found by its name folded.
@@ -347,6 +482,7 @@ fn note_found(
     let mut insert = tx.prepare(&insert_item("INSERT"))?;
     let mut update =
         tx.prepare("UPDATE item SET kind = ?2, size = ?3, mtime = ?4, mtime_ns = ?5, missing = 0 WHERE id = ?1")?;
+    let mut moves = Vec::new();
     for e in scanned {
         let kind = kind_code(e.kind);
         let (size, mtime, ns) = (e.size as i64, e.mtime as i64, e.mtime_ns);
@@ -361,9 +497,28 @@ fn note_found(
             && let Some(old) = folded.remove(&key)
             && let Some(was) = known.remove(&old)
         {
-            rename_in_case(tx, was.0, &blob_path(old.clone()), &e.path)?;
+            let from = blob_path(old.clone());
+            rename_file(tx, was.0, &from, &e.path)?;
+            for (was, now) in folders_in_case(&from, &e.path) {
+                rename_folder(tx, was, now)?;
+                let folder = (was.to_path_buf(), now.to_path_buf());
+                if !stats.renamed_folders.contains(&folder) {
+                    stats.renamed_folders.push(folder);
+                }
+            }
             stats.gone.push(as_it_was(was.0, blob_path(old.clone()), was.1));
             stats.renamed.push((blob_path(old), e.path.clone()));
+            found = Some(was);
+            renamed = true;
+        }
+        if found.is_none()
+            && let Some(old) = moved.get(&e.path)
+            && let Some(was) = known.remove(old)
+        {
+            let from = blob_path(old.clone());
+            rename_file(tx, was.0, &from, &e.path)?;
+            stats.gone.push(as_it_was(was.0, from.clone(), was.1));
+            moves.push((from, e.path.clone()));
             found = Some(was);
             renamed = true;
         }
@@ -371,6 +526,7 @@ fn note_found(
         // its name now (an image generator counting from 1 again): a new
         // file, without the old one's favourite, stars or place.
         if let Some((id, was, GONE)) = &found
+            && !renamed
             && !was.same_as(e.version())
         {
             super::forget_replaced(tx, *id, &e.path)?;
@@ -405,6 +561,12 @@ fn note_found(
             }
         }
     }
+    let folders = folders_moved(&moves, files.iter().map(PathBuf::as_path));
+    for (was, now) in &folders {
+        rename_folder(tx, was, now)?;
+    }
+    stats.renamed_folders.extend(folders);
+    stats.renamed.extend(moves);
     Ok(())
 }
 
@@ -487,18 +649,7 @@ fn sync_scan_since(
     if still.is_none_or(|p| p != path_blob(&src.path)) {
         return Ok(SyncStats::default());
     }
-    let mut known: Known = {
-        let mut st = tx.prepare("SELECT path, id, size, mtime, mtime_ns, missing FROM item WHERE source_id = ?1")?;
-        let rows = st.query_map([src.id], |r| {
-            let was = media::Version {
-                size: r.get::<_, i64>(2)? as u64,
-                mtime: r.get::<_, i64>(3)? as u64,
-                mtime_ns: r.get(4)?,
-            };
-            Ok((r.get(0)?, (r.get(1)?, was, r.get(5)?)))
-        })?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let mut known = known_files(&tx, src)?;
     // The files known that this scan did not find, but for those deleted.
     let away: Vec<PathBuf> = {
         let found: HashSet<&[u8]> = scanned.iter().map(|e| path_blob(&e.path)).collect();
@@ -525,8 +676,16 @@ fn sync_scan_since(
     }
     let drives_out = drives_out(&tx, src, &scan, &own_device, &away)?;
     let mut stats = SyncStats::default();
-    note_found(&tx, src, ignore_case, &scan, &mut known, &mut stats)?;
     let is_out = |path: &Path| !source_there || drives_out.iter().any(|d| path.starts_with(d));
+    // Not one that another rosier added since this scan began, nor one on a drive that is out.
+    let gone = {
+        let on_disk: HashSet<&Path> = scanned.iter().map(|e| e.path.as_path()).collect();
+        let gone = |old: &Path, id, missing| {
+            id <= newest && missing != OUT && !on_disk.contains(old) && !scan.unseen(old) && !is_out(old)
+        };
+        moved_files(scanned, &known, gone)
+    };
+    note_found(&tx, src, ignore_case, &scan, &mut known, &gone, &mut stats)?;
     note_away(&tx, &scan, newest, known, is_out, &mut stats)?;
     tx.commit()?;
     stats.unreadable = scan.unreadable.len();
@@ -537,6 +696,33 @@ fn sync_scan_since(
 mod tests {
     use super::super::tests::tmpdb;
     use super::*;
+
+    /// How long a folder of 100,000 files takes to follow to its new name. Run by hand.
+    #[test]
+    #[ignore = "a measurement"]
+    fn measure_a_large_folder_renamed() {
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        let scan = |name: &str| {
+            let file = |n: u64| Entry {
+                id: 0,
+                path: src.path.join(name).join(format!("{}/IMG_{n:06}.jpg", n / 500)),
+                kind: Kind::Image,
+                size: 5_000 + n,
+                mtime: 1_700_000_000 + n / 3,
+                mtime_ns: 1,
+            };
+            media::Scan { entries: (0..100_000).map(file).collect(), ..Default::default() }
+        };
+        for name in ["old", "old", "new", "other"] {
+            let at = std::time::Instant::now();
+            let stats = sync_scan(&mut c, &src, false, scan(name), &|_| None).unwrap();
+            println!("{name}: {:?}, renamed {}, added {}", at.elapsed(), stats.renamed.len(), stats.added);
+        }
+    }
 
     #[test]
     fn an_unreadable_folder_keeps_its_items_and_a_removed_disk_hides_them() {

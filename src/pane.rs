@@ -658,12 +658,9 @@ impl Pane {
         }
     }
 
-    /// Closes what the pane shows, the file at `path`, and notes where it was
-    /// in it.
-    ///
-    /// The list, the settings and the shapes of the pages seen stay. Its images
-    /// are taken first (see `take_images`).
-    pub fn put_away(&mut self, path: Option<PathBuf>) {
+    /// Where the pane is in the file at `path`, which it shows. None while that is still
+    /// opening.
+    pub fn place_in(&self, path: Option<PathBuf>) -> Option<BackAt> {
         let at = match (&self.book, &self.video) {
             (Some(_), _) if self.resumed => Some(self.book_at()),
             (Some(_), _) => None,
@@ -679,26 +676,36 @@ impl Pane {
                 (picture && self.back_at.is_none()).then_some(0.0)
             }
         };
+        let (path, at) = (path?, at?);
+        let picked = |kind| self.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let tracks = [crate::mpv::TrackKind::Audio, crate::mpv::TrackKind::Sub].map(picked);
+        // Until it is back there, those it was to come back with: mpv
+        // names the tracks before it picks them.
+        let tracks = match &self.back_at {
+            Some(back) => back.tracks,
+            None => (self.video.is_some() && !self.tracks.is_empty()).then_some(tracks),
+        };
+        Some(BackAt {
+            path,
+            at,
+            ab: self.ab,
+            ab_off: self.ab_off,
+            tracks,
+            scroll: self.scroll,
+            end_seen: self.end_seen,
+            sent_back: false,
+        })
+    }
+
+    /// Closes what the pane shows, the file at `path`, and notes where it was
+    /// in it.
+    ///
+    /// The list, the settings and the shapes of the pages seen stay. Its images
+    /// are taken first (see `take_images`).
+    pub fn put_away(&mut self, path: Option<PathBuf>) {
         // Without one it is still opening, and goes where it was to go.
-        if let (Some(path), Some(at)) = (path, at) {
-            let picked = |kind| self.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
-            let tracks = [crate::mpv::TrackKind::Audio, crate::mpv::TrackKind::Sub].map(picked);
-            // Until it is back there, those it was to come back with: mpv
-            // names the tracks before it picks them.
-            let tracks = match &self.back_at {
-                Some(back) => back.tracks,
-                None => (self.video.is_some() && !self.tracks.is_empty()).then_some(tracks),
-            };
-            self.back_at = Some(BackAt {
-                path,
-                at,
-                ab: self.ab,
-                ab_off: self.ab_off,
-                tracks,
-                scroll: self.scroll,
-                end_seen: self.end_seen,
-                sent_back: false,
-            });
+        if let Some(place) = self.place_in(path) {
+            self.back_at = Some(place);
         }
         self.forget_item();
     }
@@ -998,6 +1005,12 @@ impl Pane {
         let orig = self.orig_page(self.page);
         let second = self.page > 0 && self.orig_page(self.page - 1) == orig;
         orig as f64 + if second { 0.5 } else { 0.0 }
+    }
+
+    /// The number the counter gives the book's own `page`, where the halves of a wide one count
+    /// as two.
+    pub fn number_of(&self, page: usize) -> usize {
+        self.shown_page(page) + 1
     }
 
     /// The page on screen for `at`, a place noted in a book (see `BackAt`).

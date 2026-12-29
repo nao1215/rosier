@@ -1,13 +1,13 @@
 //! Delete in the viewer hides the file on screen, and Ctrl+Z brings it back.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::library::PaneSource;
-use crate::pane::Pane;
+use crate::pane::{BackAt, Pane};
 use crate::render_images::drop_images;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
@@ -34,6 +34,8 @@ pub(crate) struct JustHidden {
     files: Vec<PathBuf>,
     /// The lists they were in, that of the pane it was on screen in first.
     queues: Vec<Queue>,
+    /// Where the pane was in the file.
+    place: Option<BackAt>,
     at: Instant,
 }
 
@@ -43,6 +45,17 @@ impl JustHidden {
         for file in &mut self.files {
             if let Some((_, to)) = renamed.iter().find(|(from, _)| from == file) {
                 file.clone_from(to);
+            }
+        }
+    }
+
+    /// Has the undo find the lists of folders where they are `now`.
+    pub(super) fn folders_renamed(&mut self, now: impl Fn(&Path) -> Option<PathBuf>) {
+        for queue in &mut self.queues {
+            if let Some(PaneSource::Folder(dir)) = &mut queue.source
+                && let Some(now) = now(dir)
+            {
+                *dir = now;
             }
         }
     }
@@ -188,6 +201,7 @@ impl Rosier {
         }
         // Where a video stopped is kept with it.
         self.note_video_places();
+        let place = self.panes[ix].place_in(self.lib.path(i).map(Path::to_path_buf));
         let mut files: Vec<usize> =
             self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
@@ -238,7 +252,7 @@ impl Rosier {
         self.let_go_of_strip();
         let at = Instant::now();
         let files = files.into_iter().map(|k| self.lib.entries[k].path.clone()).collect();
-        self.just_hidden = Some(JustHidden { files, queues, at });
+        self.just_hidden = Some(JustHidden { files, queues, place, at });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(undo_time()).await;
             let _ = this.update(cx, |this, cx| {
@@ -350,6 +364,8 @@ impl Rosier {
             p.replace_items(items, order, at, true, Some);
             if back && files[0].is_some() {
                 p.shown = None;
+                let path = files[0].and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
+                p.back_at = last.place.clone().zip(path).map(|(place, path)| BackAt { path, ..place });
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
             } else {

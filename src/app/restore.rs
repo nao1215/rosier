@@ -289,7 +289,9 @@ impl Rosier {
             let pane = &mut self.panes[ix];
             pane.open_list(items, pos);
             pane.listed = listed;
-            pane.only.kind = if listed { self.kind } else { crate::library::KindFilter::All };
+            if listed {
+                (pane.only.kind, pane.only.orientation) = (self.kind, self.orientation);
+            }
             pane.source = Some(source);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself

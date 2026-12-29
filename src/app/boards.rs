@@ -692,13 +692,14 @@ impl Rosier {
 
     /// Has the boards follow files that were renamed.
     pub(super) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        let mut shows = false;
-        for (from, to) in renamed {
-            shows |= self.boards.board.renamed(from, to);
-            let b = &mut self.boards;
-            let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
-            others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(from, to));
+        if renamed.is_empty() {
+            return;
         }
+        let renamed = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
+        let b = &mut self.boards;
+        let shows = b.board.renamed(&renamed);
+        let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
+        others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(&renamed));
         if shows {
             self.save_board();
         }

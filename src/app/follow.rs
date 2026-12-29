@@ -27,7 +27,7 @@ pub(super) struct Following {
 struct PaneBefore {
     /// The file it was on, to tell one written over.
     wanted: Option<Entry>,
-    /// Its name now (it may have been renamed in case only).
+    /// Its name now (it may have been renamed).
     current: Option<PathBuf>,
     /// The library's list it goes through.
     kept: Option<Vec<usize>>,
@@ -72,7 +72,40 @@ impl PaneBefore {
     }
 }
 
+/// Where `dir` is now that the folders `renamed` have other names.
+fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
+    // The one next to it says most.
+    let at = renamed.iter().filter(|(from, _)| dir.starts_with(from)).max_by_key(|(from, _)| from.as_os_str().len());
+    let (from, to) = at?;
+    let rest = dir.strip_prefix(from).ok()?;
+    Some(if rest.as_os_str().is_empty() { to.clone() } else { to.join(rest) })
+}
+
 impl Rosier {
+    /// Has the library and the panes stay in the folders `renamed` under their new names.
+    pub(super) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+        if renamed.is_empty() {
+            return;
+        }
+        for scope in std::iter::once(&mut self.scope).chain(&mut self.public_scope) {
+            if let Scope::Folder(dir) = scope
+                && let Some(now) = folder_now(dir, renamed)
+            {
+                *dir = now;
+            }
+        }
+        for source in self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane)) {
+            if let Some(PaneSource::Folder(dir)) = &mut source.source
+                && let Some(now) = folder_now(dir, renamed)
+            {
+                *dir = now;
+            }
+        }
+        if let Some(hidden) = &mut self.just_hidden {
+            hidden.folders_renamed(|dir| folder_now(dir, renamed));
+        }
+    }
+
     /// The panes that go through what the library lists now, and the places of
     /// those set aside that do.
     pub(super) fn following(&self) -> Following {
@@ -352,7 +385,7 @@ impl Rosier {
             drop_images(p.clear(), cx);
             return;
         }
-        // Renamed in case only, the file that plays has its place kept under its
+        // Renamed, the file that plays has its place kept under its
         // new name.
         let on = p.current().and_then(|i| self.lib.entries.get(i));
         if let (Some(was), Some(now)) = (&mut p.video_of, on)
@@ -401,9 +434,11 @@ impl Rosier {
         // next one is decoded again.
         // A file that could not be opened (still being copied in, say)
         // and is complete now: opened again.
+        // One renamed as it was opened, too.
         let repaired = p.error.is_some()
             && wanted.zip(p.current()).is_some_and(|(was, i)| {
-                self.lib.entries[i].path == was.path && !self.lib.entries[i].same_version(&was)
+                let now = &self.lib.entries[i];
+                if now.path == was.path { !now.same_version(&was) } else { now.id == was.id }
             });
         // The open book was written over: its pages are listed anew, and it
         // stays at the page it was on if there still is one.

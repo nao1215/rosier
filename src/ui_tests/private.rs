@@ -455,6 +455,38 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
 }
 
+/// A comic bookmarked before its folder was taken out of the library keeps the bookmark when the
+/// folder is looked at in private mode. What was marked in that mode goes.
+#[gpui::test]
+fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let out = h._dir.0.join("Comics");
+    std::fs::create_dir_all(&out).unwrap();
+    crate::book::tests::zip_of(&out.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    let book = out.canonicalize().unwrap().join("a.cbz");
+    h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
+    assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
+    h.update(|r, _| r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(1, true)])));
+    h.settle();
+    h.update(|r, cx| {
+        let id = r.lib.sources.iter().find(|s| book.starts_with(&s.path)).unwrap().id;
+        r.remove_source(id, cx);
+    });
+    assert!(h.wait_for(|r| (!r.indexing && r.lib.find(&book).is_none()).then_some(())).is_some());
+    h.keys("ctrl-shift-n");
+    h.update(|r, cx| r.dropped(std::slice::from_ref(&out), None, cx));
+    assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.indexing)).is_some());
+    h.update(|r, _| {
+        r.save(crate::app::Mark::Bookmarks(book.clone(), vec![(0, true)]));
+        r.forget_private_sources();
+    });
+    let mut h = h.restart(cx);
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    assert!(crate::db::sources(&conn).unwrap().iter().all(|s| !book.starts_with(&s.path)));
+    let kept = crate::db::bookmarks(&conn).unwrap();
+    assert_eq!(kept.get(&book), Some(&[1].into_iter().collect()));
+}
+
 /// A mark made just before a private folder is taken out by hand goes with it.
 /// Saved after the folder went, it stayed in the database for good, as nothing
 /// tells any more that the folder was private.

@@ -380,12 +380,12 @@ impl Rosier {
     /// `generation`th, and the file's place now.
     ///
     /// The pane may have moved (1 pane kept from a split), and a rescan may
-    /// have moved the file, or found it renamed in case only.
-    fn still_showing(&self, generation: u64, path: &Path) -> Option<(usize, usize)> {
+    /// have moved the file, or found it renamed.
+    fn still_showing(&self, generation: u64, file: &Entry) -> Option<(usize, usize)> {
         let ix = self.pane_of(generation)?;
         let entry = self.panes[ix]
             .current()
-            .filter(|&i| self.lib.path(i).is_some_and(|now| now == path || db::same_but_case(now, path)))?;
+            .filter(|&i| self.lib.entries.get(i).is_some_and(|now| now.path == file.path || now.id == file.id))?;
         Some((ix, entry))
     }
 
@@ -424,7 +424,7 @@ impl Rosier {
                 .await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                let Some((ix, entry_ix)) = this.still_showing(generation, &path) else { return };
+                let Some((ix, entry_ix)) = this.still_showing(generation, &entry) else { return };
                 // Written over meanwhile, it has other pages now. Under its old name it may
                 // not have been read.
                 let now = &this.lib.entries[entry_ix];
@@ -494,7 +494,7 @@ impl Rosier {
                     }
                 };
                 let _ = this.update(cx, |this, cx| {
-                    let Some((ix, entry)) = this.still_showing(generation, &path) else { return };
+                    let Some((ix, entry)) = this.still_showing(generation, &read_from) else { return };
                     // Written over while it was read, it is read again as it is now.
                     let now = &this.lib.entries[entry];
                     if !now.same_version(&read_from) || now.path != path {

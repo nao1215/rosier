@@ -337,16 +337,15 @@ impl Board {
         self.items.iter().rev().take_while(|i| i.id != id).any(|i| (notes || i.source.is_some()) && i.meets(r))
     }
 
-    /// Has the pictures of file `from` follow it to `to`, on every step to undo too.
-    /// Returns whether one shows it.
-    pub fn renamed(&mut self, from: &Path, to: &Path) -> bool {
+    /// Has the pictures of the files `renamed`, by the name they had, follow them, on every
+    /// step to undo too. Returns whether one shows any.
+    pub fn renamed(&mut self, renamed: &HashMap<&Path, &Path>) -> bool {
         let follow = |i: &mut Arc<Item>| {
-            let shows = i.source.as_ref().is_some_and(|s| s.path == from);
-            if shows {
-                let page = i.source.as_ref().and_then(|s| s.page);
+            let to = i.source.as_ref().and_then(|s| Some((*renamed.get(s.path.as_path())?, s.page)));
+            if let Some((to, page)) = to {
                 Arc::make_mut(i).source = Some(Source { path: to.to_path_buf(), page });
             }
-            shows
+            to.is_some()
         };
         let mut any = false;
         self.items.iter_mut().for_each(|i| any |= follow(i));
@@ -1438,7 +1437,8 @@ mod tests {
         assert_eq!((b.within(r, false).len(), b.within(r, true).len()), (1, 2));
         assert!(b.covered(1, small, true) && !b.covered(1, small, false) && !b.covered(note, small, true));
         let (from, to) = (i.source.unwrap().path, PathBuf::from("/Other.PNG"));
-        assert!(b.renamed(&from, &to) && !b.renamed(&from, &to) && b.undo());
+        let renamed = HashMap::from([(from.as_path(), to.as_path())]);
+        assert!(b.renamed(&renamed) && !b.renamed(&renamed) && b.undo());
         assert_eq!(b.item(1).unwrap().source.as_ref().unwrap().path, to);
     }
 

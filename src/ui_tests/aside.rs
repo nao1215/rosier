@@ -87,6 +87,41 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[1].ab), Some((5.0, 15.0)));
 }
 
+/// A film hidden with Delete is back where it was with the undo, with its loop.
+#[gpui::test]
+fn a_hidden_film_comes_back_where_it_was(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = beside_a_film(cx) else { return };
+    h.update(|r, _| {
+        r.panes[1].paused = true;
+        let video = r.panes[1].video.as_ref().unwrap();
+        video.set_paused(true);
+        video.seek_to(9.0);
+    });
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|at| (8.0..12.0).contains(&at))));
+    h.update(|r, _| {
+        r.panes[1].ab = Some((5.0, 15.0));
+        r.set_focus(1);
+    });
+    let film = h.read(|r| r.panes[1].current());
+    h.keys("delete");
+    assert_ne!(h.read(|r| r.panes[1].current()), film);
+    h.keys("secondary-z");
+    assert_eq!(h.read(|r| r.panes[1].current()), film);
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|at| (8.0..12.0).contains(&at))), "{:?}", h.read(at));
+    assert_eq!(h.read(|r| (r.panes[1].ab, r.panes[1].paused)), (Some((5.0, 15.0)), true));
+}
+
+/// Locking pauses the film of a pane that is away as well.
+#[gpui::test]
+fn a_film_that_is_away_waits_after_the_lock(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = beside_a_film(cx) else { return };
+    h.update(|r, _| r.panes[1].paused = false);
+    h.keys("1 q q 2");
+    assert!(h.read(|r| r.locked.is_none()));
+    assert!(ticked(&mut h, |r| at(r).is_some()));
+    assert!(h.read(|r| r.panes[1].paused && r.panes[1].video.as_ref().unwrap().is_paused()));
+}
+
 /// A film written over the one of a pane that is away starts at its own
 /// beginning.
 #[gpui::test]
