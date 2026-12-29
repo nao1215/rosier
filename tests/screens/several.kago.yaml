@@ -60,7 +60,7 @@ scenarios:
       - shot: tags
       - key: esc
       - key: esc
-      - click: [80, "${top} + 385"]
+      - click: [80, "${top} + 419"]
       - move: [262, "${top} + 420"]
       - shot: one-tag
   # In a small window the actions have no names, and the search box is a button.

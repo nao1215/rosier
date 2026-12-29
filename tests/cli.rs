@@ -210,13 +210,15 @@ fn library_round_trip_and_dry_run_counts() {
         INSERT INTO playlist_item SELECT 1, id, id FROM item;
         INSERT INTO watch (item_id, duration, position, at) SELECT id, 30, 5, 1 FROM item WHERE kind=1;
         INSERT INTO heat SELECT id, x'00000000' FROM item WHERE kind=1;
+        INSERT INTO tag (name) VALUES ('owl'), ('bear');
+        INSERT INTO item_tag SELECT id, name FROM item, tag WHERE kind=0;
         INSERT INTO hidden_item SELECT id FROM item WHERE kind=0;",
     )
     .unwrap();
     let dry = s.text(&["remove".as_ref(), "--dry-run".as_ref(), folder.as_os_str()], 0);
     assert!(dry.contains("RATINGS") && dry.contains("WATCH_RECORDS"));
     let row: Vec<_> = dry.lines().nth(1).unwrap().split_whitespace().collect();
-    assert_eq!(&row[row.len() - 7..], &["2", "2", "2", "1", "1", "1", "true"]);
+    assert_eq!(&row[row.len() - 8..], &["2", "2", "2", "1", "1", "1", "1", "true"]);
     assert_eq!(c.query_row("SELECT COUNT(*) FROM item", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     std::fs::remove_file(folder.join("a.jpg")).unwrap();
     std::fs::write(folder.join("b.mp4"), b"changed").unwrap();
