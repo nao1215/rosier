@@ -2622,8 +2622,25 @@ pub(crate) mod tests {
     fn search_takes_little_time_over_200k_files() {
         use crate::query::Query;
         for (series, volume, texts) in [
-            ("Series", "Volume", ["s", "se", "series 1", "series 123 volume 07", "img_1999", "zzz"]),
-            ("シリーズ", "第巻", ["し", "シリ", "シリーズ 1", "しりーず 123 第巻 07", "img_1999", "ん"]),
+            (
+                "Series",
+                "Volume",
+                ["s", "se", "series 1", "series 123 volume 07", "img_1999", "zzz", "zz|series 1|img_19", "s*1*7*9*zz"],
+            ),
+            (
+                "シリーズ",
+                "第巻",
+                [
+                    "し",
+                    "シリ",
+                    "シリーズ 1",
+                    "しりーず 123 第巻 07",
+                    "img_1999",
+                    "ん",
+                    "ん|シリーズ 1|img_19",
+                    "し*1*7*9*zz",
+                ],
+            ),
         ] {
             let mut items: Vec<Entry> = (0..200_000)
                 .map(|i| {
