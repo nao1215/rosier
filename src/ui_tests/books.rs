@@ -2108,6 +2108,10 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         r.panes[0].interval = std::time::Duration::from_secs(5);
         r.panes[0].toggle_slideshow();
         assert!(r.gliding(0));
+        // Not while the tags of the book are open, which would close.
+        r.tagging.open = Some(crate::app::tags::TagsOf::Pane(0, path.clone()));
+        assert!(!r.gliding(0));
+        r.tagging.open = None;
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
         assert!(r.glide_strip(0, cx));

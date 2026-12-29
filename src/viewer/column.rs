@@ -322,6 +322,8 @@ impl Rosier {
             && p.video.is_none()
             && !p.glide_stopped
             && !self.magnified(ix)
+            // Moved on, the list of tags would close with what is written in it.
+            && !self.pane_tags_open(ix)
             && self.strip_at(ix).is_some()
     }
 

@@ -162,8 +162,10 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Lets go of the tiles picked, which the list may not have any more.
+    /// Lets go of the tiles picked, which the list may not have any more. The one that
+    /// keeps the frame is not chosen by it either.
     pub(crate) fn pick_no_tiles(&mut self) {
+        self.selected_first |= !self.tiles_picked.is_empty();
         self.tiles_picked.clear();
         self.tiles_from = None;
     }
