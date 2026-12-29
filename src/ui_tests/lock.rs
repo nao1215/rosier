@@ -102,7 +102,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
-    h.update(|r, _| r.panes[0].repeat_one = true);
+    h.update(|r, _| r.panes[0].order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
     h.settle();
     let still = |r: &Rosier| r.panes[0].video.as_ref().is_some_and(|v| v.is_paused());
@@ -682,7 +682,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| {
         r.settings.lock_after = 5;
-        r.panes[0].repeat_one = true;
+        r.panes[0].order = PlayOrder::RepeatOne;
         r.open(video, cx);
     });
     let four = Duration::from_secs(240);
@@ -709,7 +709,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         let p = &mut r.panes[0];
         p.open_list(vec![video], 0);
         p.next_mode(true);
-        assert!(p.stop_at_end && !p.repeat_one);
+        assert!(p.order == PlayOrder::InOrder);
         p.play_pause();
     });
     let mut still = 0;

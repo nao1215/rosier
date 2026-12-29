@@ -602,7 +602,7 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     shuffled.reverse();
     h.update(|r, _| {
         let p = &mut r.panes[0];
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         p.queue_for_test().unshuffled = Some(p.items.clone());
         p.queue_for_test().items = shuffled.clone();
     });
@@ -639,7 +639,7 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
         p.queue_for_test().items = folder;
         p.queue_for_test().pos = p.items.iter().position(|&k| k == img).unwrap();
         p.listed = false;
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         p.queue_for_test().unshuffled = Some(p.items.clone());
         p.queue_for_test().items.reverse();
         p.items.iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>()
@@ -1134,7 +1134,7 @@ fn a_new_file_comes_last_in_a_shuffled_list(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "shuffled-list");
     h.update(|r, _| {
         let p = &mut r.panes[0];
-        p.shuffle = true;
+        p.order = PlayOrder::Shuffle;
         let q = p.queue_for_test();
         q.unshuffled = Some(q.items.clone());
         q.items.reverse();

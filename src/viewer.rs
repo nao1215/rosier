@@ -26,6 +26,7 @@ use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
 use crate::pane::{Fit, Note, Pane, PaneError, Ready};
+use crate::prefs::PlayOrder;
 use crate::render_images::{clear_image, drop_images, render_shown, swap_image, to_render_image};
 use crate::video::Video;
 use crate::{db, glass, i18n, thumb};
@@ -556,7 +557,7 @@ impl Rosier {
         let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
         let (generation, muted) = (pane.generation, pane.muted);
-        let looping = pane.repeat_one;
+        let looping = pane.order == PlayOrder::RepeatOne;
         let back = pane.back_at.as_ref().map(|b| b.at);
         let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
         match Video::start(&entry.path, muted, looping, pane.volume, pane.speed, start) {
@@ -1175,7 +1176,7 @@ impl Rosier {
             delta > 0 && (p.pos < before || (p.pos == before && (p.page, p.scroll) <= (before_page, before_scroll))),
             |r| r && delta > 0,
         );
-        if !by_hand && wrapped && p.stop_at_end && !p.shuffle && !p.repeat_one {
+        if !by_hand && wrapped && p.order == PlayOrder::InOrder {
             let p = &mut self.panes[ix];
             // By the item: a shuffled folder read as pages went back to its
             // own order as the next one loaded.
@@ -1450,7 +1451,7 @@ impl Rosier {
     /// books that lead back (see `pane::past_series_behind`).
     fn pass_series_behind(&mut self, ix: usize, from: usize) {
         let p = &self.panes[ix];
-        if !p.auto_step || !p.stop_at_end || p.shuffle || p.went_back || p.pos == from || p.went_round == Some(true) {
+        if !p.auto_step || p.order != PlayOrder::InOrder || p.went_back || p.pos == from || p.went_round == Some(true) {
             return;
         }
         // Went round already.
@@ -1544,9 +1545,9 @@ impl Rosier {
         let video =
             self.panes[ix].current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
         let p = &mut self.panes[ix];
-        let was = p.shuffle;
+        let was = p.shuffled();
         p.next_mode(video);
-        if p.shuffle != was {
+        if p.shuffled() != was {
             self.order_changed(ix, cx);
         }
         cx.notify();
@@ -1561,7 +1562,7 @@ impl Rosier {
         if p.video.is_some() {
             // It plays on as it is: started again it lost its tracks and
             // its A-B loop.
-            p.arrange(p.shuffle, &mut self.rng);
+            p.arrange(p.shuffled(), &mut self.rng);
         } else {
             self.reload_current(ix, cx);
         }

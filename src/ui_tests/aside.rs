@@ -270,7 +270,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     });
     h.update(|r, cx| {
         r.play_in_pane(1, i + 1, cx);
-        r.panes[1].shuffle = true;
+        r.panes[1].order = PlayOrder::Shuffle;
         let mut rng = crate::queue::Rng::of(3);
         r.panes[1].step(1, &mut rng);
         assert_eq!(r.panes[1].shuffle_back, [1]);
@@ -497,29 +497,29 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     let picked = |r: &Rosier| r.panes[1].tracks.iter().any(|t| Some(t.id) == audio && t.selected);
     assert!(ticked(&mut h, picked));
     let film = h.read(|r| r.panes[1].current());
-    let was = h.read(|r| r.panes[1].shuffle);
+    let was = h.read(|r| r.panes[1].shuffled());
     let mut orders = 0;
     while orders < 2 {
-        let before = h.read(|r| r.panes[1].shuffle);
+        let before = h.read(|r| r.panes[1].shuffled());
         h.update(|r, cx| r.cycle_play_order(1, cx));
-        orders += usize::from(h.read(|r| r.panes[1].shuffle) != before);
+        orders += usize::from(h.read(|r| r.panes[1].shuffled()) != before);
         h.settle();
         assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
         assert!(h.read(picked), "the track");
         assert_eq!(h.read(|r| (r.panes[1].ab, r.panes[1].current())), (Some((5.0, 15.0)), film));
     }
-    assert_eq!(h.read(|r| r.panes[1].shuffle), was);
+    assert_eq!(h.read(|r| r.panes[1].shuffled()), was);
     // Set in the pane beside it with the settings in sync too.
     h.update(|r, cx| {
         r.sync_settings = true;
         r.share_settings(cx);
-        r.panes[0].shuffle = !was;
+        r.panes[0].order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
         r.set_focus(0);
         r.share_settings(cx);
     });
     h.settle();
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
-    assert_eq!(h.read(|r| (r.panes[1].shuffle, r.panes[1].ab)), (!was, Some((5.0, 15.0))));
+    assert_eq!(h.read(|r| (r.panes[1].shuffled(), r.panes[1].ab)), (!was, Some((5.0, 15.0))));
     assert!(h.read(picked), "the track");
 }
 

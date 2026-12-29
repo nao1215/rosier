@@ -545,7 +545,7 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
     for (shuffled, layout) in [(false, None), (true, None), (false, Some(spread))] {
         h.update(|r, cx| {
             r.play_in_pane(0, book, cx);
-            r.panes[0].shuffle = shuffled;
+            r.panes[0].order = if shuffled { PlayOrder::Shuffle } else { PlayOrder::Loop };
         });
         let open = |r: &Rosier| r.panes[0].book.as_ref().is_some_and(|b| b.entry == book).then_some(());
         assert!(h.wait_for(open).is_some());
@@ -643,7 +643,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     h.keys("end");
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        p.stop_at_end = true;
+        p.order = PlayOrder::InOrder;
         p.auto_step_next = true;
         r.advance(0, 1, cx);
     });
@@ -1517,13 +1517,13 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
     h.update(|r, cx| {
         r.play_in_pane(0, list[0], cx);
         r.panes[0].open_list(list.clone(), 0);
-        r.panes[0].stop_at_end = true;
+        r.panes[0].order = PlayOrder::InOrder;
     });
     for vertical in [false, true] {
         h.update(|r, cx| {
             r.set_layout(0, Some(crate::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
             r.panes[0].open_list(list.clone(), 0);
-            (r.panes[0].paused, r.panes[0].stop_at_end) = (false, true);
+            (r.panes[0].paused, r.panes[0].order) = (false, PlayOrder::InOrder);
             r.load_current(0, cx);
         });
         let mut seen = vec![0];
@@ -2316,10 +2316,10 @@ fn shuffle_in_vertical_scroll_keeps_the_pages_in_a_random_order(cx: &mut TestApp
     let (list, on_screen) = h.read(|r| (r.panes[0].items.clone(), r.panes[0].current()));
     // Round and round, then in order, then shuffled.
     h.keys("r");
-    assert!(h.read(|r| r.panes[0].stop_at_end && r.panes[0].unshuffled.is_none()));
+    assert!(h.read(|r| r.panes[0].order == PlayOrder::InOrder && r.panes[0].unshuffled.is_none()));
     h.keys("r");
     let (items, pos, kept) = h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos, r.panes[0].unshuffled.clone()));
-    assert!(h.read(|r| r.panes[0].shuffle && !r.panes[0].steps_at_random()));
+    assert!(h.read(|r| r.panes[0].shuffled() && !r.panes[0].steps_at_random()));
     assert_eq!(kept.as_ref(), Some(&list), "the list's order kept to go back to");
     let mut sorted = items.clone();
     sorted.sort_unstable();
@@ -2330,7 +2330,7 @@ fn shuffle_in_vertical_scroll_keeps_the_pages_in_a_random_order(cx: &mut TestApp
     assert!(h.read(|r| r.strip_at(0)).is_some(), "still a column");
     // Round and round: the list's order again, on the same picture.
     h.keys("r");
-    assert!(h.read(|r| !r.panes[0].shuffle && !r.panes[0].stop_at_end && r.panes[0].unshuffled.is_none()));
+    assert!(h.read(|r| r.panes[0].order == PlayOrder::Loop && r.panes[0].unshuffled.is_none()));
     assert_eq!(h.read(|r| r.panes[0].items.clone()), list);
     assert_eq!(h.read(|r| r.panes[0].current()), on_screen);
     assert!(h.read(|r| r.strip_at(0)).is_some(), "the column again");
@@ -2423,7 +2423,7 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     assert!(h.wait_frame(0));
     let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
-        r.panes[0].shuffle = true;
+        r.panes[0].order = PlayOrder::Shuffle;
         r.set_layout(0, Some(two), cx);
     });
     assert_eq!(h.read(|r| (named(r), r.panes[0].pos)), ("b.png".into(), 0), "shuffled, the picture first");
@@ -2431,7 +2431,7 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        (p.shuffle, p.stop_at_end) = (false, true);
+        p.order = PlayOrder::InOrder;
         p.page = 2;
         p.auto_step_next = true;
         r.advance(0, 1, cx);
@@ -2490,7 +2490,7 @@ fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.lib.resume_page(a)), None, "read through");
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        (p.stop_at_end, p.auto_step_next) = (true, true);
+        (p.order, p.auto_step_next) = (PlayOrder::InOrder, true);
         r.advance(0, 1, cx);
     });
     h.settle();
@@ -2515,7 +2515,7 @@ fn shuffle_keeps_its_way_when_another_folder_gets_a_file(cx: &mut TestAppContext
     let first = h.wait_for(|r| r.lib.find(&root.join("zzz/0.jpg"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     let on = |h: &mut Harness| h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
-    h.update(|r, _| r.panes[0].shuffle = true);
+    h.update(|r, _| r.panes[0].order = PlayOrder::Shuffle);
     let mut seen = vec![on(&mut h)];
     for _ in 0..3 {
         h.update(|r, cx| r.advance(0, 1, cx));
@@ -2759,7 +2759,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     });
     h.settle();
     h.update(|r, cx| {
-        while !r.panes[0].shuffle {
+        while !r.panes[0].shuffled() {
             r.cycle_play_order(0, cx);
         }
     });
@@ -2856,7 +2856,7 @@ fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestApp
     assert_eq!(h.read(|r| r.panes[0].orig_page(r.panes[0].page)), 4);
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        (p.stop_at_end, p.shuffle, p.repeat_one, p.auto_step_next) = (true, false, false, true);
+        (p.order, p.auto_step_next) = (PlayOrder::InOrder, true);
         r.advance(0, 1, cx);
     });
     let last = |r: &Rosier| {

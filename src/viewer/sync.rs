@@ -6,6 +6,7 @@ use gpui::Context;
 use super::view_long;
 use crate::app::Rosier;
 use crate::i18n;
+use crate::prefs::PlayOrder;
 
 impl Rosier {
     /// Turns "Sync settings" on or off (in the layout menu, or E).
@@ -61,7 +62,7 @@ impl Rosier {
             let filled = p.current().is_some();
             // Pages side by side come in the new order (see
             // `cycle_play_order`).
-            if filled && before.shuffle != settings.shuffle {
+            if filled && (before.order == PlayOrder::Shuffle) != (settings.order == PlayOrder::Shuffle) {
                 self.order_changed(ix, cx);
             }
             if before.fit != settings.fit {

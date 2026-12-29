@@ -562,10 +562,10 @@ impl Rosier {
         let pane = &self.panes[ix];
         let shown = self.bar_visible(ix);
         let (order_icon, order_tip) = match pane.mode(pane.video.is_some()) {
-            crate::pane::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
-            crate::pane::PlayOrder::Shuffle => (Icon::Shuffle, "help.shuffle"),
-            crate::pane::PlayOrder::Loop => (Icon::Repeat, "help.order"),
-            crate::pane::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
+            crate::prefs::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
+            crate::prefs::PlayOrder::Shuffle => (Icon::Shuffle, "help.shuffle"),
+            crate::prefs::PlayOrder::Loop => (Icon::Repeat, "help.order"),
+            crate::prefs::PlayOrder::RepeatOne => (Icon::RepeatOne, "help.repeat-one"),
         };
         bar_toggle(shown, format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
             .on_click(cx.listener(move |this, _, _, cx| {

@@ -279,7 +279,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     four_panes(&mut h);
     let spread = crate::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
-        r.panes[1].shuffle = true;
+        r.panes[1].order = PlayOrder::Shuffle;
         r.set_layout(1, Some(spread), cx);
         r.set_focus(0);
     });
@@ -352,7 +352,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     let cur = h.read(|r| r.panes[1].current());
     assert_eq!(h.name(cur), "img_3.jpg");
-    assert_eq!(h.read(|r| (r.panes[1].shuffle, r.panes[1].speed)), (true, 1.5));
+    assert_eq!(h.read(|r| (r.panes[1].shuffled(), r.panes[1].speed)), (true, 1.5));
     assert!(h.read(|r| r.panes[1].paused), "nothing starts playing by itself");
     // In the library nothing is lost of it.
     h.keys("escape escape");

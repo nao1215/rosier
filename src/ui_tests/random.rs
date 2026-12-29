@@ -356,7 +356,7 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         // begins with.
         let column = p.book.is_none() && p.layout.is_some_and(|l| l.vertical);
         let list = listed(r, p);
-        let plays = !p.paused && !p.repeat_one && r.lib.entries[i].kind == Kind::Video;
+        let plays = !p.paused && p.order != PlayOrder::RepeatOne && r.lib.entries[i].kind == Kind::Video;
         let next = plays.then(|| list.iter().skip_while(|f| **f != file).nth(1).or(list.first()).cloned()).flatten();
         (comes && !column).then_some(Shown { file, page, list, next })
     };

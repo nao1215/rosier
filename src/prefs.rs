@@ -4,17 +4,24 @@
 
 use std::time::Duration;
 
+/// What the play order button steps through: in order stopping after the last,
+/// shuffled, round and round, and one again and again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayOrder {
+    /// The slideshow pauses at the last item, a video stays at its end.
+    InOrder,
+    Shuffle,
+    #[default]
+    Loop,
+    /// A video loops, a picture stays.
+    RepeatOne,
+}
+
 /// Settings of a pane that last between runs, shared by fresh panes and session
 /// defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanePreferences {
-    pub shuffle: bool,
-    /// The item on screen plays again and again (a video loops, a picture
-    /// stays) instead of the next following.
-    pub repeat_one: bool,
-    /// Stops after the last item instead of going round to the first (the
-    /// slideshow pauses, a video stays at its end).
-    pub stop_at_end: bool,
+    pub order: PlayOrder,
     pub lock_view: bool,
     pub fit: Fit,
     pub muted: bool,
@@ -34,9 +41,7 @@ pub const MAX_VOLUME: f64 = 150.0;
 impl Default for PanePreferences {
     fn default() -> Self {
         Self {
-            shuffle: false,
-            repeat_one: false,
-            stop_at_end: false,
+            order: PlayOrder::default(),
             lock_view: false,
             fit: Fit::Contain,
             muted: false,

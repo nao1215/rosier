@@ -497,7 +497,7 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.panes[0].playing()));
     // R goes round and round, in order, then shuffled.
     h.keys("s r r");
-    assert!(h.read(|r| !r.panes[0].slideshow && r.panes[0].shuffle));
+    assert!(h.read(|r| !r.panes[0].slideshow && r.panes[0].shuffled()));
     // Volume keys are a video's: over a picture they leave it alone (a
     // video's steps of 5 are checked with the videos).
     h.keys("up up down");
@@ -505,7 +505,7 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     // A due slide moves on with the clock.
     h.update(|r, cx| {
         let p = &mut r.panes[0];
-        p.shuffle = false;
+        p.order = PlayOrder::Loop;
         p.play_pause();
         p.interval = Duration::ZERO;
         r.tick(cx);

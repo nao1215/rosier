@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Orientation, Scope, SortBy};
-use crate::prefs::{Background, FirstView, Fit, MAX_VOLUME, PanePreferences, Settings, TileMotion, clamp_interval};
+use crate::prefs::{
+    Background, FirstView, Fit, MAX_VOLUME, PanePreferences, PlayOrder, Settings, TileMotion, clamp_interval,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -453,12 +455,12 @@ impl PaneState {
             put("listed", "1");
         }
         let p = &self.preferences;
-        put("shuffle", if p.shuffle { "1" } else { "0" });
-        if p.repeat_one {
-            put("repeat-one", "1");
-        }
-        if p.stop_at_end {
-            put("stop-at-end", "1");
+        // Each order on a line of its own, as older versions read them.
+        put("shuffle", if p.order == PlayOrder::Shuffle { "1" } else { "0" });
+        match p.order {
+            PlayOrder::RepeatOne => put("repeat-one", "1"),
+            PlayOrder::InOrder => put("stop-at-end", "1"),
+            PlayOrder::Shuffle | PlayOrder::Loop => {}
         }
         if p.muted {
             put("muted", "1");
@@ -483,9 +485,10 @@ impl PaneState {
             "muted" => p.muted = v == "1",
             "fit" => p.fit = Fit::from_key(v).unwrap_or(p.fit),
             "lock-view" => p.lock_view = v == "1",
-            "shuffle" => p.shuffle = v == "1",
-            "repeat-one" => p.repeat_one = v == "1",
-            "stop-at-end" => p.stop_at_end = v == "1",
+            // Older versions wrote more than one of these, of which the first counts.
+            "shuffle" if v == "1" => p.order = PlayOrder::Shuffle,
+            "repeat-one" if v == "1" && p.order == PlayOrder::Loop => p.order = PlayOrder::RepeatOne,
+            "stop-at-end" if v == "1" && p.order == PlayOrder::Loop => p.order = PlayOrder::InOrder,
             "interval" => p.interval = v.parse().map_or(p.interval, clamp_interval),
             "volume" => p.volume = v.parse().map_or(p.volume, |v: f64| v.clamp(0.0, MAX_VOLUME)),
             "speed" => p.speed = v.parse().map_or(p.speed, |v: f64| v.clamp(0.25, 4.0)),
@@ -537,9 +540,7 @@ mod tests {
         let parsed = Session::parse("pane favorites\n", base());
         assert_eq!(parsed.panes[0].as_ref().unwrap().preferences, pane.preferences());
         let preferences = PanePreferences {
-            shuffle: true,
-            repeat_one: false,
-            stop_at_end: false,
+            order: PlayOrder::Shuffle,
             lock_view: true,
             fit: Fit::Actual,
             muted: true,
@@ -615,9 +616,7 @@ mod tests {
                     file: Some("/pics/trip 2026/a b.jpg".into()),
                     listed: true,
                     preferences: PanePreferences {
-                        shuffle: true,
-                        repeat_one: false,
-                        stop_at_end: false,
+                        order: PlayOrder::Shuffle,
                         lock_view: true,
                         fit: Fit::Cover,
                         muted: true,
@@ -734,15 +733,17 @@ mod tests {
     }
 
     #[test]
-    fn repeat_one_and_stop_at_end_come_back() {
+    fn the_play_order_comes_back() {
         let read = |line: &str| {
             let s = Session::parse(&format!("pane favorites\n{line}\n"), base());
             let p = s.panes[0].as_ref().unwrap().preferences;
-            (p.repeat_one, p.stop_at_end)
+            p.order
         };
-        assert_eq!(read("repeat-one 1"), (true, false));
-        assert_eq!(read("stop-at-end 1"), (false, true));
-        assert_eq!(read("repeat-one 0\nstop-at-end 0"), (false, false));
+        assert_eq!(read("repeat-one 1"), PlayOrder::RepeatOne);
+        assert_eq!(read("stop-at-end 1"), PlayOrder::InOrder);
+        assert_eq!(read("repeat-one 0\nstop-at-end 0"), PlayOrder::Loop);
+        assert_eq!(read("shuffle 1\nstop-at-end 1"), PlayOrder::Shuffle);
+        assert_eq!(read("shuffle 0\nrepeat-one 1\nstop-at-end 1"), PlayOrder::RepeatOne);
     }
 
     #[test]
