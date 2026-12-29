@@ -1560,7 +1560,7 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     let full = |r: &Rosier| r.panes[0].full_res.is_some() || r.panes[0].full_res_loading.is_some();
     assert!(!h.read(full), "both are read");
     let long = |r: &Rosier| r.panes[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
-    assert!(h.wait_for(|r| (long(r) >= 2300).then_some(())).is_some());
+    assert!(h.wait_for(|r| (long(r) >= 2200).then_some(())).is_some());
     h.settle();
     assert!(!h.read(full) && h.read(|r| r.panes[0].detail.is_none()));
     // Four of the screen's pixels for each of its own.

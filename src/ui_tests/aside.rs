@@ -646,7 +646,8 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     // Read to the end, as what that finds takes the place of the marks here.
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.indexing)).unwrap();
     let id = h.read(|r| r.lib.entries[i].id);
-    let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 5, finished: true };
+    // Its one page may be counted meanwhile.
+    let read = crate::db::Watch { duration: Some(1.0), position: 0.0, at: 5, finished: true };
     h.update(|r, _| r.lib.watch.insert(id, read));
     let later = crate::db::Watch { position: 4.0, at: 9, ..read };
     saved(&mut h, |c| crate::db::set_position(c, id, &later).unwrap());

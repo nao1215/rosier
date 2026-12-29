@@ -226,8 +226,9 @@ impl Rosier {
     fn let_go_of_looked(&mut self, files: &[PathBuf]) {
         // Folders opened from outside are kept while a pane shows one. The
         // others go, or each one opened would stay till rosier quits. Not
-        // the pane the file waiting to open goes to, which shows it next.
-        let into: Vec<usize> = self.opening.iter().map(|o| o.pane).collect();
+        // the pane the file waiting to open goes to, which shows it next. What was dropped
+        // and is still looked at may be nothing to open.
+        let into: Vec<usize> = self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
             .panes
             .iter()
