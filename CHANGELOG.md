@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-29
+
 ### Added
 
 - Stars, favorites and hiding go to all the files you choose in the library with Ctrl (Command on macOS) + click and Shift + click. A row over the tiles has buttons for them, and Ctrl+1 to 5 and F do the same.
@@ -1093,7 +1095,8 @@ Thanks to @s10 for reporting #233 and #296, and the drive problem in #289.
 - The interface in 11 languages.
 - Builds for Linux, Windows and macOS.
 
-[Unreleased]: https://github.com/nao1215/rosier/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/nao1215/rosier/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/nao1215/rosier/compare/v0.25.2...v0.26.0
 [0.25.2]: https://github.com/nao1215/rosier/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/nao1215/rosier/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/nao1215/rosier/compare/v0.24.0...v0.25.0
