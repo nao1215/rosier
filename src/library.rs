@@ -848,7 +848,16 @@ impl Library {
     /// Follows what a scan changed in the database, for what is kept by path of
     /// the files renamed, and for what was kept of those replaced or edited.
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
-        // Renamed first, as in the database: a file renamed in case and made
+        let forget = |lib: &mut Self, p: &Path| {
+            crate::turn::forget(p);
+            lib.bookmarks.set(p, None);
+            lib.crops.set(p, None);
+        };
+        // A file moved to where a deleted one was has only its own.
+        let moved_to: HashSet<&PathBuf> = stats.renamed.iter().map(|(_, to)| to).collect();
+        let (under, anew): (Vec<_>, Vec<_>) = stats.replaced.iter().partition(|p| moved_to.contains(p));
+        under.into_iter().for_each(|p| forget(self, p));
+        // Renamed next, as in the database: a file renamed in case and made
         // anew is new.
         // A large folder may be what was renamed.
         let opened: HashSet<PathBuf> = self.recent.paths().map(PathBuf::from).collect();
@@ -867,11 +876,7 @@ impl Library {
             self.recent.rename(from, to);
             self.layouts.rename(from, to);
         }
-        for p in &stats.replaced {
-            crate::turn::forget(p);
-            self.bookmarks.set(p, None);
-            self.crops.set(p, None);
-        }
+        anew.into_iter().for_each(|p| forget(self, p));
         // A new file under a deleted one's name may have its id: it starts
         // without the old one's marks.
         self.forget_ids(&stats.replaced_ids);
@@ -2047,6 +2052,18 @@ pub(crate) mod tests {
         for n in ["Old.cbz", "same.cbz"] {
             crate::turn::forget(&path(n));
         }
+        // One moved to where another was, deleted before, has nothing of that.
+        lib.bookmarks.extend([(path("there.cbz"), Default::default())]);
+        crate::turn::turn(&path("there.cbz"), 1);
+        crate::turn::turn(&path("moves.cbz"), 2);
+        lib.apply_sync(&crate::db::SyncStats {
+            replaced: vec![path("there.cbz")],
+            renamed: vec![(path("moves.cbz"), path("there.cbz"))],
+            ..Default::default()
+        });
+        assert!(!lib.bookmarks.contains_key(&path("there.cbz")));
+        assert_eq!(crate::turn::of(&path("there.cbz")), 2, "its own");
+        crate::turn::forget(&path("there.cbz"));
     }
 
     /// A favorite given stars keeps its place among the favorites when the

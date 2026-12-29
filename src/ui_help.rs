@@ -26,16 +26,11 @@ const BROWSE: &[Group] = &[
             (&["Ctrl", "F"], "help.search"),
         ],
     ),
-    ("help.choosing", &[(&["Ctrl", "Click"], "help.choose"), (&["Shift", "Click"], "help.choose-range")]),
     (
-        "help.marks",
-        &[
-            (&["F"], "help.fav"),
-            (&["Ctrl", "1–5"], "help.rate"),
-            (&["T"], "side.tags"),
-            (&["Ctrl", "Z"], "help.unhide"),
-        ],
+        "help.choosing",
+        &[(&["Ctrl", "Click"], "help.choose"), (&["Shift", "Click"], "help.choose-range"), (&["Esc"], "chosen.none")],
     ),
+    ("help.marks", &[(&["F"], "help.fav"), (&["Ctrl", "1–5"], "help.rate"), (&["T"], "side.tags")]),
     (
         "help.view",
         &[
@@ -106,6 +101,7 @@ const ANIMATION: Group = (
         (&["Space"], "help.playpause"),
         (&[",", "."], "help.frame"),
         (&["<", ">"], "help.speed-of-animation"),
+        (&["S"], "help.slideshow"),
         (&["−", "+"], "help.interval"),
         (&["R"], "help.playorder"),
     ],
@@ -165,7 +161,6 @@ const VIDEO: &[Group] = &[
             (&["Ctrl", "R"], "help.turn"),
             (&["Shift", "H"], "fit.mirror"),
             (&["V"], "help.sphere"),
-            (&["O"], "help.clipping"),
             (&["I"], "help.info"),
         ],
     ),
@@ -294,7 +289,20 @@ impl Rosier {
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
         match self.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
-            Screen::Browse => named(BROWSE),
+            Screen::Browse => {
+                let mut groups = named(BROWSE);
+                // The lists of boards and scenes have no files to choose or mark.
+                if matches!(self.scope, crate::library::Scope::Boards | crate::library::Scope::Scenes) {
+                    let of_files = |row: &Row| {
+                        let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
+                        let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");
+                        of_choosing || of_marks || matches!(row.1, "help.page" | "help.tiles")
+                    };
+                    groups.iter_mut().for_each(|(_, rows)| rows.retain(|row| !of_files(row)));
+                    groups.retain(|(_, rows)| !rows.is_empty());
+                }
+                groups
+            }
             Screen::Split => {
                 let pane = self.panes.get(self.focused);
                 let video = pane.is_some_and(|p| p.video.is_some());
@@ -319,20 +327,33 @@ impl Rosier {
         let f = self.focused;
         let pane = self.panes.get(f);
         let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
+        let layout = pane.and_then(|p| p.layout);
+        let animation = pane.is_some_and(crate::pane::Pane::is_animation);
+        let round = pane.is_some_and(|p| p.sphere.is_some());
+        let column = self.strip_at(f).is_some();
         // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
         let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(f);
         let label = match label {
             "help.turn" | "fit.mirror" if !self.turns_here(f) => return None,
-            "help.shift" | "help.bookmark" if !book => return None,
+            "help.bookmark" if !book => return None,
+            "help.shift" if !(book && layout.is_some_and(|l| l.spread && !l.vertical)) => return None,
+            "help.hide" | "help.unhide" if book => return None,
+            "help.sphere" if book || layout.is_some() => return None,
+            "help.magnify" if animation || round => return None,
+            "help.clipping" if animation || column => return None,
+            "help.scroll" | "help.zoomreset" if column != (label == "help.scroll") => return None,
             "help.scene-video" if !scenes => return None,
             // Scenes are stepped through as chapters are.
-            "help.chapter" if scenes => "help.scene",
+            "help.chapter" | "help.prevnextfile" | "help.prevnext" if scenes => "help.scene",
             "help.prevnext" if zooms && keys == ["Wheel"] => "help.zoom",
             "help.zoom" if zooms => "help.prevnext",
+            // In vertical scroll they move by a screen, and Ctrl + wheel makes the column
+            // wider.
+            "help.prevnext" if column && keys == ["Wheel"] => "help.scroll",
+            "help.prevnext" if column => "help.page",
+            "help.zoom" if column => "help.colwidth",
             // Read right to left, Left is the next page.
             "help.prevnext" if keys == ["←", "→"] && self.reads_rtl(f) => "help.rtlturn",
-            // In vertical scroll, Ctrl + wheel makes the column wider.
-            "help.zoom" if self.strip_at(f).is_some() => "help.colwidth",
             label => label,
         };
         Some((keys, label))

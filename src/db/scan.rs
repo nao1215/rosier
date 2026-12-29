@@ -395,6 +395,10 @@ fn moved_here(conn: &Connection, src: &Source, e: &Entry) -> Result<bool> {
     let Some(old) = moves.files.remove(&e.path) else { return Ok(false) };
     let (id, _, _) = known[&old];
     all_or_nothing(conn, || {
+        // One deleted there before gives way to it, as in a scan.
+        if let Some((gone, ..)) = known.get(path_blob(&e.path)) {
+            super::forget_replaced(conn, *gone, &e.path)?;
+        }
         rename_file(conn, src, id, &blob_path(old), &e.path)?;
         // The version of a comic in volumes has their names in it.
         conn.execute(
@@ -592,6 +596,7 @@ fn note_found(
         {
             if let Some((id, ..)) = found {
                 super::forget_replaced(tx, id, &e.path)?;
+                stats.replaced.push(e.path.clone());
                 stats.replaced_ids.push(id);
             }
             let from = blob_path(old.clone());
@@ -899,8 +904,15 @@ mod tests {
         std::fs::remove_file(root.join("B/photo.jpg")).unwrap();
         sync_source(&mut c, &src).unwrap();
         std::fs::rename(root.join("A/photo.jpg"), root.join("B/photo.jpg")).unwrap();
+        // Opened from outside before a scan finds it, or found by one.
+        let tx = c.transaction().unwrap();
+        add_file_with(&tx, &root.join("B/photo.jpg"), false).unwrap();
+        assert_eq!(id(&tx, "B/photo.jpg"), Some(moves));
+        assert_eq!(crate::db::ratings(&tx).unwrap(), HashMap::from([(moves, 5)]));
+        drop(tx);
         let stats = sync_source(&mut c, &src).unwrap();
         assert_eq!((stats.renamed.len(), stats.added), (1, 0), "{stats:?}");
+        assert_eq!(stats.replaced, [root.join("B/photo.jpg")]);
         assert_eq!(id(&c, "B/photo.jpg"), Some(moves));
         assert_eq!(crate::db::ratings(&c).unwrap(), HashMap::from([(moves, 5)]));
     }

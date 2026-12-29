@@ -1299,6 +1299,36 @@ fn book_view_shows_a_folder_two_pictures_at_a_time(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].layout), None);
 }
 
+/// The shortcut sheet has the keys that do something in the view on screen, and says
+/// what they do there.
+#[gpui::test]
+fn the_shortcuts_are_those_of_the_view(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let dir = h._dir.0.join("Pictures/comics");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("vol.cbz");
+    comic(&path, (1..=7).map(|_| png(60, 90, 90)));
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    let labels =
+        |h: &mut Harness| h.read(|r| r.help_groups().into_iter().flat_map(|(_, rows)| rows).map(|r| r.1).collect());
+    let has = |labels: &Vec<&str>, of: &[&str]| of.iter().map(|l| labels.contains(l)).collect::<Vec<_>>();
+    let changing = ["help.scroll", "help.page", "help.zoomreset", "help.hide", "help.shift", "help.bookmark"];
+    open_named(&mut h, "img_2.jpg");
+    assert!(h.wait_frame(0));
+    assert_eq!(has(&labels(&mut h), &changing), [false, false, true, true, false, false], "a picture");
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    let layout = |spread, vertical| crate::book::Layout { spread, vertical, ..Default::default() };
+    h.update(|r, cx| r.set_layout(0, Some(layout(true, false)), cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(has(&labels(&mut h), &changing), [false, false, true, false, true, true], "two pages");
+    h.update(|r, cx| r.set_layout(0, Some(layout(false, true)), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].strip.is_empty()).then_some(())).is_some());
+    assert_eq!(has(&labels(&mut h), &changing), [true, true, false, false, false, true], "a column");
+}
+
 /// A pinch on a touchpad comes as many small steps. Over a picture they add
 /// up to a zoom around the pointer, from fit too, and over the library to
 /// larger tiles. In vertical scroll the column grows.

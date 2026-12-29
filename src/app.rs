@@ -1431,8 +1431,8 @@ impl Rosier {
             });
         // A book tile under the resting pointer, before its first page
         // shows: a shot taken then would have the still cover or the page,
-        // depending on the moment.
-        let flip_pending = self.tile_hovered.is_some_and(|i| {
+        // depending on the moment. It flips once the pointer has moved.
+        let flip_pending = self.tile_hovered.filter(|_| self.pointer_moved).is_some_and(|i| {
             (self.screen == Screen::Browse || self.recent_flips(i)) && {
                 self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
             }
