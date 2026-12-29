@@ -927,8 +927,10 @@ impl Rosier {
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
             if self.selected == self.shown.first().copied() {
+                let first = self.selected;
                 self.recompute_shown();
                 self.selected = self.shown.first().copied();
+                self.selected_first |= self.selected != first;
             } else {
                 self.reshow();
             }

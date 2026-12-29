@@ -1401,6 +1401,9 @@ impl Rosier {
         {
             p.shown_at = Instant::now();
         }
+        if let Some(generation) = self.tagging.ended.take_if(|_| self.tagging.open.is_none()) {
+            self.on_video(generation, crate::video::Msg::Ended, cx);
+        }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =
             (0..self.panes.len()).filter(|&i| self.panes[i].slide_due() && self.mark_ready(i)).collect();
@@ -2240,7 +2243,11 @@ impl Rosier {
         if matches!(msg, Msg::Ended | Msg::Failed) {
             self.let_go_of_seek_bar(ix);
         }
+        let tagged = self.pane_tags_open(ix);
         let pane = &mut self.panes[ix];
+        if matches!(msg, Msg::Frame { .. }) {
+            self.tagging.ended.take_if(|ended| *ended == pane.generation);
+        }
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
             let volume = format!("vol-{ix}");
@@ -2291,6 +2298,12 @@ impl Rosier {
                     self.refresh_glass(ix, cx);
                 }
                 cx.notify();
+                true
+            }
+            // The next one would close the tags, with what is written in them.
+            Msg::Ended if tagged => {
+                self.tagging.ended = Some(pane.generation);
+                // It may be sought back and play on.
                 true
             }
             Msg::Ended => {

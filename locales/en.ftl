@@ -21,7 +21,7 @@ side-favorites = Favorites
 side-boards = Boards
 side-scenes = Scenes
 scenes-all = Whole library
-scenes-none = Videos with an A-B loop or a part watched often show up here
+scenes-none = No scenes to show yet
 scenes-count = { $count ->
     [one] { $n } scene
    *[other] { $n } scenes

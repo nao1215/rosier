@@ -21,7 +21,7 @@ side-favorites = Favoritos
 side-boards = Tableros
 side-scenes = Escenas
 scenes-all = Toda la biblioteca
-scenes-none = Aquí aparecen los vídeos con un bucle A-B o una parte vista a menudo
+scenes-none = Aún no hay escenas
 scenes-count = { $count ->
     [one] { $n } escena
    *[other] { $n } escenas

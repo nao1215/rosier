@@ -167,8 +167,10 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
         let at = h.read(|r| r.selected);
         h.update(|r, cx| {
             r.lib.shapes.insert(r.lib.entries[first].id, shape);
+            r.selected_first = false;
             r.list_sizes(true, cx);
         });
+        assert_eq!(h.read(|r| r.selected_first), !moved, "nobody chose the first one that came in");
         assert_eq!(h.read(|r| r.selected), if moved { at } else { Some(first) });
     }
 }
