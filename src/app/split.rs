@@ -132,6 +132,11 @@ impl SetAside {
         }
     }
 
+    /// Has a video wait when the pane is back.
+    pub(crate) fn pause(&mut self) {
+        self.pane.paused = true;
+    }
+
     /// See `Queue::take_in`.
     pub(super) fn take_in(&mut self, list: &[usize]) {
         self.pane.take_in(list);

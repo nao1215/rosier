@@ -161,3 +161,20 @@ fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_rating(1, 3, cx));
     assert_eq!(stars(&mut h), (3, 3));
 }
+
+/// The same for any photo of a burst, not only the one its tile shows.
+#[gpui::test]
+fn a_jpeg_of_a_burst_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
+    let at = |s: u8| ["2025:03:01 10:00:00", "2025:03:01 10:00:01", "2025:03:01 10:00:02"][usize::from(s)];
+    let mut h = taken(cx, &[("DSC_1.JPG", at(0)), ("DSC_2.CR2", at(1)), ("DSC_2.JPG", at(1)), ("DSC_3.JPG", at(2))]);
+    let find = |h: &mut Harness, name: &str| {
+        h.read(|r| (0..4).find(|&i| r.lib.path(i).unwrap().file_name().unwrap() == name).unwrap())
+    };
+    let (raw, jpeg) = (find(&mut h, "DSC_2.CR2"), find(&mut h, "DSC_2.JPG"));
+    let search = h.read(|r| r.search.clone());
+    h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(".jpg", cx)));
+    h.settle();
+    assert_eq!(names(&mut h, |r| r.shown.clone()), ["DSC_1.JPG"]);
+    h.update(|r, cx| r.set_rating(jpeg, 1, cx));
+    assert_eq!(h.read(|r| (r.lib.rating(raw), r.lib.rating(jpeg))), (0, 1));
+}

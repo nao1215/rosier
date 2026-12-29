@@ -137,14 +137,24 @@ impl ReadAgain {
                     total.replaced.push(w.path.clone());
                 }
             }
-            // Those the other rosier found renamed in case take along what is
-            // kept here by path. Saved under the old name, it was lost.
+            // Those the other rosier found renamed take along what is kept here by
+            // path. Saved under the old name, it was lost.
             let known: HashSet<PathBuf> = total.renamed.iter().map(|(_, to)| to.clone()).collect();
-            let renamed = items.iter().filter(|e| !known.contains(&e.path)).filter_map(|e| {
-                let was = was.get(&e.id).filter(|w| w.path != e.path && db::same_but_case(&w.path, &e.path))?;
+            let renamed = items.iter().filter(|e| crate::library::kept(e.id) && !known.contains(&e.path));
+            let renamed = renamed.filter_map(|e| {
+                let same = |w: &&&Entry| w.same_version(e) || db::same_but_case(&w.path, &e.path);
+                let was = was.get(&e.id).filter(|w| w.path != e.path).filter(same)?;
                 Some((was.path.clone(), e.path.clone()))
             });
-            total.renamed.extend(renamed);
+            let (in_case, moved): (Vec<_>, Vec<_>) = renamed.partition(|(from, to)| db::same_but_case(from, to));
+            for folder in in_case.iter().flat_map(|(from, to)| db::folders_in_case(from, to)) {
+                let folder = (folder.0.to_path_buf(), folder.1.to_path_buf());
+                if !total.renamed_folders.contains(&folder) {
+                    total.renamed_folders.push(folder);
+                }
+            }
+            total.renamed_folders.extend(db::folders_moved(&moved, entries.iter().map(|e| e.path.as_path())));
+            total.renamed.extend(in_case.into_iter().chain(moved));
             let index = Index::build(&sources, crate::library::with_visit(items, looking.entries()));
             Some((index, stamp, hidden))
         };
@@ -256,9 +266,10 @@ impl Rosier {
         if let Some(hidden) = &mut self.just_hidden {
             hidden.renamed(&total.renamed);
         }
-        for (from, to) in total.renamed.iter().flat_map(|(from, to)| crate::recent::renamed_folders(from, to)) {
-            self.kept_in_private.iter_mut().filter(|k| *k == from).for_each(|k| *k = to.to_path_buf());
+        for (from, to) in &total.renamed_folders {
+            self.kept_in_private.iter_mut().filter(|k| *k == from).for_each(|k| k.clone_from(to));
         }
+        self.follow_folders(&total.renamed_folders);
         // The A and B marks were in the video written over.
         for p in &mut self.panes {
             let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);

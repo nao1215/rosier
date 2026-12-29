@@ -302,7 +302,8 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     });
     let path = h.read(|r| r.lib.entries.iter().find(|e| e.kind == crate::media::Kind::Book).unwrap().path.clone());
     let other = path.with_file_name("zz_next.cbz");
-    std::fs::rename(&path, &other).unwrap();
+    comic(&other, (1..=5).map(|k| png(50, 70, k * 20)));
+    std::fs::remove_file(&path).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&other).and(r.lib.find(&path).is_none().then_some(()))).is_some());
     h.keys("2");

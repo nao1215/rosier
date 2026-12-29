@@ -681,6 +681,9 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.book_bookmarks(0).cloned()), Some([1].into_iter().collect()));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(1), "the book's own page");
+    // The counter and the list of bookmarks number the pages alike.
+    let number = |h: &mut Harness, page: usize| h.read(|r| r.panes[0].number_of(page));
+    assert_eq!([0, 1, 2, 3].map(|page| number(&mut h, page)), [1, 2, 4, 5]);
     // Whole again: still on page 2, still bookmarked.
     h.update(|r, cx| r.toggle_split_wide(cx));
     assert_eq!((pages(&mut h), h.read(|r| r.panes[0].page)), (Some(4), 1));
@@ -711,9 +714,12 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_page(0, 2, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), Some(2), "the last page, half read");
+    // Taken off Continue there, its other half still ends it.
+    h.update(|r, cx| r.drop_from_continue(i, cx));
     h.update(|r, cx| r.go_to_page(0, 3, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.lib.resume_page(i)), None, "read through");
+    assert!(super::aside::ticked(&mut h, |r| r.lib.is_finished(i)));
 }
 
 /// "Crop margins" shows a book's pages without their plain border, and

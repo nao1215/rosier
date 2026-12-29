@@ -232,6 +232,34 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.panes[0].items.len()), 2);
 }
 
+/// Favorites opened with only the wide pictures shown take in no tall one after a restart either.
+#[gpui::test]
+fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let find = |h: &mut Harness, name: &str| h.wait_for(|r| r.lib.find(&root.join(name))).unwrap();
+    let wide = find(&mut h, "img_1.jpg");
+    h.update(|r, cx| {
+        r.toggle_favorite(wide, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.orientation = crate::library::Orientation::Wide;
+        r.recompute_shown();
+        r.read_shapes(cx);
+    });
+    // Once its shape is read.
+    let listed = |r: &Rosier| (r.shown == [wide] && !r.reading.shapes).then_some(());
+    assert!(h.wait_for(listed).is_some());
+    h.settle();
+    h.update(|r, cx| r.open(wide, cx));
+    assert!(h.wait_frame(0));
+    let mut h = h.restart(cx);
+    h.settle();
+    let tall = find(&mut h, "day2/late.jpg");
+    assert!(h.wait_for(|r| (r.panes[0].items == [wide]).then_some(())).is_some());
+    h.update(|r, cx| r.toggle_favorite(tall, cx));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), [wide]);
+}
+
 /// A hidden picture opened from the file manager stays on screen as other files come
 /// into the library.
 #[gpui::test]

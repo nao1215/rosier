@@ -861,12 +861,13 @@ impl Library {
             self.recent.rename(from, to);
             self.bookmarks.rename(from, to);
             self.layouts.rename(from, to);
-            // A folder read as pages has one too.
-            for (from, to) in crate::recent::renamed_folders(from, to) {
-                self.layouts.rename(from, to);
-            }
             self.crops.rename(from, to);
             self.shifts.rename(from, to);
+        }
+        // A folder read as pages has a layout too.
+        for (from, to) in &stats.renamed_folders {
+            self.recent.rename(from, to);
+            self.layouts.rename(from, to);
         }
         for p in &stats.replaced {
             crate::turn::forget(p);
@@ -1077,10 +1078,10 @@ impl Library {
         at.is_some_and(|i| !self.entries[i].same_version(e))
     }
 
-    /// As `unchanged`, also under a name that changed in case only. It is for
+    /// As `unchanged`, also under a name it was given since. It is for
     /// what was read already, as a read under way can fail under the old name.
     pub fn same_file(&self, e: &Entry) -> Option<usize> {
-        self.find(&e.path).or_else(|| self.case_renamed(e)).filter(|&i| self.entries[i].same_version(e))
+        self.find(&e.path).or_else(|| self.renamed(e)).filter(|&i| self.entries[i].same_version(e))
     }
 
     /// As `unchanged`, for what is kept by id. The file must still have the id
@@ -1093,14 +1094,14 @@ impl Library {
     ///
     /// It is found by its id, in one step. The path is compared too, as an id
     /// can go to another file, and is searched for when it does not match. A
-    /// file renamed in case only (Photo.jpg to PHOTO.jpg) kept its id.
+    /// renamed or moved file kept its id.
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
         let same_id = self.find_id(was.id);
         same_id
             .filter(|&k| self.entries[k].path == was.path)
             .or_else(|| self.find(&was.path))
-            .or_else(|| self.case_renamed(was))
+            .or_else(|| self.renamed(was))
     }
 
     /// The same, and where a JPEG went that stood for its RAW file, that one.
@@ -1113,10 +1114,11 @@ impl Library {
         })
     }
 
-    /// Where `was` is if its name changed in case only, which keeps its id.
-    fn case_renamed(&self, was: &Entry) -> Option<usize> {
-        let fold = |p: &Path| p.to_string_lossy().to_lowercase();
-        self.find_id(was.id).filter(|&k| fold(&self.entries[k].path) == fold(&was.path))
+    /// Where `was` is under another name, for which it kept its id. In case only, it may
+    /// have been written over as well.
+    fn renamed(&self, was: &Entry) -> Option<usize> {
+        let same = |now: &Entry| now.same_version(was) || crate::db::same_but_case(&now.path, &was.path);
+        self.find_id(was.id).filter(|&k| same(&self.entries[k]))
     }
 
     /// Index of the entry with item id `id`, if it is in the library.
@@ -2041,12 +2043,12 @@ pub(crate) mod tests {
         assert_eq!(lib.favorites, vec![1, 3, 5, 4, -1]);
     }
 
-    /// Photo.jpg renamed PHOTO.jpg kept its id, and is the same file. Another
-    /// file under the id is not.
+    /// A renamed file kept its id, and is the same file. Another file under the id is
+    /// not.
     #[test]
-    fn a_file_renamed_in_case_only_is_followed() {
+    fn a_renamed_file_is_followed() {
         let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
-        let old = vec![entry(1, "/a/Photo.jpg", Kind::Image, 1, 1), entry(2, "/a/z.jpg", Kind::Image, 1, 1)];
+        let old = vec![entry(1, "/a/Photo.jpg", Kind::Image, 1, 1), entry(2, "/a/z.jpg", Kind::Image, 1, 2)];
         let mut lib = Library::default();
         let now = vec![entry(2, "/a/0.jpg", Kind::Image, 1, 1), entry(1, "/a/PHOTO.jpg", Kind::Image, 1, 1)];
         lib.replace(sources.clone(), Index::build(&sources, now), vec![], vec![]);

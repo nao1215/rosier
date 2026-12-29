@@ -1915,6 +1915,9 @@ impl Rosier {
             p.items.iter().any(|&k| self.lib.is_hidden(k) && !self.shown.contains(&self.stacks.tile_of(k)))
         };
         let there = there && !self.panes.iter().any(|p| p.listed && hidden(p));
+        // Nor one that left the list since (its stars, say), which the pane still goes through.
+        let there =
+            there && self.panes.get(self.focused).is_none_or(|p| !p.listed || p.given || self.goes_through_shown(p));
         if there && self.pip.is_none() && !self.pick_asked && self.left_at.as_ref().is_some_and(as_left) {
             // Chosen after what was dropped and is still looked at, as in `play`.
             self.opening.retain(|o| o.pane != self.focused);
@@ -1923,6 +1926,11 @@ impl Rosier {
         }
         let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
+    }
+
+    /// Whether pane `p` goes through what the library lists now.
+    fn goes_through_shown(&self, p: &Pane) -> bool {
+        p.goes_through(&self.stacks.opened(&self.shown))
     }
 
     /// What picks and orders the tiles of the library now.

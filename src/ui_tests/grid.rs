@@ -1180,6 +1180,45 @@ fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.panes[0].current()), Some(third));
 }
 
+/// A picture whose stars went is not gone through any more when the one beside it is opened
+/// again from the rated ones.
+#[gpui::test]
+fn a_rated_picture_opened_again_goes_through_the_rated_ones(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
+    h.update(|r, cx| {
+        r.set_rating(a, 5, cx);
+        r.set_rating(b, 5, cx);
+        r.set_scope(Scope::Rated, cx);
+        r.open(a, cx);
+    });
+    assert!(h.wait_frame(0));
+    h.keys("escape");
+    h.update(|r, cx| r.set_rating(b, 0, cx));
+    h.settle();
+    assert_eq!(h.read(|r| r.shown.clone()), [a]);
+    h.update(|r, cx| r.open(a, cx));
+    assert!(h.wait_frame(0));
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), [a]);
+}
+
+/// A hidden picture made a favorite does not come into a pane that goes through the favorites.
+#[gpui::test]
+fn a_hidden_favorite_stays_out_of_the_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
+    h.update(|r, cx| {
+        r.toggle_hidden(b, cx);
+        r.toggle_favorite(a, cx);
+        r.set_scope(Scope::Favorites, cx);
+        r.open(a, cx);
+        r.toggle_favorite(b, cx);
+    });
+    assert_eq!(h.read(|r| r.panes[0].items.clone()), [a]);
+}
+
 /// Opened from the favorites with a search on, the pane takes in only a new favorite that
 /// the search finds.
 #[gpui::test]

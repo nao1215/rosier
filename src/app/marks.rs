@@ -39,14 +39,14 @@ pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) 
 }
 
 /// Whether item `id`, taken off Continue watching at a place kept in `dropped`,
-/// still stands there at `at` (within a second, or on the same page).
+/// still stands there at `at`, not `apart` from it (a second, or half a page).
 ///
 /// Its place is not noted again while it does. Once it moved on, it counts
 /// again and the kept place is let go.
-pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64) -> bool {
+pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apart: f64) -> bool {
     let Some(id) = id else { return false };
     let Some(&kept) = dropped.get(&id) else { return false };
-    if (at - kept).abs() < 1.0 {
+    if (at - kept).abs() < apart {
         return true;
     }
     dropped.remove(&id);
@@ -82,7 +82,7 @@ pub(super) fn note_place(
         return None;
     }
     p.quiet_at = None;
-    if still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos) {
+    if still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos, 1.0) {
         return None;
     }
     lib.record(i, pos, dur, finished, now)
@@ -192,8 +192,8 @@ impl Rosier {
             // on the first half of a wide last page, the book's last page is
             // not read yet though it is the page shown.
             let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
-            let (page, n) = (p.orig_page(page), p.orig_count());
-            if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), page as f64) {
+            let (page, n, half) = (p.orig_page(page), p.orig_count(), p.book_at());
+            if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), half, 0.5) {
                 continue;
             }
             self.panes[ix].end_seen &= read;
@@ -247,7 +247,7 @@ impl Rosier {
     /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
     /// that file.
     fn raws_with(&self, i: usize) -> Vec<usize> {
-        let alone = !self.query.is_empty() && !self.stacks.has_raw(i) && self.shown.contains(&i);
+        let alone = !self.query.is_empty() && !self.stacks.has_raw(i) && self.shown.contains(&self.stacks.tile_of(i));
         if self.settings.raw_with_jpeg && !alone { self.lib.raws_beside(i) } else { Vec::new() }
     }
 
@@ -420,7 +420,9 @@ impl Rosier {
             self.recompute_keeping_place();
         }
         self.narrowed_stale = true;
-        if on && crate::library::kept(id) {
+        // Not a file only looked at, nor a hidden one, which the favorites leave out.
+        let joins = on && crate::library::kept(id) && !self.lib.is_hidden(i);
+        if joins {
             for aside in self.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
             }
@@ -435,8 +437,7 @@ impl Rosier {
                     let pane = &self.panes[ix];
                     let mut keep: Vec<usize> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
-                    // Not a file only looked at, which the favorites leave out.
-                    if on && crate::library::kept(id) && self.lib.fits(i, &pane.only) && !keep.contains(&i) {
+                    if joins && self.lib.fits(i, &pane.only) && !keep.contains(&i) {
                         keep.push(i);
                     }
                     keep
@@ -530,7 +531,7 @@ impl Rosier {
         }
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
         if let Some(p) = book {
-            self.dropped_places.insert(id, p.orig_page(p.page) as f64);
+            self.dropped_places.insert(id, p.book_at());
         }
         for aside in self.set_aside.values_mut() {
             aside.dropped(i);
