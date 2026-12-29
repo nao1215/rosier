@@ -20,13 +20,14 @@ impl Search {
     }
 }
 
-/// A change to them, as it is saved.
+/// A change to them, as it is saved. The search it is of comes whole, as another rosier can
+/// have another one under its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     New(Search),
-    Rename { from: String, to: String },
-    Used(String, i64),
-    Delete(String),
+    Rename { search: Search, to: String },
+    Used(Search, i64),
+    Delete(Search),
 }
 
 /// All of them, the one used last first.
@@ -74,20 +75,20 @@ fn make(all: &mut Vec<Search>, change: &Change) {
             all.retain(|s| s.name != new.name);
             all.insert(0, new.clone());
         }
-        Change::Rename { from, to } if from != to && all.iter().any(|s| s.name == *from) => {
+        Change::Rename { search: Search { name, .. }, to } if name != to && all.iter().any(|s| s.name == *name) => {
             all.retain(|s| s.name != *to);
-            if let Some(s) = all.iter_mut().find(|s| s.name == *from) {
+            if let Some(s) = all.iter_mut().find(|s| s.name == *name) {
                 s.name.clone_from(to);
             }
         }
         Change::Rename { .. } => {}
-        Change::Used(name, at) => {
+        Change::Used(Search { name, .. }, at) => {
             if let Some(k) = all.iter().position(|s| s.name == *name) {
                 let used = Search { used: *at, ..all.remove(k) };
                 all.insert(0, used);
             }
         }
-        Change::Delete(name) => all.retain(|s| s.name != *name),
+        Change::Delete(Search { name, .. }) => all.retain(|s| s.name != *name),
     }
 }
 
@@ -112,10 +113,10 @@ mod tests {
         all.take_read(vec![search("a", 1), search("b", 3), search("c", 2)], true);
         assert_eq!(names(&all), ["b", "c", "a"]);
         assert!(!all.read_began());
-        all.change(Change::Used("a".into(), 9));
+        all.change(Change::Used(search("a", 0), 9));
         all.change(Change::New(search("d", 8)));
-        all.change(Change::Rename { from: "c".into(), to: "sea".into() });
-        all.change(Change::Delete("b".into()));
+        all.change(Change::Rename { search: search("c", 0), to: "sea".into() });
+        all.change(Change::Delete(search("b", 0)));
         assert_eq!(names(&all), ["d", "a", "sea"]);
         all.take_read(vec![search("a", 1), search("b", 3), search("c", 2)], true);
         assert_eq!(names(&all), ["a", "d", "sea"]);
@@ -132,7 +133,7 @@ mod tests {
         let mut all = Searches::default();
         all.change(Change::New(search("a", 1)));
         all.read_began();
-        all.change(Change::Rename { from: "a".into(), to: "b".into() });
+        all.change(Change::Rename { search: search("a", 0), to: "b".into() });
         all.take_read(vec![search("a", 1), search("b", 2)], true);
         assert_eq!((names(&all), all.all()[0].used), (vec!["b"], 1));
     }

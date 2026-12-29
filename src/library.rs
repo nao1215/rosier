@@ -552,6 +552,8 @@ pub struct Snapshot {
     pub loops: HashMap<i64, (f64, f64)>,
     pub ratings: HashMap<i64, u8>,
     pub tags: HashMap<String, HashSet<i64>>,
+    /// The tags another rosier made in private mode.
+    pub private_tags: HashSet<String>,
     pub searches: Vec<crate::saved::Search>,
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
@@ -848,15 +850,14 @@ impl Library {
     /// Follows what a scan changed in the database, for what is kept by path of
     /// the files renamed, and for what was kept of those replaced or edited.
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
-        let forget = |lib: &mut Self, p: &Path| {
-            crate::turn::forget(p);
-            lib.bookmarks.set(p, None);
-            lib.crops.set(p, None);
-        };
         // A file moved to where a deleted one was has only its own.
-        let moved_to: HashSet<&PathBuf> = stats.renamed.iter().map(|(_, to)| to).collect();
-        let (under, anew): (Vec<_>, Vec<_>) = stats.replaced.iter().partition(|p| moved_to.contains(p));
-        under.into_iter().for_each(|p| forget(self, p));
+        for p in &stats.moved_onto {
+            crate::turn::forget(p);
+            self.bookmarks.set(p, None);
+            self.crops.set(p, None);
+            self.layouts.set(p, None);
+            self.shifts.set(p, None);
+        }
         // Renamed next, as in the database: a file renamed in case and made
         // anew is new.
         // A large folder may be what was renamed.
@@ -876,7 +877,11 @@ impl Library {
             self.recent.rename(from, to);
             self.layouts.rename(from, to);
         }
-        anew.into_iter().for_each(|p| forget(self, p));
+        for p in &stats.replaced {
+            crate::turn::forget(p);
+            self.bookmarks.set(p, None);
+            self.crops.set(p, None);
+        }
         // A new file under a deleted one's name may have its id: it starts
         // without the old one's marks.
         self.forget_ids(&stats.replaced_ids);
@@ -1978,6 +1983,7 @@ pub(crate) mod tests {
     fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
         Snapshot {
             tags: HashMap::new(),
+            private_tags: HashSet::new(),
             searches: Vec::new(),
             sources: sources.to_vec(),
             index: Index::build(sources, items),
@@ -2054,16 +2060,26 @@ pub(crate) mod tests {
         }
         // One moved to where another was, deleted before, has nothing of that.
         lib.bookmarks.extend([(path("there.cbz"), Default::default())]);
+        lib.layouts.extend([(path("there.cbz"), crate::book::Layout::from_bits(1))]);
         crate::turn::turn(&path("there.cbz"), 1);
         crate::turn::turn(&path("moves.cbz"), 2);
         lib.apply_sync(&crate::db::SyncStats {
-            replaced: vec![path("there.cbz")],
+            moved_onto: vec![path("there.cbz")],
             renamed: vec![(path("moves.cbz"), path("there.cbz"))],
             ..Default::default()
         });
-        assert!(!lib.bookmarks.contains_key(&path("there.cbz")));
+        assert!(!lib.bookmarks.contains_key(&path("there.cbz")) && !lib.layouts.contains_key(&path("there.cbz")));
         assert_eq!(crate::turn::of(&path("there.cbz")), 2, "its own");
         crate::turn::forget(&path("there.cbz"));
+        // Another file came under a deleted one's name in another case. It is renamed and
+        // then replaced, and has nothing of the deleted one.
+        lib.bookmarks.extend([(path("Case.cbz"), Default::default())]);
+        lib.apply_sync(&crate::db::SyncStats {
+            replaced: vec![path("CASE.cbz")],
+            renamed: vec![(path("Case.cbz"), path("CASE.cbz"))],
+            ..Default::default()
+        });
+        assert!(!lib.bookmarks.contains_key(&path("CASE.cbz")));
     }
 
     /// A favorite given stars keeps its place among the favorites when the
@@ -2201,6 +2217,7 @@ pub(crate) mod tests {
         // Read from the database now; the marks below come after.
         let snapshot = Snapshot {
             tags: HashMap::new(),
+            private_tags: HashSet::new(),
             searches: Vec::new(),
             sources: sources.clone(),
             index: Index::build(&sources, items),

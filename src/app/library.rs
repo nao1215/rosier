@@ -142,7 +142,8 @@ impl Reading {
             heat: db::heat(conn)?,
             loops: db::loops(conn)?,
             ratings: db::ratings(conn)?,
-            tags: db::tags_here(conn, &self.own_tags)?,
+            tags: db::tags(conn)?,
+            private_tags: db::private_tags(conn)?.into_iter().filter(|t| !self.own_tags.contains(t)).collect(),
             searches: db::searches(conn)?,
             taken: db::taken(conn)?,
             shapes: db::shapes(conn)?,
@@ -345,6 +346,9 @@ impl Rosier {
         self.indexing = false;
         match read {
             Ok((mut snapshot, looked, stamp)) => {
+                // One made or renamed here while it was read is not another rosier's.
+                let others = std::mem::take(&mut snapshot.private_tags);
+                snapshot.tags.retain(|name, _| !others.contains(name) || self.tagging.private.contains(name));
                 self.index_stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane

@@ -18,6 +18,7 @@ name: Screenshots
 #   for d in /tmp/approved/*/; do cp -R "$d/tests" .; done
 #   cat /tmp/approved/*/deleted-files.txt | xargs -r git rm   # when present
 #   python3 scripts/screens/odd-one-out.py   # one system unlike the others missed a key
+#   (needs numpy and Pillow)
 # A failing run's "screens" artifact holds each failing shot's actual,
 # approved and diff images.
 

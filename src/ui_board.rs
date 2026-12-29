@@ -202,6 +202,7 @@ pub struct BoardView {
     /// The "…" menu of the bar at the bottom is open.
     more: bool,
     help: bool,
+    help_scroll: gpui::ScrollHandle,
     writing: Option<(Writes, Field)>,
     /// The name is written, and a press is under way that is not in its box.
     leaves_name: bool,
@@ -302,6 +303,7 @@ impl BoardView {
             had_menu: false,
             more: false,
             help: false,
+            help_scroll: gpui::ScrollHandle::new(),
             writing: None,
             leaves_name: false,
             keys_back: None,
@@ -771,6 +773,11 @@ impl BoardView {
         if self.help || self.menu || self.more {
             if matches!(key, "escape" | "?" | "/") {
                 (self.help, self.menu, self.more) = (false, false, false);
+                cx.notify();
+            } else if self.help
+                && let Some(by) = crate::ui::key_scroll(key, f32::from(self.help_scroll.bounds().size.height))
+            {
+                crate::ui::scroll_by_key(&self.help_scroll, by);
                 cx.notify();
             }
             return;
