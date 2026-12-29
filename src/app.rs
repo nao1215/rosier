@@ -410,6 +410,8 @@ pub struct Rosier {
     pub(crate) indexing: bool,
     /// Another rescan was asked for while one ran.
     pub(crate) rescan_again: bool,
+    /// The folders added since the library's were read, which the next read begins with.
+    added_sources: Vec<PathBuf>,
     /// A rescan wrote changes to the database but left the library as it was.
     ///
     /// The sources changed while it ran and another rescan was queued. That one
@@ -872,6 +874,7 @@ impl Rosier {
             loaded: false,
             indexing: false,
             rescan_again: false,
+            added_sources: Vec::new(),
             index_stale: false,
             index_stamp: None,
             watch: None,

@@ -16,6 +16,8 @@ use crate::{db, i18n, watch};
 struct ReadAgain {
     db_path: PathBuf,
     sources: Vec<db::Source>,
+    /// Those of them that are read now, when not all are.
+    only: Option<HashSet<i64>>,
     /// The list on screen lacks something, whatever this read finds.
     stale: bool,
     /// What the database held when the list on screen was read from it.
@@ -52,7 +54,7 @@ fn rescan_error(e: &anyhow::Error) -> String {
 
 impl ReadAgain {
     fn read(self) -> anyhow::Result<ReadBack> {
-        let ReadAgain { db_path, sources, stale, shown, looked, entries, own, away } = self;
+        let ReadAgain { db_path, sources, only, stale, shown, looked, entries, own, away } = self;
         let mut conn = db::open(&db_path)?;
         let mut total = db::SyncStats::default();
         let mut issues = HashMap::new();
@@ -61,7 +63,7 @@ impl ReadAgain {
         // as its files would be taken for gone. Its items stay
         // as they were until the drive is back.
         let away = away.map_or_default(|a| a.dirs());
-        for src in &sources {
+        for src in sources.iter().filter(|s| only.as_ref().is_none_or(|ids| ids.contains(&s.id))) {
             if away.contains(&src.path) {
                 issues.insert(src.id, SourceIssue::Missing);
                 continue;
@@ -171,9 +173,17 @@ impl Rosier {
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let (sources, looked) = (self.lib.sources.clone(), self.looked.clone());
+        // Folders just added show before the others are read again, which may be long
+        // or on a drive that sleeps.
+        let added = std::mem::take(&mut self.added_sources);
+        let new: HashSet<i64> = sources.iter().filter(|s| added.contains(&s.path)).map(|s| s.id).collect();
+        let only = (!new.is_empty() && new.len() < sources.len()).then_some(new);
+        self.rescan_again |= only.is_some();
+        let gate = self.gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
             db_path: self.db_path.clone(),
             sources: sources.clone(),
+            only: only.clone(),
             stale: self.index_stale,
             shown: self.index_stamp,
             looked: looked.clone(),
@@ -181,18 +191,27 @@ impl Rosier {
             own: self.private_sources.clone(),
             away: self.watch.as_ref().map(watch::Watch::away),
         };
-        let watch_ready = self.watch.as_ref().map(watch::Watch::ready);
+        // The read of all that follows finds what changes meanwhile.
+        let watch_ready = self.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
         cx.spawn(async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the scan had already passed it.
             if let Some(ready) = watch_ready {
                 let _ = ready.recv().await;
             }
+            gate.pass().await;
             let read = cx.background_executor().spawn(async move { again.read() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.indexing = false;
                 match read {
-                    Ok(back) => this.show_read_back(back, &sources, &looked, cx),
+                    Ok(mut back) => {
+                        if let Some(read) = only {
+                            // The others are as they were found last.
+                            let before = this.lib.source_issues.iter().filter(|(id, _)| !read.contains(id));
+                            back.issues.extend(before.map(|(id, issue)| (*id, *issue)));
+                        }
+                        this.show_read_back(back, &sources, &looked, cx);
+                    }
                     Err(e) => {
                         // Folders read before it failed are saved: the next
                         // rescan finds nothing new in them, so it reads the

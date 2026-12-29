@@ -191,6 +191,7 @@ impl Rosier {
         let files: Vec<Vec<PathBuf>> =
             self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
+        self.added_sources.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
         self.indexing = true;
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
