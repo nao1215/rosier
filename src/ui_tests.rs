@@ -26,6 +26,7 @@ mod crisp;
 mod filmstrip;
 mod filter;
 mod grid;
+mod held;
 mod hide_key;
 mod lock;
 mod menus;

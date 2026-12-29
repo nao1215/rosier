@@ -438,6 +438,7 @@ impl Rosier {
             .id("rosier")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.key_went_up()))
             .relative()
             .size_full()
             .flex()

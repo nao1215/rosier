@@ -157,6 +157,8 @@ impl Rosier {
             loop {
                 let go = this
                     .update(cx, |this, cx| {
+                        // Its button is gone with the viewer, and hears no button let go.
+                        this.interval_held.take_if(|_| this.screen != super::Screen::Split);
                         if this.interval_held != Some(press) {
                             return false;
                         }
@@ -202,8 +204,15 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
+    pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
+        let of_it = [format!("seek-{ix}"), format!("ab-a-{ix}"), format!("ab-b-{ix}")];
+        self.slider_held.take_if(|held| of_it.iter().any(|of| of == held.as_ref()));
+    }
+
     /// Lets go of the slider held, if one is. Returns whether one was.
     pub(crate) fn let_go_of_slider(&mut self) -> bool {
+        self.slider_at = None;
         let held = self.slider_held.take().is_some();
         if held {
             self.slider_let_go = Some(Instant::now());

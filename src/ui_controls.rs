@@ -2,6 +2,8 @@
 //! seek bar, stars, volume and buttons, the view settings of the top bar, and
 //! the slider the seek bar and volume share.
 
+use crate::app::WheelOver;
+use crate::i18n;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -18,7 +20,6 @@ use crate::mpv::TrackKind;
 use crate::pane::MAX_VOLUME;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
-use crate::ui_split::notches;
 
 pub(crate) const PILL_H: f32 = 48.0;
 
@@ -432,7 +433,7 @@ impl Rosier {
         // The speed: a button opening the speeds where there is room
         // (with the sound's controls), else only when it is not normal.
         if pane.speed != 1.0 && !bar_fits(true, has_tracks(pane), w).0 {
-            out.push(div().flex_none().text_sm().child(format!("{}×", pane.speed)).into_any_element());
+            out.push(div().flex_none().text_sm().child(i18n::times(pane.speed)).into_any_element());
         }
         out
     }
@@ -446,7 +447,7 @@ impl Rosier {
             .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
             .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
             .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
-            .child(format!("{}×", pane.speed))
+            .child(i18n::times(pane.speed))
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 this.toggle_menu(ev, ix, PaneMenu::Speed, cx);
             }))
@@ -707,7 +708,7 @@ impl Rosier {
             // Wheel over the seek bar: 5 s forward (up) or back (down).
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = notches(&mut this.wheel_rest, &ev.delta);
+                let n = this.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0 {
                     this.seek_pane_by(ix, 5.0 * f64::from(n));
                     cx.notify();
@@ -743,7 +744,7 @@ impl Rosier {
             ))
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = notches(&mut this.wheel_rest, &ev.delta);
+                let n = this.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0
                     && let Some(p) = this.panes.get_mut(ix)
                 {
@@ -950,7 +951,7 @@ impl Rosier {
     /// the speaker or its volume.
     fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let n = notches(&mut self.wheel_rest, &ev.delta);
+        let n = self.notches(WheelOver::Volume(ix), &ev.delta);
         if n != 0 {
             let Some(p) = self.panes.get_mut(ix) else { return };
             p.set_volume(p.volume + 5.0 * f64::from(n));
@@ -1067,6 +1068,7 @@ impl Rosier {
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
                     this.slider_held = Some(down_id.clone());
+                    this.slider_at = Some(ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -1200,7 +1202,7 @@ impl Rosier {
 ///
 /// Listening on every frame, and asking at each move whether it is `held`, also
 /// catches moves that come before the next frame. `on_move` gets where the
-/// pointer is while the left button is down. `on_release` runs once when it is
+/// pointer is while the left button is down, and where it was let go. `on_release` runs once when it is
 /// let go (a button up, or a move with no button down), after `slider_held` is
 /// cleared.
 pub(crate) fn follow_drag(
@@ -1210,7 +1212,8 @@ pub(crate) fn follow_drag(
     on_move: impl Fn(&mut Rosier, gpui::Point<Pixels>, &mut Context<Rosier>) + 'static,
     on_release: impl Fn(&mut Rosier, &mut Context<Rosier>) + Clone + 'static,
 ) {
-    let (v, held_now, release) = (view.clone(), held.clone(), on_release.clone());
+    let on_move = std::rc::Rc::new(on_move);
+    let (v, held_now, release, moved) = (view.clone(), held.clone(), on_release.clone(), on_move.clone());
     window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
         if phase != gpui::DispatchPhase::Bubble {
             return;
@@ -1220,7 +1223,8 @@ pub(crate) fn follow_drag(
                 return;
             }
             if ev.pressed_button == Some(MouseButton::Left) {
-                on_move(this, ev.position, cx);
+                this.slider_at = Some(ev.position);
+                moved(this, ev.position, cx);
             } else {
                 this.let_go_of_slider();
                 release(this, cx);
@@ -1232,6 +1236,10 @@ pub(crate) fn follow_drag(
         if phase == gpui::DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let _ = view.update(cx, |this, cx| {
                 if held(this) {
+                    // The last move may not have been told.
+                    if this.slider_at.take().is_some_and(|at| at != ev.position) {
+                        on_move(this, ev.position, cx);
+                    }
                     this.let_go_of_slider();
                     on_release(this, cx);
                     cx.notify();

@@ -275,10 +275,10 @@ impl Rosier {
     /// user) or smaller (towards them). Returns whether it is up.
     pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else { return false };
-        let n = crate::ui_split::notches(&mut self.wheel_rest, delta);
+        let n = self.notches(crate::app::WheelOver::Magnifier(ix), delta);
         if n != 0 {
             self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
-            let text = format!("{}×", (self.loupe_zoom * 10.0).round() / 10.0);
+            let text = crate::i18n::times(f64::from((self.loupe_zoom * 10.0).round()) / 10.0);
             self.note_key(ix, text, cx);
             self.update_loupe(cx);
             cx.notify();

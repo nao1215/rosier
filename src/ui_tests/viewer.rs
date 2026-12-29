@@ -798,8 +798,19 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.panes[0].full), (32, 32));
     h.keys("0");
-    // A 32 px picture at actual size is far smaller than the pane.
-    assert!(h.read(|r| r.panes[0].zoom) < 1.0);
+    // A 32 px picture at actual size is 32 px of the screen, less than the wheel zooms out to.
+    let drawn = |h: &mut Harness| {
+        h.read(|r| {
+            let p = &r.panes[0];
+            let fitted = p.rect.2.min(p.rect.3) * p.px_size.0 as f32 / p.rect.2;
+            fitted * p.zoom
+        })
+    };
+    assert!((drawn(&mut h) - 32.0).abs() < 0.5, "{}", drawn(&mut h));
+    h.update(|r, cx| r.zoom_pane(0, 1.0 / 1.15, (0.0, 0.0), cx));
+    assert!((drawn(&mut h) - 32.0).abs() < 0.5, "the wheel makes it no smaller");
+    h.update(|r, cx| r.zoom_pane(0, 1.15, (0.0, 0.0), cx));
+    assert!(drawn(&mut h) > 33.0);
     h.keys("0");
     assert_eq!(h.read(|r| r.panes[0].zoom), 1.0);
 }
@@ -1165,9 +1176,16 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     });
     h.settle();
     assert!(!h.read(|r| r.menu_open()));
-    // The bar's "…" over a video that ends.
+    // The bar's "…", its speeds and its tracks over a video that ends.
+    h.update(|r, cx| r.go_split(cx));
+    for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
+        h.update(|r, cx| {
+            r.pane_menu = Some((0, menu));
+            r.on_video(r.panes[0].generation, crate::video::Msg::Ended, cx);
+            assert_eq!(r.pane_menu, None);
+        });
+    }
     h.update(|r, cx| {
-        r.go_split(cx);
         r.pane_menu = Some((0, PaneMenu::More));
         r.vol_open = Some(0);
         r.slider_held = Some("vol-0".into());

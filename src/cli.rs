@@ -207,6 +207,10 @@ impl Drop for Lock {
     }
 }
 
+fn in_use() -> anyhow::Error {
+    failure(4, "close rosier before running this command: lock is held")
+}
+
 /// The file that says who has the database `db`.
 fn lock_file(db: &Path) -> Result<File> {
     let path = lock_path(db)?;
@@ -221,7 +225,7 @@ pub fn database_lock(db: &Path) -> Result<Lock> {
     let file = lock_file(db)?;
     match file.try_lock() {
         Ok(()) => Ok(Lock(file)),
-        Err(TryLockError::WouldBlock) => Err(failure(4, "close rosier before running this command: lock is held")),
+        Err(TryLockError::WouldBlock) => Err(in_use()),
         Err(TryLockError::Error(e)) => Err(e.into()),
     }
 }
@@ -472,7 +476,10 @@ fn info(path: &Path) -> Result<Output> {
 }
 
 fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Source>> {
-    let sources = db::sources(conn)?;
+    // Not those that private mode left when a viewer was killed. The next start forgets them.
+    let private = db::private_elsewhere(conn, &[])?;
+    let mut sources = db::sources(conn)?;
+    sources.retain(|s| !private.contains(&s.path));
     if paths.is_empty() {
         return Ok(sources);
     }
@@ -521,14 +528,19 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
         }
         return Ok(out);
     }
+    // First, whatever is wrong with the paths: nothing can be done while it runs.
+    if gui_running(path)? {
+        return Err(in_use());
+    }
     // Validate before creating a DB or changing any source.
     let paths = if command.name == "add" {
         command
             .paths
             .iter()
             .map(|p| {
-                anyhow::ensure!(p.metadata()?.is_dir(), "not a directory: {}", escape(&crate::media::shown(p), false));
-                Ok(p.canonicalize()?)
+                let name = || escape(&crate::media::shown(p), false);
+                anyhow::ensure!(p.metadata().with_context(name)?.is_dir(), "not a directory: {}", name());
+                p.canonicalize().with_context(name)
             })
             .collect::<Result<Vec<_>>>()?
     } else {
@@ -556,8 +568,16 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
             let sources = targets(&conn, &paths)?;
             let tx = conn.transaction()?;
             let mut gone = Vec::new();
-            let mut out =
-                Output::new(&["path", "items", "ratings", "favorites", "watch_records", "heat_records", "dry_run"]);
+            let mut out = Output::new(&[
+                "path",
+                "items",
+                "ratings",
+                "favorites",
+                "watch_records",
+                "heat_records",
+                "hidden",
+                "dry_run",
+            ]);
             for s in sources {
                 let mut row = vec![path_value(&s.path)];
                 row.extend(db::removal_counts(&tx, s.id)?.into_iter().map(|(_, n)| number(n)));
@@ -618,14 +638,18 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
     }
 }
 
+/// Writes `text` for whoever reads it. One that stopped (`rosier list | head -1`) changes nothing
+/// about what was done.
+fn say(text: &str) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+}
+
 pub fn run(command: &Command) -> u8 {
     match execute(command, &database_path()) {
         Ok(out) => {
-            if command.json {
-                println!("{}", out.json().json());
-            } else {
-                print!("{}", out.table());
-            }
+            say(&if command.json { out.json().json() + "\n" } else { out.table() });
             out.code
         }
         Err(e) => report_error(&e, command.json),
@@ -636,14 +660,11 @@ pub fn report_error(error: &anyhow::Error, json: bool) -> u8 {
     let code = exit_code(error);
     eprintln!("rosier: {}", escape(&format!("{error:#}"), false));
     if json {
-        println!(
-            "{}",
-            Value::Object(vec![
-                ("error".into(), format!("{error:#}").into()),
-                ("code".into(), Value::Number(code.into())),
-            ])
-            .json()
-        );
+        let told = Value::Object(vec![
+            ("error".into(), format!("{error:#}").into()),
+            ("code".into(), Value::Number(code.into())),
+        ]);
+        say(&(told.json() + "\n"));
     }
     code
 }
