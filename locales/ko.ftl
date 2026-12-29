@@ -442,3 +442,16 @@ board-folder = 이미지 폴더 열기
 board-outside = 라이브러리에 없습니다
 board-play = 재생 또는 일시정지
 board-sound = 소리
+
+chosen-count = { $n }개 선택
+chosen-none = 선택 해제
+side-tags = 태그
+tag-all = 모두
+tag-new = 새 태그
+tag-name = 태그 이름
+tag-taken = { $name } 태그가 이미 있습니다
+tag-delete = 삭제
+tag-delete-sure = 정말 삭제할까요?
+help-choose = 여러 개 선택
+help-choose-range = 그곳까지 모두 선택
+key-click = 클릭

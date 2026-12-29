@@ -446,3 +446,16 @@ board-folder = Открыть папку с изображениями
 board-outside = Нет в библиотеке
 board-play = Воспроизвести или приостановить
 board-sound = Звук
+
+chosen-count = Выбрано: { $n }
+chosen-none = Снять выделение
+side-tags = Теги
+tag-all = Все
+tag-new = Новый тег
+tag-name = Название тега
+tag-taken = Тег { $name } уже есть
+tag-delete = Удалить
+tag-delete-sure = Удалить навсегда?
+help-choose = Выбрать несколько
+help-choose-range = Выбрать всё до этого места
+key-click = Щелчок

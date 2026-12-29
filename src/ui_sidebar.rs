@@ -137,6 +137,24 @@ impl SideRow<'_> {
     }
 }
 
+/// The row of a list, which is no folder.
+pub(crate) fn list_row(id: SharedString, icon: Icon, name: String, count: usize, active: bool) -> Stateful<Div> {
+    let row = SideRow {
+        id,
+        icon,
+        name,
+        alias: None,
+        colors: &[],
+        count,
+        active,
+        indent: 0.0,
+        group: None,
+        path: None,
+        tips: true,
+    };
+    row.draw()
+}
+
 /// The name over a part of the sidebar.
 fn section(label: &'static str) -> Div {
     div()
@@ -657,20 +675,8 @@ impl Rosier {
         };
         for (scope, id, ic, label, count) in self.side_lists() {
             let cursor = self.side_cursor.as_ref() == Some(&scope);
-            let row = SideRow {
-                id: id.into(),
-                icon: ic,
-                name: t(label).into(),
-                alias: None,
-                colors: &[],
-                count,
-                active: self.scope == scope,
-                indent: 0.0,
-                group: None,
-                path: None,
-                tips: true,
-            };
-            let row = row.draw().on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
+            let row = list_row(id.into(), ic, t(label).into(), count, self.scope == scope);
+            let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             push(&mut rows, row, cursor);
         }
         rows.push(section(t("side.sources")).into_any_element());
@@ -679,6 +685,10 @@ impl Rosier {
             push(&mut rows, self.source_row(si, src, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.folder_rows(si, cx));
+        }
+        rows.push(section(t("side.tags")).into_any_element());
+        for (row, cursor) in self.side_tags(cx) {
+            push(&mut rows, row, cursor);
         }
         if !self.lib.excluded.is_empty() {
             rows.push(section(t("side.hidden")).into_any_element());

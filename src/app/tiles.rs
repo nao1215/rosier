@@ -36,6 +36,7 @@ impl Rosier {
     /// Counts the sidebar's files under the orientation filter anew.
     pub(crate) fn count_narrowed(&mut self) {
         self.narrowed = self.lib.narrowed(self.kind, self.orientation);
+        self.count_tags();
         self.narrowed_stale = false;
     }
 
@@ -85,11 +86,13 @@ impl Rosier {
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
                 self.selected = self.shown.first().copied();
+                self.tagging.search_shown = false;
                 // The keys go to the tiles, also when the box was clicked
                 // while the sidebar had them.
                 self.side_cursor = None;
             }
-            SearchEvent::Leave | SearchEvent::Enter => self.side_cursor = None,
+            SearchEvent::Leave => (self.side_cursor, self.tagging.search_shown) = (None, false),
+            SearchEvent::Enter => self.side_cursor = None,
         }
         cx.notify();
     }
@@ -97,6 +100,8 @@ impl Rosier {
     /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.side_cursor = None;
+        // Where only it or the actions for the tiles chosen have room.
+        self.tagging.search_shown = true;
         self.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }

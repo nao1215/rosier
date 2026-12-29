@@ -30,6 +30,8 @@ pub enum Scope {
     Continue,
     /// Files hidden one by one from the rest of the library.
     Hidden,
+    /// Files with this tag of the user's, or with None any.
+    Tag(Option<String>),
     /// A source or a folder inside one.
     Folder(PathBuf),
 }
@@ -566,6 +568,7 @@ pub struct Snapshot {
     pub heat: HashMap<i64, Vec<f32>>,
     pub loops: HashMap<i64, (f64, f64)>,
     pub ratings: HashMap<i64, u8>,
+    pub tags: HashMap<String, HashSet<i64>>,
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
     pub layouts: HashMap<PathBuf, i64>,
@@ -596,6 +599,8 @@ pub struct Library {
     pub lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
     pub ratings: HashMap<i64, u8>,
+    /// The user's own tags, by item id too.
+    pub tags: crate::tags::Tags,
     /// Files whose stars, favorite, hidden state or A-B loop changed since the last
     /// database read arrived. A read taken before the change keeps them as they
     /// are now (see `apply`).
@@ -736,6 +741,7 @@ impl Library {
                 self.layouts.read_began(),
                 self.crops.read_began(),
                 self.shifts.read_began(),
+                self.tags.read_began(),
                 crate::turn::read_began(),
             ]
             .contains(&true)
@@ -759,6 +765,7 @@ impl Library {
     pub fn source_removed(&mut self, ids: &HashSet<i64>) {
         self.touched.retain(|id| !ids.contains(id));
         self.noted.retain(|id| !ids.contains(id));
+        self.tags.forget(ids);
         self.prompts.retain(|id, _| !ids.contains(id));
         self.shapes.retain(|id, _| !ids.contains(id));
     }
@@ -811,6 +818,7 @@ impl Library {
         keep_ids(&mut self.heat, &mut s.heat);
         keep_ids(&mut self.loops, &mut s.loops);
         keep_ids(&mut self.taken, &mut s.taken);
+        self.tags.take_read(s.tags, self.reads == 0, kept);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
         let layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
@@ -916,6 +924,7 @@ impl Library {
         self.hidden.retain(|id| !ids.contains(id));
         self.lingering.retain(|id| !ids.contains(id));
         self.ratings.retain(|id, _| !ids.contains(id));
+        self.tags.forget(&ids);
     }
 
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
@@ -1338,6 +1347,22 @@ impl Library {
             .filter(|&i| self.listed(i))
     }
 
+    /// The files with the tag `name`, or any with None, in no order.
+    fn tagged_iter(&self, name: Option<&str>) -> impl Iterator<Item = usize> + '_ {
+        let files = self.tags.files(name).into_iter().filter(|&id| kept(id));
+        files.filter_map(|id| self.id_index.get(&id).copied()).filter(|&i| self.listed(i))
+    }
+
+    /// Every tag in the order the sidebar has them, with how many files the filters leave of
+    /// it. The first is for the files with any.
+    pub fn count_tags(&self, kind: KindFilter, orientation: Orientation) -> Vec<(Option<String>, usize)> {
+        let left =
+            |&i: &usize| self.is_kind(i, kind) && (orientation == Orientation::All || self.listed_as(i, orientation));
+        let names = self.tags.names().into_iter().map(Some);
+        let names = (!self.tags.is_empty()).then_some(None).into_iter().chain(names);
+        names.map(|name| (name.clone(), self.tagged_iter(name.as_deref()).filter(left).count())).collect()
+    }
+
     /// Pictures whose date taken has not been read yet.
     pub fn without_taken(&self) -> Vec<Entry> {
         self.entries.iter().filter(|e| e.kind == Kind::Image && !self.taken.contains_key(&e.id)).cloned().collect()
@@ -1640,6 +1665,11 @@ impl Library {
                 .collect(),
             Scope::Rated => self.rated_entries(),
             Scope::Continue => self.continue_entries(),
+            Scope::Tag(name) => {
+                let mut v: Vec<usize> = self.tagged_iter(name.as_deref()).collect();
+                v.sort_unstable();
+                v
+            }
             Scope::Folder(p) if subfolders == Subfolders::Included => {
                 let mut v: Vec<usize> = self
                     .dirs
@@ -1956,6 +1986,7 @@ pub(crate) mod tests {
     /// A database read of `items` with nothing marked.
     fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
         Snapshot {
+            tags: HashMap::new(),
             sources: sources.to_vec(),
             index: Index::build(sources, items),
             favorites: vec![],
@@ -2165,6 +2196,7 @@ pub(crate) mod tests {
         lib.ratings.insert(2, 3);
         // Read from the database now; the marks below come after.
         let snapshot = Snapshot {
+            tags: HashMap::new(),
             sources: sources.clone(),
             index: Index::build(&sources, items),
             favorites: vec![],

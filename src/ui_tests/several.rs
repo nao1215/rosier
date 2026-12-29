@@ -81,3 +81,170 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     });
     assert_eq!(marked, (4, 4, 4));
 }
+
+/// Clicks what is drawn as `name`.
+fn press(h: &mut Harness, name: &str, button: gpui::MouseButton) {
+    h.settle();
+    let at = crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
+    h.cx.simulate_mouse_move(at, None, Modifiers::none());
+    h.cx.simulate_mouse_down(at, button, Modifiers::none());
+    h.cx.simulate_mouse_up(at, button, Modifiers::none());
+    h.settle();
+}
+
+fn write(h: &mut Harness, text: &str) {
+    h.cx.simulate_input(text);
+    h.settle();
+    h.keys("enter");
+    h.settle();
+}
+
+fn tags(h: &mut Harness) -> Vec<(String, usize)> {
+    h.settle();
+    h.read(|r| r.tagging.counts.iter().map(|(name, n)| (name.clone().unwrap_or("*".into()), *n)).collect())
+}
+
+fn of(all: &[(&str, usize)]) -> Vec<(String, usize)> {
+    all.iter().map(|(name, n)| (name.to_string(), *n)).collect()
+}
+
+/// The row of the tiles chosen does what the keys do, and is gone with the last of them.
+#[gpui::test]
+fn the_row_marks_the_tiles_chosen(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    h.settle();
+    assert!(crate::ui::drawn_bounds("chosen").is_none());
+    click(&mut h, 1, shortcut_mods());
+    click(&mut h, 3, Modifiers::shift());
+    press(&mut h, "chosen-star-4", left);
+    press(&mut h, "chosen-favorite", left);
+    assert_eq!(stars(&mut h)[..5], [0, 4, 4, 4, 0]);
+    assert_eq!(favorites(&mut h)[..5], [false, true, true, true, false]);
+    // Once more takes them away.
+    press(&mut h, "chosen-star-4", left);
+    press(&mut h, "chosen-favorite", left);
+    assert!(stars(&mut h).iter().all(|s| *s == 0) && favorites(&mut h).iter().all(|on| !on));
+    let hidden = |r: &Rosier| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count();
+    press(&mut h, "chosen-hide", left);
+    assert_eq!(h.read(|r| (hidden(r), r.tiles_picked.len())), (3, 3), "they stay to be shown again");
+    press(&mut h, "chosen-hide", left);
+    assert_eq!(h.read(hidden), 0);
+    press(&mut h, "chosen-none", left);
+    h.settle();
+    assert!(h.read(|r| r.tiles_picked.is_empty()) && crate::ui::drawn_bounds("chosen").is_none());
+}
+
+/// The first tag is made as its name is written, on all chosen. The list then puts it on
+/// others and takes it off, with the pointer and the keys.
+#[gpui::test]
+fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    click(&mut h, 0, shortcut_mods());
+    click(&mut h, 1, shortcut_mods());
+    press(&mut h, "chosen-tags", left);
+    // Letters are the name's, not shortcuts.
+    write(&mut h, "fig 1");
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("fig 1", 2)]));
+    assert!(h.read(|r| r.tagging.open && r.tagging.writing.is_none() && r.tiles_picked.len() == 2));
+    press(&mut h, "tag-new", left);
+    write(&mut h, "  Bear ");
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 2), ("fig 1", 2)]));
+    // The same name again is the same tag.
+    press(&mut h, "tag-new", left);
+    write(&mut h, "BEAR");
+    assert_eq!(tags(&mut h).len(), 3);
+    press(&mut h, "tag-pick-0", left);
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
+    h.keys("escape");
+    assert!(h.read(|r| !r.tagging.open && r.tiles_picked.len() == 2), "Escape closes the list first");
+    h.keys("escape");
+    // One selected alone, by the keys. It has some of what is chosen with it.
+    h.keys("home t down down enter");
+    assert_eq!(tags(&mut h), of(&[("*", 1), ("Bear", 0), ("fig 1", 1)]));
+    h.keys("escape");
+    click(&mut h, 1, shortcut_mods());
+    h.keys("t");
+    let some = h.read(|r| r.tag_on_chosen(&r.tiles_to_mark(), "fig 1"));
+    assert_eq!(some, None);
+    h.keys("down down enter escape escape");
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
+    // All of it is there after a restart.
+    h.update(|r, _| r.save_session());
+    let mut h = h.restart(cx);
+    assert!(h.wait_for(|r| (r.lib.tags.names().len() == 2).then_some(())).is_some());
+    h.update(|r, cx| r.set_scope(Scope::Tag(Some("fig 1".into())), cx));
+    assert_eq!(h.read(|r| r.shown.len()), 2);
+}
+
+/// A tag of the sidebar lists its files, is renamed and deleted there, and one that no file
+/// has is made there.
+#[gpui::test]
+fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let (left, right) = (gpui::MouseButton::Left, gpui::MouseButton::Right);
+    press(&mut h, "side-tag-new", left);
+    write(&mut h, "owl");
+    press(&mut h, "side-tag-new", left);
+    write(&mut h, "bear");
+    assert_eq!(tags(&mut h), of(&[("*", 0), ("bear", 0), ("owl", 0)]));
+    click(&mut h, 0, shortcut_mods());
+    click(&mut h, 2, shortcut_mods());
+    h.update(|r, cx| r.tag_chosen("owl", true, cx));
+    click(&mut h, 2, shortcut_mods());
+    h.update(|r, cx| r.tag_chosen("bear", true, cx));
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("bear", 1), ("owl", 2)]));
+    press(&mut h, "side-tag-2", left);
+    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Tag(Some("owl".into())), 2));
+    press(&mut h, "side-tag-1", left);
+    assert_eq!(h.read(|r| r.shown.len()), 1, "one at a time");
+    press(&mut h, "side-tag-0", left);
+    assert_eq!(h.read(|r| r.shown.len()), 2);
+    // Renamed, the list stays on it. Onto another it keeps its name.
+    press(&mut h, "side-tag-2", left);
+    press(&mut h, "side-tag-2", right);
+    press(&mut h, "tag-rename", left);
+    h.keys("ctrl-a");
+    write(&mut h, "Bear");
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("bear", 1), ("owl", 2)]));
+    press(&mut h, "side-tag-2", right);
+    h.keys("down enter ctrl-a");
+    write(&mut h, "a snowy owl");
+    assert_eq!(tags(&mut h), of(&[("*", 2), ("a snowy owl", 2), ("bear", 1)]));
+    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Tag(Some("a snowy owl".into())), 2));
+    // Taken off here, the file leaves the list.
+    click(&mut h, 0, shortcut_mods());
+    h.update(|r, cx| r.tag_chosen("a snowy owl", false, cx));
+    assert_eq!(h.read(|r| (r.shown.len(), r.tiles_picked.len())), (1, 0));
+    // Deleting asks once more, and its list goes on to all with a tag.
+    press(&mut h, "side-tag-1", right);
+    press(&mut h, "tag-delete", left);
+    assert_eq!(tags(&mut h).len(), 3);
+    press(&mut h, "tag-delete", left);
+    assert_eq!(tags(&mut h), of(&[("*", 1), ("bear", 1)]));
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::Tag(None));
+    h.update(|r, cx| r.delete_tag("bear", cx));
+    assert_eq!(h.read(|r| r.scope.clone()), Scope::All);
+}
+
+/// In a small window the search box gives its room to the actions, and has it back while
+/// something is searched for.
+#[gpui::test]
+fn the_actions_and_the_search_box_share_a_small_window(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
+    h.settle();
+    click(&mut h, 0, shortcut_mods());
+    h.settle();
+    let bounds = |name: &str| crate::ui::drawn_bounds(name);
+    let (row, search) = (bounds("chosen").unwrap(), bounds("search-open").unwrap());
+    let hide = bounds("chosen-hide").unwrap();
+    assert!(hide.right() <= search.left() && row.left() < hide.left(), "{hide:?} {search:?}");
+    assert!(search.right() <= px(560.0));
+    press(&mut h, "search-open", gpui::MouseButton::Left);
+    assert!(bounds("chosen").is_none() && bounds("search-open").is_none());
+    h.keys("escape");
+    h.settle();
+    assert!(bounds("chosen").is_some());
+}

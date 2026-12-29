@@ -16,6 +16,7 @@ use crate::media::Kind;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_board::{TileDrag, TileGhost};
 use crate::ui_scrollbar::Bar;
+use crate::ui_tags::Room;
 use crate::{grid, theme};
 
 /// The most the search box is wide.
@@ -71,6 +72,9 @@ impl Rosier {
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
             .when(self.titlebar_h == 0.0, |d| {
+                let panels = if self.boards.window.is_none() { 72.0 } else { 42.0 };
+                let (room, chosen) = self.chosen_row(self.grid_w, panels, cx).unzip();
+                let as_box = !matches!(room, Some(Room::SearchIcon | Room::Alone));
                 d.child(
                     div()
                         .flex_none()
@@ -79,10 +83,16 @@ impl Rosier {
                         .justify_end()
                         .items_center()
                         .gap_2()
+                        .h(px(SEARCH_ROW_H))
                         .px(px(theme::GRID_PAD))
                         .pt_2()
-                        .child(self.panel_buttons(cx))
-                        .child(div().w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search.clone())),
+                        .children(chosen.map(|row| div().flex_1().min_w_0().child(row)))
+                        .when(room != Some(Room::Alone), |d| d.child(self.panel_buttons(cx)))
+                        .child(
+                            div()
+                                .when(as_box, |d| d.w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1())
+                                .child(self.search_in(room, cx)),
+                        ),
                 )
             })
             .child(grid)
@@ -395,6 +405,8 @@ impl Rosier {
             Scope::Rated => vec![(t("side.rated").into(), None)],
             Scope::Continue => vec![(t("side.continue").into(), None)],
             Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
+            Scope::Tag(None) => vec![(t("side.tags").into(), None)],
+            Scope::Tag(Some(name)) => vec![(name.clone(), None)],
             Scope::Folder(p) => {
                 // By number, only those the sidebar numbers: one it leaves out,
                 // as it holds nothing but the next, has none.
@@ -1243,7 +1255,9 @@ fn own_order(scope: &Scope) -> &'static str {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",
         Scope::Continue => "tool.sort.recent",
-        Scope::All | Scope::Boards | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden => "tool.sort.path",
+        Scope::All | Scope::Boards | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden | Scope::Tag(_) => {
+            "tool.sort.path"
+        }
     }
 }
 

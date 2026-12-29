@@ -445,3 +445,16 @@ board-folder = Ordner mit den Bildern öffnen
 board-outside = Nicht in der Bibliothek
 board-play = Wiedergabe oder Pause
 board-sound = Ton
+
+chosen-count = { $n } ausgewählt
+chosen-none = Auswahl aufheben
+side-tags = Tags
+tag-all = Alle
+tag-new = Neuer Tag
+tag-name = Name des Tags
+tag-taken = Den Tag { $name } gibt es schon
+tag-delete = Löschen
+tag-delete-sure = Endgültig löschen?
+help-choose = Mehrere auswählen
+help-choose-range = Alle bis dorthin auswählen
+key-click = Klick

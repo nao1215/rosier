@@ -253,6 +253,8 @@ impl Session {
             Scope::Unfinished => put("scope", "unfinished"),
             Scope::Continue => put("scope", "continue"),
             Scope::Hidden => put("scope", "hidden"),
+            Scope::Tag(None) => put("scope", "tags"),
+            Scope::Tag(Some(name)) => put("scope-tag", name),
             Scope::Folder(p) => {
                 if let Some(p) = line_path(p) {
                     put("scope-folder", p);
@@ -324,6 +326,8 @@ impl Session {
                 ("scope", "unfinished") => s.scope = Scope::Unfinished,
                 ("scope", "continue") => s.scope = Scope::Continue,
                 ("scope", "hidden") => s.scope = Scope::Hidden,
+                ("scope", "tags") => s.scope = Scope::Tag(None),
+                ("scope-tag", name) => s.scope = Scope::Tag(Some(name.into())),
                 ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
                 ("kind", "all") => s.kind = KindFilter::All,
                 ("kind", "photos") => s.kind = KindFilter::Photos,
@@ -701,6 +705,8 @@ mod tests {
             Scope::Rated,
             Scope::Continue,
             Scope::Hidden,
+            Scope::Tag(None),
+            Scope::Tag(Some("to print".into())),
         ] {
             for (kind, sort, sort_dir) in [
                 (KindFilter::All, SortBy::Name, None),

@@ -136,6 +136,10 @@ impl Rosier {
                 return;
             }
         }
+        // So are those of a tag's name.
+        if self.tagging.writing.as_ref().is_some_and(|(_, input)| input.read(cx).is_focused(window)) {
+            return;
+        }
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them. What is typed
         // into a box, such as a password in the settings, is in no log.
@@ -249,6 +253,7 @@ impl Rosier {
                 }
             }
             "g" => self.toggle_board(cx),
+            "t" if self.screen == Screen::Browse && !mods.modified() => self.open_tags(window, cx),
             _ => {
                 let known = match self.screen {
                     Screen::Split => self.viewer_key(key, mods, window, cx),
@@ -286,9 +291,9 @@ impl Rosier {
         // down they repeat, and flipped it back and forth. Delete held would
         // hide one file after another, and stars go to the file that took the
         // place of one gone from the list. Escape goes one step back.
-        const TOGGLES: [&str; 25] = [
+        const TOGGLES: [&str; 26] = [
             "f11", "?", "space", "p", "f", "m", "2", "i", "o", "y", "v", "s", "r", "z", "b", "d", "n", "c", "a", "x",
-            "e", "delete", "escape", "0", "g",
+            "e", "delete", "escape", "0", "g", "t",
         ];
         let stars = shortcut(mods) && key.parse::<u8>().is_ok();
         if ev.is_held && (stars || TOGGLES.contains(&key) || key == "h" && mods.shift) {
@@ -337,6 +342,10 @@ impl Rosier {
             self.folder_menu_key(key, cx);
             return true;
         }
+        if self.tagging.open || self.tagging.menu.is_some() {
+            self.tags_key(key, window, cx);
+            return true;
+        }
         // The fit menu shows the keys of some of its rows.
         let of_row = key == "0" && !mods.modified()
             || key == "r" && shortcut(mods)
@@ -371,7 +380,7 @@ impl Rosier {
         // The library scrolled away from the selection: the first F, Enter
         // or Ctrl+digit selects a tile in view (as the arrows do), so it
         // never acts on a file off screen.
-        let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
+        let acts_on_selection = (!mods.modified() && matches!(key, "f" | "enter" | "t"))
             || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
         // Those picked are meant wherever they are.
         let of_picked = key != "enter" && !self.tiles_picked.is_empty();

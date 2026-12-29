@@ -124,6 +124,7 @@ impl Writer {
             Mark::Rating(id, stars) => db::set_rating(c, *id, *stars),
             Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
             Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
+            Mark::Tag(change) => db::change_tags(c, change),
             Mark::Watch(id, w) => db::set_position(c, *id, w),
             Mark::Unfinished(id) => db::set_unfinished(c, *id),
             Mark::Heat(id, bins) => db::set_heat(c, *id, bins),
@@ -134,7 +135,10 @@ impl Writer {
             Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
             Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
             Mark::Recent(path, at) => db::set_recent(c, path, *at),
-            Mark::ForgetPrivate(dirs) => dirs.iter().try_for_each(|d| db::forget_private_source(c, d)),
+            Mark::ForgetPrivate(dirs) => {
+                dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
+                db::forget_private_tags(c)
+            }
             Mark::ForgetPrompts => db::forget_prompts(c),
             Mark::Board(id, board, _) => db::boards::save(c, *id, board),
             Mark::BoardView(id, view, _) => db::boards::save_view(c, *id, *view),

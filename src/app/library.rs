@@ -140,6 +140,7 @@ impl Reading {
             heat: db::heat(conn)?,
             loops: db::loops(conn)?,
             ratings: db::ratings(conn)?,
+            tags: db::tags(conn)?,
             taken: db::taken(conn)?,
             shapes: db::shapes(conn)?,
             layouts: db::layouts(conn)?,
@@ -162,6 +163,9 @@ pub(super) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) 
     sources.retain(|s| !elsewhere.iter().any(|d| s.path.starts_with(d)));
     Ok(sources)
 }
+
+/// What was marked of a file by its path, as its stars, whether it is a favorite and its tags.
+type MarksOf = (PathBuf, u8, bool, Vec<String>);
 
 impl Rosier {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
@@ -281,16 +285,18 @@ impl Rosier {
         }
     }
 
-    /// The stars and favorites of files only looked at, or shown before the library
+    /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
-    pub(super) fn marks_on_looked_at(&self) -> Vec<(PathBuf, u8, bool)> {
+    pub(super) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries.iter().enumerate().filter(|(_, e)| !crate::library::kept(e.id));
-        looked_at.map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i))).collect()
+        looked_at
+            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags.of(e.id)))
+            .collect()
     }
 
     /// Gives the library's own files the `marks` made before they were in it.
-    pub(super) fn mark_again(&mut self, marks: Vec<(PathBuf, u8, bool)>, cx: &mut Context<Self>) {
-        for (file, stars, favorite) in marks {
+    pub(super) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Self>) {
+        for (file, stars, favorite, tags) in marks {
             let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries[i].id)) else {
                 continue;
             };
@@ -299,6 +305,10 @@ impl Rosier {
             }
             if favorite && !self.lib.is_favorite(i) {
                 self.toggle_favorite(i, cx);
+            }
+            let id = self.lib.entries[i].id;
+            for name in tags {
+                self.change_tag(crate::tags::Change::Put { id, name, on: true });
             }
         }
     }

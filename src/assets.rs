@@ -54,6 +54,7 @@ icons! {
     LockOpen => "lock-open",
     Pin => "pin",
     Note => "note",
+    Tag => "tag",
     Tidy => "tidy",
     PanelLeft => "panel-left",
     PanelLeftOff => "panel-left-off",

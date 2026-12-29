@@ -442,3 +442,16 @@ board-folder = 打开图片所在的文件夹
 board-outside = 不在图库中
 board-play = 播放或暂停
 board-sound = 声音
+
+chosen-count = 已选 { $n } 项
+chosen-none = 取消选择
+side-tags = 标签
+tag-all = 全部
+tag-new = 新建标签
+tag-name = 标签名称
+tag-taken = 标签“{ $name }”已存在
+tag-delete = 删除
+tag-delete-sure = 确定删除？
+help-choose = 选择多个
+help-choose-range = 选择到此处为止的全部
+key-click = 点按

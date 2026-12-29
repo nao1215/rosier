@@ -206,6 +206,18 @@ CREATE TABLE IF NOT EXISTS board_item (
     on_item  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (board_id, id)
 );
+-- The user's own tags, by name. One made in private mode goes with the mode, unless
+-- a file that stays has it.
+CREATE TABLE IF NOT EXISTS tag (
+    name    TEXT PRIMARY KEY,
+    private INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS item_tag (
+    item_id INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,
+    tag     TEXT NOT NULL REFERENCES tag(name) ON UPDATE CASCADE ON DELETE CASCADE,
+    PRIMARY KEY (item_id, tag)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS item_tag_tag ON item_tag(tag);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -335,6 +347,7 @@ pub fn counts(conn: &Connection) -> Result<Vec<(&'static str, i64)>> {
             "SELECT COUNT(*) FROM playlist_item pi JOIN playlist p ON p.id = pi.playlist_id WHERE p.name = 'favorites'",
         ),
         ("ratings", "SELECT COUNT(*) FROM rating"),
+        ("tags", "SELECT COUNT(*) FROM tag"),
         ("excluded", "SELECT COUNT(*) FROM excluded"),
     ];
     queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [], |r| r.get(0))?))).collect()
@@ -350,6 +363,7 @@ pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static st
         ),
         ("watch_records", "SELECT COUNT(*) FROM watch JOIN item ON item.id = watch.item_id WHERE source_id = ?1"),
         ("heat_records", "SELECT COUNT(*) FROM heat JOIN item ON item.id = heat.item_id WHERE source_id = ?1"),
+        ("tagged", "SELECT COUNT(DISTINCT item_id) FROM item_tag JOIN item ON item.id = item_id WHERE source_id = ?1"),
         ("hidden", "SELECT COUNT(*) FROM hidden_item h JOIN item ON item.id = h.item_id WHERE source_id = ?1"),
     ];
     queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [source], |r| r.get(0))?))).collect()
@@ -609,12 +623,13 @@ impl Marked {
     }
 }
 
-/// Those with stars, favorites, hidden files, turns, bookmarks and margins
-/// cropped.
+/// Those with stars, favorites, tags, hidden files, turns, bookmarks and
+/// margins cropped.
 pub fn marked(conn: &Connection) -> Result<Marked> {
     let mut ids = hidden_items(conn)?;
     ids.extend(favorites(conn)?);
     ids.extend(ratings(conn)?.into_keys());
+    ids.extend(tags(conn)?.into_values().flatten());
     let paths = turns(conn)?.into_keys().chain(bookmarks(conn)?.into_keys()).chain(crops(conn)?.into_keys()).collect();
     Ok(Marked { ids, paths })
 }
@@ -699,6 +714,65 @@ pub fn set_rating(conn: &Connection, item_id: i64, stars: u8) -> Result<()> {
             params![item_id, stars.min(5)],
         )?;
     }
+    Ok(())
+}
+
+/// The files of every tag, by its name.
+pub fn tags(conn: &Connection) -> Result<HashMap<String, HashSet<i64>>> {
+    let mut st = conn.prepare("SELECT name, item_id FROM tag LEFT JOIN item_tag ON tag = name")?;
+    let mut all: HashMap<String, HashSet<i64>> = HashMap::new();
+    for row in st.query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?)))? {
+        let (name, id) = row?;
+        all.entry(name).or_default().extend(id);
+    }
+    Ok(all)
+}
+
+/// Makes `change` to the tags.
+pub fn change_tags(conn: &Connection, change: &crate::tags::Change) -> Result<()> {
+    use crate::tags::Change;
+    let new = |name: &str, private: bool| {
+        conn.prepare_cached("INSERT OR IGNORE INTO tag (name, private) VALUES (?1, ?2)")?
+            .execute(params![name, private])
+    };
+    match change {
+        Change::New { name, private } => _ = new(name, *private)?,
+        Change::Delete(name) => _ = conn.execute("DELETE FROM tag WHERE name = ?1", [name])?,
+        Change::Rename { from, to } => {
+            // Onto another one, its files are added to that one's.
+            conn.execute_batch("SAVEPOINT rename_tag")?;
+            let done = conn.execute("UPDATE OR IGNORE tag SET name = ?2 WHERE name = ?1", [from, to]).and_then(|n| {
+                if n == 0 {
+                    let more = "INSERT OR IGNORE INTO item_tag (item_id, tag) SELECT item_id, ?2 FROM item_tag
+                                WHERE tag = ?1 AND EXISTS (SELECT 1 FROM tag WHERE name = ?2)";
+                    conn.execute(more, [from, to])?;
+                    conn.execute("DELETE FROM tag WHERE name = ?1", [from])?;
+                }
+                Ok(())
+            });
+            let end = if done.is_ok() { "RELEASE" } else { "ROLLBACK TO rename_tag; RELEASE" };
+            conn.execute_batch(&format!("{end} rename_tag"))?;
+            done?;
+        }
+        Change::Put { id, name, on: true } => {
+            new(name, false)?;
+            // Not where the file went from the library meanwhile.
+            let put = "INSERT OR IGNORE INTO item_tag (item_id, tag) SELECT id, ?2 FROM item WHERE id = ?1";
+            conn.prepare_cached(put)?.execute(params![id, name])?;
+        }
+        Change::Put { id, name, on: false } => {
+            conn.prepare_cached("DELETE FROM item_tag WHERE item_id = ?1 AND tag = ?2")?.execute(params![id, name])?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the tags made in private mode that no file has once the mode's own files are gone.
+pub fn forget_private_tags(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "DELETE FROM tag WHERE private AND NOT EXISTS (SELECT 1 FROM item_tag WHERE tag = name);
+         UPDATE tag SET private = 0 WHERE private;",
+    )?;
     Ok(())
 }
 
@@ -1166,7 +1240,7 @@ pub fn forget_private_sources(conn: &Connection) -> Result<()> {
     for p in paths {
         forget_private_source(conn, &blob_path(p))?;
     }
-    Ok(())
+    forget_private_tags(conn)
 }
 
 /// Forgets the private source stored as `path`, and what is kept by path for it
@@ -2057,6 +2131,78 @@ mod tests {
         assert_eq!(dated(&c), ["c.nef", "d.orf"]);
         undated(&c);
         assert_eq!(dated(&open(&d.0.join("t.db")).unwrap()).len(), 4, "once");
+    }
+
+    /// A tag has the files it was put on, follows its new name, and goes from a file with the
+    /// file. One onto the name of another leaves one tag with the files of both.
+    #[test]
+    fn tags_are_kept_with_their_files() {
+        use crate::tags::Change;
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["a.png", "b.png", "c.png"] {
+            std::fs::write(folder.join(file), file).unwrap();
+        }
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let ids: Vec<i64> = present_items(&c).unwrap().iter().map(|e| e.id).collect();
+        let put = |c: &Connection, id: i64, name: &str, on: bool| {
+            change_tags(c, &Change::Put { id, name: name.into(), on }).unwrap();
+        };
+        let rename = |c: &Connection, from: &str, to: &str| {
+            change_tags(c, &Change::Rename { from: from.into(), to: to.into() }).unwrap();
+        };
+        let of = |all: &[(&str, &[i64])]| -> HashMap<String, HashSet<i64>> {
+            all.iter().map(|(name, ids)| (name.to_string(), ids.iter().copied().collect())).collect()
+        };
+        change_tags(&c, &Change::New { name: "empty".into(), private: false }).unwrap();
+        put(&c, ids[0], "owl", true);
+        put(&c, ids[1], "owl", true);
+        put(&c, ids[1], "owl", true);
+        put(&c, ids[2], "bear", true);
+        put(&c, 999, "bear", true);
+        put(&c, ids[1], "owl", false);
+        assert_eq!(tags(&c).unwrap(), of(&[("empty", &[]), ("owl", &[ids[0]]), ("bear", &[ids[2]])]));
+        assert!(marked(&c).unwrap().ids.contains(&ids[0]));
+        rename(&c, "owl", "Owl");
+        rename(&c, "gone", "new");
+        rename(&c, "bear", "Owl");
+        assert_eq!(tags(&c).unwrap(), of(&[("empty", &[]), ("Owl", &[ids[0], ids[2]])]));
+        // A renamed file keeps it, and one that is gone for another of its name does not.
+        std::fs::rename(folder.join("a.png"), folder.join("z.png")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        assert_eq!(tags(&c).unwrap()["Owl"].len(), 2);
+        change_tags(&c, &Change::Delete("empty".into())).unwrap();
+        remove_source(&c, src.id).unwrap();
+        assert_eq!(tags(&c).unwrap(), of(&[("Owl", &[])]), "the tag stays for other files");
+    }
+
+    /// A tag made in private mode goes with it, unless a file of the library has it.
+    #[test]
+    fn tags_made_in_private_mode_leave_nothing() {
+        use crate::tags::Change;
+        let (d, mut c) = tmpdb();
+        let folder = d.0.join("media");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.png"), "a").unwrap();
+        add_source(&c, &folder).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = present_items(&c).unwrap()[0].id;
+        for (name, private) in [("public", false), ("secret", true), ("used", true)] {
+            change_tags(&c, &Change::New { name: name.into(), private }).unwrap();
+        }
+        change_tags(&c, &Change::Put { id, name: "used".into(), on: true }).unwrap();
+        for _ in 0..2 {
+            forget_private_sources(&c).unwrap();
+            let mut left: Vec<String> = tags(&c).unwrap().into_keys().collect();
+            left.sort();
+            assert_eq!(left, ["public", "used"]);
+            // It is as any other from now on.
+            change_tags(&c, &Change::Put { id, name: "used".into(), on: false }).unwrap();
+        }
     }
 
     /// What was kept of the pictures before their settings were is read again, once.
