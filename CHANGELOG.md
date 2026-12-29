@@ -21,10 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A pane at actual size stays there when another pane shares its volume or interval with it.
 - A video that is still being copied keeps its place when you close the other panes just after opening it.
 - `rosier list` works on a library made by an older version before Rosier itself has opened it.
+- On Windows, the ZIP plays videos and shows HEIC and AVIF pictures on a PC whose graphics driver has no Vulkan. The Microsoft Store version did already.
+- Pictures in the Windows Recycle Bin are no longer in the library when you add a whole drive.
+- On Windows and macOS, adding a folder again after you renamed it in case only no longer puts it in the library twice, with the pictures you hid in view.
+- Pictures that OneDrive or iCloud keeps online only are not downloaded to read their dates, sizes and prompts. They still are when their tile comes into view or you open them.
+- On Windows, a folder on a network drive is watched again after the connection was lost for a moment.
+- On Windows, a tile dragged to a board on a screen with another scale lands where you let go of it.
 
 ### Changed
 
 - A board with many pictures draws faster beside the library, and so does a long folder in vertical scroll.
+- A video in picture in picture takes much less memory while the main window is minimized. Each frame was kept for five seconds.
+- Ten seconds after you go back to the library, Rosier lets go of the pictures it had ready in the viewer. They are up to three for each pane.
 
 ## [0.25.1] - 2026-12-29
 
