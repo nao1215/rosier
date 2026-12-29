@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The accent color is blue. It was pink. The heart of a favorite is red.
-- The list of shortcuts has two columns where the window is wide enough, so you see all of them without scrolling.
+- The list of shortcuts groups the keys by what they are for, such as moving, marks and the board. It has two or three columns where the window is wide enough.
 - The sidebar lists your boards, favorites and rated files first, then what you have not finished. Hidden files are at its foot, under the hidden folders.
 
 ### Fixed
@@ -27,11 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The library, the viewer and your boards stay with a folder that is renamed while they show it.
 - Ctrl+Z after Delete brings a video back where it was, with its loop and its tracks.
 - Looking at a folder in private mode no longer deletes the bookmarks, turns and book settings it had from when it was in the library.
-- A file you move to where another one of its name was before keeps its stars, tags and loop.
-- Stars, tags and loops you give while another Rosier on the same library finds the file moved are saved. A loop no longer goes to another video saved over the one it was set in.
+- A file you move to a place where another file of the same name used to be keeps its stars, tags and loop.
+- Stars, tags and loops are saved even if another Rosier on the same library finds at that moment that the file has moved. A loop no longer goes to another video saved over the one it was set in.
 - The numbers in the sidebar leave out a file as soon as you hide it.
 - Tags and searches made in two copies of Rosier at once no longer replace each other, and a tag made in private mode does not show in the other copy.
-- A volume from another set no longer adds its pages to a comic in RAR volumes.
+- A comic split into RAR volumes no longer takes in the pages of a volume from another set.
 - The info panel no longer shows ComfyUI's workflow of a WebP file as the name of a camera.
 - Stars given to a JPEG in a burst that a search found without its RAW file no longer go to the RAW file too.
 - A picture opened again from the rated ones goes through those rated now, not those of the time before.
