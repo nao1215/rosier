@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Ctrl + click on a second file keeps the first one, the one with the frame, among those chosen.
+- On Linux, another program on the same computer can no longer stop Rosier's file dialogs or its support for screen readers, or let the computer sleep during a video (RUSTSEC-2026-0724).
 
 ## [0.26.0] - 2026-12-29
 
