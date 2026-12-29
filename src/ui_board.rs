@@ -327,6 +327,14 @@ impl BoardView {
     }
 
     #[cfg(test)]
+    pub(crate) fn note_input(&self) -> Option<Entity<NoteInput>> {
+        match &self.writing {
+            Some((_, Field::Note(input))) => Some(input.clone()),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn drags(&self) -> bool {
         self.drag.is_some()
     }
