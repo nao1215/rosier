@@ -3,7 +3,9 @@ version: 2
 # not grouped and open their own PR when an alert is raised.
 updates:
   - package-ecosystem: cargo
-    directory: "/"
+    directories:
+      - "/"
+      - "/fuzz"
     schedule:
       interval: monthly
     open-pull-requests-limit: 10
@@ -21,3 +23,8 @@ updates:
         applies-to: version-updates
         patterns:
           - "*"
+  # The image the fuzzers are built in.
+  - package-ecosystem: docker
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: monthly
