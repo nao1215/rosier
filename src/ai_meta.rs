@@ -3,9 +3,11 @@
 //!
 //! It knows AUTOMATIC1111 and Forge (PNG text "parameters", or the Exif user
 //! comment of a JPEG or WebP), SwarmUI and Fooocus (JSON in the same places),
-//! InvokeAI (PNG text "invokeai_metadata"), ComfyUI (PNG text "prompt", its node
-//! graph) and NovelAI (PNG text "Description" and "Comment", or the same in the
-//! lowest bits of the transparency). The file is never written.
+//! InvokeAI (PNG text "invokeai_metadata"), ComfyUI (its node graph, as "prompt" in
+//! PNG text, the tags of a video or the Exif of a WebP), EasyDiffusion (a PNG text
+//! for each setting, or JSON in the Exif user comment) and NovelAI (PNG text
+//! "Description" and "Comment", or the same in the lowest bits of the transparency).
+//! The file is never written.
 
 use std::path::Path;
 
@@ -31,6 +33,41 @@ const LINES: [(&str, &[&str]); 5] = [
 ];
 
 impl Generation {
+    /// What the search compares (`query`), which is the prompt and each setting it
+    /// knows by a name.
+    fn searched(&self) -> String {
+        use crate::query::{Setting, fold};
+        let mut at = self.prompt.len().min(SEARCHED_MAX);
+        while !self.prompt.is_char_boundary(at) {
+            at -= 1;
+        }
+        let mut made = crate::query::Made::new(fold(&self.prompt[..at]));
+        for (label, value) in self.lines().0 {
+            match label {
+                "info.model" => made.add(Setting::Model, &value),
+                // Without its strength.
+                "info.lora" => value.lines().for_each(|lora| {
+                    let name = lora.rsplit_once(' ').filter(|(_, s)| s.parse::<f64>().is_ok());
+                    made.add(Setting::Lora, name.map_or(lora, |(name, _)| name));
+                }),
+                "info.seed" => made.add(Setting::Seed, &value),
+                "info.steps" => made.add(Setting::Steps, &value),
+                "info.cfg" => made.add(Setting::Cfg, &value),
+                "info.sampler" => made.add(Setting::Sampler, &value),
+                _ => {}
+            }
+        }
+        for (name, value) in self.settings.as_deref().map_or_default(split_settings) {
+            match name {
+                // A file may be known by it where the name is known too.
+                "Model hash" => made.add(Setting::Model, &value),
+                "Size" => made.add(Setting::Size, &value),
+                _ => {}
+            }
+        }
+        made.text()
+    }
+
     /// The settings as lines, each with the key of its label, and the others as they
     /// are written. A line that the picture says nothing for is left out.
     pub fn lines(&self) -> (Vec<(&'static str, String)>, Option<String>) {
@@ -113,8 +150,8 @@ pub fn read(path: &Path) -> Option<Generation> {
     read_up_to(path, PngPart::Whole)
 }
 
-/// The prompt of the picture at `path` as the search compares it
-/// (`query::fold`), empty without one. None when the file cannot be opened now.
+/// The prompt and settings of the picture or video at `path` as the search compares
+/// them (`query::Made`), empty without any. None when the file cannot be opened now.
 ///
 /// It is read for every picture of a library, so a PNG is read only up to its
 /// pixels, where every generator known here writes the prompt, and at its end, where
@@ -124,16 +161,12 @@ pub fn searched(path: &Path) -> Option<String> {
     let Some(g) = read_up_to(path, PngPart::BeforePixels) else {
         return std::fs::File::open(path).is_ok().then(String::new);
     };
-    let mut at = g.prompt.len().min(SEARCHED_MAX);
-    while !g.prompt.is_char_boundary(at) {
-        at -= 1;
-    }
-    Some(crate::query::fold(&g.prompt[..at]))
+    Some(g.searched())
 }
 
 /// Whether a file with the name of `path` can hold a prompt read here.
 pub fn may_have(path: &Path) -> bool {
-    is_png(path) || reads_exif_comment(path)
+    is_png(path) || reads_exif_comment(path) || crate::clip_text::may_have(path)
 }
 
 /// How much of a PNG is read for its text.
@@ -154,7 +187,13 @@ fn read_up_to(path: &Path, part: PngPart) -> Option<Generation> {
             .or_else(|| from_png_text(&in_pixels(path)?));
     }
     if reads_exif_comment(path) {
-        return from_comment(&user_comment(path)?);
+        let exif = crate::exif_block::read_lenient(path)?;
+        return user_comment(&exif)
+            .and_then(|text| from_comment(&text))
+            .or_else(|| comfyui(&graph_in_exif(&exif)?, &MOVING));
+    }
+    if crate::clip_text::may_have(path) {
+        return from_clip_text(&crate::clip_text::read(path));
     }
     None
 }
@@ -172,6 +211,12 @@ fn reads_exif_comment(path: &Path) -> bool {
 /// The parameters in an Exif comment. Cameras and editors write captions there
 /// too, so only a generator's JSON or AUTOMATIC1111's settings line counts.
 fn from_comment(text: &str) -> Option<Generation> {
+    if let Some(json) = text.starts_with('{').then(|| serde_json::from_str(text).ok()).flatten()
+        && let serde_json::Value::Object(json) = json
+        && json.keys().any(|k| is_easy(k))
+    {
+        return easydiffusion(&json);
+    }
     match json_parameters(text) {
         Some((keys, json)) => keys.read(&json),
         None => a1111(text).filter(|g| g.settings.is_some()),
@@ -180,6 +225,21 @@ fn from_comment(text: &str) -> Option<Generation> {
 
 /// The keywords read. Other text, maybe large, is left compressed.
 const KEYWORDS: [&str; 6] = ["parameters", "invokeai_metadata", "prompt", "Description", "Comment", "Software"];
+/// Those EasyDiffusion writes a setting each under. With its sidecar files as text it
+/// uses the second name of each.
+const EASY_KEYWORDS: [[&str; 2]; 11] = [
+    ["prompt", "Prompt"],
+    ["negative_prompt", "Negative Prompt"],
+    ["num_inference_steps", "Steps"],
+    ["sampler_name", "Sampler"],
+    ["guidance_scale", "Guidance Scale"],
+    ["seed", "Seed"],
+    ["width", "Width"],
+    ["height", "Height"],
+    ["use_stable_diffusion_model", "Stable Diffusion model"],
+    ["use_lora_model", "LoRA model"],
+    ["lora_alpha", "LoRA Strength"],
+];
 /// The most a compressed text chunk is inflated to.
 const INFLATE_MAX: usize = 1 << 20;
 /// The most bytes of a prompt that are searched. Real ones are far shorter, and
@@ -242,7 +302,7 @@ fn text_at_end(path: &Path) -> Option<Vec<(String, String)>> {
 const ONE_PIXEL: &[u8; 33] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0\x3a\x7e\x9b\x55";
 
 fn text_chunks(info: &png::Info) -> Vec<(String, String)> {
-    let wanted = |k: &str| KEYWORDS.contains(&k);
+    let wanted = |k: &str| KEYWORDS.contains(&k) || EASY_KEYWORDS.as_flattened().contains(&k);
     let mut out: Vec<(String, String)> = info
         .uncompressed_latin1_text
         .iter()
@@ -349,13 +409,77 @@ fn from_png_text(text: &[(String, String)]) -> Option<Generation> {
     if get("Software") == Some("NovelAI") {
         return novelai(get("Description")?, get("Comment"));
     }
-    comfyui(get("prompt")?)
+    if text.iter().any(|(k, _)| is_easy(k)) {
+        let one = |(k, v): &(String, String)| (k.clone(), serde_json::Value::String(v.clone()));
+        return easydiffusion(&text.iter().map(one).collect());
+    }
+    comfyui(get("prompt")?, &STILL)
+}
+
+/// Whether only EasyDiffusion calls a setting `keyword`.
+fn is_easy(keyword: &str) -> bool {
+    matches!(keyword, "use_stable_diffusion_model" | "Stable Diffusion model")
+}
+
+/// What EasyDiffusion says of a picture. In a PNG each value is as Python prints it, so
+/// that None stands for nothing and a list has brackets.
+fn easydiffusion(json: &serde_json::Map<String, serde_json::Value>) -> Option<Generation> {
+    let given = |v: &serde_json::Value| Some(plain(v)).filter(|v| !v.is_empty() && v != "None" && v != "null");
+    let get = |name: &str| {
+        let names = EASY_KEYWORDS.iter().find(|names| names[0] == name)?;
+        names.iter().find_map(|k| json.get(*k)).and_then(given)
+    };
+    let mut settings = Vec::new();
+    for (label, name) in [
+        ("Steps", "num_inference_steps"),
+        ("Sampler", "sampler_name"),
+        ("CFG scale", "guidance_scale"),
+        ("Seed", "seed"),
+    ] {
+        settings.extend(get(name).map(|v| format!("{label}: {v}")));
+    }
+    settings.extend(get("width").zip(get("height")).map(|(w, h)| format!("Size: {w}x{h}")));
+    settings.extend(get("use_stable_diffusion_model").map(|m| format!("Model: {m}")));
+    // One, or a list of them and one of their strengths.
+    let list = |name| -> Vec<String> {
+        let all = get(name).unwrap_or_default();
+        let bare = |one: &str| one.trim().trim_matches(['"', '\'']).to_string();
+        all.trim_matches(['[', ']']).split(',').map(bare).filter(|one| !one.is_empty()).collect()
+    };
+    let strengths = list("lora_alpha");
+    let one = |(k, name): (usize, String)| strengths.get(k).map_or_else(|| name.clone(), |s| format!("{name} {s}"));
+    let loras: Vec<String> = list("use_lora_model").into_iter().enumerate().map(one).collect();
+    settings.extend((!loras.is_empty()).then(|| format!("LoRA: {}", loras.join("; "))));
+    let prompt = get("prompt").unwrap_or_default();
+    (!prompt.is_empty() || !settings.is_empty()).then(|| Generation {
+        tool: "EasyDiffusion",
+        prompt,
+        negative: get("negative_prompt"),
+        settings: (!settings.is_empty()).then(|| settings.join(", ")),
+    })
+}
+
+/// The graph ComfyUI saved with a video. A comment with JSON is of the VideoHelperSuite
+/// nodes up to 2025, where the graph may be a text within the JSON.
+fn from_clip_text(text: &[(String, String)]) -> Option<Generation> {
+    let get = |k: &str| text.iter().find(|(key, _)| key.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str());
+    if let Some(graph) = get("prompt") {
+        return comfyui(graph, &MOVING);
+    }
+    let comment: serde_json::Value = serde_json::from_str(get("comment").filter(|c| c.starts_with('{'))?).ok()?;
+    comfyui(&plain(comment.get("prompt")?), &MOVING)
+}
+
+/// The graph ComfyUI writes into a WebP as `prompt:{...}`, where a camera has its model.
+fn graph_in_exif(exif: &exif::Exif) -> Option<String> {
+    let exif::Value::Ascii(parts) = &exif.get_field(exif::Tag::Model, exif::In::PRIMARY)?.value else { return None };
+    let text = parts.first()?.strip_prefix(b"prompt:")?;
+    Some(String::from_utf8_lossy(text).trim_end_matches('\0').to_string())
 }
 
 /// The Exif user comment of a JPEG or WebP, as text. AUTOMATIC1111 writes its
 /// parameters there in UTF-16 after "UNICODE\0".
-fn user_comment(path: &Path) -> Option<String> {
-    let exif = crate::exif_block::read_lenient(path)?;
+fn user_comment(exif: &exif::Exif) -> Option<String> {
     if let Some(field) = exif.get_field(exif::Tag::UserComment, exif::In::PRIMARY)
         && let exif::Value::Undefined(bytes, _) = &field.value
     {
@@ -396,6 +520,8 @@ struct JsonKeys {
     negative: &'static str,
     /// Each with the label AUTOMATIC1111 gives it.
     settings: &'static [(&'static str, &'static str)],
+    /// The width and height, in one text or two.
+    size: &'static [&'static str],
 }
 
 static SWARMUI: JsonKeys = JsonKeys {
@@ -409,6 +535,7 @@ static SWARMUI: JsonKeys = JsonKeys {
         ("Seed", "/sui_image_params/seed"),
         ("Model", "/sui_image_params/model"),
     ],
+    size: &["/sui_image_params/width", "/sui_image_params/height"],
 };
 /// The prompts are those typed. `full_prompt` has the words of the styles too.
 static FOOOCUS: JsonKeys = JsonKeys {
@@ -422,6 +549,7 @@ static FOOOCUS: JsonKeys = JsonKeys {
         ("Seed", "/seed"),
         ("Model", "/base_model"),
     ],
+    size: &["/resolution"],
 };
 static INVOKEAI: JsonKeys = JsonKeys {
     tool: "InvokeAI",
@@ -436,13 +564,20 @@ static INVOKEAI: JsonKeys = JsonKeys {
         // Up to version 3.
         ("Model", "/model/model_name"),
     ],
+    size: &["/width", "/height"],
 };
 
 impl JsonKeys {
     fn read(&self, json: &serde_json::Value) -> Option<Generation> {
         let at = |key: &str| json.pointer(key).filter(|v| !v.is_null()).map(plain).filter(|v| !v.is_empty());
-        let settings: Vec<String> =
+        let mut settings: Vec<String> =
             self.settings.iter().filter_map(|(label, key)| Some(format!("{label}: {}", at(key)?))).collect();
+        let size: Vec<String> = self.size.iter().filter_map(|key| at(key)).collect();
+        let size = size.join(" ");
+        let sides: Vec<&str> = size.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).collect();
+        if let [w, h] = sides[..] {
+            settings.push(format!("Size: {w}x{h}"));
+        }
         let prompt = at(self.prompt).unwrap_or_default();
         (!prompt.is_empty() || !settings.is_empty()).then(|| Generation {
             tool: self.tool,
@@ -505,6 +640,7 @@ fn novelai(description: &str, comment: Option<&str>) -> Option<Generation> {
             settings.push(format!("{label}: {}", plain(v)));
         }
     }
+    settings.extend(field("width").zip(field("height")).map(|(w, h)| format!("Size: {}x{}", plain(w), plain(h))));
     Some(Generation {
         tool: "NovelAI",
         prompt: description.trim().to_string(),
@@ -521,9 +657,15 @@ fn plain(v: &serde_json::Value) -> String {
     }
 }
 
+/// The nodes that save a file, those of its kind first. A graph can save a video and
+/// pictures of it.
+const STILL: [&str; 6] = ["SaveImage", "VideoCombine", "SaveAnimated", "SaveVideo", "SaveWEBM", "Save"];
+const MOVING: [&str; 6] = ["VideoCombine", "SaveAnimated", "SaveVideo", "SaveWEBM", "SaveImage", "Save"];
+
 /// What ComfyUI's graph says of the sampler whose result was saved: its
-/// settings, and the text its positive and negative inputs were encoded from.
-fn comfyui(graph: &str) -> Option<Generation> {
+/// settings, and the text its positive and negative inputs were encoded from. `savers`
+/// are the nodes that may have saved it.
+fn comfyui(graph: &str, savers: &[&str]) -> Option<Generation> {
     let g: serde_json::Value = serde_json::from_str(graph).ok()?;
     let nodes = g.as_object()?;
     let is_sampler = |n: &serde_json::Value| {
@@ -531,7 +673,7 @@ fn comfyui(graph: &str) -> Option<Generation> {
         i.get("positive").is_some() && i.get("negative").is_some() && i.get("model").is_some()
             || n["class_type"].as_str().is_some_and(|c| c.contains("Sampler")) && i.get("positive").is_some()
     };
-    let sampler = saved_sampler(nodes, &is_sampler)
+    let sampler = saved_sampler(nodes, savers, &is_sampler)
         .or_else(|| {
             let mut ids: Vec<&String> = nodes.keys().filter(|k| is_sampler(&nodes[*k])).collect();
             ids.sort_by_key(|k| k.parse::<u64>().unwrap_or(u64::MAX));
@@ -551,6 +693,7 @@ fn comfyui(graph: &str) -> Option<Generation> {
             settings.push(format!("{label}: {}", plain(v)));
         }
     }
+    settings.extend(latent_size(nodes, sampler).map(|(w, h)| format!("Size: {w}x{h}")));
     // The checkpoint this sampler's model comes from (through LoRA loaders
     // and the like): a workflow with a base and a refiner has two.
     let ckpt = |n: &serde_json::Value| {
@@ -569,6 +712,21 @@ fn comfyui(graph: &str) -> Option<Generation> {
         negative: (!negative.is_empty()).then_some(negative),
         settings: (!settings.is_empty()).then(|| settings.join(", ")),
     })
+}
+
+/// The size of the empty picture `sampler` began with, or of the one it was enlarged to
+/// before.
+fn latent_size(nodes: &serde_json::Map<String, serde_json::Value>, sampler: &serde_json::Value) -> Option<(u64, u64)> {
+    let mut node = sampler;
+    for _ in 0..nodes.len() {
+        let inputs = &node["inputs"];
+        if let (Some(w), Some(h)) = (inputs["width"].as_u64(), inputs["height"].as_u64()) {
+            return Some((w, h));
+        }
+        let from = ["latent_image", "samples", "latent"].iter().find_map(|k| link_id(&inputs[*k]))?;
+        node = nodes.get(&from)?;
+    }
+    None
 }
 
 /// The first checkpoint found going back from `sampler` along "model" inputs, and
@@ -597,13 +755,15 @@ fn model_of(
     (model, loras)
 }
 
-/// The sampler the saved image came from, looked for back from a SaveImage node
-/// through its inputs, nearest first.
+/// The sampler the saved image came from, looked for back from the first of `savers` the
+/// graph has, through its inputs, nearest first.
 fn saved_sampler<'a>(
     nodes: &'a serde_json::Map<String, serde_json::Value>,
+    savers: &[&str],
     is_sampler: &dyn Fn(&serde_json::Value) -> bool,
 ) -> Option<&'a serde_json::Value> {
-    let save = nodes.values().find(|n| n["class_type"].as_str().is_some_and(|c| c.contains("SaveImage")))?;
+    let of = |name: &&str| nodes.values().find(|n| n["class_type"].as_str().is_some_and(|c| c.contains(*name)));
+    let save = savers.iter().find_map(of)?;
     let mut queue: std::collections::VecDeque<&serde_json::Value> = [save].into();
     let mut seen = std::collections::HashSet::new();
     while let Some(n) = queue.pop_front() {
@@ -693,6 +853,91 @@ fn text_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The prompt of what the search compares, without the settings.
+    fn prompt_searched(path: &Path) -> Option<String> {
+        searched(path).map(|text| text.split(['\n', '\u{1F}']).next().unwrap().to_string())
+    }
+
+    /// Files as the programs save them. ComfyUI's are from its own nodes (SaveAnimatedWEBP,
+    /// SaveWEBM and SaveVideo), given a graph and a few gray pictures. EasyDiffusion's are from
+    /// the calls its sdkit makes to embed the settings, in both ways it names them.
+    #[test]
+    fn files_saved_by_comfyui_and_easydiffusion_are_read() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/generated");
+        let comfyui = [
+            ("info.model", "owl_motion_v2.safetensors"),
+            ("info.lora", "feathers.safetensors 0.7"),
+            ("info.seed", "774411"),
+            ("info.steps", "24"),
+            ("info.cfg", "6.5"),
+            ("info.sampler", "dpmpp_2m"),
+        ];
+        let easy = [
+            ("info.model", "owl_v2"),
+            ("info.lora", "feathers 0.7\nsnow 0.5"),
+            ("info.seed", "774411"),
+            ("info.steps", "24"),
+            ("info.cfg", "6.5"),
+            ("info.sampler", "euler_a"),
+        ];
+        for (file, tool, lines, size) in [
+            ("comfyui.webp", "ComfyUI", comfyui, "128x96"),
+            ("comfyui.webm", "ComfyUI", comfyui, "128x96"),
+            ("comfyui.mp4", "ComfyUI", comfyui, "128x96"),
+            ("easy.png", "EasyDiffusion", easy, "64x64"),
+            ("easy.jpg", "EasyDiffusion", easy, "64x64"),
+            ("easy.webp", "EasyDiffusion", easy, "64x64"),
+            ("easy-text.png", "EasyDiffusion", easy, "64x64"),
+        ] {
+            let path = folder.join(file);
+            let g = read(&path).unwrap_or_else(|| panic!("{file}: nothing read"));
+            let says = (g.tool, g.prompt.as_str(), g.negative.as_deref());
+            assert_eq!(says, (tool, "an owl on a snowy branch, 梟", Some("blurry")), "{file}");
+            let (known, rest) = g.lines();
+            let mut lines = lines.map(|(label, value)| (label, value.to_string())).to_vec();
+            if file == "easy-text.png" {
+                lines[1].1 = "feathers 0.7".into();
+            }
+            assert_eq!((known, rest), (lines, Some(format!("Size: {size}"))), "{file}");
+            assert!(may_have(&path));
+            let made = searched(&path).unwrap();
+            let query = format!("owl model:owl lora:feathers seed:774411 steps:20-30 cfg:6.5 size:{size}");
+            assert!(crate::query::Query::new(&query, true).matches_either("", &made), "{file}: {made:?}");
+            assert_eq!(crate::camera::info(&path).camera, None, "{file}: no camera");
+        }
+    }
+
+    /// The VideoHelperSuite nodes wrote a comment up to 2025, with the graph as it is or as
+    /// a text. A comment of a person or a camera is none.
+    #[test]
+    fn the_graph_in_the_comment_of_a_video_is_read() {
+        let graph = serde_json::json!({
+            "1": {"class_type": "KSampler", "inputs": {"seed": 5, "positive": "a whale", "negative": ""}},
+            "2": {"class_type": "VHS_VideoCombine", "inputs": {"images": ["1", 0]}},
+        });
+        for prompt in [graph.clone(), graph.to_string().into()] {
+            let comment = serde_json::json!({"prompt": prompt, "workflow": {}}).to_string();
+            let g = from_clip_text(&[("comment".to_string(), comment)]).unwrap();
+            assert_eq!((g.prompt.as_str(), g.settings.as_deref()), ("a whale", Some("Seed: 5")));
+        }
+        for other in ["a holiday", "{}", "{\"prompt\": 3}", "{broken"] {
+            assert_eq!(from_clip_text(&[("comment".to_string(), other.to_string())]), None, "{other}");
+        }
+    }
+
+    /// A video saved beside pictures of its own is of the sampler that made it.
+    #[test]
+    fn a_video_and_a_picture_of_one_graph_each_have_their_sampler() {
+        let graph = r#"{
+            "1": {"class_type": "KSampler", "inputs": {"seed": 1, "positive": "a still", "negative": ""}},
+            "2": {"class_type": "KSampler", "inputs": {"seed": 2, "positive": "moving", "negative": ""}},
+            "3": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+            "4": {"class_type": "SaveVideo", "inputs": {"video": ["2", 0]}}
+        }"#;
+        assert_eq!(comfyui(graph, &STILL).unwrap().prompt, "a still");
+        assert_eq!(comfyui(graph, &MOVING).unwrap().prompt, "moving");
+    }
 
     /// Bits written as NovelAI does, down each column.
     fn hide(rgba: &mut [u8], (w, h): (usize, usize), data: &[u8]) {
@@ -799,10 +1044,10 @@ mod tests {
     /// It writes line breaks between the fields.
     const SWARMUI_TEXT: &str = "{\n  \"sui_image_params\": {\n    \"prompt\": \"a red fox, 夜\",\n    \"model\": \
         \"OfficialStableDiffusion/sd_xl_base_1.0\",\n    \"seed\": 1,\n    \"steps\": 20,\n    \"cfgscale\": 7.0,\n    \
-        \"aspectratio\": \"1:1\",\n    \"negativeprompt\": \"\",\n    \"swarm_version\": \"0.9.3.1\"\n  },\n  \
+        \"aspectratio\": \"1:1\",\n    \"width\": 1024,\n    \"height\": 768,\n    \"negativeprompt\": \"\",\n    \"swarm_version\": \"0.9.3.1\"\n  },\n  \
         \"sui_extra_data\": {\n    \"date\": \"2025-01-25\"\n  }\n}";
     /// As Python's json.dumps writes it, with only ASCII.
-    const FOOOCUS_TEXT: &str = r#"{"base_model": "juggernautXL", "base_model_hash": "aeb7e9e689", "full_negative_prompt": ["bear", "anime"], "full_prompt": ["a red fox, \u591c", "cinematic still"], "guidance_scale": 4.0, "negative_prompt": "bear", "prompt": "a red fox, \u591c", "sampler": "dpmpp_2m_sde_gpu", "seed": "1234567890123", "steps": 30, "version": "Fooocus v2.5.5"}"#;
+    const FOOOCUS_TEXT: &str = r#"{"base_model": "juggernautXL", "base_model_hash": "aeb7e9e689", "full_negative_prompt": ["bear", "anime"], "full_prompt": ["a red fox, \u591c", "cinematic still"], "guidance_scale": 4.0, "negative_prompt": "bear", "prompt": "a red fox, \u591c", "resolution": "(1152, 896)", "sampler": "dpmpp_2m_sde_gpu", "seed": "1234567890123", "steps": 30, "version": "Fooocus v2.5.5"}"#;
 
     /// They show as AUTOMATIC1111's do, where the whole JSON was taken for a
     /// prompt of its.
@@ -811,12 +1056,13 @@ mod tests {
         let read = |key: &str, text: &str| from_png_text(&[(key.to_string(), text.to_string())]);
         let g = read("parameters", SWARMUI_TEXT).unwrap();
         assert_eq!((g.tool, g.prompt.as_str(), g.negative), ("SwarmUI", "a red fox, 夜", None));
-        let settings = "Steps: 20, CFG scale: 7.0, Seed: 1, Model: OfficialStableDiffusion/sd_xl_base_1.0";
+        let settings =
+            "Steps: 20, CFG scale: 7.0, Seed: 1, Model: OfficialStableDiffusion/sd_xl_base_1.0, Size: 1024x768";
         assert_eq!(g.settings.as_deref(), Some(settings));
 
         let g = read("parameters", FOOOCUS_TEXT).unwrap();
         assert_eq!((g.tool, g.prompt.as_str(), g.negative.as_deref()), ("Fooocus", "a red fox, 夜", Some("bear")));
-        let settings = "Steps: 30, Sampler: dpmpp_2m_sde_gpu, CFG scale: 4.0, Seed: 1234567890123, Model: juggernautXL";
+        let settings = "Steps: 30, Sampler: dpmpp_2m_sde_gpu, CFG scale: 4.0, Seed: 1234567890123, Model: juggernautXL, Size: 1152x896";
         assert_eq!(g.settings.as_deref(), Some(settings));
 
         let text = r#"{"generation_mode":"sdxl_txt2img","positive_prompt":"a red fox","negative_prompt":null,"width":1024,
@@ -874,7 +1120,7 @@ mod tests {
             std::fs::write(&path, jpeg(tiff)).unwrap();
             let g = read(&path).unwrap_or_else(|| panic!("{tool}: nothing read"));
             assert_eq!((g.tool, g.prompt.as_str()), (tool, "a red fox, 夜"));
-            assert_eq!(searched(&path).as_deref(), Some("aredfox夜"));
+            assert_eq!(prompt_searched(&path).as_deref(), Some("aredfox夜"));
         }
         assert_eq!(from_comment(r#"{"caption": "a fox"}"#), None, "someone else's");
     }
@@ -907,7 +1153,7 @@ mod tests {
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
-        assert_eq!(searched(&path).as_deref(), Some("afox"), "the search finds what the panel shows");
+        assert_eq!(prompt_searched(&path).as_deref(), Some("afox"), "the search finds what the panel shows");
         // With another text chunk before the image data (right after the
         // 8-byte signature and the 25-byte IHDR), the one after is read too.
         let body = b"tEXtSoftware\0some tool".to_vec();
@@ -918,7 +1164,7 @@ mod tests {
         std::fs::write(&path, &png).unwrap();
         let g = read(&path);
         assert_eq!(g.unwrap().prompt, "a fox");
-        assert_eq!(searched(&path).as_deref(), Some("afox"));
+        assert_eq!(prompt_searched(&path).as_deref(), Some("afox"));
         // Cut anywhere, it never panics.
         for n in 0..png.len() {
             std::fs::write(&path, &png[..n]).unwrap();
@@ -940,7 +1186,7 @@ mod tests {
         let pixels = png.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
         std::fs::write(&path, &png[..pixels]).unwrap();
         // Folded for the search, and without what the picture is not of.
-        assert_eq!(searched(&path).as_deref(), Some("aredfox"));
+        assert_eq!(prompt_searched(&path).as_deref(), Some("aredfox"));
 
         image::RgbImage::new(2, 2).save(&path).unwrap();
         assert_eq!(searched(&path).as_deref(), Some(""), "no prompt");
@@ -956,7 +1202,7 @@ mod tests {
         let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 1, 1);
         enc.add_itxt_chunk("parameters".into(), format!("{}\nSteps: 20", "あ".repeat(SEARCHED_MAX))).unwrap();
         enc.write_header().unwrap().write_image_data(&[0]).unwrap();
-        let text = searched(&path).unwrap();
+        let text = prompt_searched(&path).unwrap();
         assert!(text.len() <= SEARCHED_MAX && text.len() > SEARCHED_MAX - 3, "{}", text.len());
     }
 
@@ -1029,7 +1275,7 @@ mod tests {
             "4": {"class_type": "KSamplerAdvanced", "inputs": {"noise_seed": 9, "steps": 4, "model": ["3", 0],
                   "positive": "an owl", "negative": ""}}
         }"#;
-        let (lines, rest) = comfyui(graph).unwrap().lines();
+        let (lines, rest) = comfyui(graph, &STILL).unwrap().lines();
         let of = |label: &str| lines.iter().find(|(l, _)| *l == label).map(|(_, v)| v.as_str());
         assert_eq!(
             (of("info.model"), of("info.lora"), of("info.seed")),
@@ -1066,7 +1312,7 @@ mod tests {
             "10": {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["6", 0], "conditioning_2": ["9", 0]}},
             "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "watermark, text", "clip": ["4", 1]}}
         }"#;
-        let g = comfyui(graph).unwrap();
+        let g = comfyui(graph, &STILL).unwrap();
         assert_eq!(g.tool, "ComfyUI");
         assert_eq!(g.prompt, "a castle at night\nstars");
         assert_eq!(g.negative.as_deref(), Some("watermark, text"));
@@ -1077,8 +1323,8 @@ mod tests {
         // A loop in a broken graph ends.
         let looped = r#"{"1": {"inputs": {"positive": ["2", 0], "negative": ["2", 0]}},
                          "2": {"inputs": {"conditioning": ["2", 0]}}}"#;
-        assert_eq!(comfyui(looped), None);
-        assert_eq!(comfyui("not json"), None);
+        assert_eq!(comfyui(looped, &STILL), None);
+        assert_eq!(comfyui("not json", &STILL), None);
     }
 
     #[test]
@@ -1112,7 +1358,7 @@ mod tests {
             "6": {"class_type": "CLIPTextEncodeSDXL", "inputs": {"text_g": "a red fox", "text_l": "in snow"}},
             "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
         }"#;
-        let g = comfyui(graph).unwrap();
+        let g = comfyui(graph, &STILL).unwrap();
         assert_eq!(g.prompt, "a red fox\nin snow");
         assert_eq!(g.negative.as_deref(), Some("blurry"));
         assert!(g.settings.unwrap().starts_with("Steps: 30"), "the sampler of the saved image");
@@ -1134,7 +1380,7 @@ mod tests {
             "8": {"class_type": "CLIPTextEncode", "inputs": {"text": "a fox"}},
             "9": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}}
         }"#;
-        let g = comfyui(graph).unwrap();
+        let g = comfyui(graph, &STILL).unwrap();
         assert!(g.settings.unwrap().ends_with("Model: refiner.safetensors, LoRA: detail.safetensors"));
     }
 
@@ -1148,7 +1394,7 @@ mod tests {
         nodes.push(r#""40": {"inputs": {"text": "deep"}}"#.to_string());
         let graph = format!("{{{}}}", nodes.join(","));
         WALKED.set(0);
-        let _ = comfyui(&graph);
+        let _ = comfyui(&graph, &STILL);
         assert!((40..1000).contains(&WALKED.get()), "{} nodes looked at", WALKED.get());
     }
 
@@ -1159,7 +1405,7 @@ mod tests {
             r#""0": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["1", 0]}}"#.to_string(),
         ];
         nodes.extend((1..200_000).map(|k| format!(r#""{k}": {{"inputs": {{"a": ["{}", 0]}}}}"#, k + 1)));
-        let _ = comfyui(&format!("{{{}}}", nodes.join(",")));
+        let _ = comfyui(&format!("{{{}}}", nodes.join(",")), &STILL);
     }
 
     #[test]

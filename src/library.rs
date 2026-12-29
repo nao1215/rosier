@@ -1354,11 +1354,10 @@ impl Library {
         }
     }
 
-    /// Pictures that can hold a prompt and have not been looked in yet.
+    /// Pictures and videos that can hold a prompt and have not been looked in yet.
     pub fn without_prompt(&self) -> Vec<Entry> {
-        let new = |e: &&Entry| {
-            e.kind == Kind::Image && !self.prompts.contains_key(&e.id) && crate::ai_meta::may_have(&e.path)
-        };
+        let new =
+            |e: &&Entry| e.kind != Kind::Book && !self.prompts.contains_key(&e.id) && crate::ai_meta::may_have(&e.path);
         self.entries.iter().filter(new).cloned().collect()
     }
 
@@ -2080,7 +2079,7 @@ pub(crate) mod tests {
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
         let count = |text: &str| {
             SORT_KEYS.set(0);
-            let query = crate::query::Query::new(text);
+            let query = crate::query::Query::new(text, false);
             let v = lib.shown_matching(
                 &Scope::All,
                 Subfolders::Included,
@@ -2490,7 +2489,7 @@ pub(crate) mod tests {
         let lib = sample();
         let found = |text: &str, scope: &Scope| {
             let mut v = lib.shown(scope, Subfolders::Included, KindFilter::All, SortBy::Name, None);
-            lib.search(&mut v, &Query::new(text));
+            lib.search(&mut v, &Query::new(text, false));
             ids(&lib, &v)
         };
         assert_eq!(found("TRIP", &Scope::All), vec![2, 3, 4], "folder names match, in any case");
@@ -2513,7 +2512,7 @@ pub(crate) mod tests {
         let mut lib = sample();
         let found = |lib: &Library, text: &str| {
             let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
-            lib.search(&mut v, &Query::new(text));
+            lib.search(&mut v, &Query::new(text, false));
             ids(lib, &v)
         };
         assert_eq!(found(&lib, "fox"), Vec::<i64>::new());
@@ -2586,7 +2585,7 @@ pub(crate) mod tests {
                 let started = std::time::Instant::now();
                 let mut v = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Name, None);
                 let listed = started.elapsed();
-                lib.search(&mut v, &Query::new(text));
+                lib.search(&mut v, &Query::new(text, false));
                 println!("{text:?}: {} found, list {listed:?}, search {:?}", v.len(), started.elapsed() - listed);
             }
         }

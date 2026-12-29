@@ -14,6 +14,7 @@ mod by_path;
 mod bytes;
 mod camera;
 mod cli;
+mod clip_text;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod color_scheme;
 mod comic_info;

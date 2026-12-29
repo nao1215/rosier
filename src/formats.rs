@@ -383,7 +383,7 @@ pub fn canon_box(data: &(impl Bytes + ?Sized), name: &[u8; 4]) -> Option<Range<u
 }
 
 /// What the first box called `name` holds, among the boxes in `within`.
-fn find_box(file: &(impl Bytes + ?Sized), within: Range<usize>, name: &[u8; 4]) -> Option<Range<usize>> {
+pub(crate) fn find_box(file: &(impl Bytes + ?Sized), within: Range<usize>, name: &[u8; 4]) -> Option<Range<usize>> {
     let mut at = within.start;
     // Bounded, as a broken file could be all small boxes.
     for _ in 0..256 {

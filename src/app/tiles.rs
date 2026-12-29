@@ -70,7 +70,7 @@ impl Rosier {
         use crate::search::SearchEvent;
         match ev {
             SearchEvent::Changed => {
-                let query = Query::new(&self.search.read(cx).text());
+                let query = Query::new(&self.search.read(cx).text(), self.settings.search_prompts);
                 if query == self.query {
                     return;
                 }
