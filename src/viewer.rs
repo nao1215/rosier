@@ -949,6 +949,9 @@ impl Rosier {
             clear_image(pane.detail.take().map(|v| v.0), cx);
             return;
         }
+        if pane.sharper_comes() {
+            return;
+        }
         let Some(entry) = pane.shown else { return };
         let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
@@ -1090,12 +1093,17 @@ impl Rosier {
                 let pane = &mut this.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
-                if let Ok(image) = res
-                    && pane.sharper_arrived(need)
-                {
-                    swap_image(&mut pane.frame, image, cx);
-                    pane.frame_long = need;
-                    pane.partial = false;
+                if pane.sharper_arrived(need) {
+                    match res {
+                        Ok(image) => {
+                            swap_image(&mut pane.frame, image, cx);
+                            pane.frame_long = need;
+                            pane.partial = false;
+                        }
+                        Err(_) => pane.decoded_long = pane.frame_long,
+                    }
+                    // The rest is cut from the picture at full size.
+                    this.update_detail(ix, cx);
                 }
                 cx.notify();
             });
