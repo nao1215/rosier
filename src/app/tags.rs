@@ -42,6 +42,9 @@ pub(crate) struct Tagging {
     pub menu: Option<TagMenu>,
     /// Every tag for the sidebar, with how many files it lists. None is any tag.
     pub counts: Vec<(Option<String>, usize)>,
+    pub scroll: gpui::ScrollHandle,
+    /// Those made in private mode since the start.
+    pub private: Vec<String>,
     /// The star under the pointer among those for the tiles chosen.
     pub star_over: Option<u8>,
     /// The search box is shown where only it or the actions have room.
@@ -148,6 +151,7 @@ impl Rosier {
                 if self.side_cursor == Some(Scope::Tag(Some(from.clone()))) {
                     self.side_cursor = Some(Scope::Tag(Some(name.clone())));
                 }
+                self.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&name));
                 self.change_tag(Change::Rename { from, to: name });
             }
         }
@@ -155,6 +159,9 @@ impl Rosier {
     }
 
     fn make_tag(&mut self, name: &str) {
+        if self.private {
+            self.tagging.private.push(name.into());
+        }
         self.change_tag(Change::New { name: name.into(), private: self.private });
     }
 
@@ -234,15 +241,12 @@ impl Rosier {
         }
     }
 
-    /// Puts the `k`th tag of the open list on the tiles chosen, or takes it off once all have
-    /// it. After the last comes the row for a new one.
-    pub(crate) fn pick_tag(&mut self, k: usize, window: &mut Window, cx: &mut Context<Self>) {
-        match self.lib.tags.names().get(k) {
-            Some(name) => {
-                let on = self.tag_on_chosen(&self.tiles_to_mark(), name) != Some(true);
-                self.tag_chosen(name, on, cx);
-            }
-            None => self.write_tag(Writes::ForChosen, window, cx),
+    /// Puts the tag `name` on the tiles chosen, or takes it off once all have it.
+    pub(crate) fn pick_tag(&mut self, name: &str, cx: &mut Context<Self>) {
+        // Another rosier may have deleted it since the list was drawn.
+        if self.lib.tags.has(name) {
+            let on = self.tag_on_chosen(&self.tiles_to_mark(), name) != Some(true);
+            self.tag_chosen(name, on, cx);
         }
     }
 
@@ -259,10 +263,20 @@ impl Rosier {
             "up" => *cursor = Some(cursor.map_or(last, |k| k.saturating_sub(1))),
             "enter" | "space" => {
                 let Some(k) = *cursor else { return };
-                if of_menu { self.pick_tag_menu_row(k, window, cx) } else { self.pick_tag(k, window, cx) }
+                if of_menu {
+                    return self.pick_tag_menu_row(k, window, cx);
+                }
+                // After the last comes the row for a new one.
+                match self.lib.tags.names().get(k) {
+                    Some(name) => self.pick_tag(name, cx),
+                    None => self.write_tag(Writes::ForChosen, window, cx),
+                }
             }
             "t" if !of_menu => _ = self.close_menus(),
             _ => return,
+        }
+        if let Some(k) = self.tagging.cursor.filter(|_| !of_menu) {
+            self.tagging.scroll.scroll_to_item(k);
         }
         cx.notify();
     }
@@ -276,10 +290,11 @@ impl Rosier {
             self.tagging.star_over = None;
             self.tagging.writing.take_if(|(what, _)| *what == Writes::ForChosen);
         }
-        if self.screen != Screen::Browse || !self.sidebar_drawn() {
+        let side = self.screen == Screen::Browse && self.sidebar_drawn();
+        if !side {
             self.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
         }
         let tags = &self.lib.tags;
-        self.tagging.menu.take_if(|menu| self.screen != Screen::Browse || !tags.has(&menu.name));
+        self.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
     }
 }

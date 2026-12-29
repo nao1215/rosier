@@ -358,7 +358,20 @@ pub fn counts(conn: &Connection) -> Result<Vec<(&'static str, i64)>> {
         ("tags", "SELECT COUNT(*) FROM tag"),
         ("excluded", "SELECT COUNT(*) FROM excluded"),
     ];
-    queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [], |r| r.get(0))?))).collect()
+    queries.into_iter().map(|(name, sql)| Ok((name, count(conn, name, sql, [])?))).collect()
+}
+
+/// The number `sql` gives. The commands that only look read a database as an older rosier left
+/// it, which has no tags.
+fn count(conn: &Connection, name: &str, sql: &str, of: impl rusqlite::Params) -> Result<i64> {
+    if name.starts_with("tag") && !has_table(conn, "item_tag")? {
+        return Ok(0);
+    }
+    Ok(conn.query_row(sql, of, |r| r.get(0))?)
+}
+
+fn has_table(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?1)", [name], |r| r.get(0))?)
 }
 
 pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static str, i64)>> {
@@ -374,7 +387,7 @@ pub fn removal_counts(conn: &Connection, source: i64) -> Result<Vec<(&'static st
         ("tagged", "SELECT COUNT(DISTINCT item_id) FROM item_tag JOIN item ON item.id = item_id WHERE source_id = ?1"),
         ("hidden", "SELECT COUNT(*) FROM hidden_item h JOIN item ON item.id = h.item_id WHERE source_id = ?1"),
     ];
-    queries.into_iter().map(|(name, sql)| Ok((name, conn.query_row(sql, [source], |r| r.get(0))?))).collect()
+    queries.into_iter().map(|(name, sql)| Ok((name, count(conn, name, sql, [source])?))).collect()
 }
 
 fn now() -> i64 {
@@ -806,7 +819,16 @@ pub fn change_searches(conn: &Connection, change: &crate::saved::Change) -> Resu
     Ok(())
 }
 
-/// Deletes the tags made in private mode that no file has once the mode's own files are gone.
+/// Deletes the tag `name`, made in private mode, if no file has it once the mode's own files are
+/// gone. One that is there is as any other from now on.
+pub fn forget_private_tag(conn: &Connection, name: &str) -> Result<()> {
+    let unused = "DELETE FROM tag WHERE name = ?1 AND private AND NOT EXISTS (SELECT 1 FROM item_tag WHERE tag = name)";
+    conn.execute(unused, [name])?;
+    conn.execute("UPDATE tag SET private = 0 WHERE name = ?1", [name])?;
+    Ok(())
+}
+
+/// As `forget_private_tag` for all of them, while no other rosier runs.
 pub fn forget_private_tags(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM tag WHERE private AND NOT EXISTS (SELECT 1 FROM item_tag WHERE tag = name);
@@ -2273,6 +2295,7 @@ mod tests {
             let mut left: Vec<String> = tags(&c).unwrap().into_keys().collect();
             left.sort();
             assert_eq!(left, ["public", "used"]);
+            forget_private_tag(&c, "public").unwrap();
             // It is as any other from now on.
             change_tags(&c, &Change::Put { id, name: "used".into(), on: false }).unwrap();
         }

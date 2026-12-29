@@ -216,3 +216,14 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     h.update(|r, cx| r.unfinish(r.shown[2], cx));
     assert_eq!(unfinished(&mut h), before + 1, "not read to its end after all");
 }
+
+/// A picture left out by the filters is not selected any more. Enter opened it.
+#[gpui::test]
+fn a_tile_the_filters_leave_out_is_let_go(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("home");
+    assert!(h.read(|r| r.selected.is_some()));
+    click(&mut h, "filter-kind");
+    click(&mut h, "filter-kind-2");
+    assert_eq!(h.read(|r| (r.kind, r.selected)), (crate::library::KindFilter::Videos, None));
+}

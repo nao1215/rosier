@@ -136,9 +136,9 @@ impl Writer {
             Mark::Layout(path, bits) => db::set_layout(c, path, *bits),
             Mark::Crop(path, crop) => db::set_crop(c, path, *crop),
             Mark::Recent(path, at) => db::set_recent(c, path, *at),
-            Mark::ForgetPrivate(dirs) => {
+            Mark::ForgetPrivate(dirs, tags) => {
                 dirs.iter().try_for_each(|d| db::forget_private_source(c, d))?;
-                db::forget_private_tags(c)
+                tags.iter().try_for_each(|name| db::forget_private_tag(c, name))
             }
             Mark::ForgetPrompts => db::forget_prompts(c),
             Mark::Board(id, board, _) => db::boards::save(c, *id, board),

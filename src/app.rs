@@ -276,8 +276,8 @@ pub(crate) enum Mark {
     /// A folder or book opened, and when in ms since 1970 (None: taken off the
     /// list).
     Recent(PathBuf, Option<i64>),
-    /// The folders added in private mode, forgotten as rosier quits.
-    ForgetPrivate(Vec<PathBuf>),
+    /// The folders added and the tags made in private mode, forgotten as rosier quits.
+    ForgetPrivate(Vec<PathBuf>, Vec<String>),
     /// Every prompt kept for the search.
     ForgetPrompts,
     /// Nothing to save. Says that all given before it is, or failed.
@@ -1671,8 +1671,9 @@ impl Rosier {
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        if (self.private || !self.private_sources.is_empty()) && !std::mem::replace(&mut self.private_forgotten, true) {
-            self.save(Mark::ForgetPrivate(self.private_sources.clone()));
+        let any = !self.private_sources.is_empty() || !self.tagging.private.is_empty();
+        if any && !std::mem::replace(&mut self.private_forgotten, true) {
+            self.save(Mark::ForgetPrivate(self.private_sources.clone(), self.tagging.private.clone()));
         }
     }
 
@@ -2759,9 +2760,9 @@ impl Render for Rosier {
             .when(browse, |d| d.child(self.browse_backdrop()))
             .children(csd.then(|| {
                 let (left, room, chosen) = self.chosen_in_titlebar(window, cx);
-                let as_box = !matches!(room, Some(Room::SearchIcon | Room::Alone));
+                let as_box = !room.is_some_and(Room::search_is_icon);
                 let search = browse.then(|| (self.search_in(room, cx), as_box));
-                let panels = browse.then(|| self.panel_buttons(cx)).filter(|_| room != Some(Room::Alone));
+                let panels = browse.then(|| self.panel_buttons(cx)).filter(|_| room.is_none_or(Room::has_panels));
                 ui::titlebar(
                     window,
                     browse,

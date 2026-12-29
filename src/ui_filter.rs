@@ -152,6 +152,7 @@ impl Rosier {
                 }
                 this.filter_menu = None;
                 this.recompute_shown();
+                this.select_only_shown();
                 // A list with nothing left in it goes from the sidebar.
                 this.settle_side_cursor();
                 this.read_sizes(cx);

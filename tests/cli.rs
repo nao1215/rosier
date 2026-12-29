@@ -446,3 +446,18 @@ fn nobody_reading_the_answer_is_no_failure() {
         assert!(out.status.code() == Some(code) && !said.contains("panicked"), "{:?}: {said}", out.status);
     }
 }
+
+/// The database of a rosier from before tags is counted as it is, and not changed.
+#[test]
+fn commands_that_only_look_read_an_older_database() {
+    let s = Sandbox::new();
+    let folder = s.folder("photos");
+    std::fs::write(folder.join("a.jpg"), b"a").unwrap();
+    s.run(&["add".as_ref(), folder.as_os_str()], 0);
+    s.conn().execute_batch("DROP TABLE item_tag; DROP TABLE tag; DROP TABLE search;").unwrap();
+    assert!(s.text(&["info".as_ref(), "--json".as_ref()], 0).contains("\"tags\":0"));
+    s.run(&["remove".as_ref(), "--dry-run".as_ref(), folder.as_os_str()], 0);
+    let there: i64 =
+        s.conn().query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'tag'", [], |r| r.get(0)).unwrap();
+    assert_eq!(there, 0);
+}
