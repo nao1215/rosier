@@ -172,51 +172,86 @@ fn plain_digits(s: &str) -> String {
     out
 }
 
-/// The letters of a word, folded, in the pieces a `*` parts. There is one at least and
-/// none is empty.
+/// The letters of a word, folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Letters(Vec<String>);
+enum Letters {
+    All(String),
+    /// Those a `*` parts.
+    Parted(Parted),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Parted {
+    /// Two at least, of which none is empty.
+    pieces: Vec<String>,
+    /// The end of a name and its extension, of a last piece with a dot such as the
+    /// `12.jpg` of `beach*12.jpg`.
+    end: Option<(String, String)>,
+}
 
 impl Letters {
     /// None without a letter. `written` is how the text that is searched is.
     fn new(typed: &str, written: impl Fn(&str) -> String) -> Option<Self> {
-        let pieces: Vec<String> = typed.split(STARS).map(written).filter(|p| !p.is_empty()).collect();
-        (!pieces.is_empty()).then_some(Self(pieces))
+        let typed = typed.trim_end_matches(STARS);
+        // As many as words, for the same reason.
+        let mut pieces: Vec<String> =
+            typed.split(STARS).map(&written).filter(|p| !p.is_empty()).take(MAX_WORDS).collect();
+        if pieces.len() < 2 {
+            return pieces.pop().map(Letters::All);
+        }
+        let last = typed.rsplit(STARS).next().and_then(|last| last.rsplit_once(['.', '．']));
+        let end = last.map(|(name, extension)| (written(name), format!(".{}", written(extension))));
+        Some(Letters::Parted(Parted { pieces, end: end.filter(|(name, _)| !name.is_empty()) }))
     }
 
-    /// Whether `text` has them, one piece after the other.
+    /// Whether `text` has them.
     fn in_text(&self, text: &str) -> bool {
-        follow(&self.0, text)
+        match self {
+            Letters::All(all) => text.contains(all.as_str()),
+            Letters::Parted(parted) => after(&parted.pieces, text).is_some(),
+        }
     }
 
     /// Whether one line of `text` has them. A line is a prompt or one setting.
     fn in_a_line(&self, text: &str) -> bool {
-        match &*self.0 {
-            [one] => text.contains(one.as_str()),
-            pieces => text.split('\n').any(|line| follow(pieces, line)),
+        match self {
+            Letters::All(all) => text.contains(all.as_str()),
+            Letters::Parted(parted) => text.split('\n').any(|line| after(&parted.pieces, line).is_some()),
         }
     }
 
-    /// Whether `key` (see the function `key`) has them. What a `*` stands for ends with the
-    /// name, or `a*ts` would find all with an "a" and `.ts`. A piece that begins with a dot
-    /// is looked for in the extension.
+    /// Whether `key` (see the function `key`) has them.
     fn in_key(&self, key: &str) -> bool {
-        let [_, _, ..] = &*self.0 else { return key.contains(self.0[0].as_str()) };
-        let (path, extension) = key.split_once('\n').unwrap_or((key, ""));
-        // The path has the letters of its extension too.
-        let name = path.strip_suffix(extension.get(1..).unwrap_or("")).unwrap_or(path);
-        let dot = self.0.iter().position(|p| p.starts_with('.')).unwrap_or(self.0.len());
-        follow(&self.0[..dot], name) && follow(&self.0[dot..], extension)
+        match self {
+            Letters::All(all) => key.contains(all.as_str()),
+            Letters::Parted(parted) => parted.in_key(key),
+        }
     }
 }
 
-/// Whether `text` has `pieces`, one after the other.
-fn follow(pieces: &[String], text: &str) -> bool {
-    let mut rest = Some(text);
-    for piece in pieces {
-        rest = rest.and_then(|r| r.split_once(piece.as_str())).map(|(_, after)| after);
+impl Parted {
+    /// Whether `key` has them. What a `*` stands for ends with the name, or `a*ts` would
+    /// find all with an "a" and `.ts`. A piece that begins with a dot is looked for in the
+    /// extension.
+    fn in_key(&self, key: &str) -> bool {
+        let (path, extension) = key.split_once('\n').unwrap_or((key, ""));
+        // The path has the letters of its extension too.
+        let name = path.strip_suffix(extension.get(1..).unwrap_or("")).unwrap_or(path);
+        let last = self.pieces.len() - 1;
+        if let Some((end, dotted)) = &self.end
+            && extension.starts_with(dotted.as_str())
+            && after(&self.pieces[..last], name).is_some_and(|rest| rest.ends_with(end.as_str()))
+        {
+            return true;
+        }
+        let dot = self.pieces.iter().position(|p| p.starts_with('.')).unwrap_or(last + 1);
+        after(&self.pieces[..dot], name).is_some() && after(&self.pieces[dot..], extension).is_some()
     }
-    rest.is_some()
+}
+
+/// What follows `pieces` in `text`, which are there one after the other.
+fn after<'a>(pieces: &[String], text: &'a str) -> Option<&'a str> {
+    pieces.iter().try_fold(text, |rest, piece| Some(rest.split_once(piece.as_str())?.1))
 }
 
 /// The star and the bar, full-width too.
@@ -255,9 +290,9 @@ fn named(typed: &str) -> Option<(Setting, &str)> {
 
 /// Reads `typed`, a word without its hyphen, as what it looks for. That is one thing, or
 /// several with a `|` between them, of which the name of a setting goes for those after it
-/// too. A setting's name is one only where `settings`. Empty when there is nothing to look
+/// too. A setting's name is one only where `settings`. None when there is nothing to look
 /// for yet.
-fn either(typed: &str, settings: bool) -> Vec<Word> {
+fn either(typed: &str, settings: bool) -> Option<Either> {
     let mut setting = None;
     let mut words = Vec::new();
     for typed in typed.split(BARS) {
@@ -276,7 +311,20 @@ fn either(typed: &str, settings: bool) -> Vec<Word> {
             break;
         }
     }
-    words
+    (!words.is_empty()).then(|| Either { word: words.remove(0), or: words })
+}
+
+/// A word, or one of others in its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Either {
+    word: Word,
+    or: Vec<Word>,
+}
+
+impl Either {
+    fn there(&self, key: &str, made: &str) -> bool {
+        self.word.there(key, made) || self.or.iter().any(|w| w.there(key, made))
+    }
 }
 
 impl Word {
@@ -338,9 +386,9 @@ const MAX_WORDS: usize = 16;
 /// What was typed, split into words, of each of which one alternative has to be there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
-    words: Vec<Vec<Word>>,
+    words: Vec<Either>,
     /// Those typed after a hyphen, of which none may be there.
-    without: Vec<Vec<Word>>,
+    without: Vec<Either>,
 }
 
 impl Query {
@@ -357,8 +405,7 @@ impl Query {
             // Full-width too, and the minus sign.
             let word = typed.trim_start_matches(['-', '－', '−']);
             let list = if word.len() < typed.len() { &mut query.without } else { &mut query.words };
-            let word = either(word, settings);
-            if !word.is_empty() && !list.contains(&word) {
+            if let Some(word) = either(word, settings).filter(|word| !list.contains(word)) {
                 list.push(word);
             }
         }
@@ -378,7 +425,7 @@ impl Query {
     /// Whether every word is in `key` or in `made` (a text of `Made`, empty without
     /// one), and none of those to leave out is in either.
     pub fn matches_either(&self, key: &str, made: &str) -> bool {
-        let there = |either: &Vec<Word>| either.iter().any(|w| w.there(key, made));
+        let there = |word: &Either| word.there(key, made);
         self.words.iter().all(there) && !self.without.iter().any(there)
     }
 }
@@ -487,7 +534,11 @@ mod tests {
         let many: String = (0..100).map(|k| format!("w{k} ")).collect();
         assert_eq!(Query::new(&many, false).words.len(), MAX_WORDS);
         let either = Query::new(&many.replace(' ', "|"), false).words;
-        assert_eq!((either.len(), either[0].len()), (1, MAX_WORDS));
+        assert_eq!((either.len(), either[0].or.len()), (1, MAX_WORDS - 1));
+        let Word::Any(Letters::Parted(parted)) = &Query::new(&many.replace(' ', "*"), false).words[0].word else {
+            panic!("in pieces");
+        };
+        assert_eq!(parted.pieces.len(), MAX_WORDS);
     }
 
     #[test]
@@ -616,6 +667,9 @@ mod tests {
             ("しゃしん*2", "シャシン/海 2.jpg"),
             ("beach*.jpg", "beach 12.JPG"),
             ("*.jpg", "a.jpg"),
+            ("beach*12.jpg", "beach-12.jpg"),
+            ("beach*12.j", "beach-12.jpg"),
+            ("vol*1.5", "vol 1.5.cbz"),
             ("a*b*c", "a1b2c3.png"),
             ("-b*a", "ab.png"),
             ("o*l|bear", "owl.png"),
@@ -628,6 +682,8 @@ mod tests {
             ("xl*sd", "sdxl.png"),
             ("ab*b", "ab.png"),
             ("beach*.jpg", "beach.png"),
+            ("beach*12.jpg", "beach-12-b.jpg"),
+            ("beach*12.jpg", "beach-12.png"),
             ("beach*jpg", "beach.jpg"),
             ("-a*b", "a1b.png"),
         ] {
