@@ -7,23 +7,23 @@ session file @LIB@/videos/Big Buck Bunny/big_buck_bunny_02.mp4
 idle
 move 640 400
 wait 600
-click 851 760
+click 814 760
 drag 397 756 420 756
-drag 768 756 444 756
+drag 731 756 444 756
 key Next
 idle
 move 645 405
 wait 600
-click 851 760
+click 814 760
 drag 397 756 500 756
-drag 768 756 524 756
+drag 731 756 524 756
 key Next
 idle
 move 640 400
 wait 600
-click 851 760
+click 814 760
 drag 397 756 600 756
-drag 768 756 624 756
+drag 731 756 624 756
 wait 500
 key Escape
 idle
