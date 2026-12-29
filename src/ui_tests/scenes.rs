@@ -236,3 +236,168 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
     let after = h.read(|r| r.panes[1].bar_time().0);
     assert!((before - after).abs() < 0.3, "{before} before, {after} after");
 }
+
+/// The first pane plays all the scenes, paused in the first.
+fn paused_in_the_first(h: &mut Harness) {
+    h.update(|r, cx| {
+        r.open_scenes(0, cx);
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    ticked(h, |r| r.panes[0].reel.as_ref()?.from.is_none().then_some(())).unwrap();
+}
+
+fn reel(r: &Rosier) -> Option<(usize, usize)> {
+    r.panes[0].reel.as_ref().map(|p| (p.reel.at(), p.reel.len()))
+}
+
+/// A video hidden in the library while its scene is still to come is left out, and so is
+/// one another file was written over, whose loop was of the file before.
+#[gpui::test]
+fn scenes_to_come_go_when_their_video_does(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    paused_in_the_first(&mut h);
+    h.update(|r, cx| {
+        let i = r.lib.find(&videos[1]).unwrap();
+        r.toggle_tile_hidden(i, cx);
+        r.tick(cx);
+    });
+    assert_eq!(h.read(reel), Some((0, 1)));
+    h.update(|r, cx| {
+        let i = r.lib.find(&videos[1]).unwrap();
+        r.toggle_tile_hidden(i, cx);
+    });
+    paused_in_the_first(&mut h);
+    assert_eq!(h.read(reel), Some((0, 2)));
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), &videos[1]).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(ticked(&mut h, |r| (reel(r) == Some((0, 1))).then_some(())).is_some(), "{:?}", h.read(reel));
+}
+
+/// Private mode has no scenes, and they are back after it.
+#[gpui::test]
+fn private_mode_has_no_scenes(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.set_scope(Scope::Scenes, cx);
+        r.toggle_private(cx);
+    });
+    assert_eq!(h.read(|r| r.scenes.lists.len()), 0);
+    h.update(|r, cx| r.toggle_private(cx));
+    assert_eq!(h.read(|r| r.scenes.lists.len()), 3);
+}
+
+/// Ctrl+Z after Delete goes on with the scenes where they were.
+#[gpui::test]
+fn undoing_a_hide_brings_the_scenes_back(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    for list in [0, 1] {
+        h.update(|r, cx| {
+            r.set_split(2, cx);
+            r.set_focus(0);
+            r.open_scenes(list, cx);
+            r.panes[0].play_pause();
+            // So that the player stays up without it.
+            r.play_in_pane(1, 0, cx);
+            r.set_focus(0);
+        });
+        h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+        let before = h.read(reel);
+        h.keys("delete");
+        assert_ne!(h.read(reel), before);
+        h.keys("ctrl-z");
+        assert_eq!(h.wait_for(|r| playing(r).map(|now| now.1)).as_deref(), Some("a_one.mkv"));
+        assert_eq!(h.read(reel), before, "list {list}");
+    }
+}
+
+/// A scene that ends while the seek bar is held in another goes to that one, and the very
+/// end of the bar is the end of the last.
+#[gpui::test]
+fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    paused_in_the_first(&mut h);
+    h.update(|r, cx| {
+        r.slider_held = Some("seek-0".into());
+        r.seek_pane(0, 0.9);
+        let playing = r.panes[0].generation;
+        r.on_video(playing, crate::video::Msg::Ended, cx);
+    });
+    let place = |r: &Rosier| r.panes[0].bar_time().0;
+    assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
+    h.update(|r, cx| {
+        r.seek_pane(0, 0.0);
+        r.settle_scenes(cx);
+        r.seek_pane(0, 1.0);
+        r.settle_scenes(cx);
+    });
+    assert_eq!(h.read(reel), Some((1, 2)));
+    assert!(h.read(place) > 2.8, "{}", h.read(place));
+}
+
+/// End pressed over a picture, in sync, goes to the last scene, of a video with two of them
+/// too.
+#[gpui::test]
+fn end_goes_to_the_last_scene(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, _| {
+        let i = r.lib.find(&videos[1]).unwrap();
+        let id = r.lib.entries[i].id;
+        r.lib.set_duration(id, 30.0);
+        let mut watched = vec![0.3; 100];
+        watched[60..70].fill(3.0);
+        r.lib.heat.insert(id, watched);
+        r.count_narrowed();
+    });
+    paused_in_the_first(&mut h);
+    let recent = h.read(|r| format!("{:?}", r.lib.recent));
+    h.update(|r, cx| r.end_by_hand(0, true, cx));
+    assert_eq!(h.read(reel), Some((2, 3)));
+    h.update(|r, cx| r.end_by_hand(0, false, cx));
+    assert_eq!(h.read(reel), Some((0, 3)));
+    assert_eq!(h.read(|r| format!("{:?}", r.lib.recent)), recent, "no folder was opened");
+}
+
+/// A track picked in a scene is there in the next one of that video.
+#[gpui::test]
+fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(1, cx);
+        r.panes[0].play_pause();
+    });
+    let audio = |r: &Rosier| {
+        let of = |t: &&crate::mpv::Track| t.kind == crate::mpv::TrackKind::Audio;
+        r.panes[0].tracks.iter().filter(of).map(|t| (t.id, t.selected)).collect::<Vec<_>>()
+    };
+    let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
+    let other = first.iter().find(|t| !t.1).unwrap().0;
+    h.update(|r, cx| r.set_track(0, crate::mpv::TrackKind::Audio, Some(other), cx));
+    h.keys("pagedown");
+    let then = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
+    assert!(then.contains(&(other, true)), "{then:?}");
+}
+
+/// A loop set in the player is a scene at once.
+#[gpui::test]
+fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        let at = videos.iter().map(|v| r.lib.find(v).unwrap()).collect::<Vec<_>>();
+        for &i in &at {
+            r.lib.set_loop(i, None);
+        }
+        r.count_narrowed();
+        r.play_in_pane(0, at[0], cx);
+        r.panes[0].play_pause();
+    });
+    assert_eq!(h.read(|r| r.scene_count()), 0);
+    ticked(&mut h, |r| (r.panes[0].time.1 > 0.0).then_some(())).unwrap();
+    h.update(|r, cx| {
+        r.toggle_ab(0, cx);
+        r.drag_ab(0, true, 0.5, cx);
+        r.ab_dropped(0, cx);
+        r.go_browse(None, cx);
+    });
+    assert_eq!(h.read(|r| r.scene_count()), 1);
+}

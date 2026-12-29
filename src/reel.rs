@@ -5,9 +5,12 @@
 //! little ahead and waits paused at its first frame, as one opened only then
 //! leaves the picture standing for half a second.
 
+use std::collections::HashMap;
+
 use async_channel::Receiver;
 
-use crate::media::Entry;
+use crate::media::{Entry, Version};
+use crate::mpv::TrackKind;
 use crate::scenes::{Reel, Scene};
 use crate::video::{Msg, Video};
 
@@ -27,14 +30,72 @@ pub struct Playing {
     /// Where the seek bar was left in another scene, which is still to be opened.
     pub sought: Option<f64>,
     pub ahead: Option<Ahead>,
+    /// The videos as they were, by id. The scenes are of those contents.
+    versions: HashMap<i64, Version>,
+    /// The tracks picked in a video, by its id. Its next scene has them too.
+    tracks: HashMap<(i64, TrackKind), Option<i64>>,
 }
+
+/// How far from its end a scene is opened at the latest, in seconds.
+const AT_END: f64 = 0.1;
 
 /// How a video sounds and how fast it goes, as `Video::start` takes them.
 type Sound = (bool, f64, f64);
 
 impl Playing {
-    pub fn new(reel: Reel) -> Self {
-        Self { reel, from: None, sought: None, ahead: None }
+    pub fn new(reel: Reel, versions: HashMap<i64, Version>) -> Self {
+        Self { reel, from: None, sought: None, ahead: None, versions, tracks: HashMap::new() }
+    }
+
+    /// The same scenes, with no player, to come back to.
+    pub fn parked(&self) -> Self {
+        Self { tracks: self.tracks.clone(), ..Self::new(self.reel.clone(), self.versions.clone()) }
+    }
+
+    /// Leaves out the scenes whose video `now` does not find, or finds with another
+    /// content. The one it is on stays with `current`, as the old file plays on.
+    /// Returns whether any is left.
+    pub fn keep<'a>(&mut self, current: bool, now: impl Fn(i64) -> Option<&'a Entry>) -> bool {
+        let on = self.reel.scene();
+        let versions = &self.versions;
+        let same = |item: i64| now(item).is_some_and(|e| versions.get(&item).is_some_and(|v| v.same_as(e.version())));
+        let there = |s: &Scene| current && *s == on || same(s.item);
+        self.ahead.take_if(|a| !there(&a.scene));
+        let any = self.reel.keep(there);
+        if !any || self.reel.scene() != on {
+            self.start_over();
+        }
+        any
+    }
+
+    /// Where it was to go in the scene before is not for the one it is on now.
+    fn start_over(&mut self) {
+        (self.from, self.sought) = (None, None);
+    }
+
+    /// Goes to scene `k`, `pos` into its video or to its start.
+    pub fn go(&mut self, k: usize, pos: Option<f64>) {
+        self.reel.go(k);
+        let scene = self.reel.scene();
+        self.start_over();
+        // At its very end it would be over as it opens.
+        self.from = pos.map(|pos| pos.min(scene.to - AT_END).max(scene.from));
+    }
+
+    /// Goes to a scene of the video `item`, the one `pos` is in if any (see `Reel::meet`).
+    pub fn meet(&mut self, item: i64, pos: Option<f64>) -> bool {
+        let on = self.reel.scene();
+        let has = self.reel.meet(item, pos);
+        if has && pos.is_some() {
+            self.go(self.reel.at(), pos);
+        } else if self.reel.scene() != on {
+            self.start_over();
+        }
+        has
+    }
+
+    pub fn pick_track(&mut self, kind: TrackKind, id: Option<i64>) {
+        self.tracks.insert((self.reel.scene().item, kind), id);
     }
 
     /// Where it is among all the scenes, with its video at `pos`, and how long they are.
@@ -73,11 +134,21 @@ impl Playing {
         let waits = self.ahead.take();
         let waits = waits
             .filter(|a| a.scene == scene && from == scene.from && a.of.path == entry.path && a.of.same_version(entry));
-        let Some(Ahead { video, rx, .. }) = waits else { return open(entry, sound, size, (from, scene.to)) };
-        // It may have changed since that was opened.
-        video.set_muted(sound.0);
-        video.set_volume(sound.1);
-        video.set_speed(sound.2);
+        let (video, rx) = match waits {
+            Some(Ahead { video, rx, .. }) => {
+                // It may have changed since that was opened.
+                video.set_muted(sound.0);
+                video.set_volume(sound.1);
+                video.set_speed(sound.2);
+                (video, rx)
+            }
+            None => open(entry, sound, size, (from, scene.to))?,
+        };
+        for kind in [TrackKind::Audio, TrackKind::Sub] {
+            if let Some(&id) = self.tracks.get(&(scene.item, kind)) {
+                video.set_track(kind, id);
+            }
+        }
         Ok((video, rx))
     }
 

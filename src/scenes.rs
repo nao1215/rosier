@@ -104,12 +104,16 @@ impl Reel {
         self.scenes.get(self.at + 1).or_else(|| self.scenes.first().filter(|_| round)).copied()
     }
 
-    /// Goes to scene `k`, leaving out those whose video is not `there`. The one
-    /// after it comes in its place. Returns whether any is left.
-    pub fn go_among(&mut self, k: usize, there: impl Fn(i64) -> bool) -> bool {
-        let before = self.scenes.iter().take(k).filter(|s| there(s.item)).count();
-        self.scenes.retain(|s| there(s.item));
-        self.at = before.min(self.scenes.len().saturating_sub(1));
+    pub fn go(&mut self, k: usize) {
+        self.at = k.min(self.scenes.len().saturating_sub(1));
+    }
+
+    /// Leaves out the scenes that are not `there`. It stays on the one it is on, or goes
+    /// to the one after it. Returns whether any is left.
+    pub fn keep(&mut self, there: impl Fn(&Scene) -> bool) -> bool {
+        let before = self.scenes[..self.at].iter().filter(|s| there(s)).count();
+        self.scenes.retain(|s| there(s));
+        self.go(before);
         !self.scenes.is_empty()
     }
 
@@ -120,16 +124,25 @@ impl Reel {
         !self.scenes.is_empty()
     }
 
-    /// Goes to a scene of the video `item`, unless one plays. Returns whether it
-    /// has one.
-    pub fn meet(&mut self, item: i64) -> bool {
+    /// Has all the scenes of `all` again, of which some were left out, and stays on the
+    /// one it is on.
+    pub fn restore(&mut self, all: &Reel) {
+        let now = self.scene();
+        self.scenes.clone_from(&all.scenes);
+        self.at = self.scenes.iter().position(|s| *s == now).unwrap_or(all.at);
+    }
+
+    /// Goes to a scene of the video `item`, unless one plays, the one `pos` is in if any.
+    /// Returns whether it has one.
+    pub fn meet(&mut self, item: i64, pos: Option<f64>) -> bool {
         let of_it = |s: &Scene| s.item == item;
-        if self.scenes.get(self.at).is_some_and(of_it) {
+        let has = |s: &Scene| of_it(s) && pos.is_some_and(|pos| (s.from..=s.to).contains(&pos));
+        if pos.is_none() && self.scenes.get(self.at).is_some_and(of_it) {
             return true;
         }
-        let Some(at) = self.scenes.iter().position(of_it) else { return false };
-        self.at = at;
-        true
+        let at = self.scenes.iter().position(has).or_else(|| self.scenes.iter().position(of_it));
+        self.at = at.unwrap_or(self.at);
+        at.is_some()
     }
 
     /// How long all of them are.
@@ -229,14 +242,14 @@ mod tests {
         for tenth in 0..100 {
             let secs = f64::from(tenth) / 10.0;
             let (k, pos) = r.find(secs);
-            assert!(r.go_among(k, |_| true));
+            r.go(k);
             assert!((r.place(pos) - secs).abs() < 1e-9, "{secs} is {pos} of scene {k}");
         }
         assert_eq!((r.find(4.0), r.find(-3.0), r.find(99.0)), ((1, 30.0), (0, 10.0), (2, 5.0)));
         // Before the seek is done, the video says it is elsewhere.
-        r.go_among(1, |_| true);
+        r.go(1);
         assert_eq!((r.place(0.0), r.place(70.0)), (4.0, 5.0));
-        r.go_among(9, |_| true);
+        r.go(9);
         assert_eq!((r.at(), r.next(false), r.next(true).map(|s| s.from)), (2, None, Some(10.0)));
     }
 
@@ -245,24 +258,30 @@ mod tests {
         let all = reel(&[(1, 0.0, 1.0), (2, 0.0, 1.0), (2, 5.0, 6.0), (3, 0.0, 1.0)]);
         for (k, then) in [(0, 1), (1, 3), (2, 3), (3, 3)] {
             let mut r = all.clone();
-            assert!(r.go_among(k, |item| item != 2));
+            r.go(k);
+            assert!(r.keep(|s| s.item != 2));
             assert_eq!((r.len(), r.scene().item), (2, then), "from scene {k}");
+            // And they are back.
+            r.restore(&all);
+            assert_eq!((r.len(), r.scene().item), (4, then));
         }
-        assert!(!all.clone().go_among(1, |_| false));
+        assert!(!all.clone().keep(|_| false));
         // Its last scene went, so the one before plays.
         let mut r = all;
-        assert!(r.go_among(3, |item| item != 3));
+        r.go(3);
+        assert!(r.keep(|s| s.item != 3));
         assert_eq!(r.scene().from, 5.0);
     }
 
     #[test]
     fn a_video_stepped_to_begins_with_its_first_scene() {
         let mut r = reel(&[(1, 0.0, 1.0), (2, 0.0, 1.0), (2, 5.0, 6.0)]);
-        r.go_among(2, |_| true);
-        assert!(r.meet(2));
+        r.go(2);
+        assert!(r.meet(2, None));
         assert_eq!(r.at(), 2, "it plays already");
-        assert!(r.meet(1) && r.at() == 0);
-        assert!(r.meet(2) && r.at() == 1);
-        assert!(!r.meet(7));
+        assert!(r.meet(1, None) && r.at() == 0);
+        assert!(r.meet(2, None) && r.at() == 1);
+        assert!(r.meet(2, Some(5.5)) && r.at() == 2);
+        assert!(!r.meet(7, None));
     }
 }

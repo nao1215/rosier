@@ -9,6 +9,7 @@ use gpui::Context;
 use super::Rosier;
 use crate::library::KindFilter;
 use crate::media::Kind;
+use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
 
 /// Scenes that play one after another.
@@ -31,7 +32,7 @@ impl Listed {
 pub(crate) struct Scenes {
     pub(crate) lists: Vec<Listed>,
     /// Those the pane opened next plays.
-    pub(super) opening: Option<Reel>,
+    pub(super) opening: Option<Playing>,
     /// The tile the keys are on, and whether it moved since it was drawn.
     pub(crate) at: Option<usize>,
     pub(crate) at_moved: bool,
@@ -89,7 +90,8 @@ impl Rosier {
         videos.dedup();
         debug_assert!(videos.iter().all(|&i| self.lib.entries[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };
-        self.scenes.opening = Some(reel);
+        let versions = videos.iter().map(|&i| &self.lib.entries[i]).map(|e| (e.id, e.version())).collect();
+        self.scenes.opening = Some(Playing::new(reel, versions));
         let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
         self.play_several(ix, videos, cx);
         self.scenes.opening = None;

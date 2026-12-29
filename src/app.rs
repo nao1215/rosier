@@ -1355,6 +1355,7 @@ impl Rosier {
             }
         }
         self.keep_ready_while_seen(away, cx);
+        self.keep_scenes();
         self.settle_scenes(cx);
         self.open_scenes_ahead();
         if away {
@@ -1952,7 +1953,7 @@ impl Rosier {
         pane.given = is_given;
         pane.asked = asked;
         pane.compared = self.comparing.take();
-        pane.reel = self.scenes.opening.take().map(crate::reel::Playing::new);
+        pane.reel = self.scenes.opening.take();
         let compared_or_scenes = pane.compared.is_some() || pane.reel.is_some();
         pane.only = if from_grid {
             crate::library::Only { kind: self.kind, orientation: self.orientation, query: self.query.clone() }

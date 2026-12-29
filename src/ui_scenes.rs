@@ -20,6 +20,10 @@ const LINE: f32 = 28.0;
 
 impl Rosier {
     pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // The sidebar, which does it otherwise, may be hidden.
+        if self.narrowed_stale {
+            self.count_narrowed();
+        }
         if self.scenes.lists.is_empty() {
             return div()
                 .flex_grow_1()

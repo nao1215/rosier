@@ -280,6 +280,8 @@ impl Rosier {
         let ab = p.ab_marks().filter(|&ab| !p.is_whole(ab));
         if let Some(id) = self.lib.set_loop(i, ab) {
             self.save(Mark::Loop(id, ab));
+            // It is a scene.
+            self.narrowed_stale = true;
         }
     }
 

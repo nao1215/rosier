@@ -85,6 +85,9 @@ impl Rosier {
         {
             v.set_track(kind, id);
             p.tracks = v.tracks();
+            if let Some(playing) = &mut p.reel {
+                playing.pick_track(kind, id);
+            }
             if let Some([audio, sub]) = p.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
                 *(if kind == crate::mpv::TrackKind::Audio { audio } else { sub }) = id;
             }

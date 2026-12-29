@@ -320,6 +320,7 @@ impl Rosier {
         }
         let view = self.synced_view(ix);
         let pane = &mut self.panes[ix];
+        scenes::meet_scene(pane, &self.lib);
         pane.gray_left = Some(pane.draws_gray());
         // Pictures that are read as pages, several at once, are gray together.
         let now = pane.current().and_then(|i| self.lib.path(i));
@@ -335,10 +336,6 @@ impl Rosier {
             pane.turning = None;
         }
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
-        // Stepped to by itself, or in the place of one that went.
-        let item = pane.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
-        let pane = &mut self.panes[ix];
-        pane.reel.take_if(|playing| !item.is_some_and(|item| playing.reel.meet(item)));
         self.let_go_of_seek_bar(ix);
         let pane = &mut self.panes[ix];
         pane.begin_with(pane.current().and_then(|i| self.lib.entries.get(i)).cloned().as_ref());
@@ -1510,6 +1507,10 @@ impl Rosier {
             return;
         }
         let p = &self.panes[ix];
+        if let Some(playing) = &p.reel {
+            let last = playing.reel.len() - 1;
+            return self.go_scene(ix, if end { last } else { 0 }, None, cx);
+        }
         let (_, n) = p.place();
         if n == 0 {
             return;

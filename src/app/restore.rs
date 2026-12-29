@@ -89,6 +89,8 @@ impl Rosier {
             p.quiet_at = p.video.as_ref().filter(|_| self.private).map(|video| video.status().0);
         }
         self.private = !self.private;
+        // Their lists are not for private mode.
+        self.count_narrowed();
         // Opened in private mode, it is not for what comes after that.
         if !self.private {
             self.opening.clear();

@@ -3,6 +3,7 @@
 //! The pane goes through the videos the scenes are of, and its `reel` says which
 //! scene plays.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use gpui::Context;
@@ -21,18 +22,51 @@ fn place_of(pane: &Pane, lib: &Library, item: i64) -> Option<usize> {
     pane.items.iter().position(|&i| lib.entries.get(i).is_some_and(|e| e.id == item))
 }
 
+/// Leaves out the scenes of `pane` whose video went, is hidden or has another content now
+/// (see `Playing::keep`). With none left it plays its list as any other.
+fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
+    let Some(mut playing) = pane.reel.take() else { return };
+    let listed: HashSet<usize> = pane.items.iter().copied().collect();
+    let now = |item: i64| {
+        let i = lib.find_id(item).filter(|i| listed.contains(i) && !lib.is_hidden(*i))?;
+        lib.entries.get(i)
+    };
+    if playing.keep(current, now) {
+        pane.reel = Some(playing);
+    }
+}
+
+/// Has the list of `pane` be at the video of its scene, or the scene be one of the video it
+/// is at. That was stepped to by itself (Home), or came in the place of one that went.
+pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
+    keep_scenes(pane, lib, false);
+    let at = pane.current().and_then(|i| lib.entries.get(i)).map(|e| e.id);
+    if let Some(playing) = &mut pane.reel
+        && !at.is_some_and(|item| playing.meet(item, None))
+    {
+        let item = playing.reel.scene().item;
+        if let Some(pos) = place_of(pane, lib, item) {
+            pane.go_to(pos);
+        }
+    }
+}
+
 impl Rosier {
+    /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
+    pub(crate) fn keep_scenes(&mut self) {
+        for pane in &mut self.panes {
+            keep_scenes(pane, &self.lib, true);
+        }
+    }
+
     /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
-    fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
+    pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
         let pane = &mut self.panes[ix];
-        let Some(mut playing) = pane.reel.take() else { return };
-        // The scenes of a video that left the list go with it.
-        let left = playing.reel.go_among(k, |item| place_of(pane, &self.lib, item).is_some());
-        if left {
-            let scene = playing.reel.scene();
-            (playing.sought, playing.from) = (None, pos.filter(|&pos| scene.from <= pos && pos < scene.to));
-            pane.go_to(place_of(pane, &self.lib, scene.item).unwrap_or(0));
-            pane.reel = Some(playing);
+        let Some(playing) = &mut pane.reel else { return };
+        playing.go(k, pos);
+        let item = playing.reel.scene().item;
+        if let Some(pos) = place_of(pane, &self.lib, item) {
+            pane.go_to(pos);
         }
         pane.shown = None;
         self.load_current(ix, cx);
@@ -43,6 +77,8 @@ impl Rosier {
     pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         let Some(mut playing) = self.panes[ix].reel.take() else { return false };
         if !playing.reel.leave_out() {
+            // Its list is not what was asked for. The slideshow would play it.
+            self.panes[ix].slideshow = false;
             return false;
         }
         let k = playing.reel.at();
@@ -57,7 +93,13 @@ impl Rosier {
     /// the pane plays in order.
     pub(super) fn step_scene(&mut self, ix: usize, delta: isize, by_hand: bool, cx: &mut Context<Self>) {
         let pane = &mut self.panes[ix];
+        keep_scenes(pane, &self.lib, true);
         let Some(playing) = &pane.reel else { return };
+        // Over while the seek bar was held in another one, or before that was opened.
+        if let Some(secs) = playing.sought.filter(|_| !by_hand) {
+            let (k, pos) = playing.reel.find(secs);
+            return self.go_scene(ix, k, Some(pos), cx);
+        }
         let (at, n) = (playing.reel.at() as isize, playing.reel.len() as isize);
         let into = pane.time.0 - playing.reel.scene().from;
         if by_hand && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
