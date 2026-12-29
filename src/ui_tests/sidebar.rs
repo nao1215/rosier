@@ -159,8 +159,9 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     h.keys("?");
     assert!(h.read(|r| r.show_help));
     // Only the library's keys over the library.
-    let titles = |r: &Rosier| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>();
-    assert_eq!(h.read(titles), vec![Some("help.browse")]);
+    let titles = |r: &Rosier| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>();
+    let shown = h.read(titles);
+    assert!(shown.contains(&"help.choosing") && !shown.contains(&"help.panes"), "{shown:?}");
     // The sheet keeps the keys: nothing behind it moves or gets stars.
     let before = h.read(|r| (r.selected, r.screen, r.sidebar_visible));
     h.keys("pagedown end right down ctrl-3 ctrl-b enter");

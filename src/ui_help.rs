@@ -8,232 +8,317 @@ use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{glass, glass_sheen, keycap, modal_backdrop};
 
-const BROWSE: &[(&[&str], &str)] = &[
-    (&["←", "↑", "↓", "→"], "help.move"),
-    (&["PgUp", "PgDn"], "help.page"),
-    (&["Home", "End"], "help.firstlast"),
-    (&["Enter"], "help.open"),
-    (&["F"], "help.fav"),
-    (&["Ctrl", "1–5"], "help.rate"),
-    (&["T"], "side.tags"),
-    (&["Ctrl", "Click"], "help.choose"),
-    (&["Shift", "Click"], "help.choose-range"),
-    (&["Ctrl", "Wheel"], "help.tiles"),
-    (&["Ctrl", "B"], "help.sidebar"),
-    (&["Ctrl", "F"], "help.search"),
-    (&["Tab"], "help.sidebarfocus"),
-    (&["Ctrl", "Shift", "N"], "help.private"),
-    (&["Q"], "help.lock"),
-    (&["Ctrl", ","], "settings.title"),
-    (&["1", "2", "4"], "help.split"),
-    (&["P"], "help.pip"),
-    (&["G"], "board.open"),
-    (&["Shift", "G"], "board.add"),
-    (&["F11"], "help.full"),
+type Row = (&'static [&'static str], &'static str);
+type Rows = Vec<Row>;
+/// The name of a group of keys that belong together, and the keys.
+type Group = (&'static str, &'static [Row]);
+
+const BROWSE: &[Group] = &[
+    (
+        "help.moving",
+        &[
+            (&["←", "↑", "↓", "→"], "help.move"),
+            (&["PgUp", "PgDn"], "help.page"),
+            (&["Home", "End"], "help.firstlast"),
+            (&["Enter"], "help.open"),
+            (&["Tab"], "help.sidebarfocus"),
+            (&["Ctrl", "F"], "help.search"),
+        ],
+    ),
+    ("help.choosing", &[(&["Ctrl", "Click"], "help.choose"), (&["Shift", "Click"], "help.choose-range")]),
+    (
+        "help.marks",
+        &[
+            (&["F"], "help.fav"),
+            (&["Ctrl", "1–5"], "help.rate"),
+            (&["T"], "side.tags"),
+            (&["Ctrl", "Z"], "help.unhide"),
+        ],
+    ),
+    (
+        "help.view",
+        &[
+            (&["Ctrl", "Wheel"], "help.tiles"),
+            (&["Ctrl", "B"], "help.sidebar"),
+            (&["1", "2", "4"], "help.split"),
+            (&["P"], "help.pip"),
+        ],
+    ),
+    BOARD,
+    APP,
 ];
+
+const BOARD: Group = ("board.title", &[(&["G"], "board.open"), (&["Shift", "G"], "board.add")]);
+
+const APP: Group = (
+    "help.app",
+    &[
+        (&["F11"], "help.full"),
+        (&["Ctrl", ","], "settings.title"),
+        (&["Q"], "help.lock"),
+        (&["Ctrl", "Shift", "N"], "help.private"),
+    ],
+);
 
 /// The first screen's keys. Enter adds a folder (or opens the library once one
 /// is added), and full screen works too.
-const ONBOARDING: &[(&[&str], &str)] = &[(&["Enter"], "help.onboard"), (&["F11"], "help.full")];
+const ONBOARDING: &[Row] = &[(&["Enter"], "help.onboard"), (&["F11"], "help.full")];
 
-const PLAYER: &[(&[&str], &str)] = &[
-    (&["Space"], "help.play"),
-    (&["←", "→"], "help.prevnext"),
-    (&["PgUp", "PgDn"], "help.prevnext"),
-    (&["Home", "End"], "help.firstlast"),
-    (&["↑", "↓"], "help.scroll"),
-    (&["Wheel"], "help.prevnext"),
-    (&["Ctrl", "Wheel"], "help.zoom"),
-    (&["0"], "help.zoomreset"),
-    (&["X"], "help.magnify"),
-    (&["Z"], "help.lockview"),
-    (&["Ctrl", "R"], "help.turn"),
-    (&["Shift", "H"], "fit.mirror"),
-    (&["Ctrl", "Shift", "N"], "help.private"),
-    (&["Q"], "help.lock"),
-    (&["Ctrl", ","], "settings.title"),
-    (&["B"], "help.book"),
-    (&["Shift", "B"], "help.shift"),
-    (&["D"], "help.bookmark"),
-    (&["Delete"], "help.hide"),
-    (&["Ctrl", "Z"], "help.unhide"),
-    (&["I"], "help.info"),
-    (&["O"], "help.clipping"),
-    (&["V"], "help.sphere"),
-    (&["−", "+"], "help.interval"),
-    (&["1", "2", "4"], "help.split"),
-    (&["Tab"], "help.nextpane"),
-    (&["Y"], "help.syncview"),
-    (&["E"], "help.syncsettings"),
-    (&["R"], "help.shuffle"),
-    (&["F"], "help.fav"),
-    (&["Ctrl", "1–5"], "help.rate"),
-    (&["P"], "help.pip"),
-    (&["G"], "board.open"),
-    (&["Shift", "G"], "board.add"),
-    (&["F11"], "help.full"),
-    (&["Esc"], "help.back"),
+const PICTURE: &[Group] = &[
+    (
+        "help.moving",
+        &[
+            (&["←", "→"], "help.prevnext"),
+            (&["PgUp", "PgDn"], "help.prevnext"),
+            (&["Wheel"], "help.prevnext"),
+            (&["Home", "End"], "help.firstlast"),
+            (&["↑", "↓"], "help.scroll"),
+            (&["Esc"], "help.back"),
+        ],
+    ),
+    (
+        "help.view",
+        &[
+            (&["Ctrl", "Wheel"], "help.zoom"),
+            (&["0"], "help.zoomreset"),
+            (&["Z"], "help.lockview"),
+            (&["X"], "help.magnify"),
+            (&["Ctrl", "R"], "help.turn"),
+            (&["Shift", "H"], "fit.mirror"),
+            (&["V"], "help.sphere"),
+            (&["O"], "help.clipping"),
+            (&["I"], "help.info"),
+        ],
+    ),
+    MARKS,
+    ("help.books", &[(&["B"], "help.book"), (&["Shift", "B"], "help.shift"), (&["D"], "help.bookmark")]),
+    ("help.slideshow", &[(&["Space"], "help.playpause"), (&["−", "+"], "help.interval"), (&["R"], "help.playorder")]),
+    PANES,
+    BOARD,
+    APP,
 ];
 
-/// Keys that only do something while a video plays.
-const VIDEO: &[(&[&str], &str)] = &[
-    (&["[", "]"], "help.seek"),
-    (&[",", "."], "help.frame"),
-    (&["<", ">"], "help.speed"),
-    (&["PgUp", "PgDn"], "help.chapter"),
-    (&["Enter"], "help.scene-video"),
-    (&["C"], "help.subs"),
-    (&["A"], "help.audio"),
-    (&["↑", "↓"], "help.volume"),
-    (&["Wheel"], "help.wheelbar"),
-    (&["M"], "help.mute"),
+/// In the place of the slideshow, over an animated picture.
+const ANIMATION: Group = (
+    "help.animation",
+    &[
+        (&["Space"], "help.playpause"),
+        (&[",", "."], "help.frame"),
+        (&["<", ">"], "help.speed-of-animation"),
+        (&["−", "+"], "help.interval"),
+        (&["R"], "help.playorder"),
+    ],
+);
+
+const MARKS: Group = (
+    "help.marks",
+    &[
+        (&["F"], "help.fav"),
+        (&["Ctrl", "1–5"], "help.rate"),
+        (&["Delete"], "help.hide"),
+        (&["Ctrl", "Z"], "help.unhide"),
+    ],
+);
+
+const PANES: Group = (
+    "help.panes",
+    &[
+        (&["1", "2", "4"], "help.split"),
+        (&["Tab"], "help.nextpane"),
+        (&["Y"], "help.syncview"),
+        (&["E"], "help.syncsettings"),
+        (&["P"], "help.pip"),
+    ],
+);
+
+/// Left and Right go to the next file, not through the video, which is what [ and ] do.
+/// Page Up and Down are its chapters and Up and Down its volume.
+const VIDEO: &[Group] = &[
+    ("help.moving", &[(&["←", "→"], "help.prevnextfile"), (&["Wheel"], "help.prevnext"), (&["Esc"], "help.back")]),
+    (
+        "help.video",
+        &[
+            (&["Space"], "help.playpause"),
+            (&["[", "]"], "help.seek"),
+            (&["PgUp", "PgDn"], "help.chapter"),
+            (&[",", "."], "help.frame"),
+            (&["<", ">"], "help.speed"),
+            (&["R"], "help.playorder"),
+            (&["Enter"], "help.scene-video"),
+        ],
+    ),
+    (
+        "help.sound",
+        &[
+            (&["↑", "↓"], "help.volume"),
+            (&["M"], "help.mute"),
+            (&["A"], "help.audio"),
+            (&["C"], "help.subs"),
+            (&["Wheel"], "help.wheelbar"),
+        ],
+    ),
+    (
+        "help.view",
+        &[
+            (&["Z"], "help.lockview"),
+            (&["Ctrl", "R"], "help.turn"),
+            (&["Shift", "H"], "fit.mirror"),
+            (&["V"], "help.sphere"),
+            (&["O"], "help.clipping"),
+            (&["I"], "help.info"),
+        ],
+    ),
+    MARKS,
+    PANES,
+    BOARD,
+    APP,
 ];
-
-/// Those that also work on an animated picture.
-const ANIMATION: &[(&[&str], &str)] = &[(&[",", "."], "help.frame"), (&["<", ">"], "help.speed-of-animation")];
-
-type Row = (&'static [&'static str], &'static str);
-type Rows = Vec<Row>;
-
-/// Whether `row` of the player is one that only pictures and books use. A video
-/// takes these keys for chapters and volume, has no first or last, and does not
-/// zoom.
-fn picture_only(row: &Row) -> bool {
-    matches!(row.1, "help.firstlast" | "help.scroll" | "help.zoom" | "help.zoomreset" | "help.magnify")
-        || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
-}
 
 /// The width of a column, and the room between two.
-const COLUMN: f32 = 400.0;
+const COLUMN: f32 = 368.0;
 const BETWEEN: f32 = 32.0;
 /// The room around the list, to the edge of the window.
 const AROUND: f32 = 80.0;
-/// A list no longer than this stays in one column.
+/// How many keys go in one column, and in two. More take a third.
 const SHORT: usize = 12;
+const LONG: usize = 26;
 
-/// A line of the list, which is a key and what it does or the name of a group.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Line {
-    Title(&'static str),
-    Key(Row),
+/// The height of a key and of the name of a group, with the room over it.
+const KEY: f32 = 30.0;
+const TITLE: f32 = 40.0;
+
+fn height(group: &(Option<&'static str>, Rows)) -> f32 {
+    group.1.len() as f32 * KEY + if group.0.is_some() { TITLE } else { 0.0 }
 }
 
-/// The lines of `groups` in one column, or in two of about the same height in a window
-/// `wide` enough. A group goes on in the second one, but its name is never the last line
-/// of the first.
-fn columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> Vec<Vec<Line>> {
-    let lines = groups
-        .into_iter()
-        .flat_map(|(title, rows)| title.map(Line::Title).into_iter().chain(rows.into_iter().map(Line::Key)));
-    let mut first: Vec<Line> = lines.collect();
-    if first.len() <= SHORT || wide < 2.0 * COLUMN + BETWEEN + AROUND {
-        return vec![first];
-    }
-    // The first line is a name. The second column has room left there instead.
-    let mut half = first.len().div_ceil(2);
-    if matches!(first[half - 1], Line::Title(_)) {
-        half -= 1;
-    }
-    let second = first.split_off(half);
-    vec![first, second]
-}
-
-fn column(lines: &[Line], from_top: bool) -> gpui::Div {
-    let title =
-        |text: Option<&'static str>| div().h(px(26.0)).text_xs().text_color(theme::text_faint()).children(text.map(t));
-    // Its keys are beside those of the first column.
-    let level = (from_top && matches!(lines.first(), Some(Line::Key(_)))).then(|| title(None));
-    div().flex().flex_col().gap(px(2.0)).w(px(COLUMN)).children(level).children(lines.iter().enumerate().map(
-        |(k, line)| {
-            match line {
-                Line::Title(text) => title(Some(text)).when(k > 0, |d| d.mt_3()),
-                Line::Key((keys, label)) => div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    // Long labels (German, Russian) wrap onto a second line
-                    // instead of running into the other column.
-                    .min_h(px(28.0))
-                    .child(
-                        div()
-                            .w(px(128.0))
-                            .flex_none()
-                            .flex()
-                            .flex_row()
-                            .gap_1()
-                            .children(keys.iter().map(|k| keycap(k))),
-                    )
-                    .child(
-                        div()
-                            .flex_grow_1()
-                            .min_w_0()
-                            .text_sm()
-                            .text_color(theme::text_dim())
-                            .child(tf(label, &[("ctrl", crate::ui::shortcut_key())])),
-                    ),
+/// `groups` in their order, in as many columns as they need and a window `wide` has room
+/// for. A group stays whole, and the longest column is as short as that allows.
+fn columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> Vec<Vec<(Option<&'static str>, Rows)>> {
+    let keys: usize = groups.iter().map(|g| g.1.len()).sum();
+    let needed = 1 + usize::from(keys > SHORT) + usize::from(keys > LONG);
+    let room = ((wide - AROUND + BETWEEN) / (COLUMN + BETWEEN)) as usize;
+    let count = needed.min(room).min(groups.len()).max(1);
+    let heights: Vec<f32> = groups.iter().map(height).collect();
+    // The lowest height that `count` columns filled one after another hold everything in.
+    // It is the height of some run of groups.
+    let fill = |limit: f32| {
+        let (mut ends, mut at) = (Vec::new(), 0.0);
+        for (k, h) in heights.iter().enumerate() {
+            if at > 0.0 && at + h > limit {
+                ends.push(k);
+                at = 0.0;
             }
-        },
-    ))
+            at += h;
+        }
+        ends
+    };
+    let highest = heights.iter().copied().fold(0.0, f32::max);
+    let runs = (0..heights.len()).flat_map(|a| (a..heights.len()).map(move |b| (a, b)));
+    let limit = runs
+        .map(|(a, b)| heights[a..=b].iter().sum::<f32>())
+        .filter(|&h| h >= highest && fill(h).len() < count)
+        .fold(f32::INFINITY, f32::min);
+    let ends = fill(limit);
+    let mut columns = vec![Vec::new()];
+    for (k, group) in groups.into_iter().enumerate() {
+        if ends.contains(&k) {
+            columns.push(Vec::new());
+        }
+        columns.last_mut().expect("starts with one").push(group);
+    }
+    columns
+}
+
+/// A key, and what it does.
+fn line((keys, label): &Row) -> gpui::Div {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        // Long labels (German, Russian) wrap onto a second line instead of running into
+        // the next column.
+        .min_h(px(KEY - 2.0))
+        .child(div().w(px(130.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))))
+        .child(
+            div()
+                .flex_grow_1()
+                .min_w_0()
+                .text_sm()
+                .text_color(theme::text_dim())
+                .child(tf(label, &[("ctrl", crate::ui::shortcut_key())])),
+        )
+}
+
+fn column(groups: &[(Option<&'static str>, Rows)]) -> gpui::Div {
+    div().flex().flex_col().gap_3().w(px(COLUMN)).children(groups.iter().map(|(title, rows)| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .children(title.map(|text| {
+                div()
+                    .h(px(TITLE - 14.0))
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme::text())
+                    .child(t(text))
+            }))
+            .children(rows.iter().map(line))
+    }))
 }
 
 impl Rosier {
     /// The groups of keys that work on the current screen.
     ///
-    /// In the library they are the library's. In the viewer they are the
-    /// player's, and a video's or an animation's while the focused pane plays one. On the first
-    /// screen there is full screen alone.
+    /// In the library they are the library's. In the viewer they are those of what the
+    /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
+        let all = |groups: &[Group]| groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect();
         match self.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
-            Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
+            Screen::Browse => all(BROWSE),
             Screen::Split => {
-                let turns = self.turns_here(self.focused);
                 let pane = self.panes.get(self.focused);
-                let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
-                let used = |r: &&Row| match r.1 {
-                    "help.turn" | "fit.mirror" => turns,
-                    "help.shift" | "help.bookmark" => book,
-                    "help.scene-video" => scenes,
-                    _ => true,
-                };
-                if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
-                    // Left and Right go to the next file, not through the
-                    // video: [ and ] seek.
-                    let player = PLAYER
-                        .iter()
-                        .filter(|r| !picture_only(r))
-                        .filter(used)
-                        .map(|&(k, l)| if k == ["←", "→"] { (k, "help.prevnextfile") } else { (k, l) })
-                        .collect();
-                    // Scenes are stepped through as chapters are.
-                    let step = |&(k, l): &Row| (k, if scenes && l == "help.chapter" { "help.scene" } else { l });
-                    let video = VIDEO.iter().filter(used).map(step).collect();
-                    vec![(Some("help.player"), player), (Some("help.video"), video)]
-                } else {
-                    // Read right to left, Left is the next page; in vertical
-                    // scroll, Ctrl + wheel makes the column wider.
-                    let (rtl, column) = (self.reads_rtl(self.focused), self.strip_at(self.focused).is_some());
-                    // The settings can give the wheel the zoom, and Ctrl +
-                    // wheel the steps.
-                    let zooms = self.wheel_zooms(self.focused);
-                    let player = PLAYER
-                        .iter()
-                        .filter(used)
-                        .map(|&(k, l)| match l {
-                            "help.prevnext" if zooms && k == ["Wheel"] => (k, "help.zoom"),
-                            "help.zoom" if zooms => (k, "help.prevnext"),
-                            "help.prevnext" if rtl && k == ["←", "→"] => (k, "help.rtlturn"),
-                            "help.zoom" if column => (k, "help.colwidth"),
-                            _ => (k, l),
-                        })
-                        .collect();
-                    let animation = self.panes.get(self.focused).is_some_and(crate::pane::Pane::is_animation);
-                    let more = animation.then(|| (Some("help.animation"), ANIMATION.to_vec()));
-                    std::iter::once((Some("help.player"), player)).chain(more).collect()
+                let video = pane.is_some_and(|p| p.video.is_some());
+                let animation = pane.is_some_and(crate::pane::Pane::is_animation);
+                let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
+                    .iter()
+                    .map(|&group| if animation && group.0 == "help.slideshow" { ANIMATION } else { group })
+                    .collect();
+                let mut groups: Vec<(Option<&'static str>, Rows)> = all(&groups);
+                for (_, rows) in &mut groups {
+                    *rows = rows.iter().filter_map(|&row| self.help_row(row)).collect();
                 }
+                groups.retain(|(_, rows)| !rows.is_empty());
+                groups
             }
         }
+    }
+
+    /// `row` as it is for what the focused pane shows, or nothing when the key does
+    /// nothing there.
+    fn help_row(&self, (keys, label): Row) -> Option<Row> {
+        let f = self.focused;
+        let pane = self.panes.get(f);
+        let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
+        // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
+        let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(f);
+        let label = match label {
+            "help.turn" | "fit.mirror" if !self.turns_here(f) => return None,
+            "help.shift" | "help.bookmark" if !book => return None,
+            "help.scene-video" if !scenes => return None,
+            // Scenes are stepped through as chapters are.
+            "help.chapter" if scenes => "help.scene",
+            "help.prevnext" if zooms && keys == ["Wheel"] => "help.zoom",
+            "help.zoom" if zooms => "help.prevnext",
+            // Read right to left, Left is the next page.
+            "help.prevnext" if keys == ["←", "→"] && self.reads_rtl(f) => "help.rtlturn",
+            // In vertical scroll, Ctrl + wheel makes the column wider.
+            "help.zoom" if self.strip_at(f).is_some() => "help.colwidth",
+            label => label,
+        };
+        Some((keys, label))
     }
 
     /// Opens the shortcut sheet at its top, or closes it.
@@ -295,7 +380,7 @@ impl Rosier {
                                     .flex()
                                     .flex_row()
                                     .gap(px(BETWEEN))
-                                    .children(columns.iter().enumerate().map(|(k, lines)| column(lines, k > 0))),
+                                    .children(columns.iter().map(|groups| column(groups))),
                             )
                             .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
                     ),
@@ -310,24 +395,41 @@ mod tests {
 
     const WIDE: f32 = 1280.0;
 
-    #[test]
-    fn a_long_list_has_two_columns_where_there_is_room() {
-        let all = || vec![(Some("help.player"), PLAYER.to_vec()), (Some("help.video"), VIDEO.to_vec())];
-        let one = columns(all(), 820.0);
-        assert_eq!(one.len(), 1);
-        let two = columns(all(), WIDE);
-        assert_eq!(two.len(), 2);
-        assert!(two[0].len().abs_diff(two[1].len()) <= 2);
-        assert_eq!(two.concat(), one[0], "the same lines in the same order");
-        assert_eq!(columns(vec![(None, ONBOARDING.to_vec())], WIDE).len(), 1, "a short one stays in one");
+    fn named(groups: &[Group]) -> Vec<(Option<&'static str>, Rows)> {
+        groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect()
     }
 
     #[test]
-    fn the_name_of_a_group_stays_with_its_keys() {
-        for n in 8..PLAYER.len() {
-            let groups = vec![(Some("help.player"), PLAYER[..n].to_vec()), (Some("help.video"), PLAYER[..n].to_vec())];
-            let two = columns(groups, WIDE);
-            assert!(!matches!(two[0].last(), Some(Line::Title(_))), "{n} keys each");
+    fn a_long_list_has_as_many_columns_as_there_is_room_for() {
+        for groups in [BROWSE, PICTURE, VIDEO] {
+            let count = if groups == BROWSE { 2 } else { 3 };
+            for (wide, count) in [(WIDE, count), (1000.0, 2), (820.0, 1), (100.0, 1)] {
+                let columns = columns(named(groups), wide);
+                assert_eq!(columns.len(), count, "{wide}");
+                assert_eq!(columns.concat(), named(groups), "whole groups in the same order");
+            }
+        }
+        assert_eq!(columns(vec![(None, ONBOARDING.to_vec())], WIDE).len(), 1, "a short one stays in one");
+    }
+
+    /// 1280x800 is the size the window opens at. The title bar, the heading, the last line
+    /// and the room around them take 210 of the 800.
+    #[test]
+    fn the_list_fits_the_window_it_opens_in() {
+        for groups in [BROWSE, PICTURE, VIDEO] {
+            let highest =
+                columns(named(groups), WIDE).iter().map(|c| c.iter().map(height).sum::<f32>()).fold(0.0, f32::max);
+            assert!(highest <= 590.0, "{highest}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_in_a_list_once() {
+        for groups in [BROWSE, PICTURE, VIDEO] {
+            let mut seen = std::collections::HashSet::new();
+            for (keys, label) in groups.iter().flat_map(|g| g.1) {
+                assert!(seen.insert(keys) || *label == "help.wheelbar", "{keys:?} {label}");
+            }
         }
     }
 }
