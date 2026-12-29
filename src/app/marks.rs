@@ -30,8 +30,7 @@ pub(super) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane,
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
 pub(super) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
-    p.reel.is_some()
-        || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
+    p.reel.is_some() || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
 }
 
 /// The first page of the last spread or page of a book of `n` pages laid

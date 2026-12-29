@@ -64,9 +64,8 @@ impl Playing {
         let from = self.from.unwrap_or(scene.from);
         self.from = Some(from);
         let waits = self.ahead.take();
-        let waits = waits.filter(|a| {
-            a.scene == scene && from == scene.from && a.of.path == entry.path && a.of.same_version(entry)
-        });
+        let waits = waits
+            .filter(|a| a.scene == scene && from == scene.from && a.of.path == entry.path && a.of.same_version(entry));
         let Some(Ahead { video, rx, .. }) = waits else { return open(entry, sound, size, (from, scene.to)) };
         // It may have changed since that was opened.
         video.set_muted(sound.0);

@@ -169,29 +169,32 @@ impl Pen<'_> {
     }
 }
 
-/// A long video over the player of the scenes. With `on`, two parts of it come down one
-/// after another and play as one.
+/// A long video, and with `on` the parts of it that come down one after another to play
+/// as one.
 pub(super) fn scenes_drawing(on: bool, frame: u32) -> Canvas<()> {
-    let ink = theme::sketch(on);
-    let accent = theme::accent();
+    const HIGH: f32 = 11.0;
+    // Each part's place in the video, and how wide it is.
+    const PARTS: [(f32, f32); 3] = [(10.0, 20.0), (42.0, 12.0), (70.0, 18.0)];
+    let (video, accent) = (theme::sketch(false).sky, theme::accent());
     let round = frame as f32 / FRAMES as f32;
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
             let mut pen = Pen { window, at: (f32::from(bounds.origin.x), f32::from(bounds.origin.y)) };
             let (left, wide) = (2.0, DRAWING.0 - 4.0);
-            pen.rect((left, 10.0), (wide, 10.0), ROUND, ink.sky);
+            let top = if on { 9.0 } else { (DRAWING.1 - HIGH) / 2.0 };
+            pen.rect((left, top), (wide, HIGH), ROUND, video);
             if !on {
                 return;
             }
-            // Where each part is in the video, and where among the scenes.
-            let mut to = 24.0;
-            for (from, w, begins) in [(12.0, 20.0, 0.0), (44.0, 14.0, 0.14), (74.0, 18.0, 0.28)] {
-                pen.rect((left + from, 10.0), (w, 10.0), 0.0, accent);
-                let down = ease(((round - begins) / 0.24).clamp(0.0, 1.0));
-                let at = (left + from + (to - left - from) * down, 10.0 + 26.0 * down);
+            let joined: f32 = PARTS.iter().map(|(_, w)| w + 1.0).sum::<f32>() - 1.0;
+            let mut to = left + (wide - joined) / 2.0;
+            for (k, (from, w)) in PARTS.into_iter().enumerate() {
+                let from = left + from;
+                pen.rect((from, top), (w, HIGH), 0.0, accent);
+                let down = ease(((round - 0.1 * k as f32) / 0.2).clamp(0.0, 1.0));
                 if down > 0.0 {
-                    pen.rect(at, (w, 10.0), 0.0, accent);
+                    pen.rect((from + (to - from) * down, top + 26.0 * down), (w, HIGH), 0.0, accent);
                 }
                 to += w + 1.0;
             }

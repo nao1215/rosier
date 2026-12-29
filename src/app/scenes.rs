@@ -1,6 +1,7 @@
 //! The lists of scenes the library has, one of all its videos and one for each
 //! folder, and opening them.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
@@ -16,18 +17,13 @@ pub(crate) struct Listed {
     /// The folder their videos are in. None for those of the whole library.
     pub(crate) folder: Option<PathBuf>,
     pub(crate) scenes: Vec<Scene>,
+    /// The video whose picture stands for them, by its id.
+    pub(crate) face: i64,
 }
 
 impl Listed {
     pub(crate) fn long(&self) -> f64 {
         self.scenes.iter().map(Scene::long).sum()
-    }
-
-    /// The video whose picture stands for them. The whole library has that of its
-    /// longest scene, as its first is that of its first folder too.
-    pub(crate) fn face(&self) -> Option<i64> {
-        let longest = self.scenes.iter().max_by(|a, b| a.long().total_cmp(&b.long()));
-        if self.folder.is_none() { longest } else { self.scenes.first() }.map(|s| s.item)
     }
 }
 
@@ -50,20 +46,29 @@ impl Rosier {
         let of_videos = if on { self.lib.scenes() } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
-        if !all.is_empty() {
-            lists.push(Listed { folder: None, scenes: all });
-        }
         // In the order of their paths, those of a folder are in a row, but for
         // the files after its subfolders.
         for (i, scenes) in of_videos {
             let Some(dir) = self.lib.path(i).and_then(Path::parent) else { continue };
             match lists.iter_mut().find(|l| l.folder.as_deref() == Some(dir)) {
                 Some(list) => list.scenes.extend(scenes),
-                None => lists.push(Listed { folder: Some(dir.to_path_buf()), scenes }),
+                None => lists.push(Listed { folder: Some(dir.to_path_buf()), face: scenes[0].item, scenes }),
             }
         }
-        // One folder has them all.
-        lists.truncate(if lists.len() == 2 { 1 } else { usize::MAX });
+        // One folder that has them all is not listed again.
+        if lists.len() == 1 {
+            lists.clear();
+        }
+        // The longest scene stands for the whole library, of the videos that do not
+        // stand for their folder.
+        let taken: HashSet<i64> = lists.iter().map(|l| l.face).collect();
+        let longest = all.iter().max_by(|a, b| {
+            let key = |s: &Scene| (!taken.contains(&s.item), s.long());
+            key(a).0.cmp(&key(b).0).then(key(a).1.total_cmp(&key(b).1))
+        });
+        if let Some(face) = longest.map(|s| s.item) {
+            lists.insert(0, Listed { folder: None, face, scenes: all });
+        }
         self.scenes.at = self.scenes.at.filter(|&k| k < lists.len());
         self.scenes.lists = lists;
     }

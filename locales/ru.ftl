@@ -21,6 +21,7 @@ side-favorites = Избранное
 side-boards = Доски
 side-scenes = Сцены
 scenes-all = Вся библиотека
+scenes-none = Здесь появятся видео с повтором A-B или часто просматриваемым местом
 scenes-count = { $count ->
     [one] { $n } сцена
     [few] { $n } сцены

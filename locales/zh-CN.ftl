@@ -21,6 +21,7 @@ side-favorites = 收藏
 side-boards = 画板
 side-scenes = 精彩片段
 scenes-all = 整个媒体库
+scenes-none = 设有 A-B 循环或有常看部分的视频会显示在这里
 scenes-count = { $n } 个片段
 side-unfinished = 未看完
 side-rated = 3 星及以上

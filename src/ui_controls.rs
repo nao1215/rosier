@@ -657,9 +657,7 @@ impl Rosier {
         // Scenes have a notch where each begins, as chapters do.
         let marks = match &pane.reel {
             Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
-            None => {
-                seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)
-            }
+            None => seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab),
         };
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();

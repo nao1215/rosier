@@ -21,6 +21,7 @@ side-favorites = Preferiti
 side-boards = Bacheche
 side-scenes = Scene
 scenes-all = Tutta la libreria
+scenes-none = Qui compaiono i video con un loop A-B o una parte vista spesso
 scenes-count = { $count ->
     [one] { $n } scena
    *[other] { $n } scene

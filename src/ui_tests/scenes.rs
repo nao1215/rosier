@@ -163,6 +163,6 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     let left = h.wait_for(|r| playing(r).filter(|now| now.1 == "a_two.mkv"));
     assert!(left.is_some(), "{:?}", h.read(playing));
     h.keys("pagedown");
-    h.wait_for(|r| playing(r)).unwrap();
+    h.wait_for(playing).unwrap();
     assert_eq!(h.read(|r| (r.scene_count(), r.panes[0].reel.as_ref().map(|p| p.reel.len()))), (1, Some(1)));
 }

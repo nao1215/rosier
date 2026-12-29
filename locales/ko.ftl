@@ -21,6 +21,7 @@ side-favorites = 즐겨찾기
 side-boards = 보드
 side-scenes = 명장면
 scenes-all = 라이브러리 전체
+scenes-none = A-B 반복 구간이 있거나 자주 본 부분이 있는 동영상이 여기에 표시됩니다
 scenes-count = { $n }개 장면
 side-unfinished = 다 보지 않음
 side-rated = 별 3개 이상

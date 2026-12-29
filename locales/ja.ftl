@@ -21,6 +21,7 @@ side-favorites = お気に入り
 side-boards = ボード
 side-scenes = 名場面
 scenes-all = ライブラリ全体
+scenes-none = A-B ループを付けた動画と、くり返し見た所のある動画がここに並びます
 scenes-count = { $n } 場面
 side-unfinished = 未読・未視聴
 side-rated = ★3 以上

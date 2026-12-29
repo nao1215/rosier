@@ -476,8 +476,12 @@ impl Rosier {
             stacked,
             cx,
             |on, _| moving::scenes_drawing(on, frame),
-            |this, on, _| {
+            |this, on, cx| {
                 this.settings.scenes = on;
+                // The row goes from the sidebar.
+                if !on && this.scope == crate::library::Scope::Scenes {
+                    this.set_scope(crate::library::Scope::All, cx);
+                }
                 this.count_narrowed();
             },
         );

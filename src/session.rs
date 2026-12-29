@@ -370,6 +370,7 @@ impl Session {
                 ("book-tiles", v) => {
                     s.settings.book_tiles = TileMotion::from_key(v).unwrap_or(s.settings.book_tiles);
                 }
+                ("scenes", v) => s.settings.scenes = v == "1",
                 ("raw-with-jpeg", v) => s.settings.raw_with_jpeg = v != "0",
                 ("stack-bursts", v) => s.settings.stack_bursts = v != "0",
                 ("search-prompts", v) => s.settings.search_prompts = v == "1",

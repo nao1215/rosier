@@ -20,6 +20,18 @@ const LINE: f32 = 28.0;
 
 impl Rosier {
     pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.scenes.lists.is_empty() {
+            return div()
+                .flex_grow_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .text_center()
+                .text_color(theme::text_dim())
+                .child(t("scenes.none"))
+                .into_any_element();
+        }
         let room = self.grid_w - theme::TILE_GAP;
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.scenes.cols = cols;
@@ -46,7 +58,7 @@ impl Rosier {
                 rows.push(line);
                 continue;
             }
-            for i in row.iter().filter_map(Listed::face).filter_map(|id| self.lib.find_id(id)) {
+            for i in row.iter().filter_map(|l| self.lib.find_id(l.face)) {
                 self.thumbs.saw(i);
             }
             rows.push(line.children(row.iter().enumerate().map(|(k, l)| self.scene_tile(r * cols + k, l, w, cx))));
@@ -74,7 +86,7 @@ impl Rosier {
             Some(dir) => self.folder_title(dir),
             None => t("scenes.all").to_string(),
         };
-        let picture = list.face().and_then(|id| self.lib.find_id(id)).and_then(|i| self.thumbs.get(i)).map(|image| {
+        let picture = self.lib.find_id(list.face).and_then(|i| self.thumbs.get(i)).map(|image| {
             // Fills it, and what is over is cut off.
             let (iw, ih) = crate::render_images::size_of(image);
             let by = (pw / iw).max(ph / ih);
@@ -116,12 +128,11 @@ impl Rosier {
                     .text_sm()
                     .child(icon(Icon::Scenes, 14.0, theme::accent()))
                     .child(div().flex_1().min_w_0().truncate().text_color(theme::text()).child(name))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme::text_faint())
-                            .child(tn("scenes.count", n, &[("n", n.to_string())])),
-                    ),
+                    .child(div().text_xs().text_color(theme::text_faint()).child(tn(
+                        "scenes.count",
+                        n,
+                        &[("n", n.to_string())],
+                    ))),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.open_scenes(k, cx)))
     }

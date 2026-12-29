@@ -1259,9 +1259,13 @@ fn own_order(scope: &Scope) -> &'static str {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",
         Scope::Continue => "tool.sort.recent",
-        Scope::All | Scope::Boards | Scope::Scenes | Scope::Folder(_) | Scope::Unfinished | Scope::Hidden | Scope::Tag(_) => {
-            "tool.sort.path"
-        }
+        Scope::All
+        | Scope::Boards
+        | Scope::Scenes
+        | Scope::Folder(_)
+        | Scope::Unfinished
+        | Scope::Hidden
+        | Scope::Tag(_) => "tool.sort.path",
     }
 }
 

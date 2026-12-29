@@ -239,7 +239,7 @@ mod tests {
         }
         assert!(!all.clone().go_among(1, |_| false));
         // Its last scene went, so the one before plays.
-        let mut r = all.clone();
+        let mut r = all;
         assert!(r.go_among(3, |item| item != 3));
         assert_eq!(r.scene().from, 5.0);
     }
