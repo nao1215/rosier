@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, `winget install Rosier --source msstore` installs the Microsoft Store version from a terminal (#271). The README and rosierviewer.com show the command beside the Store and Scoop.
+
 ## [0.26.0] - 2026-12-29
 
 ### Added
