@@ -85,6 +85,28 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (marks(r, raw).0, marks(r, jpeg).0)), (true, false));
 }
 
+/// A RAW file chosen alone is chosen with the tile of the photo once both are one tile. What
+/// is given then goes to it, and not to the tile the keys are on.
+#[gpui::test]
+fn a_chosen_raw_file_stays_chosen_under_its_photo(cx: &mut TestAppContext) {
+    let at = "2025:03:01 10:00:00";
+    let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at), ("b.CR2", at)]);
+    h.update(|r, cx| {
+        r.settings.raw_with_jpeg = false;
+        r.reshow();
+        let raw = r.lib.path(0).unwrap().to_path_buf();
+        r.tiles_picked = [raw].into();
+        r.settings.raw_with_jpeg = true;
+        r.reshow();
+        cx.notify();
+    });
+    let shown: Vec<PathBuf> =
+        h.read(|r| r.shown.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect());
+    let picked = h.read(|r| r.tiles_picked.clone());
+    assert_eq!(picked.len(), 1);
+    assert!(picked.iter().all(|p| shown.contains(p)), "{picked:?} of {shown:?}");
+}
+
 #[gpui::test]
 fn the_month_shows_while_a_list_by_date_is_scrolled(cx: &mut TestAppContext) {
     let files: Vec<(String, String)> = (0..90)

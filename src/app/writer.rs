@@ -9,7 +9,7 @@ use super::Mark;
 use crate::db;
 
 /// A mark and the file it is of, for one kept by the file's number.
-pub(super) type Given = (Mark, Option<PathBuf>);
+pub(super) type Given = super::Given;
 
 /// How the boards given to be saved fare.
 #[derive(Debug, Default)]
@@ -108,15 +108,17 @@ impl Writer {
         wrong
     }
 
-    fn save_one(&mut self, mark: &Mark, file: Option<&PathBuf>) -> anyhow::Result<()> {
+    fn save_one(&mut self, mark: &Mark, file: Option<&(PathBuf, crate::media::Version)>) -> anyhow::Result<()> {
         if self.conn.is_none() {
             self.conn = Some(db::open(&self.db_path)?);
         }
         let c = self.conn.as_ref().expect("opened above");
         // Another rosier may have taken the file out of the library, and its number
         // may be another's now.
-        if let (Some(id), Some(file)) = (mark.id(), file)
-            && db::is_another(c, id, file)?
+        // These are of what is in the file.
+        let content = matches!(mark, Mark::Watch(..) | Mark::Heat(..) | Mark::Loop(..));
+        if let (Some(id), Some((path, version))) = (mark.id(), file)
+            && db::is_another(c, id, path, *version, content)?
         {
             return Ok(());
         }

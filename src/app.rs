@@ -287,6 +287,9 @@ pub(crate) enum Mark {
     Again,
 }
 
+/// A mark to save, with the file it was given to as that was then.
+type Given = (Mark, Option<(PathBuf, crate::media::Version)>);
+
 /// What the wheel or the touchpad scrolls by whole notches, by the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WheelOver {
@@ -416,7 +419,7 @@ pub struct Rosier {
     pub(crate) db_path: PathBuf,
     /// What the user marked or set, for the one writer that saves it in the
     /// order given (see `start_marks`).
-    marks: async_channel::Sender<(Mark, Option<PathBuf>)>,
+    marks: async_channel::Sender<Given>,
     /// The last save that failed, shown for a while over the viewer too.
     pub(crate) save_error: Option<String>,
     pub(crate) lib: Library,

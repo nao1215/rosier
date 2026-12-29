@@ -20,6 +20,8 @@ struct Reading {
     add: Vec<PathBuf>,
     /// Those a drop in private mode added (see `dropped`).
     own: Vec<PathBuf>,
+    /// The tags made in private mode here.
+    own_tags: Vec<String>,
     /// The files waiting to open, those of each pane together.
     files: Vec<Vec<PathBuf>>,
     looked: Looked,
@@ -140,7 +142,7 @@ impl Reading {
             heat: db::heat(conn)?,
             loops: db::loops(conn)?,
             ratings: db::ratings(conn)?,
-            tags: db::tags(conn)?,
+            tags: db::tags_here(conn, &self.own_tags)?,
             searches: db::searches(conn)?,
             taken: db::taken(conn)?,
             shapes: db::shapes(conn)?,
@@ -210,6 +212,7 @@ impl Rosier {
             db_path: self.db_path.clone(),
             add,
             own: self.private_sources.clone(),
+            own_tags: self.tagging.private.clone(),
             files: files.clone(),
             looked: self.looked.clone(),
         };

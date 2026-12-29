@@ -245,6 +245,14 @@ impl Rosier {
         let gone = self.moving_tiles.remap(to);
         drop_images(gone, cx);
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
+        // The tiles picked are known by their paths.
+        let now = |p: &Path| {
+            let i = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, p)).ok()?;
+            self.lib.path(self.lib.moved(&old, i)?).map(Path::to_path_buf)
+        };
+        let picked = self.tiles_picked.iter().filter_map(|p| now(p)).collect();
+        let from = self.tiles_from.as_deref().and_then(now);
+        (self.tiles_picked, self.tiles_from) = (picked, from);
         let found = self.opening.iter().any(|o| o.found(&self.lib).is_some());
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {

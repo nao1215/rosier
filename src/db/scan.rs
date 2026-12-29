@@ -304,8 +304,11 @@ fn kept_folder(path: &Path, v: media::Version) -> Option<Key<'_>> {
 /// two of either could be meant it is nobody's, unless their folder went as a whole. `on_disk` is
 /// where a file of the index still is.
 fn moves(scanned: &[Entry], known: &Known, on_disk: &HashSet<&Path>, gone: impl Fn(&Path, i64, i64) -> bool) -> Moves {
-    let new: Vec<&Entry> =
-        scanned.iter().filter(|e| e.size > 0 && !known.is_empty() && !known.contains_key(path_blob(&e.path))).collect();
+    // Another file may have been there once, which was deleted since.
+    let is_new = |e: &&Entry| {
+        known.get(path_blob(&e.path)).is_none_or(|(_, was, missing)| *missing == GONE && !was.same_as(e.version()))
+    };
+    let new: Vec<&Entry> = scanned.iter().filter(|e| e.size > 0 && !known.is_empty()).filter(is_new).collect();
     if new.is_empty() {
         return Moves::default();
     }
@@ -583,10 +586,14 @@ fn note_found(
             found = Some(was);
             renamed = true;
         }
-        if found.is_none()
+        if found.as_ref().is_none_or(|(.., missing)| *missing == GONE)
             && let Some(old) = moved.files.get(&e.path)
             && let Some(was) = known.remove(old)
         {
+            if let Some((id, ..)) = found {
+                super::forget_replaced(tx, id, &e.path)?;
+                stats.replaced_ids.push(id);
+            }
             let from = blob_path(old.clone());
             rename_file(tx, src, was.0, &from, &e.path)?;
             stats.gone.push(as_it_was(was.0, from.clone(), was.1));
@@ -867,6 +874,35 @@ mod tests {
         let stats = sync_source(&mut c, &src).unwrap();
         assert_eq!((stats.renamed.len(), stats.added), (1, 1), "{stats:?}");
         assert_eq!(ids(&c)["again/gone.jpg"], was["gone.jpg"]);
+    }
+
+    /// A file goes where another one of its name was, which was deleted before. It is
+    /// itself there, with its stars, and none of those the other one had.
+    #[test]
+    fn a_file_moves_to_where_another_was() {
+        let (d, mut c) = tmpdb();
+        let root = d.0.join("media");
+        for (name, text) in [("A/photo.jpg", "the one that moves"), ("B/photo.jpg", "another")] {
+            std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let root = root.canonicalize().unwrap();
+        add_source(&c, &root).unwrap();
+        let src = sources(&c).unwrap().remove(0);
+        sync_source(&mut c, &src).unwrap();
+        let id = |c: &Connection, name: &str| {
+            present_items(c).unwrap().iter().find(|e| e.path == root.join(name)).map(|e| e.id)
+        };
+        let (moves, other) = (id(&c, "A/photo.jpg").unwrap(), id(&c, "B/photo.jpg").unwrap());
+        crate::db::set_rating(&c, moves, 5).unwrap();
+        crate::db::set_rating(&c, other, 1).unwrap();
+        std::fs::remove_file(root.join("B/photo.jpg")).unwrap();
+        sync_source(&mut c, &src).unwrap();
+        std::fs::rename(root.join("A/photo.jpg"), root.join("B/photo.jpg")).unwrap();
+        let stats = sync_source(&mut c, &src).unwrap();
+        assert_eq!((stats.renamed.len(), stats.added), (1, 0), "{stats:?}");
+        assert_eq!(id(&c, "B/photo.jpg"), Some(moves));
+        assert_eq!(crate::db::ratings(&c).unwrap(), HashMap::from([(moves, 5)]));
     }
 
     /// How long a folder of 100,000 files takes to follow to its new name. Run by hand.
