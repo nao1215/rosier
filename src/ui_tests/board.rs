@@ -464,6 +464,8 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     let (path, place) = b.h.read(|r| (vec![r.lib.sources[0].path.join("pngs/shot_1.png")], r.boards.place.unwrap()));
     let main = gpui::Bounds { origin: place.origin - point(px(2000.0), px(0.0)), size: place.size };
     b.h.update(|r, cx| {
+        // The windows of the tests have twice the scale, which counts on Windows alone.
+        r.boards.desk_scale = None;
         r.boards.dragged = Some((path, None));
         assert!(!r.tile_let_go_of(point(px(-900.0), px(0.0)), main, cx));
         r.tile_dragged(point(px(2200.0), px(242.0)), main, cx);
@@ -486,6 +488,7 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     // Behind the main window the board gets nothing that is let go of over both.
     b.h.update(|r, cx| {
         let path = r.lib.sources[0].path.join("pngs/shot_2.png");
+        r.boards.desk_scale = None;
         r.boards.unpinned = true;
         r.boards.dragged = Some((vec![path], None));
         assert!(!r.tile_let_go_of(point(px(200.0), px(242.0)), place, cx));
