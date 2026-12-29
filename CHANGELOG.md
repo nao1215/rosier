@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The accent color is blue. It was pink. The heart of a favorite is red.
+- The list of shortcuts has two columns where the window is wide enough, so you see all of them without scrolling.
 - The sidebar lists your boards, favorites and rated files first, then what you have not finished. Hidden files are at its foot, under the hidden folders.
 
 ### Fixed

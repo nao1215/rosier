@@ -2724,7 +2724,7 @@ impl Render for Rosier {
         if self.screen == Screen::Split || self.pip.is_some() {
             self.refresh_crisps(cx);
         }
-        let help = self.show_help.then(|| self.render_help(cx));
+        let help = self.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
         // A save that failed, over the viewer (the library's status bar says

@@ -103,34 +103,78 @@ fn picture_only(row: &Row) -> bool {
         || (row.1 == "help.prevnext" && row.0 == ["PgUp", "PgDn"])
 }
 
-fn group(title: Option<&'static str>, rows: Rows) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .w(px(356.0))
-        .children(title.map(|title| div().pb_1().text_xs().text_color(theme::text_faint()).child(t(title))))
-        .children(rows.iter().map(|(keys, label)| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                // Long labels (German, Russian) wrap onto a second line
-                // instead of running into the other column.
-                .min_h(px(28.0))
-                .child(
-                    div().w(px(128.0)).flex_none().flex().flex_row().gap_1().children(keys.iter().map(|k| keycap(k))),
-                )
-                .child(
-                    div()
-                        .flex_grow_1()
-                        .min_w_0()
-                        .text_sm()
-                        .text_color(theme::text_dim())
-                        .child(tf(label, &[("ctrl", crate::ui::shortcut_key())])),
-                )
-        }))
+/// The width of a column, and the room between two.
+const COLUMN: f32 = 400.0;
+const BETWEEN: f32 = 32.0;
+/// The room around the list, to the edge of the window.
+const AROUND: f32 = 80.0;
+/// A list no longer than this stays in one column.
+const SHORT: usize = 12;
+
+/// A line of the list, which is a key and what it does or the name of a group.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Line {
+    Title(&'static str),
+    Key(Row),
+}
+
+/// The lines of `groups` in one column, or in two of about the same height in a window
+/// `wide` enough. A group goes on in the second one, but its name is never the last line
+/// of the first.
+fn columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> Vec<Vec<Line>> {
+    let lines = groups
+        .into_iter()
+        .flat_map(|(title, rows)| title.map(Line::Title).into_iter().chain(rows.into_iter().map(Line::Key)));
+    let mut first: Vec<Line> = lines.collect();
+    if first.len() <= SHORT || wide < 2.0 * COLUMN + BETWEEN + AROUND {
+        return vec![first];
+    }
+    // The first line is a name. The second column has room left there instead.
+    let mut half = first.len().div_ceil(2);
+    if matches!(first[half - 1], Line::Title(_)) {
+        half -= 1;
+    }
+    let second = first.split_off(half);
+    vec![first, second]
+}
+
+fn column(lines: &[Line], from_top: bool) -> gpui::Div {
+    let title =
+        |text: Option<&'static str>| div().h(px(26.0)).text_xs().text_color(theme::text_faint()).children(text.map(t));
+    // Its keys are beside those of the first column.
+    let level = (from_top && matches!(lines.first(), Some(Line::Key(_)))).then(|| title(None));
+    div().flex().flex_col().gap(px(2.0)).w(px(COLUMN)).children(level).children(lines.iter().enumerate().map(
+        |(k, line)| {
+            match line {
+                Line::Title(text) => title(Some(text)).when(k > 0, |d| d.mt_3()),
+                Line::Key((keys, label)) => div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    // Long labels (German, Russian) wrap onto a second line
+                    // instead of running into the other column.
+                    .min_h(px(28.0))
+                    .child(
+                        div()
+                            .w(px(128.0))
+                            .flex_none()
+                            .flex()
+                            .flex_row()
+                            .gap_1()
+                            .children(keys.iter().map(|k| keycap(k))),
+                    )
+                    .child(
+                        div()
+                            .flex_grow_1()
+                            .min_w_0()
+                            .text_sm()
+                            .text_color(theme::text_dim())
+                            .child(tf(label, &[("ctrl", crate::ui::shortcut_key())])),
+                    ),
+            }
+        },
+    ))
 }
 
 impl Rosier {
@@ -145,7 +189,14 @@ impl Rosier {
             Screen::Browse => vec![(Some("help.browse"), BROWSE.to_vec())],
             Screen::Split => {
                 let turns = self.turns_here(self.focused);
-                let used = |r: &&Row| turns || !matches!(r.1, "help.turn" | "fit.mirror");
+                let pane = self.panes.get(self.focused);
+                let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
+                let used = |r: &&Row| match r.1 {
+                    "help.turn" | "fit.mirror" => turns,
+                    "help.shift" | "help.bookmark" => book,
+                    "help.scene-video" => scenes,
+                    _ => true,
+                };
                 if self.panes.get(self.focused).is_some_and(|p| p.video.is_some()) {
                     // Left and Right go to the next file, not through the
                     // video: [ and ] seek.
@@ -155,7 +206,10 @@ impl Rosier {
                         .filter(used)
                         .map(|&(k, l)| if k == ["←", "→"] { (k, "help.prevnextfile") } else { (k, l) })
                         .collect();
-                    vec![(Some("help.player"), player), (Some("help.video"), VIDEO.to_vec())]
+                    vec![
+                        (Some("help.player"), player),
+                        (Some("help.video"), VIDEO.iter().filter(used).copied().collect()),
+                    ]
                 } else {
                     // Read right to left, Left is the next page; in vertical
                     // scroll, Ctrl + wheel makes the column wider.
@@ -202,7 +256,8 @@ impl Rosier {
         true
     }
 
-    pub(crate) fn render_help(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_help(&mut self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
+        let columns = columns(self.help_groups(), wide);
         modal_backdrop("help")
             .p_4()
             .overflow_hidden()
@@ -239,12 +294,40 @@ impl Rosier {
                                 div()
                                     .flex()
                                     .flex_row()
-                                    .gap_8()
-                                    .children(self.help_groups().into_iter().map(|(title, rows)| group(title, rows))),
+                                    .gap(px(BETWEEN))
+                                    .children(columns.iter().enumerate().map(|(k, lines)| column(lines, k > 0))),
                             )
                             .child(div().text_xs().text_color(theme::text_faint()).child(t("help.close"))),
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDE: f32 = 1280.0;
+
+    #[test]
+    fn a_long_list_has_two_columns_where_there_is_room() {
+        let all = || vec![(Some("help.player"), PLAYER.to_vec()), (Some("help.video"), VIDEO.to_vec())];
+        let one = columns(all(), 820.0);
+        assert_eq!(one.len(), 1);
+        let two = columns(all(), WIDE);
+        assert_eq!(two.len(), 2);
+        assert!(two[0].len().abs_diff(two[1].len()) <= 2);
+        assert_eq!(two.concat(), one[0], "the same lines in the same order");
+        assert_eq!(columns(vec![(None, ONBOARDING.to_vec())], WIDE).len(), 1, "a short one stays in one");
+    }
+
+    #[test]
+    fn the_name_of_a_group_stays_with_its_keys() {
+        for n in 8..PLAYER.len() {
+            let groups = vec![(Some("help.player"), PLAYER[..n].to_vec()), (Some("help.video"), PLAYER[..n].to_vec())];
+            let two = columns(groups, WIDE);
+            assert!(!matches!(two[0].last(), Some(Line::Title(_))), "{n} keys each");
+        }
     }
 }
