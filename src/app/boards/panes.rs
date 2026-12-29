@@ -51,7 +51,7 @@ impl Rosier {
         }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
             self.comparing = Some(Compared { path: path.clone(), page, alone: true });
-            self.dropped(&[path], Some(ix), cx);
+            self.take_dropped(crate::app::Dropped::look(&[path]), Some(ix), true, cx);
             self.comparing = None;
         }
         self.boards.before = Some(before);

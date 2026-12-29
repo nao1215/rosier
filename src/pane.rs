@@ -53,6 +53,8 @@ pub struct Ready {
     /// The first frame of an animation whose other frames are still to be
     /// decoded.
     pub partial: bool,
+    /// How it is looked around in, if it says that it is a 360° picture.
+    pub sphere: Option<crate::sphere::Mode>,
 }
 
 pub use crate::library::PaneSource;
@@ -854,6 +856,7 @@ impl Pane {
             && !self.is_ready(entry)
         {
             let r = Ready {
+                sphere: None,
                 complete: true,
                 first_missing: false,
                 entry,
@@ -1902,6 +1905,7 @@ mod tests {
     fn ready(entry: usize) -> Ready {
         let strip = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
         Ready {
+            sphere: None,
             entry,
             long: 1,
             image: crate::render_images::to_render_image(strip.clone()).unwrap(),

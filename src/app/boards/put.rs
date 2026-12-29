@@ -5,6 +5,8 @@ use super::*;
 
 /// How many files are copied at once.
 const COPIES: usize = 4;
+/// How many files of the library are looked at at once, for their shapes.
+const LOOKS: usize = 8;
 
 /// The part of a window of `plane` that the bars at its bottom leave free.
 pub(super) fn clear((w, h): (f32, f32)) -> (f32, f32) {
@@ -71,7 +73,6 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let to = coming.clone();
             let measured = cx.background_executor().spawn(async move {
-                use rayon::prelude::*;
                 let sorted = known.sorted(new);
                 let all = sorted.go.len();
                 let one = |(k, new): (usize, Incoming)| {
@@ -80,12 +81,12 @@ impl Rosier {
                 };
                 let (copied, there): (Vec<_>, Vec<_>) =
                     sorted.go.into_iter().enumerate().partition(|(_, i)| !matches!(i, Incoming::There(_)));
-                there.into_par_iter().for_each(one);
+                crate::files::side_by_side(there, LOOKS, one);
                 if let Some(own) = known.own.as_ref().filter(|_| !copied.is_empty()) {
                     collect::tidy_folder(own);
                 }
                 // A few at a time, as a disk reads one after another fastest.
-                copied.chunks(COPIES).for_each(|few| few.to_vec().into_par_iter().for_each(one));
+                crate::files::side_by_side(copied, COPIES, one);
                 (all, sorted.private, sorted.left_out, sorted.unread)
             });
             let (all, private, left_out, unread) = measured.await;

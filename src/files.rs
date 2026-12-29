@@ -31,6 +31,25 @@ pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<(
     moved
 }
 
+/// Does `f` with each of `items`, `threads` at a time, on threads of its own.
+///
+/// Those of rayon also sort and stack the grid for the window, which waited for a drive that
+/// does not answer.
+pub fn side_by_side<T: Send>(items: Vec<T>, threads: usize, f: impl Fn(T) + Sync) {
+    let threads = threads.clamp(1, items.len().max(1));
+    let queue = std::sync::Mutex::new(items.into_iter());
+    let next = || queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).next();
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    f(item);
+                }
+            });
+        }
+    });
+}
+
 /// Whether the file at `path` is here by name alone, and opening it has OneDrive (or iCloud)
 /// fetch it. Looking at that fetches nothing.
 pub fn only_online(path: &Path) -> bool {
@@ -73,6 +92,23 @@ pub fn device(dir: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_item_is_done_once_and_so_many_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (now, most, done) = (AtomicUsize::new(0), AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()));
+        side_by_side((0..40).collect(), 3, |k: usize| {
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            now.fetch_sub(1, SeqCst);
+            done.lock().unwrap().push(k);
+        });
+        let mut done = done.into_inner().unwrap();
+        done.sort_unstable();
+        assert_eq!(done, (0..40).collect::<Vec<_>>());
+        assert!((2..=3).contains(&most.into_inner()));
+        side_by_side(Vec::<usize>::new(), 3, |_| panic!("nothing to do"));
+    }
 
     /// A write that fails leaves the old file and nothing beside it.
     #[test]

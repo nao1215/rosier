@@ -10,8 +10,10 @@ pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyh
     let d = thumb::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
+    // Only 2:1 pictures are read for it.
+    let sphere = (full.0 == full.1 * 2).then(|| crate::sphere::detect(&e.path, false)).flatten();
     let image = render_shown(d, long).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready { entry: i, long, image, strip, full, partial, complete: true, first_missing: false })
+    Ok(Ready { entry: i, long, image, strip, full, partial, complete: true, first_missing: false, sphere })
 }
 
 /// Decodes the pages of a book view and puts them side by side, each
@@ -75,7 +77,7 @@ fn join_decoded_pages(results: Vec<anyhow::Result<thumb::Decoded>>, rtl: bool, l
     let strip = glass::strip(&image);
     let image = to_render_image(crate::resize::roomy(image, full, long))
         .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete, first_missing })
+    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete, first_missing, sphere: None })
 }
 
 /// The pages in `results` side by side, how large they are at full size, and
