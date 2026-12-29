@@ -288,6 +288,7 @@ impl Rosier {
             && self.selected.is_some_and(|i| !self.shown.contains(&i))
         {
             self.selected = self.shown.get(k.min(self.shown.len().saturating_sub(1))).copied();
+            self.selected_first = true;
         }
     }
 

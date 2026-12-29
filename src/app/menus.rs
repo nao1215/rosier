@@ -3,6 +3,7 @@
 
 use gpui::Context;
 
+use super::tags::TagsOf;
 use super::{Rosier, Screen};
 
 /// A menu that belongs to one pane. Only one is open at a time, and a press
@@ -122,12 +123,15 @@ impl Rosier {
     }
 
     /// Closes what is open over the panes `goes` picks, which is their menu,
-    /// stars and volume. Left open, they still acted on that pane, or were not
+    /// stars, tags and volume. Left open, they still acted on that pane, or were not
     /// drawn and kept the keys.
     pub(super) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
         self.pane_menu.take_if(|(ix, _)| goes(*ix));
         self.stars_open.take_if(|ix| goes(*ix));
         self.vol_open.take_if(|ix| goes(*ix));
+        if matches!(&self.tagging.open, Some(TagsOf::Pane(ix, _)) if goes(*ix)) {
+            self.drop_tag_list();
+        }
     }
 
     /// Forgets what is open, held or under the pointer over the panes, because

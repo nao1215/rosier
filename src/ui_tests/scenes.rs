@@ -58,6 +58,15 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     let folders = |r: &Rosier| r.scenes.lists.iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
     let dirs: Vec<_> = videos.iter().map(|v| v.parent().map(Path::to_path_buf)).collect();
     assert_eq!(h.read(folders), [None, dirs[0].clone(), dirs[1].clone()]);
+    // Turned off in private mode, the list noted before is not where the next start opens.
+    h.update(|r, _| {
+        let mut s = r.session();
+        (s.scope, s.settings.scenes) = (Scope::Scenes, crate::prefs::ScenesOf::None);
+        r.apply_view(&s);
+        assert_eq!(r.scope, Scope::All);
+        r.settings.scenes = crate::prefs::ScenesOf::Both;
+        r.count_narrowed();
+    });
     // The loops alone, or what was watched often alone.
     use crate::prefs::ScenesOf;
     for (of, n) in [(ScenesOf::Loops, 2), (ScenesOf::Watched, 0), (ScenesOf::Both, 2)] {

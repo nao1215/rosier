@@ -106,6 +106,9 @@ impl Rosier {
 
     fn open_tag_list(&mut self, of: TagsOf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus();
+        // Asked for by hand, it shows even right after an item of an empty pane's row was
+        // opened.
+        self.recent_clicked = None;
         self.tagging.open = Some(of);
         if self.lib.tags.is_empty() {
             self.write_tag(Writes::ForChosen, window, cx);
@@ -330,6 +333,13 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Closes the open list of tags, whatever was begun in it. A name half written gives the
+    /// keys back.
+    pub(super) fn drop_tag_list(&mut self) {
+        self.keys_back |= matches!(self.tagging.writing, Some((Writes::ForChosen, _)));
+        self.tagging.close();
+    }
+
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
     pub(super) fn settle_tagging(&mut self) {
@@ -347,9 +357,8 @@ impl Rosier {
             }
             None => false,
         };
-        if !there {
-            self.tagging.open = None;
-            self.tagging.writing.take_if(|(what, _)| *what == Writes::ForChosen);
+        if !there && self.tagging.open.is_some() {
+            self.drop_tag_list();
         }
         let side = self.screen == Screen::Browse && self.sidebar_drawn();
         if !side {
