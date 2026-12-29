@@ -218,6 +218,14 @@ CREATE TABLE IF NOT EXISTS item_tag (
     PRIMARY KEY (item_id, tag)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS item_tag_tag ON item_tag(tag);
+-- Searches the user keeps, with the filters for kind and orientation as numbers.
+CREATE TABLE IF NOT EXISTS search (
+    name        TEXT PRIMARY KEY,
+    text        TEXT NOT NULL,
+    kind        INTEGER NOT NULL,
+    orientation INTEGER NOT NULL,
+    used        INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS playlist (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL UNIQUE,
@@ -764,6 +772,37 @@ pub fn change_tags(conn: &Connection, change: &crate::tags::Change) -> Result<()
             conn.prepare_cached("DELETE FROM item_tag WHERE item_id = ?1 AND tag = ?2")?.execute(params![id, name])?;
         }
     }
+    Ok(())
+}
+
+/// The searches kept under a name. One with a filter this rosier does not know is left out.
+pub fn searches(conn: &Connection) -> Result<Vec<crate::saved::Search>> {
+    use crate::library::{KindFilter, Orientation};
+    let mut st = conn.prepare("SELECT name, text, kind, orientation, used FROM search")?;
+    let rows = st.query_map([], |r| {
+        let kinds = [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books];
+        let orientations = [Orientation::All, Orientation::Tall, Orientation::Wide, Orientation::Square];
+        let at = |k: usize| r.get::<_, u32>(k).map(|n| n as usize);
+        let (kind, orientation) = (kinds.get(at(2)?), orientations.get(at(3)?));
+        let Some((&kind, &orientation)) = kind.zip(orientation) else { return Ok(None) };
+        Ok(Some(crate::saved::Search { name: r.get(0)?, text: r.get(1)?, kind, orientation, used: r.get(4)? }))
+    })?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect())
+}
+
+pub fn change_searches(conn: &Connection, change: &crate::saved::Change) -> Result<()> {
+    use crate::saved::Change;
+    match change {
+        Change::New(s) => conn.execute(
+            "INSERT OR REPLACE INTO search (name, text, kind, orientation, used) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![s.name, s.text, s.kind as i64, s.orientation as i64, s.used],
+        )?,
+        Change::Rename { from, to } => {
+            conn.execute("UPDATE OR REPLACE search SET name = ?2 WHERE name = ?1", [from, to])?
+        }
+        Change::Used(name, at) => conn.execute("UPDATE search SET used = ?2 WHERE name = ?1", params![name, at])?,
+        Change::Delete(name) => conn.execute("DELETE FROM search WHERE name = ?1", [name])?,
+    };
     Ok(())
 }
 
@@ -2177,6 +2216,40 @@ mod tests {
         change_tags(&c, &Change::Delete("empty".into())).unwrap();
         remove_source(&c, src.id).unwrap();
         assert_eq!(tags(&c).unwrap(), of(&[("Owl", &[])]), "the tag stays for other files");
+    }
+
+    #[test]
+    fn searches_are_kept_by_their_names() {
+        use crate::library::{KindFilter, Orientation};
+        use crate::saved::{Change, Search};
+        let (_d, c) = tmpdb();
+        let one = |name: &str, kind, orientation, used| Search {
+            name: name.into(),
+            text: "夜 -draft".into(),
+            kind,
+            orientation,
+            used,
+        };
+        let mut all = vec![
+            one("a", KindFilter::Books, Orientation::Square, 1),
+            one("b", KindFilter::Videos, Orientation::Wide, 2),
+            one("c", KindFilter::Photos, Orientation::Tall, 3),
+            one("d", KindFilter::All, Orientation::All, 4),
+        ];
+        for s in &all {
+            change_searches(&c, &Change::New(s.clone())).unwrap();
+        }
+        assert_eq!(searches(&c).unwrap(), all);
+        change_searches(&c, &Change::Rename { from: "a".into(), to: "z".into() }).unwrap();
+        change_searches(&c, &Change::Used("b".into(), 9)).unwrap();
+        change_searches(&c, &Change::Delete("c".into())).unwrap();
+        (all[0].name, all[1].used) = ("z".into(), 9);
+        all.remove(2);
+        let mut now = searches(&c).unwrap();
+        now.sort_by(|a, b| (a.name == "z").cmp(&(b.name == "z")).reverse().then(a.name.cmp(&b.name)));
+        assert_eq!(now, all);
+        c.execute("UPDATE search SET kind = 77 WHERE name = 'z'", []).unwrap();
+        assert_eq!(searches(&c).unwrap().len(), 2, "a kind of a newer rosier");
     }
 
     /// A tag made in private mode goes with it, unless a file of the library has it.

@@ -455,3 +455,6 @@ tag-delete-sure = 정말 삭제할까요?
 help-choose = 여러 개 선택
 help-choose-range = 그곳까지 모두 선택
 key-click = 클릭
+keep-search = 이 검색 저장
+keep-name = 검색 이름
+keep-taken = { $name } 검색이 이미 있습니다

@@ -78,6 +78,8 @@ impl Rosier {
             || self.recent_menu.is_some()
             || self.tagging.open
             || self.tagging.menu.is_some()
+            || self.keeping.open
+            || self.keeping.writing.is_some()
             || self.top_more
             || of_pane
     }
@@ -112,6 +114,7 @@ impl Rosier {
         self.filter_menu = None;
         self.recent_menu = None;
         self.tagging.close();
+        self.keeping.close();
         self.layout_open = false;
         self.pane_menu = None;
         self.top_more = false;

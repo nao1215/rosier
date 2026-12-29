@@ -455,3 +455,6 @@ tag-delete-sure = 确定删除？
 help-choose = 选择多个
 help-choose-range = 选择到此处为止的全部
 key-click = 点按
+keep-search = 保存此搜索
+keep-name = 搜索名称
+keep-taken = 搜索“{ $name }”已存在

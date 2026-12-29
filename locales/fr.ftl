@@ -461,3 +461,6 @@ tag-delete-sure = Supprimer définitivement ?
 help-choose = Sélectionner plusieurs fichiers
 help-choose-range = Tout sélectionner jusque-là
 key-click = Clic
+keep-search = Enregistrer cette recherche
+keep-name = Nom de la recherche
+keep-taken = La recherche { $name } existe déjà

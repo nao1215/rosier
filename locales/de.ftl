@@ -458,3 +458,6 @@ tag-delete-sure = Endgültig löschen?
 help-choose = Mehrere auswählen
 help-choose-range = Alle bis dorthin auswählen
 key-click = Klick
+keep-search = Diese Suche merken
+keep-name = Name der Suche
+keep-taken = Die Suche { $name } gibt es schon

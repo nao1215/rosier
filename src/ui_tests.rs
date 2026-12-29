@@ -40,6 +40,7 @@ mod prompts;
 mod random;
 mod recent;
 mod rescan;
+mod saved;
 mod session;
 mod settings;
 mod several;

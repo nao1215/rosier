@@ -569,6 +569,7 @@ pub struct Snapshot {
     pub loops: HashMap<i64, (f64, f64)>,
     pub ratings: HashMap<i64, u8>,
     pub tags: HashMap<String, HashSet<i64>>,
+    pub searches: Vec<crate::saved::Search>,
     pub taken: HashMap<i64, i64>,
     pub shapes: HashMap<i64, (u32, u32)>,
     pub layouts: HashMap<PathBuf, i64>,
@@ -601,6 +602,8 @@ pub struct Library {
     pub ratings: HashMap<i64, u8>,
     /// The user's own tags, by item id too.
     pub tags: crate::tags::Tags,
+    /// The searches kept under a name.
+    pub searches: crate::saved::Searches,
     /// Files whose stars, favorite, hidden state or A-B loop changed since the last
     /// database read arrived. A read taken before the change keeps them as they
     /// are now (see `apply`).
@@ -742,6 +745,7 @@ impl Library {
                 self.crops.read_began(),
                 self.shifts.read_began(),
                 self.tags.read_began(),
+                self.searches.read_began(),
                 crate::turn::read_began(),
             ]
             .contains(&true)
@@ -819,6 +823,7 @@ impl Library {
         keep_ids(&mut self.loops, &mut s.loops);
         keep_ids(&mut self.taken, &mut s.taken);
         self.tags.take_read(s.tags, self.reads == 0, kept);
+        self.searches.take_read(s.searches, self.reads == 0);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
         let layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
@@ -1987,6 +1992,7 @@ pub(crate) mod tests {
     fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
         Snapshot {
             tags: HashMap::new(),
+            searches: Vec::new(),
             sources: sources.to_vec(),
             index: Index::build(sources, items),
             favorites: vec![],
@@ -2197,6 +2203,7 @@ pub(crate) mod tests {
         // Read from the database now; the marks below come after.
         let snapshot = Snapshot {
             tags: HashMap::new(),
+            searches: Vec::new(),
             sources: sources.clone(),
             index: Index::build(&sources, items),
             favorites: vec![],

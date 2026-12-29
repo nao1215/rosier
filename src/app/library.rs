@@ -141,6 +141,7 @@ impl Reading {
             loops: db::loops(conn)?,
             ratings: db::ratings(conn)?,
             tags: db::tags(conn)?,
+            searches: db::searches(conn)?,
             taken: db::taken(conn)?,
             shapes: db::shapes(conn)?,
             layouts: db::layouts(conn)?,

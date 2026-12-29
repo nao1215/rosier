@@ -38,7 +38,7 @@ impl BoardView {
             cx.subscribe(&input, |this, _, ev, cx| match ev {
                 SearchEvent::Confirm => this.finish_writing(true, cx),
                 SearchEvent::Leave => this.finish_writing(false, cx),
-                SearchEvent::Changed | SearchEvent::Enter => {}
+                _ => {}
             })
             .detach();
             Field::Name(input)

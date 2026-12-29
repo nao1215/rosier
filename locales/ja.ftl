@@ -455,3 +455,6 @@ tag-delete-sure = 本当に削除
 help-choose = 複数選ぶ
 help-choose-range = そこまでまとめて選ぶ
 key-click = クリック
+keep-search = この検索を保存
+keep-name = 検索の名前
+keep-taken = 「{ $name }」という検索はもうあります

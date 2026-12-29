@@ -115,7 +115,8 @@ impl Tags {
     /// which `kept` says, it knows nothing. Those from before the read are let go of when it is
     /// the `last` one under way.
     pub fn take_read(&mut self, mut read: HashMap<String, HashSet<i64>>, last: bool, kept: impl Fn(i64) -> bool) {
-        for change in &self.since {
+        // Those from before it are in it, with what another rosier made of them since.
+        for change in self.since.iter().skip(self.told) {
             make(&mut read, change);
         }
         for (name, files) in &self.files {
@@ -214,6 +215,10 @@ mod tests {
         assert_eq!(tags.files, of(&[("owl", &[2, 5, -7]), ("new", &[3])]));
         assert!(!tags.read_began());
         tags.take_read(of(&[("owl", &[1])]), true, |id| id > 0);
+        // Another took off what was put on here, once that was saved.
+        tags.change(&put(8, "owl", true));
+        assert!(tags.read_began());
+        tags.take_read(of(&[("owl", &[1])]), true, |id| id > 0);
         assert_eq!(tags.files, of(&[("owl", &[1, -7])]));
     }
 
@@ -221,11 +226,12 @@ mod tests {
     fn a_file_that_is_gone_leaves_no_tag_to_the_next_with_its_number() {
         let mut tags = Tags::default();
         tags.change(&put(1, "owl", true));
-        tags.change(&put(2, "owl", true));
         assert!(tags.read_began());
+        tags.change(&put(1, "owl", true));
+        tags.change(&put(2, "owl", true));
         tags.forget(&HashSet::from([1]));
         tags.take_read(of(&[("owl", &[])]), true, |_| true);
         assert_eq!(tags.files, of(&[("owl", &[2])]));
-        assert!(!tags.read_began());
+        assert_eq!((tags.since.len(), tags.told), (1, 0));
     }
 }

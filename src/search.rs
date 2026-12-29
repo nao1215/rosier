@@ -28,6 +28,10 @@ pub enum SearchEvent {
     Leave,
     /// A click gave it the keys.
     Enter,
+    /// Down (true) or Up in the list under it.
+    Step(bool),
+    /// Its bookmark was clicked.
+    Keep,
 }
 
 pub struct SearchInput {
@@ -49,6 +53,10 @@ pub struct SearchInput {
     in_dialog: bool,
     /// It takes text to keep, and searches for nothing.
     writes: bool,
+    /// Whether what is searched for is kept under a name, where it can be.
+    kept: Option<bool>,
+    /// Up and Down go through the list under it.
+    lists: bool,
 }
 
 impl EventEmitter<SearchEvent> for SearchInput {}
@@ -73,12 +81,29 @@ impl SearchInput {
             enabled: true,
             in_dialog: false,
             writes: false,
+            kept: None,
+            lists: false,
         }
     }
 
     /// The box as a dialog has it, higher than in the title bar.
     pub fn in_dialog(self) -> Self {
         Self { in_dialog: true, ..self }
+    }
+
+    /// Has a bookmark in the box when `kept` says so, filled for a search that is, and the
+    /// arrows go through the list under it with `lists`.
+    pub fn keeps(&mut self, kept: Option<bool>, lists: bool) {
+        (self.kept, self.lists) = (kept, lists);
+    }
+
+    /// Searches for `text`.
+    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit.unmark();
+        self.edit.select_all();
+        self.edit.put(None, text);
+        window.notify_text_input_changed(&self.focus);
+        self.changed(cx);
     }
 
     /// Has `text` in the box from the beginning, to be changed.
@@ -212,6 +237,7 @@ impl SearchInput {
                     self.replace_text_in_range(None, &text.replace(['\r', '\n'], " "), window, cx);
                 }
             }
+            "down" | "up" if self.lists && !mods.modified() => cx.emit(SearchEvent::Step(key == "down")),
             "escape" if !self.edit.text().is_empty() => self.clear(window, cx),
             "escape" => {
                 window.focus(&self.back, cx);
@@ -558,6 +584,18 @@ impl Render for SearchInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .when(!self.writes, |d| d.child(crate::ui::icon(crate::assets::Icon::Search, 14.0, theme::text_faint())))
             .child(div().flex_grow_1().min_w_0().overflow_hidden().child(TextLine { input: cx.entity() }))
+            .when_some(self.kept.filter(|_| !self.writes), |d, kept| {
+                let mark = if kept { crate::assets::Icon::Ribbon } else { crate::assets::Icon::RibbonOutline };
+                let hint = if kept { "board.rename" } else { "keep.search" };
+                d.child(
+                    crate::ui::round_button("search-keep", 18.0)
+                        .hover(|s| s.bg(theme::raised_hover()))
+                        .tooltip(crate::ui::tip(crate::i18n::t(hint)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Keep)))
+                        .child(crate::ui::icon(mark, 14.0, theme::accent())),
+                )
+            })
             .when(!empty, |d| {
                 d.child(
                     crate::ui::round_button("search-clear", 18.0)

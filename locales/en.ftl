@@ -458,3 +458,6 @@ tag-delete-sure = Delete for good?
 help-choose = Select several
 help-choose-range = Select all up to there
 key-click = Click
+keep-search = Keep this search
+keep-name = Name of the search
+keep-taken = There is already a search { $name }
