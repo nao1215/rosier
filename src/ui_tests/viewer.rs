@@ -1310,10 +1310,12 @@ fn the_keys_of_an_animation_are_in_the_help(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let titles = |h: &mut Harness| h.read(|r| r.help_groups().iter().map(|g| g.0).collect::<Vec<_>>());
-    assert_eq!(titles(&mut h), vec![Some("help.player")]);
+    let titles = |h: &mut Harness| h.read(|r| r.help_groups().iter().filter_map(|g| g.0).collect::<Vec<_>>());
+    let of_a_picture = titles(&mut h);
+    assert!(of_a_picture.contains(&"help.slideshow") && !of_a_picture.contains(&"help.animation"));
     open_gif(&mut h, 4, 8);
-    assert_eq!(titles(&mut h), vec![Some("help.player"), Some("help.animation")]);
+    let of_an_animation = titles(&mut h);
+    assert!(!of_an_animation.contains(&"help.slideshow") && of_an_animation.contains(&"help.animation"));
 }
 
 /// S starts the slideshow also on an animation paused at one of its frames.

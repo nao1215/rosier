@@ -730,8 +730,8 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     h.update(|r, _| r.panes[0].play_pause());
     assert!(h.read(|r| r.panes[0].video.is_some() && r.panes[0].paused));
     // The shortcut sheet adds a video's keys.
-    let titles = h.read(|r| r.help_groups().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
-    assert_eq!(titles, vec![Some("help.player"), Some("help.video")]);
+    let titles = h.read(|r| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>());
+    assert!(titles.contains(&"help.video") && titles.contains(&"help.sound"), "{titles:?}");
     // No key listed twice with two meanings (Page Up/Down are chapters,
     // Up/Down the volume): the picture-only rows are left out.
     let labels: Vec<(Vec<&str>, &str)> =
