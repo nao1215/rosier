@@ -142,6 +142,13 @@ fn check(r: &Rosier) {
     assert!(!gone || !r.loaded, "the library lists a tag that is no more: {:?}", r.scope);
     assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");
     assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
+    // What is kept for the sidebar is what it would be now, or is known not to be. Each of
+    // them stood still once when a file was hidden, tagged or written over elsewhere.
+    if !r.narrowed_stale {
+        assert_eq!(r.scenes.lists, r.scene_lists(), "the scenes in the sidebar");
+        assert_eq!(r.tagging.counts, r.tag_counts(), "the tags in the sidebar");
+        assert_eq!(r.narrowed, r.lib.narrowed(r.kind, r.orientation), "the counts of the filters");
+    }
 }
 
 /// Something done with the user's tags.

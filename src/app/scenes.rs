@@ -43,6 +43,14 @@ pub(crate) struct Scenes {
 impl Rosier {
     /// Lists the scenes anew, if the settings say so.
     pub(super) fn list_scenes(&mut self) {
+        let lists = self.scene_lists();
+        let on = self.scenes.at.and_then(|k| self.scenes.lists.get(k)).map(|l| l.folder.clone());
+        self.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
+        self.scenes.lists = lists;
+    }
+
+    /// The lists as they are now.
+    pub(crate) fn scene_lists(&self) -> Vec<Listed> {
         let on = self.settings.scenes && !self.private && matches!(self.kind, KindFilter::All | KindFilter::Videos);
         let of_videos = if on { self.lib.scenes() } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
@@ -70,9 +78,7 @@ impl Rosier {
         if let Some(face) = longest.map(|s| s.item) {
             lists.insert(0, Listed { folder: None, face, scenes: all });
         }
-        let on = self.scenes.at.and_then(|k| self.scenes.lists.get(k)).map(|l| l.folder.clone());
-        self.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
-        self.scenes.lists = lists;
+        lists
     }
 
     /// Has the sidebar go by the setting, which changed.

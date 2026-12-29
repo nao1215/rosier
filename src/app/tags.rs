@@ -62,7 +62,12 @@ impl Tagging {
 impl Rosier {
     /// Counts the files of every tag anew, under the filters.
     pub(super) fn count_tags(&mut self) {
-        self.tagging.counts = self.lib.count_tags(self.kind, self.orientation);
+        self.tagging.counts = self.tag_counts();
+    }
+
+    /// The counts as they are now.
+    pub(crate) fn tag_counts(&self) -> Vec<(Option<String>, usize)> {
+        self.lib.count_tags(self.kind, self.orientation)
     }
 
     /// How many of the tiles chosen have the tag `name`, as all, some or none.
