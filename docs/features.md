@@ -74,7 +74,7 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Choose audio tracks, subtitles and chapters. A subtitle file beside the video with the same name (`film.srt`, `film.ja.ass`) is among them.
 - Turn the volume up to 150% for quiet videos.
 - A-B repeats a part, and rosier remembers it for each video.
-- Scenes plays your A-B loops and the parts of videos you watch most, one after another, as if they were one video. Turn it on in the settings, on the Library page. The sidebar then has the scenes of the whole library and of each folder. PgUp and PgDn go from scene to scene, and Enter goes on with the video itself.
+- Scenes plays your A-B loops, the parts of videos you watch most, or both, one after another, as if they were one video. Choose which on the Library page of the settings. The sidebar then has the scenes of the whole library and of each folder. PgUp and PgDn go from scene to scene, and Enter goes on with the video itself.
 
 ## 360° and VR180
 
@@ -91,8 +91,8 @@ G opens a board beside the library. Drag pictures, videos and books onto it, and
 - Sorted by date, the year and month show beside the scrollbar while you scroll.
 - A photo saved as RAW and JPEG is one tile, and so is a burst of three or more photos. The viewer shows the JPEG of a pair and every photo of a burst. The Library page of the settings turns either off.
 - Tiles are square, or keep the picture's shape and pack into rows.
-- Choose several files with Ctrl + click and Shift + click to give them all stars, a favorite mark or tags, or to hide them.
-- Make tags of your own in the sidebar, or with T for the files you chose. A click on a tag shows its files. rosier keeps tags in its database and never writes them into the files.
+- Choose several files with Ctrl + click and Shift + click. The bar under the library then gives them all stars, a favorite mark or tags, or hides them.
+- Make tags of your own in the sidebar, or with T for the files you chose. In the viewer, T or the tag button beside the star is for the file on screen. A click on a tag in the sidebar shows its files, and the × at the end of its row deletes the tag. rosier keeps tags in its database and never writes them into the files.
 - Give files a favorite mark or 1 to 5 stars, and hide folders and files. In the viewer, Delete hides the one on screen and goes on to the next.
 - New files appear while rosier runs, and the arrow keys in the viewer reach them too while the library still shows the list you opened. You can drag and drop files and folders in. Drop several files at once and the arrow keys go through those alone.
 

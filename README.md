@@ -437,7 +437,7 @@ Press `?` in rosier for the keys that work on the screen you are on. On macOS, C
 | Ctrl + B | Show or hide the sidebar | |
 | Ctrl + , | Settings | Settings |
 | F | Favorite | Favorite |
-| T | Tags | |
+| T | Tags | Tags of the file on screen |
 | Ctrl + click, Shift + click | Choose one more, or all up to there (Esc clears the choice) | |
 | Space | | Play or pause; on a still picture, start a slideshow |
 | Wheel | Scroll | Previous, next; over the seek bar ±5 s, over the speaker ±5 volume |
