@@ -373,7 +373,9 @@ impl Rosier {
         // never acts on a file off screen.
         let acts_on_selection = (!mods.modified() && (key == "f" || key == "enter"))
             || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
-        if self.screen == Screen::Browse && acts_on_selection && self.select_in_view() {
+        // Those picked are meant wherever they are.
+        let of_picked = key != "enter" && !self.tiles_picked.is_empty();
+        if self.screen == Screen::Browse && acts_on_selection && !of_picked && self.select_in_view() {
             cx.notify();
             return true;
         }
@@ -382,6 +384,9 @@ impl Rosier {
 
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
+        if self.screen != Screen::Split && !self.tiles_picked.is_empty() {
+            return self.set_ratings(&self.tiles_to_mark(), stars, cx);
+        }
         let target = match self.screen {
             Screen::Split => self.mark_target(self.focused),
             _ => self.selected,
@@ -422,11 +427,7 @@ impl Rosier {
                     self.open(i, cx);
                 }
             }
-            "f" if !mods.modified() => {
-                if let Some(i) = self.selected {
-                    self.toggle_favorite(i, cx);
-                }
-            }
+            "f" if !mods.modified() => self.toggle_favorites_picked(cx),
             "escape" if !self.tiles_picked.is_empty() => self.tiles_picked.clear(),
             _ => return false,
         }
