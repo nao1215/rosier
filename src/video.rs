@@ -85,6 +85,8 @@ struct Shared {
     glass: AtomicBool,
     filters: Mutex<Filters>,
     moves: Moves,
+    /// Where a part of it begins, in seconds.
+    from: Option<f64>,
 }
 
 /// The video filters in use, which mpv takes as one chain. Tone mapping an HDR
@@ -146,8 +148,8 @@ impl Video {
         ];
         let start = (start > 0.0).then(|| format!("{start:.3}"));
         let end = end.map(|end| format!("{end:.3}"));
-        let part = [("end", end.as_deref().unwrap_or("none")), ("pause", if end.is_some() { "yes" } else { "no" })];
-        let sound: Vec<_> = sound.into_iter().chain(part).collect();
+        let part = end.as_deref().map(|end| [("end", end), ("pause", "yes")]);
+        let sound: Vec<_> = sound.into_iter().chain(part.into_iter().flatten()).collect();
         Self::open(path, looping, start.as_deref(), &sound, (640, 360), (false, false))
     }
 
@@ -198,6 +200,7 @@ impl Video {
             glass: AtomicBool::new(true),
             filters: Mutex::default(),
             moves: Moves::default(),
+            from: start.filter(|_| sound.iter().any(|(k, _)| *k == "end")).and_then(|at| at.parse().ok()),
         });
         let (tx, rx) = async_channel::bounded(2);
         #[cfg(feature = "devtools")]
@@ -514,7 +517,7 @@ fn run(
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
-    let Shared { stop, target, soft, light, glass, filters, moves } = shared;
+    let Shared { stop, target, soft, light, glass, filters, moves, from } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -575,6 +578,11 @@ fn run(
         }
         #[cfg(feature = "devtools")]
         let ready = ready || redraw;
+        // A scene of a file that is shorter now. mpv would show its last frame.
+        if first && ready && from.is_some_and(|from| player.get_f64("duration").is_some_and(|long| from >= long)) {
+            let _ = tx.force_send(Msg::Failed);
+            return;
+        }
         if ready {
             let Some(stored) = player.video_size() else { continue };
             if first && *light && player.decoded_pixels().is_some_and(|n| n > LIGHT_PIXELS) {

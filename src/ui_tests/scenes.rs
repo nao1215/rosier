@@ -166,3 +166,73 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     h.wait_for(playing).unwrap();
     assert_eq!(h.read(|r| (r.scene_count(), r.panes[0].reel.as_ref().map(|p| p.reel.len()))), (1, Some(1)));
 }
+
+/// Repeating one video does not hold the scenes on the one that plays.
+#[gpui::test]
+fn scenes_go_on_while_one_video_repeats(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(0, cx);
+        while r.panes[0].order != crate::prefs::PlayOrder::RepeatOne {
+            r.cycle_play_order(0, cx);
+        }
+    });
+    assert!(h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).is_some(), "{:?}", h.read(playing));
+}
+
+/// A scene past the end of its video, as after an edit of the file, is left out. With no
+/// other the pane says it can't open the file, and does not try again and again.
+#[gpui::test]
+fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        for video in &videos {
+            let i = r.lib.find(video).unwrap();
+            r.lib.set_loop(i, Some((90.0, 95.0)));
+            let id = r.lib.entries[i].id;
+            r.lib.watch.remove(&id);
+        }
+        r.count_narrowed();
+        r.open_scenes(0, cx);
+    });
+    assert!(h.wait_for(|r| r.panes[0].error.as_ref().map(|_| ())).is_some());
+    let loads = h.read(|r| r.test_loads);
+    std::thread::sleep(Duration::from_millis(300));
+    h.settle();
+    assert!(h.read(|r| r.test_loads) <= loads && h.read(|r| r.panes[0].reel.is_none()));
+    // Once its length is known it is not listed either.
+    h.update(|r, _| {
+        let i = r.lib.find(&videos[0]).unwrap();
+        let id = r.lib.entries[i].id;
+        r.lib.set_duration(id, 30.0);
+        r.count_narrowed();
+        assert_eq!(r.scene_count(), 1);
+    });
+}
+
+/// Set aside as there are fewer panes, a pane goes on in its scene when it is back.
+#[gpui::test]
+fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.set_split(2, cx);
+        r.set_focus(1);
+        r.open_scenes(0, cx);
+        r.panes[1].play_pause();
+    });
+    h.wait_for(|r| r.panes[1].on_screen().then_some(())).unwrap();
+    h.update(|r, cx| {
+        r.seek_pane(1, 0.9);
+        r.settle_scenes(cx);
+    });
+    ticked(&mut h, |r| r.panes[1].reel.as_ref()?.from.is_none().then_some(())).unwrap();
+    let before = h.read(|r| r.panes[1].bar_time().0);
+    h.update(|r, cx| {
+        r.set_focus(0);
+        r.set_split(1, cx);
+        r.set_split(2, cx);
+    });
+    h.wait_for(|r| r.panes[1].on_screen().then_some(())).unwrap();
+    let after = h.read(|r| r.panes[1].bar_time().0);
+    assert!((before - after).abs() < 0.3, "{before} before, {after} after");
+}

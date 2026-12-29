@@ -2242,6 +2242,9 @@ impl Rosier {
     /// listening.
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.pane_of(generation) else { return false };
+        // A scene that is over before anything of it showed is not there.
+        let nothing_shown = self.panes[ix].reel.is_some() && !self.panes[ix].on_screen();
+        let msg = if nothing_shown && matches!(msg, Msg::Ended) { Msg::Failed } else { msg };
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
         if matches!(msg, Msg::Ended | Msg::Failed) {
@@ -2321,6 +2324,7 @@ impl Rosier {
             Msg::Failed => {
                 match pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from) {
                     Some(path) if self.load_failed(ix, &path, crate::viewer::Failure::of(&path), cx) => return false,
+                    Some(_) if nothing_shown && self.leave_scene_out(ix, cx) => return false,
                     // It says why.
                     Some(_) => {}
                     None => {

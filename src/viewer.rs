@@ -568,7 +568,7 @@ impl Rosier {
         let hidden = self.screen != Screen::Split && self.pip.is_none();
         let pane = &mut self.panes[ix];
         let (generation, muted) = (pane.generation, pane.muted);
-        let looping = pane.order == PlayOrder::RepeatOne;
+        let looping = pane.repeats_video();
         let back = pane.back_at.as_ref().map(|b| b.at);
         let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
         let started = match &mut pane.reel {

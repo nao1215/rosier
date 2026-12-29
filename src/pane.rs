@@ -657,8 +657,14 @@ impl Pane {
         if let Some(v) = &self.video {
             v.set_volume(self.volume);
             v.set_speed(self.speed);
-            v.set_looping(self.order == PlayOrder::RepeatOne);
+            v.set_looping(self.repeats_video());
         }
+    }
+
+    /// Whether its video plays over and over. The scene that plays does not, as they are
+    /// one video together.
+    pub fn repeats_video(&self) -> bool {
+        self.order == PlayOrder::RepeatOne && self.reel.is_none()
     }
 
     /// Where the pane is in the file at `path`, which it shows. None while that is still
@@ -708,6 +714,9 @@ impl Pane {
     pub fn put_away(&mut self, path: Option<PathBuf>) {
         // Without one it is still opening, and goes where it was to go.
         if let Some(place) = self.place_in(path) {
+            if let Some(playing) = &mut self.reel {
+                playing.put_away(place.at);
+            }
             self.back_at = Some(place);
         }
         self.forget_item();
@@ -720,6 +729,7 @@ impl Pane {
         self.forget_item();
         self.source = None;
         self.compared = None;
+        self.reel = None;
         images
     }
 
@@ -1251,7 +1261,7 @@ impl Pane {
         };
         self.shown_at = Instant::now();
         if let Some(v) = &self.video {
-            v.set_looping(self.order == PlayOrder::RepeatOne);
+            v.set_looping(self.repeats_video());
         }
     }
 

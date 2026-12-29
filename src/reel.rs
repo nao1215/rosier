@@ -58,6 +58,13 @@ impl Playing {
         self.from.take_if(|from| pos >= *from - 0.5);
     }
 
+    /// Lets go of the player that waits, to go on at `pos` of the scene's video later.
+    pub fn put_away(&mut self, pos: f64) {
+        let scene = self.reel.scene();
+        self.ahead = None;
+        self.from.get_or_insert(pos.clamp(scene.from, scene.to.max(scene.from)));
+    }
+
     /// Opens the scene it is on, or takes the player that waits there.
     pub fn open(&mut self, entry: &Entry, sound: Sound, size: (u32, u32)) -> anyhow::Result<(Video, Receiver<Msg>)> {
         let scene = self.reel.scene();

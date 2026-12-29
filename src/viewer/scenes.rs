@@ -38,6 +38,19 @@ impl Rosier {
         self.load_current(ix, cx);
     }
 
+    /// Leaves out the scene of pane `ix`, of which nothing showed, and plays the next.
+    /// Returns false when it was the last.
+    pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let Some(mut playing) = self.panes[ix].reel.take() else { return false };
+        if !playing.reel.leave_out() {
+            return false;
+        }
+        let k = playing.reel.at();
+        self.panes[ix].reel = Some(playing);
+        self.go_scene(ix, k, None, cx);
+        true
+    }
+
     /// Goes `delta` scenes on in pane `ix`. Back from well into one is to its start.
     ///
     /// Past either end it goes round. Not `by_hand`, it stops after the last if

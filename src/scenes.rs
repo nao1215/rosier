@@ -46,7 +46,8 @@ pub fn watched_most(smooth: &[f32], per_bin: f32) -> Option<f32> {
 /// watched that the loop reaches into is the loop's, which was chosen by hand.
 pub fn of_video(ab: Option<(f64, f64)>, bins: &[f32], long: Option<f64>) -> Vec<(f64, f64)> {
     let whole = |(a, b): (f64, f64)| long.is_some_and(|long| a <= 0.05 && b >= long - 0.05);
-    let ab = ab.filter(|&(a, b)| a < b && !whole((a, b)));
+    // It may be of the file before an edit that made it shorter.
+    let ab = ab.map(|(a, b)| (a, long.map_or(b, |long| b.min(long)))).filter(|&(a, b)| a < b && !whole((a, b)));
     let mut out: Vec<(f64, f64)> = ab.into_iter().collect();
     if let Some(long) = long.filter(|_| !bins.is_empty()) {
         let per_bin = long / bins.len() as f64;
@@ -109,6 +110,13 @@ impl Reel {
         let before = self.scenes.iter().take(k).filter(|s| there(s.item)).count();
         self.scenes.retain(|s| there(s.item));
         self.at = before.min(self.scenes.len().saturating_sub(1));
+        !self.scenes.is_empty()
+    }
+
+    /// Leaves out the one it is on, for the next. Returns whether any is left.
+    pub fn leave_out(&mut self) -> bool {
+        self.scenes.remove(self.at);
+        self.at = if self.at < self.scenes.len() { self.at } else { 0 };
         !self.scenes.is_empty()
     }
 
@@ -205,6 +213,9 @@ mod tests {
         assert_eq!(of_video(Some((0.0, 200.0)), &[], Some(200.0)), []);
         assert_eq!(of_video(Some((3.0, 4.0)), &[], None), [(3.0, 4.0)]);
         assert_eq!(of_video(Some((4.0, 4.0)), &[], None), []);
+        // Of a file that is shorter now.
+        assert_eq!(of_video(Some((3.0, 9.0)), &[], Some(7.0)), [(3.0, 7.0)]);
+        assert_eq!(of_video(Some((8.0, 9.0)), &[], Some(7.0)), []);
     }
 
     fn reel(parts: &[(i64, f64, f64)]) -> Reel {
