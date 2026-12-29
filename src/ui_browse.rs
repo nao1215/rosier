@@ -1048,7 +1048,7 @@ impl Rosier {
                 )))
             }
             // Books: a book mark with the page count once it is known.
-            // A small pink bookmark after it when a page is bookmarked, and a
+            // A small bookmark in the accent after it when a page is bookmarked, and a
             // check when it was read to its end.
             Kind::Book => Some(
                 tile_badge(

@@ -1,8 +1,8 @@
 //! Design tokens. Every color, size and radius on screen comes from here.
 //!
 //! The chrome is graphite glass floating over a soft, blurred wash of whatever
-//! is selected, so the color on screen comes from the media. One rose accent
-//! (after the name) marks selection and favorites, nothing else. Spacing sits
+//! is selected, so the color on screen comes from the media. One blue accent
+//! marks selection and what is on, a red the favorites, nothing else. Spacing sits
 //! on a 4px grid.
 //!
 //! The library, the first screen and the dialogs follow the system's light or
@@ -169,10 +169,10 @@ pub fn accent_hover() -> Rgba {
 }
 /// The accent of marks drawn over pictures, which is the dark scheme's in both.
 pub fn media_accent() -> Rgba {
-    if std::env::var_os("ROSIER_ACC").is_some() { rgb(0x2a5caa) } else { rgb(0x588fe4) }
+    rgb(0x588fe4)
 }
 pub fn media_accent_hover() -> Rgba {
-    if std::env::var_os("ROSIER_ACC").is_some() { rgb(0x4772b5) } else { rgb(0x71a4f4) }
+    rgb(0x71a4f4)
 }
 /// The heart of a favorite, over pictures and on the bars.
 pub fn heart() -> Rgba {

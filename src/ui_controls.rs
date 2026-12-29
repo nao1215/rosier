@@ -115,7 +115,7 @@ fn seek_marks(profile: Option<Vec<f32>>, chapters: &[f64], dur: f64, ab: Option<
             .rounded_full()
             .bg(gpui::rgba(0x000000d0))
     });
-    // The A-B loop: its stretch of the track in pink (the marks to drag
+    // The A-B loop: its stretch of the track in the accent (the marks to drag
     // go over the track, see ab_marks).
     let at = |t: f64| if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let span = match ab {
@@ -794,7 +794,7 @@ impl Rosier {
     }
 
     /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
-    /// `b` of the video. Each is a pink mark with its letter above, dragged
+    /// `b` of the video. Each is a mark in the accent with its letter above, dragged
     /// along the bar to set where the loop starts and ends.
     fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));

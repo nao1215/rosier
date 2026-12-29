@@ -86,7 +86,7 @@ impl Page {
             Page::Library => (Icon::Grid, [0x3ecf8e, 0x159a83]),
             Page::Search => (Icon::Search, [0x5aa9ff, 0x2f74e6]),
             Page::Privacy => (Icon::EyeOff, [0x9a7bff, 0x6a4df0]),
-            Page::Support => (Icon::Heart, [0xff7fa8, 0xe0356f]),
+            Page::Support => (Icon::Heart, [0xff8a80, 0xd93a3a]),
             Page::About => (Icon::Info, [0x58b7c4, 0x2c6f7f]),
         }
     }

@@ -1298,7 +1298,7 @@ impl Rosier {
     /// top edge of the pages, at the corner the book opens from (the
     /// left reading right to left). It shows with the bars only, so
     /// reading and a slideshow have the page to themselves: white
-    /// with an outline, a click sets it; pink once set. Both let a
+    /// with an outline, a click sets it; blue once set. Both let a
     /// little of the page through.
     fn ribbon(&self, ix: usize, w: f32, layers: &[Layer], column: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.panes[ix];
