@@ -32,7 +32,7 @@ fn middle_of(h: &mut Harness, ix: usize) -> gpui::Point<gpui::Pixels> {
 }
 
 /// Has the key held come again at once, however slow the machine is.
-fn again(h: &mut Harness, key: &str) {
+fn again(h: &mut Harness, key: &'static str) {
     h.update(|r, _| r.key_down.as_mut().unwrap().1 = Instant::now());
     down(h, key);
 }
