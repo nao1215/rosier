@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# libmpv imports vulkan-1.dll even with a non-Vulkan renderer. Bundle LunarG's
-# redistributable loader on PCs whose graphics driver does not supply it.
+# Puts LunarG's redistributable Vulkan loader in <dir>, beside libmpv-2.dll.
+#
+#   packaging/windows/fetch-vulkan-loader.sh <x86_64|aarch64> <dir>
+#
+# libmpv-2.dll imports vulkan-1.dll even with a renderer that is not Vulkan's, and does
+# not load without it. Windows has none of its own, only what a graphics driver brings.
 set -euo pipefail
 out=$2
 version=1.4.363.0

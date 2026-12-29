@@ -3,7 +3,7 @@
 #
 #   packaging/windows/package.sh <tag> <target> <libmpv-dir> [rosier.exe]
 #
-# <libmpv-dir> is what fetch-libmpv.sh wrote (libmpv-2.dll and LIBMPV.txt).
+# <libmpv-dir> is what fetch-libmpv.sh and fetch-vulkan-loader.sh wrote.
 # rosier looks for libmpv-2.dll next to its exe first, so the two sit side by
 # side in rosier-<tag>-<target>/.
 set -euo pipefail

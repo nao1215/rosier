@@ -84,9 +84,8 @@ jobs:
           MPV_ARCH: ${{ matrix.mpv }}
         run: packaging/windows/fetch-libmpv.sh libmpv
 
-      - name: Fetch the Vulkan loader for Store installs
-        if: inputs.tag == ''
-        run: bash packaging/windows/fetch-store-vulkan.sh "${{ matrix.mpv }}" libmpv
+      - name: Fetch the Vulkan loader
+        run: bash packaging/windows/fetch-vulkan-loader.sh "${{ matrix.mpv }}" libmpv
 
       # Loads the DLL and calls into it, so a broken download or a DLL that
       # needs something Windows does not ship fails here, not on a user's PC.
@@ -112,7 +111,6 @@ jobs:
           stage="$(mktemp -d)"
           trap 'rm -rf "${stage}"' EXIT
           bash packaging/windows/stage.sh "${stage}" libmpv target/release/rosier.exe
-          cp libmpv/{vulkan-1.dll,VulkanRT-License.txt} "${stage}/"
           python packaging/windows/store.py "${STORE_VERSION}" "${{ matrix.mpv }}" "$(cygpath -w "${stage}")"
 
       - name: Upload Microsoft Store MSIX
