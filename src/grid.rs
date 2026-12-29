@@ -10,6 +10,7 @@ use crate::db::Source;
 
 const NOT_SHOWN: usize = usize::MAX;
 
+/// Which tile is where in the grid.
 #[derive(Default)]
 pub struct Layout {
     /// Entry indices on each row, left to right.

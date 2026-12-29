@@ -38,6 +38,7 @@ pub enum Changed {
     Unknown,
 }
 
+/// Tells of changes in the folders it was started with.
 pub struct Watch {
     dirs: Vec<PathBuf>,
     /// The watcher, once its thread has registered every folder.

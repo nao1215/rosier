@@ -12,6 +12,7 @@ use crate::prefs::{
     Background, FirstView, Fit, MAX_VOLUME, PanePreferences, PlayOrder, Settings, TileMotion, clamp_interval,
 };
 
+/// What rosier starts with the next time, one line each in the session file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
     pub scope: Scope,
@@ -59,6 +60,7 @@ pub struct BoardSide {
     pub width: i32,
 }
 
+/// What a pane showed when rosier was closed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
     pub source: PaneSource,

@@ -121,6 +121,7 @@ status-colors-error = 「{ $name }」の色を保存できませんでした
 help-title = キーボードショートカット
 help-moving = 移動
 help-choosing = 選択
+help-arranging = 並べる・直す
 help-marks = 印・非表示
 help-view = 表示
 help-panes = 画面の分割

@@ -74,6 +74,7 @@ pub struct Note {
     pub over: (Option<usize>, usize),
 }
 
+/// One of the up to four panes of the viewer, with what it goes through and shows.
 pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,

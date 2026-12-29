@@ -127,6 +127,7 @@ status-colors-error = Impossible d’enregistrer les couleurs de « { $name } »
 help-title = Raccourcis clavier
 help-moving = Se déplacer
 help-choosing = Sélectionner
+help-arranging = Disposer
 help-marks = Marquer et masquer
 help-view = Affichage
 help-panes = Volets

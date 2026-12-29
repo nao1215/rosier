@@ -129,6 +129,7 @@ status-colors-error = Не удалось сохранить цвета папк
 help-title = Сочетания клавиш
 help-moving = Перемещение
 help-choosing = Выделение
+help-arranging = Раскладка
 help-marks = Отметки и скрытие
 help-view = Вид
 help-panes = Панели

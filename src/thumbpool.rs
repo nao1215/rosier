@@ -57,6 +57,7 @@ fn heavy_workers(light: usize) -> usize {
     light.max(MIN_HEAVY_WORKERS)
 }
 
+/// A thumbnail to make.
 #[derive(Clone)]
 pub struct Job {
     pub i: usize,
@@ -77,6 +78,7 @@ impl Job {
     }
 }
 
+/// A thumbnail made for the `Job` of the same numbers.
 pub struct Done {
     pub i: usize,
     pub side: u32,
@@ -109,6 +111,7 @@ struct Shared {
     collects: std::sync::atomic::AtomicUsize,
 }
 
+/// The threads that make thumbnails, light files and heavy ones apart.
 pub struct Pool {
     shared: Arc<Shared>,
 }

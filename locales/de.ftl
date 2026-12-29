@@ -127,6 +127,7 @@ status-colors-error = Speichern der Farben von „{ $name }“ fehlgeschlagen
 help-title = Tastenkürzel
 help-moving = Bewegen
 help-choosing = Auswählen
+help-arranging = Anordnen
 help-marks = Markieren und ausblenden
 help-view = Ansicht
 help-panes = Bereiche

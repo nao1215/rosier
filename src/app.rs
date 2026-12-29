@@ -402,6 +402,7 @@ const FULL_KEPT: Duration = Duration::from_secs(10);
 /// See `Rosier::list_shown`.
 type ListShown = (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<crate::library::Dir>, crate::query::Query);
 
+/// The whole of the main window, with the library, the panes and what is open over them.
 pub struct Rosier {
     /// How many times the grid's files were listed.
     #[cfg(test)]

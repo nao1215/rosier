@@ -27,6 +27,39 @@ use gpui::div;
 use gpui::prelude::*;
 use gpui::px;
 
+/// The keys of the board.
+pub(super) const KEYS: &[crate::ui_help::Group] = &[
+    (
+        "help.view",
+        &[
+            (&["Enter"], "board.look"),
+            (&["Esc"], "board.back-to-all"),
+            (&["0"], "board.all"),
+            (&["Tab"], "tip.next"),
+            (&["P"], "board.panes"),
+            (&["Space"], "board.play"),
+        ],
+    ),
+    ("help.choosing", &[(&["Ctrl", "Click"], "board.several"), (&["Ctrl", "A"], "board.pick-all")]),
+    (
+        "help.arranging",
+        &[
+            (&["Ctrl", "V"], "board.paste"),
+            (&["Delete"], "board.off"),
+            (&["A"], "board.tidy"),
+            (&["R"], "fit.turn"),
+            (&["Shift", "H"], "fit.mirror"),
+            (&["B"], "fit.gray"),
+            (&["N"], "board.note"),
+            (&["Shift", "N"], "board.notes-hide"),
+            (&["Z"], "board.keep"),
+            (&["Ctrl", "Z"], "board.undo"),
+            (&["Ctrl", "Shift", "Z"], "board.redo"),
+        ],
+    ),
+    ("help.app", &[(&["T"], "board.above"), (&["Q"], "help.lock")]),
+];
+
 type Act = fn(&mut BoardView, &mut Window, &mut Context<BoardView>);
 
 impl BoardView {
@@ -648,31 +681,15 @@ impl BoardView {
             ))
     }
 
-    pub(super) fn help_card(&self, cx: &Context<Self>) -> Stateful<Div> {
-        const KEYS: [(&[&str], &str); 21] = [
-            (&["Z"], "board.keep"),
-            (&["T"], "board.above"),
-            (&["Enter"], "board.look"),
-            (&["Esc"], "board.back-to-all"),
-            (&["0"], "board.all"),
-            (&["N"], "board.note"),
-            (&["Shift", "N"], "board.notes-hide"),
-            (&["Ctrl", "Click"], "board.several"),
-            (&["Space"], "board.play"),
-            (&["Tab"], "tip.next"),
-            (&["P"], "board.panes"),
-            (&["A"], "board.tidy"),
-            (&["R"], "fit.turn"),
-            (&["Shift", "H"], "fit.mirror"),
-            (&["B"], "fit.gray"),
-            (&["Delete"], "board.off"),
-            (&["Ctrl", "V"], "board.paste"),
-            (&["Ctrl", "A"], "board.pick-all"),
-            (&["Ctrl", "Z"], "board.undo"),
-            (&["Ctrl", "Shift", "Z"], "board.redo"),
-            (&["Q"], "help.lock"),
-        ];
+    pub(super) fn help_card(&self, wide: f32, cx: &Context<Self>) -> Stateful<Div> {
+        let mut keys = crate::ui_help::named(KEYS);
+        if self.docked {
+            // It stays above others only in a window of its own.
+            keys.iter_mut().for_each(|(_, rows)| rows.retain(|row| row.1 != "board.above"));
+        }
         crate::ui::modal_backdrop("board-help-back")
+            .p_2()
+            .overflow_hidden()
             .capture_any_mouse_down(self.takes_keys(cx))
             .on_mouse_down(
                 MouseButton::Left,
@@ -682,18 +699,14 @@ impl BoardView {
                     cx.notify();
                 }),
             )
-            .child(crate::ui::menu_surface().p_4().w(px(340.0)).flex().flex_col().gap_1p5().children(KEYS.map(
-                |(keys, what)| {
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .text_sm()
-                        .text_color(theme::text())
-                        .child(t(what))
-                        .child(div().flex().flex_row().gap_1().children(keys.iter().map(|k| crate::ui::keycap(k))))
-                },
-            )))
+            .child(
+                crate::ui::menu_surface()
+                    .id("board-keys")
+                    .p_5()
+                    .max_w_full()
+                    .max_h_full()
+                    .overflow_y_scroll()
+                    .child(crate::ui_help::key_columns(keys, wide)),
+            )
     }
 }

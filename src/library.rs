@@ -563,6 +563,8 @@ pub struct Snapshot {
     pub turns: HashMap<PathBuf, u8>,
 }
 
+/// The files of the folders added, with what the user marked, as they are in memory.
+/// The database has the same.
 #[derive(Default)]
 pub struct Library {
     pub sources: Vec<Source>,
