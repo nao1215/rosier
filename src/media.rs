@@ -269,12 +269,18 @@ pub fn dot_name(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."))
 }
 
+/// Whether `name` is that of a folder Windows keeps for itself at the top of each drive.
+/// What was deleted stays in the first until it is emptied.
+fn is_of_windows(name: &std::ffi::OsStr) -> bool {
+    ["$Recycle.Bin", "System Volume Information"].iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
 /// Whether the scan of `root` leaves `path` out, as a hidden folder or file (a
-/// name starting with ".") below the root, or as one of rosier's own folders.
+/// name starting with ".") or one of Windows' below the root, or as one of rosier's own
+/// folders.
 pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
-    let hidden = path
-        .strip_prefix(root)
-        .is_ok_and(|rel| rel.components().any(|c| c.as_os_str().as_encoded_bytes().starts_with(b".")));
+    let left = |name: &std::ffi::OsStr| name.as_encoded_bytes().starts_with(b".") || is_of_windows(name);
+    let hidden = path.strip_prefix(root).is_ok_and(|rel| rel.components().any(|c| left(c.as_os_str())));
     hidden || {
         let own = own_dirs_lately();
         in_own_dirs(path, &own) && !in_own_dirs(root, &own)
@@ -347,7 +353,8 @@ fn scan_with_metadata(
         if depth.is_none() {
             return;
         }
-        children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && skip.contains(&e.path()))));
+        let left = |e: &jwalk::DirEntry<((), ())>| is_of_windows(&e.file_name) || skip.contains(&e.path());
+        children.retain(|c| c.as_ref().map_or(true, |e| !(e.file_type().is_dir() && left(e))));
     });
     for entry in walk {
         let e = match entry {
@@ -630,6 +637,23 @@ pub fn tail(path: &Path, size: u64) -> Option<Tail> {
 mod tests {
     /// A file is the same version while its size and time are. A part of a
     /// second that was never read is no difference.
+    /// A drive of Windows has what was deleted in a folder at its top.
+    #[test]
+    fn what_is_in_the_recycle_bin_is_not_in_the_library() {
+        let d = crate::test_dir::TempDir::new("recycle");
+        for path in
+            ["$Recycle.Bin/S-1-5-21/$R1.jpg", "$RECYCLE.BIN/$R2.jpg", "System Volume Information/a.jpg", "a/b.jpg"]
+        {
+            std::fs::create_dir_all(d.join(path).parent().unwrap()).unwrap();
+            std::fs::write(d.join(path), b"x").unwrap();
+        }
+        let found: Vec<_> = super::scan(&d.0).entries.into_iter().map(|e| e.path).collect();
+        assert_eq!(found, [d.join("a/b.jpg")]);
+        assert!(
+            super::scan_leaves_out(&d.0, &d.join("$RECYCLE.BIN/$R2.jpg")) && !super::scan_leaves_out(&d.0, &found[0])
+        );
+    }
+
     #[test]
     fn a_version_is_a_size_and_a_time() {
         let e = |size, mtime, mtime_ns| super::Entry {

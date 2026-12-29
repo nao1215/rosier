@@ -31,6 +31,29 @@ pub fn write_whole(path: &Path, data: &[u8], private: bool) -> std::io::Result<(
     moved
 }
 
+/// Whether the file at `path` is here by name alone, and opening it has OneDrive (or iCloud)
+/// fetch it. Looking at that fetches nothing.
+pub fn only_online(path: &Path) -> bool {
+    let Ok(md) = std::fs::symlink_metadata(path) else { return false };
+    #[cfg(windows)]
+    {
+        /// FILE_ATTRIBUTE_OFFLINE, _RECALL_ON_OPEN and _RECALL_ON_DATA_ACCESS.
+        const FETCHED: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::os::windows::fs::MetadataExt::file_attributes(&md) & FETCHED != 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        /// SF_DATALESS in <sys/stat.h>.
+        const DATALESS: u32 = 0x4000_0000;
+        std::os::macos::fs::MetadataExt::st_flags(&md) & DATALESS != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = md;
+        false
+    }
+}
+
 /// The device the folder `dir` is on. None when it is not there.
 ///
 /// A drive taken out of a fixed mount point (/mnt/comics) leaves an empty

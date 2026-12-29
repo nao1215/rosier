@@ -455,6 +455,38 @@ pub fn same_but_case(a: &Path, b: &Path) -> bool {
     scan::fold(path_blob(a)) == scan::fold(path_blob(b))
 }
 
+/// Whether one of two folders holds the other but for case.
+fn near_but_case(a: &Path, b: &Path) -> bool {
+    let (a, b) = (PathBuf::from(scan::fold(path_blob(a))), PathBuf::from(scan::fold(path_blob(b))));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// Has source `s`, renamed in case only where names ignore it, or in a folder that was, keep
+/// its files under the name `now`. Under both names it would be in the library twice, once
+/// without what was hidden.
+///
+/// The next scan finds the files renamed.
+fn rename_source_in_case(conn: &Connection, s: &mut Source, now: PathBuf) -> Result<()> {
+    if s.path == now || !same_but_case(&s.path, &now) {
+        return Ok(());
+    }
+    conn.execute("UPDATE source SET path = ?2 WHERE id = ?1", params![s.id, path_blob(&now)])?;
+    for table in ["excluded", "kept_folder", "drive", "folder_color", "recent"] {
+        let mut st = conn.prepare(&format!("SELECT DISTINCT path FROM {table}"))?;
+        let all = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?.collect::<Result<Vec<_>, _>>()?;
+        for old in all {
+            let Ok(rest) = old.strip_prefix(&s.path) else { continue };
+            let new = if rest.as_os_str().is_empty() { now.clone() } else { now.join(rest) };
+            conn.execute(
+                &format!("UPDATE OR IGNORE {table} SET path = ?2 WHERE path = ?1"),
+                params![path_blob(&old), path_blob(&new)],
+            )?;
+        }
+    }
+    s.path = now;
+    Ok(())
+}
+
 /// Adds `path` as a source, unless a source already holds it, as its files are
 /// then already in the library.
 pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
@@ -470,7 +502,16 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
 pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
-    let existing = sources(&tx)?;
+    let mut existing = sources(&tx)?;
+    if cfg!(any(windows, target_os = "macos")) {
+        for s in &mut existing {
+            if near_but_case(&s.path, &path)
+                && let Ok(now) = s.path.canonicalize()
+            {
+                rename_source_in_case(&tx, s, now)?;
+            }
+        }
+    }
     if let Some(si) = source_of(&existing, &path) {
         if !private {
             tx.execute("UPDATE source SET private = 0 WHERE path = ?1", [path_blob(&path)])?;
@@ -1297,6 +1338,25 @@ mod tests {
 
     /// The bytes older versions wrote for a Windows path, half a surrogate
     /// pair in it or not, read back as the same UTF-16.
+    /// Explorer renames a folder in case only, and it is added once more.
+    #[test]
+    fn a_source_renamed_in_case_keeps_what_was_hidden_in_it() {
+        let (_d, c) = tmpdb();
+        let (old, now) = (PathBuf::from("/x/Photos"), PathBuf::from("/x/PHOTOS"));
+        add_source(&c, &old).unwrap();
+        c.execute("INSERT INTO excluded (path) VALUES (?1)", [path_blob(&old.join("private"))]).unwrap();
+        let mut s = sources(&c).unwrap().remove(0);
+        assert!(near_but_case(&s.path, &now) && near_but_case(&s.path, Path::new("/x/photos/trip")));
+        assert!(!near_but_case(&s.path, Path::new("/x/Photos2")));
+        rename_source_in_case(&c, &mut s, PathBuf::from("/x/other")).unwrap();
+        assert_eq!(sources(&c).unwrap()[0].path, old, "another folder");
+        rename_source_in_case(&c, &mut s, now.clone()).unwrap();
+        assert_eq!((s.path, sources(&c).unwrap()[0].path.clone()), (now.clone(), now.clone()));
+        assert_eq!(excluded(&c).unwrap(), [now.join("private")]);
+        add_source(&c, &now).unwrap();
+        assert_eq!(sources(&c).unwrap().len(), 1);
+    }
+
     #[test]
     fn a_windows_path_reads_back_as_it_was() {
         assert_eq!(wide("C:\\絵 📷.png".as_bytes()), "C:\\絵 📷.png".encode_utf16().collect::<Vec<_>>());

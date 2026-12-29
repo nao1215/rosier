@@ -245,16 +245,39 @@ impl Watch {
     }
 }
 
+/// Those of `dirs` whose watch ended with `e`, `after` it began. Windows ends it when a network
+/// drive goes, for a moment in which nobody looks too, and the folder is there again.
+///
+/// One that ends right away is on a drive that tells of no changes. Starting it again and
+/// again would read the folder each time.
+fn ended_by(e: &notify::Error, dirs: &[PathBuf], after: Duration) -> Vec<PathBuf> {
+    let lost = matches!(e.kind, notify::ErrorKind::Io(_)) && after > Duration::from_secs(60);
+    dirs.iter().filter(|d| lost && e.paths.contains(d)).cloned().collect()
+}
+
 /// A watcher on `dirs` and their subfolders whose events go to `events`. None
 /// when the system has none to give.
 fn register(
     events: mpsc::Sender<Change>,
     dirs: &[PathBuf],
-    unwatched: &Mutex<Vec<Unwatched>>,
+    unwatched: &Arc<Mutex<Vec<Unwatched>>>,
 ) -> Option<notify::RecommendedWatcher> {
     let own = crate::media::own_dirs();
+    let (started, all, ended) = (Instant::now(), dirs.to_vec(), unwatched.clone());
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        let Ok(e) = res else { return };
+        let e = match res {
+            Ok(e) => e,
+            Err(e) => {
+                log::warn!("folder watching: {e}");
+                let mut ended = ended.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                for dir in ended_by(&e, &all, started.elapsed()) {
+                    if !ended.iter().any(|u| u.dir == dir) {
+                        ended.push(Unwatched { dir, away: false });
+                    }
+                }
+                return;
+            }
+        };
         if relevant(&e, &own) {
             let _ = events.send(Change::Files);
         }
@@ -383,6 +406,17 @@ fn gather(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The network goes for a moment, and the watch of a folder on it for good.
+    #[test]
+    fn a_watch_that_ended_is_started_again() {
+        let dirs = [PathBuf::from("//nas/photos"), PathBuf::from("C:/Pictures")];
+        let lost = notify::Error::io(std::io::Error::other("gone")).add_path(dirs[0].clone());
+        assert_eq!(ended_by(&lost, &dirs, Duration::from_secs(600)), dirs[..1]);
+        assert!(ended_by(&lost, &dirs, Duration::from_secs(1)).is_empty(), "it tells of no changes");
+        let many = notify::Error::new(notify::ErrorKind::MaxFilesWatch).add_path(dirs[0].clone());
+        assert!(ended_by(&many, &dirs, Duration::from_secs(600)).is_empty());
+    }
 
     #[test]
     fn a_burst_of_events_asks_for_one_rescan() {
