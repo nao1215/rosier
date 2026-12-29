@@ -160,6 +160,7 @@ help-frame = 后退或前进一帧
 help-speed = 视频减速或加速（Backspace 恢复正常速度）
 help-speed-of-animation = 减速或加速（Backspace 恢复正常速度）
 help-chapter = 上一章、下一章（无章节时切换文件）
+help-scene = 上一个、下一个片段
 help-scene-video = 继续看这个视频
 help-subs = 字幕
 help-audio = 音轨

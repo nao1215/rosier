@@ -160,6 +160,7 @@ help-frame = 1 コマ戻る・進む
 help-speed = 動画を遅く・速く（Backspace で通常速度）
 help-speed-of-animation = 遅く・速く（Backspace で通常速度）
 help-chapter = 前・次のチャプター（無ければファイル）
+help-scene = 前・次の場面
 help-scene-video = この動画の続きを見る
 help-subs = 字幕
 help-audio = 音声トラック

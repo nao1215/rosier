@@ -478,11 +478,7 @@ impl Rosier {
             |on, _| moving::scenes_drawing(on, frame),
             |this, on, cx| {
                 this.settings.scenes = on;
-                // The row goes from the sidebar.
-                if !on && this.scope == crate::library::Scope::Scenes {
-                    this.set_scope(crate::library::Scope::All, cx);
-                }
-                this.count_narrowed();
+                this.scenes_switched(cx);
             },
         );
         let pairs = self.switch("settings-raw-jpeg", self.settings.raw_with_jpeg, cx, |this, _| {

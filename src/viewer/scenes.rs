@@ -53,9 +53,16 @@ pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
 
 impl Rosier {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
-    pub(crate) fn keep_scenes(&mut self) {
-        for pane in &mut self.panes {
+    pub(crate) fn keep_scenes(&mut self, cx: &mut Context<Self>) {
+        for ix in 0..self.panes.len() {
+            let pane = &mut self.panes[ix];
+            let before = pane.reel.as_ref().map(|playing| playing.reel.len());
             keep_scenes(pane, &self.lib, true);
+            // Another scene can be under the pointer now.
+            if before != pane.reel.as_ref().map(|playing| playing.reel.len()) && pane.seek_hover.is_some() {
+                let f = pane.seek_hover;
+                self.hover_seek(ix, f, cx);
+            }
         }
     }
 
@@ -106,8 +113,13 @@ impl Rosier {
             return self.go_scene(ix, at as usize, None, cx);
         }
         let round = !(0..n).contains(&(at + delta));
-        if round && !by_hand && pane.order == PlayOrder::InOrder {
+        if round && !by_hand && pane.order == PlayOrder::InOrder && !playing.over {
+            if let Some(playing) = &mut pane.reel {
+                playing.end();
+            }
             pane.paused = true;
+            pane.shown = None;
+            return self.load_current(ix, cx);
         }
         self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
         if round && by_hand && n > 1 {
@@ -164,10 +176,10 @@ impl Rosier {
         let (Some(playing), Some(i)) = (&pane.reel, pane.current()) else { return };
         let Some(path) = self.lib.path(i).map(Path::to_path_buf) else { return };
         let at = playing.from.unwrap_or(pane.time.0).max(playing.reel.scene().from);
+        let tracks = pane.place_in(Some(path.clone())).and_then(|place| place.tracks);
         pane.reel = None;
         let (ab, ab_off) = (None, self.lib.loop_of(i));
-        pane.back_at =
-            Some(BackAt { path, at, ab, ab_off, tracks: None, scroll: 0.0, end_seen: false, sent_back: false });
+        pane.back_at = Some(BackAt { path, at, ab, ab_off, tracks, scroll: 0.0, end_seen: false, sent_back: false });
         self.play_with_folder(ix, i, cx);
     }
 }

@@ -93,6 +93,10 @@ impl Reel {
         self.scenes[self.at]
     }
 
+    pub fn nth(&self, k: usize) -> Scene {
+        self.scenes[k]
+    }
+
     /// The video scene `k` is of.
     pub fn item(&self, k: usize) -> i64 {
         self.scenes[k].item
@@ -157,7 +161,18 @@ impl Reel {
 
     /// Where each but the first begins.
     pub fn cuts(&self) -> Vec<f64> {
-        (1..self.scenes.len()).map(|k| self.begins(k)).collect()
+        // In one go, as the seek bar asks each time it is drawn.
+        let ends = self.scenes.iter().scan(0.0, |at, s| {
+            *at += s.long();
+            Some(*at)
+        });
+        ends.take(self.scenes.len() - 1).collect()
+    }
+
+    /// Where `pos` of the video of `scene` is among them all. None when that is not there.
+    pub fn place_in(&self, scene: &Scene, pos: f64) -> Option<f64> {
+        let k = self.scenes.iter().position(|s| s == scene)?;
+        Some(self.begins(k) + (pos - scene.from).clamp(0.0, scene.long()))
     }
 
     /// Where the scene that plays is among them all, `pos` into its video.

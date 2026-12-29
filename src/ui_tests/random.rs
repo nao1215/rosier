@@ -199,7 +199,7 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
         if what == 0 && !videos.is_empty() {
             let i = videos[n % videos.len()];
             let ab = (r.lib.loop_of(i).is_none() && crate::library::kept(r.lib.entries[i].id)).then_some((0.2, 0.5));
-            r.lib.set_loop(i, ab);
+            r.give_loop(i, ab);
             r.count_narrowed();
             return format!("the loop of {:?} is {ab:?}", r.lib.path(i));
         }

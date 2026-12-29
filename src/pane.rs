@@ -195,7 +195,7 @@ pub struct Pane {
     /// Where the pointer is over the seek bar (0 to 1), while it is.
     pub seek_hover: Option<f32>,
     /// The frame under the pointer on the seek bar, and for which second it is.
-    pub preview: Option<(u32, Arc<RenderImage>)>,
+    pub preview: Option<(PreviewOf, Arc<RenderImage>)>,
     /// A preview frame is being grabbed.
     pub preview_busy: bool,
     /// The picture shown before, and since when it fades out.
@@ -361,6 +361,9 @@ impl Compared {
         self.path.as_os_str().eq_ignore_ascii_case(path.as_os_str())
     }
 }
+
+/// The second a frame over the seek bar is of. For scenes it goes with the id of their video.
+type PreviewOf = (i64, u32);
 
 /// A place in a book or a video, to open it at again.
 #[derive(Clone)]
@@ -1359,6 +1362,14 @@ impl Pane {
         self.reel.as_ref().map_or(self.time, |playing| playing.time(self.time.0))
     }
 
+    /// Which frame shows for `f` of the seek bar, and how far into its video that is.
+    pub fn preview_at(&self, f: f32) -> (PreviewOf, f64) {
+        let secs = preview_second(f, self.bar_time().1);
+        let Some(playing) = &self.reel else { return ((0, secs as u32), secs) };
+        let (k, pos) = playing.reel.find(secs);
+        ((playing.reel.item(k), pos as u32), pos)
+    }
+
     /// Goes to `secs` of the scenes, or notes it for `Rosier::settle_scenes` when that
     /// is in another one.
     pub fn seek_to(&mut self, secs: f64) {
@@ -1366,6 +1377,10 @@ impl Pane {
             && let Some(pos) = playing.seek(secs)
         {
             video.seek_to(pos);
+            if let Some(back) = &mut self.back_at {
+                back.sent_back |= pos < back.at;
+                back.at = pos;
+            }
             self.time.0 = pos;
         }
     }
@@ -1757,7 +1772,7 @@ pub fn fraction_at(x: f32, left: f32, width: f32) -> f32 {
 /// It goes in whole seconds (or 1% steps of a long video), so nearby pointer
 /// positions share one grabbed frame. It is never the very end, where there may
 /// be no frame to grab.
-pub fn preview_second(f: f32, dur: f64) -> f64 {
+fn preview_second(f: f32, dur: f64) -> f64 {
     let step = (dur / 100.0).max(1.0);
     ((f64::from(f) * dur / step).round() * step).min(dur - 0.5).max(0.0)
 }
@@ -2005,7 +2020,7 @@ mod tests {
             let preview = ready(0).image;
             p.detail = Some((detail.clone(), [0.0; 4]));
             p.motion_frame = Some(motion.clone());
-            p.preview = Some((4, preview.clone()));
+            p.preview = Some(((0, 4), preview.clone()));
             let generation = p.generation;
             let before = Instant::now();
             let gone = p.begin_item(video_next);

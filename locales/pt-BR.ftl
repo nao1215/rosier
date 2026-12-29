@@ -166,6 +166,7 @@ help-frame = Um quadro para trás ou para a frente
 help-speed = Vídeo mais lento ou mais rápido; Backspace: velocidade normal
 help-speed-of-animation = Mais lento ou mais rápido; Backspace: velocidade normal
 help-chapter = Capítulo anterior, próximo (sem capítulos, arquivo)
+help-scene = Cena anterior, próxima
 help-scene-video = Continuar este vídeo
 help-subs = Legendas
 help-audio = Faixa de áudio

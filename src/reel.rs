@@ -30,6 +30,9 @@ pub struct Playing {
     /// Where the seek bar was left in another scene, which is still to be opened.
     pub sought: Option<f64>,
     pub ahead: Option<Ahead>,
+    /// It has played to the end of the last scene and stands there. Played on, it begins
+    /// with the first.
+    pub over: bool,
     /// The videos as they were, by id. The scenes are of those contents.
     versions: HashMap<i64, Version>,
     /// The tracks picked in a video, by its id. Its next scene has them too.
@@ -44,7 +47,7 @@ type Sound = (bool, f64, f64);
 
 impl Playing {
     pub fn new(reel: Reel, versions: HashMap<i64, Version>) -> Self {
-        Self { reel, from: None, sought: None, ahead: None, versions, tracks: HashMap::new() }
+        Self { reel, from: None, sought: None, ahead: None, over: false, versions, tracks: HashMap::new() }
     }
 
     /// The same scenes, with no player, to come back to.
@@ -57,6 +60,9 @@ impl Playing {
     /// Returns whether any is left.
     pub fn keep<'a>(&mut self, current: bool, now: impl Fn(i64) -> Option<&'a Entry>) -> bool {
         let on = self.reel.scene();
+        // The seek bar was left in a scene. That is at another place on it once an
+        // earlier one goes.
+        let sought = self.sought.map(|secs| self.reel.find(secs)).map(|(k, pos)| (self.reel.nth(k), pos));
         let versions = &self.versions;
         let same = |item: i64| now(item).is_some_and(|e| versions.get(&item).is_some_and(|v| v.same_as(e.version())));
         let there = |s: &Scene| current && *s == on || same(s.item);
@@ -65,12 +71,20 @@ impl Playing {
         if !any || self.reel.scene() != on {
             self.start_over();
         }
+        self.sought = sought.filter(|_| any).and_then(|(scene, pos)| self.reel.place_in(&scene, pos));
         any
     }
 
     /// Where it was to go in the scene before is not for the one it is on now.
     fn start_over(&mut self) {
-        (self.from, self.sought) = (None, None);
+        (self.from, self.sought, self.over) = (None, None, false);
+    }
+
+    /// Stops at the end of the last scene.
+    pub fn end(&mut self) {
+        let last = self.reel.len() - 1;
+        self.go(last, Some(self.reel.nth(last).to));
+        self.over = true;
     }
 
     /// Goes to scene `k`, `pos` into its video or to its start.
@@ -109,6 +123,7 @@ impl Playing {
     pub fn seek(&mut self, secs: f64) -> Option<f64> {
         let secs = secs.clamp(0.0, self.reel.long());
         let (k, pos) = self.reel.find(secs);
+        self.over = false;
         let here = k == self.reel.at() && self.from.is_none();
         self.sought = (!here).then_some(secs);
         here.then_some(pos)

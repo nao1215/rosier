@@ -1355,7 +1355,7 @@ impl Rosier {
             }
         }
         self.keep_ready_while_seen(away, cx);
-        self.keep_scenes();
+        self.keep_scenes(cx);
         self.settle_scenes(cx);
         self.open_scenes_ahead();
         if away {
