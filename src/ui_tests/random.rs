@@ -207,11 +207,10 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             let i = videos[n % videos.len()];
             let ab = (r.lib.loop_of(i).is_none() && crate::library::kept(r.lib.entries[i].id)).then_some((0.2, 0.5));
             r.give_loop(i, ab);
-            r.count_narrowed();
             return format!("the loop of {:?} is {ab:?}", r.lib.path(i));
         }
         r.settings.scenes = true;
-        r.count_narrowed();
+        r.scenes_switched(cx);
         if r.screen == Screen::Browse {
             r.set_scope(crate::library::Scope::Scenes, cx);
         }
