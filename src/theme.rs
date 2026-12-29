@@ -1,8 +1,8 @@
 //! Design tokens. Every color, size and radius on screen comes from here.
 //!
 //! The chrome is graphite glass floating over a soft, blurred wash of whatever
-//! is selected, so the color on screen comes from the media. One rose accent
-//! (after the name) marks selection and favorites, nothing else. Spacing sits
+//! is selected, so the color on screen comes from the media. One blue accent
+//! marks selection and what is on, a red the favorites, nothing else. Spacing sits
 //! on a 4px grid.
 //!
 //! The library, the first screen and the dialogs follow the system's light or
@@ -159,27 +159,32 @@ pub fn good() -> Rgba {
     pick(rgb(0x5fd39a), rgb(0x1c7f4f))
 }
 
-/// The one accent, rose after the app's name, for selection and favorites.
+/// The one accent, for selection and what is on. It is a blue of one hue, lighter in the
+/// dark scheme and over pictures, where the deep one could not be told from what is behind.
 pub fn accent() -> Rgba {
-    pick(media_accent(), rgb(0xc2335f))
+    pick(media_accent(), rgb(0x2a5caa))
 }
 pub fn accent_hover() -> Rgba {
-    pick(media_accent_hover(), rgb(0xa82a52))
+    pick(media_accent_hover(), rgb(0x1f4a8c))
 }
 /// The accent of marks drawn over pictures, which is the dark scheme's in both.
 pub fn media_accent() -> Rgba {
-    rgb(0xe8678f)
+    rgb(0x588fe4)
 }
 pub fn media_accent_hover() -> Rgba {
-    rgb(0xf283a6)
+    rgb(0x71a4f4)
 }
-/// Stars of a rating, in warm gold apart from the rose of favorites. They are
+/// The heart of a favorite, over pictures and on the bars.
+pub fn heart() -> Rgba {
+    rgb(0xef4444)
+}
+/// Stars of a rating, in warm gold apart from the red of favorites. They are
 /// drawn over pictures, so they are the same in both schemes.
 pub fn star() -> Rgba {
     rgb(0xf5c451)
 }
 pub fn accent_soft() -> Rgba {
-    pick(rgba(0xe8678f2e), rgba(0xc2335f24))
+    pick(rgba(0x588fe42e), rgba(0x2a5caa24))
 }
 /// Primary button, off-white on dark glass and the reverse on light glass. Its
 /// text is the opposite.
