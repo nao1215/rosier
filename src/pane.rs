@@ -1601,6 +1601,14 @@ impl Pane {
         (full > have * 1.05 && shown > have * 1.05) || self.enlarged()
     }
 
+    /// Whether a sharper decode of the whole picture is under way that will hold all that is
+    /// drawn. The full-size picture need not be read beside it then.
+    pub fn sharper_comes(&self) -> bool {
+        self.frame_long < self.decoded_long
+            && self.drawn_long_px() <= self.decoded_long as f32 * 1.05
+            && !self.enlarged()
+    }
+
     /// Whether a still picture, zoomed in by the user, is shown at
     /// `NEAREST_FROM` screen pixels per picture pixel or more.
     ///

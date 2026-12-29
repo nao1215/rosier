@@ -1544,6 +1544,30 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
     }
 }
 
+/// Zoomed in to less than its own pixels, a picture is decoded once more and not at its full
+/// size as well. Further in it is, for the part on screen.
+#[gpui::test]
+fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
+    let dir = TempDir::new("zoom-once");
+    picture(&dir.0.join("Pictures/large.jpg"), 3200, 2400, 7);
+    let src = dir.0.join("Pictures");
+    let mut h = Harness::open_in(cx, dir, vec![src]);
+    h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
+    assert!(h.wait_for(|r| (r.loaded && !r.indexing && !r.lib.entries.is_empty()).then_some(())).is_some());
+    h.keys("home enter");
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    let full = |r: &Rosier| r.panes[0].full_res.is_some() || r.panes[0].full_res_loading.is_some();
+    assert!(!h.read(full), "both are read");
+    let long = |r: &Rosier| r.panes[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
+    assert!(h.wait_for(|r| (long(r) >= 2300).then_some(())).is_some());
+    h.settle();
+    assert!(!h.read(full) && h.read(|r| r.panes[0].detail.is_none()));
+    // Four of the screen's pixels for each of its own.
+    h.update(|r, cx| r.zoom_pane(0, 6.0, (0.0, 0.0), cx));
+    assert!(h.wait_for(|r| r.panes[0].detail.as_ref().map(|_| ())).is_some());
+}
+
 /// The next picture is kept ready in the viewer, and not behind the library for good.
 #[gpui::test]
 fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
