@@ -1243,14 +1243,21 @@ fn bins_of(blob: &[u8]) -> Vec<f32> {
 /// Saves the watch profile of a video. What was watched of it in another rosier
 /// since stays.
 pub fn set_heat(conn: &Connection, item_id: i64, bins: &[f32]) -> Result<()> {
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    // The caller may hold the database already.
+    let tx = conn
+        .is_autocommit()
+        .then(|| rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate))
+        .transpose()?;
     let kept =
-        tx.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
+        conn.query_row("SELECT bins FROM heat WHERE item_id = ?1", [item_id], |r| r.get::<_, Vec<u8>>(0)).optional()?;
     let kept = kept.map(|b| bins_of(&b)).filter(|k| k.len() == bins.len());
     let most = |(i, v): (usize, &f32)| kept.as_ref().map_or(*v, |k| v.max(k[i]));
     let b: Vec<u8> = bins.iter().enumerate().map(most).flat_map(f32::to_le_bytes).collect();
-    tx.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
-    Ok(tx.commit()?)
+    conn.execute("INSERT OR REPLACE INTO heat (item_id, bins) VALUES (?1, ?2)", params![item_id, b])?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 /// A-B loops of the videos, by item id.

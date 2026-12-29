@@ -229,4 +229,34 @@ mod tests {
         assert_eq!(db::shifts(&c).unwrap()[&book].skipped.iter().copied().collect::<Vec<_>>(), [1, 2]);
         assert_eq!(db::turns(&c).unwrap().len(), 1);
     }
+
+    /// Each kind of mark on what is in a video is saved, but not to another video that
+    /// was saved over it.
+    #[test]
+    fn marks_of_a_video_are_saved_to_that_video() {
+        let dir = TempDir::new("writer-video");
+        let media = dir.0.join("media");
+        std::fs::create_dir(&media).unwrap();
+        std::fs::write(media.join("v.mp4"), "video").unwrap();
+        let db_path = dir.0.join("r.db");
+        let mut c = db::open(&db_path).unwrap();
+        db::add_source(&c, &media.canonicalize().unwrap()).unwrap();
+        let src = db::sources(&c).unwrap().remove(0);
+        db::sync_source(&mut c, &src).unwrap();
+        let e = db::present_items(&c).unwrap().remove(0);
+        let marks = || {
+            let watch = db::Watch { duration: Some(9.0), position: 3.0, at: 1, ..Default::default() };
+            [Mark::Watch(e.id, watch), Mark::Heat(e.id, vec![1.0]), Mark::Loop(e.id, Some((1.0, 2.0)))]
+        };
+        let kept = |c: &rusqlite::Connection| {
+            [db::watch(c).unwrap().len(), db::heat(c).unwrap().len(), db::loops(c).unwrap().len()]
+        };
+        let mut writer = Writer::new(db_path);
+        let other = crate::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
+        for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
+            marks().into_iter().for_each(|m| writer.give((m, Some((e.path.clone(), version)))));
+            assert_eq!(writer.save(), Vec::<String>::new());
+            assert_eq!(kept(&c), saved);
+        }
+    }
 }
