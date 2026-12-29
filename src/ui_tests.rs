@@ -42,6 +42,7 @@ mod recent;
 mod rescan;
 mod session;
 mod settings;
+mod several;
 mod sidebar;
 mod sittings;
 mod stacks;

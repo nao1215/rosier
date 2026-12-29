@@ -229,16 +229,28 @@ impl Rosier {
     }
 
     pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
-        let Some((id, stars)) = self.lib.set_rating(i, stars) else { return };
-        for raw in self.raws_with(i) {
-            if let Some((raw, stars)) = self.lib.set_rating(raw, stars) {
-                self.save(Mark::Rating(raw, stars));
+        self.set_ratings(&[i], stars, cx);
+    }
+
+    /// Gives all of `files` `stars`, and the list its order once after.
+    pub(crate) fn set_ratings(&mut self, files: &[usize], stars: u8, cx: &mut Context<Self>) {
+        let mut rated = false;
+        for &i in files {
+            let Some((id, stars)) = self.lib.set_rating(i, stars) else { continue };
+            rated = true;
+            self.save(Mark::Rating(id, stars));
+            for raw in self.raws_with(i) {
+                if let Some((raw, stars)) = self.lib.set_rating(raw, stars) {
+                    self.save(Mark::Rating(raw, stars));
+                }
             }
+        }
+        if !rated {
+            return;
         }
         if self.scope == Scope::Rated {
             self.recompute_keeping_place();
         }
-        self.save(Mark::Rating(id, stars));
         self.narrowed_stale = true;
         cx.notify();
     }
@@ -406,23 +418,39 @@ impl Rosier {
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some((id, on)) = self.lib.toggle_favorite(i) else { return };
-        // Saved in the order they were added, which is the list's own.
-        self.save(Mark::Favorite(id, on));
-        for raw in self.raws_with(i) {
-            if self.lib.is_favorite(raw) != on
-                && let Some((raw, on)) = self.lib.toggle_favorite(raw)
-            {
-                self.save(Mark::Favorite(raw, on));
+        self.set_favorites(&[i], !self.lib.is_favorite(i), cx);
+    }
+
+    /// Makes all of `files` favorites, or takes them out.
+    pub(crate) fn set_favorites(&mut self, files: &[usize], on: bool, cx: &mut Context<Self>) {
+        let mut changed = Vec::new();
+        for &i in files {
+            if self.lib.is_favorite(i) == on {
+                continue;
             }
+            let Some((id, _)) = self.lib.toggle_favorite(i) else { continue };
+            changed.push((i, id));
+            // Saved in the order they were added, which is the list's own.
+            self.save(Mark::Favorite(id, on));
+            for raw in self.raws_with(i) {
+                if self.lib.is_favorite(raw) != on
+                    && let Some((raw, on)) = self.lib.toggle_favorite(raw)
+                {
+                    self.save(Mark::Favorite(raw, on));
+                }
+            }
+        }
+        if changed.is_empty() {
+            return;
         }
         if self.scope == Scope::Favorites {
             self.recompute_keeping_place();
         }
         self.narrowed_stale = true;
         // Not a file only looked at, nor a hidden one, which the favorites leave out.
-        let joins = on && crate::library::kept(id) && !self.lib.is_hidden(i);
-        if joins {
+        let joins = |(i, id): &(usize, i64)| on && crate::library::kept(*id) && !self.lib.is_hidden(*i);
+        let joining: Vec<usize> = changed.iter().filter(|c| joins(c)).map(|(i, _)| *i).collect();
+        for &i in &joining {
             for aside in self.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
             }
@@ -437,8 +465,10 @@ impl Rosier {
                     let pane = &self.panes[ix];
                     let mut keep: Vec<usize> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
-                    if joins && self.lib.fits(i, &pane.only) && !keep.contains(&i) {
-                        keep.push(i);
+                    for &i in &joining {
+                        if self.lib.fits(i, &pane.only) && !keep.contains(&i) {
+                            keep.push(i);
+                        }
                     }
                     keep
                 });
@@ -501,8 +531,12 @@ impl Rosier {
 
     /// Hides all that the tile of entry `i` stands for, or shows it again.
     pub(crate) fn toggle_tile_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
-        let hide = !self.lib.is_hidden(i);
-        for k in self.stacks.opened(&[i]) {
+        self.set_tiles_hidden(&[i], !self.lib.is_hidden(i), cx);
+    }
+
+    /// Hides all that `tiles` stand for, or shows it again.
+    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[usize], hide: bool, cx: &mut Context<Self>) {
+        for k in self.stacks.opened(tiles) {
             if self.lib.is_hidden(k) != hide {
                 self.toggle_hidden(k, cx);
             }
