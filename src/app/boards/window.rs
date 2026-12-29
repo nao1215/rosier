@@ -132,13 +132,14 @@ impl Rosier {
         }
     }
 
-    /// The board's window is held at `at` of the screen, by its bar. Close to the right
+    /// The board's window is held at `at` of the desktop (see `ui::desk_scale`), by its bar. Close to the right
     /// edge of the main window, where the board was, it is about to go back.
     pub(crate) fn board_held_at(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let Some(main) = self.main_window else { return };
         let me = cx.entity();
         cx.defer(move |app| {
-            let Ok(main) = main.update(app, |_, window, _| window.bounds()) else { return };
+            let on_desk = |window: &gpui::Window| crate::ui::on_desk(window.bounds(), crate::ui::desk_scale(window));
+            let Ok(main) = main.update(app, |_, window, _| on_desk(window)) else { return };
             me.update(app, |this, cx| this.board_held_over(at, main, cx));
         });
     }

@@ -14,6 +14,19 @@ pub fn icon(i: Icon, size: f32, color: impl Into<gpui::Hsla>) -> Svg {
     svg().path(i.path()).size(px(size)).flex_none().text_color(color)
 }
 
+/// How many units of the desktop, which windows are compared in, one of `window` takes.
+///
+/// Windows has a scale for each screen, and gpui gives the place of a window in units of its
+/// own. Elsewhere one scale is for all.
+pub fn desk_scale(window: &Window) -> f32 {
+    if cfg!(windows) { window.scale_factor() } else { 1.0 }
+}
+
+/// `b` of a window with the `desk_scale` `scale`, on the desktop.
+pub fn on_desk(b: gpui::Bounds<gpui::Pixels>, scale: f32) -> gpui::Bounds<gpui::Pixels> {
+    gpui::Bounds { origin: b.origin * scale, size: b.size.map(|n| n * scale) }
+}
+
 /// Names an element for the UI tests, which find where it was last drawn
 /// with `drawn_bounds`. Outside tests it does nothing.
 pub trait DrawnAs: ParentElement + Styled + Sized {

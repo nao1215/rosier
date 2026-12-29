@@ -681,6 +681,9 @@ pub struct Rosier {
     /// it is.
     ambient_missing: bool,
 
+    /// Since when the viewer is not on screen, nor picture in picture.
+    pub(crate) away_since: Option<Instant>,
+
     /// Set by tests to make rescans wait, to see what happens before the
     /// library notices.
     #[cfg(test)]
@@ -962,6 +965,7 @@ impl Rosier {
             ambient_size: (1, 1),
             ambient_loading: false,
             ambient_missing: false,
+            away_since: None,
             #[cfg(test)]
             hold_rescans: false,
             #[cfg(test)]
@@ -1257,6 +1261,7 @@ impl Rosier {
                 p.full_res = None;
             }
         }
+        self.keep_ready_while_seen(away, cx);
         if away {
             return;
         }
@@ -2021,6 +2026,32 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Lets go of the pictures the panes have ready to step to once the library has been on
+    /// screen for a while, and reads them again back in the viewer. Three photos of 24
+    /// megapixels take 288 MB.
+    fn keep_ready_while_seen(&mut self, away: bool, cx: &mut Context<Self>) {
+        match self.away_since {
+            None if away => self.away_since = Some(Instant::now()),
+            Some(since) if away && since.elapsed() >= FULL_KEPT => {
+                let ready = self.panes.iter_mut().flat_map(Pane::take_all_ready).collect();
+                crate::render_images::drop_images(ready, cx);
+            }
+            Some(since) if !away => {
+                self.away_since = None;
+                if since.elapsed() >= FULL_KEPT {
+                    for ix in 0..self.panes.len() {
+                        if self.panes[ix].book.is_some() {
+                            self.prefetch_spread(ix, cx);
+                        } else {
+                            self.prefetch(ix, cx);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
     /// listening.
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
@@ -2387,12 +2418,16 @@ impl Rosier {
         let view = cx.entity().downgrade();
         ui::on_window(move |window| {
             let moves = view.clone();
-            let main = |window: &Window| gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
+            // As on the desktop, where the board's window can have another scale.
+            let main = |window: &Window| {
+                let main = gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
+                ui::on_desk(main, ui::desk_scale(window))
+            };
             window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
                 if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
                     let _ = moves.update(app, |this, cx| {
                         if this.boards.dragged.is_some() {
-                            this.tile_dragged(ev.position, main(window), cx);
+                            this.tile_dragged(ev.position * ui::desk_scale(window), main(window), cx);
                         }
                     });
                 }
@@ -2401,7 +2436,9 @@ impl Rosier {
                 if phase != gpui::DispatchPhase::Capture || !app.has_active_drag() {
                     return;
                 }
-                let went = view.update(app, |this, cx| this.tile_let_go_of(ev.position, main(window), cx));
+                let went = view.update(app, |this, cx| {
+                    this.tile_let_go_of(ev.position * ui::desk_scale(window), main(window), cx)
+                });
                 // What lies under the board's window here does not take it as well.
                 if went.unwrap_or(false) {
                     app.stop_active_drag(window);
@@ -2425,6 +2462,7 @@ impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         ui::forget_drawn();
+        crate::render_images::main_drawn();
         let light = self.light_scheme(window);
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]

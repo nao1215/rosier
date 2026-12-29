@@ -345,7 +345,7 @@ impl BoardView {
     /// there when it is let go of.
     fn window_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.held_at.filter(|_| cx.compositor_name() != "Wayland") else { return };
-        let at = window.bounds().origin + held;
+        let at = (window.bounds().origin + held) * crate::ui::desk_scale(window);
         self.rosier.update(cx, |r, cx| r.board_held_at(at, cx));
     }
 
@@ -989,6 +989,7 @@ impl Render for BoardView {
             r.read_board_pictures(plane, scale, cx);
             if !self.docked {
                 r.boards.place = Some(window.bounds());
+                r.boards.desk_scale = Some(crate::ui::desk_scale(window));
             }
             r.boards.plane = Some(plane);
             show
