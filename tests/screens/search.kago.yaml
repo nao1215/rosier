@@ -61,3 +61,8 @@ scenarios:
       - key: esc
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: emptied
+      # One word or the other, and a star for any letters.
+      - key: cmdorctrl-f
+      - type: 'lay*s|clip'
+      - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
+      - shot: either

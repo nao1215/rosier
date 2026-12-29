@@ -1,8 +1,8 @@
 //! What was typed in the search box, and whether a path matches it.
 //!
 //! A file stays when every word appears somewhere in its path below its library
-//! folder, whichever way it is written, and no word typed after a hyphen does. A
-//! generated picture is found by its prompt too, and by one setting of it with a word
+//! folder, whichever way it is written, and no word typed after a hyphen does. Of a word
+//! such as `a|b` either will do, and `*` within one is any letters. A generated picture is found by its prompt too, and by one setting of it with a word
 //! such as `model:xl` or `steps:20-30`.
 
 /// `s` as the search compares it.
@@ -172,13 +172,71 @@ fn plain_digits(s: &str) -> String {
     out
 }
 
+/// The letters of a word, folded, in the pieces a `*` parts. There is one at least and
+/// none is empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Letters(Vec<String>);
+
+impl Letters {
+    /// None without a letter. `written` is how the text that is searched is.
+    fn new(typed: &str, written: impl Fn(&str) -> String) -> Option<Self> {
+        let pieces: Vec<String> = typed.split(STARS).map(written).filter(|p| !p.is_empty()).collect();
+        (!pieces.is_empty()).then_some(Self(pieces))
+    }
+
+    /// Whether `text` has them, one piece after the other.
+    fn in_text(&self, text: &str) -> bool {
+        follow(&self.0, text)
+    }
+
+    /// Whether one line of `text` has them. A line is a prompt or one setting.
+    fn in_a_line(&self, text: &str) -> bool {
+        match &*self.0 {
+            [one] => text.contains(one.as_str()),
+            pieces => text.split('\n').any(|line| follow(pieces, line)),
+        }
+    }
+
+    /// Whether `key` (see the function `key`) has them. What a `*` stands for ends with the
+    /// name, or `a*ts` would find all with an "a" and `.ts`. A piece that begins with a dot
+    /// is looked for in the extension.
+    fn in_key(&self, key: &str) -> bool {
+        let [_, _, ..] = &*self.0 else { return key.contains(self.0[0].as_str()) };
+        let (path, extension) = key.split_once('\n').unwrap_or((key, ""));
+        // The path has the letters of its extension too.
+        let name = path.strip_suffix(extension.get(1..).unwrap_or("")).unwrap_or(path);
+        let dot = self.0.iter().position(|p| p.starts_with('.')).unwrap_or(self.0.len());
+        follow(&self.0[..dot], name) && follow(&self.0[dot..], extension)
+    }
+}
+
+/// Whether `text` has `pieces`, one after the other.
+fn follow(pieces: &[String], text: &str) -> bool {
+    let mut rest = Some(text);
+    for piece in pieces {
+        rest = rest.and_then(|r| r.split_once(piece.as_str())).map(|(_, after)| after);
+    }
+    rest.is_some()
+}
+
+/// The star and the bar, full-width too.
+const STARS: [char; 2] = ['*', '＊'];
+const BARS: [char; 2] = ['|', '｜'];
+
+/// `typed` folded, with the dot it begins with. `.ts` is the extension, not the letters
+/// somewhere in a name.
+fn with_dot(typed: &str) -> String {
+    let word = fold(typed);
+    if typed.starts_with(['.', '．']) && !word.is_empty() { format!(".{word}") } else { word }
+}
+
 /// What a word looks for.
 #[derive(Clone, Debug, PartialEq)]
 enum Word {
-    /// These letters, folded, anywhere.
-    Any(String),
+    /// These letters anywhere.
+    Any(Letters),
     /// These in one setting.
-    In(Setting, String),
+    In(Setting, Letters),
     /// A setting with a number from one to the other.
     From(Setting, f64, f64),
     /// A width and height, or a side of that length.
@@ -188,28 +246,49 @@ enum Word {
 // No number in it is NaN (see `number`).
 impl Eq for Word {}
 
-impl Word {
-    /// Reads `typed`, a word without its hyphen. A setting's name is one only where
-    /// `settings`. None when there is nothing to look for yet.
-    fn new(typed: &str, settings: bool) -> Option<Self> {
-        let named = typed.split_once([':', '：']).filter(|_| settings).and_then(|(name, value)| {
-            let name = plain_digits(name);
-            Setting::ALL.iter().find(|(n, _)| *n == name).map(|(_, setting)| (*setting, value))
-        });
-        let Some((setting, value)) = named else {
-            // `.ts` is the extension, not the letters somewhere in a name.
-            let dot = if typed.starts_with(['.', '．']) { "." } else { "" };
-            return Some(fold(typed)).filter(|w| !w.is_empty()).map(|w| Word::Any(format!("{dot}{w}")));
+/// The setting whose name `typed` begins with, and what follows it.
+fn named(typed: &str) -> Option<(Setting, &str)> {
+    let (name, value) = typed.split_once([':', '：'])?;
+    let name = plain_digits(name);
+    Setting::ALL.iter().find(|(n, _)| *n == name).map(|(_, setting)| (*setting, value))
+}
+
+/// Reads `typed`, a word without its hyphen, as what it looks for. That is one thing, or
+/// several with a `|` between them, of which the name of a setting goes for those after it
+/// too. A setting's name is one only where `settings`. Empty when there is nothing to look
+/// for yet.
+fn either(typed: &str, settings: bool) -> Vec<Word> {
+    let mut setting = None;
+    let mut words = Vec::new();
+    for typed in typed.split(BARS) {
+        let (of, value) = match named(typed).filter(|_| settings) {
+            Some((of, value)) => (Some(of), value),
+            None => (setting, typed),
         };
+        setting = of;
+        let word = match of {
+            Some(of) => Word::in_setting(of, value),
+            None => Letters::new(value, with_dot).map(Word::Any),
+        };
+        words.extend(word.filter(|w| !words.contains(w)));
+        // As many as words, for the same reason.
+        if words.len() == MAX_WORDS {
+            break;
+        }
+    }
+    words
+}
+
+impl Word {
+    /// Reads `value`, typed for `setting`. None when there is nothing to look for yet.
+    fn in_setting(setting: Setting, value: &str) -> Option<Self> {
         let digits = plain_digits(value);
         if digits.is_empty() {
             return None;
         }
         Some(match setting {
-            Setting::Model | Setting::Lora | Setting::Sampler => {
-                Word::In(setting, Some(fold(value)).filter(|w| !w.is_empty())?)
-            }
-            Setting::Seed => Word::In(setting, digits),
+            Setting::Model | Setting::Lora | Setting::Sampler => Word::In(setting, Letters::new(value, fold)?),
+            Setting::Seed => Word::In(setting, Letters::new(value, plain_digits)?),
             Setting::Steps | Setting::Cfg => {
                 let (from, to) = digits.split_once(['-', '–', '−', '~', '〜']).unwrap_or((&digits, &digits));
                 // One end can be left open, as it is while the range is typed.
@@ -236,10 +315,8 @@ impl Word {
     fn there(&self, key: &str, made: &str) -> bool {
         let of = |setting: Setting| made.split(['\n', NAMED]).filter_map(move |line| line.strip_prefix(setting.mark()));
         match self {
-            Word::Any(word) => {
-                key.contains(word.as_str()) || made.split(NAMED).next().is_some_and(|any| any.contains(word.as_str()))
-            }
-            Word::In(setting, word) => of(*setting).any(|value| value.contains(word.as_str())),
+            Word::Any(word) => word.in_key(key) || made.split(NAMED).next().is_some_and(|any| word.in_a_line(any)),
+            Word::In(setting, word) => of(*setting).any(|value| word.in_text(value)),
             Word::From(setting, from, to) => {
                 of(*setting).filter_map(|v| v.parse().ok()).any(|v: f64| (*from..=*to).contains(&v))
             }
@@ -258,12 +335,12 @@ fn number(s: &str) -> Option<f64> {
 /// The most words a search looks for.
 const MAX_WORDS: usize = 16;
 
-/// What was typed, split into words.
+/// What was typed, split into words, of each of which one alternative has to be there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
-    words: Vec<Word>,
-    /// Those typed after a hyphen, which must not be there.
-    without: Vec<Word>,
+    words: Vec<Vec<Word>>,
+    /// Those typed after a hyphen, of which none may be there.
+    without: Vec<Vec<Word>>,
 }
 
 impl Query {
@@ -280,7 +357,8 @@ impl Query {
             // Full-width too, and the minus sign.
             let word = typed.trim_start_matches(['-', '－', '−']);
             let list = if word.len() < typed.len() { &mut query.without } else { &mut query.words };
-            if let Some(word) = Word::new(word, settings).filter(|word| !list.contains(word)) {
+            let word = either(word, settings);
+            if !word.is_empty() && !list.contains(&word) {
                 list.push(word);
             }
         }
@@ -300,7 +378,7 @@ impl Query {
     /// Whether every word is in `key` or in `made` (a text of `Made`, empty without
     /// one), and none of those to leave out is in either.
     pub fn matches_either(&self, key: &str, made: &str) -> bool {
-        let there = |w: &Word| w.there(key, made);
+        let there = |either: &Vec<Word>| either.iter().any(|w| w.there(key, made));
         self.words.iter().all(there) && !self.without.iter().any(there)
     }
 }
@@ -405,9 +483,11 @@ mod tests {
 
     #[test]
     fn a_long_paste_looks_for_each_word_once_and_at_most_sixteen() {
-        assert_eq!(Query::new(&"jpg ".repeat(1000), false).words, vec![Word::Any("jpg".into())]);
+        assert_eq!(Query::new(&"jpg ".repeat(1000), false).words.len(), 1);
         let many: String = (0..100).map(|k| format!("w{k} ")).collect();
         assert_eq!(Query::new(&many, false).words.len(), MAX_WORDS);
+        let either = Query::new(&many.replace(' ', "|"), false).words;
+        assert_eq!((either.len(), either[0].len()), (1, MAX_WORDS));
     }
 
     #[test]
@@ -495,6 +575,110 @@ mod tests {
             assert!(!Query::new(text, true).matches_either(&name, ""), "{text}");
         }
         assert!(Query::new("-model:xl", true).matches_either(&name, ""));
+    }
+
+    #[test]
+    fn either_word_of_a_bar_will_do() {
+        let finds = |text: &str, name: &str| Query::new(text, false).matches(&key(name));
+        for text in
+            ["owl|fox", "fox|owl", "owl｜fox", "owl|", "|owl", "owl||bear", "owl|.png", "bear|.jpg", "-bear|fox"]
+        {
+            assert!(finds(text, "birds/owl 1.jpg"), "{text}");
+        }
+        for text in ["bear|fox", "-owl|fox", "-fox|owl", "owl|fox 2", "owlfox", ".png|.gif"] {
+            assert!(!finds(text, "birds/owl 1.jpg"), "{text}");
+        }
+        assert!(Query::new("| ｜ -| *|*", false).is_empty());
+        // In a setting, whose name goes for all of them.
+        let made = made();
+        let finds = |text: &str| Query::new(text, true).matches_either("", &made);
+        for text in
+            ["model:pony|xl", "model:xl|pony", "model:|xl", "steps:10|20-30", "steps:24|50", "size:512*768|832*1216"]
+        {
+            assert!(finds(text), "{text}");
+        }
+        for text in ["model:fox|pony", "-model:pony|xl", "steps:10|50-60", "size:512|768"] {
+            assert!(!finds(text), "{text}");
+        }
+        assert!(finds("bear|model:xl") && finds("model:pony|lora:ink") && !finds("model:pony|lora:xl"));
+    }
+
+    #[test]
+    fn a_star_is_any_letters_up_to_the_end_of_the_name() {
+        let finds = |text: &str, name: &str| Query::new(text, false).matches(&key(name));
+        for (text, name) in [
+            ("sd*xl", "sdxl.png"),
+            ("sd*xl", "sd_base_xl.png"),
+            ("sd＊xl", "SD Turbo XL.png"),
+            ("*owl*", "an owl.jpg"),
+            ("o**l", "owl.jpg"),
+            ("trip*beach", "Trip 2024/a beach.jpg"),
+            ("しゃしん*2", "シャシン/海 2.jpg"),
+            ("beach*.jpg", "beach 12.JPG"),
+            ("*.jpg", "a.jpg"),
+            ("a*b*c", "a1b2c3.png"),
+            ("-b*a", "ab.png"),
+            ("o*l|bear", "owl.png"),
+            ("README*me", "readme/me"),
+        ] {
+            assert!(finds(text, name), "{text} in {name}");
+        }
+        for (text, name) in [
+            ("a*ts", "a film.ts"),
+            ("xl*sd", "sdxl.png"),
+            ("ab*b", "ab.png"),
+            ("beach*.jpg", "beach.png"),
+            ("beach*jpg", "beach.jpg"),
+            ("-a*b", "a1b.png"),
+        ] {
+            assert!(!finds(text, name), "{text} in {name}");
+        }
+        assert!(finds("a*ts", "a cats.ts"));
+        // Within one line of how a picture was made.
+        let made = made();
+        let finds = |text: &str| Query::new(text, true).matches_either("", &made);
+        for text in ["red*birds", "dream*xl", "model:sdxl*v2", "seed:77*11", "sampler:dpm*karras", "size:832*1216"] {
+            assert!(finds(text), "{text}");
+        }
+        for text in ["fox*feathers", "model:xl*sdxl", "seed:11*77", "lora:feathers*ink", "steps:2*"] {
+            assert!(!finds(text), "{text}");
+        }
+    }
+
+    /// Over many names and words, `a|b` finds what either does, `-a|b` the rest, and a star
+    /// at either end changes nothing.
+    #[test]
+    fn a_bar_joins_two_searches_and_a_hyphen_turns_it_over() {
+        let mut seed = 7_u64;
+        let mut pick = |n: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as usize % n
+        };
+        let some = ["a", "ab", "b", "ts", "が", "ガ", "/", ".", "-", " ", "1", "É", "ｱ", ".ts", "x"];
+        for _ in 0..20_000 {
+            let mut text = |n: usize| (0..n).map(|_| some[pick(some.len())]).collect::<String>();
+            let (name, a, b) = (key(&text(6)), text(2).replace(' ', ""), text(3).replace(' ', ""));
+            // A hyphen at the start is another word.
+            let (a, b) = (a.trim_start_matches('-'), b.trim_start_matches('-'));
+            if fold(a).is_empty() || fold(b).is_empty() {
+                continue;
+            }
+            let finds = |text: &str| Query::new(text, false).matches(&name);
+            let either = finds(a) || finds(b);
+            assert_eq!(finds(&format!("{a}|{b}")), either, "{a}|{b} in {name}");
+            assert_eq!(finds(&format!("-{a}|{b}")), !either, "-{a}|{b} in {name}");
+            assert_eq!(finds(&format!("{a}*")), finds(a), "{a}* in {name}");
+            assert_eq!(finds(&format!("*{a}")), finds(a), "*{a} in {name}");
+            // The letters next to each other are there with others between them too, but for
+            // those of the extension.
+            if let Some((stem, _)) = name.split_once('\n')
+                && !b.starts_with('.')
+                && !a.starts_with('.')
+                && Query::new(&format!("{a}{b}"), false).matches(stem.strip_suffix(&name[stem.len() + 2..]).unwrap())
+            {
+                assert!(finds(&format!("{a}*{b}")), "{a}*{b} in {name}");
+            }
+        }
     }
 
     /// A sign that parts the settings is none within a prompt or a model's name.
