@@ -209,18 +209,20 @@ impl Rosier {
     }
 
     /// Where `at` of the main window, which lies at `main`, is in the board's own window,
-    /// from its top left. None when it is not over that.
+    /// from its top left. None when it is not over that. Both are as on the desktop (see
+    /// `ui::desk_scale`).
     ///
     /// Where the main window lies over the board's, `at` is on the main one.
     fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &gpui::App) -> Option<(f32, f32)> {
-        let board = self.boards.window.and(self.boards.place)?;
+        let scale = self.boards.desk_scale.unwrap_or(1.0);
+        let board = crate::ui::on_desk(self.boards.window.and(self.boards.place)?, scale);
         let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
         if on_main && !self.board_in_front(cx) {
             return None;
         }
         let there = main.origin + at;
         let on = there - board.origin;
-        board.contains(&there).then(|| (f32::from(on.x), f32::from(on.y)))
+        board.contains(&there).then(|| (f32::from(on.x) / scale, f32::from(on.y) / scale))
     }
 
     /// Whether the board's window is in front of the main one. It is when it is kept above

@@ -454,6 +454,13 @@ impl Pane {
         (self.frame_waiting.is_some() && self.frame_drawn.get()).then_some(self.generation)
     }
 
+    /// Takes the pictures kept ready beside what is shown, to let go of.
+    pub fn take_all_ready(&mut self) -> Vec<Arc<RenderImage>> {
+        let ready = self.ready.drain(..).chain(self.book_ready.drain(..).map(|(_, r)| r));
+        let images: Vec<_> = ready.map(|r| r.image).collect();
+        images.into_iter().filter(|image| !self.retains_image(image)).collect()
+    }
+
     /// Takes every uploaded image, once even when caches share the frame.
     pub fn take_images(&mut self) -> Vec<Arc<RenderImage>> {
         let mut images = Vec::new();

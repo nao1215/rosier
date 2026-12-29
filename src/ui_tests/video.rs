@@ -437,6 +437,45 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width))), Some(4));
 }
 
+/// With the main window minimized a video goes on in picture in picture. Its frames go as
+/// that window draws the next ones, not five seconds later.
+#[gpui::test]
+fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.keys("right enter");
+    assert!(h.wait_frame(0));
+    h.keys("p");
+    let pip = h.read(|r| r.pip.unwrap());
+    let put_up = |h: &mut Harness, asleep: bool| {
+        h.update(|r, cx| {
+            if asleep {
+                crate::render_images::MAIN_DRAWN.set(None);
+            }
+            let generation = r.panes[0].generation;
+            r.panes[0].shown_gen = generation;
+            r.panes[0].frame_drawn.set(true);
+            assert!(r.on_video(generation, video_frame(4), cx));
+            std::sync::Arc::downgrade(r.panes[0].frame.as_ref().unwrap())
+        })
+    };
+    let first = put_up(&mut h, false);
+    put_up(&mut h, false);
+    h.settle();
+    let frames = |h: &mut Harness| {
+        for _ in 0..2 {
+            h.cx.update(|_, cx| pip.update(cx, |_, window, cx| window.simulate_next_frame(cx)).unwrap());
+        }
+    };
+    frames(&mut h);
+    assert!(first.upgrade().is_some(), "the main window was drawn a moment ago");
+    let second = put_up(&mut h, true);
+    put_up(&mut h, true);
+    h.settle();
+    crate::render_images::MAIN_DRAWN.set(None);
+    frames(&mut h);
+    assert!(second.upgrade().is_none(), "kept for a window that is not drawn");
+}
+
 /// The A-B button puts a loop over the whole video, with A and B marks on the
 /// seek bar. Dragged in, they set the loop's ends (kept apart and inside the
 /// video), and the button again takes the loop away.

@@ -474,6 +474,15 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
     let at = b.at(2);
     assert!(close(f32::from(at.x), 200.0) && close(f32::from(at.y), 242.0), "{at:?}");
+    // On a screen of twice the scale it starts at 2000 of the desktop, not 1000.
+    b.h.update(|r, cx| {
+        let two = gpui::Bounds { origin: place.origin * 0.5 + point(px(1000.0), px(0.0)), size: place.size };
+        let was = (r.boards.place.replace(two), r.boards.desk_scale.replace(2.0));
+        r.boards.dragged = Some((Vec::new(), None));
+        r.tile_dragged(point(px(4400.0), px(484.0)), gpui::Bounds { origin: main.origin, size: place.size }, cx);
+        assert_eq!(r.boards.over, Some((200.0, 242.0)));
+        (r.boards.place, r.boards.desk_scale, r.boards.dragged, r.boards.over) = (was.0, was.1, None, None);
+    });
     // Behind the main window the board gets nothing that is let go of over both.
     b.h.update(|r, cx| {
         let path = r.lib.sources[0].path.join("pngs/shot_2.png");

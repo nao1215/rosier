@@ -252,6 +252,8 @@ pub(crate) struct Boards {
     pub(crate) plays: Vec<Play>,
     /// Where the window is, for the next start.
     pub(crate) place: Option<Bounds<Pixels>>,
+    /// Its `ui::desk_scale`, once it was drawn.
+    pub(crate) desk_scale: Option<f32>,
     /// rosier ends with the window open, which then comes back at the next start.
     ends_open: bool,
     /// What was just put on the board, to bring into view.

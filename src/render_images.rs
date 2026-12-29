@@ -101,15 +101,25 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
     cx.defer({
         let pending = pending.clone();
         move |cx| {
-            let Some(window) = main_window(cx) else { return release(&pending, None, cx) };
-            let later = pending.clone();
-            let scheduled = window.update(cx, |_, window, _| {
-                let pending = later;
-                window.on_next_frame(move |window, _| {
-                    window.on_next_frame(move |window, cx| release(&pending, Some(window), cx));
+            let Some(main) = main_window(cx) else { return release(&pending, None, cx) };
+            let mut scheduled = false;
+            // A video in picture in picture goes on while the main window is minimized. Its
+            // frames were kept for five seconds each.
+            let asleep = main_sleeps();
+            for window in cx.windows().into_iter().filter(|w| asleep || *w == main) {
+                let (is_main, pending) = (window == main, pending.clone());
+                let after = window.update(cx, |_, window, _| {
+                    window.on_next_frame(move |window, _| {
+                        window.on_next_frame(move |window, cx| {
+                            if is_main || main_sleeps() {
+                                release(&pending, Some(window), cx);
+                            }
+                        });
+                    });
                 });
-            });
-            if scheduled.is_err() {
+                scheduled |= is_main && after.is_ok();
+            }
+            if !scheduled {
                 release(&pending, None, cx);
             }
         }
@@ -119,6 +129,21 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
         cx.update(|cx| release(&pending, None, cx));
     })
     .detach();
+}
+
+thread_local! {
+    /// When the main window was last drawn.
+    pub(crate) static MAIN_DRAWN: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Notes that the main window is drawn now.
+pub(crate) fn main_drawn() {
+    MAIN_DRAWN.set(Some(std::time::Instant::now()));
+}
+
+/// Whether the main window is not drawn at all, as one that is minimized or covered.
+fn main_sleeps() -> bool {
+    MAIN_DRAWN.get().is_none_or(|at| at.elapsed() > std::time::Duration::from_millis(500))
 }
 
 /// How long images wait for the frames above before they are let go anyway.

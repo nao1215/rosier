@@ -1490,6 +1490,31 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     assert_eq!(now, (40.0, Fit::Actual, Some(Fit::Stretch), Fit::Stretch));
 }
 
+/// The next picture is kept ready in the viewer, and not behind the library for good.
+#[gpui::test]
+fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let i = board::pictures_shown(&mut h)[0];
+    h.update(|r, cx| r.open(i, cx));
+    let ready = |r: &Rosier| (!r.panes[0].ready.is_empty()).then_some(());
+    assert!(h.wait_frame(0) && h.wait_for(ready).is_some());
+    h.update(|r, cx| {
+        r.go_browse(None, cx);
+        r.tick(cx);
+    });
+    assert!(h.read(ready).is_some(), "back in a moment");
+    h.update(|r, cx| {
+        r.away_since = r.away_since.map(|t| t - Duration::from_secs(11));
+        r.tick(cx);
+    });
+    assert!(h.read(|r| ready(r).is_none() && r.panes[0].frame.is_some()));
+    h.update(|r, cx| {
+        r.go_split(cx);
+        r.tick(cx);
+    });
+    assert!(h.wait_for(ready).is_some(), "read again");
+}
+
 /// Shift+H mirrors a picture as Ctrl+R turns it, in its thumbnail too and after a restart.
 /// The file stays as it is. Black and white
 /// ends with the picture.
