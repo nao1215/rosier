@@ -49,7 +49,7 @@ scenarios:
       - move: [820, 12]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       # Not finished, the third list. The photo is not in it.
-      - click: [80, "${top} + 148"]
+      - click: [80, "${top} + 182"]
       - move: [900, 500]
       - wait: {file: busy, equals: idle, stable_for: 500ms, timeout: 60s}
       - shot: never-opened

@@ -46,7 +46,7 @@ scenarios:
       - move: [640, "${top} + 114"]
       - wait: {delay: 300ms}
       - shot: eye-on-hover
-      - click: [715, "${top} + 36"]
+      - click: [715, "${eye_y}"]
       - move: [640, 400]
       - wait: {delay: 300ms}
       - shot: dimmed
@@ -54,7 +54,7 @@ scenarios:
       - click: [80, "${top} + 114"]
       - click: [80, "${top} + 80"]
       - shot: gone
-      - click: [80, "${top} + 216"]
+      - click: [80, "${top} + 443"]
       - shot: hidden-list
   - name: hide-in-viewer
     steps:

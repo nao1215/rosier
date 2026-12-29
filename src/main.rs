@@ -32,6 +32,7 @@ mod exif_block;
 mod exts;
 mod fan;
 mod files;
+mod filters;
 mod folder_colors;
 mod formats;
 mod frames;

@@ -1,6 +1,6 @@
 //! Searches the user keeps under a name, with the filters for kind and orientation.
 
-use crate::library::{KindFilter, Orientation};
+use crate::filters::{KindFilter, Orientation};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Search {

@@ -690,11 +690,18 @@ impl Rosier {
         for (row, cursor) in self.side_tags(cx) {
             push(&mut rows, row, cursor);
         }
-        if !self.lib.excluded.is_empty() {
+        let files = self.side_hidden_files();
+        if !self.lib.excluded.is_empty() || files.is_some() {
             rows.push(section(t("side.hidden")).into_any_element());
             for (k, x) in self.lib.excluded.iter().enumerate() {
-                rows.push(self.hidden_row(k, x, cx).into_any_element());
+                push(&mut rows, self.hidden_row(k, x, cx), false);
             }
+        }
+        if let Some(n) = files {
+            let on = self.scope == Scope::Hidden;
+            let row = list_row("side-hidden-files".into(), Icon::EyeOff, t("side.hidden_files").into(), n, on);
+            let row = row.on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)));
+            push(&mut rows, row, self.side_cursor == Some(Scope::Hidden));
         }
 
         // The row the keys moved to stays in view. A folder's says itself where it is.

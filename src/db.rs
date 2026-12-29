@@ -777,7 +777,7 @@ pub fn change_tags(conn: &Connection, change: &crate::tags::Change) -> Result<()
 
 /// The searches kept under a name. One with a filter this rosier does not know is left out.
 pub fn searches(conn: &Connection) -> Result<Vec<crate::saved::Search>> {
-    use crate::library::{KindFilter, Orientation};
+    use crate::filters::{KindFilter, Orientation};
     let mut st = conn.prepare("SELECT name, text, kind, orientation, used FROM search")?;
     let rows = st.query_map([], |r| {
         let kinds = [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books];
@@ -2220,7 +2220,7 @@ mod tests {
 
     #[test]
     fn searches_are_kept_by_their_names() {
-        use crate::library::{KindFilter, Orientation};
+        use crate::filters::{KindFilter, Orientation};
         use crate::saved::{Change, Search};
         let (_d, c) = tmpdb();
         let one = |name: &str, kind, orientation, used| Search {

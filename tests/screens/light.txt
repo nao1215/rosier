@@ -14,6 +14,7 @@ favqueue favqueue
 formats formats
 hide hide
 justified justified
+keep keep
 keys library-keys library-escape help-holds-keys
 lastfav lastfav
 library library

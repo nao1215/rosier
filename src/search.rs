@@ -585,7 +585,7 @@ impl Render for SearchInput {
             .when(!self.writes, |d| d.child(crate::ui::icon(crate::assets::Icon::Search, 14.0, theme::text_faint())))
             .child(div().flex_grow_1().min_w_0().overflow_hidden().child(TextLine { input: cx.entity() }))
             .when_some(self.kept.filter(|_| !self.writes), |d, kept| {
-                let mark = if kept { crate::assets::Icon::Ribbon } else { crate::assets::Icon::RibbonOutline };
+                let mark = if kept { crate::assets::Icon::BookmarkFill } else { crate::assets::Icon::Bookmark };
                 let hint = if kept { "board.rename" } else { "keep.search" };
                 d.child(
                     crate::ui::round_button("search-keep", 18.0)

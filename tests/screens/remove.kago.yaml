@@ -53,7 +53,7 @@ scenarios:
       - move: [36, "${top} + 263"]
       - wait: {delay: 300ms}
       - shot: kept
-      # A subfolder's button is an eye: it hides the folder (Hidden folders shows
+      # A subfolder's button is an eye: it hides the folder (Hidden shows
       # it again), with nothing to confirm.
       - move: [120, "${top} + 297"]
       - wait: {delay: 300ms}

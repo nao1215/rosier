@@ -692,3 +692,33 @@ fn only_the_folders_in_view_have_rows(cx: &mut TestAppContext) {
     let folder = h.read(|r| r.lib.side_folders[0][last[last.len() - 5]].path.clone());
     assert_eq!(h.read(|r| r.scope.clone()), Scope::Folder(folder));
 }
+
+/// What people chose themselves comes before what is left to watch or read, and what is
+/// hidden last, below the folders and the tags. The keys go through it in that order.
+#[gpui::test]
+fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, cx| {
+        let i = r.shown[0];
+        r.toggle_hidden(i, cx);
+        r.change_tag(crate::tags::Change::New { name: "owl".into(), private: false });
+        r.scope = Scope::Continue;
+        r.recompute_shown();
+    });
+    h.settle();
+    let scopes: Vec<Scope> = h.read(|r| r.side_rows().into_iter().map(|row| row.scope).collect());
+    let lists: Vec<&Scope> = scopes.iter().filter(|s| !matches!(s, Scope::Folder(_))).collect();
+    let owl = Scope::Tag(Some("owl".into()));
+    let any = Scope::Tag(None);
+    assert_eq!(lists, [&Scope::All, &Scope::Favorites, &Scope::Rated, &Scope::Continue, &any, &owl, &Scope::Hidden]);
+    let folder = scopes.iter().position(|s| matches!(s, Scope::Folder(_))).unwrap();
+    assert!(folder > scopes.iter().position(|s| *s == Scope::Continue).unwrap());
+    assert!(folder < scopes.iter().position(|s| *s == any).unwrap());
+    // Drawn in the same order.
+    let y = |name: &str| crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).top();
+    let drawn =
+        ["side-all", "side-fav", "side-rated", "side-continue", "side-src-0", "side-tag-0", "side-hidden-files"];
+    assert!(drawn.windows(2).all(|w| y(w[0]) < y(w[1])));
+    h.keys("tab end enter");
+    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Hidden, 1));
+}
