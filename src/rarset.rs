@@ -89,7 +89,8 @@ fn later_volumes(first: &rars::Archive, path: &Path) -> (Vec<rars::Archive>, Vec
         let tried = || names.iter().enumerate().filter(|(i, _)| naming.is_none_or(|n| n == *i));
         let found = tried().find_map(|(i, p)| {
             let p = p.as_ref()?;
-            volume(p, k).map(|(v, md)| (i, p.clone(), v, md))
+            let (v, md) = volume(p, k)?;
+            goes_on(volumes.last().unwrap_or(first), &v).then(|| (i, p.clone(), v, md))
         });
         let Some((i, p, v, md)) = found else {
             // The last one said another follows, or did not say.
@@ -115,6 +116,15 @@ fn later_volumes(first: &rars::Archive, path: &Path) -> (Vec<rars::Archive>, Vec
         }
     }
     (volumes, paths, stamps)
+}
+
+/// Whether `next` begins with the rest of the file that `before` ends in the middle of, or
+/// with a whole one where it ends with one. A volume of another set can have the
+/// number that is due, and the reader takes it for the one that follows.
+fn goes_on(before: &rars::Archive, next: &rars::Archive) -> bool {
+    let cut = before.member_refs().last().filter(|m| m.is_split_after());
+    let rest = next.member_refs().next().filter(|m| m.is_split_before());
+    cut.map(|m| m.name_bytes().to_vec()) == rest.map(|m| m.name_bytes().to_vec())
 }
 
 /// Where volume `k` (counting the first as 0) may be.
