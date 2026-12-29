@@ -9,6 +9,7 @@ book book
 bookflip bookflip
 bookmarks bookmarks
 bookresume book-resume book-resume-read-through book-resume-vertical-end
+choose choose
 controls volume
 favqueue favqueue
 formats formats
@@ -36,7 +37,6 @@ samesecond samesecond
 scroll scroll
 session resume-library
 settings settings
-several several
 titlebar titlebar
 turn turn
 video video
