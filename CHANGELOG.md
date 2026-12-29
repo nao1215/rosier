@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Stars, favorites and hiding go to all the files you choose in the library with Ctrl (Command on macOS) + click and Shift + click. A row over the tiles has buttons for them, and Ctrl+1 to 5 and F do the same.
+- Scenes play your A-B loops and the parts of videos you watch most, one after another, as if they were one video. Turn them on in the settings, on the Library page. The sidebar then lists the scenes of the whole library and of each folder. The seek bar goes over all of them, PgUp and PgDn go from scene to scene, and Enter goes on with the video itself.
 - Tags of your own. Make one in the sidebar, or with "Tags" in the row over the tiles. T opens the same list for the selected file. A click on a tag in the sidebar shows its files, and a right-click renames or deletes it. Tags are kept in Rosier's database and never written into the files.
 - Keep a search under a name with the bookmark in the search box, together with the filters for kind and orientation. The empty search box lists the ones you kept, the last used first, and typing part of a name finds one. It shows the files that match now.
 - Search finds a generated picture by its model, LoRA or seed too, while the prompts are searched. `model:`, `lora:`, `seed:`, `steps:`, `cfg:`, `sampler:` and `size:` look in one setting, as in `model:xl`, `steps:20-30` or `size:832x1216`. `-model:xl` leaves pictures out. The first search after the update reads the prompts again.
