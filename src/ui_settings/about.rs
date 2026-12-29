@@ -192,7 +192,7 @@ impl Rosier {
                 }
             }
             SearchEvent::Leave => this.settings_back(cx),
-            SearchEvent::Confirm | SearchEvent::Enter => {}
+            _ => {}
         })
         .detach();
         window.licenses = Some(LicenseList {

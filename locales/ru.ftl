@@ -459,3 +459,6 @@ tag-delete-sure = Удалить навсегда?
 help-choose = Выбрать несколько
 help-choose-range = Выбрать всё до этого места
 key-click = Щелчок
+keep-search = Сохранить этот поиск
+keep-name = Название поиска
+keep-taken = Поиск { $name } уже есть

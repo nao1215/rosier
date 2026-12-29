@@ -150,7 +150,7 @@ impl Rosier {
     /// The search box in the row, or the button for it.
     pub(crate) fn search_in(&self, room: Option<Room>, cx: &mut Context<Self>) -> AnyElement {
         if !matches!(room, Some(Room::SearchIcon | Room::Alone)) {
-            return self.search.clone().into_any_element();
+            return div().relative().child(self.search.clone()).children(self.searches_kept(cx)).into_any_element();
         }
         let color = if self.query.is_empty() { theme::text_dim() } else { theme::accent() };
         crate::ui::round_button("search-open", 26.0)

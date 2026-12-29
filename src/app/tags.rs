@@ -106,7 +106,7 @@ impl Rosier {
             match ev {
                 SearchEvent::Confirm => this.finish_tag(true, cx),
                 SearchEvent::Leave => this.finish_tag(false, cx),
-                SearchEvent::Changed | SearchEvent::Enter => {}
+                _ => {}
             }
         })
         .detach();

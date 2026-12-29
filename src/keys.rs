@@ -137,7 +137,9 @@ impl Rosier {
             }
         }
         // So are those of a tag's name.
-        if self.tagging.writing.as_ref().is_some_and(|(_, input)| input.read(cx).is_focused(window)) {
+        let names = self.tagging.writing.as_ref().map(|(_, i)| i).into_iter();
+        let mut names = names.chain(self.keeping.writing.as_ref().map(|(_, i)| i));
+        if names.any(|input| input.read(cx).is_focused(window)) {
             return;
         }
         // For the E2E shots where keys came in and changed nothing (macOS,

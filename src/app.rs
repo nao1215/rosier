@@ -29,6 +29,7 @@ pub(crate) mod readers;
 mod recent;
 mod rescan;
 mod restore;
+pub(crate) mod saved;
 mod sidebar;
 mod split;
 pub(crate) mod tags;
@@ -252,6 +253,7 @@ pub(crate) enum Mark {
     Favorite(i64, bool),
     Hidden(i64, bool),
     Tag(crate::tags::Change),
+    Search(crate::saved::Change),
     /// Where a video stopped, and how long it is.
     Watch(i64, db::Watch),
     /// A video or book is not finished after all.
@@ -525,6 +527,7 @@ pub struct Rosier {
     /// at. They are dragged to the board together.
     pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
     pub(crate) tagging: tags::Tagging,
+    pub(crate) keeping: saved::Keeping,
     pub(crate) tiles_from: Option<PathBuf>,
     /// Where the pointer was pressed on a tile.
     pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
@@ -953,6 +956,7 @@ impl Rosier {
             sidebar_drag: None,
             tiles_picked: Default::default(),
             tagging: Default::default(),
+            keeping: Default::default(),
             tiles_from: None,
             tile_pressed_at: Default::default(),
             sidebar_pull: theme::SIDEBAR_W,
@@ -2669,6 +2673,7 @@ impl Render for Rosier {
             window.focus(&self.focus, cx);
         }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
+        self.settle_keeping(window, cx);
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }

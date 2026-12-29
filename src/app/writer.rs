@@ -125,6 +125,7 @@ impl Writer {
             Mark::Favorite(id, on) => db::set_favorite(c, *id, *on),
             Mark::Hidden(id, on) => db::set_hidden_item(c, *id, *on),
             Mark::Tag(change) => db::change_tags(c, change),
+            Mark::Search(change) => db::change_searches(c, change),
             Mark::Watch(id, w) => db::set_position(c, *id, w),
             Mark::Unfinished(id) => db::set_unfinished(c, *id),
             Mark::Heat(id, bins) => db::set_heat(c, *id, bins),

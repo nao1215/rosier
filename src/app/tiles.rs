@@ -71,6 +71,7 @@ impl Rosier {
         use crate::search::SearchEvent;
         match ev {
             SearchEvent::Changed => {
+                (self.keeping.cursor, self.keeping.sure) = (None, None);
                 let query = Query::new(&self.search.read(cx).text(), self.settings.search_prompts);
                 if query == self.query {
                     return;
@@ -85,13 +86,25 @@ impl Rosier {
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
+                let chosen = self.keeping.cursor.and_then(|k| self.lib.searches.all().get(k));
+                let chosen = chosen.filter(|_| self.keeping.open).map(|s| s.name.clone());
+                self.keeping.close();
+                if let Some(name) = chosen {
+                    self.keeping.next = Some(super::saved::Next::Run(name));
+                    return cx.notify();
+                }
                 self.selected = self.shown.first().copied();
                 self.tagging.search_shown = false;
                 // The keys go to the tiles, also when the box was clicked
                 // while the sidebar had them.
                 self.side_cursor = None;
             }
-            SearchEvent::Leave => (self.side_cursor, self.tagging.search_shown) = (None, false),
+            SearchEvent::Leave => {
+                (self.side_cursor, self.tagging.search_shown) = (None, false);
+                self.keeping.close();
+            }
+            SearchEvent::Step(down) => self.step_searches(*down, cx),
+            SearchEvent::Keep => self.keeping.next = Some(super::saved::Next::Keep),
             SearchEvent::Enter => self.side_cursor = None,
         }
         cx.notify();
