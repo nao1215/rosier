@@ -856,9 +856,13 @@ impl Library {
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
         // Renamed first, as in the database: a file renamed in case and made
         // anew is new.
+        // A large folder may be what was renamed.
+        let opened: HashSet<PathBuf> = self.recent.paths().map(PathBuf::from).collect();
         for (from, to) in &stats.renamed {
             crate::turn::rename(from, to);
-            self.recent.rename(from, to);
+            if opened.contains(from) {
+                self.recent.rename(from, to);
+            }
             self.bookmarks.rename(from, to);
             self.layouts.rename(from, to);
             self.crops.rename(from, to);
@@ -1097,11 +1101,7 @@ impl Library {
     /// renamed or moved file kept its id.
     pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
         let was = old.get(i)?;
-        let same_id = self.find_id(was.id);
-        same_id
-            .filter(|&k| self.entries[k].path == was.path)
-            .or_else(|| self.find(&was.path))
-            .or_else(|| self.renamed(was))
+        self.renamed(was).or_else(|| self.find(&was.path))
     }
 
     /// The same, and where a JPEG went that stood for its RAW file, that one.
@@ -1114,8 +1114,8 @@ impl Library {
         })
     }
 
-    /// Where `was` is under another name, for which it kept its id. In case only, it may
-    /// have been written over as well.
+    /// Where `was` is by its id, which it kept if it has another name now. Under its own
+    /// name, or one that differs in case only, it may have been written over as well.
     fn renamed(&self, was: &Entry) -> Option<usize> {
         let same = |now: &Entry| now.same_version(was) || crate::db::same_but_case(&now.path, &was.path);
         self.find_id(was.id).filter(|&k| same(&self.entries[k]))

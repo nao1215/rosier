@@ -308,6 +308,15 @@ impl Rosier {
         load: u64,
         cx: &mut Context<Self>,
     ) {
+        // A read that began later is over already, and saw the library as it is now. All
+        // of it is read once more, with what this one was to open.
+        if self.loads.1 > load {
+            if let Ok((_, looked, _)) = read {
+                self.looked = looked.union(&self.looked);
+            }
+            return self.load_library(Vec::new(), cx);
+        }
+        self.loads.1 = load;
         for o in self.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
@@ -319,12 +328,8 @@ impl Rosier {
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
-                // A read that began later may be over already, and saw the folders as
-                // they are now.
-                let late = self.loads.1 > load;
-                self.loads.1 = self.loads.1.max(load);
-                let all = if late { looked.union(&self.looked) } else { self.looked.union(&looked) };
-                if late || !looked.covers(&self.looked) {
+                let all = self.looked.union(&looked);
+                if !looked.covers(&self.looked) {
                     let items = std::mem::take(&mut snapshot.index).into_entries();
                     snapshot.index = Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                 }
@@ -351,7 +356,6 @@ impl Rosier {
                 }
                 self.restore_panes(cx);
                 self.watch_sources(cx);
-                self.index_stale |= late;
                 self.rescan(cx);
             }
             Err(e) => {
