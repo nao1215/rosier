@@ -1026,13 +1026,14 @@ impl Rosier {
     /// spread, as it is fitted and zoomed.
     fn long_drawn(&self, ix: usize) -> u32 {
         let p = &self.panes[ix];
-        let fitted = match self.book_view(ix) {
-            Some((pages, _)) => page_long(p, pages.len()) as f32,
-            None if p.full.0 > 0 && p.rect.2 > 0.0 => {
-                let base = p.base(p.full.0 as f32, p.full.1 as f32);
-                (base.2.max(base.3) * p.px_size.0 as f32 / p.rect.2).max(view_long(p) as f32)
-            }
-            None => view_long(p) as f32,
+        let pages = self.book_view(ix).map(|(pages, _)| pages.len());
+        let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
+        let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
+            let (.., w, h) = p.base(p.full.0 as f32, p.full.1 as f32);
+            let across = w / pages.unwrap_or(1).max(1) as f32;
+            (across.max(h) * p.px_size.0 as f32 / p.rect.2).max(whole)
+        } else {
+            whole
         };
         (fitted * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
     }

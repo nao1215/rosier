@@ -1113,6 +1113,32 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     assert!(now * 2 >= small * 3 && now == h.read(|r| r.tile_size_of(i).1.0), "{small} wide, then {now}");
 }
 
+/// At actual size a page shows its own pixels, as a picture does.
+#[gpui::test]
+fn a_page_at_actual_size_is_sharp(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.cx.simulate_resize(gpui::size(px(400.0), px(300.0)));
+    let path = h._dir.0.join("Pictures/comics/tall.cbz");
+    comic(&path, (1..=2).map(|k| png(2000, 3000, k * 60)));
+    let path = path.canonicalize().unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    for spread in [false, true] {
+        let layout = crate::book::Layout { spread, rtl: false, vertical: false, cover: false };
+        h.update(|r, cx| {
+            r.set_fit(0, crate::pane::Fit::Contain, cx);
+            r.set_layout(0, Some(layout), cx);
+        });
+        assert!(h.wait_frame(0));
+        h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
+        let high = |r: &Rosier| r.panes[0].frame.as_ref().map_or(0, |f| i32::from(f.size(0).height));
+        let sharp = h.wait_for(|r| (high(r) * 5 / 4 >= 3000).then_some(()));
+        assert!(sharp.is_some(), "spread {spread}: {} high", h.read(high));
+    }
+}
+
 /// A spread zoomed in stays as sharp in a larger window.
 #[gpui::test]
 fn a_zoomed_spread_is_sharp_in_a_larger_window(cx: &mut TestAppContext) {
