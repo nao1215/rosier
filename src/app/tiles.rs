@@ -33,6 +33,11 @@ impl Rosier {
         self.recompute_shown();
     }
 
+    /// Lets go of a selected tile that the filters have left out. Enter opened it all the same.
+    pub(crate) fn select_only_shown(&mut self) {
+        self.selected.take_if(|i| !self.shown.contains(i));
+    }
+
     /// Counts the sidebar's files under the orientation filter anew.
     pub(crate) fn count_narrowed(&mut self) {
         self.narrowed = self.lib.narrowed(self.kind, self.orientation);

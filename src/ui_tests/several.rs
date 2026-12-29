@@ -248,3 +248,45 @@ fn the_actions_and_the_search_box_share_a_small_window(cx: &mut TestAppContext) 
     h.settle();
     assert!(bounds("chosen").is_some());
 }
+
+/// A tag made in private mode that no file of the library has is gone after rosier quits, also
+/// when the mode was left before.
+#[gpui::test]
+fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let left = gpui::MouseButton::Left;
+    h.update(|r, cx| r.toggle_private(cx));
+    for name in ["secret", "used"] {
+        press(&mut h, "side-tag-new", left);
+        write(&mut h, name);
+    }
+    click(&mut h, 0, shortcut_mods());
+    h.update(|r, cx| {
+        r.tag_chosen("used", true, cx);
+        r.toggle_private(cx);
+        r.forget_private_sources();
+    });
+    let saved = h.read(|r| r.saved());
+    h.cx.executor().allow_parking();
+    h.cx.foreground_executor().block_on(async move { _ = saved.recv().await });
+    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    assert_eq!(crate::db::tags(&conn).unwrap().into_keys().collect::<Vec<_>>(), ["used"]);
+}
+
+/// The keys bring a tag far down the list into sight.
+#[gpui::test]
+fn the_keys_go_through_many_tags(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    h.update(|r, _| {
+        for k in 10..70 {
+            r.change_tag(crate::tags::Change::New { name: format!("tag {k}"), private: false });
+        }
+    });
+    click(&mut h, 0, shortcut_mods());
+    h.keys("t up up");
+    h.settle();
+    let (last, new) = (crate::ui::drawn_bounds("tag-pick-59").unwrap(), crate::ui::drawn_bounds("tag-new").unwrap());
+    assert!(last.bottom() <= new.top(), "{last:?} over {new:?}");
+    h.keys("enter");
+    assert_eq!(h.read(|r| r.lib.tags.files(Some("tag 69")).len()), 1);
+}

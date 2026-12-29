@@ -74,7 +74,7 @@ impl Rosier {
             .when(self.titlebar_h == 0.0, |d| {
                 let panels = if self.boards.window.is_none() { 72.0 } else { 42.0 };
                 let (room, chosen) = self.chosen_row(self.grid_w, panels, cx).unzip();
-                let as_box = !matches!(room, Some(Room::SearchIcon | Room::Alone));
+                let as_box = !room.is_some_and(Room::search_is_icon);
                 d.child(
                     div()
                         .flex_none()
@@ -87,7 +87,7 @@ impl Rosier {
                         .px(px(theme::GRID_PAD))
                         .pt_2()
                         .children(chosen.map(|row| div().flex_1().min_w_0().child(row)))
-                        .when(room != Some(Room::Alone), |d| d.child(self.panel_buttons(cx)))
+                        .when(room.is_none_or(Room::has_panels), |d| d.child(self.panel_buttons(cx)))
                         .child(
                             div()
                                 .when(as_box, |d| d.w(px(SEARCH_W)).min_w(px(120.0)).flex_shrink_1())

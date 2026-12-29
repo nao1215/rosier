@@ -74,11 +74,13 @@ fn make(all: &mut Vec<Search>, change: &Change) {
             all.retain(|s| s.name != new.name);
             all.insert(0, new.clone());
         }
-        Change::Rename { from, to } => {
+        Change::Rename { from, to } if from != to && all.iter().any(|s| s.name == *from) => {
+            all.retain(|s| s.name != *to);
             if let Some(s) = all.iter_mut().find(|s| s.name == *from) {
                 s.name.clone_from(to);
             }
         }
+        Change::Rename { .. } => {}
         Change::Used(name, at) => {
             if let Some(k) = all.iter().position(|s| s.name == *name) {
                 let used = Search { used: *at, ..all.remove(k) };
@@ -121,6 +123,18 @@ mod tests {
         all.take_read(vec![search("a", 9)], true);
         assert_eq!(names(&all), ["a"]);
         assert!(!all.read_began());
+    }
+
+    /// Another rosier made one of the new name meanwhile. The renamed one takes its place, as in
+    /// the database.
+    #[test]
+    fn two_never_have_one_name() {
+        let mut all = Searches::default();
+        all.change(Change::New(search("a", 1)));
+        all.read_began();
+        all.change(Change::Rename { from: "a".into(), to: "b".into() });
+        all.take_read(vec![search("a", 1), search("b", 2)], true);
+        assert_eq!((names(&all), all.all()[0].used), (vec!["b"], 1));
     }
 
     #[test]

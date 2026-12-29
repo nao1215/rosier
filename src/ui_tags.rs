@@ -28,6 +28,19 @@ pub(crate) enum Room {
     SearchIcon,
     /// And no buttons for the panels.
     Alone,
+    /// Nor the stars, which the keys give too.
+    NoStars,
+}
+
+impl Room {
+    /// Whether the search box is a button.
+    pub(crate) fn search_is_icon(self) -> bool {
+        matches!(self, Room::SearchIcon | Room::Alone | Room::NoStars)
+    }
+
+    pub(crate) fn has_panels(self) -> bool {
+        !matches!(self, Room::Alone | Room::NoStars)
+    }
 }
 
 impl Room {
@@ -40,8 +53,10 @@ impl Room {
             Room::Icons
         } else if w - panels - SEARCH_ICON >= ICONS {
             Room::SearchIcon
-        } else {
+        } else if w - SEARCH_ICON >= ICONS {
             Room::Alone
+        } else {
+            Room::NoStars
         }
     }
 }
@@ -55,7 +70,7 @@ impl Rosier {
             return None;
         }
         let room = Room::of(w, panels);
-        if matches!(room, Room::SearchIcon | Room::Alone) && self.tagging.search_shown {
+        if room.search_is_icon() && self.tagging.search_shown {
             return None;
         }
         let names = room == Room::Names;
@@ -112,8 +127,7 @@ impl Rosier {
                     })),
             )
             .child(line())
-            .child(self.chosen_stars(&chosen, cx))
-            .child(line())
+            .when(room != Room::NoStars, |d| d.child(self.chosen_stars(&chosen, cx)).child(line()))
             .child(
                 action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_favorites_picked(cx))),
@@ -149,7 +163,7 @@ impl Rosier {
 
     /// The search box in the row, or the button for it.
     pub(crate) fn search_in(&self, room: Option<Room>, cx: &mut Context<Self>) -> AnyElement {
-        if !matches!(room, Some(Room::SearchIcon | Room::Alone)) {
+        if !room.is_some_and(Room::search_is_icon) {
             return div().relative().child(self.search.clone()).children(self.searches_kept(cx)).into_any_element();
         }
         let color = if self.query.is_empty() { theme::text_dim() } else { theme::accent() };
@@ -204,7 +218,7 @@ impl Rosier {
             .into_iter()
             .enumerate()
             .map(|(k, name)| {
-                let on = self.tag_on_chosen(chosen, &name);
+                let (on, picked) = (self.tag_on_chosen(chosen, &name), name.clone());
                 crate::ui::menu_item(SharedString::from(format!("tag-pick-{k}")))
                     .when(keyed(k), |d| d.bg(theme::raised_hover()))
                     .child(check_box(on))
@@ -216,7 +230,7 @@ impl Rosier {
                             .text_color(if on == Some(false) { theme::text_dim() } else { theme::text() })
                             .child(name),
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| this.pick_tag(k, window, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_tag(&picked, cx)))
             })
             .collect();
         let new = match self.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
@@ -244,7 +258,8 @@ impl Rosier {
                 this.keep_from_tiles(ev, cx);
             }))
             .when(last > 0, |d| {
-                let list = div().id("tag-rows").max_h(px(320.0)).overflow_y_scroll().flex().flex_col().children(rows);
+                let list = div().id("tag-rows").max_h(px(320.0)).overflow_y_scroll().track_scroll(&self.tagging.scroll);
+                let list = list.flex().flex_col().children(rows);
                 d.child(list).child(div().flex_none().h(px(1.0)).my_1().bg(theme::line()))
             })
             .child(new);
@@ -387,6 +402,7 @@ mod tests {
     #[test]
     fn the_actions_give_way_as_the_room_gets_smaller() {
         let of = |w: f32| Room::of(w, 60.0);
+        assert_eq!(of(200.0), Room::NoStars);
         assert_eq!(
             [of(990.0), of(700.0), of(420.0), of(300.0)],
             [Room::Names, Room::Icons, Room::SearchIcon, Room::Alone]
