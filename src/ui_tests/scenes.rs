@@ -1,0 +1,168 @@
+//! Scenes of videos played one after another.
+
+use super::*;
+use crate::library::Scope;
+
+/// A library with a video in each of two folders, one with a loop in it and the other
+/// with two. Its scenes are on in the settings. None without libmpv.
+fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
+    if !crate::mpv::can_load() {
+        eprintln!("libmpv not found: skipped");
+        return None;
+    }
+    let mut h = Harness::open(cx, true);
+    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tracks.mkv");
+    let videos: Vec<PathBuf> = ["trip/a_one.mkv", "walk/a_two.mkv"].map(|name| root.join(name)).into();
+    for video in &videos {
+        std::fs::create_dir_all(video.parent().unwrap()).unwrap();
+        std::fs::copy(&clip, video).unwrap();
+    }
+    h.update(|r, cx| r.rescan(cx));
+    let known = |r: &Rosier| videos.iter().map(|v| r.lib.find(v)).collect::<Option<Vec<_>>>();
+    let at = h.wait_for(|r| known(r).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| {
+        r.lib.set_loop(at[0], Some((0.2, 1.7)));
+        r.lib.set_loop(at[1], Some((0.5, 2.0)));
+        r.settings.scenes = true;
+        r.count_narrowed();
+        cx.notify();
+    });
+    Some((h, videos))
+}
+
+/// The scene that plays in the first pane and the name of its video.
+fn playing(r: &Rosier) -> Option<(usize, String)> {
+    let p = &r.panes[0];
+    let name = p.current().and_then(|i| r.lib.path(i))?.file_name()?.to_string_lossy().into_owned();
+    p.on_screen().then_some((p.reel.as_ref()?.reel.at(), name))
+}
+
+/// Waits for `f` while the time of the videos is read, which the clock of a test does not do.
+fn ticked<T>(h: &mut Harness, f: impl Fn(&Rosier) -> Option<T>) -> Option<T> {
+    (0..500).find_map(|_| {
+        h.update(|r, cx| r.tick(cx));
+        h.settle();
+        std::thread::sleep(Duration::from_millis(10));
+        h.read(&f)
+    })
+}
+
+/// The sidebar has them only when the settings say so, for the whole library and for each
+/// folder that has some.
+#[gpui::test]
+fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    let row = |r: &Rosier| r.side_lists().into_iter().find(|l| l.0 == Scope::Scenes).map(|l| l.4);
+    assert_eq!(h.read(row), Some(2));
+    let folders = |r: &Rosier| r.scenes.lists.iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
+    let dirs: Vec<_> = videos.iter().map(|v| v.parent().map(Path::to_path_buf)).collect();
+    assert_eq!(h.read(folders), [None, dirs[0].clone(), dirs[1].clone()]);
+    h.update(|r, cx| {
+        r.set_scope(Scope::Scenes, cx);
+        r.kind = crate::library::KindFilter::Photos;
+        r.recompute_shown();
+    });
+    assert_eq!(h.read(|r| r.scene_count()), 0, "pictures have none");
+    h.update(|r, _| {
+        r.kind = crate::library::KindFilter::All;
+        (r.settings.scenes, r.scope) = (false, Scope::All);
+        r.recompute_shown();
+    });
+    assert_eq!(h.read(row), None);
+}
+
+/// They play on by themselves and go round, across videos, and leave no trace in what was
+/// watched.
+#[gpui::test]
+fn scenes_play_one_after_another(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| r.set_scope(Scope::Scenes, cx));
+    h.keys("right enter");
+    let mut seen: Vec<(usize, String)> = Vec::new();
+    for _ in 0..3 {
+        let last = seen.last().cloned();
+        let next = h.wait_for(|r| playing(r).filter(|now| Some(now) != last.as_ref()));
+        seen.push(next.expect("the next scene comes by itself"));
+    }
+    let [one, two] = ["a_one.mkv", "a_two.mkv"].map(String::from);
+    assert_eq!(seen, [(0, one.clone()), (1, two), (0, one)]);
+    h.read(|r| {
+        let (pos, long) = r.panes[0].bar_time();
+        assert!((long - 3.0).abs() < 1e-6 && (0.0..=3.0).contains(&pos), "{pos} of {long}");
+        assert_eq!(r.counter(0), "1 / 2");
+        for video in &videos {
+            let id = r.lib.entries[r.lib.find(video).unwrap()].id;
+            assert!(!r.lib.heat.contains_key(&id), "a scene does not count as watched");
+            assert!(r.lib.watch.get(&id).is_none_or(|w| w.position == 0.0 && !w.finished));
+        }
+    });
+}
+
+/// The seek bar goes over all of them. Held it opens none it passes, and let go the one
+/// there. PgDn and PgUp step.
+#[gpui::test]
+fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
+    let Some((mut h, _)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(0, cx);
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    h.update(|r, cx| {
+        r.slider_held = Some("seek-0".into());
+        r.seek_pane(0, 0.75);
+        r.settle_scenes(cx);
+        assert_eq!(r.panes[0].reel.as_ref().unwrap().reel.at(), 0, "still held");
+        assert!((r.panes[0].bar_time().0 - 2.25).abs() < 1e-6);
+        r.let_go_of_slider();
+        r.settle_scenes(cx);
+        assert_eq!(r.panes[0].reel.as_ref().unwrap().reel.at(), 1);
+    });
+    h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
+    let there = ticked(&mut h, |r| r.panes[0].reel.as_ref()?.from.is_none().then(|| r.panes[0].time.0));
+    assert!((there.unwrap() - 1.25).abs() < 0.26, "{there:?}");
+    h.keys("pagedown");
+    assert_eq!(h.wait_for(|r| playing(r).filter(|now| now.0 == 0)).map(|now| now.0), Some(0));
+    h.keys("pageup");
+    assert_eq!(h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).map(|now| now.0), Some(1));
+}
+
+/// Enter goes on with the video itself, from there and with the rest of its folder.
+#[gpui::test]
+fn enter_leaves_the_scenes_for_the_video(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(2, cx);
+        assert_eq!(r.panes[0].reel.as_ref().unwrap().reel.len(), 1, "those of one folder");
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    h.keys("enter");
+    ticked(&mut h, |r| (r.panes[0].on_screen() && r.panes[0].time.0 > 0.0).then_some(())).unwrap();
+    h.read(|r| {
+        let p = &r.panes[0];
+        assert!(p.reel.is_none() && p.time.0 >= 0.4, "{}", p.time.0);
+        assert_eq!(p.current().and_then(|i| r.lib.path(i)), Some(videos[1].as_path()));
+        assert_eq!(p.ab_off, Some((0.5, 2.0)), "its loop is there");
+    });
+}
+
+/// The scenes of a video that went from the library go with it.
+#[gpui::test]
+fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(0, cx);
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    std::fs::remove_file(&videos[0]).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    h.wait_for(|r| (r.lib.find(&videos[0]).is_none() && !r.indexing).then_some(())).unwrap();
+    let left = h.wait_for(|r| playing(r).filter(|now| now.1 == "a_two.mkv"));
+    assert!(left.is_some(), "{:?}", h.read(playing));
+    h.keys("pagedown");
+    h.wait_for(|r| playing(r)).unwrap();
+    assert_eq!(h.read(|r| (r.scene_count(), r.panes[0].reel.as_ref().map(|p| p.reel.len()))), (1, Some(1)));
+}

@@ -81,6 +81,7 @@ const VIDEO: &[(&[&str], &str)] = &[
     (&[",", "."], "help.frame"),
     (&["<", ">"], "help.speed"),
     (&["PgUp", "PgDn"], "help.chapter"),
+    (&["Enter"], "help.scene-video"),
     (&["C"], "help.subs"),
     (&["A"], "help.audio"),
     (&["↑", "↓"], "help.volume"),

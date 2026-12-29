@@ -24,7 +24,7 @@ impl Rosier {
         p.seek_hover = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
-        let dur = p.time.1;
+        let dur = p.bar_time().1;
         if dur <= 0.0 || p.preview_busy {
             return;
         }
@@ -34,7 +34,11 @@ impl Rosier {
             return;
         }
         p.preview_busy = true;
-        let path = self.lib.entries[i].path.clone();
+        // Of the scene there, in its own video.
+        let scene = p.reel.as_ref().map(|playing| playing.reel.find(secs));
+        let of = scene.and_then(|(k, _)| self.lib.find_id(p.reel.as_ref()?.reel.item(k)));
+        let path = self.lib.entries[of.unwrap_or(i)].path.clone();
+        let secs = scene.map_or(secs, |(_, pos)| pos);
         let generation = p.generation;
         #[cfg(test)]
         {
@@ -60,7 +64,7 @@ impl Rosier {
                 cx.notify();
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_hover;
-                if now.is_some_and(|f| crate::pane::preview_second(f, p.time.1) as u32 != key) {
+                if now.is_some_and(|f| crate::pane::preview_second(f, p.bar_time().1) as u32 != key) {
                     this.hover_seek(ix, now, cx);
                 }
             });

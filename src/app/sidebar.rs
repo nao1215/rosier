@@ -46,6 +46,7 @@ impl Rosier {
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
+            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.scene_count(), false),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];

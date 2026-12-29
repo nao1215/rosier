@@ -284,7 +284,7 @@ impl Rosier {
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
     pub(super) fn settle_tagging(&mut self) {
-        let browse = self.screen == Screen::Browse && self.scope != Scope::Boards;
+        let browse = self.screen == Screen::Browse && !matches!(self.scope, Scope::Boards | Scope::Scenes);
         if !browse || self.tiles_picked.is_empty() {
             self.tagging.open = false;
             self.tagging.star_over = None;

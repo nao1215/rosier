@@ -272,6 +272,8 @@ pub struct Pane {
     pub back_at: Option<BackAt>,
     /// What was opened here from the board, to compare it with others.
     pub compared: Option<Compared>,
+    /// The scenes it plays as if they were one video, of the videos in its list.
+    pub reel: Option<crate::reel::Playing>,
     /// Whether the open book's remembered page has been applied since it was
     /// entered, so that turning pages in it (Home too) is not taken back there.
     /// A flag, not the book's entry index, which a rescan can move.
@@ -582,6 +584,7 @@ impl Pane {
             page: 0,
             back_at: None,
             compared: None,
+            reel: None,
             resumed: false,
             end_seen: false,
             has_motion: false,
@@ -1325,6 +1328,9 @@ impl Pane {
     }
 
     pub fn seek_by(&mut self, secs: f64) {
+        if self.reel.is_some() {
+            return self.seek_to(self.bar_time().0 + secs);
+        }
         let (pos, dur) = self.time;
         if let Some(v) = &self.video {
             v.seek(secs);
@@ -1337,7 +1343,27 @@ impl Pane {
         }
     }
 
+    /// The time that goes with the seek bar, and how long that is. For scenes it is
+    /// that of all of them.
+    pub fn bar_time(&self) -> (f64, f64) {
+        self.reel.as_ref().map_or(self.time, |playing| playing.time(self.time.0))
+    }
+
+    /// Goes to `secs` of the scenes, or notes it for `Rosier::settle_scenes` when that
+    /// is in another one.
+    pub fn seek_to(&mut self, secs: f64) {
+        if let (Some(playing), Some(video)) = (&mut self.reel, &self.video)
+            && let Some(pos) = playing.seek(secs)
+        {
+            video.seek_to(pos);
+            self.time.0 = pos;
+        }
+    }
+
     pub fn seek(&mut self, f: f64) {
+        if self.reel.is_some() {
+            return self.seek_to(f * self.bar_time().1);
+        }
         let dur = self.time.1;
         if let Some(v) = &self.video
             && dur > 0.0

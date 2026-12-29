@@ -5,7 +5,7 @@
 //! It draws nothing and reads no files, apart from checking whether a source
 //! folder is still there, so the rules are tested here directly.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,6 +21,8 @@ pub enum Scope {
     Favorites,
     /// The boards, which are no files.
     Boards,
+    /// The scenes of videos to play one after another, which are no files either.
+    Scenes,
     /// Videos and books not watched or read to their end, those never opened
     /// included.
     Unfinished,
@@ -1555,20 +1557,26 @@ impl Library {
         let e = self.entries.get(i)?;
         let bins = self.heat.get(&e.id)?;
         let per_bin = (self.watch.get(&e.id)?.duration? / HEAT_BINS as f64) as f32;
-        // Playback is sampled a few times a second, so one stretch can get
-        // a sample of its neighbor's; averaging over three evens that out.
-        let smooth: Vec<f32> = (0..bins.len())
-            .map(|k| {
-                let lo = k.saturating_sub(1);
-                let hi = (k + 2).min(bins.len());
-                bins[lo..hi].iter().sum::<f32>() / (hi - lo) as f32
-            })
-            .collect();
-        let max = smooth.iter().copied().fold(0.0, f32::max);
-        if per_bin <= 0.0 || max < 1.8 * per_bin {
-            return None;
-        }
+        let smooth = crate::scenes::smoothed(bins);
+        let max = crate::scenes::watched_most(&smooth, per_bin)?;
         Some(smooth.iter().map(|b| b / max).collect())
+    }
+
+    /// The videos in the library that have scenes, in its order, with those (see
+    /// `scenes::of_video`).
+    pub fn scenes(&self) -> Vec<(usize, Vec<crate::scenes::Scene>)> {
+        let ids: BTreeSet<i64> = self.loops.keys().chain(self.heat.keys()).copied().filter(|&id| kept(id)).collect();
+        let of = |id: i64| {
+            let i = self.find_id(id).filter(|&i| self.entries[i].kind == Kind::Video && self.listed(i))?;
+            let bins = self.heat.get(&id).map_or(&[][..], |bins| bins);
+            let parts = crate::scenes::of_video(self.loops.get(&id).copied(), bins, self.duration(i));
+            let scenes: Vec<_> =
+                parts.into_iter().map(|(from, to)| crate::scenes::Scene { item: id, from, to }).collect();
+            (!scenes.is_empty()).then_some((i, scenes))
+        };
+        let mut out: Vec<_> = ids.into_iter().filter_map(of).collect();
+        out.sort_unstable_by_key(|&(i, _)| i);
+        out
     }
 
     /// Notes a video's length read in the background.
@@ -1635,7 +1643,7 @@ impl Library {
         let mut shown: Vec<usize> = match scope {
             Scope::All => (0..e.len()).filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
-            Scope::Boards => Vec::new(),
+            Scope::Boards | Scope::Scenes => Vec::new(),
             Scope::Unfinished => (0..e.len())
                 .filter(|&i| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && self.listed(i))
                 .collect(),

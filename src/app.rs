@@ -30,6 +30,7 @@ mod recent;
 mod rescan;
 mod restore;
 pub(crate) mod saved;
+pub(crate) mod scenes;
 mod sidebar;
 mod split;
 pub(crate) mod tags;
@@ -38,7 +39,7 @@ mod tiles;
 mod writer;
 
 pub(crate) use marks::to_save;
-use marks::{note_place, only_compared, plays_listed};
+use marks::{note_place, only_looked_into, plays_listed};
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
 
@@ -637,6 +638,7 @@ pub struct Rosier {
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
     pub(crate) boards: boards::Boards,
+    pub(crate) scenes: scenes::Scenes,
     /// A PiP window is being opened.
     pub(crate) pip_opening: bool,
     /// Folders a drop added to the library in private mode, forgotten when
@@ -999,6 +1001,7 @@ impl Rosier {
             main_window: None,
             pip: None,
             boards: boards::Boards::default(),
+            scenes: scenes::Scenes::default(),
             pip_opening: false,
             private_sources: Vec::new(),
             kept_in_private: Vec::new(),
@@ -1273,6 +1276,8 @@ impl Rosier {
                 if !self.private
                     && !p.opened_private
                     && plays_listed
+                    // The scenes are what is watched most as it is.
+                    && p.reel.is_none()
                     && (0.0..2.0).contains(&(pos - last))
                     && pos > last
                     && let Some(i) = p.current()
@@ -1286,6 +1291,9 @@ impl Rosier {
                     changed = true;
                 }
                 p.time = (pos, dur);
+                if let Some(playing) = &mut p.reel {
+                    playing.is_at(pos);
+                }
                 p.back_at.take_if(|b| b.reached(pos, dur));
                 // The video's own size, not the picture's before it.
                 if let Some(size) = v.source_size().filter(|&s| s != p.full) {
@@ -1347,6 +1355,8 @@ impl Rosier {
             }
         }
         self.keep_ready_while_seen(away, cx);
+        self.settle_scenes(cx);
+        self.open_scenes_ahead();
         if away {
             return;
         }
@@ -1868,6 +1878,16 @@ impl Rosier {
         }
     }
 
+    /// Plays `videos` in pane `ix`, a list of their own.
+    pub(crate) fn play_several(&mut self, ix: usize, videos: Vec<usize>, cx: &mut Context<Self>) {
+        self.play_files(ix, videos, true, cx);
+    }
+
+    /// Plays entry `i` in pane `ix` with the rest of its folder.
+    pub(crate) fn play_with_folder(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
+        self.play_files(ix, vec![i], false, cx);
+    }
+
     /// Plays entry `i` in the first pane as a file opened from a file manager.
     #[cfg(test)]
     pub(crate) fn open_from_outside_for_test(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -1932,7 +1952,8 @@ impl Rosier {
         pane.given = is_given;
         pane.asked = asked;
         pane.compared = self.comparing.take();
-        let compared = pane.compared.is_some();
+        pane.reel = self.scenes.opening.take().map(crate::reel::Playing::new);
+        let compared_or_scenes = pane.compared.is_some() || pane.reel.is_some();
         pane.only = if from_grid {
             crate::library::Only { kind: self.kind, orientation: self.orientation, query: self.query.clone() }
         } else {
@@ -1956,7 +1977,7 @@ impl Rosier {
         if self.screen == Screen::Split {
             self.load_waiting_beside(Some(ix), cx);
         }
-        if !compared {
+        if !compared_or_scenes {
             self.note_opened(ix);
             self.keep_what_opened();
         }
@@ -2286,7 +2307,7 @@ impl Rosier {
                     && !pane.opened_private
                     && let Some(i) = pane.current()
                     && plays_listed(&self.lib, pane, i)
-                    && !only_compared(&self.lib, pane, i)
+                    && !only_looked_into(&self.lib, pane, i)
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {

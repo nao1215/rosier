@@ -1,0 +1,162 @@
+//! The lists of scenes in the library's place, where the sidebar has "Scenes"
+//! chosen, and what the player says of the one that plays.
+
+use gpui::{AnyElement, Context, div, img, prelude::*, px};
+
+use crate::app::Rosier;
+use crate::app::scenes::Listed;
+use crate::assets::Icon;
+use crate::i18n::{clock, t, tn};
+use crate::theme;
+use crate::ui::{icon, identified};
+
+/// How wide a tile is at least, and how high its picture is for its width.
+const WIDE: f32 = 300.0;
+const HIGH: f32 = 0.62;
+const GAP: f32 = 12.0;
+/// The room around the picture in its tile, and that of the line under it.
+const EDGE: f32 = 7.0;
+const LINE: f32 = 28.0;
+
+impl Rosier {
+    pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let room = self.grid_w - theme::TILE_GAP;
+        let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
+        self.scenes.cols = cols;
+        let w = ((room + GAP) / cols as f32 - GAP).floor();
+        if std::mem::take(&mut self.scenes.at_moved)
+            && let Some(at) = self.scenes.at
+        {
+            self.scenes.scroll.scroll_to_item(at / cols);
+        }
+        let pitch = (w - 2.0 * EDGE) * HIGH + 2.0 * EDGE + LINE + GAP;
+        // The rows in sight and one either way. Only they ask for their pictures.
+        let top = -f32::from(self.scenes.scroll.offset().y);
+        // Not known before it is drawn once.
+        let high = match f32::from(self.scenes.scroll.bounds().size.height) {
+            0.0 => 2000.0,
+            high => high,
+        };
+        let seen = ((top / pitch) as usize).saturating_sub(1)..((top + high) / pitch) as usize + 2;
+        let lists = std::mem::take(&mut self.scenes.lists);
+        let mut rows = Vec::new();
+        for (r, row) in lists.chunks(cols).enumerate() {
+            let line = div().flex().flex_row().flex_none().gap(px(GAP)).h(px(pitch - GAP));
+            if !seen.contains(&r) {
+                rows.push(line);
+                continue;
+            }
+            for i in row.iter().filter_map(Listed::face).filter_map(|id| self.lib.find_id(id)) {
+                self.thumbs.saw(i);
+            }
+            rows.push(line.children(row.iter().enumerate().map(|(k, l)| self.scene_tile(r * cols + k, l, w, cx))));
+        }
+        self.scenes.lists = lists;
+        self.flush_wanted();
+        div()
+            .id("scene-list")
+            .flex_grow_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scenes.scroll)
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .p(px(theme::GRID_PAD))
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn scene_tile(&self, k: usize, list: &Listed, w: f32, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let (pw, ph) = (w - 2.0 * EDGE, (w - 2.0 * EDGE) * HIGH);
+        let n = list.scenes.len();
+        let name = match &list.folder {
+            Some(dir) => self.folder_title(dir),
+            None => t("scenes.all").to_string(),
+        };
+        let picture = list.face().and_then(|id| self.lib.find_id(id)).and_then(|i| self.thumbs.get(i)).map(|image| {
+            // Fills it, and what is over is cut off.
+            let (iw, ih) = crate::render_images::size_of(image);
+            let by = (pw / iw).max(ph / ih);
+            img(image.clone()).flex_none().w(px(iw * by)).h(px(ih * by))
+        });
+        let edge = if self.scenes.at == Some(k) { theme::accent() } else { theme::line() };
+        identified(gpui::SharedString::from(format!("scenes-{k}")))
+            .w(px(w))
+            .h_full()
+            .p(px(EDGE))
+            .flex()
+            .flex_col()
+            .rounded(px(theme::R_PANEL))
+            .bg(theme::raised())
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(ph))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(theme::RADIUS))
+                    .overflow_hidden()
+                    .bg(theme::board())
+                    .border_1()
+                    .border_color(edge)
+                    .children(picture)
+                    .child(crate::ui_browse::tile_badge(Icon::Play, 10.0, Some(clock(list.long())))),
+            )
+            .child(
+                div()
+                    .h(px(LINE))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .child(icon(Icon::Scenes, 14.0, theme::accent()))
+                    .child(div().flex_1().min_w_0().truncate().text_color(theme::text()).child(name))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme::text_faint())
+                            .child(tn("scenes.count", n, &[("n", n.to_string())])),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.open_scenes(k, cx)))
+    }
+
+    /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
+    /// A click goes on with that video.
+    pub(crate) fn scene_label(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pane = &self.panes[ix];
+        pane.reel.as_ref()?;
+        let name = pane.current().and_then(|i| self.lib.path(i)).and_then(|path| self.file_name_of(path));
+        let shown = self.bar_visible(ix);
+        Some(
+            identified(gpui::SharedString::from(format!("scene-label-{ix}")))
+                .absolute()
+                .left(px(8.0))
+                .bottom(px(crate::ui_controls::PILL_H + 8.0))
+                .max_w(gpui::relative(0.7))
+                .px_2()
+                .py_1()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .rounded_full()
+                .bg(theme::scrim())
+                .text_xs()
+                .text_color(gpui::white())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::scrim_light()))
+                .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.scene-video"))))
+                .child(div().flex_none().child(self.counter(ix)))
+                .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
+                .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
+                .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))
+                .into_any_element(),
+        )
+    }
+}
