@@ -404,7 +404,7 @@ impl Rosier {
             self.begin_viewer_thumbs(cx);
             for k in first..=last {
                 let i = self.viewer.panes[ix].items[reel.flip(k)];
-                self.pictures.viewer_thumbs_mut().saw(i);
+                self.pictures.viewer_saw(i);
             }
             self.flush_wanted();
         }
@@ -496,7 +496,7 @@ impl Rosier {
     ) -> gpui::Stateful<gpui::Div> {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
-        let image = self.pictures.page_thumbs.get(&self.lib.entries()[book], &pages[k]);
+        let image = self.pictures.page_thumbs().get(&self.lib.entries()[book], &pages[k]);
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
         let own = self.viewer.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));

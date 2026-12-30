@@ -64,7 +64,7 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.update(|r, cx| r.set_scope(Scope::Boards, cx));
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.list.len(), r.board_open())), (Scope::Boards, 2, false));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
@@ -104,7 +104,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     assert!(crate::ui::drawn_bounds("side-boards").is_none());
     h.keys("g");
     h.settle();
@@ -193,7 +193,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     picture(&other.join("a.png"), 20, 30, 1);
     let other = other.canonicalize().unwrap();
     b.h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
-    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
     let file = other.join("a.png");
     b.put(&[file.to_str().unwrap()]);
     let Open { mut h, view, board } = b;
@@ -205,9 +205,9 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
         r.remove_source(id, cx);
         r.set_scope(Scope::Boards, cx);
     });
-    assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.ingest.is_reading()).then_some(())).is_some());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.boards.faces.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.boards.faces.is_empty()).then_some(())).is_some());
     let blank = |r: &Rosier| {
         let item = r.boards.faces.values().next().unwrap().items.first().cloned();
         item.map(|i| r.hidden_on_board(i.source.as_ref().unwrap()))
@@ -226,7 +226,7 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
         .save(&bars)
         .unwrap();
     b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.ingest.indexing)).is_some());
+    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.ingest.is_reading())).is_some());
     b.put(&["trip/bars.png"]);
     let face = |r: &Rosier| {
         let f = r.boards.faces.values().next()?;

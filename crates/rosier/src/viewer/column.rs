@@ -150,7 +150,7 @@ impl Rosier {
         let another = p.current() != before;
         // So is another page of a book, or more of a tall one.
         if another || (p.book.is_some() && (p.page, p.column.scroll) != (page, scroll)) {
-            p.seen_in(self.saver.private);
+            p.seen_in(self.saver.private());
         }
         // A video or a book among a folder's pictures: shown as itself.
         if self.strip_at(ix).is_none() {

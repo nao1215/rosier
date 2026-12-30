@@ -1,0 +1,172 @@
+//! What waits to be saved, and whether private mode keeps it back.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::library::{Marked, Scope};
+use crate::session::{self, Session};
+
+mod places;
+mod writer;
+
+pub(crate) use writer::{Saving, Writer};
+
+/// What the one writer saves, in the order given.
+#[derive(Clone, Debug)]
+pub(crate) enum Order {
+    Mark(Box<Marked>),
+    /// What lies on a board.
+    Board(i64, Arc<crate::board::Board>, Arc<Saving>),
+    /// How a board is looked at, alone.
+    BoardView(i64, crate::board::View, Arc<Saving>),
+    BoardName(i64, String),
+    BoardGone(i64),
+    /// One that was deleted is there again.
+    BoardBack(i64, String, Arc<crate::board::Board>, Arc<Saving>),
+    /// The folders added and the tags made in private mode, forgotten as rosier quits.
+    ForgetPrivate(Vec<PathBuf>, Vec<String>),
+    /// Every prompt kept for the search.
+    ForgetPrompts,
+    /// Nothing to save. Says that all given before it is, or failed.
+    Saved(async_channel::Sender<()>),
+    /// Nothing to save. Has those that failed tried again.
+    Again,
+}
+
+impl Order {
+    /// Who waits for it to be saved, and whether it is all of a board.
+    pub(super) fn saving(&self) -> Option<(&Saving, bool)> {
+        match self {
+            Self::Board(_, _, saving) | Self::BoardBack(_, _, _, saving) => Some((saving, true)),
+            Self::BoardView(_, _, saving) => Some((saving, false)),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) struct Saver {
+    db_path: PathBuf,
+    /// What the user marked or set, for the one writer that saves it in the
+    /// order given (see `start_marks`).
+    orders: async_channel::Sender<Order>,
+    /// The last save that failed, shown for a while over the viewer too.
+    save_error: Option<String>,
+    unsaved: places::Unsaved,
+    /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
+    /// and the session is not written. Off at every start.
+    private: bool,
+    /// The library list open when private mode came on.
+    ///
+    /// The session keeps it, not a folder looked at in private mode, until the
+    /// list is changed with private mode off.
+    public_scope: Option<Scope>,
+    /// The session as last written, so it is written only when it changes.
+    saved_session: String,
+}
+
+impl Saver {
+    pub(super) fn new(db_path: PathBuf, orders: async_channel::Sender<Order>) -> Self {
+        Self {
+            db_path,
+            orders,
+            save_error: None,
+            unsaved: Default::default(),
+            private: false,
+            public_scope: None,
+            saved_session: String::new(),
+        }
+    }
+
+    pub(crate) fn db_path(&self) -> &PathBuf {
+        &self.db_path
+    }
+
+    pub(crate) fn private(&self) -> bool {
+        self.private
+    }
+
+    /// Turns private mode on, with the library on `list`.
+    pub(crate) fn go_private(&mut self, list: &Scope) {
+        self.private = true;
+        // Kept from an earlier private spell if the list has not been
+        // changed in public since.
+        self.public_scope.get_or_insert_with(|| list.clone());
+    }
+
+    pub(crate) fn leave_private(&mut self) {
+        self.private = false;
+    }
+
+    /// The list that was open when private mode came on, for the session.
+    pub(crate) fn public_scope(&self) -> Option<&Scope> {
+        self.public_scope.as_ref()
+    }
+
+    pub(crate) fn public_scope_mut(&mut self) -> Option<&mut Scope> {
+        self.public_scope.as_mut()
+    }
+
+    /// The user chose another list outside private mode.
+    pub(crate) fn forget_public_scope(&mut self) {
+        self.public_scope = None;
+    }
+
+    pub(crate) fn save_error(&self) -> Option<&String> {
+        self.save_error.as_ref()
+    }
+
+    /// Where the last save that failed is told of.
+    pub(crate) fn save_error_mut(&mut self) -> &mut Option<String> {
+        &mut self.save_error
+    }
+
+    /// The session as last written, with `now` for what it does not say.
+    pub(crate) fn last_session(&self, now: Session) -> Session {
+        Session::parse(&self.saved_session, now)
+    }
+
+    /// The session was read as `text`.
+    pub(crate) fn session_was(&mut self, text: String) {
+        self.saved_session = text;
+    }
+
+    pub(crate) fn has_session(&self) -> bool {
+        !self.saved_session.is_empty()
+    }
+
+    /// Writes only what the settings window sets, from `now`.
+    pub(crate) fn write_settings(&mut self, now: &Session) {
+        self.write_session(session::with_settings(&self.saved_session, now));
+    }
+
+    pub(crate) fn write_session(&mut self, text: String) {
+        if text == self.saved_session {
+            return;
+        }
+        let file = session::file(&self.db_path);
+        let there = std::fs::read_to_string(&file).unwrap_or_default();
+        let whole = session::with_changes_of_others(&text, &self.saved_session, &there);
+        if session::write(&file, &whole).is_ok() {
+            self.saved_session = text;
+        }
+    }
+
+    /// Saves a change of the library, unless it is of what is only looked at (opened from outside
+    /// the library), which leaves nothing behind.
+    pub(super) fn save(&self, marked: Marked) {
+        if marked.lasts() {
+            self.order(Order::Mark(Box::new(marked)));
+        }
+    }
+
+    pub(super) fn order(&self, order: Order) {
+        let _ = self.orders.try_send(order);
+    }
+
+    /// Tells once all given to be saved until now is.
+    pub(crate) fn saved(&self) -> async_channel::Receiver<()> {
+        let (tell, told) = async_channel::bounded(1);
+        self.order(Order::Saved(tell));
+        told
+    }
+}

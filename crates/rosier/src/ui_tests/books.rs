@@ -95,7 +95,7 @@ fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(3.0));
     let (db_path, id) =
-        h.read(|r| (r.saver.db_path.clone(), r.lib.find(&path).map(|i| r.lib.entries()[i].id).unwrap()));
+        h.read(|r| (r.saver.db_path().clone(), r.lib.find(&path).map(|i| r.lib.entries()[i].id).unwrap()));
     let kept = crate::db::watch(&crate::db::open(&db_path).unwrap()).unwrap();
     assert_eq!(kept.get(&id).and_then(|w| w.duration), Some(3.0));
 }
@@ -113,7 +113,7 @@ fn only_books_on_screen_are_counted(cx: &mut TestAppContext) {
     let counted =
         |r: &Rosier| -> Vec<EntryIx> { r.lib.entries().numbers().filter(|&i| r.lib.duration(i).is_some()).collect() };
     let shown = h.wait_for(|r| {
-        let shown: Vec<EntryIx> = r.pictures.thumbs.visible.iter().copied().collect();
+        let shown: Vec<EntryIx> = r.pictures.grid().visible.iter().copied().collect();
         (!shown.is_empty() && shown.iter().all(|&i| r.lib.duration(i).is_some())).then_some(shown)
     });
     let shown = shown.expect("the books on screen get their page count");
@@ -171,7 +171,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
         Some(vec![4])
     );
     // Kept in the library database for this file.
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         crate::db::shifts(&conn).ok()?.get(&path).filter(|s| s.pages.contains(&4)).map(|_| ())
@@ -288,7 +288,7 @@ fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_page(0, 3, cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].page), 3);
     // Kept in the database.
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         crate::db::bookmarks(&conn).ok()?.get(&path).filter(|m| m.contains(&3)).map(|_| ())
@@ -452,7 +452,7 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     assert_eq!(open(&mut h, b.row()), 0, "another book: its own cover");
     assert_eq!(open(&mut h, a.row()), 3, "back in the first: where reading stopped");
     // Saved for the next start.
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let id = h.read(|r| r.lib.entries()[a].id);
     h.update(|r, _| r.save_watch());
     let saved = h.wait_for(|_| {
@@ -600,7 +600,7 @@ fn going_up_a_column_into_a_book_lands_on_its_end(cx: &mut TestAppContext) {
     picture(&dir.join("2.png"), 40, 300, 9);
     h.update(|r, cx| r.rescan(cx));
     let (book, photo) = (dir.join("1.cbz"), dir.join("2.png"));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     let book = h.read(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
@@ -1129,7 +1129,7 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
         r.browser.tile_size = crate::theme::TILE_MIN;
         r.rescan(cx);
     });
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.pictures.thumbs.visible.contains(i))).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.pictures.grid().visible.contains(i))).unwrap();
     h.update(|r, cx| {
         r.browser.pointed.moved = true;
         r.hover_tile(Some(i), r.browser.tile_size_of(i).1, cx);
@@ -1388,7 +1388,7 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let (x, y, w, ht) = h.read(|r| r.viewer.panes[0].rect);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     let at = point(px(x + w * 0.75), px(top + y + ht / 2.0));
     let (item, page) = h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[0].page));
     pinch(&mut h, at, 0.01);
@@ -2090,7 +2090,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     let root = h.read(|r| r.lib.sources()[0].path.clone());
     let i = h.wait_for(|r| r.lib.find(&root.join("0-book.cbz"))).unwrap();
     h.settle();
-    assert!(h.read(|r| r.pictures.thumbs.visible.contains(&i)), "the book is on screen");
+    assert!(h.read(|r| r.pictures.grid().visible.contains(&i)), "the book is on screen");
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut flipping = false;
@@ -2106,7 +2106,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(0.0) }));
     h.settle();
     h.settle();
-    assert!(h.read(|r| !r.pictures.thumbs.visible.contains(&i)), "scrolled out of sight");
+    assert!(h.read(|r| !r.pictures.grid().visible.contains(&i)), "scrolled out of sight");
     assert!(h.read(|r| r.browser.pointed.play.is_none() && r.browser.pointed.tile.is_none()), "stopped");
 }
 
@@ -2346,7 +2346,8 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     // The library read and the first rescans end before the strip is
     // filled: one landing in between refreshes the pane and its strip.
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && !r.lib.entries().is_empty()).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && !r.lib.entries().is_empty()).then_some(()))
+            .is_some()
     );
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
@@ -2450,7 +2451,7 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
         let file = folder.join("b.cbz");
         if in_library {
             h.update(|r, cx| r.rescan(cx));
-            let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.indexing)).unwrap();
+            let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.is_reading())).unwrap();
             h.update(|r, cx| r.play_in_pane(0, i, cx));
             assert!(h.wait_frame(0));
             let layout = rosier_media::book::Layout { spread: false, ..Default::default() };
@@ -2478,8 +2479,9 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
         };
         let wanted = (Some((file.clone(), 8)), left_at, Some(!in_library));
         assert_eq!(h.read(here), wanted, "in the library: {in_library}");
-        let around =
-            h.wait_for(|r| (!r.ingest.indexing && r.ingest.loaded && r.viewer.panes[0].items.len() >= 3).then_some(()));
+        let around = h.wait_for(|r| {
+            (!r.ingest.is_reading() && r.ingest.is_loaded() && r.viewer.panes[0].items.len() >= 3).then_some(())
+        });
         assert!(around.is_some(), "the rest of the folder comes");
         h.settle();
         assert_eq!(h.read(here), wanted, "still, with the folder around it");
@@ -2519,7 +2521,7 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     comic(&src.join("a.cbz"), (0..3).map(|k| png(40, 60, k * 60)));
     picture(&src.join("b.png"), 40, 60, 9);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
     let named = |r: &Rosier| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned();
     h.update(|r, cx| r.play_in_pane(0, nr(1), cx));
     assert!(h.wait_frame(0));
@@ -2692,7 +2694,7 @@ fn a_book_written_over_as_it_is_read_has_its_new_pages(cx: &mut TestAppContext) 
     let path = h.read(|r| r.lib.sources()[0].path.join("late.cbz"));
     comic(&path, (1..=6).map(|k| png(60, 90, k * 20)));
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     let (gate, held) = async_channel::unbounded();
     h.update(|r, cx| {
         r.test_gates.insert("book", held);
@@ -2703,7 +2705,8 @@ fn a_book_written_over_as_it_is_read_has_its_new_pages(cx: &mut TestAppContext) 
     let was = h.read(|r| r.lib.entries()[i].size);
     h.update(|r, cx| r.rescan(cx));
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && r.lib.entries()[r.lib.find(&path)?].size != was).then_some(())).is_some()
+        h.wait_for(|r| (!r.ingest.is_reading() && r.lib.entries()[r.lib.find(&path)?].size != was).then_some(()))
+            .is_some()
     );
     for _ in 0..3 {
         gate.try_send(()).unwrap();
@@ -2719,7 +2722,7 @@ fn a_bookmarks_picture_follows_the_book(cx: &mut TestAppContext) {
     let path = h.read(|r| r.lib.sources()[0].path.join("marked.cbz"));
     comic(&path, (1..=3).map(|_| png(60, 90, 20)));
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].book.is_some()).then_some(())).is_some()
@@ -2748,7 +2751,7 @@ fn a_bookmarks_picture_of_the_old_book_comes_too_late(cx: &mut TestAppContext) {
     let path = h.read(|r| r.lib.sources()[0].path.join("marked.cbz"));
     comic(&path, (1..=3).map(|_| png(60, 90, 20)));
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].book.is_some()).then_some(())).is_some()
@@ -2788,7 +2791,7 @@ fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
     let (old, new) = (dir.join("Late.cbz"), dir.join("LATE.cbz"));
     comic(&old, (1..=3).map(|k| png(60, 90, k * 20)));
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&old).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&old).filter(|_| !r.ingest.is_reading())).unwrap();
     let (open, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
         r.test_gates.insert("book", gate);
@@ -2796,14 +2799,14 @@ fn a_book_renamed_in_case_as_it_is_read_opens(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
     });
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.saver.db_path().clone(), r.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
         r.hold_rescans = false;
         r.rescan(cx);
     });
-    assert!(h.wait_for(|r| r.lib.find(&new).filter(|_| !r.ingest.indexing)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&new).filter(|_| !r.ingest.is_reading())).is_some());
     drop(open);
     assert_eq!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|b| b.own_pages().len())), Some(3));
 }
@@ -3060,7 +3063,7 @@ fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestApp
     picture(&src.join("a.png"), 40, 60, 9);
     comic(&src.join("b.cbz"), (0..5).map(|k| png(40, 60, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.play_in_pane(0, nr(1), cx));
     assert!(h.wait_frame(0));
     let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };

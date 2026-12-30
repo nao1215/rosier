@@ -31,6 +31,11 @@ impl Library {
         crate::db::source_of(&self.sources, path)
     }
 
+    /// Whether the library holds the file at `path`, or the book it is a page of.
+    pub fn holds(&self, path: &Path) -> bool {
+        super::held_by(&self.sources, &self.excluded, path)
+    }
+
     /// The folders hidden from the library.
     pub fn excluded(&self) -> &[PathBuf] {
         &self.excluded

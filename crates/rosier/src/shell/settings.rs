@@ -205,7 +205,7 @@ impl Rosier {
         match page {
             Page::Support => self.load_support(cx),
             Page::Privacy => {
-                self.shell.read_password_again(&self.saver.db_path);
+                self.shell.read_password_again(self.saver.db_path());
                 self.load_lock_previews(cx);
                 self.check_lock_picture(cx);
             }

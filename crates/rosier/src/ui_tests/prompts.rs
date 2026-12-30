@@ -26,7 +26,7 @@ pub(super) fn prompted(path: &Path, prompt: &str) {
 /// Searches for `text` and returns the names shown once nothing is read.
 pub(super) fn found(h: &mut Harness, text: &str) -> Vec<String> {
     h.update(|r, cx| r.browser.search.update(cx, |s, cx| s.set_text(text, cx)));
-    let idle = |r: &Rosier| r.ingest.reading.prompts.is_none().then_some(());
+    let idle = |r: &Rosier| r.ingest.prompts_left().is_none().then_some(());
     assert!(h.wait_for(idle).is_some());
     h.read(|r| {
         r.browser.shown.iter().map(|&i| r.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into()).collect()
@@ -39,7 +39,7 @@ fn turn(h: &mut Harness, on: bool) {
 }
 
 fn kept(h: &mut Harness) -> usize {
-    let path = h.read(|r| r.saver.db_path.clone());
+    let path = h.read(|r| r.saver.db_path().clone());
     crate::db::prompts(&crate::db::open(&path).unwrap()).unwrap().len()
 }
 
@@ -67,7 +67,7 @@ fn prompts_are_searched_once_turned_on(cx: &mut TestAppContext) {
     turn(&mut h, false);
     assert!(found(&mut h, "fox").is_empty());
     assert!(
-        h.wait_for(|r| crate::db::prompts(&crate::db::open(&r.saver.db_path).ok()?).ok()?.is_empty().then_some(()))
+        h.wait_for(|r| crate::db::prompts(&crate::db::open(r.saver.db_path()).ok()?).ok()?.is_empty().then_some(()))
             .is_some()
     );
 }
@@ -81,7 +81,7 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     let (shown, busy) = h.update(|r, cx| {
         r.toggle_search_prompts(cx);
-        (r.browser.shown.len(), r.ingest.reading.prompts.is_some())
+        (r.browser.shown.len(), r.ingest.prompts_left().is_some())
     });
     assert_eq!((shown, busy), (0, true), "gone while the database is still at it");
     turn(&mut h, true);
@@ -107,12 +107,13 @@ fn no_prompt_outlasts_the_setting(cx: &mut TestAppContext) {
     let mut h = generated(cx, "prompts-off");
     turn(&mut h, true);
     assert_eq!(found(&mut h, "fox").len(), 1);
-    let path = h.read(|r| r.saver.db_path.clone());
+    let path = h.read(|r| r.saver.db_path().clone());
     let left = || {
         let conn = crate::db::open(&path).unwrap();
         conn.execute("INSERT OR REPLACE INTO prompt (item_id, text) SELECT id, 'left' FROM item", []).unwrap();
     };
-    let gone = |r: &Rosier| crate::db::prompts(&crate::db::open(&r.saver.db_path).ok()?).ok()?.is_empty().then_some(());
+    let gone =
+        |r: &Rosier| crate::db::prompts(&crate::db::open(r.saver.db_path()).ok()?).ok()?.is_empty().then_some(());
     turn(&mut h, false);
     assert!(h.wait_for(gone).is_some());
     left();
@@ -137,7 +138,7 @@ fn prompts_kept_are_read_at_the_first_search(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.read(|r| r.settings.search_prompts));
     // Without its text, only what was kept can match.
-    let path = h.read(|r| r.saver.db_path.clone());
+    let path = h.read(|r| r.saver.db_path().clone());
     crate::db::open(&path)
         .unwrap()
         .execute("UPDATE prompt SET text = 'kept' WHERE text LIKE 'aredfoxinsnow%'", [])
@@ -159,7 +160,7 @@ fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.entries().len() == 5).then_some(())).is_some());
     assert_eq!(found(&mut h, "steps:15"), ["steps 15.png"], "off at first");
     turn(&mut h, true);
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 2 && r.ingest.reading.prompts.is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.browser.shown.len() == 2 && r.ingest.prompts_left().is_none()).then_some(())).is_some());
     assert_eq!(found(&mut h, "steps:10-20"), ["001.png", "002.png"]);
     assert_eq!(found(&mut h, "steps:10-20 -fox"), ["002.png"]);
     assert_eq!(found(&mut h, "model:owl"), ["clip.webm"], "a video too");
@@ -225,7 +226,7 @@ fn a_picture_that_could_not_be_opened_is_looked_in_again(cx: &mut TestAppContext
     assert!(found(&mut h, "fox").is_empty());
     may_read(0o644);
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 1 && r.ingest.reading.prompts.is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.browser.shown.len() == 1 && r.ingest.prompts_left().is_none()).then_some(())).is_some());
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     assert_eq!(kept(&mut h), 3);
 }

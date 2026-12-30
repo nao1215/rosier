@@ -10,7 +10,7 @@ use gpui::{Context, ListOffset, RenderImage, Window, px};
 use super::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{Scope, Subfolders};
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::drop_images;
 use crate::{grid, theme, thumb, thumbpool};
 
 /// When the rows of the grid are packed again, and which tile stays in place.
@@ -18,17 +18,17 @@ pub(crate) struct Packing {
     /// The rows must be rebuilt (filters, entries or columns changed).
     pub(crate) dirty: bool,
     /// The rows were built before the library was last replaced, so their numbers are of the old list.
-    pub(super) of_old_list: bool,
+    pub(crate) of_old_list: bool,
     /// The columns, width and layout the rows were built for.
     of: (usize, u32, bool),
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
     /// When the justified rows were last packed again for shapes.
-    pub(super) last: Option<Instant>,
+    pub(crate) last: Option<Instant>,
     /// Whether a packing already waits for its turn.
-    pub(super) waiting: bool,
+    pub(crate) waiting: bool,
     /// The tile the last reflow kept in place.
-    pub(super) flow_anchor: Option<(EntryIx, f32, f32)>,
+    pub(crate) flow_anchor: Option<(EntryIx, f32, f32)>,
     /// The entry a resize keeps under the pointer, as (entry, the pointer's place in the tile as a
     /// fraction of its height, pointer y in the list).
     pub(crate) anchor: Option<(EntryIx, f32, f32)>,
@@ -55,19 +55,19 @@ impl Default for Packing {
 
 impl Packing {
     /// Moves both anchors to where their entries are now, as `to` says.
-    pub(super) fn follow(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) {
+    pub(crate) fn follow(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) {
         for kept in [&mut self.anchor, &mut self.flow_anchor] {
             *kept = kept.and_then(|(i, frac, y)| Some((to(i)?, frac, y)));
         }
     }
 
     /// Drops the anchors and the kept scroll position.
-    pub(super) fn let_go(&mut self) {
+    pub(crate) fn let_go(&mut self) {
         (self.anchor, self.flow_anchor, self.scroll_keep) = (None, None, None);
     }
 
     /// Has the justified rows packed again for the shapes that came in.
-    pub(super) fn pack_again(&mut self) {
+    pub(crate) fn pack_again(&mut self) {
         self.dirty = true;
         self.reflow = true;
     }
@@ -137,7 +137,7 @@ impl Rosier {
     }
 
     /// Handles the search box having changed or let the keys go.
-    pub(super) fn on_search(&mut self, ev: &crate::search::SearchEvent, cx: &mut Context<Self>) {
+    pub(crate) fn on_search(&mut self, ev: &crate::search::SearchEvent, cx: &mut Context<Self>) {
         use crate::query::Query;
         use crate::search::SearchEvent;
         match ev {
@@ -205,8 +205,8 @@ impl Rosier {
             }
             self.browser.list(scope);
             self.browser.list_subfolders(Subfolders::Included);
-            if !self.saver.private {
-                self.saver.public_scope = None;
+            if !self.saver.private() {
+                self.saver.forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
             self.lib.settle_hidden();
@@ -222,7 +222,7 @@ impl Rosier {
 
     /// Opens the sidebar folders between `dir` and its source, so `dir` is
     /// listed.
-    pub(super) fn reveal_folder(&mut self, dir: &Path) {
+    pub(crate) fn reveal_folder(&mut self, dir: &Path) {
         let Some(si) = self.lib.source_of(dir) else { return };
         self.browser.sidebar.reveal(dir, &self.lib.sources()[si].path);
     }
@@ -343,30 +343,13 @@ impl Rosier {
     /// Switches thumbnail resolution (after a tile resize or a move to a screen
     /// with another scale factor) and drops the ones made at the old size.
     pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Self>) {
-        drop_images(self.pictures.thumbs.set_side(side), cx);
+        drop_images(self.pictures.set_side(side), cx);
     }
 
-    /// Hands this frame's wanted tiles to the workers, replacing older work.
-    ///
-    /// A frame that asks for the same as the last one leaves the workers alone.
-    /// Hovering a video tile draws the grid on every frame of the video, and
-    /// the queue the workers hold is already that work.
+    /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
-        let ask = [self.pictures.strip_thumbs.ask(), self.pictures.thumbs.ask()];
-        if ask == self.pictures.thumbs_asked {
-            return;
-        }
-        // Each change of what is asked for goes to the log. On a macOS
-        // runner a tile written over stayed empty while rosier said it was
-        // idle.
-        log::info!("thumbnails: asking for {:?}", ask.iter().flat_map(|a| &a.tiles).collect::<Vec<_>>());
-        let mut jobs = self.pictures.strip_thumbs.jobs(&ask[0], self.lib.entries());
-        jobs.extend(self.pictures.thumbs.jobs(&ask[1], self.lib.entries()));
-        for job in &mut jobs {
-            job.keep &= !self.in_private_source(&job.entry.path);
-        }
-        self.pictures.thumbs_asked = ask;
-        self.pictures.pool.set_wanted(jobs);
+        let (lib, private) = (&self.lib, self.ingest.private_files());
+        self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
     }
 
     /// Settles for this frame which thumbnails the viewer shows, in the
@@ -375,30 +358,17 @@ impl Rosier {
     /// They are the library's, unless those are blurred or smaller than the
     /// filmstrip draws them. Then the viewer has its own. A file is open there,
     /// and the next is picked by them.
-    pub(super) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
+    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
         // It draws the middle square of each, a little larger than its place.
         let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
-        let side = self.pictures.thumbs.side();
-        // A phone's whole picture is about twice as tall as it is wide. Counting
-        // with the few that are taller still, every photo opened from rows of
-        // whole pictures would be read again for the filmstrip at its usual size.
-        let short = thumb::px(side) as f32 / if side & thumb::WHOLE == 0 { 1.0 } else { 2.0 };
-        let small = need > short;
-        self.pictures.viewer_side = if small { thumb::side_for(need) } else { side };
-        self.pictures.viewer_apart = self.screen == super::Screen::Split && (small || self.settings.blur_thumbs);
-        if !self.pictures.viewer_apart && self.pictures.strip_thumbs.in_use() {
-            drop_images(self.pictures.strip_thumbs.clear(), cx);
-        }
+        let shown = self.screen == super::Screen::Split;
+        drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
     }
 
     /// Starts a frame of them.
     pub(crate) fn begin_viewer_thumbs(&mut self, cx: &mut Context<Self>) {
-        self.pictures.thumbs.begin_frame();
-        if self.pictures.viewer_apart {
-            drop_images(self.pictures.strip_thumbs.set_side(self.pictures.viewer_side), cx);
-            self.pictures.strip_thumbs.begin_frame();
-        }
+        drop_images(self.pictures.begin_viewer_frame(), cx);
     }
 
     /// Has everything that holds memory to be fast hold less of it, or as much
@@ -407,10 +377,9 @@ impl Rosier {
     /// Pictures and pages are then decoded when they are gone to and not
     /// before, fewer thumbnails are kept and made at once, and the helper that
     /// decodes videos and HEIC ends when it has nothing to do.
-    pub(super) fn tell_memory(&mut self) {
+    pub(crate) fn tell_memory(&mut self) {
         let small = self.settings.save_memory;
-        (self.pictures.thumbs.small, self.pictures.strip_thumbs.small) = (small, small);
-        self.pictures.pool.set_few(small);
+        self.pictures.hold_few(small);
         rosier_media::mpv::keep_none(small);
     }
 
@@ -432,17 +401,16 @@ impl Rosier {
     /// and in turn with the keys, none was taken for a dozen frames while Page
     /// Down was held, though all were made. Then hundreds at once stopped the
     /// window for up to 0.4 s.
-    pub(super) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
-        let mut next = first.or_else(|| self.pictures.thumbs_made.try_recv().ok());
+    pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
+        let mut next = first.or_else(|| self.pictures.next_made());
         let (mut any, mut gone) = (false, Vec::new());
         while let Some(d) = next {
             let (used, old) = self.on_thumb(d, cx);
             any |= used;
             gone.extend(old);
-            next = self.pictures.thumbs_made.try_recv().ok();
+            next = self.pictures.next_made();
         }
-        gone.extend(self.pictures.thumbs.evict());
-        gone.extend(self.pictures.strip_thumbs.evict());
+        gone.extend(self.pictures.evict());
         if self.settings.save_memory {
             gone.extend(self.viewer.panes.iter_mut().flat_map(crate::pane::Pane::clear_ready));
         }
@@ -452,27 +420,20 @@ impl Rosier {
 
     fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) -> (bool, Option<Arc<RenderImage>>) {
         let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
-        // An image the renderer cannot take counts as unreadable.
-        let image = d.image.and_then(to_render_image);
-        let cache = if crate::thumbcache::is_apart(d.epoch) {
-            &mut self.pictures.strip_thumbs
-        } else {
-            &mut self.pictures.thumbs
-        };
-        let (used, old) = cache.take(d.i, d.side, d.epoch, image);
-        log::info!("thumbnails: tile {} made, {}", d.i, if used { "shown" } else { "not used" });
+        let i = d.i;
+        let (used, old) = self.pictures.take(d);
         // A whole picture says its shape, for files whose header did not;
         // only one taken for this list (an older one may be another file's).
         if used
             && let Some(wh) = whole
-            && self.lib.learn_shape(d.i, wh)
+            && self.lib.learn_shape(i, wh)
             && self.browser.justified
         {
             self.reflow_soon(cx);
         }
         // One not used was asked for before the library was replaced, and its number is old.
         if used {
-            self.backdrop_may_be_made(d.i);
+            self.backdrop_may_be_made(i);
         }
         (used, old)
     }
@@ -675,7 +636,7 @@ impl crate::app::Browser {
     }
 
     /// The tiles that come into view next when the grid scrolls on by `by` points.
-    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<EntryIx> {
+    pub(crate) fn tiles_ahead(&self, by: f32) -> Vec<EntryIx> {
         let seen = |rows: Vec<(usize, f32)>| rows.into_iter().filter(|&(_, part)| part > 0.0).map(|(r, _)| r);
         let on: Vec<usize> = seen(self.rows_on_screen()).collect();
         let next = seen(self.rows_at((self.scroll_top() + by).max(0.0))).filter(|r| !on.contains(r));
@@ -690,15 +651,5 @@ impl crate::app::Browser {
 
     pub(crate) fn page_rows(&self) -> usize {
         ((self.grid_h / self.cell_w.max(1.0)).floor() as usize).max(1)
-    }
-}
-
-impl crate::app::Pictures {
-    pub(crate) fn viewer_thumbs(&self) -> &crate::thumbcache::ThumbCache<Arc<RenderImage>> {
-        if self.viewer_apart { &self.strip_thumbs } else { &self.thumbs }
-    }
-
-    pub(crate) fn viewer_thumbs_mut(&mut self) -> &mut crate::thumbcache::ThumbCache<Arc<RenderImage>> {
-        if self.viewer_apart { &mut self.strip_thumbs } else { &mut self.thumbs }
     }
 }

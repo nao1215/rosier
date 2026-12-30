@@ -73,7 +73,7 @@ fn folder_names_drawing(hidden: bool) -> Div {
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let scheme = self.cards(
-            ("settings-scheme", self.window.scheme_choice),
+            ("settings-scheme", self.window.scheme()),
             &[
                 (None, t("settings.scheme-system")),
                 (Some(true), t("settings.scheme-light")),
@@ -319,10 +319,10 @@ impl Rosier {
     /// The language in use, with the list of them.
     fn language_choice(&self, cx: &mut Context<Self>) -> Div {
         let current = i18n::current();
-        let name = if self.window.lang_system { t("lang.system") } else { i18n::LANGS[current].1 };
+        let name = if self.window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
         self.choice_list("settings-language", name, cx, |cx| {
             // First: follow the system.
-            let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system).on_click(
+            let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
                     this.follow_system_language(cx);
                     this.close_list(cx);
@@ -330,7 +330,7 @@ impl Rosier {
             );
             let line = div().my_1().h(px(1.0)).bg(theme::line());
             let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                let on = i == current && !self.window.lang_system;
+                let on = i == current && !self.window.lang_system();
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
                     this.set_language(i, cx);
                     this.close_list(cx);
@@ -521,7 +521,7 @@ impl Rosier {
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
-        let private = self.switch("settings-private", self.saver.private, cx, Self::toggle_private);
+        let private = self.switch("settings-private", self.saver.private(), cx, Self::toggle_private);
         let switch = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
             this.settings.blur_thumbs ^= true;
             this.hover_tile(None, (0, 0), cx);
@@ -550,7 +550,7 @@ impl Rosier {
             |this, hidden, _| {
                 this.settings.hide_file_names = hidden;
                 // The status bar may still say what was done to a file by name.
-                this.ingest.sync_note = None;
+                this.ingest.close_note();
             },
         );
         let folders = self.cards(

@@ -87,7 +87,7 @@ impl Tagging {
     }
 
     /// Closes the menus. A name that is written in the sidebar is none.
-    pub(super) fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         (self.open, self.cursor, self.menu, self.sure) = (None, None, None, None);
         self.writing.take_if(|(what, _)| *what == Writes::ForChosen);
     }
@@ -95,7 +95,7 @@ impl Tagging {
 
 impl Rosier {
     /// Counts the files of every tag anew, under the filters.
-    pub(super) fn count_tags(&mut self) {
+    pub(crate) fn count_tags(&mut self) {
         self.browser.tagging.counts = self.tag_counts();
     }
 
@@ -155,7 +155,7 @@ impl Rosier {
         if what != Writes::ForChosen {
             self.close_menus();
         }
-        let back = self.window.focus.clone();
+        let back = self.window.focus().clone();
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(i18n::t("tag.name").into(), back, cx).in_dialog();
             input.start_with(if let Writes::Rename(name) = &what { name } else { "" });
@@ -220,10 +220,10 @@ impl Rosier {
     }
 
     fn make_tag(&mut self, name: &str) {
-        if self.saver.private {
+        if self.saver.private() {
             self.browser.tagging.private.push(name.into());
         }
-        self.change_tag(Change::New { name: name.into(), private: self.saver.private });
+        self.change_tag(Change::New { name: name.into(), private: self.saver.private() });
     }
 
     pub(crate) fn change_tag(&mut self, change: Change) {
@@ -277,8 +277,10 @@ impl Rosier {
             _ => false,
         };
         let to = if self.lib.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
-        let (list, side) =
-            (self.ingest.loaded && gone(&self.browser.scope), self.browser.sidebar.cursor.as_ref().is_some_and(gone));
+        let (list, side) = (
+            self.ingest.is_loaded() && gone(&self.browser.scope),
+            self.browser.sidebar.cursor.as_ref().is_some_and(gone),
+        );
         if side {
             self.browser.sidebar.put_cursor(to.clone());
         }
@@ -353,14 +355,14 @@ impl Rosier {
 
     /// Closes the open list of tags, whatever was begun in it. A name half written gives the
     /// keys back.
-    pub(super) fn drop_tag_list(&mut self) {
+    pub(crate) fn drop_tag_list(&mut self) {
         self.shell.keys_back |= matches!(self.browser.tagging.writing, Some((Writes::ForChosen, _)));
         self.browser.tagging.close();
     }
 
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
-    pub(super) fn settle_tagging(&mut self) {
+    pub(crate) fn settle_tagging(&mut self) {
         let browse = self.screen == Screen::Browse && !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.picks.files.is_empty();
         if !chosen {

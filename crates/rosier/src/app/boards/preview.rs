@@ -1,18 +1,18 @@
 //! The small pictures of the boards, in the menu of the board and in the list that has the
 //! library's place (see `list`).
 
-use super::pictures::read;
 use super::{Arc, Context, Path, RenderImage, Rosier, Source, TINY, Tiny, boards, db, drop_images};
 use crate::board::{Item, around};
 use crate::jobs;
+use super::pictures::read;
 
 /// The items of board `id` as they are in the database.
-pub(super) fn kept(db_path: &Path, id: i64) -> Option<Vec<Arc<Item>>> {
+pub(crate) fn kept(db_path: &Path, id: i64) -> Option<Vec<Arc<Item>>> {
     Some(boards::load(&db::open(db_path).ok()?, id).ok()??.items().to_vec())
 }
 
 /// The `n` largest pictures of `items`, each with its place among them.
-pub(super) fn largest(items: &[Arc<Item>], n: usize) -> Vec<(usize, &Arc<Item>)> {
+pub(crate) fn largest(items: &[Arc<Item>], n: usize) -> Vec<(usize, &Arc<Item>)> {
     let mut all: Vec<_> = items.iter().enumerate().filter(|(_, i)| i.source.is_some()).collect();
     all.sort_by(|(_, a), (_, b)| (b.w * b.h).total_cmp(&(a.w * a.h)));
     all.truncate(n);
@@ -20,7 +20,7 @@ pub(super) fn largest(items: &[Arc<Item>], n: usize) -> Vec<(usize, &Arc<Item>)>
 }
 
 /// The picture of `item` at `long`, blurred as the thumbnails are.
-pub(super) fn small(item: &Item, source: &Source, long: u32, blur: Option<u32>) -> Option<Arc<RenderImage>> {
+pub(crate) fn small(item: &Item, source: &Source, long: u32, blur: Option<u32>) -> Option<Arc<RenderImage>> {
     let image = read(source, item.stamp, long, item.turn).image?;
     match blur {
         Some(side) => crate::render_images::blurred(&image, side),
@@ -64,7 +64,7 @@ impl Rosier {
         let of = |id: i64| self.boards.items_of(id).map(<[_]>::to_vec);
         let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
         (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
-        let (db_path, this_time) = (self.saver.db_path.clone(), self.boards.tinies);
+        let (db_path, this_time) = (self.saver.db_path().clone(), self.boards.tinies);
         let (hidden, blur) = (self.lib.excluded().to_vec(), self.settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {

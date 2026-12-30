@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
 
-use super::{Rosier, no_backdrop};
+use crate::app::{Rosier, no_backdrop};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::render_images::{clear_image, swap_image, to_render_image};
@@ -15,7 +15,7 @@ use rosier_media::glass;
 #[derive(Default)]
 pub(crate) struct Backdrop {
     /// Drawn behind the glass panels.
-    pub(crate) image: Option<Arc<RenderImage>>,
+    image: Option<Arc<RenderImage>>,
     /// The id and version of that file.
     of: Option<(i64, rosier_media::media::Version)>,
     size: (u32, u32),
@@ -26,16 +26,33 @@ pub(crate) struct Backdrop {
 }
 
 impl Backdrop {
+    /// The one drawn behind the glass panels, once there is one.
+    pub(super) fn image(&self) -> Option<&Arc<RenderImage>> {
+        self.image.as_ref()
+    }
+
     /// Whether one is being made.
     #[cfg(feature = "devtools")]
-    pub(super) fn making(&self) -> bool {
+    fn making(&self) -> bool {
         self.making
+    }
+}
+
+impl crate::app::MainWindow {
+    /// What is drawn behind the glass panels of the library, once there is something.
+    pub(crate) fn backdrop_image(&self) -> Option<&Arc<RenderImage>> {
+        self.backdrop.image()
+    }
+
+    #[cfg(feature = "devtools")]
+    pub(crate) fn making_backdrop(&self) -> bool {
+        self.backdrop.making()
     }
 }
 
 impl Rosier {
     /// Whether the backdrop is of the file at `i` as it is now, made or being made.
-    pub(super) fn has_backdrop_of(&self, i: EntryIx) -> bool {
+    pub(crate) fn has_backdrop_of(&self, i: EntryIx) -> bool {
         let of = self.window.backdrop.of.zip(self.lib.entries().get(i));
         of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
     }
@@ -54,7 +71,7 @@ impl Rosier {
         self.window.backdrop.of = Some((entry.id, entry.version()));
         self.window.backdrop.making = true;
         self.window.backdrop.missing = false;
-        let side = self.pictures.thumbs.side();
+        let side = self.pictures.grid().side();
         jobs::run(
             cx,
             async move {
@@ -91,7 +108,7 @@ impl Rosier {
 
     /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
     /// lookup under way may have missed it, so that one is done again too.
-    pub(super) fn backdrop_may_be_made(&mut self, i: EntryIx) {
+    pub(crate) fn backdrop_may_be_made(&mut self, i: EntryIx) {
         if (self.window.backdrop.missing || self.window.backdrop.making) && self.has_backdrop_of(i) {
             self.window.backdrop.missing = false;
             self.window.backdrop.of = None;

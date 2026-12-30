@@ -128,7 +128,7 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("layout menu", r.shell.layout_open.to_string());
         put("more menu", r.shell.top_more.to_string());
         put("locked", r.shell.locked.is_some().to_string());
-        put("private", r.saver.private.to_string());
+        put("private", r.saver.private().to_string());
         put("info", format!("{} clipping {}", r.viewer.show_info, r.viewer.show_clipping));
         put("in sync", format!("{} settings {}", r.viewer.sync_view, r.viewer.sync_settings));
         put("magnifier", r.viewer.loupe.is_some().to_string());

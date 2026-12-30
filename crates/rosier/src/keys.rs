@@ -1,7 +1,5 @@
 //! Keyboard shortcuts. The full list is in the help sheet (`ui_help`).
 
-use std::time::{Duration, Instant};
-
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Over, Rosier, Screen};
@@ -105,12 +103,12 @@ impl Rosier {
         let covered = self.shell.dialog_open();
         if self.browser.search.read(cx).is_focused(window) {
             if covered {
-                window.focus(&self.window.focus, cx);
+                window.focus(self.window.focus(), cx);
             } else {
                 match command::over_all(press) {
                     Some(Command::Search) => self.focus_search(window, cx),
                     Some(Command::Settings) => {
-                        window.focus(&self.window.focus, cx);
+                        window.focus(self.window.focus(), cx);
                         self.open_settings(cx);
                     }
                     _ => {}
@@ -125,7 +123,7 @@ impl Rosier {
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let ev = &KeyDownEvent { is_held: self.input.key_repeats, ..ev.clone() };
+        let ev = &KeyDownEvent { is_held: self.input.repeats_now(), ..ev.clone() };
         if self.shell.locked.is_some() {
             return self.locked_key(ev, window, cx);
         }
@@ -136,7 +134,7 @@ impl Rosier {
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them. What is typed
         // into a box, such as a password in the settings, is in no log.
-        if self.window.focus.is_focused(window) {
+        if self.window.focus().is_focused(window) {
             log::info!(
                 "key {} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
                 press.key,
@@ -150,7 +148,7 @@ impl Rosier {
             );
         }
         // Over whatever is open, but not while a letter goes into a box.
-        if crate::ui_lock::is_lock_key(&ev.keystroke) && self.window.focus.is_focused(window) {
+        if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && self.window.focus().is_focused(window) {
             if !ev.is_held {
                 self.lock(cx);
             }
@@ -196,7 +194,7 @@ impl Rosier {
     /// then "Open".
     fn key_on_first_screen(&mut self, press: Press, cx: &mut Context<Self>) {
         if press.plain && command::of_library(press, false) == Some(Command::Open) {
-            if self.ingest.pending_sources.is_empty() {
+            if self.ingest.picked_folders().is_empty() {
                 self.add_folders(cx);
             } else {
                 self.finish_folder_step(cx);
@@ -536,33 +534,6 @@ impl Rosier {
             i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
         };
         self.note_key(ix, text, cx);
-    }
-}
-
-impl crate::app::Input {
-    /// Whether `ev` is a key held down that repeats. X11 says so of none, and tells no key
-    /// up between, so one that comes again at once without that repeats too. It goes
-    /// for all windows, as one may open or close another.
-    fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
-        // The longest that X11 is set to wait for the first repeat, more or less.
-        const AGAIN: Duration = Duration::from_millis(700);
-        let now = Instant::now();
-        let last = self.key_down.replace((ev.keystroke.key.clone(), now));
-        // Until any key was heard to go up, that cannot be told.
-        ev.is_held
-            || self.keys_go_up
-                && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
-    }
-
-    /// Hears a key go down in any window, before whatever it is for. One press may come to
-    /// more than one, as those the board beside the library leaves.
-    pub(crate) fn key_goes_down(&mut self, ev: &KeyDownEvent) {
-        self.key_repeats = self.repeats(ev);
-    }
-
-    /// Hears that a key went up, in any window.
-    pub(crate) fn key_went_up(&mut self) {
-        (self.key_down, self.keys_go_up) = (None, true);
     }
 }
 

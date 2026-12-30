@@ -95,7 +95,7 @@ impl Rosier {
             && self.browser.selected.is_some_and(|i| {
                 self.screen == Screen::Browse
                     && !self.has_backdrop_of(i)
-                    && !self.pictures.thumbs.failed(i)
+                    && !self.pictures.grid().failed(i)
                     && self.browser.shown.contains(&i)
             });
         // A book tile under the resting pointer, before its first page
@@ -106,18 +106,11 @@ impl Rosier {
                 self.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
             }
         });
-        [
-            (self.ingest.indexing, "indexing"),
-            (self.ingest.looks_at_drops(), "what was dropped"),
-            (self.ingest.reading.lengths, "video lengths"),
-            (self.ingest.reading.taken, "dates taken"),
-            (self.ingest.reading.prompts.is_some(), "prompts"),
-            (self.ingest.reading.shapes, "picture sizes"),
-            (self.ingest.reading.pages, "book pages"),
+        let rest = [
             (self.browser.colors_busy(), "folder colors"),
-            (self.window.backdrop.making() || backdrop, "backdrop"),
-            (self.pictures.thumbs.pending > 0 || self.pictures.strip_thumbs.pending > 0, "thumbnails"),
-            (self.pictures.page_thumbs.busy(), "pages in the filmstrip"),
+            (self.window.making_backdrop() || backdrop, "backdrop"),
+            (self.pictures.making(), "thumbnails"),
+            (self.pictures.page_thumbs().busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
             (self.viewer.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
@@ -130,8 +123,7 @@ impl Rosier {
             (self.viewer.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
             (self.shell.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
-        ]
-        .into_iter()
-        .find_map(|(on, why)| on.then_some(why))
+        ];
+        self.ingest.busy_with().into_iter().chain(rest).find_map(|(on, why)| on.then_some(why))
     }
 }

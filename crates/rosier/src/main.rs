@@ -26,6 +26,8 @@ mod frames;
 mod graphics;
 mod grid;
 mod i18n;
+mod ingest;
+mod input;
 mod jobs;
 mod keys;
 mod library;
@@ -36,6 +38,7 @@ mod open_book;
 mod optrace;
 mod page_shift;
 mod pane;
+mod pictures;
 mod pip;
 mod pointer;
 mod prefs;
@@ -47,9 +50,12 @@ mod recent;
 mod reel;
 mod render_images;
 mod saved;
+mod saver;
+mod scene_lists;
 mod scenes;
 mod search;
 mod session;
+mod shell;
 mod stacks;
 mod strip;
 mod tags;
@@ -66,18 +72,13 @@ mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;
 mod ui_filter;
-mod ui_help;
-mod ui_lock;
 mod ui_menus;
 mod ui_note;
 mod ui_onboard;
 mod ui_recent;
-mod ui_remove;
 mod ui_saved;
-mod ui_scenes;
 mod ui_scrollbar;
 mod ui_secret;
-mod ui_settings;
 mod ui_sidebar;
 mod ui_split;
 mod ui_tags;
@@ -85,6 +86,7 @@ mod ui_tags;
 mod ui_tests;
 mod viewer;
 mod watch;
+mod window;
 
 use std::path::PathBuf;
 
@@ -298,7 +300,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let handle = window.window_handle();
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
-                    r.window.main_window = Some(handle);
+                    r.window.opened_as(handle);
                     r.follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -315,7 +317,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 })
                 .detach();
                 pip::closes_with(&view, window, cx);
-                let focus = view.read(cx).window.focus.clone();
+                let focus = view.read(cx).window.focus().clone();
                 window.focus(&focus, cx);
                 #[cfg(feature = "devtools")]
                 app::report_busy(&view, cx);

@@ -17,8 +17,8 @@ impl BoardView {
         if self.writing.is_some() || self.docked && self.rosier.read(cx).shell.dialog_open() {
             return;
         }
-        let held = self.rosier.read(cx).input.key_repeats;
-        if crate::ui_lock::is_lock_key(&ev.keystroke) && !held {
+        let held = self.rosier.read(cx).input.repeats_now();
+        if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             // The library around it would take the same press for the one that unlocks.
             cx.stop_propagation();

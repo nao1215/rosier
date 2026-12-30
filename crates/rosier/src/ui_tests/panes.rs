@@ -18,7 +18,7 @@ fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut Te
     std::fs::remove_file(root.join("trip/img_2.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&root.join("pngs/shot_9.png"))).is_some());
-    h.wait_for(|r| (!r.ingest.indexing).then_some(()));
+    h.wait_for(|r| (!r.ingest.is_reading()).then_some(()));
     let (items, new) =
         h.read(|r| (r.viewer.panes[0].items.clone(), r.lib.find(&root.join("pngs/shot_9.png")).unwrap()));
     assert_eq!((items.len(), items.contains(&new)), (before, true), "less the deleted file, and with the new one");
@@ -237,7 +237,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
         h.update(|r, cx| r.play_in_pane(ix, shown[ix + 1], cx));
     }
     let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
-    let y = h.read(|r| r.window.titlebar_h) + 30.0;
+    let y = h.read(|r| r.window.titlebar_h()) + 30.0;
     for ix in 0..4 {
         h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
         // The fit button is the second of the bar, after the layout. Left of
@@ -295,7 +295,7 @@ fn two_presses_in_the_info_panel_do_not_go_full_screen(cx: &mut TestAppContext) 
     h.keys("right enter i");
     assert!(h.wait_frame(0));
     let (x0, y0, w, _) = h.read(|r| r.viewer.panes[0].rect);
-    let at = point(px(x0 + w - 100.0), px(h.read(|r| r.window.titlebar_h) + y0 + 90.0));
+    let at = point(px(x0 + w - 100.0), px(h.read(|r| r.window.titlebar_h()) + y0 + 90.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let full = |h: &mut Harness| h.cx.update(|window, _| window.is_fullscreen());
     press(&mut h, at, 1);
@@ -319,7 +319,7 @@ fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].rect);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());

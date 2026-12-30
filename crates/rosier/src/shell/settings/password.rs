@@ -111,7 +111,7 @@ impl Rosier {
     /// Puts the pictures for the lock screen on the Privacy page as it opens.
     /// The user's own comes a moment later, also after another was picked.
     pub(super) fn load_lock_previews(&mut self, cx: &mut Context<Self>) {
-        let own = lock::picture_file(&self.saver.db_path);
+        let own = lock::picture_file(self.saver.db_path());
         let Some(page) = self.shell.lock_page_mut() else { return };
         page.own = own.exists();
         page.loading = page.own;
@@ -202,7 +202,7 @@ impl Rosier {
             // A look for the file of the one before, still going on, is not
             // about this one.
             this.shell.pick_lock_picture_anew();
-            let kept = picture.and_then(|jpeg| lock::keep_picture(&this.saver.db_path, &jpeg, &path));
+            let kept = picture.and_then(|jpeg| lock::keep_picture(this.saver.db_path(), &jpeg, &path));
             match &kept {
                 Ok(()) => this.settings.own_background = true,
                 Err(e) => log::info!("a picture for the lock screen: {e:#}"),

@@ -134,7 +134,7 @@ impl Controls {
     }
 
     /// Forgets where the pointer is over the panes and what it holds there.
-    pub(super) fn forget_pointer(&mut self) {
+    pub(crate) fn forget_pointer(&mut self) {
         (self.pane, self.on_bar, self.interval) = (None, None, None);
     }
 }

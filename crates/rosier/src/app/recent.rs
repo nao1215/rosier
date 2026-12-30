@@ -63,7 +63,7 @@ impl RecentRow {
     }
 
     /// Whether the pointer rests on a book, or did until its pages stopped.
-    pub(super) fn flipping(&self) -> bool {
+    pub(crate) fn flipping(&self) -> bool {
         self.flips.is_some()
     }
 }
@@ -75,7 +75,7 @@ impl Rosier {
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, ix: usize) {
-        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private && !p.opened_private) else { return };
+        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private() && !p.opened_private) else { return };
         if let Some(marked) = p.current().and_then(|i| self.lib.opened(i, super::now_ms())) {
             self.marked(marked);
         }
@@ -95,7 +95,7 @@ impl Rosier {
     }
 
     /// Forgets what was opened in `dir`, which went from the library.
-    pub(super) fn forget_recent_under(&mut self, dir: &Path) {
+    pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
         self.lib.forget_opened_under(dir, super::now_ms());
     }
 
@@ -179,7 +179,7 @@ impl Rosier {
     }
 
     /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(super) fn recent_flips(&self, i: EntryIx) -> bool {
+    pub(crate) fn recent_flips(&self, i: EntryIx) -> bool {
         self.screen == Screen::Split
             && self
                 .viewer

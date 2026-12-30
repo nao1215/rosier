@@ -28,7 +28,7 @@ use gpui::prelude::*;
 use gpui::px;
 
 /// The keys of the board.
-const KEYS: &[crate::ui_help::Group] = &[
+const KEYS: &[crate::shell::help::Group] = &[
     (
         "help.view",
         &[
@@ -63,10 +63,10 @@ const KEYS: &[crate::ui_help::Group] = &[
     WINDOW,
 ];
 
-const WINDOW: crate::ui_help::Group = ("help.app", &[(&["T"], "board.above"), (&["Q"], "help.lock")]);
+const WINDOW: crate::shell::help::Group = ("help.app", &[(&["T"], "board.above"), (&["Q"], "help.lock")]);
 
 /// Those while one picture of it is looked at.
-const LOOKING: &[crate::ui_help::Group] = &[
+const LOOKING: &[crate::shell::help::Group] = &[
     ("help.view", &[(&["←", "→"], "help.prevnext"), (&["Space"], "board.play"), (&["Esc"], "board.back-to-all")]),
     WINDOW,
 ];
@@ -694,7 +694,7 @@ impl BoardView {
 
     pub(super) fn help_card(&self, wide: f32, cx: &Context<Self>) -> Stateful<Div> {
         let looking = self.rosier.read(cx).boards.looking.is_some();
-        let mut keys = crate::ui_help::named(if looking { LOOKING } else { KEYS });
+        let mut keys = crate::shell::help::named(if looking { LOOKING } else { KEYS });
         if self.docked {
             // It stays above others only in a window of its own.
             keys.iter_mut().for_each(|(_, rows)| rows.retain(|row| row.1 != "board.above"));
@@ -719,7 +719,7 @@ impl BoardView {
                     .max_h_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.help_scroll)
-                    .child(crate::ui_help::key_columns(keys, wide + 20.0)),
+                    .child(crate::shell::help::key_columns(keys, wide + 20.0)),
             )
     }
 }

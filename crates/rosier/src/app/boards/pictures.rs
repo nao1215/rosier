@@ -9,28 +9,28 @@ const READS: usize = 4;
 const OUT_OF_VIEW: usize = 256;
 
 /// The longest side a picture out of view is kept at.
-pub(super) const SMALL: u32 = 256;
+pub(crate) const SMALL: u32 = 256;
 
 /// The file at `path` as it is now, or None when there is none.
-pub(super) fn stamp_now(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp_now(path: &Path) -> Option<Stamp> {
     let md = std::fs::metadata(path).ok()?;
     media::entry(path.to_path_buf(), || Some(md)).map(|e| stamp_of(&e))
 }
 
-pub(super) fn same_stamp(a: Stamp, b: Stamp) -> bool {
+pub(crate) fn same_stamp(a: Stamp, b: Stamp) -> bool {
     let version = |(size, mtime, mtime_ns): Stamp| media::Version { size, mtime, mtime_ns };
     version(a).same_as(version(b))
 }
 
 /// What a read of a picture came to.
-pub(super) struct Read {
-    pub(super) image: Option<Arc<RenderImage>>,
+pub(crate) struct Read {
+    pub(crate) image: Option<Arc<RenderImage>>,
     shows: Shows,
     seen: Option<Stamp>,
     pages: usize,
 }
 
-pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -> Read {
+pub(crate) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -> Read {
     let Ok(md) = std::fs::metadata(&source.path) else {
         return Read { image: None, shows: Shows::Missing, seen: None, pages: 0 };
     };

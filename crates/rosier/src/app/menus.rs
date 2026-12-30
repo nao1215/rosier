@@ -148,7 +148,7 @@ impl Rosier {
     /// Closes what is open over the panes `goes` picks, which is their menu,
     /// stars, tags and volume. Left open, they still acted on that pane, or were not
     /// drawn and kept the keys.
-    pub(super) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
+    pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
         self.shell.pane_menu.take_if(|(ix, _)| goes(*ix));
         self.viewer.controls.stars.take_if(|ix| goes(*ix));
         self.viewer.controls.volume.take_if(|ix| goes(*ix));
@@ -159,7 +159,7 @@ impl Rosier {
 
     /// Forgets what is open, held or under the pointer over the panes, because
     /// they change places.
-    pub(super) fn forget_over_panes(&mut self) {
+    pub(crate) fn forget_over_panes(&mut self) {
         self.close_menus();
         self.close_over_panes(|_| true);
         self.viewer.controls.forget_pointer();

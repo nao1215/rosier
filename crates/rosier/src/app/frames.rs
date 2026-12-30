@@ -113,7 +113,7 @@ impl Rosier {
             Msg::Ended => {
                 // Played to the end: next time it starts over.
                 let seen = pane.end_seen;
-                if !self.saver.private
+                if !self.saver.private()
                     && !pane.opened_private
                     && let Some(i) = pane.current()
                     && plays_listed(&self.lib, pane, i)
@@ -121,7 +121,7 @@ impl Rosier {
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {
-                    self.saver.unsaved.note(Some((id, w)));
+                    self.saver.note((id, w));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
                 self.viewer.panes[ix].next_step_is_auto(true);
@@ -147,7 +147,7 @@ impl Rosier {
         }
     }
 
-    pub(super) fn resume_videos(&self) {
+    pub(crate) fn resume_videos(&self) {
         for p in &self.viewer.panes {
             if let Some(v) = &p.video {
                 v.set_paused(p.paused || self.shell.locked.is_some());
@@ -157,7 +157,7 @@ impl Rosier {
 }
 
 impl crate::app::Viewer {
-    pub(super) fn pause_videos(&self) {
+    pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.is_some() {
             return;

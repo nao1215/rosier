@@ -181,7 +181,7 @@ impl Rosier {
     /// Opens the licenses over the About page. They are unpacked in the
     /// background.
     fn open_licenses(&mut self, cx: &mut Context<Self>) {
-        let back = self.window.focus.clone();
+        let back = self.window.focus().clone();
         let Some(window) = self.shell.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
         let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
         cx.subscribe(&search, |this, search, ev, cx| match ev {

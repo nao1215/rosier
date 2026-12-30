@@ -174,7 +174,7 @@ pub(crate) struct Boards {
     home: Option<PathBuf>,
     /// While this rosier has the boards, which no other works on then.
     held: Option<boards::Held>,
-    saving: Arc<super::writer::Saving>,
+    saving: Arc<crate::saver::Saving>,
     /// The others shown since rosier started, with what can be undone on each.
     kept: HashMap<i64, Put>,
     pub(crate) name: String,
@@ -266,7 +266,7 @@ pub(crate) struct Boards {
 impl Boards {
     /// Has the pictures of the boards in the list looked at again if `marked` hides one or shows
     /// it.
-    pub(super) fn marked(&mut self, marked: &Marked) {
+    pub(crate) fn marked(&mut self, marked: &Marked) {
         self.library += u64::from(matches!(marked.mark(), Mark::Hidden(..)));
     }
 
@@ -315,7 +315,7 @@ impl Boards {
     }
 
     /// Whether another rosier has the boards, as far as this one knows.
-    pub(super) fn elsewhere(&self) -> bool {
+    pub(crate) fn elsewhere(&self) -> bool {
         self.unread == Some(ELSEWHERE)
     }
 
@@ -397,7 +397,7 @@ impl Rosier {
     /// folder of the library has it any more.
     pub(crate) fn kept_off_board(&self, source: &Source) -> Option<&'static str> {
         // What is hidden is not known before the library is.
-        let hidden = !self.ingest.loaded
+        let hidden = !self.ingest.is_loaded()
             || self.lib.excluded().iter().any(|x| source.path.starts_with(x))
             || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i));
         if hidden {
@@ -425,12 +425,12 @@ impl Rosier {
         if self.boards.loaded {
             return;
         }
-        if self.saver.private {
+        if self.saver.private() {
             self.boards.loaded = true;
             self.boards.name = i18n::t("board.private").to_string();
             return;
         }
-        let Some(mut held) = self.boards.held.take().or_else(|| boards::hold(&self.saver.db_path)) else {
+        let Some(mut held) = self.boards.held.take().or_else(|| boards::hold(self.saver.db_path())) else {
             self.boards.unread = Some(ELSEWHERE);
             return;
         };
@@ -450,13 +450,13 @@ impl Rosier {
     /// Finds where the boards have their folders.
     fn find_home(&mut self) {
         // `ROSIER_DB` may be a name in the current folder.
-        let db = std::path::absolute(&self.saver.db_path).unwrap_or_else(|_| self.saver.db_path.clone());
+        let db = std::path::absolute(self.saver.db_path()).unwrap_or_else(|_| self.saver.db_path().clone());
         self.boards.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
     /// Leaves the boards to another rosier once this one shows none and all is saved.
     /// Nothing is lost here by it, should no other want them.
-    pub(super) fn let_boards_go(&mut self) {
+    pub(crate) fn let_boards_go(&mut self) {
         let b = &mut self.boards;
         let busy = b.window.is_some()
             || b.dock.is_some()
@@ -475,7 +475,7 @@ impl Rosier {
     }
 
     fn read_first_board(&mut self) -> anyhow::Result<()> {
-        let conn = db::open(&self.saver.db_path)?;
+        let conn = db::open(self.saver.db_path())?;
         // One that was just deleted may still be there.
         self.boards.list = boards::list(&conn)?.into_iter().filter(|b| !self.boards.gone.contains(&b.id)).collect();
         let Some(first) = self.boards.list.first().map(|b| b.id) else {
@@ -535,7 +535,7 @@ impl Rosier {
     }
 
     /// The same as rosier ends, with what was read for the boards so far.
-    pub(super) fn flush_boards_at_quit(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn flush_boards_at_quit(&mut self, cx: &mut Context<Self>) {
         self.keep_what_came(cx);
         self.flush_board(cx);
     }
@@ -550,7 +550,7 @@ impl Rosier {
             return self.board_note(why, cx);
         }
         self.flush_board(cx);
-        match db::open(&self.saver.db_path).and_then(|conn| self.find_board(&conn, id)) {
+        match db::open(self.saver.db_path()).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
                 self.boards.show(id, put);
@@ -565,7 +565,7 @@ impl Rosier {
             return;
         }
         self.flush_board(cx);
-        match db::open(&self.saver.db_path).and_then(|conn| self.start_board(&conn)) {
+        match db::open(self.saver.db_path()).and_then(|conn| self.start_board(&conn)) {
             Ok(()) => self.board_changed(cx),
             Err(e) => self.board_error(&e, cx),
         }
@@ -595,7 +595,7 @@ impl Rosier {
         self.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
-        let shown = db::open(&self.saver.db_path).and_then(|conn| {
+        let shown = db::open(self.saver.db_path()).and_then(|conn| {
             match next.into_iter().find_map(|id| Some((id, self.find_board(&conn, id).ok()?))) {
                 Some((id, put)) => {
                     self.boards.show(id, put);
@@ -690,7 +690,7 @@ impl Rosier {
 
     /// Has the boards follow files that were renamed. Only private mode's own board takes a
     /// name given in that mode.
-    pub(super) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         if renamed.is_empty() {
             return;
         }
@@ -763,7 +763,7 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.drop_dragged_tiles();
-        if self.saver.private {
+        if self.saver.private() {
             if self.browser.scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }

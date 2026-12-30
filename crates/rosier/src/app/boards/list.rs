@@ -51,7 +51,7 @@ fn long_of(item: &Item, (_, _, w, h): Rect) -> u32 {
 
 impl Boards {
     /// The items of board `id` as they are here, unless it was not shown yet.
-    pub(super) fn items_of(&self, id: i64) -> Option<&[Arc<Item>]> {
+    pub(crate) fn items_of(&self, id: i64) -> Option<&[Arc<Item>]> {
         let board = if self.id == Some(id) { Some(&self.board) } else { None };
         // One that is dragged lands first.
         board.or(self.kept.get(&id).map(|put| &put.board)).map(Board::settled)
@@ -73,11 +73,11 @@ impl Rosier {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
     pub(crate) fn list_boards(&mut self) {
-        if self.boards.loaded || self.boards.counted || self.saver.private {
+        if self.boards.loaded || self.boards.counted || self.saver.private() {
             return;
         }
         self.find_home();
-        match db::open(&self.saver.db_path).and_then(|conn| boards::list(&conn)) {
+        match db::open(self.saver.db_path()).and_then(|conn| boards::list(&conn)) {
             Ok(list) => (self.boards.list, self.boards.counted) = (list, true),
             Err(e) => log::warn!("listing the boards: {e:#}"),
         }
@@ -107,7 +107,7 @@ impl Rosier {
         let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
         // It goes on showing what it did.
         b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
-        let (db_path, known, this_time) = (self.saver.db_path.clone(), self.known(), self.boards.face_time);
+        let (db_path, known, this_time) = (self.saver.db_path().clone(), self.known(), self.boards.face_time);
         let (library, blur) = (self.boards.library, self.settings.blur());
         jobs::run(
             cx,

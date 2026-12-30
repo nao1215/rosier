@@ -10,11 +10,11 @@ use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
 use crate::pane::{Pane, PaneSource};
 
 /// See `Rosier::list_shown`.
-pub(super) type ListShown =
+pub(crate) type ListShown =
     (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<crate::library::Dir>, crate::query::Query);
 
 impl Rosier {
-    pub(super) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
+    pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
         p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
     }
 
@@ -45,7 +45,7 @@ impl Rosier {
     /// from the files of `kept` still there. The pane stays on `current`. When
     /// that is gone it goes to `next`, the first file after it that is still
     /// there, or to what took its place.
-    pub(super) fn refresh_pane_items(
+    pub(crate) fn refresh_pane_items(
         &mut self,
         ix: usize,
         current: Option<PathBuf>,
@@ -86,14 +86,14 @@ impl Rosier {
     ///
     /// What the library happens to list has nothing to do with it, and right
     /// after start the library lists the file alone.
-    pub(super) fn play_files(&mut self, ix: usize, given: Vec<EntryIx>, several: bool, cx: &mut Context<Self>) {
+    pub(crate) fn play_files(&mut self, ix: usize, given: Vec<EntryIx>, several: bool, cx: &mut Context<Self>) {
         if let Some(&first) = given.first() {
             self.play(ix, first, Some((given, several)), cx);
         }
     }
 
     /// Plays `videos` in pane `ix`, a list of their own.
-    pub(super) fn play_several(&mut self, ix: usize, videos: Vec<EntryIx>, cx: &mut Context<Self>) {
+    pub(crate) fn play_several(&mut self, ix: usize, videos: Vec<EntryIx>, cx: &mut Context<Self>) {
         self.play_files(ix, videos, true, cx);
     }
 
@@ -114,7 +114,7 @@ impl Rosier {
         let is_given = several.is_some();
         // Chosen after a file dropped from outside, so that one, still
         // being read, does not take the pane when it is.
-        self.ingest.opening.retain(|o| o.pane != ix || from_outside && o.looking.is_some());
+        self.ingest.chosen_in(ix, from_outside);
         // The favorites leave out one that is hidden or only looked at.
         let picked = !from_outside && self.browser.scope == Scope::Favorites && self.lib.is_favorite(i);
         let source = if picked && self.lib.favorite_entries().contains(&i) {
@@ -169,7 +169,7 @@ impl Rosier {
         } else {
             crate::library::Only::default()
         };
-        let (compared, reel) = (self.viewer.comparing.take(), self.scenes.opening.take());
+        let (compared, reel) = (self.viewer.comparing.take(), self.scenes.take_opening());
         let compared_or_scenes = compared.is_some() || reel.is_some();
         pane.open(crate::pane::Opened {
             source,
@@ -238,7 +238,7 @@ impl Rosier {
             && self.browser.left_at.as_ref().is_some_and(as_left)
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
-            self.ingest.opening.retain(|o| o.pane != self.viewer.focused);
+            self.ingest.chosen_in(self.viewer.focused, false);
             self.go_split(cx);
             return;
         }
@@ -261,7 +261,7 @@ impl crate::app::Browser {
     }
 
     /// What picks and orders the tiles of the library now.
-    pub(super) fn list_shown(&self) -> ListShown {
+    pub(crate) fn list_shown(&self) -> ListShown {
         (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
     }
 }

@@ -126,7 +126,7 @@ fn a_large_filmstrip_does_not_enlarge_small_thumbnails(cx: &mut TestAppContext) 
         });
         h.settle();
         assert!(h.wait_for(|r| r.pictures.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
-        h.read(|r| (crate::thumb::px(r.pictures.viewer_thumbs().side()) as i32, r.pictures.viewer_apart))
+        h.read(|r| (crate::thumb::px(r.pictures.viewer_thumbs().side()) as i32, r.pictures.has_viewer_apart()))
     };
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = (crate::ui_filmstrip::LARGEST * 1.7 * scale) as i32;
@@ -160,7 +160,7 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
         });
         h.settle();
     }
-    let (visible, wanted) = h.read(|r| (r.pictures.thumbs.visible.len(), r.pictures.thumbs.wanted.len()));
+    let (visible, wanted) = h.read(|r| (r.pictures.grid().visible.len(), r.pictures.grid().wanted.len()));
     assert!(n >= 60);
     assert!(visible <= 17, "{visible} thumbnails held as on screen");
     assert!(wanted <= 17, "{wanted} thumbnails asked for");

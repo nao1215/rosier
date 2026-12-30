@@ -452,7 +452,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     let saved = h.read(|r| r.saver.saved());
     h.cx.executor().allow_parking();
     h.cx.foreground_executor().block_on(async move { _ = saved.recv().await });
-    let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
     assert_eq!(crate::db::tags(&conn).unwrap().into_keys().collect::<Vec<_>>(), ["used"]);
 }
 
@@ -488,7 +488,7 @@ fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("best/img_3.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let there = src.join("best/img_3.jpg");
-    h.wait_for(|r| r.lib.find(&there).filter(|_| !r.ingest.indexing)).unwrap();
+    h.wait_for(|r| r.lib.find(&there).filter(|_| !r.ingest.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.browser.picks.files.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
     assert_eq!(h.read(|r| r.browser.picks.from.clone()), Some(there));
 }

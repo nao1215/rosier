@@ -434,7 +434,7 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     b.put(&TWO);
     let first = b.h.read(|r| r.boards.current().unwrap());
     b.h.update(|r, cx| r.new_board(cx));
-    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path.clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path().clone())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
     b.h.update(|r, cx| r.show_board(first, cx));
     let mut b = b.restart(cx);
@@ -824,7 +824,7 @@ impl Rough {
             let sources: Vec<_> = b.board.items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
             let own = b.folder().unwrap_or_default();
-            for s in sources.iter().filter(|s| !r.held(&s.path) && !r.boards.private()) {
+            for s in sources.iter().filter(|s| !r.lib.holds(&s.path) && !r.boards.private()) {
                 // What the library had may have left it since.
                 let copy = s.path.components().any(|c| c.as_os_str() == "boards" || c.as_os_str() == "away");
                 assert!(!copy || s.path.starts_with(&own), "{:?} is not in {own:?}\n{done}", s.path);
@@ -875,7 +875,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(h.wait_for(|r| (!r.ingest.indexing && !r.browser.shown.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown.is_empty()).then_some(())).is_some());
         h.keys("g");
         let dir = h.read(|r| r.lib.sources()[0].path.clone());
         let mut b = Rough {
@@ -905,7 +905,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             b.h.update(|r, cx| r.on_board(|b| b.board.redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
-        let private = b.h.read(|r| r.saver.private);
+        let private = b.h.read(|r| r.saver.private());
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
         let b = if private {
             b

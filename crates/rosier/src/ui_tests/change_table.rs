@@ -67,7 +67,7 @@ fn is_of_its_file(r: &Rosier) {
     };
     let ours = |i: &EntryIx| r.lib.entries()[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
     for i in r.lib.entries().numbers().filter(ours) {
-        if let Some(image) = r.pictures.thumbs.get(i) {
+        if let Some(image) = r.pictures.grid().get(i) {
             same("the tile", nr(i.row()), image);
         }
     }
@@ -117,7 +117,7 @@ fn open_after_a_change(cx: &mut TestAppContext, dir: TempDir) -> Harness {
     let mut h = Harness::begin_in(cx, dir, Vec::new());
     h.cx.run_until_parked();
     drop(open_library);
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, _| r.test_gates.clear());
     drop(open_pictures);
     h
@@ -138,7 +138,8 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         let mut h = Harness::open_in(cx, dir, vec![src]);
         let trip = trip.canonicalize().unwrap();
         assert!(
-            h.wait_for(|r| (!r.ingest.indexing && r.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some()
+            h.wait_for(|r| (!r.ingest.is_reading() && r.lib.find(&trip.join("f.jpg")).is_some()).then_some(()))
+                .is_some()
         );
         h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
         let c = h.read(|r| r.lib.find(&trip.join("c.jpg"))).unwrap();
@@ -159,7 +160,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
                 r.rescan(cx);
             });
         }
-        assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
         // What the change has read again. In the library the panes wait to be looked at.
         let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
         let all_read = |r: &Rosier| r.screen != Screen::Split || r.viewer.panes.iter().all(is_read);
@@ -324,7 +325,8 @@ fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
         }
         h.update(|r, cx| r.rescan(cx));
         assert!(
-            h.wait_for(|r| (!r.ingest.indexing && r.lib.entries().named("c.dng").is_some()).then_some(())).is_some()
+            h.wait_for(|r| (!r.ingest.is_reading() && r.lib.entries().named("c.dng").is_some()).then_some(()))
+                .is_some()
         );
         mark(h, dir);
         play(h, 0, &dir.join("c.jpg"));

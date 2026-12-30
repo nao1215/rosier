@@ -9,39 +9,12 @@ pub(crate) fn pinch_factor(delta: f32) -> f32 {
     (1.0 + delta).clamp(0.5, 2.0)
 }
 
-/// Whole wheel notches in `delta`, up (away from the user) positive.
-///
-/// A mouse wheel reports lines, one notch each. A touchpad reports pixels,
-/// which add up in `rest` until they make a notch, so a light swipe does not
-/// skip several items.
-pub(super) fn notches(rest: &mut f32, delta: &gpui::ScrollDelta) -> i32 {
-    match delta {
-        gpui::ScrollDelta::Lines(p) => {
-            *rest = 0.0;
-            if p.y > 0.0 {
-                1
-            } else if p.y < 0.0 {
-                -1
-            } else {
-                0
-            }
-        }
-        gpui::ScrollDelta::Pixels(p) => {
-            *rest += f32::from(p.y);
-            let n = (*rest / WHEEL_NOTCH_PX).trunc();
-            *rest -= n * WHEEL_NOTCH_PX;
-            n as i32
-        }
-    }
-}
-
 /// How far one line of the wheel scrolls a column of pages, in layout pixels. A
 /// notch is three lines on Linux and Windows, so 120 px, about what a browser
 /// scrolls.
 const STRIP_LINE_PX: f32 = 40.0;
 
-/// Touchpad travel that counts as one wheel notch.
-const WHEEL_NOTCH_PX: f32 = 60.0;
+use crate::input::WHEEL_NOTCH_PX;
 
 /// How much larger `delta` makes what a notch of the wheel makes `by` times larger. A
 /// touchpad's many small moves make it as much as one long one.
@@ -78,7 +51,7 @@ impl Rosier {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
-            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.window.titlebar_h);
+            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.window.titlebar_h());
             self.zoom_pane(ix, factor, at, cx);
         }
     }

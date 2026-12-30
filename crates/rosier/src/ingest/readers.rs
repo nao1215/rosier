@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::{Order, Rosier};
+use crate::app::{Order, Rosier};
 use crate::library::{KindFilter, SortBy};
 use crate::{db, thumb};
 use rosier_media::media::{Entry, Kind, Version};
@@ -151,16 +151,16 @@ fn not_here(e: &Entry) -> bool {
 std::thread_local! { static ONLINE: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) }; }
 
 /// What is under way of the reading here, and what of it failed.
-pub(crate) struct Readers {
+pub(super) struct Readers {
     /// Lengths of videos are being read, dates taken, shapes, and counts of
     /// pages.
-    pub(crate) lengths: bool,
-    pub(crate) taken: bool,
-    pub(crate) shapes: bool,
-    pub(crate) pages: bool,
+    pub(super) lengths: bool,
+    pub(super) taken: bool,
+    pub(super) shapes: bool,
+    pub(super) pages: bool,
     /// How many pictures are still to be looked in for a prompt, while prompts
     /// are read or deleted, one of these at a time.
-    pub(crate) prompts: Option<usize>,
+    pub(super) prompts: Option<usize>,
     /// The prompts kept in the database were read, or are being.
     prompts_loaded: bool,
     /// The prompts kept in the database are to be deleted.
@@ -169,13 +169,13 @@ pub(crate) struct Readers {
     /// under way then gives nothing and writes nothing.
     prompts_turn: Arc<AtomicU32>,
     /// How many files' shapes are still to be read for the orientation filter.
-    pub(crate) sizes: Option<usize>,
+    pub(super) sizes: Option<usize>,
     /// The kind of file they are read of, and what stops the reading.
     size_reader: Option<(KindFilter, Arc<AtomicBool>)>,
     /// When the files were last listed as shapes came in, and how long to wait
     /// with the next time.
     sizes_listed: Option<(Instant, Duration)>,
-    pub(crate) failed: Failed,
+    pub(super) failed: Failed,
 }
 
 impl Default for Readers {
@@ -201,7 +201,7 @@ impl Default for Readers {
 
 /// What is read of a file that can fail for good.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(crate) enum Part {
+enum Part {
     Length,
     Pages,
     Size,
@@ -210,7 +210,7 @@ pub(crate) enum Part {
 /// The files something could not be read of, so that they are not tried over
 /// and over.
 #[derive(Default)]
-pub(crate) struct Failed {
+pub(super) struct Failed {
     /// Those that could not be opened, as with their drive out.
     away: HashSet<i64>,
     /// Those that opened and did not say it, as they were then.
@@ -229,7 +229,7 @@ impl Failed {
     }
 
     /// Whether `part` of `e` is still to be read.
-    pub(crate) fn to_read(&self, part: Part, e: &Entry) -> bool {
+    fn to_read(&self, part: Part, e: &Entry) -> bool {
         !self.is_away(e) && self.broken.get(&(part, e.id)).is_none_or(|v| !v.same_as(e.version()))
     }
 
@@ -240,6 +240,49 @@ impl Failed {
     /// Has those that were away tried again. Returns whether there were any.
     pub(super) fn try_away_again(&mut self) -> bool {
         !std::mem::take(&mut self.away).is_empty()
+    }
+}
+
+impl crate::app::Ingest {
+    /// How many pictures are still to be looked in for a prompt, while that is done.
+    pub(crate) fn prompts_left(&self) -> Option<usize> {
+        self.reading.prompts
+    }
+
+    /// How many shapes are still to be read for the orientation filter, while that is done.
+    pub(crate) fn sizes_left(&self) -> Option<usize> {
+        self.reading.sizes
+    }
+
+    /// Has the files that were away read again. Returns whether there were any.
+    pub(crate) fn try_away_again(&mut self) -> bool {
+        self.reading.failed.try_away_again()
+    }
+
+    /// What is being read, for the E2E tests.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn busy_with(&self) -> [(bool, &'static str); 7] {
+        let r = &self.reading;
+        [
+            (self.indexing, "indexing"),
+            (self.looks_at_drops(), "what was dropped"),
+            (r.lengths, "video lengths"),
+            (r.taken, "dates taken"),
+            (r.prompts.is_some(), "prompts"),
+            (r.shapes, "picture sizes"),
+            (r.pages, "book pages"),
+        ]
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reads(&self, what: &str) -> bool {
+        self.busy_with().iter().any(|(on, name)| *on && *name == what)
+    }
+
+    /// Whether the length of the video `e` is still to be read.
+    #[cfg(test)]
+    pub(crate) fn wants_length(&self, e: &Entry) -> bool {
+        self.reading.failed.to_read(Part::Length, e)
     }
 }
 
@@ -290,7 +333,7 @@ impl Rosier {
         }
         log::info!("lengths: reading {} video(s)", todo.len());
         self.ingest.reading.lengths = true;
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
         let (one_tx, one_rx) = async_channel::unbounded::<(Entry, Result<f64, bool>)>();
         // A few at a time: each waits mostly on its helper process. Fewer
@@ -405,7 +448,7 @@ impl Rosier {
     /// Reads, in the background, when each picture not seen before was
     /// taken, a batch at a time, and keeps it in the database. Sorting by
     /// date taken picks the dates up as they come.
-    pub(super) fn read_taken(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn read_taken(&mut self, cx: &mut Context<Self>) {
         if self.ingest.reading.taken {
             return;
         }
@@ -415,7 +458,7 @@ impl Rosier {
             return;
         }
         self.ingest.reading.taken = true;
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
@@ -478,7 +521,7 @@ impl Rosier {
     /// in yet, a batch at a time. The matches show as they come. With the
     /// setting off it deletes those kept, if that is still to be done. Only one
     /// of these runs at a time, and it calls this again at its end.
-    pub(super) fn read_prompts(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn read_prompts(&mut self, cx: &mut Context<Self>) {
         if self.ingest.reading.prompts.is_some() || !self.ingest.loaded {
             return;
         }
@@ -498,10 +541,10 @@ impl Rosier {
         }
         self.ingest.reading.prompts = Some(0);
         // What was searched for in private mode is kept nowhere, nor after it.
-        let private = self.saver.private;
+        let private = self.saver.private();
         let turn = self.ingest.reading.prompts_turn.load(Relaxed);
         let turns = self.ingest.reading.prompts_turn.clone();
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             if load {
                 let path = path.clone();
@@ -527,7 +570,7 @@ impl Rosier {
                     cx.notify();
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
-                    let keep = |e: &Entry| !private && !this.saver.private && !this.in_private_source(&e.path);
+                    let keep = |e: &Entry| !private && !this.saver.private() && !this.in_private_source(&e.path);
                     (this.ingest.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
@@ -613,7 +656,7 @@ impl Rosier {
     fn forget_prompts(&mut self, cx: &mut Context<Self>) {
         self.ingest.reading.prompts = Some(0);
         self.ingest.reading.prompts_to_forget = false;
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
             this.ingest.reading.prompts = None;
             match gone {
@@ -643,7 +686,7 @@ impl Rosier {
     ///
     /// Thumbnails arriving one per frame each packed 200,000 tiles on the UI
     /// thread.
-    pub(super) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
         let since = self.browser.packing.last.map_or(EVERY, |t| t.elapsed());
         if since >= EVERY {
@@ -677,7 +720,7 @@ impl Rosier {
             return;
         }
         self.ingest.reading.shapes = true;
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             // Packing 200,000 tiles again after every batch kept the UI
             // thread busy enough to double the time to the first screen:
@@ -746,7 +789,7 @@ impl Rosier {
         if self.ingest.reading.pages {
             return;
         }
-        let mut on_screen: Vec<EntryIx> = self.pictures.thumbs.visible.iter().copied().collect();
+        let mut on_screen: Vec<EntryIx> = self.pictures.grid().visible.iter().copied().collect();
         on_screen.sort_unstable();
         let todo: Vec<Entry> = on_screen
             .into_iter()
@@ -760,8 +803,8 @@ impl Rosier {
             return;
         }
         self.ingest.reading.pages = true;
-        let path = self.saver.db_path.clone();
-        let keep = !self.saver.private;
+        let path = self.saver.db_path().clone();
+        let keep = !self.saver.private();
         jobs::steps(cx, async move |this, cx| {
             let counted = read_and_keep_off(
                 cx,
@@ -799,7 +842,7 @@ impl Rosier {
     ///
     /// Threads of its own do it. Opening a file can take seconds, and what is
     /// saved as rosier quits waits for the shared ones.
-    pub(super) fn read_sizes(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn read_sizes(&mut self, cx: &mut Context<Self>) {
         // Another filter asks for other files.
         if let Some((kind, stop)) = &self.ingest.reading.size_reader {
             if *kind == self.browser.kind && self.browser.orientation != crate::library::Orientation::All {
@@ -838,7 +881,7 @@ impl Rosier {
             });
         }
         drop(tx);
-        let path = self.saver.db_path.clone();
+        let path = self.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 let mut values = vec![first];

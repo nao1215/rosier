@@ -24,9 +24,9 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
     std::fs::write(src.join("a.tif"), rosier_media::test_tiff::tiled_planar(8)).unwrap();
     picture(&src.join("b.png"), 32, 32, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.pictures.thumbs.pending == 0).then_some(())).is_some());
-    assert!(h.read(|r| r.pictures.thumbs.get(nr(0)).is_some() || r.pictures.thumbs.failed(nr(0))));
-    assert!(h.read(|r| r.pictures.thumbs.get(nr(1)).is_some()));
+    assert!(h.wait_for(|r| (r.pictures.grid().pending == 0).then_some(())).is_some());
+    assert!(h.read(|r| r.pictures.grid().get(nr(0)).is_some() || r.pictures.grid().failed(nr(0))));
+    assert!(h.read(|r| r.pictures.grid().get(nr(1)).is_some()));
     h.update(|r, cx| r.open(nr(0), cx));
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].frame.is_some() || r.viewer.panes[0].error.is_some()).then_some(()))
@@ -71,13 +71,13 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     );
     h.keys("left");
     // While folders are read it says so.
-    h.update(|r, _| r.ingest.indexing = true);
+    h.update(|r, _| r.ingest.begin_read());
     assert!(h.read(|r| r.status_meta().iter().any(|m| m == "Checking folders…")));
-    h.update(|r, _| r.ingest.indexing = false);
+    h.update(|r, _| r.ingest.end_read());
     // Thumbnails were made for every readable tile on screen.
     let (made, failed) = h.read(|r| {
-        let made = (0..11).filter(|&i| r.pictures.thumbs.get(nr(i)).is_some()).count();
-        let failed = (0..11).filter(|&i| r.pictures.thumbs.failed(nr(i))).count();
+        let made = (0..11).filter(|&i| r.pictures.grid().get(nr(i)).is_some()).count();
+        let failed = (0..11).filter(|&i| r.pictures.grid().failed(nr(i))).count();
         (made, failed)
     });
     assert_eq!((made, failed), (10, 1));
@@ -238,7 +238,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     assert_eq!(h.read(|r| (r.lib.rating(i), r.viewer.split())), (0, 1));
     assert_eq!(h.read(|r| r.browser.shown.len()), 1);
     // Saved: a fresh read of the database has them.
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let saved = h.wait_for(|_| {
         let r = crate::db::ratings(&crate::db::open(&db).ok()?).ok()?;
         (r.len() == 2).then_some(r)
@@ -329,10 +329,10 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     h.settle();
     let wanted = h.update(|r, _| {
         // Nothing made yet, nothing drawn: only what lies ahead is asked for.
-        drop(r.pictures.thumbs.clear());
-        r.pictures.thumbs.begin_frame();
+        drop(r.pictures.grid_mut().clear());
+        r.pictures.grid_mut().begin_frame();
         r.want_rows_ahead();
-        r.pictures.thumbs.wanted.iter().copied().collect::<Vec<_>>()
+        r.pictures.grid().wanted.iter().copied().collect::<Vec<_>>()
     });
     let (first, last, page) = h.read(|r| {
         let h = r.browser.cell_w;
@@ -361,12 +361,12 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 10, offset_in_item: px(0.0) }));
     h.settle();
     let (on_screen, wanted) = h.update(|r, _| {
-        drop(r.pictures.thumbs.clear());
-        r.pictures.thumbs.begin_frame();
+        drop(r.pictures.grid_mut().clear());
+        r.pictures.grid_mut().begin_frame();
         let first = r.browser.rows.rows[(r.browser.scroll_top() / r.browser.cell_w.max(1.0)).floor() as usize][0];
-        r.pictures.thumbs.saw(first);
+        r.pictures.saw(first);
         r.want_rows_ahead();
-        (first, r.pictures.thumbs.wanted.iter().copied().collect::<Vec<_>>())
+        (first, r.pictures.grid().wanted.iter().copied().collect::<Vec<_>>())
     });
     assert_eq!(wanted, vec![on_screen], "only the tile on screen is asked for");
 }
@@ -383,18 +383,18 @@ fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     let mut asked = |from: usize, to: usize| {
         h.update(|r, _| {
-            drop(r.pictures.thumbs.clear());
+            drop(r.pictures.grid_mut().clear());
             for row in [from.midpoint(from * 2 - to), from] {
                 r.browser.list.scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
                 r.want_rows_ahead();
             }
             // The frame drawn is of the rows before the key.
-            r.pictures.thumbs.begin_frame();
-            r.pictures.thumbs.saw(r.browser.rows.rows[from][0]);
+            r.pictures.grid_mut().begin_frame();
+            r.pictures.saw(r.browser.rows.rows[from][0]);
             r.browser.list.scroll_to(ListOffset { item_ix: to, offset_in_item: px(0.0) });
             r.want_rows_ahead();
             let mut rows: Vec<usize> =
-                r.pictures.thumbs.wanted.iter().map(|&i| r.browser.rows.row_of(i).unwrap()).collect();
+                r.pictures.grid().wanted.iter().map(|&i| r.browser.rows.row_of(i).unwrap()).collect();
             rows.dedup();
             let h = r.browser.cell_w.max(1.0);
             let screen = to..((r.browser.scroll_top() + r.browser.grid_h) / h).ceil() as usize;
@@ -421,11 +421,11 @@ fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     h.settle();
     let sent = h.update(|r, _| {
-        drop(r.pictures.thumbs.clear());
-        let (side, epoch) = (r.pictures.thumbs.side(), r.pictures.thumbs.ask().epoch);
+        drop(r.pictures.grid_mut().clear());
+        let (side, epoch) = (r.pictures.grid().side(), r.pictures.grid().ask().epoch);
         // In place of the pool's, which something else takes from too.
         let (tx, rx) = async_channel::unbounded();
-        r.pictures.thumbs_made = rx;
+        r.pictures.come_from(rx);
         for i in 0..40 {
             let image = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![255; 4] };
             tx.try_send(crate::thumbpool::Done { i: nr(i), side, epoch, image: Some(image) }).ok().unwrap();
@@ -435,7 +435,7 @@ fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
     h.update(|_, cx| cx.notify());
     h.settle();
     assert!(sent.is_empty(), "{} left", sent.len());
-    assert!(h.read(|r| (0..40).all(|i| r.pictures.thumbs.get(nr(i)).is_some())));
+    assert!(h.read(|r| (0..40).all(|i| r.pictures.grid().get(nr(i)).is_some())));
 }
 
 #[gpui::test]
@@ -622,7 +622,7 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
         });
         h.settle();
     }
-    let in_view = h.read(|r| r.pictures.thumbs.visible.clone());
+    let in_view = h.read(|r| r.pictures.grid().visible.clone());
     assert!(!in_view.contains(&first.unwrap()), "scrolled away from the selection");
     // Ctrl+F is not F. It goes to the search box and leaves the selection
     // where it is, and Esc on the empty box comes back.
@@ -731,12 +731,12 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     let i = h.read(|r| r.browser.selected.unwrap());
     let name = h.read(|r| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned());
     let said = crate::i18n::tf("note.unrated", &[("name", name)]);
-    h.update(|r, _| r.ingest.sync_note = None);
+    h.update(|r, _| *r.ingest.note_mut() = None);
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| r.ingest.sync_note.clone()), None, "no stars to take off: nothing said");
+    assert_eq!(h.read(|r| r.ingest.note().cloned()), None, "no stars to take off: nothing said");
     h.keys("ctrl-3 ctrl-0");
     assert_eq!(h.read(|r| r.lib.rating(i)), 0);
-    assert_eq!(h.read(|r| r.ingest.sync_note.clone()), Some(said.clone()));
+    assert_eq!(h.read(|r| r.ingest.note().cloned()), Some(said.clone()));
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("ctrl-2 ctrl-0");
@@ -798,7 +798,7 @@ fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
         cx.notify();
     });
     h.settle();
-    let y = h.read(|r| r.window.titlebar_h) + 81.0;
+    let y = h.read(|r| r.window.titlebar_h()) + 81.0;
     let opened = (0..40).map(|k| 100.0 + 8.0 * k as f32).find(|x| {
         h.update(|r, cx| {
             r.shell.top_more = true;
@@ -1081,7 +1081,8 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     std::fs::rename(&drive, &out).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries().is_empty()).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && r.lib.entries().is_empty()).then_some(()))
+            .is_some()
     );
     let dir = h.close();
     std::fs::rename(&out, &drive).unwrap();
@@ -1119,7 +1120,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
         r.probe_durations(cx);
         r.count_pages(cx);
     });
-    let idle = |r: &Rosier| (!r.ingest.reading.lengths && !r.ingest.reading.pages).then_some(());
+    let idle = |r: &Rosier| (!r.ingest.reads("video lengths") && !r.ingest.reads("book pages")).then_some(());
     assert!(h.wait_for(idle).is_some());
     assert!(h.read(|r| known(r).is_none()));
     assert!(h.wait_for(|_| std::fs::rename(&away, &dir).ok()).is_some());

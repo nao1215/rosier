@@ -10,7 +10,7 @@ use super::Rosier;
 use crate::folder_colors::{self, Change, Color};
 use crate::i18n;
 use crate::jobs;
-use crate::watch::{self, Changed};
+use crate::watch::Changed;
 
 /// A folder, and what saves the change to its colors. The color writer runs it.
 pub(crate) type ColorSave = (PathBuf, Box<dyn FnOnce() -> anyhow::Result<()> + Send>);
@@ -49,7 +49,7 @@ impl FolderMenu {
 }
 
 /// The colors being read and saved.
-pub(super) struct Colors {
+pub(crate) struct Colors {
     /// The folders whose colors are being read in the background.
     reading: Option<HashSet<PathBuf>>,
     /// The folders to read after those.
@@ -62,7 +62,7 @@ pub(super) struct Colors {
 }
 
 impl Colors {
-    pub(super) fn new(writer: async_channel::Sender<ColorSave>) -> Self {
+    pub(crate) fn new(writer: async_channel::Sender<ColorSave>) -> Self {
         Self { reading: None, queued: HashSet::new(), writer, saving: 0 }
     }
 }
@@ -82,10 +82,10 @@ impl Rosier {
 
     /// Reads the colors of the folders new to the sidebar, and forgets
     /// those of the folders that left it.
-    pub(super) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
-        if !self.ingest.loaded {
+        if !self.ingest.is_loaded() {
             return;
         }
         let listed: HashSet<PathBuf> = self.sidebar_folders().cloned().collect();
@@ -113,7 +113,7 @@ impl Rosier {
     ///
     /// It reads those of the changed folders, or of every folder when the
     /// watcher cannot say where.
-    pub(super) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
+    pub(crate) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
         match changed {
             Changed::Paths(paths) => self.reread_folder_colors(paths, cx),
             Changed::Unknown => self.read_folder_colors(cx),
@@ -131,12 +131,12 @@ impl Rosier {
             return;
         }
         self.browser.colors.reading = Some(folders.iter().cloned().collect());
-        let db = self.saver.db_path.clone();
+        let db = self.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
             // watch is asked for here, as a load starts it after this pass.
-            let watch_ready = this.update(cx, |this, _| this.ingest.watch.as_ref().map(watch::Watch::ready));
+            let watch_ready = this.update(cx, |this, _| this.ingest.watch_ready());
             if let Ok(Some(ready)) = watch_ready {
                 let _ = ready.recv().await;
             }
@@ -161,7 +161,7 @@ impl Rosier {
     /// Starts the one writer of folder colors. It runs apart from the view,
     /// so a change given to it is made even when the window closes first,
     /// and quitting waits for it as for the marks (a few seconds at most).
-    pub(super) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
+    pub(crate) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
         let (tx, rx) = async_channel::unbounded::<ColorSave>();
         let (saved_tx, saved_rx) = async_channel::unbounded::<(PathBuf, anyhow::Result<()>)>();
         let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
@@ -185,7 +185,7 @@ impl Rosier {
     /// asked for before it. When it cannot be saved, the status bar says so and
     /// the folder keeps the colors it had.
     pub(crate) fn change_folder_colors(&mut self, dir: PathBuf, change: Change, cx: &mut Context<Self>) {
-        let save = folder_colors::change(&self.saver.db_path, &dir, change);
+        let save = folder_colors::change(self.saver.db_path(), &dir, change);
         if self.browser.colors.writer.try_send((dir, Box::new(save))).is_ok() {
             self.browser.colors.saving += 1;
             cx.notify();

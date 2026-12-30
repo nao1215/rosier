@@ -37,7 +37,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
 fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources()[0].path.join("broken.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].error.is_some().then_some(())).is_some());
     picture(&path, 77, 55, 200);
@@ -109,7 +109,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     // Zoomed with the pointer at the pane's center, the center stays put:
     // the pointer is in window coordinates, below rosier's title bar.
     h.update(|r, _| r.viewer.panes[0].reset_view());
-    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes[0].rect, r.window.titlebar_h));
+    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes[0].rect, r.window.titlebar_h()));
     let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
     h.cx.simulate_mouse_move(center, None, Modifiers::none());
     h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, shortcut_mods()) });
@@ -136,7 +136,7 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(full(&mut h, (80, 40)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (40, 80)), "turned a quarter");
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
     // Written by the one writer of marks, a moment later.
     let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
@@ -284,7 +284,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
         cx.notify();
     });
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].rect);
-    let at = point(px(x + w / 2.0), px(h.read(|r| r.window.titlebar_h) + y + ph * 0.6));
+    let at = point(px(x + w / 2.0), px(h.read(|r| r.window.titlebar_h()) + y + ph * 0.6));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.focused), 1);
@@ -300,7 +300,7 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
-    let y = h.read(|r| r.window.titlebar_h) + 30.0;
+    let y = h.read(|r| r.window.titlebar_h()) + 30.0;
     h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
     let at = |h: &mut Harness, open: fn(&Rosier) -> bool| {
         (0..60)
@@ -454,7 +454,7 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
@@ -705,7 +705,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         picture(&other.join(format!("other_{i}.png")), 30, 30, i);
     }
     h.update(|r, cx| r.folders_picked(vec![other], cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, cx| {
         let theirs =
             |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
@@ -719,15 +719,15 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     // One of them is gone from the list before the folder is.
     std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 3 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 3 && !r.ingest.is_reading()).then_some(())).is_some());
     let id = h.read(|r| r.lib.sources().iter().find(|s| s.path != src).unwrap().id);
     h.update(|r, cx| r.remove_source(id, cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n && !r.ingest.is_reading()).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
     }
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.is_reading()).then_some(())).is_some());
     for i in 0..n + 4 {
         let marks = h.read(|r| (r.lib.is_favorite(nr(i)), r.lib.rating(nr(i)), r.lib.is_hidden(nr(i))));
         assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
@@ -739,14 +739,14 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (source, item) = h.read(|r| (r.lib.sources()[0].id, r.lib.entries()[nr(0)].id));
-    let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
-        r.saver.unsaved.watch.insert(item, crate::db::Watch::default());
+        r.saver.places_mut().insert(item, crate::db::Watch::default());
         r.remove_source(source, cx);
     });
-    assert!(h.wait_for(|r| r.ingest.sync_note.as_ref().map(|_| ())).is_some(), "the failure is said");
-    assert!(h.read(|r| r.saver.unsaved.watch.contains_key(&item)));
+    assert!(h.wait_for(|r| r.ingest.note().map(|_| ())).is_some(), "the failure is said");
+    assert!(h.read(|r| r.saver.places().contains_key(&item)));
 }
 
 #[gpui::test]
@@ -1212,8 +1212,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let named =
-        |h: &mut Harness| (h.read(|r| r.title().map(|(name, _)| name)), h.read(|r| r.window.window_name.clone()));
+    let named = |h: &mut Harness| (h.read(|r| r.title().map(|(name, _)| name)), h.read(|r| r.window.name().clone()));
     assert_eq!(named(&mut h), (None, "Rosier".into()), "the library");
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
@@ -1574,7 +1573,8 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
     // Before anything is decoded for a larger one.
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries().len() == 2).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && r.lib.entries().len() == 2).then_some(()))
+            .is_some()
     );
     h.keys("home enter");
     assert!(h.wait_frame(0));
@@ -1605,7 +1605,8 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && !r.lib.entries().is_empty()).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && !r.lib.entries().is_empty()).then_some(()))
+            .is_some()
     );
     h.keys("home enter");
     assert!(h.wait_frame(0));
@@ -1654,7 +1655,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
-        assert!(h.wait_for(|r| (!r.ingest.indexing && !r.browser.shown.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown.is_empty()).then_some(())).is_some());
         let i = h.read(|r| r.lib.find(&path).unwrap());
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.settle();
@@ -1791,7 +1792,7 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
@@ -1882,7 +1883,7 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     bytes.splice(2..2, [&[0xff, 0xe1][..], &len, told].concat());
     std::fs::write(&wide, bytes).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&wide).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&wide).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let round = |r: &Rosier| r.viewer.panes[0].around.mode.is_some().then_some(());
     assert!(h.wait_for(round).is_some(), "it is no panorama");

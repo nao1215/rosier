@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{KindFilter, Scope};
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
 use rosier_media::media::Kind;
+
+mod ui;
 
 /// Scenes that play one after another.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,14 +33,36 @@ impl Listed {
 
 #[derive(Default)]
 pub(crate) struct Scenes {
-    pub(crate) lists: Vec<Listed>,
+    lists: Vec<Listed>,
     /// Those the pane opened next plays.
-    pub(super) opening: Option<Playing>,
+    opening: Option<Playing>,
     /// The tile the keys are on, and whether it moved since it was drawn.
-    pub(crate) at: Option<usize>,
-    pub(crate) at_moved: bool,
-    pub(crate) cols: usize,
-    pub(crate) scroll: gpui::ScrollHandle,
+    at: Option<usize>,
+    at_moved: bool,
+    cols: usize,
+    scroll: gpui::ScrollHandle,
+}
+
+impl Scenes {
+    /// Those the pane opened now plays, if a list of them was chosen for it.
+    pub(crate) fn take_opening(&mut self) -> Option<Playing> {
+        self.opening.take()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lists(&self) -> &[Listed] {
+        &self.lists
+    }
+
+    #[cfg(test)]
+    pub(crate) fn at(&self) -> Option<usize> {
+        self.at
+    }
+
+    #[cfg(test)]
+    pub(crate) fn put_at(&mut self, at: Option<usize>) {
+        self.at = at;
+    }
 }
 
 impl Rosier {
@@ -52,7 +76,7 @@ impl Rosier {
 
     /// The lists as they are now.
     pub(crate) fn scene_lists(&self) -> Vec<Listed> {
-        let on = !self.saver.private && matches!(self.browser.kind, KindFilter::All | KindFilter::Videos);
+        let on = !self.saver.private() && matches!(self.browser.kind, KindFilter::All | KindFilter::Videos);
         let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();

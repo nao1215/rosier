@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
@@ -72,7 +72,7 @@ impl Opening {
 }
 
 impl Dropped {
-    pub(super) fn look(paths: &[PathBuf]) -> Self {
+    pub(crate) fn look(paths: &[PathBuf]) -> Self {
         let folders_as_given: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let dirs = folders_as_given.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect();
         let files = given_files(paths);
@@ -98,9 +98,9 @@ impl Rosier {
 
     /// Takes the view and the settings of the last session. Its panes open once
     /// the library is read.
-    pub(super) fn take_last_session(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = Session::load(&session::file(&self.saver.db_path), self.session()) {
-            self.saver.saved_session = s.to_text();
+    pub(crate) fn take_last_session(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = Session::load(&session::file(self.saver.db_path()), self.session()) {
+            self.saver.session_was(s.to_text());
             self.apply_view(&s);
             let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
             if s.in_player {
@@ -112,7 +112,7 @@ impl Rosier {
 
     /// Notes the files given on the command line, or that what was given is not
     /// there.
-    pub(super) fn take_given(&mut self, initial: &[PathBuf]) {
+    pub(crate) fn take_given(&mut self, initial: &[PathBuf]) {
         // A file on the command line (a double-click) opens in the viewer
         // once its folder is indexed, instead of the last session's panes.
         let files = given_files(initial);
@@ -142,7 +142,7 @@ impl Rosier {
     /// The rest of its folder comes with the library. Waiting for the database
     /// and the folder's list first cost one or two frames. A book in the
     /// library waits for it all the same, to open where it was left.
-    pub(super) fn show_early(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn show_early(&mut self, cx: &mut Context<Self>) {
         // Several files wait for the list of them.
         let (Some(early), Some([file])) = (&self.viewer.early, self.ingest.opening.first().map(|o| o.files.as_slice()))
         else {
@@ -173,6 +173,17 @@ impl Rosier {
         self.look_at_dropped(paths, None, true, cx);
     }
 
+    /// Opens the files given that the library has now.
+    pub(crate) fn open_ready(&mut self, cx: &mut Context<Self>) {
+        // Each in its own pane, and the one given last has the keys.
+        for o in self.ingest.take_ready(&self.lib) {
+            if let Some(files) = o.found(&self.lib) {
+                self.viewer.compare(o.compared);
+                self.play_files(o.pane.min(self.viewer.panes.len() - 1), files, o.several, cx);
+            }
+        }
+    }
+
     /// Takes files or folders dropped on the window, or on pane `pane`, once the disk has said
     /// what they are. A drive that is asleep or gone takes a while to.
     pub(crate) fn dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, cx: &mut Context<Self>) {
@@ -181,9 +192,8 @@ impl Rosier {
 
     /// `dropped`. `given` by the system, a file opens from the first screen too.
     fn look_at_dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Self>) {
-        let (paths, private) = (paths.to_vec(), self.saver.private);
-        self.input.drops += 1;
-        let id = self.input.drops;
+        let (paths, private) = (paths.to_vec(), self.saver.private());
+        let id = self.input.next_drop();
         self.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.viewer.focused), id));
         jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
             let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
@@ -194,7 +204,7 @@ impl Rosier {
                 this.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
             }
             // Dropped in private mode, it is not for what comes after that.
-            if private && !this.saver.private {
+            if private && !this.saver.private() {
                 return;
             }
             // The first screen asks for folders. A file opens all the same, as one
@@ -221,7 +231,7 @@ impl Rosier {
     /// video or book opens in `pane` or the focused one. One from outside the
     /// library opens with its folder, which is only looked at (see `looked`).
     /// Without `show` a folder is only added.
-    pub(super) fn take_dropped(&mut self, dropped: Dropped, pane: Option<usize>, show: bool, cx: &mut Context<Self>) {
+    pub(crate) fn take_dropped(&mut self, dropped: Dropped, pane: Option<usize>, show: bool, cx: &mut Context<Self>) {
         // The first screen lists the folders to add, in the order dropped
         // (the list leaves out repeats). It takes folders only. A picture
         // dropped there brought in its whole folder, more than was chosen.
@@ -238,7 +248,7 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.lib.sources().iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
-            if self.saver.private { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
+            if self.saver.private() { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
         };
         let add: Vec<PathBuf> = dirs.iter().filter(|d| !stays_out(d)).cloned().collect();
         // A file the library has not seen: one outside it is looked at, one
@@ -248,8 +258,8 @@ impl Rosier {
         // What a folder only looked at holds leaves nothing on the disk, if that was
         // in private mode.
         let folders: Vec<PathBuf> =
-            files.iter().filter(|f| !self.held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
-        if self.saver.private {
+            files.iter().filter(|f| !self.lib.holds(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
+        if self.saver.private() {
             self.ingest.private_files.give(folders, &files);
         } else {
             self.ingest.private_files.give_in_public(&folders, &files);
@@ -288,7 +298,7 @@ impl Rosier {
         }
         // In private mode a drop leaves no trace: what it added to the
         // library is forgotten when rosier quits.
-        if self.saver.private {
+        if self.saver.private() {
             self.ingest.private_files.add(&add);
         } else {
             self.ingest.private_files.keep(add.clone());
@@ -301,6 +311,38 @@ impl Rosier {
 }
 
 impl crate::app::Ingest {
+    /// Something was chosen for pane `ix`, in place of files that wait to open there. Files from
+    /// `outside` leave what was dropped there later and is still looked at.
+    pub(crate) fn chosen_in(&mut self, ix: usize, outside: bool) {
+        self.opening.retain(|o| o.pane != ix || outside && o.looking.is_some());
+    }
+
+    /// Pane `ix` took the place of the first.
+    pub(crate) fn first_is_now(&mut self, ix: usize) {
+        self.opening.retain(|o| o.pane != 0);
+        self.opening.iter_mut().filter(|o| o.pane == ix).for_each(|o| o.pane = 0);
+    }
+
+    /// The panes are other ones: `now` says which place each has, if any.
+    pub(crate) fn panes_are_now(&mut self, now: impl Fn(usize) -> Option<usize>) {
+        self.opening.retain_mut(|o| now(o.pane).inspect(|ix| o.pane = *ix).is_some());
+    }
+
+    /// No file given until now opens any more.
+    pub(crate) fn forget_given(&mut self) {
+        self.opening.clear();
+    }
+
+    /// Whether a file that waits is to be compared with one of the board.
+    pub(crate) fn compares(&self) -> bool {
+        self.opening.iter().any(|o| o.compared.is_some())
+    }
+
+    /// Whether `lib` has files that wait.
+    pub(crate) fn some_ready(&self, lib: &Library) -> bool {
+        self.opening.iter().any(|o| o.found(lib).is_some())
+    }
+
     /// Whether the disk is still asked about something that was dropped.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn looks_at_drops(&self) -> bool {

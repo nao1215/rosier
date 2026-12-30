@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::jobs;
 use crate::library::{Fresh, Index, Looked, Scope, Snapshot, Subfolders};
 use crate::{db, i18n, watch};
@@ -163,7 +163,7 @@ fn index_error(e: &anyhow::Error) -> String {
 }
 
 /// The library folders, but for those another rosier shows in private mode.
-pub(super) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
+pub(crate) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) -> anyhow::Result<Vec<db::Source>> {
     let mut sources = db::sources(conn)?;
     sources.retain(|s| !elsewhere.iter().any(|d| s.path.starts_with(d)));
     Ok(sources)
@@ -176,7 +176,7 @@ impl Rosier {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
-    pub(super) fn leave_gone_folder(&mut self) {
+    pub(crate) fn leave_gone_folder(&mut self) {
         let Scope::Folder(dir) = &self.browser.scope else { return };
         // While the library is being read its list is not whole yet.
         if !self.ingest.loaded || self.lib.holds_folder(dir) {
@@ -198,7 +198,7 @@ impl Rosier {
 
     /// Registers `add` as sources, shows the indexed files right away, then
     /// rescans every source in the background.
-    pub(super) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(crate) fn load_library(&mut self, add: Vec<PathBuf>, cx: &mut Context<Self>) {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
         let files: Vec<Vec<PathBuf>> =
@@ -211,7 +211,7 @@ impl Rosier {
         let gate = self.gate_once("library");
         let saved = self.lib.read_started().then(|| self.saver.saved());
         let read = Reading {
-            db_path: self.saver.db_path.clone(),
+            db_path: self.saver.db_path().clone(),
             add,
             own: self.ingest.private_files.added().to_vec(),
             own_tags: self.browser.tagging.private.clone(),
@@ -293,7 +293,7 @@ impl Rosier {
 
     /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
-    pub(super) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
+    pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
             .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags().of(e.id)))
@@ -301,7 +301,7 @@ impl Rosier {
     }
 
     /// Gives the library's own files the `marks` made before they were in it.
-    pub(super) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Self>) {
+    pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Self>) {
         for (file, stars, favorite, tags) in marks {
             let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries()[i].id)) else {
                 continue;
@@ -404,7 +404,7 @@ impl Rosier {
 
     /// Starts watching the sources afresh. Folders the last watch found
     /// left as empty mount points stay away while they still are.
-    pub(super) fn watch_again(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn watch_again(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources().iter().map(|s| s.path.clone()).collect();
         let away = self.ingest.watch.take().map_or_default(|w| w.away().dirs());
         if dirs.is_empty() {

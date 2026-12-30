@@ -13,7 +13,7 @@ pub(crate) struct OnScreen {
     side_by_side: bool,
     /// The dialogs and menus that are open.
     open: [bool; 12],
-    settings: Option<crate::ui_settings::Shown>,
+    settings: Option<crate::shell::settings::Shown>,
     /// The rows of the recently opened.
     recent: usize,
 }
@@ -49,7 +49,7 @@ impl Rosier {
     /// It fell on what came up there. A double click on "Choose from library"
     /// also opened the tile in the middle of the library, and one on a menu's
     /// row made the pane under the menu full screen.
-    pub(super) fn second_press(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
+    pub(crate) fn second_press(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
         let view = cx.entity().downgrade();
         crate::ui::on_window(move |window| {
             window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
@@ -59,10 +59,9 @@ impl Rosier {
                 let dropped = view.update(app, |this, _| {
                     if ev.click_count < 2 {
                         this.viewer.forget_recent_click();
-                        this.input.pressed_on = Some(this.on_screen());
+                        this.input.click_begins(this.on_screen());
                     }
-                    ev.click_count >= 2
-                        && this.input.pressed_on.as_ref().is_some_and(|before| *before != this.on_screen())
+                    ev.click_count >= 2 && this.input.began_elsewhere(&this.on_screen())
                 });
                 if dropped.unwrap_or(false) {
                     app.stop_propagation();

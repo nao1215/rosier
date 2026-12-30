@@ -1,0 +1,172 @@
+//! Where the user stopped watching and reading, until it is saved.
+
+use std::collections::{HashMap, HashSet};
+
+use super::Saver;
+use crate::app::marks::{only_looked_into, plays_listed};
+use crate::db;
+use crate::library::Library;
+use crate::pane::Pane;
+
+/// Whether item `id`, taken off Continue watching at a place kept in `dropped`,
+/// still stands there at `at`, not `apart` from it (a second, or half a page).
+///
+/// Its place is not noted again while it does. Once it moved on, it counts
+/// again and the kept place is let go.
+fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apart: f64) -> bool {
+    let Some(id) = id else { return false };
+    let Some(&kept) = dropped.get(&id) else { return false };
+    if (at - kept).abs() < apart {
+        return true;
+    }
+    dropped.remove(&id);
+    false
+}
+
+/// Notes in `lib` where the video in pane `p` is now, `pos` of `dur` seconds
+/// in, and gives the item and place to save.
+///
+/// None when nothing is to be saved. That is so while it stands where it was
+/// noted last (paused, as another rosier may have saved a later place since) or where it was
+/// taken off Continue watching (`dropped`) or left in private mode, while it reads 0 on its way to the
+/// point it resumes at (which must not wipe that point), and when the file was
+/// written over while the old one plays on (see `plays_listed`).
+fn note_place(
+    lib: &mut Library,
+    dropped: &mut HashMap<i64, f64>,
+    p: &mut Pane,
+    (pos, dur): (f64, f64),
+    now: i64,
+) -> Option<(i64, db::Watch)> {
+    let finished = p.video_finished(pos, dur);
+    let i = p.current().filter(|&i| {
+        (pos > crate::pane::START || p.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
+    })?;
+    if only_looked_into(lib, p, i) {
+        return None;
+    }
+    if !p.noted.is_at(pos, finished) || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0) {
+        return None;
+    }
+    lib.record(i, pos, dur, finished, now)
+}
+
+/// Watching and reading not saved yet.
+#[derive(Default)]
+pub(super) struct Unsaved {
+    /// Places in videos and books, by item id.
+    watch: HashMap<i64, db::Watch>,
+    /// Videos whose watch profile changed.
+    heat: HashSet<i64>,
+    /// Videos and books taken off Continue watching while a pane holds
+    /// them, by item id, with where they stood (seconds, or the book's
+    /// page). Their place is not noted again until they move on from there.
+    dropped: HashMap<i64, f64>,
+}
+
+impl Unsaved {
+    /// Adds what was `noted`. A file seen to its end since the last save stays finished, wherever
+    /// it is now.
+    fn note(&mut self, noted: Option<(i64, db::Watch)>) {
+        let Some((id, w)) = noted else { return };
+        let finished = w.finished || self.watch.get(&id).is_some_and(|w| w.finished);
+        self.watch.insert(id, db::Watch { finished, ..w });
+    }
+
+    /// Forgets everything about the files `ids`.
+    fn forget(&mut self, ids: &HashSet<i64>) {
+        self.watch.retain(|id, _| !ids.contains(id));
+        self.heat.retain(|id| !ids.contains(id));
+        self.dropped.retain(|id, _| !ids.contains(id));
+    }
+}
+
+impl Saver {
+    /// Takes note of where the video in pane `p` is, `at` of its length (see `note_place`).
+    pub(crate) fn note_video(&mut self, lib: &mut Library, p: &mut Pane, at: (f64, f64), now: i64) {
+        let noted = note_place(lib, &mut self.unsaved.dropped, p, at, now);
+        self.unsaved.note(noted);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn note_any(&mut self, noted: Option<(i64, db::Watch)>) {
+        self.unsaved.note(noted);
+    }
+
+    /// Takes note of a place, to be saved.
+    pub(crate) fn note(&mut self, noted: (i64, db::Watch)) {
+        self.unsaved.note(Some(noted));
+    }
+
+    /// Takes note that more of the video `id` was watched.
+    pub(crate) fn note_watched(&mut self, id: i64) {
+        self.unsaved.heat.insert(id);
+    }
+
+    /// Whether item `id` still stands where it was taken off Continue watching (see
+    /// `still_dropped`).
+    pub(crate) fn still_dropped(&mut self, id: Option<i64>, at: f64, apart: f64) -> bool {
+        still_dropped(&mut self.unsaved.dropped, id, at, apart)
+    }
+
+    /// Item `id` was taken off Continue watching where a pane holds it, `at`.
+    pub(crate) fn dropped_at(&mut self, id: i64, at: f64) {
+        self.unsaved.dropped.insert(id, at);
+    }
+
+    /// The places and the videos watched since the last save.
+    pub(crate) fn take_places(&mut self) -> (HashMap<i64, db::Watch>, HashSet<i64>) {
+        (std::mem::take(&mut self.unsaved.watch), std::mem::take(&mut self.unsaved.heat))
+    }
+
+    /// Takes back the place of `id` that is not saved yet.
+    pub(crate) fn take_place(&mut self, id: i64) -> Option<db::Watch> {
+        self.unsaved.watch.remove(&id)
+    }
+
+    /// Forgets everything about the files `ids`.
+    pub(crate) fn forget_files(&mut self, ids: &HashSet<i64>) {
+        self.unsaved.forget(ids);
+    }
+}
+
+#[cfg(test)]
+impl Saver {
+    /// Has the main thread look for the database at `path`. The writer goes on with the other.
+    pub(crate) fn save_at(&mut self, path: std::path::PathBuf) {
+        self.db_path = path;
+    }
+
+    pub(crate) fn places(&self) -> &HashMap<i64, db::Watch> {
+        &self.unsaved.watch
+    }
+
+    pub(crate) fn places_mut(&mut self) -> &mut HashMap<i64, db::Watch> {
+        &mut self.unsaved.watch
+    }
+
+    pub(crate) fn watched(&self) -> &HashSet<i64> {
+        &self.unsaved.heat
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A place taken off Continue watching goes with the file it was in.
+    #[test]
+    fn nothing_noted_of_a_file_outlives_it() {
+        let watch = crate::db::Watch { position: 7.0, ..Default::default() };
+        let mut unsaved = Unsaved::default();
+        for id in [1, 2] {
+            unsaved.note(Some((id, watch)));
+            unsaved.heat.insert(id);
+            unsaved.dropped.insert(id, 7.0);
+        }
+        unsaved.forget(&HashSet::from([1]));
+        assert!(!unsaved.watch.contains_key(&1) && !unsaved.heat.contains(&1));
+        assert_eq!(unsaved.dropped.keys().collect::<Vec<_>>(), [&2]);
+        assert!(unsaved.watch.contains_key(&2) && unsaved.heat.contains(&2));
+    }
+}

@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::prefs::{Settings, TileMotion};
+use crate::shell::settings::{Page, STORE_REVIEW_URL};
 use crate::ui::drawn_bounds;
-use crate::ui_settings::{Page, STORE_REVIEW_URL};
 use rosier_media::book::{FirstBook, FirstView};
 
 fn page(h: &mut Harness) -> Option<Page> {
@@ -29,7 +29,7 @@ fn scroll_down(h: &mut Harness) {
 
 fn session_text(h: &mut Harness) -> String {
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| crate::session::file(&r.saver.db_path));
+    let file = h.read(|r| crate::session::file(r.saver.db_path()));
     std::fs::read_to_string(file).unwrap()
 }
 
@@ -86,7 +86,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.browser.scope.clone(),
                 r.browser.sidebar.visible,
                 r.lib.ratings().len(),
-                r.saver.private,
+                r.saver.private(),
             );
             (r.screen, r.viewer.panes.len(), shown, library, r.viewer.loupe.is_some(), r.shell.show_help)
         })
@@ -157,13 +157,13 @@ fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
     let ja = crate::i18n::LANGS.iter().position(|l| l.0 == "ja").unwrap();
     h.click("settings-language");
     h.click(&format!("lang-{ja}"));
-    assert_eq!((open(&mut h), crate::i18n::current(), h.read(|r| r.window.lang_system)), (Some(false), ja, false));
+    assert_eq!((open(&mut h), crate::i18n::current(), h.read(|r| r.window.lang_system())), (Some(false), ja, false));
     let saved = h._dir.0.join("data/lang");
     assert_eq!(std::fs::read_to_string(&saved).unwrap(), "ja");
     // Following the system again forgets the choice.
     h.click("settings-language");
     h.click("lang-system");
-    assert!(!saved.exists() && h.read(|r| r.window.lang_system));
+    assert!(!saved.exists() && h.read(|r| r.window.lang_system()));
     assert_eq!(crate::i18n::current(), crate::i18n::system_language());
     crate::i18n::set(0);
 }
@@ -174,18 +174,18 @@ fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
 fn the_appearance_chosen_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let line = |h: &mut Harness| session_text(h).lines().find(|l| l.starts_with("scheme ")).map(str::to_owned);
-    assert_eq!((h.read(|r| r.window.scheme_choice), line(&mut h)), (None, None));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (None, None));
     h.keys("ctrl-,");
     h.click("settings-scheme-1");
-    assert_eq!((h.read(|r| r.window.scheme_choice), line(&mut h)), (Some(true), Some("scheme light".into())));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (Some(true), Some("scheme light".into())));
     let mut h = h.restart(cx);
     h.update(|r, cx| r.system_scheme_changed(cx));
-    assert_eq!(h.read(|r| r.window.scheme_choice), Some(true));
+    assert_eq!(h.read(|r| r.window.scheme()), Some(true));
     h.keys("ctrl-,");
     h.click("settings-scheme-2");
-    assert_eq!((h.read(|r| r.window.scheme_choice), line(&mut h)), (Some(false), Some("scheme dark".into())));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (Some(false), Some("scheme dark".into())));
     h.click("settings-scheme-0");
-    assert_eq!((h.read(|r| r.window.scheme_choice), line(&mut h)), (None, None));
+    assert_eq!((h.read(|r| r.window.scheme()), line(&mut h)), (None, None));
 }
 
 /// rosier closed in the player starts there again, or in the library when that
@@ -203,7 +203,7 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     h.keys("escape");
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.ingest.loaded && r.ingest.restore.is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert!(h.read(|r| r.viewer.panes[0].source.is_some()), "Esc still goes back to it");
 }
@@ -226,8 +226,8 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (at_gate(r, "prefetch").1, r.viewer.panes[0].ready.len())), (ahead, 0));
     session_text(&mut h);
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.ingest.loaded && r.ingest.restore.is_none()).then_some(())).is_some());
-    assert!(h.read(|r| r.settings.save_memory && r.pictures.thumbs.small), "kept for the next start");
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
+    assert!(h.read(|r| r.settings.save_memory && r.pictures.grid().small), "kept for the next start");
     h.keys("ctrl-,");
     h.click("settings-memory-0");
     h.keys("escape left");
@@ -261,7 +261,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
-    let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.window.titlebar_h)));
+    let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.window.titlebar_h())));
     let state = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].zoom > 1.0));
     let wheel_help = |h: &mut Harness| {
         h.read(|r| {
@@ -365,12 +365,12 @@ fn the_drawings_move_only_while_their_page_is_open(cx: &mut TestAppContext) {
         h.settle();
         assert!((1..12).contains(&frame(&mut h).unwrap()), "{:?}", frame(&mut h));
         // Not in a window out of sight.
-        h.update(|r, _| r.window.window_visible = false);
+        h.update(|r, _| r.window.seen(false));
         let held = frame(&mut h);
         h.cx.executor().advance_clock(Duration::from_millis(500));
         h.settle();
         assert_eq!(frame(&mut h), held);
-        h.update(|r, _| r.window.window_visible = true);
+        h.update(|r, _| r.window.seen(true));
         leave(&mut h);
         assert_eq!(frame(&mut h), None);
     }
@@ -459,7 +459,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     scroll_down(&mut h);
     h.click("settings-private");
-    assert!(h.read(|r| r.saver.private && !r.pictures.thumbs.keep));
+    assert!(h.read(|r| r.saver.private() && !r.pictures.grid().keep));
     h.click("settings-Viewer");
     h.click("settings-wheel-1");
     h.keys("escape");
@@ -467,7 +467,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
     let text = session_text(&mut h);
     assert!(text.contains("wheel zoom\n") && !text.contains("img_3") && !text.contains("trip"), "{text}");
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| (r.settings.wheel_zooms, r.saver.private, r.screen)), (true, false, Screen::Browse));
+    assert_eq!(h.read(|r| (r.settings.wheel_zooms, r.saver.private(), r.screen)), (true, false, Screen::Browse));
 }
 
 /// The page opens what was clicked and nothing before. The Store's row is only
@@ -701,7 +701,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         (s.start_in_library, s.search_prompts, s.blur_thumbs, s.blur_strength) = (true, true, true, 90);
         (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
         s.first_book.rtl ^= true;
-        r.window.scheme_choice = Some(true);
+        r.window.choose_scheme(Some(true));
         r.toggle_crop(cx);
         r.settings
     });
@@ -731,7 +731,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         h.click(&format!("settings-{page}"));
         h.click("settings-reset");
     }
-    assert_eq!(h.read(|r| (r.settings.search_prompts, r.window.scheme_choice)), (true, None));
+    assert_eq!(h.read(|r| (r.settings.search_prompts, r.window.scheme())), (true, None));
     assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.settings }), usual);
     assert!(h.read(|r| r.shell.password.is_some()));
 }
@@ -785,9 +785,9 @@ fn names_are_hidden_with_the_cards(cx: &mut TestAppContext) {
     open_page(&mut h, Page::Privacy);
     let now = |h: &mut Harness| h.read(|r| (r.settings.hide_file_names, r.settings.hide_folder_names));
     assert_eq!(now(&mut h), (false, false));
-    h.update(|r, _| r.ingest.sync_note = Some("Took the stars off beach.jpg".into()));
+    h.update(|r, _| *r.ingest.note_mut() = Some("Took the stars off beach.jpg".into()));
     h.click("settings-file-names-1");
-    assert_eq!(h.read(|r| r.ingest.sync_note.clone()), None, "a name said before goes too");
+    assert_eq!(h.read(|r| r.ingest.note().cloned()), None, "a name said before goes too");
     assert_eq!(now(&mut h), (true, false));
     scroll_down(&mut h);
     h.click("settings-folder-names-1");

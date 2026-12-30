@@ -32,7 +32,7 @@ pub(crate) enum Next {
 
 impl Keeping {
     /// Chooses no search of the list, as the text changed.
-    pub(super) fn choose_none(&mut self) {
+    pub(crate) fn choose_none(&mut self) {
         (self.cursor, self.sure) = (None, None);
     }
 
@@ -58,7 +58,7 @@ impl Rosier {
     fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
         let (text, kind, orientation) = self.searches_now(cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
-        any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.saver.private)
+        any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.saver.private())
     }
 
     /// The kept searches under the box, which are all while it is empty, and else those with
@@ -76,7 +76,7 @@ impl Rosier {
     }
 
     /// Takes note of what the search box and the screen are now, before they are drawn.
-    pub(super) fn settle_keeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn settle_keeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.browser.keeping.next.take() {
             Some(Next::Run(name)) => self.run_search(&name, window, cx),
             Some(Next::Keep) => self.keep_search(window, cx),
@@ -97,7 +97,7 @@ impl Rosier {
     }
 
     /// Moves through the list under the search box.
-    pub(super) fn step_searches(&mut self, down: bool, cx: &mut Context<Self>) {
+    pub(crate) fn step_searches(&mut self, down: bool, cx: &mut Context<Self>) {
         let last = self.lib.searches().len().saturating_sub(1);
         let to = match self.browser.keeping.cursor {
             None if down => 0,
@@ -121,7 +121,7 @@ impl Rosier {
         self.browser.search.update(cx, |input, cx| input.search_for(&s.text, window, cx));
         self.filters_changed(cx);
         self.shell.give_keys_back();
-        if !self.saver.private {
+        if !self.saver.private() {
             self.change_searches(Change::Used(s, super::now_secs() * 1000));
         }
         cx.notify();
@@ -134,7 +134,7 @@ impl Rosier {
 
     /// Has the name of what is searched for be written, or that of the kept one be changed.
     pub(crate) fn name_search(&mut self, from: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let back = self.window.focus.clone();
+        let back = self.window.focus().clone();
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(i18n::t("keep.name").into(), back, cx).in_dialog();
             input.start_with(from.as_deref().unwrap_or_default());

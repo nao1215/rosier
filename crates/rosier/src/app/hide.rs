@@ -26,9 +26,9 @@ fn undo_time() -> Duration {
 }
 
 /// The files a pane goes through, and their order from before a shuffle.
-pub(super) type Order = (Vec<EntryIx>, Option<Vec<EntryIx>>);
+pub(crate) type Order = (Vec<EntryIx>, Option<Vec<EntryIx>>);
 
-pub(super) fn order_of(p: &Pane) -> Order {
+pub(crate) fn order_of(p: &Pane) -> Order {
     (p.items.clone(), p.unshuffled.clone())
 }
 
@@ -45,7 +45,7 @@ pub(crate) struct JustHidden {
 
 impl JustHidden {
     /// Has the undo find the files under the names `renamed` gave them.
-    pub(super) fn renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         for file in &mut self.files {
             if let Some((_, to)) = renamed.iter().find(|(from, _)| from == file) {
                 file.clone_from(to);
@@ -54,7 +54,7 @@ impl JustHidden {
     }
 
     /// Has the undo find the lists of folders where they are `now`.
-    pub(super) fn folders_renamed(&mut self, now: impl Fn(&Path) -> Option<PathBuf>) {
+    pub(crate) fn folders_renamed(&mut self, now: impl Fn(&Path) -> Option<PathBuf>) {
         for queue in &mut self.queues {
             if let Some(PaneSource::Folder(dir)) = &mut queue.source
                 && let Some(now) = now(dir)
@@ -116,7 +116,7 @@ fn moved_along(places: &mut [(usize, usize)], before: &[EntryIx], after: &[Entry
 impl JustHidden {
     /// Takes note that the pane at `place` took new files in. Its list, and the
     /// order from before a shuffle, went from `before` to `after`.
-    pub(super) fn took_in(&mut self, place: usize, before: &Order, after: &Order) {
+    pub(crate) fn took_in(&mut self, place: usize, before: &Order, after: &Order) {
         for queue in self.queues.iter_mut().filter(|q| q.place == place) {
             moved_along(&mut queue.places, &before.0, &after.0);
             if let (Some(places), Some(was), Some(now)) = (&mut queue.unshuffled, &before.1, &after.1) {
@@ -126,7 +126,7 @@ impl JustHidden {
     }
 
     /// Takes note that the pane at `place` goes through another list now.
-    pub(super) fn leave(&mut self, place: usize) {
+    pub(crate) fn leave(&mut self, place: usize) {
         for queue in self.queues.iter_mut().filter(|q| q.place == place) {
             queue.left = true;
         }
@@ -241,7 +241,7 @@ impl Rosier {
                 let path = |i: Option<EntryIx>| Some(self.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.viewer.panes[k].current()));
             }
-            if k == ix && self.saver.private {
+            if k == ix && self.saver.private() {
                 queue.quiet_at = place.as_ref().map(|(_, place)| place.at);
             }
             queues.push(queue);
@@ -302,7 +302,7 @@ impl Rosier {
     /// longer those of `before`, as its list changed and with it what goes
     /// beside what. Returns whether they are others. A column gets the pages it
     /// lacks.
-    pub(super) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
         let others = before.is_some() && self.pair_shown(ix) != before;
         if others {
             self.reload_current(ix, cx);

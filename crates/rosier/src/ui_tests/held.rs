@@ -27,14 +27,14 @@ fn touch(h: &mut Harness, at: gpui::Point<gpui::Pixels>, pixels: f32, modifiers:
 
 /// The middle of pane `ix` in the window.
 fn middle_of(h: &mut Harness, ix: usize) -> gpui::Point<gpui::Pixels> {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h()));
     point(px(x + w / 2.0), px(top + y + ph / 2.0))
 }
 
 /// Has the key held come again at once, however slow the machine is.
 fn again(h: &mut Harness, key: &'static str) {
     // Not `Harness::update`, which waits for what is under way.
-    h.cx.update(|_, cx| h.view.update(cx, |r, _| r.input.key_down.as_mut().unwrap().1 = Instant::now()));
+    h.cx.update(|_, cx| h.view.update(cx, |r, _| r.input.key_down_mut().unwrap().1 = Instant::now()));
     down(h, key);
 }
 
@@ -78,7 +78,7 @@ fn a_key_not_heard_to_go_up_works_again(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.board_open()));
     down(&mut h, "g");
     assert!(h.read(|r| r.board_open()), "held, it does not close");
-    h.update(|r, _| r.input.key_down.as_mut().unwrap().1 -= Duration::from_secs(1));
+    h.update(|r, _| r.input.key_down_mut().unwrap().1 -= Duration::from_secs(1));
     down(&mut h, "g");
     assert!(!h.read(|r| r.board_open()));
 }

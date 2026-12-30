@@ -67,8 +67,8 @@ impl Kept {
 impl Rosier {
     fn kept(&self) -> Kept {
         Kept {
-            language: (!self.window.lang_system).then(i18n::current),
-            light: self.window.scheme_choice,
+            language: (!self.window.lang_system()).then(i18n::current),
+            light: self.window.scheme(),
             crop_margins: self.viewer.crop_margins,
             split_wide: self.viewer.split_wide,
             settings: self.settings,

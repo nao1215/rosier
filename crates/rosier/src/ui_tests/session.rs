@@ -47,7 +47,7 @@ fn a_session_whose_file_moved_opens_the_library(cx: &mut TestAppContext) {
     )
     .unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.ingest.restore.is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.ingest.last_session().is_none()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
 }
 
@@ -73,7 +73,7 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
     let folder = rosier_media::media::canonical_or_original(&src);
     std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", folder.display())).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.ingest.restore.is_none()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.ingest.last_session().is_none()).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Split);
 }
@@ -149,7 +149,7 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
             r.toggle_hidden(i, cx);
         }
     });
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let saved = h.wait_for(|_| {
         let conn = crate::db::open(&db).ok()?;
         let stars = crate::db::ratings(&conn).ok()?.get(&id).copied();
@@ -160,8 +160,8 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
     assert!(saved.is_some(), "the last stars (5), favorite and hidden (each toggled three times: on) are saved");
     // A save that fails says so, in the library and over the viewer.
     h.update(|r, _| r.save(crate::library::Mark::Rating(i64::MAX, 3)));
-    assert!(h.wait_for(|r| r.saver.save_error.clone()).is_some());
-    assert!(h.read(|r| r.ingest.sync_note.is_some()));
+    assert!(h.wait_for(|r| r.saver.save_error().cloned()).is_some());
+    assert!(h.read(|r| r.ingest.note().is_some()));
 }
 
 /// Back in the library after files arrived while the viewer was open, the
@@ -324,7 +324,7 @@ fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     // settle gives up after about a second; under coverage on CI the ten
     // thumbnails can take longer than that.
     let kept = h.wait_for(|r| {
-        let n = (0..11).filter(|&i| r.pictures.thumbs.get(nr(i)).is_some()).count();
+        let n = (0..11).filter(|&i| r.pictures.grid().get(nr(i)).is_some()).count();
         (n == 10).then_some(n)
     });
     assert_eq!(kept, Some(10));
@@ -335,7 +335,7 @@ fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     // Thumbnails already made followed their files to the new order.
     let broken = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("broken.jpg")).unwrap());
     let shot = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_1.png")).unwrap());
-    assert!(h.read(|r| r.pictures.thumbs.failed(broken) && r.pictures.thumbs.get(shot).is_some()));
+    assert!(h.read(|r| r.pictures.grid().failed(broken) && r.pictures.grid().get(shot).is_some()));
 }
 
 #[gpui::test]
@@ -454,7 +454,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     comic(&books.join("one.cbz"), (1..=3).map(|k| png(60, 90, k * 20)));
     h.update(|r, cx| r.rescan(cx));
     let path = books.join("one.cbz");
-    assert!(h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).is_some());
     h.keys("end left enter");
     for _ in 0..20 {
         if h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)) == Some(path.as_path())) {
@@ -483,7 +483,7 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
     let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let find = |h: &mut Harness, name: &str| {
         let path = trip.join(name);
-        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap()
+        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap()
     };
     h.keys("2");
     for (ix, name) in ["img_1.jpg", "img_2.jpg"].into_iter().enumerate() {
@@ -508,7 +508,7 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
 fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.settle();
@@ -520,7 +520,7 @@ fn a_picture_opened_is_read_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| crate::session::file(&r.saver.db_path));
+    let file = h.read(|r| crate::session::file(r.saver.db_path()));
     h.update(|r, _| r.save_session());
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     std::fs::write(&file, format!("{text}lock-after 5\n")).unwrap();
@@ -534,7 +534,7 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     assert!(text.lines().any(|l| l == fade), "its own too: {text}");
     // The next save has it as well.
     h.update(|r, _| {
-        r.window.scheme_choice = Some(true);
+        r.window.choose_scheme(Some(true));
         r.save_session();
     });
     let text = std::fs::read_to_string(&file).unwrap();
@@ -550,7 +550,7 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     picture(&src.join("a.png"), 20, 20, 1);
     picture(&dir.0.join("Other/b.png"), 20, 20, 2);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let (db, id, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.entries()[nr(0)].id, r.lib.sources()[0].id));
+    let (db, id, source) = h.read(|r| (r.saver.db_path().clone(), r.lib.entries()[nr(0)].id, r.lib.sources()[0].id));
     h.update(|r, _| r.hold_rescans = true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();
