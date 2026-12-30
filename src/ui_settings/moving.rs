@@ -56,10 +56,10 @@ impl Moving {
                 loop {
                     cx.background_executor().timer(FRAME).await;
                     let drawn = this.update(cx, |this, cx| {
-                        let Some(moving) = this.settings_window.as_mut().and_then(|w| w.moving.as_mut()) else {
+                        let Some(moving) = this.shell.settings_window.as_mut().and_then(|w| w.moving.as_mut()) else {
                             return false;
                         };
-                        if this.window_visible {
+                        if this.window.window_visible {
                             moving.frame = (moving.frame + 1) % FRAMES;
                             cx.notify();
                         }

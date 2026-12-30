@@ -72,11 +72,11 @@ impl Rosier {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
     pub(crate) fn list_boards(&mut self) {
-        if self.boards.loaded || self.boards.counted || self.private {
+        if self.boards.loaded || self.boards.counted || self.saver.private {
             return;
         }
         self.find_home();
-        match db::open(&self.db_path).and_then(|conn| boards::list(&conn)) {
+        match db::open(&self.saver.db_path).and_then(|conn| boards::list(&conn)) {
             Ok(list) => (self.boards.list, self.boards.counted) = (list, true),
             Err(e) => log::warn!("listing the boards: {e:#}"),
         }
@@ -106,7 +106,7 @@ impl Rosier {
         let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
         // It goes on showing what it did.
         b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
-        let (db_path, known, this_time) = (self.db_path.clone(), self.known(), self.boards.face_time);
+        let (db_path, known, this_time) = (self.saver.db_path.clone(), self.known(), self.boards.face_time);
         let (library, blur) = (self.boards.library, self.settings.blur());
         cx.spawn(async move |this, cx| {
             let face = cx.background_executor().spawn(async move {
@@ -155,7 +155,7 @@ impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
-        self.sidebar.cursor = None;
+        self.browser.sidebar.cursor = None;
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
@@ -168,7 +168,7 @@ impl Rosier {
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
-        self.sidebar.cursor = None;
+        self.browser.sidebar.cursor = None;
         // The first one is made as a board is looked for.
         let first = self.boards.list.is_empty();
         self.have_board();

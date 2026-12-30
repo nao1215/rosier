@@ -71,7 +71,7 @@ impl Rosier {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
     fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.controls.stars == Some(ix);
+        let open = self.viewer.controls.stars == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()
             .flex_none()
@@ -84,9 +84,9 @@ impl Rosier {
             // Opens under the pointer; moving on to anything else over the
             // pane closes it (see pointer_moved).
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered && this.controls.stars != Some(ix) {
-                    this.controls.stars = Some(ix);
-                    this.controls.star = None;
+                if *hovered && this.viewer.controls.stars != Some(ix) {
+                    this.viewer.controls.stars = Some(ix);
+                    this.viewer.controls.star = None;
                     cx.notify();
                 }
             }));
@@ -108,7 +108,7 @@ impl Rosier {
         // Open: the bar grows to both sides to hold all five (it is centred),
         // which leaves the pointer over the middle one. Lit up to the star
         // under the pointer: what a click would give.
-        let upto = self.controls.star.unwrap_or(stars);
+        let upto = self.viewer.controls.star.unwrap_or(stars);
         let five = div().flex().flex_row().items_center().overflow_hidden().children((1..=5u8).map(|n| {
             let lit = n <= upto;
             crate::ui::round_button(SharedString::from(format!("star-{ix}-{n}")), 22.0)
@@ -120,9 +120,9 @@ impl Rosier {
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if *hovered {
-                        this.controls.star = Some(n);
-                    } else if this.controls.star == Some(n) {
-                        this.controls.star = None;
+                        this.viewer.controls.star = Some(n);
+                    } else if this.viewer.controls.star == Some(n) {
+                        this.viewer.controls.star = None;
                     }
                     cx.notify();
                 }))
@@ -144,7 +144,7 @@ impl Rosier {
     /// The floating glass pill of pane `ix`, with transport, the seek bar and
     /// volume (video), and toggles.
     pub(crate) fn glass_controls(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let is_video = pane.video.is_some();
         // An animated picture has a video's bar, with its frames for the time.
         let moves = is_video || pane.is_animation();
@@ -224,7 +224,7 @@ impl Rosier {
         more_menu: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let (pill_top, pill_w) = pill_geometry(w, h);
         let row = div()
             .relative()
@@ -251,13 +251,13 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
-                    this.controls.on_bar = Some(ix);
+                    this.viewer.controls.on_bar = Some(ix);
                     // The bar can come up under a resting pointer, which then
                     // leaves the pane with no move over the bar to say where
                     // it is (gpui 0.3).
-                    this.controls.pane = Some(ix);
-                } else if this.controls.on_bar == Some(ix) {
-                    this.controls.on_bar = None;
+                    this.viewer.controls.pane = Some(ix);
+                } else if this.viewer.controls.on_bar == Some(ix) {
+                    this.viewer.controls.on_bar = None;
                 }
                 cx.notify();
             }))
@@ -283,7 +283,7 @@ impl Rosier {
     /// Back, play or pause, and on.
     fn transport(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let shown = self.bar_visible(ix);
-        let playing = self.panes[ix].playing();
+        let playing = self.viewer.panes[ix].playing();
         // Read right to left, the left button goes on and the right one back.
         let rtl = self.reads_rtl(ix);
         let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
@@ -299,7 +299,7 @@ impl Rosier {
                 "help.play",
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                let Some(p) = this.panes.get_mut(ix) else { return };
+                let Some(p) = this.viewer.panes.get_mut(ix) else { return };
                 p.play_pause();
                 cx.notify();
             }))
@@ -312,7 +312,7 @@ impl Rosier {
 
     /// The time of the video in pane `ix`, its seek bar and length, and the A-B loop.
     fn video_time(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let mut out: Vec<AnyElement> = Vec::new();
         let (pos, dur) = pane.bar_time();
@@ -341,7 +341,7 @@ impl Rosier {
 
     /// The speed of what moves, which opens the speeds.
     fn speed_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let open = self.menu_of(ix, PaneMenu::Speed);
         text_button(("speed", ix))
@@ -389,7 +389,7 @@ impl Rosier {
 
     /// The seconds a picture stays in the slideshow, with - and + beside them.
     fn interval_steps(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let secs = pane.interval.as_secs();
         let step_btn = |id: SharedString, ic: Icon, tip: &'static str| {
@@ -410,8 +410,8 @@ impl Rosier {
             step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // A press that repeated has stepped enough.
-                    if !this.controls.interval_repeated
-                        && let Some(p) = this.panes.get_mut(ix)
+                    if !this.viewer.controls.interval_repeated
+                        && let Some(p) = this.viewer.panes.get_mut(ix)
                     {
                         p.step_interval(dir);
                     }
@@ -419,8 +419,8 @@ impl Rosier {
                 }))
                 // Held down: keeps stepping (see hold_interval).
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.hold_interval(ix, dir, cx)))
-                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.controls.interval = None))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.controls.interval = None))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.viewer.controls.interval = None))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.viewer.controls.interval = None))
         };
         crate::ui::control_group()
             .child(step("slower", Icon::Minus, -1))
@@ -433,7 +433,7 @@ impl Rosier {
     /// The heart, the stars and the tags, whose list opens over their button where
     /// `with_list`.
     fn mark_buttons(&self, ix: usize, with_list: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
         let mut marks = vec![
@@ -480,7 +480,7 @@ impl Rosier {
     /// starts and stops the pictures.
     /// None of the three is "on": its icon says which it is, unlit.
     fn order_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let (order_icon, order_tip) = match pane.mode(pane.video.is_some()) {
             crate::prefs::PlayOrder::InOrder => (Icon::InOrder, "help.in-order"),
@@ -498,9 +498,9 @@ impl Rosier {
     /// Whether one picture fades into the next.
     fn fade_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.bar_visible(ix);
-        bar_toggle(shown, format!("fade-{ix}").into(), Icon::Fade, self.fade, Some("tip.fade"))
+        bar_toggle(shown, format!("fade-{ix}").into(), Icon::Fade, self.viewer.fade, Some("tip.fade"))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.fade ^= true;
+                this.viewer.fade ^= true;
                 cx.notify();
             }))
             .into_any_element()
@@ -520,10 +520,10 @@ impl Rosier {
     /// "LIVE" in the corner of a motion photo, which plays its motion again.
     /// None while the info panel covers the width of a narrow pane.
     pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let playing = self.panes[ix].motion.video.is_some();
+        let playing = self.viewer.panes[ix].motion.video.is_some();
         // Clear of the bar along the top, and of the info panel below that.
-        let top = if self.panes[ix].rect.1 == 0.0 { 52.0 + theme::GUTTER } else { 16.0 };
-        let right = live_right(self.panes[ix].rect.2, self.show_info)?;
+        let top = if self.viewer.panes[ix].rect.1 == 0.0 { 52.0 + theme::GUTTER } else { 16.0 };
+        let right = live_right(self.viewer.panes[ix].rect.2, self.viewer.show_info)?;
         let chip = div()
             .id(("live", ix))
             .floats_as(|| "live".into())
@@ -545,7 +545,7 @@ impl Rosier {
             .child(icon(Icon::Play, 10.0, if playing { theme::accent().into() } else { gpui::white() }))
             .child(t("motion.live"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if this.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
+                if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
                     this.start_motion(ix, cx);
                 }
             }));
@@ -615,7 +615,7 @@ impl Rosier {
     /// The view settings of pane `ix` for the top bar, which are how the
     /// picture fills it, view lock and book view.
     pub(crate) fn view_settings(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(pane) = self.panes.get(ix) else { return Vec::new() };
+        let Some(pane) = self.viewer.panes.get(ix) else { return Vec::new() };
         let is_video = pane.video.is_some();
         let tb = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
             crate::ui::button(id).tooltip(crate::ui::tip(t(tip))).child(icon(

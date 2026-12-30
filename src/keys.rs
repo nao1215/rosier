@@ -27,8 +27,8 @@ impl Rosier {
     /// Handles the mouse's side buttons. Back goes to the previous file or page
     /// of the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if self.screen == Screen::Split && !self.dialog_open() && self.panes.get(self.focused).is_some() {
-            self.step_by_hand(self.focused, if forward { 1 } else { -1 }, cx);
+        if self.screen == Screen::Split && !self.dialog_open() && self.viewer.panes.get(self.viewer.focused).is_some() {
+            self.step_by_hand(self.viewer.focused, if forward { 1 } else { -1 }, cx);
         }
     }
 
@@ -79,22 +79,22 @@ impl Rosier {
         // The longest that X11 is set to wait for the first repeat, more or less.
         const AGAIN: Duration = Duration::from_millis(700);
         let now = Instant::now();
-        let last = self.key_down.replace((ev.keystroke.key.clone(), now));
+        let last = self.input.key_down.replace((ev.keystroke.key.clone(), now));
         // Until any key was heard to go up, that cannot be told.
         ev.is_held
-            || self.keys_go_up
+            || self.input.keys_go_up
                 && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
     }
 
     /// Hears a key go down in any window, before whatever it is for. One press may come to
     /// more than one, as those the board beside the library leaves.
     pub(crate) fn key_goes_down(&mut self, ev: &KeyDownEvent) {
-        self.key_repeats = self.repeats(ev);
+        self.input.key_repeats = self.repeats(ev);
     }
 
     /// Hears that a key went up, in any window.
     pub(crate) fn key_went_up(&mut self) {
-        (self.key_down, self.keys_go_up) = (None, true);
+        (self.input.key_down, self.input.keys_go_up) = (None, true);
     }
 
     /// Whether the board or a text box takes `key`. The few shortcuts that work inside a box run
@@ -124,29 +124,29 @@ impl Rosier {
         // The box handles its own keys (Esc, Enter) before this.
         // A dialog opened while the box had the keys takes them back.
         let covered = self.dialog_open();
-        if self.search.read(cx).is_focused(window) {
+        if self.browser.search.read(cx).is_focused(window) {
             if covered {
-                window.focus(&self.focus, cx);
+                window.focus(&self.window.focus, cx);
             } else {
                 if key == "f" && shortcut(mods) {
                     self.focus_search(window, cx);
                 }
                 if key == "," && shortcut(mods) {
-                    window.focus(&self.focus, cx);
+                    window.focus(&self.window.focus, cx);
                     self.open_settings(cx);
                 }
                 return true;
             }
         }
         // So are those of a tag's name.
-        let names = self.tagging.writing.as_ref().map(|(_, i)| i).into_iter();
-        let mut names = names.chain(self.keeping.writing.as_ref().map(|(_, i)| i));
+        let names = self.browser.tagging.writing.as_ref().map(|(_, i)| i).into_iter();
+        let mut names = names.chain(self.browser.keeping.writing.as_ref().map(|(_, i)| i));
         names.any(|input| input.read(cx).is_focused(window))
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let ev = &KeyDownEvent { is_held: self.key_repeats, ..ev.clone() };
-        if self.locked.is_some() {
+        let ev = &KeyDownEvent { is_held: self.input.key_repeats, ..ev.clone() };
+        if self.shell.locked.is_some() {
             return self.locked_key(ev, window, cx);
         }
         let key = ev.keystroke.key.as_str();
@@ -157,20 +157,20 @@ impl Rosier {
         // For the E2E shots where keys came in and changed nothing (macOS,
         // the library after a sidebar click): what could have held them. What is typed
         // into a box, such as a password in the settings, is in no log.
-        if self.focus.is_focused(window) {
+        if self.window.focus.is_focused(window) {
             log::info!(
                 "key {key} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
                 self.screen,
-                self.show_help,
-                self.settings_window.is_some(),
-                self.confirm_remove.is_some(),
-                self.layout_open,
-                self.pane_menu,
-                self.top_more
+                self.shell.show_help,
+                self.shell.settings_window.is_some(),
+                self.shell.confirm_remove.is_some(),
+                self.shell.layout_open,
+                self.shell.pane_menu,
+                self.shell.top_more
             );
         }
         // Over whatever is open, but not while a letter goes into a box.
-        if crate::ui_lock::is_lock_key(&ev.keystroke) && self.focus.is_focused(window) {
+        if crate::ui_lock::is_lock_key(&ev.keystroke) && self.window.focus.is_focused(window) {
             if !ev.is_held {
                 self.lock(cx);
             }
@@ -204,8 +204,8 @@ impl Rosier {
         }
         // The first screen has no sidebar to hide.
         if key == "b" && shortcut(mods) && self.screen != Screen::Onboarding {
-            self.sidebar.visible = !self.sidebar.visible;
-            self.sidebar.cursor = None;
+            self.browser.sidebar.visible = !self.browser.sidebar.visible;
+            self.browser.sidebar.cursor = None;
             cx.notify();
             return;
         }
@@ -213,7 +213,7 @@ impl Rosier {
             // Enter presses the button that wears it: "Add folder…" until a
             // folder is there, then "Open".
             if key == "enter" && !mods.modified() {
-                if self.pending_sources.is_empty() {
+                if self.ingest.pending_sources.is_empty() {
                     self.add_folders(cx);
                 } else {
                     self.finish_folder_step(cx);
@@ -236,7 +236,11 @@ impl Rosier {
             key,
             "space" | "s" | "m" | "r" | "z" | "=" | "+" | "-" | "<" | ">" | "," | "." | "backspace" | "[" | "]"
         );
-        if self.screen == Screen::Split && plays && !shortcut(mods) && self.panes[self.focused].current().is_none() {
+        if self.screen == Screen::Split
+            && plays
+            && !shortcut(mods)
+            && self.viewer.panes[self.viewer.focused].current().is_none()
+        {
             return;
         }
         if self.screen == Screen::Split && !mods.modified() && self.recent_key(key, cx) {
@@ -248,27 +252,29 @@ impl Rosier {
             "2" => {
                 // Pressing 2 again flips stacked / side by side.
                 if self.split() == 2 && self.screen == Screen::Split {
-                    self.split_side = !self.split_side;
+                    self.viewer.split_side = !self.viewer.split_side;
                 }
                 self.set_split(2, cx);
             }
             "4" => self.set_split(4, cx),
             "p" => self.toggle_pip(cx),
-            "g" if mods.shift && self.screen == Screen::Split => self.pane_to_board(self.focused, cx),
-            "g" if mods.shift && !self.picks.files.is_empty() => {
+            "g" if mods.shift && self.screen == Screen::Split => self.pane_to_board(self.viewer.focused, cx),
+            "g" if mods.shift && !self.browser.picks.files.is_empty() => {
                 self.drop_tiles(&self.picked_tiles(), None, cx);
                 if !self.board_open() {
                     self.bring_board(cx);
                 }
             }
             "g" if mods.shift => {
-                if let Some(i) = self.selected {
+                if let Some(i) = self.browser.selected {
                     self.tile_to_board(i, cx);
                 }
             }
             "g" => self.toggle_board(cx),
             "t" if self.screen == Screen::Browse && !mods.modified() => self.open_tags(window, cx),
-            "t" if self.screen == Screen::Split && !mods.modified() => self.open_pane_tags(self.focused, window, cx),
+            "t" if self.screen == Screen::Split && !mods.modified() => {
+                self.open_pane_tags(self.viewer.focused, window, cx);
+            }
             _ => {
                 let known = match self.screen {
                     Screen::Split => self.viewer_key(key, mods, window, cx),
@@ -287,7 +293,7 @@ impl Rosier {
     fn key_over(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let key = ev.keystroke.key.as_str();
         let mods = &ev.keystroke.modifiers;
-        if self.settings_window.is_some() && key != "f11" {
+        if self.shell.settings_window.is_some() && key != "f11" {
             self.settings_key(ev, window, cx);
             return true;
         }
@@ -295,9 +301,9 @@ impl Rosier {
             && key == "f"
             && shortcut(mods)
             && !self.menu_open()
-            && !self.show_help
-            && self.confirm_remove.is_none()
-            && self.folder_menu.is_none()
+            && !self.shell.show_help
+            && self.shell.confirm_remove.is_none()
+            && self.shell.folder_menu.is_none()
         {
             self.focus_search(window, cx);
             return true;
@@ -316,7 +322,7 @@ impl Rosier {
         }
         // The remove dialog takes the keys while it is open: Enter removes,
         // Esc keeps the folder, the rest do nothing behind it.
-        if self.confirm_remove.is_some() {
+        if self.shell.confirm_remove.is_some() {
             match key {
                 "enter" => self.confirm_remove_source(cx),
                 "escape" => self.cancel_remove_source(cx),
@@ -325,7 +331,11 @@ impl Rosier {
             return true;
         }
         if key == "f11"
-            || (key == "escape" && window.is_fullscreen() && !self.show_help && !self.menu_open() && !self.layout_open)
+            || (key == "escape"
+                && window.is_fullscreen()
+                && !self.shell.show_help
+                && !self.menu_open()
+                && !self.shell.layout_open)
         {
             // A menu may have no place in the other layout.
             self.close_menus();
@@ -333,14 +343,14 @@ impl Rosier {
             cx.notify();
             return true;
         }
-        if key == "?" || (key == "/" && mods.shift) || (self.show_help && key == "escape") {
+        if key == "?" || (key == "/" && mods.shift) || (self.shell.show_help && key == "escape") {
             self.toggle_help(cx);
             return true;
         }
         // The shortcut sheet covers the screen: the keys stay with it
         // instead of acting on what is behind. It scrolls with the keys that
         // page through a list.
-        if self.show_help {
+        if self.shell.show_help {
             if self.scroll_help(key) {
                 cx.notify();
             }
@@ -353,11 +363,11 @@ impl Rosier {
             cx.notify();
             return true;
         }
-        if self.folder_menu.is_some() {
+        if self.shell.folder_menu.is_some() {
             self.folder_menu_key(key, cx);
             return true;
         }
-        if self.tagging.open.is_some() || self.tagging.menu.is_some() {
+        if self.browser.tagging.open.is_some() || self.browser.tagging.menu.is_some() {
             self.tags_key(key, window, cx);
             return true;
         }
@@ -365,7 +375,7 @@ impl Rosier {
         let of_row = key == "0" && !mods.modified()
             || key == "r" && shortcut(mods)
             || key == "h" && mods.shift && !shortcut(mods);
-        let of_menu = of_row && self.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
+        let of_menu = of_row && self.shell.pane_menu.is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit);
         if self.menu_open() && !of_menu {
             return true;
         }
@@ -387,7 +397,7 @@ impl Rosier {
                 cx.notify();
                 return true;
             }
-            if self.sidebar.cursor.is_some() && self.sidebar_drawn() && self.side_key(key, cx) {
+            if self.browser.sidebar.cursor.is_some() && self.sidebar_drawn() && self.side_key(key, cx) {
                 cx.notify();
                 return true;
             }
@@ -398,7 +408,7 @@ impl Rosier {
         let acts_on_selection = (!mods.modified() && matches!(key, "f" | "enter" | "t"))
             || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
         // Those picked are meant wherever they are.
-        let of_picked = key != "enter" && !self.picks.files.is_empty();
+        let of_picked = key != "enter" && !self.browser.picks.files.is_empty();
         if self.screen == Screen::Browse && acts_on_selection && !of_picked && self.select_in_view() {
             cx.notify();
             return true;
@@ -408,12 +418,12 @@ impl Rosier {
 
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
-        if self.screen != Screen::Split && !self.picks.files.is_empty() {
+        if self.screen != Screen::Split && !self.browser.picks.files.is_empty() {
             return self.set_ratings(&self.tiles_to_mark(), stars, cx);
         }
         let target = match self.screen {
-            Screen::Split => self.mark_target(self.focused),
-            _ => self.selected,
+            Screen::Split => self.mark_target(self.viewer.focused),
+            _ => self.browser.selected,
         };
         if let Some(i) = target {
             let had = self.lib.rating(i);
@@ -425,7 +435,7 @@ impl Rosier {
                     None => i18n::t("note.unrated-unnamed").to_string(),
                 };
                 match self.screen {
-                    Screen::Split => self.note_key(self.focused, text, cx),
+                    Screen::Split => self.note_key(self.viewer.focused, text, cx),
                     _ => self.flash_note(text, cx),
                 }
             }
@@ -436,9 +446,9 @@ impl Rosier {
     fn library_key(&mut self, key: &str, mods: &Modifiers, cx: &mut Context<Self>) -> bool {
         match key {
             // Only a pane that asked for a file has something to take back.
-            "escape" if self.picking_for.is_some() && self.pick_asked => self.go_split(cx),
-            _ if self.scope == crate::library::Scope::Boards => return self.board_list_key(key, cx),
-            _ if self.scope == crate::library::Scope::Scenes => return self.scene_list_key(key, cx),
+            "escape" if self.viewer.picking_for.is_some() && self.viewer.pick_asked => self.go_split(cx),
+            _ if self.browser.scope == crate::library::Scope::Boards => return self.board_list_key(key, cx),
+            _ if self.browser.scope == crate::library::Scope::Scenes => return self.scene_list_key(key, cx),
             "right" | "l" => self.step_selection(1),
             "left" | "h" => self.step_selection(-1),
             "down" | "j" => self.vertical_selection(1),
@@ -448,12 +458,12 @@ impl Rosier {
             "home" => self.select_end(false),
             "end" => self.select_end(true),
             "enter" => {
-                if let Some(i) = self.selected {
+                if let Some(i) = self.browser.selected {
                     self.open(i, cx);
                 }
             }
             "f" if !mods.modified() => self.toggle_favorites_picked(cx),
-            "escape" if !self.picks.files.is_empty() => self.pick_no_tiles(),
+            "escape" if !self.browser.picks.files.is_empty() => self.pick_no_tiles(),
             _ => return false,
         }
         true
@@ -461,7 +471,7 @@ impl Rosier {
 
     /// The keys of the viewer, for the chosen pane. Whether `key` is one.
     fn viewer_key(&mut self, key: &str, mods: &Modifiers, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let f = self.focused;
+        let f = self.viewer.focused;
         match key {
             "i" => self.toggle_info(cx),
             "o" if !mods.modified() => self.toggle_clipping(cx),
@@ -469,19 +479,19 @@ impl Rosier {
             "e" if !mods.modified() => self.toggle_sync_settings(cx),
             // The magnifier, up until X is let go.
             "x" if !mods.modified() => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
-            "v" if !mods.modified() => self.cycle_sphere(self.focused, cx),
+            "v" if !mods.modified() => self.cycle_sphere(self.viewer.focused, cx),
             "escape" => self.go_browse(None, cx),
-            "enter" if self.panes[f].reel.is_some() => self.leave_scenes(f, cx),
-            "tab" => self.set_focus((f + 1) % self.panes.len()),
+            "enter" if self.viewer.panes[f].reel.is_some() => self.leave_scenes(f, cx),
+            "tab" => self.set_focus((f + 1) % self.viewer.panes.len()),
             // A book read right to left turns its pages the other way.
             "right" | "l" => self.step_by_hand(f, self.screen_step(f, true), cx),
             "h" if mods.shift && !shortcut(mods) => self.turn_picture(f, crate::turn::MIRROR, cx),
             "left" | "h" => self.step_by_hand(f, self.screen_step(f, false), cx),
             // Images: Space starts the slideshow, then pauses/resumes it.
             // Video and animation: play/pause.
-            "space" => self.panes[f].play_pause(),
+            "space" => self.viewer.panes[f].play_pause(),
             "0" => self.toggle_actual_size(f, cx),
-            "s" => self.panes[f].toggle_slideshow(),
+            "s" => self.viewer.panes[f].toggle_slideshow(),
             // Ctrl+R turns the picture a quarter clockwise, with Shift back.
             "r" if shortcut(mods) => self.turn_picture(f, if mods.shift { 3 } else { 1 }, cx),
             "r" => self.cycle_play_order(f, cx),
@@ -492,7 +502,7 @@ impl Rosier {
             "b" if !shortcut(mods) => self.toggle_book(f, cx),
             "m" => {
                 self.toggle_mute(f, cx);
-                if self.panes[f].video.is_some() {
+                if self.viewer.panes[f].video.is_some() {
                     self.note_volume(f, cx);
                 }
             }
@@ -503,26 +513,26 @@ impl Rosier {
             }
             // Vertical scroll: the arrows move the column a little.
             "up" | "down" if self.strip_at(f).is_some() => {
-                let step = self.panes[f].rect.3 * ARROW_SCROLL;
+                let step = self.viewer.panes[f].rect.3 * ARROW_SCROLL;
                 let at = |p: &crate::pane::Pane| (p.page, p.pos, p.column.scroll);
-                let before = at(&self.panes[f]);
+                let before = at(&self.viewer.panes[f]);
                 self.scroll_strip(f, if key == "down" { step } else { -step }, cx);
                 // Scrolled back from the end, a slideshow glides on (as with
                 // the wheel); still at the end, its wait goes on.
-                if at(&self.panes[f]) != before {
-                    self.panes[f].column.stopped = false;
+                if at(&self.viewer.panes[f]) != before {
+                    self.viewer.panes[f].column.stopped = false;
                 }
             }
             // Pictures and books: Page Up/Down step like Left/Right (a
             // screen in vertical scroll), Home/End go to the first or last.
             // A playing video keeps them for chapters.
-            "pageup" | "pagedown" if self.panes[f].video.is_none() => {
+            "pageup" | "pagedown" if self.viewer.panes[f].video.is_none() => {
                 self.step_by_hand(f, if key == "pagedown" { 1 } else { -1 }, cx);
             }
-            "home" | "end" if self.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
+            "home" | "end" if self.viewer.panes[f].video.is_none() => self.end_by_hand(f, key == "end", cx),
             // The volume is a video's: over a picture, Up and Down do nothing.
-            "up" | "down" if self.panes[f].video.is_some() => {
-                let p = &mut self.panes[f];
+            "up" | "down" if self.viewer.panes[f].video.is_some() => {
+                let p = &mut self.viewer.panes[f];
                 p.set_volume(p.volume + if key == "up" { 5.0 } else { -5.0 });
                 self.note_volume(f, cx);
             }
@@ -532,24 +542,24 @@ impl Rosier {
                     self.zoom_strip(f, if key == "-" { 1.0 / 1.15 } else { 1.15 }, cx);
                 }
             }
-            "=" | "+" => self.panes[f].step_interval(1),
-            "-" => self.panes[f].step_interval(-1),
+            "=" | "+" => self.viewer.panes[f].step_interval(1),
+            "-" => self.viewer.panes[f].step_interval(-1),
             // Shifted "," and "." ("<" and ">") change the speed; Backspace
             // goes back to normal. Unshifted, they step one frame.
             "<" | ">" | "," | "." if mods.shift || key == "<" || key == ">" => {
-                self.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 });
+                self.viewer.panes[f].step_speed(if key == ">" || key == "." { 1 } else { -1 });
                 self.note_speed(f, cx);
             }
             "backspace" => {
-                self.panes[f].step_speed(0);
+                self.viewer.panes[f].step_speed(0);
                 self.note_speed(f, cx);
             }
-            "," | "." => self.panes[f].frame_step(key == "."),
+            "," | "." => self.viewer.panes[f].frame_step(key == "."),
             "pageup" | "pagedown" => self.step_chapter(f, if key == "pagedown" { 1 } else { -1 }, cx),
-            "c" | "a" if self.panes[f].video.is_some() => {
+            "c" | "a" if self.viewer.panes[f].video.is_some() => {
                 self.cycle_track(f, if key == "a" { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
-            "]" | "[" => self.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
+            "]" | "[" => self.viewer.panes[f].seek_by(if key == "]" { 10.0 } else { -10.0 }),
             _ => return false,
         }
         true
@@ -562,7 +572,7 @@ impl Rosier {
     /// unknown, and the key does nothing. A lone video stays (see `advance`), and
     /// only the panes in sync with it go on.
     fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
-        let p = &self.panes[f];
+        let p = &self.viewer.panes[f];
         if p.reel.is_some() {
             return self.step_by_hand(f, delta, cx);
         }
@@ -583,7 +593,7 @@ impl Rosier {
                         i18n::tf("note.chapter", &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())]);
                     // A chapter past B leaves the A-B loop, as any
                     // seek past it does.
-                    self.panes[f].leave_ab_past(chapters[to as usize]);
+                    self.viewer.panes[f].leave_ab_past(chapters[to as usize]);
                     self.note_key(f, text, cx);
                 }
             }
@@ -596,15 +606,15 @@ impl Rosier {
 impl Rosier {
     /// Says the speed of a video or animation over its pane: "1.5×".
     fn note_speed(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.panes[ix].video.is_some() || self.panes[ix].is_animation() {
-            let text = i18n::times(self.panes[ix].speed);
+        if self.viewer.panes[ix].video.is_some() || self.viewer.panes[ix].is_animation() {
+            let text = i18n::times(self.viewer.panes[ix].speed);
             self.note_key(ix, text, cx);
         }
     }
 
     /// Says a video's volume over its pane, or that it is muted.
     fn note_volume(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         let text = if p.muted {
             i18n::t("note.muted").to_string()
         } else {

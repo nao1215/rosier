@@ -187,7 +187,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         h.settle();
         // The library has the keys, with the picture still picked.
         h.update(|r, cx| {
-            r.keys_back = true;
+            r.shell.keys_back = true;
             cx.notify();
         });
         h.settle();
@@ -284,7 +284,7 @@ fn a_note_that_ends_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
     h.update(|r, cx| r.new_board(cx));
     h.settle();
     h.cx.simulate_input("b");
-    assert_eq!(h.cx.update(|_, app| h.view.read(app).search.read(app).written()), "ab");
+    assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search.read(app).written()), "ab");
 }
 
 /// Rosier ends with the chooser of a missing file open, which holds on to nothing. The
@@ -364,7 +364,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("p");
     h.settle();
     assert!(h.read(|r| r.boards.before.is_some() && r.screen == Screen::Split));
-    assert!(h.read(|r| r.pip.is_none() && !r.pip_opening), "P opened picture in picture too");
+    assert!(h.read(|r| r.viewer.pip.is_none() && !r.viewer.pip_opening), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
     h.keys("delete");
@@ -434,7 +434,7 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     b.put(&TWO);
     let first = b.h.read(|r| r.boards.current().unwrap());
     b.h.update(|r, cx| r.new_board(cx));
-    let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path.clone())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
     b.h.update(|r, cx| r.show_board(first, cx));
     let mut b = b.restart(cx);
@@ -792,7 +792,7 @@ impl Rough {
         assert_eq!(open, known, "windows of the board\n{done}");
         let (held, board) = (!self.held.is_empty(), self.board());
         let Some(board) = board else { return };
-        if self.h.read(|r| r.locked.is_some()) {
+        if self.h.read(|r| r.shell.locked.is_some()) {
             return;
         }
         // What was let go of over another view is noticed with the next move.
@@ -837,7 +837,7 @@ impl Rough {
         for button in [Left, Middle] {
             self.up(button);
         }
-        if self.h.read(|r| r.locked.is_some()) {
+        if self.h.read(|r| r.shell.locked.is_some()) {
             self.h.keys("q");
         }
         self.sound();
@@ -849,8 +849,9 @@ impl Rough {
             }
         });
         let opens = self.h.wait_for(|r| r.boards.window).is_some();
-        let state =
-            self.h.read(|r| (r.locked.is_some(), r.boards.unread, r.screen, r.lib.sources.len(), r.dialog_open()));
+        let state = self
+            .h
+            .read(|r| (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources.len(), r.dialog_open()));
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
     }
@@ -874,7 +875,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(h.wait_for(|r| (!r.indexing && !r.shown.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.indexing && !r.browser.shown.is_empty()).then_some(())).is_some());
         h.keys("g");
         let dir = h.read(|r| r.lib.sources[0].path.clone());
         let mut b = Rough {
@@ -904,7 +905,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             b.h.update(|r, cx| r.on_board(|b| b.board.redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
-        let private = b.h.read(|r| r.private);
+        let private = b.h.read(|r| r.saver.private);
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
         let b = if private {
             b

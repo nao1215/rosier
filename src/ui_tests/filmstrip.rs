@@ -10,10 +10,10 @@ fn a_hidden_filmstrip_takes_no_click(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     assert!(!h.read(|r| r.controls_visible(0)));
-    let pos = h.read(|r| r.panes[0].pos);
+    let pos = h.read(|r| r.viewer.panes[0].pos);
     let at = over_the_strip(&mut h);
     press(&mut h, at, 1);
-    assert_eq!(h.read(|r| r.panes[0].pos), pos);
+    assert_eq!(h.read(|r| r.viewer.panes[0].pos), pos);
 }
 
 /// A picture dragged down onto the filmstrip keeps following the pointer, and
@@ -24,9 +24,9 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     h.update(|r, cx| {
-        r.panes[0].zoom = 4.0;
+        r.viewer.panes[0].zoom = 4.0;
         cx.notify();
     });
     h.settle();
@@ -38,12 +38,12 @@ fn a_pan_drag_follows_the_pointer_over_the_filmstrip(cx: &mut TestAppContext) {
     let bottom = y0 + ph - 108.0;
     h.cx.simulate_mouse_move(point(px(x), px(bottom)), Some(gpui::MouseButton::Left), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.strip.x.is_some()), "the pointer is over the strip");
-    let pan = h.read(|r| r.panes[0].pan);
+    assert!(h.read(|r| r.viewer.strip.x.is_some()), "the pointer is over the strip");
+    let pan = h.read(|r| r.viewer.panes[0].pan);
     assert!((pan.1 - (bottom - top)).abs() < 0.5, "the picture came along: {pan:?}");
     h.cx.simulate_mouse_up(point(px(x), px(bottom)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.panes[0].drag.is_none()), "let go over the strip");
+    assert!(h.read(|r| r.viewer.panes[0].drag.is_none()), "let go over the strip");
 }
 
 /// Clicking a thumbnail in the filmstrip over a picture shows that picture, and
@@ -53,7 +53,8 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let ((x0, y0, w, ph), pos, n) = h.read(|r| (r.panes[0].rect, r.panes[0].pos, r.panes[0].items.len()));
+    let ((x0, y0, w, ph), pos, n) =
+        h.read(|r| (r.viewer.panes[0].rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     // Controls up, then onto the thumbnail two after the current one.
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
@@ -65,13 +66,13 @@ fn clicking_a_filmstrip_thumbnail_shows_that_picture(cx: &mut TestAppContext) {
     let at = point(px(x0 + w / 2.0 + (k as f32 - centre) * 62.0), px(y0 + ph - 108.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.strip.x.is_some()), "the pointer is over the strip");
+    assert!(h.read(|r| r.viewer.strip.x.is_some()), "the pointer is over the strip");
     h.cx.simulate_click(at, Modifiers::none());
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.panes[0].pos), k);
-    assert_eq!(h.read(|r| r.panes[0].current()), h.read(|r| Some(r.panes[0].items[k])));
+    assert_eq!(h.read(|r| r.viewer.panes[0].pos), k);
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), h.read(|r| Some(r.viewer.panes[0].items[k])));
     // A click is not a step of the slideshow: no fade.
-    assert!(h.read(|r| r.panes[0].fade_from.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].fade_from.is_none()));
 }
 
 /// A strip that stops being drawn under the pointer (the folder down to one
@@ -82,23 +83,23 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
     // On the strip's very right end.
-    let slots = h.read(|r| crate::ui_filmstrip::strip_slots(w, r.panes[0].items.len()));
+    let slots = h.read(|r| crate::ui_filmstrip::strip_slots(w, r.viewer.panes[0].items.len()));
     let glass_w = slots as f32 * 62.0 - 6.0 + 20.0;
     let at = point(px(x0 + f32::midpoint(w, glass_w) - 10.0), px(y0 + ph - 108.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.strip.x.is_some(), r.strip.edge.0)), (true, 1), "resting on the end");
+    assert_eq!(h.read(|r| (r.viewer.strip.x.is_some(), r.viewer.strip.edge.0)), (true, 1), "resting on the end");
     h.update(|r, cx| {
-        r.panes[0].queue.items.truncate(1);
-        r.panes[0].queue.pos = 0;
+        r.viewer.panes[0].queue.items.truncate(1);
+        r.viewer.panes[0].queue.pos = 0;
         cx.notify();
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.strip.x, r.strip.edge.0)), (None, 0));
+    assert_eq!(h.read(|r| (r.viewer.strip.x, r.viewer.strip.edge.0)), (None, 0));
 }
 
 /// Sliding the filmstrip far keeps only the strip's own thumbnails marked as on
@@ -110,22 +111,22 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
 fn a_large_filmstrip_does_not_enlarge_small_thumbnails(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        r.tile_size = crate::theme::TILE_MIN;
-        r.packing.dirty = true;
+        r.browser.tile_size = crate::theme::TILE_MIN;
+        r.browser.packing.dirty = true;
         cx.notify();
     });
     h.settle();
     open_named(&mut h, "img_2.jpg");
-    let i = h.read(|r| r.panes[0].current().unwrap());
+    let i = h.read(|r| r.viewer.panes[0].current().unwrap());
     let side = |h: &mut Harness, size: u8, blur: bool| {
         h.update(|r, cx| {
-            r.controls.shown = true;
+            r.viewer.controls.shown = true;
             (r.settings.filmstrip_size, r.settings.blur_thumbs) = (size, blur);
             cx.notify();
         });
         h.settle();
         assert!(h.wait_for(|r| r.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
-        h.read(|r| (crate::thumb::px(r.viewer_thumbs().side()) as i32, r.viewer_apart))
+        h.read(|r| (crate::thumb::px(r.viewer_thumbs().side()) as i32, r.pictures.viewer_apart))
     };
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = (crate::ui_filmstrip::LARGEST * 1.7 * scale) as i32;
@@ -149,17 +150,17 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
     h.wait_for(|r| (r.lib.entries.len() >= 60).then_some(()));
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let n = h.read(|r| r.panes[0].items.len());
+    let n = h.read(|r| r.viewer.panes[0].items.len());
     // Every position in turn, as sliding the strip would show them.
     for pos in 0..n {
         h.update(|r, cx| {
-            let p = r.panes[0].pos;
-            r.strip.shift = (0, p, pos as f32 - p as f32);
+            let p = r.viewer.panes[0].pos;
+            r.viewer.strip.shift = (0, p, pos as f32 - p as f32);
             cx.notify();
         });
         h.settle();
     }
-    let (visible, wanted) = h.read(|r| (r.thumbs.visible.len(), r.thumbs.wanted.len()));
+    let (visible, wanted) = h.read(|r| (r.pictures.thumbs.visible.len(), r.pictures.thumbs.wanted.len()));
     assert!(n >= 60);
     assert!(visible <= 17, "{visible} thumbnails held as on screen");
     assert!(wanted <= 17, "{wanted} thumbnails asked for");
@@ -179,7 +180,7 @@ fn the_filmstrip_has_the_size_that_is_set(cx: &mut TestAppContext) {
             cx.notify();
         });
         // The controls come up with the pointer.
-        let (x, y, w, ph) = h.read(|r| r.panes[0].rect);
+        let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
         for k in [3.0, 3.1] {
             h.cx.simulate_mouse_move(point(px(x + w / 2.0), px(y + ph / k)), None, Modifiers::none());
         }
@@ -192,13 +193,13 @@ fn the_filmstrip_has_the_size_that_is_set(cx: &mut TestAppContext) {
     assert_eq!(large.bottom(), usual.bottom(), "just over the bar");
     // The pointer on the first picture, as it is drawn now, picks that one.
     let first = gpui::point(large.left() + px(30.0), large.bottom() - px(30.0));
-    let pos = h.read(|r| r.panes[0].pos);
+    let pos = h.read(|r| r.viewer.panes[0].pos);
     h.cx.simulate_mouse_move(first, None, Modifiers::none());
     h.settle();
     h.cx.simulate_click(first, Modifiers::none());
     h.settle();
     assert_ne!(pos, 0);
-    assert_eq!(h.read(|r| r.panes[0].pos), 0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0);
     assert!(strip(&mut h, 100, false).is_none());
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
@@ -217,16 +218,16 @@ fn a_large_filmstrip_does_not_enlarge_a_tall_thumbnail(cx: &mut TestAppContext) 
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| {
-        r.tile_size = 200.0;
-        r.justified = true;
+        r.browser.tile_size = 200.0;
+        r.browser.justified = true;
         r.settings.filmstrip_size = 100;
-        r.packing.dirty = true;
+        r.browser.packing.dirty = true;
         cx.notify();
     });
     open_named(&mut h, "p1.jpg");
-    let i = h.read(|r| r.panes[0].current().unwrap());
+    let i = h.read(|r| r.viewer.panes[0].current().unwrap());
     h.update(|r, cx| {
-        r.controls.shown = true;
+        r.viewer.controls.shown = true;
         cx.notify();
     });
     let size = h.wait_for(|r| r.viewer_thumbs().get(i).map(|t| t.size(0))).unwrap();

@@ -32,7 +32,7 @@ fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
 /// The items of the row, by name.
 fn row(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let items = r.recent.as_ref().map_or_default(|row| row.items.clone());
+        let items = r.viewer.recent.as_ref().map_or_default(|row| row.items.clone());
         items.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
     })
 }
@@ -48,7 +48,7 @@ fn hover(h: &mut Harness, at: gpui::Point<gpui::Pixels>) {
 }
 
 fn folder_of(h: &mut Harness, ix: usize) -> String {
-    h.read(|r| match &r.panes[ix].source {
+    h.read(|r| match &r.viewer.panes[ix].source {
         Some(crate::pane::PaneSource::Folder(d)) => d.file_name().unwrap().to_string_lossy().into_owned(),
         _ => String::new(),
     })
@@ -62,17 +62,20 @@ fn a_click_fills_the_pane_and_goes_to_the_next(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-fill");
     assert_eq!(row(&mut h)[..4], ["vol.cbz", "f9", "f8", "f7"]);
     h.keys("4");
-    assert_eq!(h.read(|r| r.focused), 1);
-    assert!(h.wait_for(|r| r.recent.as_ref().is_some_and(|row| !row.fans.is_empty()).then_some(())).is_some());
+    assert_eq!(h.read(|r| r.viewer.focused), 1);
+    assert!(h.wait_for(|r| r.viewer.recent.as_ref().is_some_and(|row| !row.fans.is_empty()).then_some(())).is_some());
     h.cx.simulate_click(item(2), Modifiers::none());
     h.settle();
-    assert_eq!((folder_of(&mut h, 1), h.read(|r| (r.focused, r.panes[1].items.len()))), ("f8".into(), (2, 3)));
+    assert_eq!(
+        (folder_of(&mut h, 1), h.read(|r| (r.viewer.focused, r.viewer.panes[1].items.len()))),
+        ("f8".into(), (2, 3))
+    );
     assert_eq!(row(&mut h)[..4], ["f8", "vol.cbz", "f9", "f7"], "in the next pane, in the new order");
     h.cx.simulate_click(item(1), Modifiers::none());
-    assert!(h.wait_for(|r| r.panes[2].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[2].book.is_some().then_some(())).is_some());
     h.cx.simulate_click(item(0), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.focused, r.recent.is_none())), (3, true), "all full");
+    assert_eq!(h.read(|r| (r.viewer.focused, r.viewer.recent.is_none())), (3, true), "all full");
 }
 
 /// With the library's thumbnails blurred the row is clear, as the filmstrip is.
@@ -87,7 +90,7 @@ fn the_row_is_clear_when_the_library_is_blurred(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(nr(0), cx));
     assert!(h.wait_frame(0));
     h.keys("2");
-    let fan = |r: &Rosier| r.recent.as_ref()?.fans.values().next().map(|f| f.image.clone());
+    let fan = |r: &Rosier| r.viewer.recent.as_ref()?.fans.values().next().map(|f| f.image.clone());
     let clear = h.wait_for(fan).unwrap();
     h.update(|r, cx| {
         r.settings.blur_thumbs = true;
@@ -118,7 +121,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     r.open(file, cx);
                     r.set_split(panes, cx);
                     r.settings.filmstrip_size = size;
-                    r.controls.shown = true;
+                    r.viewer.controls.shown = true;
                     cx.notify();
                 });
                 h.settle();
@@ -128,13 +131,13 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     h.settle();
                 }
                 h.update(|r, cx| {
-                    r.thumbs.blurred_drawn.set(0);
+                    r.pictures.thumbs.blurred_drawn.set(0);
                     cx.notify();
                 });
                 h.settle();
-                let (blurred, row) = h.read(|r| (r.thumbs.blurred_drawn.get(), r.recent.is_some()));
+                let (blurred, row) = h.read(|r| (r.pictures.thumbs.blurred_drawn.get(), r.viewer.recent.is_some()));
                 assert_eq!(blurred, 0, "{file} in {panes} panes, filmstrip {size}");
-                strips += usize::from(h.read(|r| r.strip.slots > 0));
+                strips += usize::from(h.read(|r| r.viewer.strip.slots > 0));
                 rows += usize::from(row);
             }
         }
@@ -152,9 +155,9 @@ fn a_double_click_opens_once(cx: &mut TestAppContext) {
     press(&mut h, at, 1);
     assert_eq!(folder_of(&mut h, 1), "f9");
     assert!(h.wait_frame(1));
-    let before = h.read(|r| (r.focused, r.panes[1].pos));
+    let before = h.read(|r| (r.viewer.focused, r.viewer.panes[1].pos));
     press(&mut h, at, 2);
-    assert_eq!(h.read(|r| (r.focused, r.panes[1].pos)), before);
+    assert_eq!(h.read(|r| (r.viewer.focused, r.viewer.panes[1].pos)), before);
     assert!(!h.cx.update(|window, _| window.is_fullscreen()));
     // A double click later on is one again.
     press(&mut h, at, 1);
@@ -171,33 +174,34 @@ fn the_ends_slide_the_row(cx: &mut TestAppContext) {
     h.settle();
     h.keys("4");
     let bounds = crate::ui::drawn_bounds("recent-row").unwrap();
-    let max = h.read(|r| r.recent.as_ref().unwrap().track.max);
+    let max = h.read(|r| r.viewer.recent.as_ref().unwrap().track.max);
     assert!(max > 0.0);
     let (left, right) =
         (point(bounds.left() + px(30.0), bounds.center().y), point(bounds.right() - px(30.0), bounds.center().y));
     hover(&mut h, left);
-    assert!(h.read(|r| !r.recent.as_ref().unwrap().sliding()), "nothing before the first");
+    assert!(h.read(|r| !r.viewer.recent.as_ref().unwrap().sliding()), "nothing before the first");
     // Come up under a resting pointer, the row does not slide. The half-shown
     // item there has no white edge and stays shut.
-    let x = h.read(|r| r.recent.as_ref().unwrap().track.w) - 20.0;
+    let x = h.read(|r| r.viewer.recent.as_ref().unwrap().track.w) - 20.0;
     h.update(|r, cx| r.point_recent(Some(x), false, 1.0, cx));
-    assert!(h.read(|r| r.recent.as_ref().is_some_and(|row| !row.sliding() && row.marked().is_none())));
+    assert!(h.read(|r| r.viewer.recent.as_ref().is_some_and(|row| !row.sliding() && row.marked().is_none())));
     press(&mut h, right, 1);
     assert_eq!(folder_of(&mut h, 1), "");
     hover(&mut h, right);
-    assert!(h.read(|r| r.recent.as_ref().unwrap().sliding()));
+    assert!(h.read(|r| r.viewer.recent.as_ref().unwrap().sliding()));
     press(&mut h, right, 1);
     assert_eq!(folder_of(&mut h, 1), "", "half shown, it stays shut");
-    let slid = |r: &Rosier| r.recent.as_ref().is_some_and(|row| row.scroll == max && !row.sliding()).then_some(());
+    let slid =
+        |r: &Rosier| r.viewer.recent.as_ref().is_some_and(|row| row.scroll == max && !row.sliding()).then_some(());
     assert!(h.wait_for(slid).is_some(), "slid to the end and stopped");
     hover(&mut h, point(bounds.center().x, bounds.top() - px(60.0)));
-    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), max);
+    assert_eq!(h.read(|r| r.viewer.recent.as_ref().unwrap().scroll), max);
     hover(&mut h, left);
-    assert!(h.wait_for(|r| r.recent.as_ref().is_some_and(|row| row.scroll == 0.0).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.recent.as_ref().is_some_and(|row| row.scroll == 0.0).then_some(())).is_some());
     wheel(&mut h, bounds.center(), -1.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), crate::ui_recent::PITCH, "a notch, an item");
+    assert_eq!(h.read(|r| r.viewer.recent.as_ref().unwrap().scroll), crate::ui_recent::PITCH, "a notch, an item");
     wheel(&mut h, bounds.center(), 3.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().scroll), 0.0);
+    assert_eq!(h.read(|r| r.viewer.recent.as_ref().unwrap().scroll), 0.0);
 }
 
 #[gpui::test]
@@ -206,13 +210,13 @@ fn the_keys_choose_and_open(cx: &mut TestAppContext) {
     h.keys("enter");
     assert_eq!(folder_of(&mut h, 1), "", "nothing chosen yet");
     h.keys("right right left end left");
-    assert_eq!(h.read(|r| r.recent.as_ref().unwrap().chosen), Some(9));
+    assert_eq!(h.read(|r| r.viewer.recent.as_ref().unwrap().chosen), Some(9));
     h.keys("home right enter");
     assert_eq!(folder_of(&mut h, 1), "f9");
     // A pane with a picture has its keys back.
-    let pos = h.read(|r| r.panes[1].pos);
+    let pos = h.read(|r| r.viewer.panes[1].pos);
     h.keys("right");
-    assert_eq!(h.read(|r| r.panes[1].pos), pos + 1);
+    assert_eq!(h.read(|r| r.viewer.panes[1].pos), pos + 1);
 }
 
 /// The menu of an item takes it off the row for good.
@@ -228,7 +232,7 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
         }
         h.settle();
     }
-    assert!(h.read(|r| r.menu_open() && r.loupe.is_none()));
+    assert!(h.read(|r| r.menu_open() && r.viewer.loupe.is_none()));
     h.keys("escape");
     assert!(h.read(|r| !r.menu_open() && r.screen == Screen::Split), "Esc closes the menu alone");
     h.cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
@@ -241,7 +245,7 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
     assert_eq!(folder_of(&mut h, 1), "", "the click is not for the item");
     let mut h = h.restart(cx);
     h.keys("2");
-    assert!(h.wait_for(|r| r.recent.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.recent.is_some().then_some(())).is_some());
     assert_eq!(row(&mut h)[..3], ["vol.cbz", "f8", "f7"], "after a restart too");
 }
 
@@ -269,10 +273,10 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.panes[0].auto_step_next = true;
+        r.viewer.panes[0].auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert!(h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
+    assert!(h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
     assert_eq!(newest(&mut h), "f6", "the slideshow went on by itself");
     h.keys("ctrl-shift-n escape");
     let i = last_of(&mut h, "f1");
@@ -308,17 +312,17 @@ fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     // Clear in the viewer, with the library's thumbnails blurred too.
     h.update(|r, _| r.settings.blur_thumbs = true);
     hover(&mut h, item(1));
-    assert!(h.read(|r| r.pointed.play.is_none()));
+    assert!(h.read(|r| r.browser.pointed.play.is_none()));
     hover(&mut h, item(0));
-    let flips = |r: &Rosier| r.pointed.play.as_ref().is_some_and(|tp| tp.frame.is_some()).then_some(());
+    let flips = |r: &Rosier| r.browser.pointed.play.as_ref().is_some_and(|tp| tp.frame.is_some()).then_some(());
     h.cx.executor().advance_clock(Duration::from_millis(600));
     assert!(h.wait_for(flips).is_some());
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.pointed.play.is_some()), "the clock leaves it on");
-    let page = h.read(|r| r.tile_frame(r.pointed.play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
+    assert!(h.read(|r| r.browser.pointed.play.is_some()), "the clock leaves it on");
+    let page = h.read(|r| r.tile_frame(r.browser.pointed.play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
     assert!(page.is_some_and(|p| p >= 78), "{page:?} pixels high");
     hover(&mut h, item(1));
-    assert!(h.read(|r| r.pointed.play.is_none()));
+    assert!(h.read(|r| r.browser.pointed.play.is_none()));
 }
 
 /// A folder taken out of the library goes from the list with it, and a pane
@@ -329,14 +333,14 @@ fn no_row_without_room_or_history(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(700.0), px(560.0)));
     h.settle();
     h.keys("4");
-    assert!(h.read(|r| r.panes[r.focused].source.is_none() && r.recent.is_none()));
+    assert!(h.read(|r| r.viewer.panes[r.viewer.focused].source.is_none() && r.viewer.recent.is_none()));
     h.cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
     h.settle();
-    assert!(h.read(|r| r.recent.is_some()));
+    assert!(h.read(|r| r.viewer.recent.is_some()));
     let id = h.read(|r| r.lib.sources[0].id);
     h.update(|r, cx| r.remove_source(id, cx));
     assert!(h.wait_for(|r| r.lib.entries.is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.lib.recent.paths().count(), r.recent.is_none())), (0, true));
+    assert_eq!(h.read(|r| (r.lib.recent.paths().count(), r.viewer.recent.is_none())), (0, true));
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
     assert!(crate::db::recent(&conn).unwrap().is_empty());
 }

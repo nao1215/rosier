@@ -215,7 +215,7 @@ fn hears_pointer(
         .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
             // In the area's own x (it starts at origin_x).
             let x = f32::from(ev.position.x) - origin_x;
-            this.strip.x = Some(x);
+            this.viewer.strip.x = Some(x);
             this.pointer_moved(Some(ix), cx);
             // At the very ends of the strip: slide that way.
             // Only the outer edge, so moving over the end
@@ -237,14 +237,14 @@ fn hears_pointer(
             // which then leaves the pane with no move over the
             // strip to say where it is (gpui 0.3).
             if *hovered {
-                this.strip.x = Some(f32::from(window.mouse_position().x) - origin_x);
-                this.controls.pane = Some(ix);
+                this.viewer.strip.x = Some(f32::from(window.mouse_position().x) - origin_x);
+                this.viewer.controls.pane = Some(ix);
                 cx.notify();
             } else {
-                this.strip.x = None;
+                this.viewer.strip.x = None;
                 this.rest_on_strip_edge(0);
                 // Left alone, the strip centres on the picture again.
-                this.strip.shift = (0, 0, 0.0);
+                this.viewer.strip.shift = (0, 0, 0.0);
                 cx.notify();
             }
         }))
@@ -275,7 +275,7 @@ impl Rosier {
     /// What pane `ix`'s filmstrip shows. None when it has none, as for a video,
     /// a book still opening or a single picture.
     pub(crate) fn reel(&self, ix: usize) -> Option<Reel> {
-        let p = self.panes.get(ix)?;
+        let p = self.viewer.panes.get(ix)?;
         if p.video.is_some() {
             return None;
         }
@@ -305,16 +305,16 @@ impl Rosier {
     /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
     /// picture stays, and 0 otherwise.
     fn strip_shift(&self, ix: usize) -> f32 {
-        let (pane, pos, shift) = self.strip.shift;
+        let (pane, pos, shift) = self.viewer.strip.shift;
         if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
     /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
     /// or 1), or on neither (0).
     fn rest_on_strip_edge(&mut self, edge: i8) {
-        if self.strip.edge.0 != edge {
+        if self.viewer.strip.edge.0 != edge {
             let now = Instant::now();
-            self.strip.edge = (edge, now, now);
+            self.viewer.strip.edge = (edge, now, now);
         }
     }
 
@@ -324,8 +324,8 @@ impl Rosier {
     /// It goes smoothly, a frame at a time, slow at first and faster the longer
     /// it rests, up to the ends of the folder.
     pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
-        let (edge, since, last) = self.strip.edge;
-        if edge == 0 || self.strip.x.is_none() {
+        let (edge, since, last) = self.viewer.strip.edge;
+        if edge == 0 || self.viewer.strip.x.is_none() {
             return false;
         }
         let Some(reel) = self.reel(ix) else { return false };
@@ -335,17 +335,17 @@ impl Rosier {
         let speed = crate::ui_recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
         let shift = self.strip_shift(ix) + f32::from(edge) * speed * dt;
-        let (centre, _, _) = strip_window(reel.at, reel.n, self.strip.slots, shift);
-        self.strip.shift = (ix, reel.at, centre - reel.at as f32);
-        self.strip.edge.2 = now;
+        let (centre, _, _) = strip_window(reel.at, reel.n, self.viewer.strip.slots, shift);
+        self.viewer.strip.shift = (ix, reel.at, centre - reel.at as f32);
+        self.viewer.strip.edge.2 = now;
         true
     }
 
     /// Forgets the pointer over the filmstrip, for when the strip is no longer
     /// drawn, so it stops sliding and the controls can hide.
     pub(crate) fn let_go_of_strip(&mut self) {
-        self.strip.x = None;
-        self.strip.edge.0 = 0;
+        self.viewer.strip.x = None;
+        self.viewer.strip.edge.0 = 0;
     }
 
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
@@ -358,7 +358,7 @@ impl Rosier {
         if !self.settings.filmstrip {
             return None;
         }
-        let pane = self.panes.get(ix)?;
+        let pane = self.viewer.panes.get(ix)?;
         let reel = self.reel(ix)?;
         // Not in a small pane: it would cover most of the picture.
         let zoom = self.settings.filmstrip_scale();
@@ -374,9 +374,9 @@ impl Rosier {
         let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
         let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
         let blur = pane.blur_under_bars();
-        self.strip.slots = slots;
+        self.viewer.strip.slots = slots;
         // The note about a hidden file has its place meanwhile.
-        let visible = self.bar_visible(ix) && self.just_hidden.is_none();
+        let visible = self.bar_visible(ix) && self.browser.just_hidden.is_none();
 
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;
@@ -387,7 +387,7 @@ impl Rosier {
         // Where each shown picture would sit at rest, in the strip's own x.
         let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
         let half = (slots / 2) as f32;
-        let lens = strip_lens(self.strip.x.map(|x| x / zoom - glass_left), glass_w, {
+        let lens = strip_lens(self.viewer.strip.x.map(|x| x / zoom - glass_left), glass_w, {
             if n <= slots {
                 (1.0, 1.0)
             } else {
@@ -419,7 +419,7 @@ impl Rosier {
             // for good.
             self.begin_viewer_thumbs(cx);
             for k in first..=last {
-                let i = self.panes[ix].items[reel.flip(k)];
+                let i = self.viewer.panes[ix].items[reel.flip(k)];
                 self.viewer_thumbs_mut().saw(i);
             }
             self.flush_wanted();
@@ -492,7 +492,7 @@ impl Rosier {
             )
             .children(self.menu_of(ix, PaneMenu::Page).then(|| {
                 // Above the page as large as it gets.
-                let left = self.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
+                let left = self.viewer.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
                 let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));
                 let menu = self.page_menu_el(ix, cx).left(px(left)).bottom(z(height) + px(6.0));
                 gpui::deferred(menu)
@@ -512,10 +512,10 @@ impl Rosier {
     ) -> gpui::Stateful<gpui::Div> {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
-        let image = self.page_thumbs.get(&self.lib.entries[book], &pages[k]);
+        let image = self.pictures.page_thumbs.get(&self.lib.entries[book], &pages[k]);
         let shape = image.map_or(PAGE_GUESS, |image| crate::render_images::size_of(image));
         let (pw, ph) = whole_in(slot.side, shape);
-        let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
+        let own = self.viewer.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
         // As the counter says it, where the halves of a wide page are two.
         let number = k + 1;
         let skipped = self.skips(ix, own);
@@ -583,8 +583,8 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.pane_menu = Some((ix, PaneMenu::Page));
-                    this.menu_page = (own, f32::from(ev.position.x) - origin_x);
+                    this.shell.pane_menu = Some((ix, PaneMenu::Page));
+                    this.viewer.menu_page = (own, f32::from(ev.position.x) - origin_x);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -601,7 +601,7 @@ impl Rosier {
     ) -> gpui::Stateful<gpui::Div> {
         let (k, zoom) = (slot.k, slot.zoom);
         let z = move |v: f32| px(v * zoom);
-        let i = self.panes[ix].items[k];
+        let i = self.viewer.panes[ix].items[k];
         // By file, as on the grid's tiles: a rescan can land between
         // the drawing and the click.
         let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
@@ -620,12 +620,12 @@ impl Rosier {
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                 let Some(i) = this.lib.find(&file) else { return };
                 // `k` first: a list may hold a file twice.
-                let Some(items) = this.panes.get(ix).map(|p| &p.items) else { return };
+                let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                 let Some(k) = at else { return };
-                if this.panes[ix].pos != k {
+                if this.viewer.panes[ix].pos != k {
                     // A jump by the user, like a key: shown at once, no fade.
-                    this.panes[ix].jump(k);
+                    this.viewer.panes[ix].jump(k);
                     this.load_current(ix, cx);
                     this.note_opened(ix);
                 }

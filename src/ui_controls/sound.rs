@@ -16,7 +16,7 @@ impl Rosier {
     /// above it (see volume_column), and the wheel over either turns
     /// it up or down.
     pub(super) fn speaker(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
         let muted = pane.muted || pane.volume <= 0.0;
         div()
@@ -29,9 +29,9 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Not under an open menu of the bar, which would cover it.
-                let menu = this.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
-                if *hovered && !menu && this.controls.volume != Some(ix) {
-                    this.controls.volume = Some(ix);
+                let menu = this.shell.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
+                if *hovered && !menu && this.viewer.controls.volume != Some(ix) {
+                    this.viewer.controls.volume = Some(ix);
                     cx.notify();
                 }
             }))
@@ -44,11 +44,11 @@ impl Rosier {
                     false,
                     // The volume above it says what it is; the tip
                     // would cover the seek bar under it.
-                    (self.controls.volume != Some(ix)).then_some("help.mute"),
+                    (self.viewer.controls.volume != Some(ix)).then_some("help.mute"),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
             )
-            .children((self.controls.volume == Some(ix)).then(|| self.volume_column(ix, cx)))
+            .children((self.viewer.controls.volume == Some(ix)).then(|| self.volume_column(ix, cx)))
             .into_any_element()
     }
 
@@ -83,14 +83,14 @@ impl Rosier {
             .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
             .child(self.slider_along(
                 Slider::Volume(ix),
-                self.panes[ix].volume / MAX_VOLUME,
+                self.viewer.panes[ix].volume / MAX_VOLUME,
                 0.0,
                 SliderStyle::on_chrome(),
                 Some(mark.into_any_element()),
                 true,
                 cx,
                 move |this, f| {
-                    if let Some(p) = this.panes.get_mut(ix) {
+                    if let Some(p) = this.viewer.panes.get_mut(ix) {
                         p.set_volume(f * MAX_VOLUME);
                     }
                 },
@@ -104,7 +104,7 @@ impl Rosier {
         cx.stop_propagation();
         let n = self.notches(WheelOver::Volume(ix), &ev.delta);
         if n != 0 {
-            let Some(p) = self.panes.get_mut(ix) else { return };
+            let Some(p) = self.viewer.panes.get_mut(ix) else { return };
             p.set_volume(p.volume + 5.0 * f64::from(n));
             cx.notify();
         }

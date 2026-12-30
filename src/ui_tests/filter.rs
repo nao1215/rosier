@@ -28,13 +28,13 @@ fn shapes(cx: &mut TestAppContext) -> Harness {
 fn names(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
         let name = |&i: &EntryIx| r.lib.entries[i].path.file_name().unwrap().to_string_lossy().into_owned();
-        r.shown.iter().map(name).collect()
+        r.browser.shown.iter().map(name).collect()
     })
 }
 
 /// Waits until `want` is listed, as shapes come in.
 fn lists(h: &mut Harness, want: &[&str]) {
-    h.wait_for(|r| (r.shown.len() == want.len() && r.reading.sizes.is_none()).then_some(()));
+    h.wait_for(|r| (r.browser.shown.len() == want.len() && r.ingest.reading.sizes.is_none()).then_some(()));
     assert_eq!(names(h), want);
 }
 
@@ -50,7 +50,7 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     let counts = |h: &mut Harness| {
         h.read(|r| {
-            let n = r.narrowed.as_ref().unwrap();
+            let n = r.browser.narrowed.as_ref().unwrap();
             let folders = r.lib.side_folders[0].iter().map(|f| n.folder(&f.path)).collect::<Vec<_>>();
             (n.all, n.source(0), folders, r.side_lists()[0].4)
         })
@@ -61,7 +61,7 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     lists(&mut h, &["tall.png", "tall.webp"]);
     assert_eq!(counts(&mut h), (2, 2, vec![2, 0], 2));
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| (r.kind, r.orientation)), (KindFilter::Photos, Orientation::Tall));
+    assert_eq!(h.read(|r| (r.browser.kind, r.browser.orientation)), (KindFilter::Photos, Orientation::Tall));
     lists(&mut h, &["tall.png", "tall.webp"]);
     for (k, want) in [(2, &["wide.png", "wide.jpg"][..]), (3, &["nearly.png", "square.png"][..])] {
         h.click("filter-orientation");
@@ -71,7 +71,7 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-0");
     assert_eq!(names(&mut h).len(), 6);
-    assert!(h.read(|r| r.narrowed.is_none()));
+    assert!(h.read(|r| r.browser.narrowed.is_none()));
 }
 
 /// The menu closes with its button, with Esc and with a press outside, which
@@ -133,9 +133,10 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-3");
     lists(&mut h, &["a.png", "b.png"]);
-    let counts = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().map(|n| (n.lists.favorites, n.lists.hidden, n.all)));
+    let counts =
+        |h: &mut Harness| h.read(|r| r.browser.narrowed.as_ref().map(|n| (n.lists.favorites, n.lists.hidden, n.all)));
     assert_eq!(counts(&mut h), Some((0, 0, 2)));
-    let (a, b) = h.read(|r| (r.shown[0], r.shown[1]));
+    let (a, b) = h.read(|r| (r.browser.shown[0], r.browser.shown[1]));
     h.update(|r, cx| {
         r.toggle_favorite(a, cx);
         r.toggle_hidden(b, cx);
@@ -152,26 +153,26 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
     h.click("filter-orientation-1");
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
     for moved in [false, true] {
-        let first = h.read(|r| r.shown[0]);
+        let first = h.read(|r| r.browser.shown[0]);
         let shape = h.update(|r, _| {
             let shape = r.lib.shapes.remove(&r.lib.entries[first].id).unwrap();
-            r.selected = None;
+            r.browser.selected = None;
             r.recompute_shown();
             shape
         });
-        let second = h.read(|r| r.shown[0]);
-        assert!(first != second && h.read(|r| r.selected) == Some(second));
+        let second = h.read(|r| r.browser.shown[0]);
+        assert!(first != second && h.read(|r| r.browser.selected) == Some(second));
         if moved {
             h.keys("right");
         }
-        let at = h.read(|r| r.selected);
+        let at = h.read(|r| r.browser.selected);
         h.update(|r, cx| {
             r.lib.shapes.insert(r.lib.entries[first].id, shape);
-            r.selected_first = false;
+            r.browser.selected_first = false;
             r.list_sizes(true, cx);
         });
-        assert_eq!(h.read(|r| r.selected_first), !moved, "nobody chose the first one that came in");
-        assert_eq!(h.read(|r| r.selected), if moved { at } else { Some(first) });
+        assert_eq!(h.read(|r| r.browser.selected_first), !moved, "nobody chose the first one that came in");
+        assert_eq!(h.read(|r| r.browser.selected), if moved { at } else { Some(first) });
     }
 }
 
@@ -183,32 +184,32 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-1");
     lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
-    let begun = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().unwrap().lists.continued);
+    let begun = |h: &mut Harness| h.read(|r| r.browser.narrowed.as_ref().unwrap().lists.continued);
     assert_eq!(begun(&mut h), 0);
     h.update(|r, cx| {
-        let book = r.shown[2];
+        let book = r.browser.shown[2];
         let id = r.lib.entries[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
         r.lib.watch.insert(id, place);
-        r.unsaved.watch.insert(id, place);
+        r.saver.unsaved.watch.insert(id, place);
         r.save_watch();
         cx.notify();
     });
     h.settle();
     assert_eq!(begun(&mut h), 1);
-    h.update(|r, cx| r.drop_from_continue(r.shown[2], cx));
+    h.update(|r, cx| r.drop_from_continue(r.browser.shown[2], cx));
     assert_eq!(begun(&mut h), 0, "taken off the list");
-    let unfinished = |h: &mut Harness| h.read(|r| r.narrowed.as_ref().unwrap().lists.unfinished);
+    let unfinished = |h: &mut Harness| h.read(|r| r.browser.narrowed.as_ref().unwrap().lists.unfinished);
     h.update(|r, cx| {
-        let id = r.lib.entries[r.shown[2]].id;
+        let id = r.lib.entries[r.browser.shown[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
         r.lib.watch.insert(id, read);
-        r.unsaved.watch.insert(id, read);
+        r.saver.unsaved.watch.insert(id, read);
         r.save_watch();
         cx.notify();
     });
     let before = unfinished(&mut h);
-    h.update(|r, cx| r.unfinish(r.shown[2], cx));
+    h.update(|r, cx| r.unfinish(r.browser.shown[2], cx));
     assert_eq!(unfinished(&mut h), before + 1, "not read to its end after all");
 }
 
@@ -217,8 +218,8 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
 fn a_tile_the_filters_leave_out_is_let_go(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("home");
-    assert!(h.read(|r| r.selected.is_some()));
+    assert!(h.read(|r| r.browser.selected.is_some()));
     h.click("filter-kind");
     h.click("filter-kind-2");
-    assert_eq!(h.read(|r| (r.kind, r.selected)), (crate::library::KindFilter::Videos, None));
+    assert_eq!(h.read(|r| (r.browser.kind, r.browser.selected)), (crate::library::KindFilter::Videos, None));
 }

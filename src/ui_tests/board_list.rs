@@ -44,7 +44,7 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     h.click(&format!("board-tile-{}", ids[0]));
     h.settle();
     assert_eq!(h.read(|r| (r.boards.current(), r.boards.name.clone())), (Some(ids[0]), "Owls".into()));
-    assert!(h.read(|r| r.boards.dock.is_some() && r.scope == Scope::Boards));
+    assert!(h.read(|r| r.boards.dock.is_some() && r.browser.scope == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
     h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
@@ -54,7 +54,7 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     h.update(|r, cx| r.delete_board(cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
-    assert!(h.read(|r| r.boards.faces.is_empty() && !r.shown.is_empty()));
+    assert!(h.read(|r| r.boards.faces.is_empty() && !r.browser.shown.is_empty()));
 }
 
 /// After a start the boards are counted before one is opened, and the list comes back. The
@@ -64,8 +64,8 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.update(|r, cx| r.set_scope(Scope::Boards, cx));
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.scope.clone(), r.boards.list.len(), r.board_open())), (Scope::Boards, 2, false));
+    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.list.len(), r.board_open())), (Scope::Boards, 2, false));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     h.keys("right right");
@@ -88,7 +88,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
     h.settle();
-    assert_eq!(h.read(|r| (r.scope.clone(), r.boards.faces.len())), (Scope::All, 0));
+    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.faces.len())), (Scope::All, 0));
     crate::ui::forget_drawn();
     h.cx.update(|window, _| window.refresh());
     h.settle();
@@ -104,7 +104,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
     assert!(crate::ui::drawn_bounds("side-boards").is_none());
     h.keys("g");
     h.settle();
@@ -139,10 +139,10 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
         h.keys("tab");
-        assert!(h.read(|r| r.sidebar.cursor.is_some()));
+        assert!(h.read(|r| r.browser.sidebar.cursor.is_some()));
         h.click(&tile);
-        assert!(h.read(|r| r.sidebar.cursor.is_none()), "{tile}");
-        assert_eq!(h.read(|r| (r.boards.list.len(), r.scope.clone())), (boards, Scope::Boards));
+        assert!(h.read(|r| r.browser.sidebar.cursor.is_none()), "{tile}");
+        assert_eq!(h.read(|r| (r.boards.list.len(), r.browser.scope.clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
         h.settle();
     }
@@ -178,10 +178,10 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_browse(Some(0), cx));
     h.settle();
     h.click("side-boards");
-    assert!(h.read(|r| r.screen == Screen::Browse && r.picking_for.is_some() && r.pick_asked));
+    assert!(h.read(|r| r.screen == Screen::Browse && r.viewer.picking_for.is_some() && r.viewer.pick_asked));
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Split && r.picking_for.is_none()));
+    assert!(h.read(|r| r.screen == Screen::Split && r.viewer.picking_for.is_none()));
 }
 
 /// After a start, before a board was opened, a picture of a folder that is no longer in the
@@ -193,7 +193,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     picture(&other.join("a.png"), 20, 30, 1);
     let other = other.canonicalize().unwrap();
     b.h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
-    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.ingest.indexing).then_some(())).is_some());
     let file = other.join("a.png");
     b.put(&[file.to_str().unwrap()]);
     let Open { mut h, view, board } = b;
@@ -205,9 +205,9 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
         r.remove_source(id, cx);
         r.set_scope(Scope::Boards, cx);
     });
-    assert!(h.wait_for(|r| (r.lib.sources.len() == 1 && !r.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.sources.len() == 1 && !r.ingest.indexing).then_some(())).is_some());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.indexing && !r.boards.faces.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.boards.faces.is_empty()).then_some(())).is_some());
     let blank = |r: &Rosier| {
         let item = r.boards.faces.values().next().unwrap().items.first().cloned();
         item.map(|i| r.hidden_on_board(i.source.as_ref().unwrap()))
@@ -226,7 +226,7 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
         .save(&bars)
         .unwrap();
     b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.indexing)).is_some());
+    assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.ingest.indexing)).is_some());
     b.put(&["trip/bars.png"]);
     let face = |r: &Rosier| {
         let f = r.boards.faces.values().next()?;

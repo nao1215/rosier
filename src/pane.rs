@@ -48,7 +48,7 @@ pub struct Ready {
     pub complete: bool,
     /// The first of the pages side by side could not be read.
     pub first_missing: bool,
-    /// The file it is of. None for the pages of a book, and until the file is found in the list.
+    /// The file it shows. None for the pages of a book, and until the file is found in the list.
     pub entry: Option<EntryIx>,
     /// Long side it was decoded at.
     pub long: u32,

@@ -176,9 +176,9 @@ impl Rosier {
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
     pub(super) fn leave_gone_folder(&mut self) {
-        let Scope::Folder(dir) = &self.scope else { return };
+        let Scope::Folder(dir) = &self.browser.scope else { return };
         // While the library is being read its list is not whole yet.
-        if !self.loaded || self.lib.holds_folder(dir) {
+        if !self.ingest.loaded || self.lib.holds_folder(dir) {
             return;
         }
         // The library's own folder stays, empty or not.
@@ -188,10 +188,10 @@ impl Rosier {
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
         {
-            self.scope = Scope::Folder(to);
-            self.subfolders = Subfolders::Included;
+            self.browser.scope = Scope::Folder(to);
+            self.browser.subfolders = Subfolders::Included;
             self.lib.lingering.clear();
-            self.selected = None;
+            self.browser.selected = None;
         }
     }
 
@@ -201,21 +201,21 @@ impl Rosier {
         // The file waiting to open goes in first, so it shows without
         // waiting for the scan of its folder.
         let files: Vec<Vec<PathBuf>> =
-            self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
+            self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
-        self.index.added.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
-        self.indexing = true;
-        self.index.begun += 1;
-        let load = self.index.begun;
+        self.ingest.index.added.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
+        self.ingest.indexing = true;
+        self.ingest.index.begun += 1;
+        let load = self.ingest.index.begun;
         let gate = self.gate_once("library");
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
-            db_path: self.db_path.clone(),
+            db_path: self.saver.db_path.clone(),
             add,
-            own: self.private_files.added().to_vec(),
-            own_tags: self.tagging.private.clone(),
+            own: self.ingest.private_files.added().to_vec(),
+            own_tags: self.browser.tagging.private.clone(),
             files: files.clone(),
-            looked: self.looked.clone(),
+            looked: self.ingest.looked.clone(),
         };
         // A picture waiting to open shows before the rest of the library is
         // read: in a library of a few hundred thousand files that read takes
@@ -246,8 +246,9 @@ impl Rosier {
         // others go, or each one opened would stay till rosier quits. Not
         // the pane the file waiting to open goes to, which shows it next. What was dropped
         // and is still looked at may be nothing to open.
-        let into: Vec<usize> = self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
+        let into: Vec<usize> = self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
+            .viewer
             .panes
             .iter()
             .enumerate()
@@ -256,18 +257,19 @@ impl Rosier {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
             })
-            .chain(self.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
+            .chain(self.viewer.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
             .collect();
         // A list of files given at once has files of other folders too.
-        let of_lists = self.panes.iter().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix)).map(|(_, p)| p);
-        let of_lists = of_lists.chain(self.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
+        let of_lists =
+            self.viewer.panes.iter().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix)).map(|(_, p)| p);
+        let of_lists = of_lists.chain(self.viewer.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
         let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries.get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
         shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
         // The folder of a file waiting to open stays, read again with the
         // ids it had (another file of a folder looked at, dropped on it).
         shown.extend(files.iter().filter_map(|f| f.parent()).map(PathBuf::from));
-        self.looked = self.looked.keep(&shown);
+        self.ingest.looked = self.ingest.looked.keep(&shown);
     }
 
     /// Shows the picture waiting to open, ahead of the library.
@@ -276,15 +278,15 @@ impl Rosier {
         // Known at once, so a rescan that ends before self read
         // does not drop the folder's files (see `rescan`).
         if let Some(looked) = looked {
-            self.looked = self.looked.union(&looked);
+            self.ingest.looked = self.ingest.looked.union(&looked);
         }
         // Not while a pane shows something (a picture dropped on
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if self.opening.iter().any(|o| o.looking.is_none())
-            && self.set_aside.is_empty()
-            && self.panes.iter().all(|p| p.source.is_none())
+        if self.ingest.opening.iter().any(|o| o.looking.is_none())
+            && self.viewer.set_aside.is_empty()
+            && self.viewer.panes.iter().all(|p| p.source.is_none())
         {
             self.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
         }
@@ -329,49 +331,49 @@ impl Rosier {
     ) {
         // A read that began later is over already, and saw the library as it is now. All
         // of it is read once more, with what this one was to open.
-        if self.index.latest > load {
+        if self.ingest.index.latest > load {
             match read {
-                Ok((_, looked, _)) => self.looked = looked.union(&self.looked),
+                Ok((_, looked, _)) => self.ingest.looked = looked.union(&self.ingest.looked),
                 // A folder it was to add may not be in.
-                Err(e) => self.sync_note = Some(index_error(&e)),
+                Err(e) => self.ingest.sync_note = Some(index_error(&e)),
             }
             self.lib.read_ended();
             return self.load_library(Vec::new(), cx);
         }
-        self.index.latest = load;
-        for o in self.opening.iter_mut().filter(|o| files.contains(&o.files)) {
+        self.ingest.index.latest = load;
+        for o in self.ingest.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
-        let first = !std::mem::replace(&mut self.loaded, true);
-        self.indexing = false;
+        let first = !std::mem::replace(&mut self.ingest.loaded, true);
+        self.ingest.indexing = false;
         match read {
             Ok((mut snapshot, looked, stamp)) => {
                 // One made or renamed here while it was read is not another rosier's.
                 let others = std::mem::take(&mut snapshot.private_tags);
-                snapshot.tags.retain(|name, _| !others.contains(name) || self.tagging.private.contains(name));
-                self.index.stamp = Some(stamp);
+                snapshot.tags.retain(|name, _| !others.contains(name) || self.browser.tagging.private.contains(name));
+                self.ingest.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
-                let all = self.looked.union(&looked);
-                if !looked.covers(&self.looked) {
+                let all = self.ingest.looked.union(&looked);
+                if !looked.covers(&self.ingest.looked) {
                     let items = std::mem::take(&mut snapshot.index).into_entries();
                     snapshot.index = Index::build(&snapshot.sources, crate::library::with_visit(items, all.entries()));
                 }
-                self.looked = all;
-                let board = self.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
+                self.ingest.looked = all;
+                let board = self.ingest.restore.as_ref().filter(|_| first).map(|s| (s.board, s.board_side));
                 // Also when the first time could not read the library.
                 self.list_boards();
                 // With nothing in the library and no file opened, the
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.screen != Screen::Split {
                     self.screen = Screen::Onboarding;
-                    self.restore = None;
+                    self.ingest.restore = None;
                 }
                 let early = self.marks_on_looked_at();
                 self.replace_library(|lib| lib.apply(snapshot), cx);
                 // Another rosier may have taken the private folder out.
-                self.private_files.retain_kept(|k| db::source_of(&self.lib.sources, k).is_some());
+                self.ingest.private_files.retain_kept(|k| db::source_of(&self.lib.sources, k).is_some());
                 self.mark_again(early, cx);
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),
@@ -385,7 +387,7 @@ impl Rosier {
             }
             Err(e) => {
                 self.lib.read_ended();
-                self.sync_note = Some(index_error(&e));
+                self.ingest.sync_note = Some(index_error(&e));
                 cx.notify();
             }
         }
@@ -395,7 +397,7 @@ impl Rosier {
     /// go away (pictures from an image generator show up as they are saved).
     fn watch_sources(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
-        if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
+        if self.ingest.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;
         }
         self.watch_again(cx);
@@ -405,12 +407,12 @@ impl Rosier {
     /// left as empty mount points stay away while they still are.
     pub(super) fn watch_again(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
-        let away = self.watch.take().map_or_default(|w| w.away().dirs());
+        let away = self.ingest.watch.take().map_or_default(|w| w.away().dirs());
         if dirs.is_empty() {
             return;
         }
         let (watch, changed, attributes) = watch::Watch::start(dirs, away);
-        self.watch = Some(watch);
+        self.ingest.watch = Some(watch);
         cx.spawn(async move |this, cx| {
             while changed.recv().await.is_ok() {
                 if this.update(cx, |this, cx| this.rescan(cx)).is_err() {

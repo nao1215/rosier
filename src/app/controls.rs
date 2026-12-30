@@ -103,7 +103,7 @@ impl Rosier {
     /// Grabs the frame there in the background, one at a time. The latest spot
     /// is fetched once the one in flight is done.
     pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         p.seek_preview.at = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
@@ -137,7 +137,7 @@ impl Rosier {
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 let Some(ix) = this.pane_of(generation) else { return };
-                let p = &mut this.panes[ix];
+                let p = &mut this.viewer.panes[ix];
                 p.seek_preview.busy = false;
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
                     && let Some((_, old)) = p.seek_preview.image.replace((key, image))
@@ -164,7 +164,7 @@ impl Rosier {
         id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(p) = self.panes.get_mut(ix)
+        if let Some(p) = self.viewer.panes.get_mut(ix)
             && let Some(v) = &p.video
         {
             v.set_track(kind, id);
@@ -181,7 +181,7 @@ impl Rosier {
 
     /// Mutes pane `ix`, or lets it be heard again (the speaker button or M).
     pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         p.toggle_mute();
         cx.notify();
     }
@@ -190,7 +190,7 @@ impl Rosier {
     /// pane `ix` (C or A), and says its name over the pane.
     pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
         use crate::mpv::TrackKind;
-        let Some(p) = self.panes.get(ix) else { return };
+        let Some(p) = self.viewer.panes.get(ix) else { return };
         let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
         if kind == TrackKind::Sub {
             ids.push(None);
@@ -217,24 +217,24 @@ impl Rosier {
     /// user drags. They do not show under the magnifier.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // The page alone under the magnifier.
-        if self.loupe.is_some() {
+        if self.viewer.loupe.is_some() {
             return false;
         }
         // An open menu keeps its controls up.
-        self.pane_menu.is_some_and(|(at, _)| at == ix)
-            || self.controls.stars == Some(ix)
+        self.shell.pane_menu.is_some_and(|(at, _)| at == ix)
+            || self.viewer.controls.stars == Some(ix)
             || self.pane_tags_open(ix)
-            || self.controls.volume == Some(ix)
-            || self.top_more
+            || self.viewer.controls.volume == Some(ix)
+            || self.shell.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
-            || self.strip.x.is_some() && self.controls.pane == Some(ix)
+            || self.viewer.strip.x.is_some() && self.viewer.controls.pane == Some(ix)
             // Or on the row of an empty pane, where it chooses.
-            || self.recent.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
+            || self.viewer.recent.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
             // Or on the bar: a button's tooltip must not vanish with it.
-            || self.controls.on_bar == Some(ix) && self.controls.pane == Some(ix)
-            || self.controls.pane == Some(ix)
-                && (self.controls.moved_at.elapsed() < controls_idle()
-                    || self.panes.get(ix).is_some_and(|p| p.drag.is_some()))
+            || self.viewer.controls.on_bar == Some(ix) && self.viewer.controls.pane == Some(ix)
+            || self.viewer.controls.pane == Some(ix)
+                && (self.viewer.controls.moved_at.elapsed() < controls_idle()
+                    || self.viewer.panes.get(ix).is_some_and(|p| p.drag.is_some()))
     }
 
     /// Keeps stepping the slideshow interval of pane `ix` while its - or + is
@@ -242,22 +242,22 @@ impl Rosier {
     pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
         // This press only: one let go and pressed again quickly is another.
         let press = (ix, dir, Instant::now());
-        self.controls.interval = Some(press);
-        self.controls.interval_repeated = false;
+        self.viewer.controls.interval = Some(press);
+        self.viewer.controls.interval_repeated = false;
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
             loop {
                 let go = this
                     .update(cx, |this, cx| {
                         // Its button is gone with the viewer, and hears no button let go.
-                        this.controls.interval.take_if(|_| this.screen != super::Screen::Split);
-                        if this.controls.interval != Some(press) {
+                        this.viewer.controls.interval.take_if(|_| this.screen != super::Screen::Split);
+                        if this.viewer.controls.interval != Some(press) {
                             return false;
                         }
-                        if let Some(p) = this.panes.get_mut(ix) {
+                        if let Some(p) = this.viewer.panes.get_mut(ix) {
                             p.step_interval(dir);
                         }
-                        this.controls.interval_repeated = true;
+                        this.viewer.controls.interval_repeated = true;
                         cx.notify();
                         true
                     })
@@ -276,11 +276,11 @@ impl Rosier {
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         // Not under the pointer that just opened an item of an empty pane's
         // row: a second click would land on it.
-        if self.recent_clicked.is_some_and(|at| self.controls.moved_at <= at) {
+        if self.viewer.recent_clicked.is_some_and(|at| self.viewer.controls.moved_at <= at) {
             return false;
         }
-        if self.panes.len() > 1 {
-            self.controls.shown || self.pane_menu.is_some_and(|(at, _)| at == ix)
+        if self.viewer.panes.len() > 1 {
+            self.viewer.controls.shown || self.shell.pane_menu.is_some_and(|(at, _)| at == ix)
         } else {
             self.controls_visible(ix)
         }
@@ -291,22 +291,22 @@ impl Rosier {
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Self>) {
         if let Some(t) = Instant::now().checked_sub(controls_idle()) {
-            self.controls.moved_at = t;
+            self.viewer.controls.moved_at = t;
         }
         cx.notify();
     }
 
     /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
     pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
-        self.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
+        self.viewer.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
     }
 
     /// Lets go of the slider held, if one is. Returns whether one was.
     pub(crate) fn let_go_of_slider(&mut self) -> bool {
-        self.controls.slider_at = None;
-        let held = self.controls.slider.take().is_some();
+        self.viewer.controls.slider_at = None;
+        let held = self.viewer.controls.slider.take().is_some();
         if held {
-            self.controls.let_go_at = Some(Instant::now());
+            self.viewer.controls.let_go_at = Some(Instant::now());
         }
         held
     }
@@ -314,25 +314,27 @@ impl Rosier {
     /// Records pointer movement over pane `ix` (None: over no pane).
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
         let was = ix.is_some_and(|i| self.controls_visible(i));
-        self.controls.moved_at = Instant::now();
+        self.viewer.controls.moved_at = Instant::now();
         // Over a pane, away from the layout button and its menu.
         // Not while a slider is dragged: the volume stays up when the pointer
         // strays off it.
         // Nor by a move of that drag handed over after the button came up.
-        let dragging =
-            self.controls.slider.is_some() || self.controls.let_go_at.is_some_and(|at| at.elapsed() < DRAG_TAIL);
-        if !dragging && (self.layout_open || self.controls.stars.is_some() || self.controls.volume.is_some()) {
-            self.layout_open = false;
-            self.controls.stars = None;
-            self.controls.volume = None;
-            self.controls.star = None;
+        let dragging = self.viewer.controls.slider.is_some()
+            || self.viewer.controls.let_go_at.is_some_and(|at| at.elapsed() < DRAG_TAIL);
+        if !dragging
+            && (self.shell.layout_open || self.viewer.controls.stars.is_some() || self.viewer.controls.volume.is_some())
+        {
+            self.shell.layout_open = false;
+            self.viewer.controls.stars = None;
+            self.viewer.controls.volume = None;
+            self.viewer.controls.star = None;
             cx.notify();
         }
         if ix.is_some() {
-            self.controls.pane = ix;
+            self.viewer.controls.pane = ix;
         }
         // The controls come up: the next frames bring their glass.
-        if let Some(v) = ix.and_then(|i| self.panes.get(i)).and_then(|p| p.video.as_ref()) {
+        if let Some(v) = ix.and_then(|i| self.viewer.panes.get(i)).and_then(|p| p.video.as_ref()) {
             v.want_glass(true);
         }
         if !was {

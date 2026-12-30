@@ -63,7 +63,7 @@ impl Rosier {
         let of = |id: i64| self.boards.items_of(id).map(<[_]>::to_vec);
         let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
         (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
-        let (db_path, this_time) = (self.db_path.clone(), self.boards.tinies);
+        let (db_path, this_time) = (self.saver.db_path.clone(), self.boards.tinies);
         let (hidden, blur) = (self.lib.excluded.clone(), self.settings.blur());
         cx.spawn(async move |this, cx| {
             for (id, items) in boards {

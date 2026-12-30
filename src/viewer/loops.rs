@@ -11,7 +11,7 @@ impl Rosier {
     /// video, to be dragged in. Pressed again, no loop. Each press says what it
     /// did in a note.
     pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         let dur = p.video_length();
         if p.video.is_none() || dur <= 0.0 || p.reel.is_some() {
             return;
@@ -34,7 +34,7 @@ impl Rosier {
     /// Drags mark B (or A, `b` false) of video pane `ix`'s A-B loop to fraction
     /// `f` of the video. The seek bar's preview shows the frame there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         let (Some(marks), Some(video)) = (p.ab_marks(), &p.video) else { return };
         let dur = p.video_length();
         let Some((a, b_)) = crate::pane::drag_ab(marks, b, f * dur, dur) else { return };
@@ -62,8 +62,8 @@ impl Rosier {
     /// mpv loops only when playback crosses B, so from past it the video played
     /// on to its end.
     fn enter_loop(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
-        if let Some(video) = &self.panes[ix].video {
+        let Some((a, b)) = self.viewer.panes.get(ix).and_then(|p| p.ab) else { return };
+        if let Some(video) = &self.viewer.panes[ix].video {
             let t = video.status().0;
             if t < a || t > b {
                 video.seek_to(a);

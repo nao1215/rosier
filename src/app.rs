@@ -3,17 +3,17 @@
 //! Drawing is in the `ui_*` modules and key handling in `keys`. The rules for
 //! what the library shows live in `library`, and pane behavior in `pane`.
 
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{
-    Context, Entity, FocusHandle, ListAlignment, ListState, MouseButton, RenderImage, Window, div, prelude::*, px,
-};
+use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 
 mod backdrop;
 pub(crate) mod boards;
+mod browser;
 #[cfg(feature = "devtools")]
 mod busy;
 mod clock;
@@ -25,6 +25,8 @@ mod frames;
 mod gates;
 mod given;
 pub(crate) mod hide;
+mod ingest;
+mod input;
 mod library;
 mod little_window;
 mod marks;
@@ -32,6 +34,7 @@ mod menus;
 mod names;
 mod page_thumbs;
 mod picks;
+mod pictures;
 mod playing;
 mod presses;
 mod private;
@@ -40,16 +43,18 @@ mod recent;
 mod rescan;
 mod restore;
 pub(crate) mod saved;
+mod saver;
 pub(crate) mod scenes;
+mod shell;
 pub(crate) mod sidebar;
 mod sources;
 mod split;
 pub(crate) mod tags;
 pub(crate) mod tile_play;
 mod tiles;
+mod viewer;
+mod window;
 mod writer;
-
-use playing::ListShown;
 
 pub(crate) use given::Dropped;
 use given::Opening;
@@ -67,14 +72,9 @@ pub(crate) use folder_colors::FolderMenu;
 #[cfg(test)]
 pub(crate) use clock::video_moved;
 
-use crate::entries::EntryIx;
-use crate::library::{KindFilter, Library, Orientation, Scope, SortBy, Subfolders};
-use crate::pane::Pane;
-use crate::queue::Rng;
-use crate::session::Session;
-use crate::thumbcache::{self, ThumbCache};
+use crate::library::Library;
 use crate::viewer::loupe::HeldBy;
-use crate::{db, grid, i18n, pip, theme, thumbpool, ui, watch};
+use crate::{db, i18n, theme, thumbpool, ui};
 
 /// How long a note such as "3 new" stays in the status bar.
 const NOTE_SHOWN: Duration = Duration::from_secs(6);
@@ -297,6 +297,20 @@ const FULL_KEPT: Duration = Duration::from_secs(10);
 
 /// The whole of the main window, with the library, the panes and what is open over them.
 pub struct Rosier {
+    pub(crate) lib: Library,
+    pub(crate) screen: Screen,
+    /// What the settings window sets.
+    pub(crate) settings: crate::prefs::Settings,
+    pub(crate) boards: boards::Boards,
+    pub(crate) scenes: scenes::Scenes,
+    pub(crate) browser: browser::Browser,
+    pub(crate) viewer: viewer::Viewer,
+    pub(crate) pictures: pictures::Pictures,
+    pub(crate) shell: shell::Shell,
+    pub(crate) input: input::Input,
+    pub(crate) window: window::MainWindow,
+    pub(crate) ingest: ingest::Ingest,
+    pub(crate) saver: saver::Saver,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
@@ -310,233 +324,6 @@ pub struct Rosier {
     pub(crate) test_seek_requests: usize,
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
-    pub(crate) db_path: PathBuf,
-    /// What the user marked or set, for the one writer that saves it in the
-    /// order given (see `start_marks`).
-    marks: async_channel::Sender<Given>,
-    /// The last save that failed, shown for a while over the viewer too.
-    pub(crate) save_error: Option<String>,
-    colors: folder_colors::Colors,
-    pub(crate) lib: Library,
-    /// True once the index has been read the first time.
-    pub(crate) loaded: bool,
-    /// True while the database is read or sources are rescanned.
-    pub(crate) indexing: bool,
-    /// Watches the sources for changes on disk.
-    pub(crate) watch: Option<watch::Watch>,
-    /// Folders picked during onboarding, not yet added.
-    pub(crate) pending_sources: Vec<PathBuf>,
-    pub(crate) sync_note: Option<String>,
-
-    pub(crate) screen: Screen,
-    // Browse.
-    pub(crate) scope: Scope,
-    pub(crate) kind: KindFilter,
-    pub(crate) orientation: Orientation,
-    /// The counts of the sidebar while an orientation is chosen.
-    pub(crate) narrowed: Option<crate::library::Narrowed>,
-    /// The counts in `narrowed` are from before a file was marked.
-    pub(crate) narrowed_stale: bool,
-    /// The menu of the filter buttons that is open.
-    pub(crate) filter_menu: Option<crate::ui_filter::Filter>,
-    /// The pointer is on the filter buttons.
-    pub(crate) over_filters: bool,
-    pub(crate) sort: SortBy,
-    /// Which way `sort` runs; None for the list's own order.
-    pub(crate) sort_dir: Option<crate::library::Dir>,
-    /// Target tile width in logical pixels (status bar slider).
-    pub(crate) tile_size: f32,
-    /// Entry indices the grid shows, in display order.
-    pub(crate) shown: Vec<EntryIx>,
-    pub(crate) rows: grid::Layout,
-    /// Pictures kept in shape and packed into rows (the status bar's
-    /// layout button) instead of square tiles.
-    pub(crate) justified: bool,
-    /// Whether the folder shown includes its subfolders' files (the status
-    /// bar's subfolder button). Each folder opens with them included.
-    pub(crate) subfolders: Subfolders,
-    /// Width the grid's rows fill, tiles and the gap after each, in px.
-    pub(crate) grid_w: f32,
-    pub(crate) list: ListState,
-    pub(crate) selected: Option<EntryIx>,
-    /// The scrollbar being dragged, and where on its thumb it was grabbed.
-    pub(crate) scroll_drag: Option<(crate::ui_scrollbar::Bar, f32)>,
-    pub(crate) cols: usize,
-    pub(crate) cell_w: f32,
-    pub(crate) grid_h: f32,
-    /// Whether the shortcut sheet (?) is open.
-    pub(crate) show_help: bool,
-    /// Where the shortcut sheet is scrolled to (the keys scroll it too).
-    pub(crate) help_scroll: gpui::ScrollHandle,
-    /// The settings window, while it is open.
-    pub(crate) settings_window: Option<crate::ui_settings::SettingsWindow>,
-    /// What it sets that has no other place here.
-    pub(crate) settings: crate::prefs::Settings,
-    /// The source folder the remove dialog asks about.
-    pub(crate) confirm_remove: Option<i64>,
-    /// Light or dark as chosen in the settings; None follows the system.
-    pub(crate) scheme_choice: Option<bool>,
-    /// Nobody chose the tile selected. It is the first of the list, or took the place of one
-    /// that left it.
-    pub(crate) selected_first: bool,
-    pub(crate) tagging: tags::Tagging,
-    pub(crate) keeping: saved::Keeping,
-    /// Where the pointer was pressed on a tile.
-    pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
-    /// Slideshow pictures cross-fade into the next one (a toggle in the
-    /// controls).
-    pub(crate) fade: bool,
-    /// The info panel (I) is open in every pane showing a picture.
-    pub(crate) show_info: bool,
-    /// O shows red over the clipped highlights of the picture on screen and
-    /// blue over its clipped shadows. Off each time rosier starts.
-    pub(crate) show_clipping: bool,
-    /// The book's own page the filmstrip's menu is for, and where it was opened,
-    /// in the strip's area.
-    pub(crate) menu_page: (usize, f32),
-    /// How far the open table of contents is scrolled.
-    pub(crate) contents_scroll: gpui::ScrollHandle,
-    /// Small pictures of pages for the bookmarks and the table of contents, by page path.
-    pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
-    /// Zooming or panning one pane does the same in the others showing a
-    /// picture (Y, or the link in the toolbar), to compare them side by side.
-    pub(crate) sync_view: bool,
-    /// What is set for one pane goes to all. `settings_shared` is what they
-    /// last shared.
-    pub(crate) sync_settings: bool,
-    pub(crate) settings_shared: Option<crate::prefs::PanePreferences>,
-    /// Book pages are shown without their margins (the book menu).
-    pub(crate) crop_margins: bool,
-    /// Wide book pages are shown as their two halves (the book menu).
-    pub(crate) split_wide: bool,
-    /// Private mode (Ctrl+Shift+N): nothing watched or read is remembered,
-    /// and the session is not written. Off at every start.
-    pub(crate) private: bool,
-    /// The library list open when private mode came on.
-    ///
-    /// The session keeps it, not a folder looked at in private mode, until the
-    /// list is changed with private mode off.
-    public_scope: Option<Scope>,
-    /// Split pane waiting for the user to pick something in the grid.
-    pub(crate) picking_for: Option<usize>,
-    /// The user asked to pick for it, from the pane. Otherwise it is only the
-    /// first empty one.
-    pub(crate) pick_asked: bool,
-    /// The tile the player was left at, and the list it is in. Opened again from
-    /// there, the panes go on as they were.
-    left_at: Option<(i64, ListShown)>,
-
-    pub(crate) thumbs: ThumbCache<Arc<RenderImage>>,
-    /// The viewer's own, while the library's are blurred or too small for it.
-    pub(crate) strip_thumbs: ThumbCache<Arc<RenderImage>>,
-    /// Whether the viewer shows `strip_thumbs`, and their size (see
-    /// `settle_viewer_thumbs`).
-    pub(crate) viewer_apart: bool,
-    pub(crate) viewer_side: u32,
-    /// The pages in the filmstrip of the book on screen.
-    pub(crate) page_thumbs: page_thumbs::PageThumbs,
-    /// What the workers were last asked for, so the log says each change once
-    /// and an unchanged frame hands them nothing.
-    thumbs_asked: [thumbcache::Ask; 2],
-    /// Which way the grid moves, for the thumbnails made ahead.
-    pub(crate) grid_motion: grid::Motion,
-    /// Where the grid was when it was last drawn, and when it came there by
-    /// scrolling, for the month beside the scrollbar.
-    pub(crate) month_shown: (Option<f32>, Option<Instant>),
-    pool: thumbpool::Pool,
-    /// The thumbnails the pool made, not taken yet.
-    pub(crate) thumbs_made: async_channel::Receiver<thumbpool::Done>,
-
-    /// Onboarding: add rosier to the app menu when done.
-    pub(crate) register_app: bool,
-    /// Height of rosier's own title bar. It is 0 unless the desktop leaves
-    /// window decorations to the app (GNOME on Wayland).
-    pub(crate) titlebar_h: f32,
-    /// The menu of a sidebar folder, while it is open.
-    pub(crate) folder_menu: Option<folder_colors::FolderMenu>,
-    /// The file hidden last from the viewer, while it can be brought back.
-    pub(crate) just_hidden: Option<hide::JustHidden>,
-    /// The tiles that stand for several files.
-    pub(crate) stacks: crate::stacks::Stacks,
-    /// The picture being made sharp.
-    pub(crate) crisping: Option<crate::viewer::crisp::Making>,
-    /// The display language follows the system's (none was chosen).
-    pub(crate) lang_system: bool,
-    /// The main window, so PiP can bring it forward.
-    pub(crate) main_window: Option<gpui::AnyWindowHandle>,
-    /// The picture-in-picture window, if one is open.
-    pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
-    pub(crate) boards: boards::Boards,
-    pub(crate) scenes: scenes::Scenes,
-    /// A PiP window is being opened.
-    pub(crate) pip_opening: bool,
-    /// Touchpad scrolling not yet worth a whole wheel notch, and what it was over.
-    pub(crate) wheel_rest: (WheelOver, f32),
-    /// The magnifier, while the right button or X holds it up. `loupe_zoom` is
-    /// how much larger it shows things.
-    pub(crate) loupe: Option<crate::viewer::loupe::Loupe>,
-    pub(crate) loupe_zoom: f32,
-    window_was_active: bool,
-    /// The key pressed last, while it was not heard to go up, and whether that is heard at
-    /// all (see `repeats`).
-    pub(crate) key_down: Option<(String, Instant)>,
-    pub(crate) keys_go_up: bool,
-    /// Whether the key going down now repeats.
-    pub(crate) key_repeats: bool,
-    /// Where the press that last closed a menu from outside went down, and the
-    /// menu's name.
-    ///
-    /// A press on the menu's own button closes it that way first, and its click
-    /// must not open it again.
-    menu_closed_at: Option<(gpui::Point<gpui::Pixels>, &'static str)>,
-    /// When a key or the mouse was last used, or a video or a slideshow last
-    /// ran. By the clock of the PC, which goes on while it sleeps.
-    pub(crate) used_at: std::time::SystemTime,
-    /// The row of folders and books opened last, while an empty pane shows it.
-    pub(crate) recent: Option<RecentRow>,
-    /// The item of that row whose menu is open, and where.
-    pub(crate) recent_menu: Option<(PathBuf, gpui::Point<gpui::Pixels>)>,
-    /// When a click opened an item of the row, until the next click.
-    pub(crate) recent_clicked: Option<Instant>,
-    /// What was on screen when a click began (see `second_press`).
-    pub(crate) pressed_on: Option<presses::OnScreen>,
-    /// What the system was last told the window is called.
-    pub(crate) window_name: String,
-    /// The layout menu under the top bar's layout button is open.
-    pub(crate) layout_open: bool,
-    /// Two panes side by side instead of stacked (stacked fits wide video better).
-    pub(crate) split_side: bool,
-    /// The user chose how many panes there are in this run.
-    pub(crate) split_chosen: bool,
-    /// What each pane showed, by its place, before a file only looked at.
-    pub(crate) panes_before: HashMap<usize, crate::session::PaneState>,
-    /// The places of the panes that stayed empty as rosier started with a file
-    /// to open, which are saved with what they showed the last time.
-    pub(crate) not_back: HashSet<usize>,
-    pub(crate) panes: Vec<Pane>,
-    pub(crate) focused: usize,
-    pub(crate) rng: Rng,
-
-    pub(crate) backdrop: backdrop::Backdrop,
-    pub(crate) controls: controls::Controls,
-    pub(crate) pointed: tile_play::PointedTile,
-    pub(crate) unsaved: marks::Unsaved,
-    pub(crate) index: rescan::IndexReads,
-    pub(crate) packing: tiles::Packing,
-    pub(crate) picks: picks::Picks,
-    pub(crate) private_files: private::PrivateFiles,
-    pub(crate) sidebar: sidebar::Sidebar,
-    pub(crate) strip: crate::ui_filmstrip::Strip,
-
-    /// How often something was dropped on the window.
-    drops: u64,
-
-    /// The selected tile is to be in view once the grid is drawn.
-    pub(crate) reveal_again: bool,
-
-    /// Since when the viewer is not on screen, nor picture in picture.
-    pub(crate) away_since: Option<Instant>,
-
     /// Set by tests to make rescans wait, to see what happens before the
     /// library notices.
     #[cfg(test)]
@@ -546,64 +333,6 @@ pub struct Rosier {
     /// its column in one step.
     #[cfg(test)]
     pub(crate) hold_glides: bool,
-    /// The last session, waiting for the library to put the panes back.
-    pub(crate) restore: Option<Session>,
-    /// The last session's files are all gone. This is checked in the background
-    /// at start, as stat can block on a drive that is unplugged or asleep.
-    session_files_gone: bool,
-    /// The files given from outside that wait for the library to have them, one for
-    /// each pane they are to open in.
-    opening: Vec<Opening>,
-    /// The folders of files opened from outside the library, with their files
-    /// (without subfolders), to step through while rosier runs.
-    ///
-    /// They are not the library's, and rosier does not list, watch or save them
-    /// (`library::with_visit`).
-    pub(crate) looked: crate::library::Looked,
-    /// The panes taken away by a smaller split, by their place in it. They come
-    /// back when there are that many again, and are forgotten on quit.
-    pub(super) set_aside: std::collections::BTreeMap<usize, split::SetAside>,
-    /// What the file opened next is compared as, from the board.
-    pub(super) comparing: Option<crate::pane::Compared>,
-    /// The command line's picture, decoding since startup (see `Early`).
-    pub(crate) early: Option<crate::viewer::Early>,
-    /// The first page of the book opened from it, until the book shows.
-    pub(crate) early_page: Option<crate::viewer::EarlyPage>,
-    /// The session as last written, so it is written only when it changes.
-    saved_session: String,
-    pub(crate) ticks: u32,
-    /// Those that play or flip without it.
-    pub(crate) moving_tiles: tile_play::MovingTiles,
-    /// Whether any of the window can be seen (it is not minimized, say).
-    pub(crate) window_visible: bool,
-    /// The pane whose menu is open, and which one.
-    pub(crate) pane_menu: Option<(usize, PaneMenu)>,
-    /// The narrow top bar's "…" menu is open.
-    pub(crate) top_more: bool,
-    /// The line of the info panel copied last, its text and when, while it says
-    /// so.
-    pub(crate) copied: Option<(String, String, std::time::Instant)>,
-    /// What is read from the files in the background.
-    pub(crate) reading: readers::Readers,
-
-    /// The search box over the sidebar, and what it narrows the grid to.
-    pub(crate) search: Entity<crate::search::SearchInput>,
-    pub(crate) query: crate::query::Query,
-
-    pub(crate) focus: FocusHandle,
-
-    /// The lock screen, while it is over everything.
-    pub(crate) locked: Option<crate::ui_lock::Locked>,
-    /// A box that had the keys is gone, so they go back to the window.
-    pub(crate) keys_back: bool,
-    /// When a drag of the slider of the blur last reached the thumbnails.
-    blurred_at: Option<Instant>,
-    /// The physical pixels in one of the window's, as it was drawn last.
-    pub(crate) scale: f32,
-    /// Counts what was picked for its screen, so that only the last is kept.
-    pub(crate) lock_pick: u32,
-    /// What it asks for, if there is one.
-    pub(crate) password: Option<crate::lock::Password>,
 }
 
 impl Rosier {
@@ -650,162 +379,32 @@ impl Rosier {
             test_seek_requests: 0,
             #[cfg(test)]
             test_gates: HashMap::new(),
-            db_path,
-            marks,
-            colors: folder_colors::Colors::new(Self::start_color_writer(cx)),
-            save_error: None,
             lib: Library::default(),
-            loaded: false,
-            indexing: false,
-            watch: None,
-            pending_sources: Vec::new(),
-            sync_note: None,
             screen: Screen::Browse,
-            scope: Scope::All,
-            kind: KindFilter::All,
-            orientation: Orientation::All,
-            narrowed: None,
-            narrowed_stale: false,
-            filter_menu: None,
-            over_filters: false,
-            sort: SortBy::Name,
-            sort_dir: None,
-            tile_size: theme::TILE_DEFAULT,
-            shown: Vec::new(),
-            rows: grid::Layout::default(),
-            justified: false,
-            subfolders: Subfolders::Included,
-            grid_w: 0.0,
-            // Overdraw doubles as prefetch: rows this far past the screen are
-            // laid out, so their thumbnails are requested early.
-            list: ListState::new(0, ListAlignment::Top, px(1600.0)),
-            selected: None,
-            scroll_drag: None,
-            cols: 1,
-            cell_w: theme::TILE_DEFAULT,
-            grid_h: 600.0,
-            show_help: false,
-            settings_window: None,
             settings: Default::default(),
-            help_scroll: gpui::ScrollHandle::new(),
-            confirm_remove: None,
-            scheme_choice: None,
-            selected_first: true,
-            tagging: Default::default(),
-            keeping: Default::default(),
-            tile_pressed_at: Default::default(),
-            fade: true,
-            show_info: false,
-            show_clipping: false,
-            menu_page: (0, 0.0),
-            contents_scroll: gpui::ScrollHandle::new(),
-            bookmark_thumbs: HashMap::new(),
-            sync_view: false,
-            sync_settings: false,
-            settings_shared: None,
-            crop_margins: false,
-            split_wide: false,
-            private: false,
-            public_scope: None,
-            picking_for: None,
-            pick_asked: false,
-            left_at: None,
-            thumbs: ThumbCache::new(),
-            strip_thumbs: ThumbCache::apart(),
-            viewer_apart: false,
-            viewer_side: crate::thumb::SQUARE_PX,
-            page_thumbs: Default::default(),
-            thumbs_asked: Default::default(),
-            grid_motion: grid::Motion::default(),
-            month_shown: (None, None),
-            pool,
-            thumbs_made,
-            folder_menu: None,
-            lang_system,
-            titlebar_h: 0.0,
-            register_app: true,
-            main_window: None,
-            pip: None,
             boards: boards::Boards::default(),
             scenes: scenes::Scenes::default(),
-            pip_opening: false,
-            wheel_rest: (WheelOver::Picture(0), 0.0),
-            loupe: None,
-            loupe_zoom: crate::viewer::loupe::FIRST_ZOOM,
-            window_was_active: false,
-            key_down: None,
-            keys_go_up: false,
-            key_repeats: false,
-            menu_closed_at: None,
-            used_at: std::time::SystemTime::now(),
-            recent: None,
-            recent_menu: None,
-            recent_clicked: None,
-            pressed_on: None,
-            window_name: String::new(),
-            layout_open: false,
-            split_side: false,
-            split_chosen: false,
-            panes_before: HashMap::new(),
-            not_back: HashSet::new(),
-            panes: vec![Pane::empty()],
-            focused: 0,
-            rng: Rng::seeded(),
-            backdrop: Default::default(),
-            controls: Default::default(),
-            pointed: tile_play::PointedTile::new(),
-            unsaved: Default::default(),
-            index: Default::default(),
-            packing: Default::default(),
-            picks: Default::default(),
-            private_files: Default::default(),
-            sidebar: Default::default(),
-            strip: Default::default(),
-            drops: 0,
-            reveal_again: false,
-            away_since: None,
             #[cfg(test)]
             hold_rescans: false,
             #[cfg(test)]
             hold_glides: false,
-            restore: None,
-            session_files_gone: false,
-            opening: Vec::new(),
-            looked: Default::default(),
-            set_aside: Default::default(),
-            comparing: None,
-            early,
-            early_page: None,
-            saved_session: String::new(),
-            ticks: 0,
-            just_hidden: None,
-            stacks: Default::default(),
-            crisping: None,
-            moving_tiles: tile_play::MovingTiles::default(),
-            window_visible: true,
-            // The tests drive the hover by hand, with no pointer.
-            pane_menu: None,
-            top_more: false,
-            copied: None,
-            reading: readers::Readers::default(),
-            search,
-            query: crate::query::Query::default(),
-            focus,
-            locked: None,
-            keys_back: false,
-            blurred_at: None,
-            scale: 1.0,
-            lock_pick: 0,
-            password: None,
+            browser: browser::Browser::new(search, folder_colors::Colors::new(Self::start_color_writer(cx))),
+            viewer: viewer::Viewer::new(early),
+            pictures: pictures::Pictures::new(pool, thumbs_made),
+            shell: shell::Shell::new(),
+            input: input::Input::new(),
+            window: window::MainWindow::new(lang_system, focus),
+            ingest: ingest::Ingest::new(),
+            saver: saver::Saver::new(db_path, marks),
         };
         this.take_last_session(cx);
         this.take_given(&initial);
         // A folder given is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
-        this.password = crate::lock::read(&this.db_path);
+        this.shell.password = crate::lock::read(&this.saver.db_path);
         this.check_lock_picture(cx);
-        if this.password.is_some() {
+        if this.shell.password.is_some() {
             this.start_locked(cx);
         }
         this.load_library(folders, cx);
@@ -822,12 +421,12 @@ impl Rosier {
     /// The library, or the first screen while the library has no folder (a
     /// file opened from outside it shows meanwhile).
     fn library_screen(&self) -> Screen {
-        if self.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
+        if self.ingest.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
     }
 
     /// Whether the library is drawn light.
     pub(crate) fn light_scheme(&self, window: &Window) -> bool {
-        theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
+        theme::pinned_light().or(self.window.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
     }
 
     /// Pauses the videos and saves where they are, as the player is left for
@@ -845,7 +444,7 @@ impl Rosier {
 
     /// Shows `note` in the status bar for a few seconds.
     pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
-        self.show_a_while(|r| &mut r.sync_note, note, cx);
+        self.show_a_while(|r| &mut r.ingest.sync_note, note, cx);
     }
 
     /// Puts `note` where `place` says for a few seconds, or until another one is
@@ -873,7 +472,7 @@ impl Rosier {
 
     /// How many panes the player shows: 1, 2 or 4.
     pub(crate) fn split(&self) -> usize {
-        self.panes.len()
+        self.viewer.panes.len()
     }
 
     /// Focuses pane `i`, or the last pane when `i` is past them.
@@ -881,26 +480,26 @@ impl Rosier {
     /// A click or a wheel turn on a pane just removed reaches its old listener,
     /// as gpui sends mouse events to the frame before.
     pub(crate) fn set_focus(&mut self, i: usize) {
-        self.focused = i.min(self.panes.len().saturating_sub(1));
-        let focused = self.focused;
+        self.viewer.focused = i.min(self.viewer.panes.len().saturating_sub(1));
+        let focused = self.viewer.focused;
         self.close_over_panes(|ix| ix != focused);
     }
 
     /// Whether a dialog covers the window: the shortcuts, the settings or
     /// the question before a folder is taken out.
     pub(crate) fn dialog_open(&self) -> bool {
-        self.show_help || self.settings_window.is_some() || self.confirm_remove.is_some()
+        self.shell.show_help || self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some()
     }
 
     /// Switches the display language and remembers it for next time.
     pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Self>) {
         i18n::set(lang);
-        let path = crate::dirs::lang_file(&self.db_path);
+        let path = crate::dirs::lang_file(&self.saver.db_path);
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(path, i18n::LANGS[i18n::current()].0);
-        self.lang_system = false;
+        self.window.lang_system = false;
         crate::ui_app_menu::show(cx);
         cx.notify();
     }
@@ -909,17 +508,18 @@ impl Rosier {
     /// starts.
     pub(crate) fn follow_system_language(&mut self, cx: &mut Context<Self>) {
         i18n::set(i18n::system_language());
-        let _ = std::fs::remove_file(crate::dirs::lang_file(&self.db_path));
-        self.lang_system = true;
+        let _ = std::fs::remove_file(crate::dirs::lang_file(&self.saver.db_path));
+        self.window.lang_system = true;
         crate::ui_app_menu::show(cx);
         cx.notify();
     }
 
     pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
-        self.pick_asked = picking_for.is_some();
+        self.viewer.pick_asked = picking_for.is_some();
         // Leaving a split with empty panes: the next pick fills the first one.
-        self.picking_for = picking_for
-            .or_else(|| (self.split() > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten());
+        self.viewer.picking_for = picking_for.or_else(|| {
+            (self.split() > 1).then(|| self.viewer.panes.iter().position(|p| p.source.is_none())).flatten()
+        });
         if self.screen == Screen::Split {
             self.leave_player();
             self.forget_page_thumbs(cx);
@@ -928,27 +528,27 @@ impl Rosier {
             // Asked of the list, not of the grid's rows: a rescan while the
             // viewer was open moved the entries, and the rows are rebuilt
             // (revealing the selection) only when the grid draws again.
-            self.left_at = None;
-            let last = self.panes.get(self.focused).and_then(|p| p.current());
-            if let Some(i) = last.map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i)) {
+            self.browser.left_at = None;
+            let last = self.viewer.panes.get(self.viewer.focused).and_then(|p| p.current());
+            if let Some(i) = last.map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i)) {
                 self.select(i);
                 // The window may have another height now, which is known once it is drawn.
-                self.reveal_again = true;
-                self.left_at = Some((self.lib.entries[i].id, self.list_shown()));
+                self.browser.reveal_again = true;
+                self.browser.left_at = Some((self.lib.entries[i].id, self.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.
-                self.packing.let_go();
+                self.browser.packing.let_go();
             }
         }
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
         self.screen = self.library_screen();
-        self.controls.on_bar = None;
+        self.viewer.controls.on_bar = None;
         cx.notify();
     }
 
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
-        self.picking_for = None;
+        self.viewer.picking_for = None;
         self.show_panes(cx);
     }
 
@@ -958,7 +558,7 @@ impl Rosier {
         self.screen = Screen::Split;
         self.load_waiting_panes(cx);
         // One zoomed in may have let go of its full size.
-        (0..self.panes.len()).for_each(|ix| self.update_detail(ix, cx));
+        (0..self.viewer.panes.len()).for_each(|ix| self.update_detail(ix, cx));
         self.resume_videos();
         cx.notify();
     }
@@ -966,8 +566,8 @@ impl Rosier {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self) {
-        if self.screen != Screen::Split && self.pip.is_none() {
-            for p in &mut self.panes {
+        if self.screen != Screen::Split && self.viewer.pip.is_none() {
+            for p in &mut self.viewer.panes {
                 p.shown_at = std::time::Instant::now();
             }
         }
@@ -979,7 +579,7 @@ impl Rosier {
 /// then waits for the writer.
 impl Drop for Rosier {
     fn drop(&mut self) {
-        // A test that failed has nothing to save, and a second panic here would stop the others.
+        // A second panic here would abort the other tests too.
         #[cfg(test)]
         if std::thread::panicking() {
             return;
@@ -998,14 +598,14 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self.title().filter(|_| !self.private && self.locked.is_none()) {
+        let name = match self.title().filter(|_| !self.saver.private && self.shell.locked.is_none()) {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),
             None => app.to_string(),
         };
-        if name != self.window_name {
+        if name != self.window.window_name {
             window.set_window_title(&name);
-            self.window_name = name;
+            self.window.window_name = name;
         }
     }
 }
@@ -1017,16 +617,16 @@ const BLUR_STEP: Duration = Duration::from_millis(120);
 impl Rosier {
     /// Has the thumbnails blurred as the settings say.
     fn blur_thumbs(&mut self, cx: &mut Context<Self>) {
-        let dragged = self.controls.slider == Some(Slider::Blur);
-        if dragged && self.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP) {
+        let dragged = self.viewer.controls.slider == Some(Slider::Blur);
+        if dragged && self.pictures.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP) {
             return;
         }
         let blur = self.settings.blur();
-        if self.thumbs.blur() != blur {
+        if self.pictures.thumbs.blur() != blur {
             self.blur_boards(cx);
         }
-        let gone = self.thumbs.set_blur(blur);
-        self.blurred_at = dragged.then(Instant::now);
+        let gone = self.pictures.thumbs.set_blur(blur);
+        self.pictures.blurred_at = dragged.then(Instant::now);
         self.blur_sample(cx);
         crate::render_images::drop_images(gone, cx);
     }
@@ -1083,15 +683,15 @@ impl Rosier {
     /// Ends what is held down when the window loses focus, as it does not hear the key or button
     /// let go over another window.
     fn let_go_with_the_window(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.loupe.is_some()
-            && (self.screen != Screen::Split || self.window_was_active && !window.is_window_active())
+        if self.viewer.loupe.is_some()
+            && (self.screen != Screen::Split || self.window.window_was_active && !window.is_window_active())
         {
             self.close_loupe(cx);
         }
-        if self.window_was_active && !window.is_window_active() {
-            self.controls.interval = None;
+        if self.window.window_was_active && !window.is_window_active() {
+            self.viewer.controls.interval = None;
         }
-        self.window_was_active = window.is_window_active();
+        self.window.window_was_active = window.is_window_active();
     }
 
     /// Gives the keys back to the window when what had them is no longer on screen.
@@ -1099,26 +699,26 @@ impl Rosier {
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
-        if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
-            window.focus(&self.focus, cx);
+        if self.screen != Screen::Browse && self.browser.search.read(cx).is_focused(window) {
+            window.focus(&self.window.focus, cx);
         }
         // Nor has the board beside the library the keys where it is not on screen, or
         // under a dialog.
         let covered = self.screen != Screen::Browse || self.dialog_open();
         if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
-            window.focus(&self.focus, cx);
+            window.focus(&self.window.focus, cx);
         }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
         self.settle_keeping(window, cx);
         // What was written just closed with what it was for.
-        if std::mem::take(&mut self.keys_back) {
-            window.focus(&self.focus, cx);
+        if std::mem::take(&mut self.shell.keys_back) {
+            window.focus(&self.window.focus, cx);
         }
     }
 
     /// Tells of a failed save over the viewer. In the library the status bar does.
     fn save_alert(&self) -> Option<gpui::Div> {
-        self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
+        self.saver.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
             div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
                 div()
                     .max_w(px(640.0))
@@ -1149,19 +749,19 @@ impl Render for Rosier {
         self.rest_board_plays();
         // rosier draws its own title bar (see ui::decorations).
         let csd = ui::own_titlebar(window);
-        self.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
+        self.window.titlebar_h = if csd { ui::TITLEBAR_H } else { 0.0 };
         self.foresee_panes(window);
-        self.scale = window.scale_factor();
-        self.settle_viewer_thumbs(self.scale, cx);
+        self.window.scale = window.scale_factor();
+        self.settle_viewer_thumbs(self.window.scale, cx);
         if self.screen != Screen::Split {
             self.close_recent(cx);
             self.let_go_of_strip();
         }
         self.let_go_with_the_window(window, cx);
-        if std::mem::take(&mut self.keys_back) {
-            window.focus(&self.focus, cx);
+        if std::mem::take(&mut self.shell.keys_back) {
+            window.focus(&self.window.focus, cx);
         }
-        if self.locked.is_some() {
+        if self.shell.locked.is_some() {
             self.stop_unwanted_tiles(cx);
             self.name_window(window);
             return self.render_locked(window, cx);
@@ -1176,7 +776,7 @@ impl Render for Rosier {
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
         let covered = self.dialog_open();
-        self.search.update(cx, |s, _| {
+        self.browser.search.update(cx, |s, _| {
             s.set_placeholder(i18n::t("search.placeholder").into());
             s.set_enabled(!covered);
         });
@@ -1189,20 +789,20 @@ impl Render for Rosier {
             self.drop_faces(cx);
         }
         // With the panes laid out. Picture in picture shows them over the library.
-        if self.screen == Screen::Split || self.pip.is_some() {
+        if self.screen == Screen::Split || self.viewer.pip.is_some() {
             self.refresh_crisps(cx);
         }
-        let help = self.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
+        let help = self.shell.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
         let alert = self.save_alert();
         // One hidden last from the viewer, which has come back to the library.
-        let hidden = (browse && self.just_hidden.is_some())
+        let hidden = (browse && self.browser.just_hidden.is_some())
             .then(|| self.hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
-        root.track_focus(&self.focus)
+        root.track_focus(&self.window.focus)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, _| this.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
@@ -1224,7 +824,7 @@ impl Render for Rosier {
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)
-                    && (this.let_go_of_slider() | this.controls.interval.take().is_some())
+                    && (this.let_go_of_slider() | this.viewer.controls.interval.take().is_some())
                 {
                     cx.notify();
                 }

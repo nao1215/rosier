@@ -75,7 +75,7 @@ impl Rosier {
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, ix: usize) {
-        let Some(p) = self.panes.get(ix).filter(|p| !self.private && !p.opened_private) else { return };
+        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private && !p.opened_private) else { return };
         let Some(path) = p.current().and_then(|i| self.lib.opened_as(i)).map(Path::to_path_buf) else { return };
         if let Some(at) = self.lib.recent.open(&path, super::now_ms()) {
             self.save(Mark::Recent(path, Some(at)));
@@ -86,12 +86,12 @@ impl Rosier {
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.lib.recent.forget(path, super::now_ms());
         self.save(Mark::Recent(path.to_path_buf(), None));
-        if let Some(row) = &mut self.recent {
+        if let Some(row) = &mut self.viewer.recent {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);
             row.chosen = None;
         }
-        self.recent_menu = None;
+        self.shell.recent_menu = None;
         cx.notify();
     }
 
@@ -104,10 +104,10 @@ impl Rosier {
     /// there, or a new one that starts at the item opened last. False when
     /// there is nothing to show.
     pub(crate) fn ready_recent(&mut self, ix: usize, w: f32, cx: &mut Context<Self>) -> bool {
-        if self.recent.as_ref().is_some_and(|row| row.ix != ix) {
+        if self.viewer.recent.as_ref().is_some_and(|row| row.ix != ix) {
             self.close_recent(cx);
         }
-        let mut row = self.recent.take().unwrap_or_else(|| {
+        let mut row = self.viewer.recent.take().unwrap_or_else(|| {
             let now = Instant::now();
             RecentRow {
                 ix,
@@ -131,14 +131,14 @@ impl Rosier {
         row.track = Track::new(w, row.items.len());
         row.scroll = row.scroll.clamp(0.0, row.track.max);
         row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
-        self.recent = Some(row);
+        self.viewer.recent = Some(row);
         true
     }
 
     /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
-        self.recent_menu = None;
-        let Some(row) = self.recent.take() else { return };
+        self.shell.recent_menu = None;
+        let Some(row) = self.viewer.recent.take() else { return };
         if row.flips.is_some() {
             self.hover_tile(None, (0, 0), cx);
         }
@@ -150,7 +150,7 @@ impl Rosier {
     /// `moved` says the pointer itself moved there, and not the row under it.
     /// Only then does it rest on an end.
     pub(crate) fn point_recent(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.recent else { return };
+        let Some(row) = &mut self.viewer.recent else { return };
         row.x = x;
         if moved {
             row.chosen = None;
@@ -166,14 +166,14 @@ impl Rosier {
 
     /// Flips the pages of the book under the pointer, and of no other.
     fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &self.recent else { return };
+        let Some(row) = &self.viewer.recent else { return };
         let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.lib.find(p)?, p.clone())));
         let book = book.filter(|&(i, _)| self.lib.entries[i].kind == Kind::Book);
         if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
             return;
         }
         let i = book.as_ref().map(|&(i, _)| i);
-        if let Some(row) = &mut self.recent {
+        if let Some(row) = &mut self.viewer.recent {
             row.flips = book.map(|(_, p)| p);
         }
         self.hover_tile(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
@@ -182,13 +182,18 @@ impl Rosier {
     /// Whether the row has the pointer on the book `i`, for its pages.
     pub(super) fn recent_flips(&self, i: EntryIx) -> bool {
         self.screen == Screen::Split
-            && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| self.lib.path(i) == Some(p))
+            && self
+                .viewer
+                .recent
+                .as_ref()
+                .and_then(|row| row.flips.as_deref())
+                .is_some_and(|p| self.lib.path(i) == Some(p))
     }
 
     /// Slides the row while the pointer rests on one of its ends, as the
     /// filmstrip does, and stops where the list ends. True while it moves.
     pub(crate) fn tick_recent(&mut self, scale: f32, cx: &mut Context<Self>) -> bool {
-        let Some(row) = &mut self.recent else { return false };
+        let Some(row) = &mut self.viewer.recent else { return false };
         let (edge, since, last) = row.edge;
         if edge == 0 {
             return false;
@@ -198,12 +203,12 @@ impl Rosier {
         let by = slide_speed(now.duration_since(since).as_secs_f32()) * dt * PITCH;
         row.edge.2 = now;
         self.scroll_recent(f32::from(edge) * by, scale, cx);
-        self.recent.as_ref().is_some_and(RecentRow::sliding)
+        self.viewer.recent.as_ref().is_some_and(RecentRow::sliding)
     }
 
     /// Moves the row on by `by` layout pixels.
     pub(crate) fn scroll_recent(&mut self, by: f32, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.recent else { return };
+        let Some(row) = &mut self.viewer.recent else { return };
         row.scroll = (row.scroll + by).clamp(0.0, row.track.max);
         let x = row.x;
         self.point_recent(x, false, scale, cx);
@@ -212,7 +217,7 @@ impl Rosier {
     /// Handles a key of the row in the chosen pane. False for one it leaves
     /// alone.
     pub(crate) fn recent_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let Some(row) = self.recent.as_mut().filter(|row| row.ix == self.focused) else { return false };
+        let Some(row) = self.viewer.recent.as_mut().filter(|row| row.ix == self.viewer.focused) else { return false };
         let last = row.items.len() - 1;
         let to = match (key, row.marked()) {
             ("right" | "l", at) => at.map_or(0, |k| (k + 1).min(last)),
@@ -236,11 +241,11 @@ impl Rosier {
     /// Opens `path` from the row in its pane: a folder at its first file, a
     /// book where it was left. The next empty pane becomes the chosen one.
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let ix = self.recent.as_ref().map_or(self.focused, |row| row.ix);
+        let ix = self.viewer.recent.as_ref().map_or(self.viewer.focused, |row| row.ix);
         let Some(&i) = self.lib.stand_for(path, 1).first() else { return };
         self.close_recent(cx);
         self.play_files(ix, vec![i], false, cx);
-        if let Some(next) = self.panes.iter().position(|p| p.source.is_none()) {
+        if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(next);
         }
     }

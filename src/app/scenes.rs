@@ -52,7 +52,7 @@ impl Rosier {
 
     /// The lists as they are now.
     pub(crate) fn scene_lists(&self) -> Vec<Listed> {
-        let on = !self.private && matches!(self.kind, KindFilter::All | KindFilter::Videos);
+        let on = !self.saver.private && matches!(self.browser.kind, KindFilter::All | KindFilter::Videos);
         let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
@@ -84,7 +84,7 @@ impl Rosier {
 
     /// Has the sidebar go by the setting, which changed.
     pub(crate) fn scenes_switched(&mut self, cx: &mut Context<Self>) {
-        if self.settings.scenes == crate::prefs::ScenesOf::None && self.scope == Scope::Scenes {
+        if self.settings.scenes == crate::prefs::ScenesOf::None && self.browser.scope == Scope::Scenes {
             self.set_scope(Scope::All, cx);
         }
         self.count_narrowed();
@@ -104,7 +104,7 @@ impl Rosier {
     /// Plays the scenes of the `k`th list, in the pane being picked for or the focused one.
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
-        self.sidebar.cursor = None;
+        self.browser.sidebar.cursor = None;
         self.scenes.at = Some(k);
         let Some(list) = self.scenes.lists.get(k) else { return };
         let there = |s: &Scene| self.lib.find_id(s.item);
@@ -115,7 +115,7 @@ impl Rosier {
         let Some(reel) = Reel::new(scenes) else { return };
         let versions = videos.iter().map(|&i| &self.lib.entries[i]).map(|e| (e.id, e.version())).collect();
         self.scenes.opening = Some(Playing::new(reel, versions));
-        let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
+        let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
         self.play_several(ix, videos, cx);
         self.scenes.opening = None;
         cx.notify();

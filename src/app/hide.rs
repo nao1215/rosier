@@ -204,7 +204,7 @@ impl Rosier {
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(i) = self.mark_target(ix).filter(|_| self.panes[ix].book.is_none()) else { return };
+        let Some(i) = self.mark_target(ix).filter(|_| self.viewer.panes[ix].book.is_none()) else { return };
         if self.lib.is_hidden(i) || !self.lib.entries.get(i).is_some_and(|e| crate::library::kept(e.id)) {
             return;
         }
@@ -212,8 +212,9 @@ impl Rosier {
         self.note_video_places();
         let file = self.lib.entries[i].clone();
         // An old video that plays on after its file was written over has its own place.
-        let of_it = super::marks::plays_listed(&self.lib, &self.panes[ix], i);
-        let place = self.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
+        let of_it = super::marks::plays_listed(&self.lib, &self.viewer.panes[ix], i);
+        let place =
+            self.viewer.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
         let mut files: Vec<EntryIx> =
             self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
@@ -228,24 +229,24 @@ impl Rosier {
         self.reshow();
         let mut queues = Vec::new();
         // The other panes go past them too, but for one that has one on screen.
-        let others = (0..self.panes.len()).filter(|&k| k != ix);
+        let others = (0..self.viewer.panes.len()).filter(|&k| k != ix);
         for k in std::iter::once(ix).chain(others) {
             let pair = self.pair_shown(k);
-            let here = self.panes[k].current();
+            let here = self.viewer.panes[k].current();
             if k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
             }
-            let Some(mut queue) = take_out(&mut self.panes[k], &files) else { continue };
+            let Some(mut queue) = take_out(&mut self.viewer.panes[k], &files) else { continue };
             if k != ix && self.pair_again(k, pair, cx) {
                 let path = |i: Option<EntryIx>| Some(self.lib.path(i?)?.to_path_buf());
-                queue.paired = path(here).zip(path(self.panes[k].current()));
+                queue.paired = path(here).zip(path(self.viewer.panes[k].current()));
             }
-            if k == ix && self.private {
+            if k == ix && self.saver.private {
                 queue.quiet_at = place.as_ref().map(|(_, place)| place.at);
             }
             queues.push(queue);
         }
-        for aside in self.set_aside.values_mut() {
+        for aside in self.viewer.set_aside.values_mut() {
             let was = aside.pane.current();
             let Some(mut queue) = take_out(&mut aside.pane, &files) else { continue };
             // It keeps its source while it is away.
@@ -256,7 +257,7 @@ impl Rosier {
             }
             queues.push(queue);
         }
-        let p = &mut self.panes[ix];
+        let p = &mut self.viewer.panes[ix];
         p.shown = None;
         if p.items.is_empty() {
             drop_images(p.clear(), cx);
@@ -267,18 +268,18 @@ impl Rosier {
         self.let_go_of_strip();
         let at = Instant::now();
         let files = files.into_iter().map(|k| self.lib.entries[k].path.clone()).collect();
-        self.just_hidden = Some(JustHidden { files, queues, place, at });
+        self.browser.just_hidden = Some(JustHidden { files, queues, place, at });
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(undo_time()).await;
             let _ = this.update(cx, |this, cx| {
-                if this.just_hidden.as_ref().is_some_and(|h| h.at == at) {
-                    this.just_hidden = None;
+                if this.browser.just_hidden.as_ref().is_some_and(|h| h.at == at) {
+                    this.browser.just_hidden = None;
                     cx.notify();
                 }
             });
         })
         .detach();
-        if self.screen == Screen::Split && self.panes.iter().all(|p| p.current().is_none()) {
+        if self.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
         cx.notify();
@@ -293,7 +294,7 @@ impl Rosier {
 
     /// The same, as the files are now.
     pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         let kind = |i: EntryIx| self.lib.entries.get(i).map(|e| e.kind);
         let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
@@ -318,18 +319,18 @@ impl Rosier {
 
     /// The pane that still has the list `queue` is about.
     fn pane_with(&self, queue: &Queue) -> Option<usize> {
-        self.panes.iter().position(|p| queue.is_of(p))
+        self.viewer.panes.iter().position(|p| queue.is_of(p))
     }
 
     /// The pane the file hidden last was on screen in.
     pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.pane_with(self.just_hidden.as_ref()?.queues.first()?)
+        self.pane_with(self.browser.just_hidden.as_ref()?.queues.first()?)
     }
 
     /// Shows what was hidden last again, in the lists and places it had. In the
     /// library it is selected.
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Self>) {
-        let Some(last) = self.just_hidden.take() else { return };
+        let Some(last) = self.browser.just_hidden.take() else { return };
         // One shown again by other means meanwhile is left as it is.
         let files: Vec<Option<EntryIx>> =
             last.files.iter().map(|f| self.lib.find(f).filter(|&i| self.lib.is_hidden(i))).collect();
@@ -337,7 +338,7 @@ impl Rosier {
             self.show_again(i);
         }
         self.reshow();
-        let tile = files[0].map(|i| self.stacks.tile_of(i)).filter(|i| self.shown.contains(i));
+        let tile = files[0].map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i));
         if let Some(i) = tile.filter(|_| self.screen == Screen::Browse) {
             self.select(i);
         }
@@ -362,7 +363,7 @@ impl Rosier {
                 continue;
             }
             let pair = self.pair_shown(ix);
-            let p = &mut self.panes[ix];
+            let p = &mut self.viewer.panes[ix];
             let mut here = p.current();
             // Still where the pairing took it, it goes back to what it showed.
             if let Some((showed, went)) = &queue.paired
@@ -391,8 +392,8 @@ impl Rosier {
                     playing.meet(now.id, p.back_at.as_ref().map(|b| b.at));
                 }
                 self.load_current(ix, cx);
-                self.panes[ix].opened_private |= queue.private;
-                self.panes[ix].noted.quiet_at = queue.quiet_at;
+                self.viewer.panes[ix].opened_private |= queue.private;
+                self.viewer.panes[ix].noted.quiet_at = queue.quiet_at;
             } else {
                 let _ = self.pair_again(ix, pair, cx);
             }

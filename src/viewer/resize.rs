@@ -16,8 +16,8 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) {
         // A column's width goes with the pane, and where it is scrolled to with that.
-        let column = self.strip_rows(ix).map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
-        let p = &mut self.panes[ix];
+        let column = self.strip_rows(ix).map(|(.., page_w)| (page_w, self.viewer.panes[ix].at_end_since()));
+        let p = &mut self.viewer.panes[ix];
         // A new pane size (layout or window change) needs a new cut-out
         // for pictures drawn from one.
         let resized = !p.laid_out || (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
@@ -27,7 +27,7 @@ impl Rosier {
             p.keep_in_view();
             let end = column.and_then(|(was, end)| {
                 let now = self.strip_rows(ix)?.3;
-                self.panes[ix].column.scroll *= now / was.max(1.0);
+                self.viewer.panes[ix].column.scroll *= now / was.max(1.0);
                 end
             });
             cx.defer_in(window, move |this, _, cx| {
@@ -40,7 +40,7 @@ impl Rosier {
                 this.sharpen_for_size(ix, cx);
             });
         }
-        let p = &mut self.panes[ix];
+        let p = &mut self.viewer.panes[ix];
         if resized && p.wants_detail() {
             cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
         }

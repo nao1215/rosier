@@ -274,18 +274,22 @@ impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
     pub(crate) fn probe_durations(&mut self, cx: &mut Context<Self>) {
-        if self.reading.lengths {
+        if self.ingest.reading.lengths {
             log::info!("lengths: a read is under way, the rest wait for it");
             return;
         }
-        let todo: Vec<Entry> =
-            self.lib.without_duration().into_iter().filter(|e| self.reading.failed.to_read(Part::Length, e)).collect();
+        let todo: Vec<Entry> = self
+            .lib
+            .without_duration()
+            .into_iter()
+            .filter(|e| self.ingest.reading.failed.to_read(Part::Length, e))
+            .collect();
         if todo.is_empty() {
             return;
         }
         log::info!("lengths: reading {} video(s)", todo.len());
-        self.reading.lengths = true;
-        let path = self.db_path.clone();
+        self.ingest.reading.lengths = true;
+        let path = self.saver.db_path.clone();
         let queue = Arc::new(std::sync::Mutex::new(todo.into_iter().collect::<std::collections::VecDeque<_>>()));
         let (one_tx, one_rx) = async_channel::unbounded::<(Entry, Result<f64, bool>)>();
         // A few at a time: each waits mostly on its helper process. Fewer
@@ -368,7 +372,7 @@ impl Rosier {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.reading.lengths = false;
+                this.ingest.reading.lengths = false;
                 // Files that arrived while reading get their turn (libmpv
                 // is loaded by now, or known to be missing).
                 if crate::mpv::can_load() {
@@ -392,7 +396,7 @@ impl Rosier {
             log::info!("lengths: {} is {d:?}", self.name_in_log(&e.path));
             match d {
                 Ok(d) => self.lib.set_duration(e.id, d),
-                Err(away) => self.reading.failed.note(Part::Length, &e, away),
+                Err(away) => self.ingest.reading.failed.note(Part::Length, &e, away),
             }
         }
         cx.notify();
@@ -402,16 +406,16 @@ impl Rosier {
     /// taken, a batch at a time, and keeps it in the database. Sorting by
     /// date taken picks the dates up as they come.
     pub(super) fn read_taken(&mut self, cx: &mut Context<Self>) {
-        if self.reading.taken {
+        if self.ingest.reading.taken {
             return;
         }
         let mut todo = self.lib.without_taken();
-        todo.retain(|e| !self.reading.failed.is_away(e));
+        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         if todo.is_empty() {
             return;
         }
-        self.reading.taken = true;
-        let path = self.db_path.clone();
+        self.ingest.reading.taken = true;
+        let path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
@@ -433,7 +437,7 @@ impl Rosier {
                                 continue;
                             }
                             let Some(at) = at else {
-                                this.reading.failed.away.insert(e.id);
+                                this.ingest.reading.failed.away.insert(e.id);
                                 continue;
                             };
                             this.lib.taken.insert(e.id, at);
@@ -451,7 +455,7 @@ impl Rosier {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.reading.taken = false;
+                this.ingest.reading.taken = false;
                 if relist.due && this.lists_by_taken() {
                     this.reshow();
                     cx.notify();
@@ -465,7 +469,7 @@ impl Rosier {
 
     /// Whether the dates taken say what the grid lists, or in which order.
     fn lists_by_taken(&self) -> bool {
-        self.sort == SortBy::Taken || self.settings.stack_bursts
+        self.browser.sort == SortBy::Taken || self.settings.stack_bursts
     }
 
     /// Reads the prompts for the search, once something is searched for with
@@ -476,36 +480,36 @@ impl Rosier {
     /// setting off it deletes those kept, if that is still to be done. Only one
     /// of these runs at a time, and it calls this again at its end.
     pub(super) fn read_prompts(&mut self, cx: &mut Context<Self>) {
-        if self.reading.prompts.is_some() || !self.loaded {
+        if self.ingest.reading.prompts.is_some() || !self.ingest.loaded {
             return;
         }
         let on = self.settings.search_prompts;
         // Turned off and on again, those kept from before go first.
-        if self.reading.prompts_to_forget && (!on || self.reading.prompts_turn.load(Relaxed) > 0) {
+        if self.ingest.reading.prompts_to_forget && (!on || self.ingest.reading.prompts_turn.load(Relaxed) > 0) {
             return self.forget_prompts(cx);
         }
-        if !on || self.query.is_empty() {
+        if !on || self.browser.query.is_empty() {
             return;
         }
-        let load = !std::mem::replace(&mut self.reading.prompts_loaded, true);
+        let load = !std::mem::replace(&mut self.ingest.reading.prompts_loaded, true);
         // Those kept are taken first, and leave fewer to look in.
         let mut todo = if load { Vec::new() } else { self.prompts_to_read() };
         if !load && todo.is_empty() {
             return;
         }
-        self.reading.prompts = Some(0);
+        self.ingest.reading.prompts = Some(0);
         // What was searched for in private mode is kept nowhere, nor after it.
-        let private = self.private;
-        let turn = self.reading.prompts_turn.load(Relaxed);
-        let turns = self.reading.prompts_turn.clone();
-        let path = self.db_path.clone();
+        let private = self.saver.private;
+        let turn = self.ingest.reading.prompts_turn.load(Relaxed);
+        let turns = self.ingest.reading.prompts_turn.clone();
+        let path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             if load {
                 let path = path.clone();
                 let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
                 todo = this
                     .update(cx, |this, cx| {
-                        if this.reading.prompts_turn.load(Relaxed) != turn {
+                        if this.ingest.reading.prompts_turn.load(Relaxed) != turn {
                             return Vec::new();
                         }
                         this.lib.take_prompts(kept.unwrap_or_default());
@@ -520,12 +524,12 @@ impl Rosier {
             let mut shown = Instant::now();
             for batch in todo.chunks(256) {
                 let asked = this.update(cx, |this, cx| {
-                    this.reading.prompts = Some(left);
+                    this.ingest.reading.prompts = Some(left);
                     cx.notify();
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
-                    let keep = |e: &Entry| !private && !this.private && !this.in_private_source(&e.path);
-                    (this.reading.prompts_turn.load(Relaxed) == turn)
+                    let keep = |e: &Entry| !private && !this.saver.private && !this.in_private_source(&e.path);
+                    (this.ingest.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
                 let Ok(Some(keep)) = asked else { break };
@@ -537,7 +541,7 @@ impl Rosier {
                     .spawn(async move { prompts_of(&path, batch, &keep, || turns.load(Relaxed) == turn).await })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.reading.prompts_turn.load(Relaxed) != turn {
+                    if this.ingest.reading.prompts_turn.load(Relaxed) != turn {
                         return;
                     }
                     for (e, text) in read {
@@ -546,7 +550,7 @@ impl Rosier {
                         }
                         match text {
                             Some(text) => _ = this.lib.prompts.insert(e.id, text.into()),
-                            None => _ = this.reading.failed.away.insert(e.id),
+                            None => _ = this.ingest.reading.failed.away.insert(e.id),
                         }
                     }
                     if shown.elapsed() >= EVERY {
@@ -556,7 +560,7 @@ impl Rosier {
                 });
             }
             let _ = this.update(cx, |this, cx| {
-                this.reading.prompts = None;
+                this.ingest.reading.prompts = None;
                 this.show_prompts_found(cx);
                 // Files that arrived while reading get their turn, or the
                 // deletion that waited for this.
@@ -570,12 +574,12 @@ impl Rosier {
     /// until the library is read again.
     fn prompts_to_read(&self) -> Vec<Entry> {
         let mut todo = self.lib.without_prompt();
-        todo.retain(|e| !self.reading.failed.is_away(e));
+        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         todo
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
-        if !self.query.is_empty() {
+        if !self.browser.query.is_empty() {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
             self.reshow();
@@ -589,15 +593,15 @@ impl Rosier {
     pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
         self.settings.search_prompts ^= true;
         // `model:` and the like name a setting only now, or no longer.
-        let query = crate::query::Query::new(&self.search.read(cx).text(), self.settings.search_prompts);
-        if query != self.query {
-            self.query = query;
+        let query = crate::query::Query::new(&self.browser.search.read(cx).text(), self.settings.search_prompts);
+        if query != self.browser.query {
+            self.browser.query = query;
             self.recompute_shown();
         }
         if !self.settings.search_prompts {
-            self.reading.prompts_turn.fetch_add(1, Relaxed);
-            self.reading.prompts_to_forget = true;
-            self.reading.prompts_loaded = false;
+            self.ingest.reading.prompts_turn.fetch_add(1, Relaxed);
+            self.ingest.reading.prompts_to_forget = true;
+            self.ingest.reading.prompts_loaded = false;
             // At once, while a read under way or the database takes longer.
             self.lib.prompts = Default::default();
             self.show_prompts_found(cx);
@@ -609,19 +613,19 @@ impl Rosier {
     /// Deletes the prompts kept, then goes on with what `read_prompts` has to
     /// do.
     fn forget_prompts(&mut self, cx: &mut Context<Self>) {
-        self.reading.prompts = Some(0);
-        self.reading.prompts_to_forget = false;
-        let path = self.db_path.clone();
+        self.ingest.reading.prompts = Some(0);
+        self.ingest.reading.prompts_to_forget = false;
+        let path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             let gone = cx.background_executor().spawn(async move { db::forget_prompts(&db::open(&path)?) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.reading.prompts = None;
+                this.ingest.reading.prompts = None;
                 match gone {
                     Ok(()) => this.read_prompts(cx),
                     // Tried again the next time this is called, or at quit.
                     Err(e) => {
                         log::warn!("deleting the prompts kept: {e:#}");
-                        this.reading.prompts_to_forget = true;
+                        this.ingest.reading.prompts_to_forget = true;
                     }
                 }
                 cx.notify();
@@ -633,8 +637,9 @@ impl Rosier {
     /// Has the writer that quitting waits for delete the prompts, in case the
     /// background did not get to it.
     pub(crate) fn forget_prompts_at_quit(&mut self) {
-        let turned_off = self.reading.prompts_turn.load(Relaxed) > 0;
-        if (turned_off || self.reading.prompts_to_forget) && self.loaded && !self.settings.search_prompts {
+        let turned_off = self.ingest.reading.prompts_turn.load(Relaxed) > 0;
+        if (turned_off || self.ingest.reading.prompts_to_forget) && self.ingest.loaded && !self.settings.search_prompts
+        {
             self.save(Mark::ForgetPrompts);
         }
     }
@@ -646,19 +651,19 @@ impl Rosier {
     /// thread.
     pub(super) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
-        let since = self.packing.last.map_or(EVERY, |t| t.elapsed());
+        let since = self.browser.packing.last.map_or(EVERY, |t| t.elapsed());
         if since >= EVERY {
-            self.packing.pack_again();
+            self.browser.packing.pack_again();
             return;
         }
-        if std::mem::replace(&mut self.packing.waiting, true) {
+        if std::mem::replace(&mut self.browser.packing.waiting, true) {
             return;
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(EVERY - since).await;
             let _ = this.update(cx, |this, cx| {
-                this.packing.waiting = false;
-                this.packing.pack_again();
+                this.browser.packing.waiting = false;
+                this.browser.packing.pack_again();
                 cx.notify();
             });
         })
@@ -671,18 +676,18 @@ impl Rosier {
     /// It does so only while the grid is justified, so the square grid's index
     /// never waits on it. Each batch packs the rows again.
     pub(crate) fn read_shapes(&mut self, cx: &mut Context<Self>) {
-        let filtered = self.orientation != crate::library::Orientation::All;
-        if self.reading.shapes || !(self.justified || filtered) {
+        let filtered = self.browser.orientation != crate::library::Orientation::All;
+        if self.ingest.reading.shapes || !(self.browser.justified || filtered) {
             return;
         }
         let mut todo = self.lib.without_shape();
-        todo.retain(|e| !self.reading.failed.is_away(e));
+        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
         if todo.is_empty() {
             self.read_sizes(cx);
             return;
         }
-        self.reading.shapes = true;
-        let path = self.db_path.clone();
+        self.ingest.reading.shapes = true;
+        let path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             // Packing 200,000 tiles again after every batch kept the UI
             // thread busy enough to double the time to the first screen:
@@ -706,7 +711,7 @@ impl Rosier {
                         for (e, wh) in read {
                             let Some(i) = this.lib.unchanged_with_id(&e) else { continue };
                             let Some(wh) = wh else {
-                                this.reading.failed.away.insert(e.id);
+                                this.ingest.reading.failed.away.insert(e.id);
                                 continue;
                             };
                             let before = this.lib.shape(i);
@@ -727,13 +732,13 @@ impl Rosier {
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
                         owed |= moved;
-                        if owed && this.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
-                            this.packing.pack_again();
+                        if owed && this.browser.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
+                            this.browser.packing.pack_again();
                             owed = false;
                             packed = Instant::now();
                             cx.notify();
                         }
-                        this.justified || this.orientation != crate::library::Orientation::All
+                        this.browser.justified || this.browser.orientation != crate::library::Orientation::All
                     })
                     .unwrap_or(false);
                 if !go_on {
@@ -741,7 +746,7 @@ impl Rosier {
                 }
             }
             let _ = this.update(cx, |this, cx| {
-                this.reading.shapes = false;
+                this.ingest.reading.shapes = false;
                 this.list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
                 this.read_shapes(cx);
@@ -757,25 +762,25 @@ impl Rosier {
     /// The archive's directory says it, except for a book inside a book, which
     /// may have to be read whole.
     pub(crate) fn count_pages(&mut self, cx: &mut Context<Self>) {
-        if self.reading.pages {
+        if self.ingest.reading.pages {
             return;
         }
-        let mut on_screen: Vec<EntryIx> = self.thumbs.visible.iter().copied().collect();
+        let mut on_screen: Vec<EntryIx> = self.pictures.thumbs.visible.iter().copied().collect();
         on_screen.sort_unstable();
         let todo: Vec<Entry> = on_screen
             .into_iter()
             .filter(|&i| self.lib.duration(i).is_none())
             .filter_map(|i| self.lib.entries.get(i))
-            .filter(|e| e.kind == Kind::Book && self.reading.failed.to_read(Part::Pages, e))
+            .filter(|e| e.kind == Kind::Book && self.ingest.reading.failed.to_read(Part::Pages, e))
             .take(PAGES_BATCH)
             .cloned()
             .collect();
         if todo.is_empty() {
             return;
         }
-        self.reading.pages = true;
-        let path = self.db_path.clone();
-        let keep = !self.private;
+        self.ingest.reading.pages = true;
+        let path = self.saver.db_path.clone();
+        let keep = !self.saver.private;
         cx.spawn(async move |this, cx| {
             let counted = read_and_keep_off(
                 cx,
@@ -789,7 +794,7 @@ impl Rosier {
             )
             .await;
             let _ = this.update(cx, |this, cx| {
-                this.reading.pages = false;
+                this.ingest.reading.pages = false;
                 for (e, n) in counted {
                     // Counted in the file as it was: a scan that found it
                     // edited since has it counted again.
@@ -798,7 +803,7 @@ impl Rosier {
                     }
                     match n {
                         Ok(n) => this.lib.watch.entry(e.id).or_default().duration = Some(n as f64),
-                        Err(away) => this.reading.failed.note(Part::Pages, &e, away),
+                        Err(away) => this.ingest.reading.failed.note(Part::Pages, &e, away),
                     }
                 }
                 // The next books on screen are counted after the redraw.
@@ -816,26 +821,26 @@ impl Rosier {
     /// saved as rosier quits waits for the shared ones.
     pub(super) fn read_sizes(&mut self, cx: &mut Context<Self>) {
         // Another filter asks for other files.
-        if let Some((kind, stop)) = &self.reading.size_reader {
-            if *kind == self.kind && self.orientation != crate::library::Orientation::All {
+        if let Some((kind, stop)) = &self.ingest.reading.size_reader {
+            if *kind == self.browser.kind && self.browser.orientation != crate::library::Orientation::All {
                 return;
             }
             stop.store(true, Relaxed);
-            self.reading.size_reader = None;
-            self.reading.sizes = None;
+            self.ingest.reading.size_reader = None;
+            self.ingest.reading.sizes = None;
         }
-        if self.orientation == crate::library::Orientation::All {
+        if self.browser.orientation == crate::library::Orientation::All {
             return;
         }
-        let mut todo = self.lib.without_size(self.kind);
-        todo.retain(|e| self.reading.failed.to_read(Part::Size, e));
+        let mut todo = self.lib.without_size(self.browser.kind);
+        todo.retain(|e| self.ingest.reading.failed.to_read(Part::Size, e));
         if todo.is_empty() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        self.reading.size_reader = Some((self.kind, stop.clone()));
+        self.ingest.reading.size_reader = Some((self.browser.kind, stop.clone()));
         let mut left = todo.len();
-        self.reading.sizes = Some(left);
+        self.ingest.reading.sizes = Some(left);
         let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(todo)));
         // What could not be read says whether the file is away.
         let (tx, rx) = async_channel::unbounded::<(Entry, Result<(u32, u32), bool>)>();
@@ -853,7 +858,7 @@ impl Rosier {
             });
         }
         drop(tx);
-        let path = self.db_path.clone();
+        let path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 let mut values = vec![first];
@@ -881,13 +886,13 @@ impl Rosier {
                         }
                         match wh {
                             Ok(wh) => _ = this.lib.shapes.insert(e.id, wh),
-                            Err(away) => this.reading.failed.note(Part::Size, &e, away),
+                            Err(away) => this.ingest.reading.failed.note(Part::Size, &e, away),
                         }
                     }
                     if stop.load(Relaxed) {
                         return false;
                     }
-                    this.reading.sizes = Some(left);
+                    this.ingest.reading.sizes = Some(left);
                     this.list_sizes(false, cx);
                     cx.notify();
                     true
@@ -900,8 +905,8 @@ impl Rosier {
                 if stop.load(Relaxed) {
                     return;
                 }
-                this.reading.size_reader = None;
-                this.reading.sizes = None;
+                this.ingest.reading.size_reader = None;
+                this.ingest.reading.sizes = None;
                 this.list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
                 this.read_shapes(cx);
@@ -915,25 +920,25 @@ impl Rosier {
     /// it is a tenth of the time at most.
     pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
-        if self.orientation == crate::library::Orientation::All {
+        if self.browser.orientation == crate::library::Orientation::All {
             return;
         }
-        if last || self.reading.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
+        if last || self.ingest.reading.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
             let began = Instant::now();
             // A file that came is let through now that its shape is known.
             let following = self.following();
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
-            if self.selected == self.shown.first().copied() {
-                let first = self.selected;
+            if self.browser.selected == self.browser.shown.first().copied() {
+                let first = self.browser.selected;
                 self.recompute_shown();
-                self.selected = self.shown.first().copied();
-                self.selected_first |= self.selected != first;
+                self.browser.selected = self.browser.shown.first().copied();
+                self.browser.selected_first |= self.browser.selected != first;
             } else {
                 self.reshow();
             }
             self.take_in_new(following, cx);
-            self.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
+            self.ingest.reading.sizes_listed = Some((Instant::now(), EVERY.max(began.elapsed() * 9)));
             cx.notify();
         }
     }

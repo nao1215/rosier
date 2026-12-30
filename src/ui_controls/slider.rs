@@ -57,7 +57,7 @@ pub(crate) fn follow_drag(
                 return;
             }
             if ev.pressed_button == Some(MouseButton::Left) {
-                this.controls.slider_at = Some(ev.position);
+                this.viewer.controls.slider_at = Some(ev.position);
                 moved(this, ev.position, cx);
             } else {
                 this.let_go_of_slider();
@@ -72,7 +72,7 @@ pub(crate) fn follow_drag(
             let _ = view.update(cx, |this, cx| {
                 if held(this) {
                     // The last move may not have been told.
-                    if this.controls.slider_at.take().is_some_and(|at| at != ev.position) {
+                    if this.viewer.controls.slider_at.take().is_some_and(|at| at != ev.position) {
                         on_move(this, ev.position, cx);
                     }
                     this.let_go_of_slider();
@@ -193,7 +193,7 @@ impl Rosier {
                         follow_drag(
                             window,
                             view.clone(),
-                            move |this| this.controls.slider == Some(slider),
+                            move |this| this.viewer.controls.slider == Some(slider),
                             move |this, at, _| on_set(this, frac(&bounds, at)),
                             |_, _| {},
                         );
@@ -209,8 +209,8 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
-                    this.controls.slider = Some(slider);
-                    this.controls.slider_at = Some(ev.position);
+                    this.viewer.controls.slider = Some(slider);
+                    this.viewer.controls.slider_at = Some(ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),

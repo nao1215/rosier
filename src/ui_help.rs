@@ -293,7 +293,7 @@ impl Rosier {
             Screen::Browse => {
                 let mut groups = named(BROWSE);
                 // The lists of boards and scenes have no files to choose or mark.
-                if matches!(self.scope, crate::library::Scope::Boards | crate::library::Scope::Scenes) {
+                if matches!(self.browser.scope, crate::library::Scope::Boards | crate::library::Scope::Scenes) {
                     let of_files = |row: &Row| {
                         let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
                         let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");
@@ -305,7 +305,7 @@ impl Rosier {
                 groups
             }
             Screen::Split => {
-                let pane = self.panes.get(self.focused);
+                let pane = self.viewer.panes.get(self.viewer.focused);
                 let video = pane.is_some_and(|p| p.video.is_some());
                 let animation = pane.is_some_and(crate::pane::Pane::is_animation);
                 let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
@@ -325,8 +325,8 @@ impl Rosier {
     /// `row` as it is for what the focused pane shows, or nothing when the key does
     /// nothing there.
     fn help_row(&self, (keys, label): Row) -> Option<Row> {
-        let f = self.focused;
-        let pane = self.panes.get(f);
+        let f = self.viewer.focused;
+        let pane = self.viewer.panes.get(f);
         let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
         let layout = pane.and_then(|p| p.layout);
         let animation = pane.is_some_and(crate::pane::Pane::is_animation);
@@ -362,10 +362,10 @@ impl Rosier {
 
     /// Opens the shortcut sheet at its top, or closes it.
     pub(crate) fn toggle_help(&mut self, cx: &mut Context<Self>) {
-        self.show_help = !self.show_help;
-        if self.show_help {
+        self.shell.show_help = !self.shell.show_help;
+        if self.shell.show_help {
             self.close_settings(cx);
-            self.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            self.shell.help_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             self.close_menus();
         }
         cx.notify();
@@ -374,9 +374,9 @@ impl Rosier {
     /// Scrolls the shortcut sheet with the keys that page through a list.
     /// Returns whether `key` is one of them.
     pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
-        let height = f32::from(self.help_scroll.bounds().size.height);
+        let height = f32::from(self.shell.help_scroll.bounds().size.height);
         let Some(by) = crate::ui::key_scroll(key, height) else { return false };
-        crate::ui::scroll_by_key(&self.help_scroll, by);
+        crate::ui::scroll_by_key(&self.shell.help_scroll, by);
         true
     }
 
@@ -386,7 +386,7 @@ impl Rosier {
             .p_4()
             .overflow_hidden()
             .on_click(cx.listener(|this, _, _, cx| {
-                this.show_help = false;
+                this.shell.show_help = false;
                 cx.notify();
             }))
             .child(
@@ -408,7 +408,7 @@ impl Rosier {
                             .id("help-sheet")
                             .min_h_0()
                             .overflow_y_scroll()
-                            .track_scroll(&self.help_scroll)
+                            .track_scroll(&self.shell.help_scroll)
                             .p_6()
                             .flex()
                             .flex_col()

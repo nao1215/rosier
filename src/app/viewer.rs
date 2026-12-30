@@ -1,0 +1,132 @@
+//! The panes, and how the pictures, videos and books in them are shown.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use gpui::RenderImage;
+
+use super::recent::RecentRow;
+use super::{controls, split};
+use crate::pane::Pane;
+use crate::pip;
+use crate::queue::Rng;
+
+pub(crate) struct Viewer {
+    pub(crate) panes: Vec<Pane>,
+    pub(crate) focused: usize,
+    /// The panes taken away by a smaller split, by their place in it. They come
+    /// back when there are that many again, and are forgotten on quit.
+    pub(crate) set_aside: BTreeMap<usize, split::SetAside>,
+    /// What each pane showed, by its place, before a file only looked at.
+    pub(crate) panes_before: HashMap<usize, crate::session::PaneState>,
+    /// The places of the panes that stayed empty as rosier started with a file
+    /// to open, which are saved with what they showed the last time.
+    pub(crate) not_back: HashSet<usize>,
+    /// Slideshow pictures cross-fade into the next one (a toggle in the
+    /// controls).
+    pub(crate) fade: bool,
+    /// The info panel (I) is open in every pane showing a picture.
+    pub(crate) show_info: bool,
+    /// O shows red over the clipped highlights of the picture on screen and
+    /// blue over its clipped shadows. Off each time rosier starts.
+    pub(crate) show_clipping: bool,
+    /// The book's own page the filmstrip's menu is for, and where it was opened,
+    /// in the strip's area.
+    pub(crate) menu_page: (usize, f32),
+    /// How far the open table of contents is scrolled.
+    pub(crate) contents_scroll: gpui::ScrollHandle,
+    /// Small pictures of pages for the bookmarks and the table of contents, by page path.
+    pub(crate) bookmark_thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
+    /// Zooming or panning one pane does the same in the others showing a
+    /// picture (Y, or the link in the toolbar), to compare them side by side.
+    pub(crate) sync_view: bool,
+    /// What is set for one pane goes to all. `settings_shared` is what they
+    /// last shared.
+    pub(crate) sync_settings: bool,
+    pub(crate) settings_shared: Option<crate::prefs::PanePreferences>,
+    /// Book pages are shown without their margins (the book menu).
+    pub(crate) crop_margins: bool,
+    /// Wide book pages are shown as their two halves (the book menu).
+    pub(crate) split_wide: bool,
+    /// Split pane waiting for the user to pick something in the grid.
+    pub(crate) picking_for: Option<usize>,
+    /// The user asked to pick for it, from the pane. Otherwise it is only the
+    /// first empty one.
+    pub(crate) pick_asked: bool,
+    /// The magnifier, while the right button or X holds it up. `loupe_zoom` is
+    /// how much larger it shows things.
+    pub(crate) loupe: Option<crate::viewer::loupe::Loupe>,
+    pub(crate) loupe_zoom: f32,
+    /// The picture being made sharp.
+    pub(crate) crisping: Option<crate::viewer::crisp::Making>,
+    /// The command line's picture, decoding since startup (see `Early`).
+    pub(crate) early: Option<crate::viewer::Early>,
+    /// The first page of the book opened from it, until the book shows.
+    pub(crate) early_page: Option<crate::viewer::EarlyPage>,
+    /// What the file opened next is compared as, from the board.
+    pub(super) comparing: Option<crate::pane::Compared>,
+    /// Two panes side by side instead of stacked (stacked fits wide video better).
+    pub(crate) split_side: bool,
+    /// The user chose how many panes there are in this run.
+    pub(crate) split_chosen: bool,
+    pub(crate) strip: crate::ui_filmstrip::Strip,
+    pub(crate) controls: controls::Controls,
+    pub(crate) rng: Rng,
+    /// Since when the viewer is not on screen, nor picture in picture.
+    pub(crate) away_since: Option<Instant>,
+    /// The row of folders and books opened last, while an empty pane shows it.
+    pub(crate) recent: Option<RecentRow>,
+    /// When a click opened an item of the row, until the next click.
+    pub(crate) recent_clicked: Option<Instant>,
+    /// The line of the info panel copied last, its text and when, while it says
+    /// so.
+    pub(crate) copied: Option<(String, String, Instant)>,
+    /// The picture-in-picture window, if one is open.
+    pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    /// A PiP window is being opened.
+    pub(crate) pip_opening: bool,
+}
+
+impl Viewer {
+    pub(super) fn new(early: Option<crate::viewer::Early>) -> Self {
+        Self {
+            panes: vec![Pane::empty()],
+            focused: 0,
+            set_aside: Default::default(),
+            panes_before: HashMap::new(),
+            not_back: HashSet::new(),
+            fade: true,
+            show_info: false,
+            show_clipping: false,
+            menu_page: (0, 0.0),
+            contents_scroll: gpui::ScrollHandle::new(),
+            bookmark_thumbs: HashMap::new(),
+            sync_view: false,
+            sync_settings: false,
+            settings_shared: None,
+            crop_margins: false,
+            split_wide: false,
+            picking_for: None,
+            pick_asked: false,
+            loupe: None,
+            loupe_zoom: crate::viewer::loupe::FIRST_ZOOM,
+            crisping: None,
+            early,
+            early_page: None,
+            comparing: None,
+            split_side: false,
+            split_chosen: false,
+            strip: Default::default(),
+            controls: Default::default(),
+            rng: Rng::seeded(),
+            away_since: None,
+            recent: None,
+            recent_clicked: None,
+            copied: None,
+            pip: None,
+            pip_opening: false,
+        }
+    }
+}

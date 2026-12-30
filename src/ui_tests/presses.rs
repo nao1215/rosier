@@ -32,12 +32,12 @@ struct Under {
 fn under(h: &mut Harness) -> Under {
     h.read(|r| Under {
         screen: r.screen,
-        focused: r.focused,
-        held: r.panes.iter().map(|p| p.drag.is_some()).collect(),
-        shown: r.panes.iter().map(|p| p.current()).collect(),
-        magnified: r.loupe.is_some(),
-        selected: r.selected,
-        scope: r.scope.clone(),
+        focused: r.viewer.focused,
+        held: r.viewer.panes.iter().map(|p| p.drag.is_some()).collect(),
+        shown: r.viewer.panes.iter().map(|p| p.current()).collect(),
+        magnified: r.viewer.loupe.is_some(),
+        selected: r.browser.selected,
+        scope: r.browser.scope.clone(),
     })
 }
 
@@ -92,24 +92,24 @@ fn zoomed_panes(h: &mut Harness, n: usize) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_split(n, cx));
-    let shown = h.read(|r| r.shown.clone());
+    let shown = h.read(|r| r.browser.shown.clone());
     for ix in 0..n {
         h.update(|r, cx| r.play_in_pane(ix, shown[ix + 1], cx));
         assert!(h.wait_frame(ix));
     }
     h.update(|r, cx| {
-        for p in &mut r.panes {
+        for p in &mut r.viewer.panes {
             p.zoom = 6.0;
         }
         cx.notify();
     });
     h.settle();
-    assert!(h.read(|r| r.panes.iter().all(|p| p.can_pan())), "a press would pan");
+    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.can_pan())), "a press would pan");
 }
 
 /// Moves the pointer in pane `ix`, which brings up its bars.
 fn show_bars(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.panes[ix].rect, r.titlebar_h));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -121,12 +121,12 @@ fn show_bars(h: &mut Harness, ix: usize) {
 type Open = fn(&mut Rosier, EntryIx);
 const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
-    ("the details", |r, _| r.show_info = true),
-    ("private mode", |r, _| r.private = true),
-    ("the layouts", |r, _| r.layout_open = true),
-    ("the fit menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::Fit))),
-    ("the book menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::Book))),
-    ("the more menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::More))),
+    ("the details", |r, _| r.viewer.show_info = true),
+    ("private mode", |r, _| r.saver.private = true),
+    ("the layouts", |r, _| r.shell.layout_open = true),
+    ("the fit menu", |r, ix| r.shell.pane_menu = Some((ix.row(), PaneMenu::Fit))),
+    ("the book menu", |r, ix| r.shell.pane_menu = Some((ix.row(), PaneMenu::Book))),
+    ("the more menu", |r, ix| r.shell.pane_menu = Some((ix.row(), PaneMenu::More))),
 ];
 
 #[gpui::test]
@@ -142,8 +142,8 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                 pressed.extend(press_all_that_floats(&mut h, &format!("{what}, pane {ix} of {n}"), |h| {
                     h.update(|r, cx| {
                         r.close_menus();
-                        r.show_info = false;
-                        r.private = false;
+                        r.viewer.show_info = false;
+                        r.saver.private = false;
                         r.set_focus(ix);
                         cx.notify();
                     });
@@ -193,15 +193,15 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     }
     open(&mut h, "films/a.mkv");
     let menus: [fn(&mut Rosier); 3] = [
-        |r| r.controls.volume = Some(0),
-        |r| r.pane_menu = Some((0, PaneMenu::Speed)),
-        |r| r.pane_menu = Some((0, PaneMenu::Tracks)),
+        |r| r.viewer.controls.volume = Some(0),
+        |r| r.shell.pane_menu = Some((0, PaneMenu::Speed)),
+        |r| r.shell.pane_menu = Some((0, PaneMenu::Tracks)),
     ];
     for open in menus {
         pressed.extend(press_all_that_floats(&mut h, "a video", |h| {
             h.update(|r, _| {
                 r.close_menus();
-                r.controls.volume = None;
+                r.viewer.controls.volume = None;
             });
             show_bars(h, 0);
             h.update(|r, cx| {
@@ -218,16 +218,16 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     // The wheel beside the seek bar went on to the next file.
     h.update(|r, cx| {
         r.close_menus();
-        r.controls.volume = None;
+        r.viewer.controls.volume = None;
         cx.notify();
     });
     show_bars(&mut h, 0);
     let pill = floating().into_iter().find(|(name, _)| name == "pill").expect("the bar").1;
-    let before = h.read(|r| r.panes[0].current());
+    let before = h.read(|r| r.viewer.panes[0].current());
     for k in 0..12 {
         let at = point(pill.left() + px(6.0) + (pill.size.width - px(12.0)) * (k as f32 / 11.0), pill.center().y);
         wheel(&mut h, at, -1.0, Modifiers::none());
-        assert_eq!(h.read(|r| r.panes[0].current()), before, "the wheel at {at:?}");
+        assert_eq!(h.read(|r| r.viewer.panes[0].current()), before, "the wheel at {at:?}");
     }
 }
 
@@ -240,21 +240,21 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     press_all_that_floats(&mut h, "the library", |h| h.settle());
     assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
     let before = under(&mut h);
-    let tile = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
     // Nor does the wheel with Ctrl over a menu resize them.
     open_color_menu(&mut h);
     let (_, menu) = floating().into_iter().find(|(name, _)| name == "folder-menu").expect("the menu");
     let over_tiles = point(menu.right() - px(8.0), menu.bottom() - px(8.0));
-    let size = h.read(|r| (r.tile_size, r.sidebar.shown_width));
+    let size = h.read(|r| (r.browser.tile_size, r.browser.sidebar.shown_width));
     assert!(over_tiles.x > px(size.1), "the colors lie over the tiles");
     h.cx.simulate_mouse_move(over_tiles, None, Modifiers::none());
     wheel(&mut h, over_tiles, 2.0, shortcut_mods());
-    assert_eq!(h.read(|r| r.tile_size), size.0);
+    assert_eq!(h.read(|r| r.browser.tile_size), size.0);
     h.keys("escape");
     // With no menu the same press opens a file.
-    let tile = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
 }
@@ -270,7 +270,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
         press(h, at, 2);
     };
     // A tile: it opens, and the pane that came up is not made full screen.
-    let tile = h.read(|r| point(px(r.sidebar.shown_width + 300.0), px(r.titlebar_h + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 300.0), px(r.window.titlebar_h + 150.0)));
     twice(&mut h, tile);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert!(!full(&mut h), "the tile's double click");
@@ -278,15 +278,15 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
 
     // "Choose from library": it opens, and no tile of it.
     h.update(|r, cx| {
-        r.recent = None;
+        r.viewer.recent = None;
         r.set_split(2, cx);
     });
     h.settle();
-    let empty = h.read(|r| r.panes.iter().position(|p| p.source.is_none())).expect("an empty pane");
+    let empty = h.read(|r| r.viewer.panes.iter().position(|p| p.source.is_none())).expect("an empty pane");
     if let Some(pick) = drawn_bounds(&format!("pane-pick-{empty}")) {
         twice(&mut h, pick.center());
         assert_eq!(h.read(|r| r.screen), Screen::Browse);
-        assert!(h.read(|r| r.panes[empty].source.is_none()), "no tile was opened");
+        assert!(h.read(|r| r.viewer.panes[empty].source.is_none()), "no tile was opened");
         h.keys("escape");
     }
 
@@ -297,7 +297,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     });
     show_bars(&mut h, 0);
     h.update(|r, cx| {
-        r.layout_open = true;
+        r.shell.layout_open = true;
         cx.notify();
     });
     h.settle();
@@ -309,7 +309,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     // A double click on a picture still does.
     h.update(|r, cx| r.set_split(1, cx));
     h.settle();
-    let (rect, top) = h.read(|r| (r.panes[0].rect, r.titlebar_h));
+    let (rect, top) = h.read(|r| (r.viewer.panes[0].rect, r.window.titlebar_h));
     twice(&mut h, point(px(rect.0 + 60.0), px(top + rect.1 + rect.3 / 2.0)));
     assert!(full(&mut h), "a picture's double click");
 }
@@ -320,14 +320,14 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
 fn a_press_anywhere_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let has_keys = |h: &mut Harness| {
-        let search = h.read(|r| r.search.clone());
+        let search = h.read(|r| r.browser.search.clone());
         h.cx.update(|window, cx| search.read(cx).is_focused(window))
     };
-    let i = h.read(|r| r.shown[0]);
+    let i = h.read(|r| r.browser.shown[0]);
     h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
     h.settle();
     let heart = floating().into_iter().find(|(name, _)| name.starts_with("tile-fav")).expect("a heart").1;
-    let bar = h.read(|r| point(px(r.sidebar.shown_width + 90.0), px(r.titlebar_h + 150.0)));
+    let bar = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h + 150.0)));
     for at in [heart.center(), bar] {
         h.keys("ctrl-f");
         assert!(has_keys(&mut h));
@@ -344,31 +344,31 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let before = h.read(|r| r.panes[0].current());
+    let before = h.read(|r| r.viewer.panes[0].current());
     h.update(|r, cx| {
-        r.layout_open = true;
+        r.shell.layout_open = true;
         cx.notify();
     });
     h.settle();
     h.keys("right");
-    assert_ne!(h.read(|r| r.panes[0].current()), before, "the arrows step");
+    assert_ne!(h.read(|r| r.viewer.panes[0].current()), before, "the arrows step");
     h.update(|r, cx| {
-        r.layout_open = true;
+        r.shell.layout_open = true;
         r.go_browse(None, cx);
     });
     h.settle();
-    assert!(!h.read(|r| r.layout_open));
+    assert!(!h.read(|r| r.shell.layout_open));
     // The key shown in the fit menu works with the menu open.
     h.update(|r, cx| r.go_split(cx));
     h.update(|r, cx| {
-        r.pane_menu = Some((0, PaneMenu::Fit));
+        r.shell.pane_menu = Some((0, PaneMenu::Fit));
         cx.notify();
     });
-    let zoom = h.read(|r| r.panes[0].zoom);
-    let i = h.read(|r| r.panes[0].current()).unwrap();
+    let zoom = h.read(|r| r.viewer.panes[0].zoom);
+    let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
     h.update(|r, cx| r.set_rating(i, 3, cx));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.lib.rating(i), r.panes[0].zoom)), (3, zoom), "only 0 itself");
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.viewer.panes[0].zoom)), (3, zoom), "only 0 itself");
     h.keys("0");
-    assert_ne!(h.read(|r| r.panes[0].zoom), zoom, "0 is in the menu");
+    assert_ne!(h.read(|r| r.viewer.panes[0].zoom), zoom, "0 is in the menu");
 }

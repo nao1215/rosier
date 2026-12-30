@@ -17,7 +17,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     // not as it may or may not still show. (Only here: the latency trace must
     // not wait for it.)
     let busy = |r: &Rosier| {
-        let note = r.month_shown.1.is_some() || r.panes.iter().any(|p| p.note.is_some());
+        let note = r.browser.month_shown.1.is_some() || r.viewer.panes.iter().any(|p| p.note.is_some());
         r.busy_reason().or(note.then_some("note"))
     };
     let last = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -86,50 +86,50 @@ impl Rosier {
         // Only in the player: a pane restored with the library on screen
         // loads its picture when the player opens.
         let waiting_pane = self.screen == Screen::Split
-            && self.panes.iter().enumerate().any(|(ix, p)| {
+            && self.viewer.panes.iter().enumerate().any(|(ix, p)| {
                 p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
             });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()
-            && self.selected.is_some_and(|i| {
+            && self.browser.selected.is_some_and(|i| {
                 self.screen == Screen::Browse
                     && !self.has_backdrop_of(i)
-                    && !self.thumbs.failed(i)
-                    && self.shown.contains(&i)
+                    && !self.pictures.thumbs.failed(i)
+                    && self.browser.shown.contains(&i)
             });
         // A book tile under the resting pointer, before its first page
         // shows: a shot taken then would have the still cover or the page,
         // depending on the moment. It flips once the pointer has moved.
-        let flip_pending = self.pointed.tile.filter(|_| self.pointed.moved).is_some_and(|i| {
+        let flip_pending = self.browser.pointed.tile.filter(|_| self.browser.pointed.moved).is_some_and(|i| {
             (self.screen == Screen::Browse || self.recent_flips(i)) && {
                 self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
             }
         });
         [
-            (self.indexing, "indexing"),
+            (self.ingest.indexing, "indexing"),
             (self.looks_at_drops(), "what was dropped"),
-            (self.reading.lengths, "video lengths"),
-            (self.reading.taken, "dates taken"),
-            (self.reading.prompts.is_some(), "prompts"),
-            (self.reading.shapes, "picture sizes"),
-            (self.reading.pages, "book pages"),
+            (self.ingest.reading.lengths, "video lengths"),
+            (self.ingest.reading.taken, "dates taken"),
+            (self.ingest.reading.prompts.is_some(), "prompts"),
+            (self.ingest.reading.shapes, "picture sizes"),
+            (self.ingest.reading.pages, "book pages"),
             (self.colors_busy(), "folder colors"),
-            (self.backdrop.making() || backdrop, "backdrop"),
-            (self.thumbs.pending > 0 || self.strip_thumbs.pending > 0, "thumbnails"),
-            (self.page_thumbs.busy(), "pages in the filmstrip"),
+            (self.window.backdrop.making() || backdrop, "backdrop"),
+            (self.pictures.thumbs.pending > 0 || self.pictures.strip_thumbs.pending > 0, "thumbnails"),
+            (self.pictures.page_thumbs.busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
-            (self.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
+            (self.viewer.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
             // A picture decoded again at a larger size swaps in over the one
             // on screen. A shot taken before it lands has the first decode,
             // whose edges resample differently.
-            (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
-            (self.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
-            (self.crisping.is_some(), "sharp enlarging"),
+            (self.viewer.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
+            (self.viewer.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
+            (self.viewer.crisping.is_some(), "sharp enlarging"),
             (self.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
-            (self.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
+            (self.shell.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
         ]
         .into_iter()
         .find_map(|(on, why)| on.then_some(why))

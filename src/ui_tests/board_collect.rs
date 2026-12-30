@@ -119,7 +119,7 @@ fn files_are_dropped_on_the_board(cx: &mut TestAppContext) {
     std::fs::write(&text, "text").unwrap();
     drop_files(&mut b, &[text], at);
     wait_items(&mut b, 5);
-    assert!(b.h.read(|r| r.sync_note.is_some()));
+    assert!(b.h.read(|r| r.ingest.sync_note.is_some()));
 }
 
 /// Files copied in a file manager are text on Linux, and are pasted as files. Other text is
@@ -197,7 +197,7 @@ fn private_mode_keeps_no_picture(cx: &mut TestAppContext) {
     drop_files(&mut b, std::slice::from_ref(&file), point(px(300.0), px(300.0)));
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, file);
-    let home = b.h.read(|r| r.db_path.parent().unwrap().join("boards"));
+    let home = b.h.read(|r| r.saver.db_path.parent().unwrap().join("boards"));
     assert!(files_of(&home).is_empty(), "{:?}", files_of(&home));
     b.h.keys("ctrl-shift-n");
     b.settle();
@@ -222,13 +222,13 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
         let of = |p: &crate::pane::Pane| {
             p.frame.as_ref().and(p.current()).and_then(|i| r.lib.path(i)).map(Path::to_path_buf)
         };
-        r.panes.iter().filter_map(of).collect::<Vec<_>>()
+        r.viewer.panes.iter().filter_map(of).collect::<Vec<_>>()
     };
     assert!(b.h.wait_for(|r| (names(r).len() == 2).then_some(())).is_some(), "{:?}", b.h.read(names));
     let dir = folder(&mut b);
     b.h.update(|r, cx| r.back_from_board(cx));
     assert!(b.h.read(|r| !r.lib.sources.iter().any(|s| s.path.starts_with(&dir))));
-    let conn = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path.clone())).unwrap();
     let recent: i64 = conn
         .query_row("SELECT COUNT(*) FROM recent WHERE CAST(path AS TEXT) LIKE '%boards%'", [], |r| r.get(0))
         .unwrap();
@@ -273,7 +273,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
         let id = r.lib.sources[0].id;
         r.remove_source(id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.ingest.indexing).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.screen == Screen::Onboarding));
     let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 1;
@@ -305,7 +305,7 @@ fn a_dropped_folder_is_sorted_first(cx: &mut TestAppContext) {
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
-    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources.len() == 2 && !r.ingest.indexing).then_some(())).is_some());
     b.h.keys("ctrl-shift-n");
     b.settle();
     for what in [secret.clone(), secret.join("a.png")] {
@@ -337,7 +337,7 @@ fn only_what_is_shown_is_copied(cx: &mut TestAppContext) {
     }
     drop_files(&mut b, &[many], at);
     wait_items(&mut b, 301);
-    let note = b.h.read(|r| r.sync_note.clone());
+    let note = b.h.read(|r| r.ingest.sync_note.clone());
     assert_eq!(note.as_deref(), Some(crate::i18n::t("board.many").to_string().as_str()));
 }
 
@@ -345,7 +345,7 @@ fn only_what_is_shown_is_copied(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
     h.keys("g");
     h.settle();
     h.update(|r, cx| r.toggle_hidden(nr(0), cx));
@@ -368,7 +368,7 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     let id = b.h.read(|r| r.boards.current());
     b.h.update(|r, cx| r.delete_board(cx));
     assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
-    let busy = crate::db::open(&b.h.read(|r| r.db_path.clone())).unwrap();
+    let busy = crate::db::open(&b.h.read(|r| r.saver.db_path.clone())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
     b.h.update(|r, cx| r.bring_board_back(cx));
     assert!(b.h.read(|r| r.boards.owes()), "it is still to be saved");
@@ -392,7 +392,7 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
         let id = r.lib.sources[0].id;
         r.remove_source(id, cx);
     });
-    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.indexing).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.lib.sources.is_empty() && !r.ingest.indexing).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.screen == Screen::Onboarding && r.boards.window.is_some()));
     b.board.update(|window, _| window.remove_window());

@@ -70,15 +70,15 @@ impl Rosier {
     /// Makes pane `ix`'s picture `factor` times as large around `at` in the
     /// window, for Ctrl + wheel or a pinch. A video stays as it is.
     pub(super) fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
-        if self.panes[ix].around.mode.is_some() {
+        if self.viewer.panes[ix].around.mode.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
             self.zoom_sphere(ix, Some(1.0 / factor), cx);
-        } else if self.panes[ix].video.is_some() {
+        } else if self.viewer.panes[ix].video.is_some() {
         } else if self.strip_at(ix).is_some() {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
-            let at = from_pane_center(at, self.panes[ix].rect, self.titlebar_h);
+            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.window.titlebar_h);
             self.zoom_pane(ix, factor, at, cx);
         }
     }
@@ -88,7 +88,7 @@ impl Rosier {
     ///
     /// A video does not zoom, and a column of pages has to scroll.
     pub(crate) fn wheel_zooms(&self, ix: usize) -> bool {
-        self.settings.wheel_zooms && self.panes[ix].video.is_none() && self.strip_at(ix).is_none()
+        self.settings.wheel_zooms && self.viewer.panes[ix].video.is_none() && self.strip_at(ix).is_none()
     }
 
     /// Handles the wheel turned over pane `ix`, or over its filmstrip, where it
@@ -101,13 +101,13 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) {
         // Drawn before the panes were made fewer.
-        if ix >= self.panes.len() {
+        if ix >= self.viewer.panes.len() {
             return;
         }
         if self.loupe_wheel(&ev.delta, cx) {
             return;
         }
-        if self.focused != ix {
+        if self.viewer.focused != ix {
             self.set_focus(ix);
             cx.notify();
         }
@@ -135,7 +135,7 @@ impl Rosier {
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
-            self.panes[ix].column.stopped = false;
+            self.viewer.panes[ix].column.stopped = false;
             self.scroll_strip(ix, dy, cx);
             return;
         }

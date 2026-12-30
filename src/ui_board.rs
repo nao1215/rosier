@@ -615,8 +615,12 @@ impl BoardView {
         let r = self.rosier.read(cx);
         let b = &r.boards;
         let stays = b.unread.or_else(|| b.unsaved().then_some("board.unsaved"));
-        let line =
-            self.says.map(|(key, _)| key).or(stays).map(|key| t(key).to_string()).or_else(|| r.save_error.clone());
+        let line = self
+            .says
+            .map(|(key, _)| key)
+            .or(stays)
+            .map(|key| t(key).to_string())
+            .or_else(|| r.saver.save_error.clone());
         let deleted = b.deleted.as_ref().map(|(_, name, _)| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")
@@ -666,7 +670,7 @@ impl Render for BoardView {
         }
         let plane = self.plane(window);
         let r = self.rosier.read(cx);
-        if r.locked.is_some() {
+        if r.shell.locked.is_some() {
             // It closes in a moment, and nothing of it shows until then.
             return div().id("board").size_full().bg(gpui::black());
         }

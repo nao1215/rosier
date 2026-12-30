@@ -19,7 +19,7 @@ impl Rosier {
         if self.strip_at(ix).is_some() {
             return;
         }
-        if let Some(need) = self.panes[ix].zoom_by(factor, at) {
+        if let Some(need) = self.viewer.panes[ix].zoom_by(factor, at) {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
@@ -32,7 +32,7 @@ impl Rosier {
     /// The first call starts decoding it, and the cut-out (zoomed in) or the
     /// sphere's view (V) that wanted it follows when it is done.
     pub(super) fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::pixels::Bgra>> {
-        let pane = self.panes.get_mut(ix)?;
+        let pane = self.viewer.panes.get_mut(ix)?;
         let entry = pane.shown?;
         let generation = pane.generation;
         match &pane.sharp.whole {
@@ -59,7 +59,7 @@ impl Rosier {
                             let Some(ix) = this.pane_of(generation) else { return };
                             // A rescan may have moved the file in the list.
                             let Some(entry) = this.lib.same_file(&read_from) else { return };
-                            let p = &mut this.panes[ix];
+                            let p = &mut this.viewer.panes[ix];
                             if p.sharp.loading == Some(entry) {
                                 p.sharp.loading = None;
                                 if let Ok(b) = res
@@ -86,7 +86,7 @@ impl Rosier {
     /// blown-up 8K copy. The full-size picture is decoded once. Cuts follow the
     /// view, one at a time, the newest view next.
     pub(crate) fn update_detail(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
         if !pane.wants_detail() {
             clear_image(pane.sharp.cut.take().map(|v| v.0), cx);
             return;
@@ -97,7 +97,7 @@ impl Rosier {
         let Some(entry) = pane.shown else { return };
         let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         if pane.sharp.busy {
             pane.sharp.again = true;
             return;
@@ -124,7 +124,7 @@ impl Rosier {
                     return;
                 };
                 let entry = this.lib.unchanged(&read_from);
-                let p = &mut this.panes[ix];
+                let p = &mut this.viewer.panes[ix];
                 p.sharp.busy = false;
                 if entry.is_none() || p.shown != entry {
                     clear_image(image, cx);
@@ -145,21 +145,21 @@ impl Rosier {
 
     /// Goes between fit and actual size ("0" in the player).
     pub(crate) fn toggle_actual_size(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.panes[ix].around.mode.is_some() {
+        if self.viewer.panes[ix].around.mode.is_some() {
             self.zoom_sphere(ix, None, cx);
             return;
         }
         // Stretched, a picture has not its own shape at any zoom.
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         if let Some(fit) = p.stretched {
             return self.set_fit(ix, fit, cx);
         }
         if p.fit == Fit::Stretch && p.zoom == 1.0 && p.video.is_none() {
             self.set_fit(ix, Fit::Actual, cx);
-            self.panes[ix].stretched = Some(Fit::Stretch);
+            self.viewer.panes[ix].stretched = Some(Fit::Stretch);
             return;
         }
-        if let Some(need) = self.panes[ix].toggle_actual_size() {
+        if let Some(need) = self.viewer.panes[ix].toggle_actual_size() {
             self.sharpen(ix, need, cx);
         }
         self.update_detail(ix, cx);
@@ -170,7 +170,7 @@ impl Rosier {
     /// The long side, in pixels, that pane `ix` draws its picture at, or each page of its
     /// spread, as it is fitted and zoomed.
     fn long_drawn(&self, ix: usize) -> u32 {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         let pages = self.book_view(ix).map(|(pages, _)| pages.len());
         let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
         let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
@@ -194,12 +194,12 @@ impl Rosier {
             self.fill_strip(ix, cx);
             return false;
         }
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
             return false;
         }
         let need = self.long_drawn(ix);
-        let again = self.panes[ix].request_sharper(need);
+        let again = self.viewer.panes[ix].request_sharper(need);
         if again {
             self.sharpen(ix, need, cx);
         }
@@ -209,11 +209,11 @@ impl Rosier {
     /// Decodes pane `ix`'s picture again with a long side of `need`, after
     /// zooming in past what was decoded.
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         let Some(i) = p.current() else { return };
         let generation = p.generation;
         #[cfg(feature = "devtools")]
-        crate::optrace::sharpen_started(&mut self.panes[ix]);
+        crate::optrace::sharpen_started(&mut self.viewer.panes[ix]);
         let entry = self.lib.entries[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
@@ -232,7 +232,7 @@ impl Rosier {
             let _ = this.update(cx, |this, cx| {
                 // The pane may have moved (1 pane kept from a split): found by generation.
                 let Some(ix) = this.pane_of(generation) else { return };
-                let pane = &mut this.panes[ix];
+                let pane = &mut this.viewer.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
                 if pane.sharper_arrived(need) {
@@ -256,7 +256,7 @@ impl Rosier {
     /// Expands the latest blurred strip to device resolution before upload.
     pub(crate) fn refresh_glass(&mut self, ix: usize, cx: &mut Context<Self>) {
         let strip = crate::theme::STRIP_GLASS_H * self.settings.filmstrip_scale();
-        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
         let Some(src) = &pane.glass_src else { return };
         // The whole bottom strip, stretched under the whole bar: stable while
         // zooming or panning, and frosted edge to edge.

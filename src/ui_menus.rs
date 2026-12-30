@@ -18,7 +18,7 @@ pub(crate) const PAGE_MENU_W: f32 = 220.0;
 impl Rosier {
     /// The fit menu, for how the picture fills the pane, one choice a line.
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let current = pane.fit;
         self.menu_panel(PaneMenu::Fit, ix, 264.0, cx)
             .children(pane::Fit::ALL.into_iter().map(|f| {
@@ -41,7 +41,7 @@ impl Rosier {
     /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
     /// open, as one may turn on.
     fn turn_rows(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let gray = self.panes.get(ix).is_some_and(|p| p.gray.is_some());
+        let gray = self.viewer.panes.get(ix).is_some_and(|p| p.gray.is_some());
         div()
             .mt_1()
             .pt_1()
@@ -71,7 +71,7 @@ impl Rosier {
     /// Whether small pictures are enlarged sharply, under the fit. The menu stays
     /// open, so one can go back and forth and look.
     fn sharp_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.panes.get(ix).filter(|p| p.video.is_none())?;
+        self.viewer.panes.get(ix).filter(|p| p.video.is_none())?;
         let pages = self.reads_pages(ix);
         let on = if pages { self.settings.sharp_books } else { self.settings.sharp_photos };
         let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
@@ -91,7 +91,7 @@ impl Rosier {
         };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
             this.menu_closed_by(ev, menu.id());
-            this.pane_menu.take_if(|open| *open == (ix, menu));
+            this.shell.pane_menu.take_if(|open| *open == (ix, menu));
             cx.notify();
         }))
     }
@@ -100,7 +100,7 @@ impl Rosier {
     /// That is what the pane leaves room for, clear of the top bar in a pane
     /// along the top.
     fn list_max_h(&self, ix: usize) -> gpui::Pixels {
-        let (_, y, _, h) = self.panes[ix].rect;
+        let (_, y, _, h) = self.viewer.panes[ix].rect;
         let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
@@ -126,7 +126,7 @@ impl Rosier {
     /// crops margins and splits wide pages.
     pub(crate) fn book_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         use crate::book::Layout;
-        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let cur = pane.layout;
         let first = Layout { rtl: self.settings.first_book.rtl, ..Layout::default() };
         let base = cur.unwrap_or(first);
@@ -166,7 +166,7 @@ impl Rosier {
             let on = self.book_shifted(ix);
             drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.pane_menu = None;
+                    this.shell.pane_menu = None;
                     this.shift_pages(ix, cx);
                 },
             ))
@@ -176,7 +176,7 @@ impl Rosier {
         let crop = cur.is_some_and(|l| !l.vertical).then(|| {
             drawn_menu_row(format!("book.crop-{ix}").into(), Icon::PageCrop, "book.crop", self.crops(ix)).on_click(
                 cx.listener(move |this, _, _, cx| {
-                    this.pane_menu = None;
+                    this.shell.pane_menu = None;
                     this.crop_book(ix, cx);
                 }),
             )
@@ -184,18 +184,17 @@ impl Rosier {
         // A book's wide pages as their two halves, in every book: not in
         // vertical scroll, where a wide page takes the column's width.
         let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
-            drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", self.split_wide).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.pane_menu = None;
+            drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", self.viewer.split_wide)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shell.pane_menu = None;
                     this.toggle_split_wide(cx);
-                }),
-            )
+                }))
         });
         self.menu_panel(PaneMenu::Book, ix, 220.0, cx)
             .children(rows.into_iter().map(|(ic, key, on, layout)| {
                 drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.pane_menu = None;
+                        this.shell.pane_menu = None;
                         this.set_layout(ix, layout, cx);
                     },
                 ))
@@ -214,7 +213,7 @@ impl Rosier {
     fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
-        let n = self.panes.get(ix).map_or(0, |p| p.orig_count());
+        let n = self.viewer.panes.get(ix).map_or(0, |p| p.orig_count());
         let marks: Vec<usize> =
             self.book_bookmarks(ix).map_or_default(|m| m.iter().copied().filter(|&k| k < n).collect());
         if marks.is_empty() {
@@ -231,7 +230,7 @@ impl Rosier {
             .text_color(theme::text_faint())
             .child(t("tip.bookmarks"))
             .into_any_element();
-        let number = |page: usize| self.panes[ix].number_of(page);
+        let number = |page: usize| self.viewer.panes[ix].number_of(page);
         let rows = marks.into_iter().map(|page| {
             let thumb = self.bookmark_thumb(ix, page);
             crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
@@ -257,7 +256,7 @@ impl Rosier {
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pane_menu = None;
+                    this.shell.pane_menu = None;
                     this.go_to_orig_page(ix, page, cx);
                 }))
                 .into_any_element()
@@ -281,9 +280,11 @@ impl Rosier {
     /// Each line has its first page's picture, its title and the page number, and
     /// goes there. The chapter being read has a check.
     pub(crate) fn contents_menu_el(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> AnyElement {
-        let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return div().into_any_element() };
+        let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else {
+            return div().into_any_element();
+        };
         let at = self.chapter_shown(ix);
-        let number = |page: usize| self.panes[ix].number_of(page);
+        let number = |page: usize| self.viewer.panes[ix].number_of(page);
         let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
             let on = at == Some(k);
             let page = chapter.page;
@@ -332,13 +333,13 @@ impl Rosier {
                 )
                 .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pane_menu = None;
+                    this.shell.pane_menu = None;
                     this.go_to_orig_page(ix, page, cx);
                 }))
         });
         let list = div()
             .id(("chapters", ix))
-            .track_scroll(&self.contents_scroll)
+            .track_scroll(&self.viewer.contents_scroll)
             .max_h(self.list_max_h(ix) - px(28.0))
             .overflow_y_scroll()
             .flex()
@@ -355,7 +356,7 @@ impl Rosier {
     /// The menu of a page of the filmstrip, for the caller to place. It has the
     /// page skipped, or shown again.
     pub(crate) fn page_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let page = self.menu_page.0;
+        let page = self.viewer.menu_page.0;
         let (label, mark) = if self.skips(ix, page) { ("page.unskip", Icon::Eye) } else { ("page.skip", Icon::EyeOff) };
         let row = crate::ui::menu_item("page-skip")
             .drawn_as(|| "page-skip".into())
@@ -363,7 +364,7 @@ impl Rosier {
             .child(icon(mark, 15.0, theme::text_dim()))
             .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.pane_menu = None;
+                this.shell.pane_menu = None;
                 this.toggle_skip(ix, page, cx);
             }));
         self.menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
@@ -371,7 +372,7 @@ impl Rosier {
 
     /// The speeds a video plays at, above the controls.
     pub(crate) fn speed_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let current = pane.speed;
         self.menu_panel(PaneMenu::Speed, ix, 120.0, cx)
             .max_h(self.list_max_h(ix))
@@ -379,8 +380,8 @@ impl Rosier {
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.pane_menu = None;
-                        if let Some(p) = this.panes.get_mut(ix) {
+                        this.shell.pane_menu = None;
+                        if let Some(p) = this.viewer.panes.get_mut(ix) {
                             p.set_speed(s);
                         }
                         cx.notify();
@@ -392,7 +393,7 @@ impl Rosier {
 
     /// The audio and subtitle list, above the controls.
     pub(crate) fn track_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pane) = self.panes.get(ix) else { return div().into_any_element() };
+        let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let tracks = &pane.tracks;
         let row = menu_row;
         let heading =

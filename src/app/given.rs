@@ -86,25 +86,25 @@ impl Rosier {
     /// Does not put the last session's panes back, as files given open in place of
     /// them.
     fn leave_last_session(&mut self) {
-        if let Some(s) = self.restore.take() {
+        if let Some(s) = self.ingest.restore.take() {
             // The board's window would lie over the file that was asked for. It waits for
             // the next start, and the board beside the library comes with that.
             (self.boards.waits, self.boards.dock_waits) = (s.board, s.board_side.open && !s.board_side.apart);
-            self.not_back = self.panes_before.keys().copied().collect();
+            self.viewer.not_back = self.viewer.panes_before.keys().copied().collect();
         }
     }
 
     /// Takes the view and the settings of the last session. Its panes open once
     /// the library is read.
     pub(super) fn take_last_session(&mut self, cx: &mut Context<Self>) {
-        if let Some(s) = Session::load(&session::file(&self.db_path), self.session()) {
-            self.saved_session = s.to_text();
+        if let Some(s) = Session::load(&session::file(&self.saver.db_path), self.session()) {
+            self.saver.saved_session = s.to_text();
             self.apply_view(&s);
             let s = Session { in_player: s.in_player && !s.settings.start_in_library, ..s };
             if s.in_player {
                 self.check_session_files(&s, cx);
             }
-            self.restore = Some(s);
+            self.ingest.restore = Some(s);
         }
     }
 
@@ -117,11 +117,11 @@ impl Rosier {
         // Asked for what is not there: the library says so, in place of the last
         // session's pictures.
         if let Some(gone) = initial.first().filter(|_| !initial.iter().any(|p| p.exists())) {
-            if let Some(s) = &mut self.restore {
+            if let Some(s) = &mut self.ingest.restore {
                 s.in_player = false;
             }
             let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
-            self.sync_note = Some(if self.settings.hide_file_names {
+            self.ingest.sync_note = Some(if self.settings.hide_file_names {
                 i18n::t("pane.reason_missing").to_string()
             } else {
                 i18n::tf("status.source_missing", &[("name", name)])
@@ -129,7 +129,7 @@ impl Rosier {
         }
         if !files.is_empty() {
             self.leave_last_session();
-            self.opening.push(Opening::new(files, 0));
+            self.ingest.opening.push(Opening::new(files, 0));
         }
     }
 
@@ -141,7 +141,8 @@ impl Rosier {
     /// library waits for it all the same, to open where it was left.
     pub(super) fn show_early(&mut self, cx: &mut Context<Self>) {
         // Several files wait for the list of them.
-        let (Some(early), Some([file])) = (&self.early, self.opening.first().map(|o| o.files.as_slice())) else {
+        let (Some(early), Some([file])) = (&self.viewer.early, self.ingest.opening.first().map(|o| o.files.as_slice()))
+        else {
             return;
         };
         let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
@@ -149,7 +150,7 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             if outside.recv().await == Ok(true) {
                 let _ = this.update(cx, |this, cx| {
-                    let waits = this.opening.iter().any(|o| o.files == [file.clone()]);
+                    let waits = this.ingest.opening.iter().any(|o| o.files == [file.clone()]);
                     if waits && this.lib.entries.is_empty() {
                         this.show_alone(&file, cx);
                     }
@@ -181,27 +182,27 @@ impl Rosier {
     /// Whether the disk is still asked about something that was dropped.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn looks_at_drops(&self) -> bool {
-        self.opening.iter().any(|o| o.looking.is_some())
+        self.ingest.opening.iter().any(|o| o.looking.is_some())
     }
 
     /// `dropped`. `given` by the system, a file opens from the first screen too.
     fn look_at_dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Self>) {
-        let (paths, private) = (paths.to_vec(), self.private);
-        self.drops += 1;
-        let id = self.drops;
-        self.opening.push(Opening::looked_at(pane.unwrap_or(self.focused), id));
+        let (paths, private) = (paths.to_vec(), self.saver.private);
+        self.input.drops += 1;
+        let id = self.input.drops;
+        self.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.viewer.focused), id));
         cx.spawn(async move |this, cx| {
             let dropped = cx.background_executor().spawn(async move { Dropped::look(&paths) }).await;
             let _ = this.update(cx, |this, cx| {
-                let waits = this.opening.iter().position(|o| o.looking == Some(id));
-                let waits = waits.map(|k| this.opening.remove(k).pane);
+                let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
+                let waits = waits.map(|k| this.ingest.opening.remove(k).pane);
                 // One dropped there before, on a slower drive, is not to come after it.
                 // One with nothing in it for rosier changes nothing.
                 if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
-                    this.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+                    this.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
                 }
                 // Dropped in private mode, it is not for what comes after that.
-                if private && !this.private {
+                if private && !this.saver.private {
                     return;
                 }
                 // The first screen asks for folders. A file opens all the same, as one
@@ -247,7 +248,7 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.lib.sources.iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
-            if self.private { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
+            if self.saver.private { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
         };
         let add: Vec<PathBuf> = dirs.iter().filter(|d| !stays_out(d)).cloned().collect();
         // A file the library has not seen: one outside it is looked at, one
@@ -258,15 +259,15 @@ impl Rosier {
         // in private mode.
         let folders: Vec<PathBuf> =
             files.iter().filter(|f| !self.held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
-        if self.private {
-            self.private_files.give(folders, &files);
+        if self.saver.private {
+            self.ingest.private_files.give(folders, &files);
         } else {
-            self.private_files.give_in_public(&folders, &files);
+            self.ingest.private_files.give_in_public(&folders, &files);
         }
         if !files.is_empty() {
             // Given while the library is read for the first time.
             self.leave_last_session();
-            let ix = pane.unwrap_or(self.focused);
+            let ix = pane.unwrap_or(self.viewer.focused);
             // One only looked at is read again when it was written over since.
             let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
             let as_it_was = |i: &EntryIx| {
@@ -279,24 +280,28 @@ impl Rosier {
             } else {
                 read = true;
                 // What was dropped there later is still looked at.
-                self.opening.retain(|o| o.pane != ix || o.looking.is_some());
-                self.opening.push(Opening { several, compared: self.comparing.take(), ..Opening::new(files, ix) });
+                self.ingest.opening.retain(|o| o.pane != ix || o.looking.is_some());
+                self.ingest.opening.push(Opening {
+                    several,
+                    compared: self.viewer.comparing.take(),
+                    ..Opening::new(files, ix)
+                });
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
             if self.screen == Screen::Split {
                 self.leave_player();
             }
             self.screen = Screen::Browse;
-            self.controls.on_bar = None;
-            (self.picking_for, self.pick_asked) = (pane, pane.is_some());
+            self.viewer.controls.on_bar = None;
+            (self.viewer.picking_for, self.viewer.pick_asked) = (pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
         // In private mode a drop leaves no trace: what it added to the
         // library is forgotten when rosier quits.
-        if self.private {
-            self.private_files.add(&add);
+        if self.saver.private {
+            self.ingest.private_files.add(&add);
         } else {
-            self.private_files.keep(add.clone());
+            self.ingest.private_files.keep(add.clone());
         }
         if !add.is_empty() || read {
             self.load_library(add, cx);

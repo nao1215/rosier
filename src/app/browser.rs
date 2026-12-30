@@ -1,0 +1,118 @@
+//! What the library screen lists, and what is chosen in it.
+
+use std::time::Instant;
+
+use gpui::{Entity, ListAlignment, ListState, px};
+
+use super::playing::ListShown;
+use super::{folder_colors, hide, picks, saved, sidebar, tags, tile_play, tiles};
+use crate::entries::EntryIx;
+use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
+use crate::{grid, theme};
+
+pub(crate) struct Browser {
+    pub(crate) scope: Scope,
+    pub(crate) kind: KindFilter,
+    pub(crate) orientation: Orientation,
+    /// The counts of the sidebar while an orientation is chosen.
+    pub(crate) narrowed: Option<crate::library::Narrowed>,
+    /// The counts in `narrowed` are from before a file was marked.
+    pub(crate) narrowed_stale: bool,
+    /// The pointer is on the filter buttons.
+    pub(crate) over_filters: bool,
+    pub(crate) sort: SortBy,
+    /// Which way `sort` runs; None for the list's own order.
+    pub(crate) sort_dir: Option<crate::library::Dir>,
+    /// Target tile width in logical pixels (status bar slider).
+    pub(crate) tile_size: f32,
+    /// Entry indices the grid shows, in display order.
+    pub(crate) shown: Vec<EntryIx>,
+    /// The tiles that stand for several files.
+    pub(crate) stacks: crate::stacks::Stacks,
+    pub(crate) rows: grid::Layout,
+    /// Pictures kept in shape and packed into rows (the status bar's
+    /// layout button) instead of square tiles.
+    pub(crate) justified: bool,
+    /// Whether the folder shown includes its subfolders' files (the status
+    /// bar's subfolder button). Each folder opens with them included.
+    pub(crate) subfolders: Subfolders,
+    /// Width the grid's rows fill, tiles and the gap after each, in px.
+    pub(crate) grid_w: f32,
+    pub(crate) list: ListState,
+    pub(crate) selected: Option<EntryIx>,
+    /// Nobody chose the tile selected. It is the first of the list, or took the place of one
+    /// that left it.
+    pub(crate) selected_first: bool,
+    pub(crate) cols: usize,
+    pub(crate) cell_w: f32,
+    pub(crate) grid_h: f32,
+    /// Which way the grid moves, for the thumbnails made ahead.
+    pub(crate) grid_motion: grid::Motion,
+    /// Where the grid was when it was last drawn, and when it came there by
+    /// scrolling, for the month beside the scrollbar.
+    pub(crate) month_shown: (Option<f32>, Option<Instant>),
+    /// The selected tile is to be in view once the grid is drawn.
+    pub(crate) reveal_again: bool,
+    pub(crate) packing: tiles::Packing,
+    pub(crate) picks: picks::Picks,
+    pub(crate) query: crate::query::Query,
+    /// The search box over the sidebar, and what it narrows the grid to.
+    pub(crate) search: Entity<crate::search::SearchInput>,
+    pub(crate) sidebar: sidebar::Sidebar,
+    pub(super) colors: folder_colors::Colors,
+    pub(crate) tagging: tags::Tagging,
+    pub(crate) keeping: saved::Keeping,
+    /// The tile the player was left at, and the list it is in. Opened again from
+    /// there, the panes go on as they were.
+    pub(super) left_at: Option<(i64, ListShown)>,
+    /// The file hidden last from the viewer, while it can be brought back.
+    pub(crate) just_hidden: Option<hide::JustHidden>,
+    pub(crate) pointed: tile_play::PointedTile,
+    /// The tiles that play or flip without the pointer.
+    pub(crate) moving_tiles: tile_play::MovingTiles,
+}
+
+impl Browser {
+    pub(super) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
+        Self {
+            scope: Scope::All,
+            kind: KindFilter::All,
+            orientation: Orientation::All,
+            narrowed: None,
+            narrowed_stale: false,
+            over_filters: false,
+            sort: SortBy::Name,
+            sort_dir: None,
+            tile_size: theme::TILE_DEFAULT,
+            shown: Vec::new(),
+            stacks: Default::default(),
+            rows: grid::Layout::default(),
+            justified: false,
+            subfolders: Subfolders::Included,
+            grid_w: 0.0,
+            // Overdraw doubles as prefetch: rows this far past the screen are
+            // laid out, so their thumbnails are requested early.
+            list: ListState::new(0, ListAlignment::Top, px(1600.0)),
+            selected: None,
+            selected_first: true,
+            cols: 1,
+            cell_w: theme::TILE_DEFAULT,
+            grid_h: 600.0,
+            grid_motion: grid::Motion::default(),
+            month_shown: (None, None),
+            reveal_again: false,
+            packing: Default::default(),
+            picks: Default::default(),
+            query: crate::query::Query::default(),
+            search,
+            sidebar: Default::default(),
+            colors,
+            tagging: Default::default(),
+            keeping: Default::default(),
+            left_at: None,
+            just_hidden: None,
+            pointed: tile_play::PointedTile::new(),
+            moving_tiles: tile_play::MovingTiles::default(),
+        }
+    }
+}

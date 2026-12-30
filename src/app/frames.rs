@@ -26,7 +26,7 @@ impl Rosier {
     /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
         let Some(ix) = self.pane_of(generation) else { return };
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         if !pane.next_frame.may_show() {
             return;
         }
@@ -46,7 +46,7 @@ impl Rosier {
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.pane_of(generation) else { return false };
         // A scene that is over before anything of it showed is not there.
-        let nothing_shown = self.panes[ix].reel.is_some() && !self.panes[ix].on_screen();
+        let nothing_shown = self.viewer.panes[ix].reel.is_some() && !self.viewer.panes[ix].on_screen();
         let msg = if nothing_shown && matches!(msg, Msg::Ended) { Msg::Failed } else { msg };
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
@@ -54,16 +54,16 @@ impl Rosier {
             self.let_go_of_seek_bar(ix);
         }
         let tagged = self.pane_tags_open(ix);
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         if matches!(msg, Msg::Frame { .. }) {
-            self.tagging.ended.take_if(|ended| *ended == pane.generation);
+            self.browser.tagging.ended.take_if(|ended| *ended == pane.generation);
         }
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
-            self.controls.slider.take_if(|held| *held == Slider::Volume(ix));
-            self.controls.volume.take_if(|open| *open == ix);
+            self.viewer.controls.slider.take_if(|held| *held == Slider::Volume(ix));
+            self.viewer.controls.volume.take_if(|open| *open == ix);
             let of_video = [PaneMenu::More, PaneMenu::Speed, PaneMenu::Tracks];
-            self.pane_menu.take_if(|(at, menu)| *at == ix && of_video.contains(menu));
+            self.shell.pane_menu.take_if(|(at, menu)| *at == ix && of_video.contains(menu));
         }
         match msg {
             Msg::Frame {
@@ -110,14 +110,14 @@ impl Rosier {
             }
             // The next one would close the tags, with what is written in them.
             Msg::Ended if tagged => {
-                self.tagging.ended = Some(pane.generation);
+                self.browser.tagging.ended = Some(pane.generation);
                 // It may be sought back and play on.
                 true
             }
             Msg::Ended => {
                 // Played to the end: next time it starts over.
                 let seen = pane.end_seen;
-                if !self.private
+                if !self.saver.private
                     && !pane.opened_private
                     && let Some(i) = pane.current()
                     && plays_listed(&self.lib, pane, i)
@@ -125,10 +125,10 @@ impl Rosier {
                     && let Some(d) = self.lib.duration(i)
                     && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
                 {
-                    self.unsaved.note(Some((id, w)));
+                    self.saver.unsaved.note(Some((id, w)));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
-                self.panes[ix].auto_step_next = true;
+                self.viewer.panes[ix].auto_step_next = true;
                 self.advance(ix, 1, cx);
                 false
             }
@@ -139,11 +139,11 @@ impl Rosier {
                     // It says why.
                     Some(_) => {}
                     None => {
-                        self.panes[ix].error =
+                        self.viewer.panes[ix].error =
                             Some(crate::pane::PaneError { reason: "pane.reason_format", name: None });
                     }
                 }
-                let p = &mut self.panes[ix];
+                let p = &mut self.viewer.panes[ix];
                 // The player that failed goes: left in place, it kept a
                 // slideshow waiting on a video that never ends. The error
                 // shows for the slide's time, then the next item follows.
@@ -157,10 +157,10 @@ impl Rosier {
 
     pub(super) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
-        if self.pip.is_some() {
+        if self.viewer.pip.is_some() {
             return;
         }
-        for p in &self.panes {
+        for p in &self.viewer.panes {
             if let Some(v) = &p.video {
                 v.set_paused(true);
             }
@@ -168,9 +168,9 @@ impl Rosier {
     }
 
     pub(super) fn resume_videos(&self) {
-        for p in &self.panes {
+        for p in &self.viewer.panes {
             if let Some(v) = &p.video {
-                v.set_paused(p.paused || self.locked.is_some());
+                v.set_paused(p.paused || self.shell.locked.is_some());
             }
         }
     }

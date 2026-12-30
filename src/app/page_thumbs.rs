@@ -128,34 +128,34 @@ impl Rosier {
             *side == long
                 && (&e.path, e.size, e.mtime, e.mtime_ns) == (&book.path, book.size, book.mtime, book.mtime_ns)
         };
-        if !self.page_thumbs.of.as_ref().is_some_and(same) {
+        if !self.pictures.page_thumbs.of.as_ref().is_some_and(same) {
             self.forget_page_thumbs(cx);
-            self.page_thumbs.of = Some((book.clone(), long));
+            self.pictures.page_thumbs.of = Some((book.clone(), long));
         }
-        let t = &mut self.page_thumbs;
+        let t = &mut self.pictures.page_thumbs;
         let pages: Vec<Page> = names.iter().map(|name| page_of(book, name)).collect();
         t.wanted = pages.iter().filter(|p| !t.images.contains_key(p) && !t.making.contains(p)).cloned().collect();
         t.shown = pages.into_iter().collect();
         for _ in t.workers..WORKERS.min(t.workers + t.wanted.len()) {
-            self.page_thumbs.workers += 1;
+            self.pictures.page_thumbs.workers += 1;
             cx.spawn(async move |this, cx| {
                 loop {
                     let next = this.update(cx, |this, cx| {
-                        let next = this.page_thumbs.next();
+                        let next = this.pictures.page_thumbs.next();
                         if next.is_none() {
-                            this.page_thumbs.workers -= 1;
+                            this.pictures.page_thumbs.workers -= 1;
                             cx.notify();
                         }
-                        next.map(|next| (this.page_thumbs.epoch, next))
+                        next.map(|next| (this.pictures.page_thumbs.epoch, next))
                     });
                     let Ok(Some((epoch, (book, long, page)))) = next else { return };
                     let name = page.0.clone();
                     let made = cx.background_executor().spawn(async move { make(&book, &name, long) }).await;
                     let _ = this.update(cx, |this, cx| {
-                        if !this.page_thumbs.arrived(epoch, &page) {
+                        if !this.pictures.page_thumbs.arrived(epoch, &page) {
                             return;
                         }
-                        let gone = this.page_thumbs.keep(page, made.and_then(to_render_image));
+                        let gone = this.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
                         drop_images(gone, cx);
                         cx.notify();
                     });
@@ -167,7 +167,7 @@ impl Rosier {
 
     /// Lets the pictures go, as another book is on screen, or none.
     pub(crate) fn forget_page_thumbs(&mut self, cx: &mut Context<Self>) {
-        drop_images(self.page_thumbs.clear(), cx);
+        drop_images(self.pictures.page_thumbs.clear(), cx);
     }
 }
 

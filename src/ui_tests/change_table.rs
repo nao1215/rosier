@@ -64,11 +64,11 @@ fn is_of_its_file(r: &Rosier) {
     };
     let ours = |i: &EntryIx| r.lib.entries[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
     for i in r.lib.entries.numbers().filter(ours) {
-        if let Some(image) = r.thumbs.get(i) {
+        if let Some(image) = r.pictures.thumbs.get(i) {
             same("the tile", nr(i.row()), image);
         }
     }
-    for p in r.panes.iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
+    for p in r.viewer.panes.iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
         if let (Some(i), Some(image)) = (p.shown.filter(&ours), &p.frame) {
             assert_eq!(p.current(), Some(i));
             same("the pane", nr(i.row()), image);
@@ -85,7 +85,9 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
         NAMES.iter().for_each(|n| gray(&trip.join(format!("{n}.jpg")), gray_of(n)));
         let mut h = Harness::open_in(cx, dir, vec![src]);
         let trip = trip.canonicalize().unwrap();
-        assert!(h.wait_for(|r| (!r.indexing && r.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (!r.ingest.indexing && r.lib.find(&trip.join("f.jpg")).is_some()).then_some(())).is_some()
+        );
         h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
         let c = h.read(|r| r.lib.find(&trip.join("c.jpg"))).unwrap();
         h.update(|r, _| r.select(c));
@@ -99,9 +101,12 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
             r.hold_rescans = false;
             r.rescan(cx);
         });
-        assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
         // What the change has read again.
-        assert!(h.wait_for(|r| r.panes.iter().all(|p| p.current().is_none() || p.on_screen()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| r.viewer.panes.iter().all(|p| p.current().is_none() || p.on_screen()).then_some(()))
+                .is_some()
+        );
         h.settle();
         h.read(is_of_its_file);
         lines.push_str(&compare(&before, &state(&mut h)).map_or_else(String::new, |now| format!("{what} | {now}\n")));
@@ -113,7 +118,7 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
 fn play(h: &mut Harness, ix: usize, path: &Path) {
     let i = h.read(|r| r.lib.find(path)).unwrap();
     h.update(|r, cx| r.play_in_pane(ix, i, cx));
-    assert!(h.wait_for(|r| r.panes[ix].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[ix].on_screen().then_some(())).is_some());
 }
 
 #[gpui::test]
@@ -124,7 +129,7 @@ fn changes_under_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 fn changes_under_tiles_picked(cx: &mut TestAppContext) {
     check(cx, "picked", |h, dir| {
-        h.update(|r, _| r.picks.files.extend(["a.jpg", "c.jpg", "d.jpg"].map(|n| dir.join(n))));
+        h.update(|r, _| r.browser.picks.files.extend(["a.jpg", "c.jpg", "d.jpg"].map(|n| dir.join(n))));
     });
 }
 
@@ -137,7 +142,7 @@ fn changes_under_the_tags_of_a_tile(cx: &mut TestAppContext) {
 fn changes_under_a_picture(cx: &mut TestAppContext) {
     check(cx, "picture", |h, _| {
         h.keys("enter");
-        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     });
 }
 
@@ -147,7 +152,7 @@ fn changes_under_a_picture_with_its_menu(cx: &mut TestAppContext) {
         play(h, 0, &dir.join("c.jpg"));
         h.update(|r, cx| {
             r.toggle_info(cx);
-            r.pane_menu = Some((0, crate::app::PaneMenu::Fit));
+            r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit));
         });
     });
 }
@@ -188,7 +193,7 @@ fn changes_after_a_hide(cx: &mut TestAppContext) {
     check(cx, "hidden", |h, dir| {
         play(h, 0, &dir.join("b.jpg"));
         h.update(|r, cx| r.hide_shown(0, cx));
-        assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     });
 }
 

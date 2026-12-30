@@ -102,7 +102,7 @@ impl Rosier {
     /// that was over already, and locked it.
     pub(crate) fn used(&mut self, cx: &mut Context<Self>) -> bool {
         let locked = self.lock_when_left(cx);
-        self.used_at = SystemTime::now();
+        self.input.used_at = SystemTime::now();
         locked
     }
 
@@ -111,16 +111,16 @@ impl Rosier {
     pub(crate) fn lock_when_left(&mut self, cx: &mut Context<Self>) -> bool {
         let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
         // An error is a clock that was put back.
-        let left = self.used_at.elapsed();
-        if after.is_zero() || self.locked.is_some() || left.is_err() {
-            self.used_at = SystemTime::now();
+        let left = self.input.used_at.elapsed();
+        if after.is_zero() || self.shell.locked.is_some() || left.is_err() {
+            self.input.used_at = SystemTime::now();
             return false;
         }
         if left.is_ok_and(|left| left < after) {
             return false;
         }
         self.lock(cx);
-        self.locked.is_some()
+        self.shell.locked.is_some()
     }
 
     /// Locks the window (Q), from the library, the player or picture in
@@ -128,21 +128,21 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.screen == Screen::Onboarding && self.pip.is_none() && !self.board_open();
-        if self.locked.is_some() || bare {
+        let bare = self.screen == Screen::Onboarding && self.viewer.pip.is_none() && !self.board_open();
+        if self.shell.locked.is_some() || bare {
             return;
         }
-        self.password = lock::read_again(&self.db_path, self.password.take());
+        self.shell.password = lock::read_again(&self.saver.db_path, self.shell.password.take());
         self.note_video_places();
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
-        for p in &mut self.panes {
+        for p in &mut self.viewer.panes {
             p.paused = true;
             if let Some(v) = &p.video {
                 v.set_paused(true);
             }
         }
-        for aside in self.set_aside.values_mut() {
+        for aside in self.viewer.set_aside.values_mut() {
             aside.pause();
         }
         self.close_menus();
@@ -150,14 +150,14 @@ impl Rosier {
         self.drop_dragged_tiles();
         // The button let go over the lock screen is not heard.
         self.let_go_of_slider();
-        self.controls.interval = None;
-        self.scroll_drag = None;
+        self.viewer.controls.interval = None;
+        self.shell.scroll_drag = None;
         // What was typed in it is not kept.
         self.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
         self.start_locked(cx);
         self.hide_board(cx);
-        if let Some(pip) = self.pip.take() {
+        if let Some(pip) = self.viewer.pip.take() {
             let me = cx.entity();
             cx.defer(move |app| {
                 let at = pip.update(app, |_, window, _| {
@@ -166,7 +166,7 @@ impl Rosier {
                     at
                 });
                 me.update(app, |this, _| {
-                    if let Some(locked) = &mut this.locked {
+                    if let Some(locked) = &mut this.shell.locked {
                         locked.pip = Some(at.ok());
                     }
                 });
@@ -180,25 +180,25 @@ impl Rosier {
         // Read here and now, about 0.03 s: the picture comes with the lock and
         // not after a dark moment that tells there is one.
         let picture = self.lock_picture();
-        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
-        self.keys_back = true;
+        self.shell.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
+        self.shell.keys_back = true;
         self.check_lock_picture(cx);
         cx.notify();
     }
 
     fn lock_picture(&self) -> Option<Arc<RenderImage>> {
         let s = &self.settings;
-        lock::screen(&self.db_path, s.own_background, s.background).and_then(to_render_image)
+        lock::screen(&self.saver.db_path, s.own_background, s.background).and_then(to_render_image)
     }
 
     /// Takes the user's picture away once the file it was made from is deleted.
     pub(crate) fn check_lock_picture(&mut self, cx: &mut Context<Self>) {
-        let (pick, db_path) = (self.lock_pick, self.db_path.clone());
+        let (pick, db_path) = (self.shell.lock_pick, self.saver.db_path.clone());
         cx.spawn(async move |this, cx| {
             let gone = cx.background_executor().spawn(async move { lock::origin_gone(&db_path) }).await;
             let _ = this.update(cx, |this, cx| {
                 // Unless another was picked meanwhile.
-                if gone && this.lock_pick == pick {
+                if gone && this.shell.lock_pick == pick {
                     this.remove_lock_picture(cx);
                 }
             });
@@ -208,22 +208,22 @@ impl Rosier {
 
     /// Takes the user's picture away. One of rosier's is there again.
     pub(crate) fn remove_lock_picture(&mut self, cx: &mut Context<Self>) {
-        lock::forget_picture(&self.db_path);
+        lock::forget_picture(&self.saver.db_path);
         let shown = std::mem::take(&mut self.settings.own_background);
         self.forget_own_preview(cx);
-        if shown && self.locked.is_some() {
+        if shown && self.shell.locked.is_some() {
             let picture = self.lock_picture();
-            let before = self.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
+            let before = self.shell.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
             drop_images(before.into_iter().collect(), cx);
         }
         cx.notify();
     }
 
     fn unlock(&mut self, cx: &mut Context<Self>) {
-        let Some(locked) = self.locked.take() else { return };
+        let Some(locked) = self.shell.locked.take() else { return };
         drop_images(locked.picture.into_iter().collect(), cx);
         self.count_slides_anew();
-        self.keys_back = true;
+        self.shell.keys_back = true;
         if let Some(at) = locked.pip {
             self.open_pip(at, cx);
         }
@@ -240,7 +240,7 @@ impl Rosier {
         }
         if ev.keystroke.key == "f11" {
             window.toggle_fullscreen();
-        } else if self.password.is_none() && is_lock_key(&ev.keystroke) {
+        } else if self.shell.password.is_none() && is_lock_key(&ev.keystroke) {
             self.unlock(cx);
         } else {
             self.locked_pressed(cx);
@@ -249,8 +249,8 @@ impl Rosier {
 
     /// Answers a key or a press that does not unlock.
     fn locked_pressed(&mut self, cx: &mut Context<Self>) {
-        let asks = self.password.is_some();
-        let Some(locked) = &mut self.locked else { return };
+        let asks = self.shell.password.is_some();
+        let Some(locked) = &mut self.shell.locked else { return };
         if !asks {
             locked.hint = true;
             return self.locked_until(HINT, cx);
@@ -267,7 +267,7 @@ impl Rosier {
                     SecretEvent::Enter => this.try_password(cx),
                     SecretEvent::Leave => this.stop_asking(cx),
                     SecretEvent::Changed => {
-                        if let Some(ask) = this.locked.as_mut().and_then(|l| l.ask.as_mut()) {
+                        if let Some(ask) = this.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) {
                             ask.wrong = false;
                         }
                         this.locked_until(ASK, cx);
@@ -283,7 +283,7 @@ impl Rosier {
     /// Takes the line and the box away after `time`, unless this is called
     /// again before.
     fn locked_until(&mut self, time: Duration, cx: &mut Context<Self>) {
-        let Some(locked) = &mut self.locked else { return };
+        let Some(locked) = &mut self.shell.locked else { return };
         locked.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(time).await;
             let _ = this.update(cx, |this, cx| this.stop_asking(cx));
@@ -292,16 +292,16 @@ impl Rosier {
     }
 
     fn stop_asking(&mut self, cx: &mut Context<Self>) {
-        if let Some(locked) = &mut self.locked {
+        if let Some(locked) = &mut self.shell.locked {
             locked.ask = None;
             locked.hint = false;
-            self.keys_back = true;
+            self.shell.keys_back = true;
             cx.notify();
         }
     }
 
     fn try_password(&mut self, cx: &mut Context<Self>) {
-        let Some(ask) = self.locked.as_mut().and_then(|l| l.ask.as_mut()) else { return };
+        let Some(ask) = self.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) else { return };
         let given = ask.input.read(cx).text().to_owned();
         if ask.checking {
             return;
@@ -315,7 +315,7 @@ impl Rosier {
             if right == Some(true) {
                 return this.unlock(cx);
             }
-            if let Some(ask) = this.locked.as_mut().and_then(|l| l.ask.as_mut()) {
+            if let Some(ask) = this.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) {
                 ask.checking = false;
                 ask.wrong = right == Some(false);
                 ask.input.update(cx, |input, cx| {
@@ -335,13 +335,13 @@ impl Rosier {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<bool>, &mut Context<Self>) + 'static,
     ) {
-        let db_path = self.db_path.clone();
+        let db_path = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             let now = now_secs() as u64;
             let (password, right) =
                 cx.background_executor().spawn(async move { lock::answer(&db_path, &given, now) }).await;
             let _ = this.update(cx, |this, cx| {
-                this.password = password;
+                this.shell.password = password;
                 this.count_down(cx);
                 then(this, right, cx);
             });
@@ -351,7 +351,7 @@ impl Rosier {
 
     /// Seconds until the next password is taken.
     pub(crate) fn lock_wait(&self) -> u64 {
-        self.password.as_ref().map_or(0, |p| p.wait(now_secs() as u64))
+        self.shell.password.as_ref().map_or(0, |p| p.wait(now_secs() as u64))
     }
 
     /// Draws anew each second while the next password has to wait.
@@ -376,8 +376,8 @@ impl Rosier {
 
     /// Keeps `password` from now on, or none.
     pub(crate) fn set_password(&mut self, password: Option<Password>) -> anyhow::Result<()> {
-        lock::write(&self.db_path, password.as_ref())?;
-        self.password = password;
+        lock::write(&self.saver.db_path, password.as_ref())?;
+        self.shell.password = password;
         Ok(())
     }
 
@@ -400,7 +400,7 @@ impl Rosier {
     pub(crate) fn render_locked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         theme::set_light(false);
         let csd = crate::ui::own_titlebar(window);
-        let Some(locked) = &self.locked else { return div().into_any_element() };
+        let Some(locked) = &self.shell.locked else { return div().into_any_element() };
         let ask = locked.ask.as_ref().map(|ask| {
             div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(
                 identified("lock-ask")
@@ -436,7 +436,7 @@ impl Rosier {
         });
         div()
             .id("rosier")
-            .track_focus(&self.focus)
+            .track_focus(&self.window.focus)
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.key_went_up()))
