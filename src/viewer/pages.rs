@@ -924,7 +924,11 @@ impl Rosier {
         } else {
             // The halves of wide pages follow the reading direction.
             self.panes[ix].layout = layout;
+            // The second half of a wide page stays the one that is read.
+            let at = self.panes[ix].book_at();
             self.split_book(ix);
+            let p = &mut self.panes[ix];
+            p.page = p.page_back_at(at);
         }
         let bits = layout.map(crate::book::Layout::to_bits);
         // Not of a folder only looked at, though one of the library's is around

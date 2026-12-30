@@ -20,6 +20,8 @@ pub(super) struct Following {
     scope: Option<Scope>,
     panes: Vec<usize>,
     aside: Vec<usize>,
+    /// Those of them, by `Pane::place`, that had the order of that list. They keep to it.
+    in_order: Vec<usize>,
 }
 
 /// What a pane had before the library changed, with its files by their places
@@ -118,7 +120,9 @@ impl Rosier {
         let of_it = |p: &Pane| (p.source == Some(PaneSource::Favorites)) == favorites && p.goes_through(&list);
         let panes = (0..self.panes.len()).filter(|&ix| of_it(&self.panes[ix])).collect();
         let aside = self.set_aside.iter().filter(|(_, a)| of_it(&a.pane)).map(|(place, _)| *place).collect();
-        Following { scope: Some(self.scope.clone()), panes, aside }
+        let all = self.panes.iter().chain(self.set_aside.values().map(|a| &a.pane));
+        let in_order = all.filter(|p| p.queue.is_in_order_of(&list)).map(|p| p.place).collect();
+        Following { scope: Some(self.scope.clone()), panes, aside, in_order }
     }
 
     /// Whether pane `ix` is on the first picture of those it shows side by side. A
@@ -149,6 +153,9 @@ impl Rosier {
                 aside.pane.queue.swap(|k| swaps.get(&k).copied());
                 let before = order_of(&aside.pane);
                 aside.pane.queue.take_in(&list);
+                if following.in_order.contains(&aside.pane.place) {
+                    aside.pane.queue.order_as(&list);
+                }
                 if let Some(hidden) = &mut self.just_hidden {
                     hidden.took_in(place, &before, &order_of(&aside.pane));
                 }
@@ -172,10 +179,11 @@ impl Rosier {
             let before = self.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.panes[ix];
             p.queue.take_in(&list);
+            let moved = following.in_order.contains(&p.place) && p.queue.order_as(&list);
             if let (Some(hidden), Some(before)) = (&mut self.just_hidden, before) {
                 hidden.took_in(p.place, &before, &order_of(p));
             }
-            if self.panes[ix].items.len() == files || self.pair_again(ix, pair, cx) {
+            if self.panes[ix].items.len() == files && !moved || self.pair_again(ix, pair, cx) {
                 continue;
             }
             if !self.starts_a_view(ix) {

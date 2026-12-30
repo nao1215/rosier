@@ -20,7 +20,7 @@ const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 ///
 /// When the file was written over (a new export under its name), the old one
 /// plays on and its place is not the new file's.
-pub(super) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
     match (&p.video_of, lib.entries.get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
         _ => true,
@@ -70,7 +70,9 @@ pub(super) fn note_place(
     now: i64,
 ) -> Option<(i64, db::Watch)> {
     let finished = p.video_finished(pos, dur);
-    let i = p.current().filter(|&i| pos > 0.5 && !p.opened_private && plays_listed(lib, p, i))?;
+    let i = p.current().filter(|&i| {
+        (pos > crate::pane::START || p.noted.sought_start) && !p.opened_private && plays_listed(lib, p, i)
+    })?;
     if only_looked_into(lib, p, i) {
         return None;
     }

@@ -107,6 +107,10 @@ impl Rosier {
         p.seek_preview.at = f;
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
+        // The frame would be of the file written over the video that plays.
+        if !super::marks::plays_listed(&self.lib, p, i) {
+            return;
+        }
         let dur = p.bar_time().1;
         if dur <= 0.0 || p.seek_preview.busy {
             return;

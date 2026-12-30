@@ -229,6 +229,10 @@ impl Rosier {
             let last = playing.reel.len() - 1;
             return self.go_scene(ix, if end { last } else { 0 }, None, cx);
         }
+        // A skipped page looked at goes first, as the pages pair without it.
+        let peeked = p.book.as_ref().is_some_and(|b| b.peeked().is_some());
+        self.peek_at(ix, None);
+        let p = &self.panes[ix];
         let (_, n) = p.place();
         if n == 0 {
             return;
@@ -242,7 +246,7 @@ impl Rosier {
         let p = &mut self.panes[ix];
         // There already: loaded again, a video lost its tracks and A-B loop.
         let (at, _) = p.place();
-        if at != to || p.error.is_some() {
+        if at != to || peeked || p.error.is_some() {
             if p.book.is_some() {
                 p.page = to;
             } else {

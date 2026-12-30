@@ -141,6 +141,9 @@ pub struct Noted {
     /// The page where reading stopped, and whether the book was read to its end and finished by
     /// then. Another pane may have the same book open, so an unchanged page is not noted again.
     pub page: Option<(usize, bool, bool)>,
+    /// The user sought to the very start. A video says so too until it is where it resumes,
+    /// which is no place to note.
+    pub sought_start: bool,
     /// Where private mode left the video, which is not noted while it stands there.
     pub quiet_at: Option<f64>,
 }

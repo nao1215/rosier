@@ -22,7 +22,7 @@ use parts::{Around, Column, Motion, NextFrame, Noted, SeekPreview, SentToEnd, Sh
 pub use parts::{Crisp, StripPage};
 #[cfg(test)]
 pub use playback::AB_MIN;
-pub use playback::drag_ab;
+pub use playback::{START, drag_ab};
 pub use ready::BookKey;
 pub use volumes::{book_step, past_series_behind};
 
@@ -672,6 +672,7 @@ impl Pane {
         // Each item says for itself whether it is a sphere.
         gone.extend(std::mem::take(&mut self.around).image);
         self.video = None;
+        self.noted.sought_start = false;
         gone.extend(std::mem::take(&mut self.motion).frame);
         gone.extend(self.tones.take().and_then(|t| t.mask));
         self.error = None;

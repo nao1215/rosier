@@ -86,6 +86,8 @@ struct Queue {
     /// The file was opened in private mode, which it still is when it comes
     /// back.
     private: bool,
+    /// Where private mode left the video, which is not noted (see `Noted::quiet_at`).
+    quiet_at: Option<f64>,
 }
 
 impl Queue {
@@ -163,6 +165,7 @@ fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
         paired: None,
         reel: p.reel.as_ref().map(Playing::parked),
         private: p.opened_private,
+        quiet_at: None,
         places: places_in,
     };
     // Those before it that go too bring the next one forward.
@@ -235,6 +238,9 @@ impl Rosier {
             if k != ix && self.pair_again(k, pair, cx) {
                 let path = |i: Option<usize>| Some(self.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.panes[k].current()));
+            }
+            if k == ix && self.private {
+                queue.quiet_at = place.as_ref().map(|(_, place)| place.at);
             }
             queues.push(queue);
         }
@@ -385,6 +391,7 @@ impl Rosier {
                 }
                 self.load_current(ix, cx);
                 self.panes[ix].opened_private |= queue.private;
+                self.panes[ix].noted.quiet_at = queue.quiet_at;
             } else {
                 let _ = self.pair_again(ix, pair, cx);
             }

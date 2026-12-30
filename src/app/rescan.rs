@@ -291,6 +291,13 @@ impl Rosier {
             self.private_files.renamed(from, to);
         }
         self.follow_folders(&total.renamed_folders);
+        for p in self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane)) {
+            if let Some(compared) = &mut p.compared
+                && let Some((_, to)) = total.renamed.iter().find(|(from, _)| compared.is_of(from))
+            {
+                compared.path.clone_from(to);
+            }
+        }
         // The A and B marks were in the video written over.
         for p in &mut self.panes {
             let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);

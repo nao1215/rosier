@@ -1,0 +1,151 @@
+//! What a pane shows, and what is noted of it, after the list, the view or the file changed.
+
+use super::aside::{at, beside_a_film, ticked, write_over};
+use super::*;
+use crate::book::Layout;
+
+/// Opens a comic with a page of each of `widths`, all as tall, in pane 0, laid out as `layout`.
+fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
+    let path = h.read(|r| r.lib.sources[0].path.join("comics/vol.cbz"));
+    comic(&path, widths.iter().map(|&w| png(w, 90, 90)));
+    h.update(|r, cx| {
+        r.split_wide = halves;
+        r.rescan(cx);
+    });
+    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.update(|r, cx| r.set_layout(0, Some(layout), cx));
+    assert!(h.wait_frame(0));
+}
+
+fn spread() -> Layout {
+    Layout { spread: true, rtl: false, vertical: false, cover: true }
+}
+
+/// The book's own pages on screen in pane 0, each with a half more for a second half.
+fn pages_shown(r: &Rosier) -> Vec<f64> {
+    let p = &r.panes[0];
+    let book = p.book.as_ref().unwrap();
+    let shown = p.layout.unwrap().shown_pages(p.page, book.len(), &r.alone(0));
+    let half = |k: usize| k > 0 && book.own_page(k - 1) == book.own_page(k);
+    shown.into_iter().map(|k| book.own_page(k) as f64 + if half(k) { 0.5 } else { 0.0 }).collect()
+}
+
+/// End after a look at a skipped page goes to the last page all the same.
+#[gpui::test]
+fn end_shows_the_last_page_after_a_look_at_a_skipped_one(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    comic_of(&mut h, &[60; 7], spread(), false);
+    h.update(|r, cx| {
+        r.toggle_skip(0, 2, cx);
+        r.go_to_strip_page(0, 2, cx);
+    });
+    assert_eq!(h.read(pages_shown), [2.0]);
+    h.update(|r, cx| r.go_to_end(0, true, cx));
+    assert!(h.read(pages_shown).contains(&6.0), "{:?}", h.read(pages_shown));
+}
+
+/// The half of a wide page that is read stays on screen as the pages go side by side.
+#[gpui::test]
+fn the_half_that_is_read_stays_in_another_view(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    comic_of(&mut h, &[60, 60, 120, 60], Layout { spread: false, ..spread() }, true);
+    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    assert_eq!(h.read(pages_shown), [2.5]);
+    h.update(|r, cx| r.set_layout(0, Some(spread()), cx));
+    assert!(h.read(pages_shown).contains(&2.5), "{:?}", h.read(pages_shown));
+}
+
+/// Two pictures side by side at the top of a column both go on the board.
+#[gpui::test]
+fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    // Pictures as tall as the pane, so that the column can stand at any row.
+    let long = h.read(|r| r.lib.sources[0].path.join("long"));
+    (0..8).for_each(|k| picture(&long.join(format!("{k}.jpg")), 40, 400, k));
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&long.join("7.jpg"))).is_some());
+    h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
+    open_named(&mut h, "2.jpg");
+    h.update(|r, cx| r.set_layout(0, Some(Layout { vertical: true, cover: false, ..spread() }), cx));
+    assert!(h.wait_for(|r| (!r.panes[0].column.pages.is_empty()).then_some(())).is_some());
+    h.read(|r| {
+        let p = &r.panes[0];
+        let row = p.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.alone(0));
+        let paths: Vec<_> = row.iter().map(|&k| r.lib.path(p.items[k]).unwrap()).collect();
+        assert_eq!(row.len(), 2);
+        let sources = r.sources_of_pane(0);
+        assert_eq!(sources.iter().map(|s| s.path.as_path()).collect::<Vec<_>>(), paths);
+    });
+}
+
+/// A picture renamed to the end of its folder is stepped to last, also where the pane
+/// went through the folder before.
+#[gpui::test]
+fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(trip.clone()), cx));
+    open_named(&mut h, "img_1.jpg");
+    std::fs::rename(trip.join("img_2.jpg"), trip.join("z.jpg")).unwrap();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&trip.join("z.jpg"))).is_some());
+    h.update(|r, cx| r.go_browse(None, cx));
+    let i = h.read(|r| r.lib.find(&trip.join("img_1.jpg"))).unwrap();
+    h.update(|r, cx| r.open(i, cx));
+    h.update(|r, cx| r.advance(0, 1, cx));
+    let now = h.read(|r| r.panes[0].current());
+    assert_eq!(h.name(now), "img_3.jpg");
+}
+
+/// A paused video sought to its beginning starts there the next time.
+#[gpui::test]
+fn a_video_sought_to_its_start_is_not_resumed(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    h.update(|r, _| r.seek_pane_by(1, 4.0));
+    let resume = |r: &Rosier| r.lib.resume_at(r.lib.find(&film).unwrap());
+    assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| at > 12.0)));
+    h.update(|r, _| r.panes[1].seek(0.0));
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)));
+    h.update(|r, _| r.note_video_places());
+    assert_eq!(h.read(resume), None);
+}
+
+/// The small frame over the seek bar is of the video that plays, or there is none.
+#[gpui::test]
+fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    write_over(&film);
+    let size = std::fs::metadata(&film).unwrap().len();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == size)).is_some());
+    let asked = h.read(|r| r.test_seek_requests);
+    h.update(|r, cx| r.hover_seek(1, Some(0.8), cx));
+    assert_eq!(h.read(|r| (r.test_seek_requests, r.panes[1].seek_preview.at)), (asked, Some(0.8)));
+}
+
+/// Where a video was left in private mode is not noted once a hide of it is undone.
+#[gpui::test]
+fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
+    let Some((mut h, film)) = beside_a_film(cx) else { return };
+    picture(&film.with_file_name("next.jpg"), 40, 40, 5);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&film.with_file_name("next.jpg"))).is_some());
+    h.update(|r, _| r.seek_pane_by(1, 2.0));
+    let resume = |r: &Rosier| r.lib.watch.get(&r.lib.entries[r.lib.find(&film).unwrap()].id).map(|w| w.position);
+    assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| (11.0..14.0).contains(&at))));
+    let public = h.read(resume);
+    h.update(|r, cx| {
+        r.set_focus(1);
+        r.toggle_private(cx);
+        r.seek_pane_by(1, 5.0);
+    });
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 16.0)));
+    h.update(|r, cx| r.hide_shown(1, cx));
+    h.update(|r, cx| r.toggle_private(cx));
+    h.keys("secondary-z");
+    assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 15.0)), "{:?}", h.read(at));
+    h.update(|r, _| r.note_video_places());
+    assert_eq!(h.read(resume), public);
+}
