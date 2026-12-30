@@ -97,8 +97,8 @@ impl Rosier {
         (self.key_down, self.keys_go_up) = (None, true);
     }
 
-    /// Whether `key` goes to the board or to a box that is written in, and is no shortcut
-    /// of the window. The few that open something from a box do so here.
+    /// Whether the board or a text box takes `key`. The few shortcuts that work inside a box run
+    /// here.
     fn key_is_anothers(
         &mut self,
         key: &str,

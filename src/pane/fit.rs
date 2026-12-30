@@ -1,4 +1,4 @@
-//! Where the picture sits in its pane, zoomed and moved, and how sharp it has to be there.
+//! Zoom, pan and fit, and the resolution a picture needs for them.
 
 use super::Pane;
 use crate::prefs::Fit;

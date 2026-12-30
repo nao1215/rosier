@@ -1,4 +1,4 @@
-//! How the pages of a book lie on screen, one or two at a time.
+//! Lays out the pages of a book, one or two at a time.
 
 use super::Says;
 use crate::prefs::{FirstBook, FirstView};

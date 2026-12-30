@@ -1,5 +1,4 @@
-//! The backdrop of the library, which is the selection blurred to a wash of its
-//! colors.
+//! The backdrop of the library, a wash of the selection's colors.
 
 use std::sync::Arc;
 
@@ -9,17 +8,17 @@ use super::{Rosier, no_backdrop};
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use crate::{glass, thumb};
 
-/// The backdrop made last, and the file it is of.
+/// The latest backdrop and the file it was made from.
 #[derive(Default)]
 pub(crate) struct Backdrop {
-    /// It lies behind the glass panels.
+    /// Drawn behind the glass panels.
     pub(crate) image: Option<Arc<RenderImage>>,
-    /// The file it is of, by its id, as that was then.
+    /// The id and version of that file.
     of: Option<(i64, crate::media::Version)>,
     size: (u32, u32),
-    /// The one for `of` is being made.
+    /// Whether the one for `of` is being made.
     making: bool,
-    /// The thumbnail of `of` was not cached yet. It is tried again when it is.
+    /// Whether the thumbnail of `of` was not cached yet. The backdrop is made once it is.
     missing: bool,
 }
 
@@ -89,8 +88,8 @@ impl Rosier {
         .detach();
     }
 
-    /// Has the backdrop made now that the thumbnail of the file at `i` is cached, if that is
-    /// the selection. One that is looked for now may have been missed, and is looked for again.
+    /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
+    /// lookup under way may have missed it, so that one is done again too.
     pub(super) fn backdrop_may_be_made(&mut self, i: usize) {
         if (self.backdrop.missing || self.backdrop.making) && self.has_backdrop_of(i) {
             self.backdrop.missing = false;

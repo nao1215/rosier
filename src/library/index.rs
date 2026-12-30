@@ -1,4 +1,4 @@
-//! Lookups over the files of the library, and the folders of the sidebar.
+//! Indexes the files of the library, and builds the folder tree of the sidebar.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

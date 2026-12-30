@@ -1,4 +1,4 @@
-//! Sliders, and drags that go on outside of what was pressed.
+//! Sliders, and drags that go on outside the thing pressed.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -37,7 +37,7 @@ pub(super) fn pill_geometry(w: f32, h: f32) -> (f32, f32) {
 /// Listening on every frame, and asking at each move whether it is `held`, also
 /// catches moves that come before the next frame. `on_move` gets where the
 /// pointer is while the left button is down, and where it was let go. `on_release` runs once when it is
-/// let go (a button up, or a move with no button down), after `slider_held` is
+/// let go (a button up, or a move with no button down), after `Controls::slider` is
 /// cleared.
 pub(crate) fn follow_drag(
     window: &mut gpui::Window,

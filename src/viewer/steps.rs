@@ -1,4 +1,4 @@
-//! Going from one file to the next.
+//! Steps from one file to the next.
 
 use std::path::Path;
 

@@ -1,4 +1,4 @@
-//! Which files each view of the library lists, and in what order.
+//! Lists and sorts the files for each view of the library.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

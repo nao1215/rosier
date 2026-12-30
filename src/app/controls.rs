@@ -13,7 +13,7 @@ use crate::render_images::{drop_images, to_render_image};
 /// drag. Windows can hand over the last moves after the button came up.
 const DRAG_TAIL: Duration = Duration::from_millis(150);
 
-/// A slider, or a mark dragged like one. One of a pane has the index of that.
+/// A slider, or a mark dragged like one. Those of a pane carry its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Slider {
     Seek(usize),
@@ -29,7 +29,7 @@ pub(crate) enum Slider {
 }
 
 impl Slider {
-    /// What it is called where it is drawn.
+    /// The id of its element.
     pub(crate) fn name(self) -> gpui::SharedString {
         match self {
             Self::Seek(ix) => format!("seek-{ix}").into(),
@@ -44,8 +44,7 @@ impl Slider {
     }
 }
 
-/// What is held or rested on in the controls over the panes. A pane is named by its
-/// index.
+/// What the pointer holds or rests on in the controls over the panes. Panes are given by index.
 pub(crate) struct Controls {
     /// The pane under the pointer. The controls and the cursor hide when
     /// `moved_at` is `CONTROLS_IDLE` ago.
@@ -58,7 +57,7 @@ pub(crate) struct Controls {
     pub(crate) on_bar: Option<usize>,
     /// The pane whose star row is open (the pointer is over it).
     pub(crate) stars: Option<usize>,
-    /// The star under the pointer in the open row, which is the rating a click gives.
+    /// The star under the pointer in the open row. A click gives that rating.
     pub(crate) star: Option<u8>,
     /// The pane whose volume column is up over its speaker button (the
     /// pointer is over them).

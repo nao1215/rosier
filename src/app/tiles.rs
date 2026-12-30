@@ -12,23 +12,22 @@ use crate::library::{Scope, Subfolders};
 use crate::render_images::{drop_images, to_render_image};
 use crate::{grid, theme, thumb, thumbpool};
 
-/// When the grid's rows are packed again, and what stays in place then.
+/// When the rows of the grid are packed again, and which tile stays in place.
 pub(crate) struct Packing {
     /// The rows must be rebuilt (filters, entries or columns changed).
     pub(crate) dirty: bool,
-    /// What the rows were built for, which is columns, width and whether justified.
+    /// The columns, width and layout the rows were built for.
     of: (usize, u32, bool),
     /// Shapes came in since the justified rows were packed.
     reflow: bool,
     /// When the justified rows were last packed again for shapes.
     pub(super) last: Option<Instant>,
-    /// Whether a packing is already waiting for its turn.
+    /// Whether a packing already waits for its turn.
     pub(super) waiting: bool,
     /// The tile the last reflow kept in place.
     pub(super) flow_anchor: Option<(usize, f32, f32)>,
-    /// The entry a tile resize keeps under the pointer, as (entry, where in the
-    /// tile the pointer was as a fraction of its height, pointer y in the
-    /// list).
+    /// The entry a resize keeps under the pointer, as (entry, the pointer's place in the tile as a
+    /// fraction of its height, pointer y in the list).
     pub(crate) anchor: Option<(usize, f32, f32)>,
     /// Where the grid was scrolled, in pixels, for a rebuild that has no
     /// tile to keep in place (the one at the top went).
@@ -51,14 +50,14 @@ impl Default for Packing {
 }
 
 impl Packing {
-    /// Follows the tiles kept in place as the list changed. `to` says where an entry is now.
+    /// Moves both anchors to where their entries are now, as `to` says.
     pub(super) fn follow(&mut self, to: impl Fn(usize) -> Option<usize>) {
         for kept in [&mut self.anchor, &mut self.flow_anchor] {
             *kept = kept.and_then(|(i, frac, y)| Some((to(i)?, frac, y)));
         }
     }
 
-    /// Lets go of the tile, and the place, kept for the next rows.
+    /// Drops the anchors and the kept scroll position.
     pub(super) fn let_go(&mut self) {
         (self.anchor, self.flow_anchor, self.scroll_keep) = (None, None, None);
     }
@@ -227,7 +226,7 @@ impl Rosier {
         self.sidebar.reveal(dir, &self.lib.sources[si].path);
     }
 
-    /// Lists the files anew after the kind or the orientation changed.
+    /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
         self.recompute_shown();
         self.select_only_shown();

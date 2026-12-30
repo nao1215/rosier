@@ -1,4 +1,4 @@
-//! What goes on by itself, which is the clock that moves slideshows on and looks after what plays.
+//! The clock that moves slideshows on and follows what plays.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

@@ -1,4 +1,4 @@
-//! Which book follows another when a list is read through.
+//! Finds the volume that follows a book.
 
 use std::path::Path;
 

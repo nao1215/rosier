@@ -1,4 +1,4 @@
-//! What a pane keeps for one way of looking at a file, each apart from the others.
+//! The parts of a pane's state that change together.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use crate::video::Video;
 /// Looking around in a 360° or 180° picture or video.
 #[derive(Default)]
 pub struct Around {
-    /// The kind it is looked around in as (V), None when it is flat.
+    /// The projection the user looks around in (V). None shows the file flat.
     pub mode: Option<sphere::Mode>,
     /// What the picture on screen says it is of these, whatever V made of it.
     pub told: Option<sphere::Mode>,
@@ -48,7 +48,7 @@ pub struct StripPage {
 /// The pages in vertical scroll.
 #[derive(Default)]
 pub struct Column {
-    /// How far the top page has scrolled above the pane.
+    /// How far the top page reaches above the pane.
     pub scroll: f32,
     /// The pages decoded, and those being decoded.
     pub pages: Vec<StripPage>,
@@ -58,14 +58,14 @@ pub struct Column {
     /// Where End took the column. It is not the end any more once a page there
     /// is read and is taller than was thought.
     pub sent_to_end: Option<SentToEnd>,
-    /// The height over width of every page seen, so the column keeps its length.
+    /// Height over width of every page seen, so the column keeps its length.
     pub aspects: HashMap<PathBuf, f32>,
     /// How much wider (or narrower) than usual the column is made, and for
     /// which book (None: the folder's pictures). Another book starts at the
     /// usual width.
     pub scale: Option<(Option<PathBuf>, f32)>,
-    /// When a slideshow, which glides down, last moved, and whether it has
-    /// reached the end and waits for the next beat.
+    /// When a slideshow last glided down, and whether it has reached the end and waits for the next
+    /// beat.
     pub glided_at: Option<Instant>,
     pub stopped: bool,
 }
@@ -87,17 +87,16 @@ pub struct SentToEnd {
     pub(super) private: bool,
 }
 
-/// The picture on screen at full size, once zooming needs more than the whole view was
-/// decoded at.
+/// The full-size picture, decoded once a zoom needs more than `Pane::frame` has.
 pub struct Sharp {
-    /// It as (entry, pixels).
+    /// The entry and its pixels.
     pub whole: Option<(usize, Arc<Bgra>)>,
     /// When that was last of use. It takes 4 bytes a pixel, and goes a while after.
     pub wanted_at: Instant,
     /// The entry whose full-size picture is being decoded.
     pub loading: Option<usize>,
-    /// The visible part cut from it at screen resolution, and which part
-    /// ([x0, y0, x1, y1] fractions of the picture).
+    /// The visible part cut out at screen resolution, and where it lies ([x0, y0, x1, y1] as
+    /// fractions of the picture).
     pub cut: Option<(Arc<RenderImage>, [f32; 4])>,
     /// Whether a cut is being made. `again` asks for another once it is done.
     pub busy: bool,
@@ -113,9 +112,9 @@ impl Default for Sharp {
 /// The moving part of a motion photo (Pixel, Samsung, iPhone Live).
 #[derive(Default)]
 pub struct Motion {
-    /// The picture on screen is one.
+    /// Whether the picture on screen has one.
     pub has: bool,
-    /// It playing over the still, and the latest frame of it.
+    /// The video playing over the still, and its latest frame.
     pub video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
 }
@@ -128,38 +127,35 @@ pub type PreviewOf = (i64, u32);
 pub struct SeekPreview {
     /// Where the pointer is over the bar (0 to 1), while it is.
     pub at: Option<f32>,
-    /// The frame there, and for which second it is.
+    /// The frame at that place, and the second it is from.
     pub image: Option<(PreviewOf, Arc<RenderImage>)>,
-    /// One is being grabbed.
+    /// A frame is being grabbed.
     pub busy: bool,
 }
 
-/// Where the item on screen was last noted to be. Only a change is noted.
+/// The place last noted for the item on screen. Only a change is noted.
 #[derive(Default)]
 pub struct Noted {
     /// The place in the video, and whether it was finished by then.
     pub place: Option<(f64, bool)>,
-    /// The page of the book where reading stopped, and whether the book was read to its
-    /// end and finished by then. Another pane may have the same book open.
+    /// The page where reading stopped, and whether the book was read to its end and finished by
+    /// then. Another pane may have the same book open, so an unchanged page is not noted again.
     pub page: Option<(usize, bool, bool)>,
     /// Where private mode left the video, which is not noted while it stands there.
     pub quiet_at: Option<f64>,
 }
 
-/// Handing the frames of a video to the screen one at a time.
+/// Hands the frames of a video to the screen one at a time.
 pub struct NextFrame {
-    /// Whether the frame on screen has been drawn (by the player or picture in picture)
-    /// since it came.
+    /// Whether the player or picture in picture has drawn the frame on screen.
     ///
-    /// A video's next frame waits for that. One window drawing nothing
-    /// (minimized) kept every frame for seconds, a gigabyte at 1080p.
+    /// The next frame waits for that. A minimized window draws nothing, and used to keep every
+    /// frame for seconds, a gigabyte at 1080p.
     drawn: Cell<bool>,
-    /// The newest frame that came while that was not drawn yet, put on
-    /// screen once it is.
+    /// The newest frame that arrived before the one on screen was drawn. It goes up next.
     ///
-    /// mpv sends one frame per change, so a paused video turned by a drag
-    /// stayed on the old view when that frame was dropped. It is kept with the
-    /// generation it came for, so it never shows over another item.
+    /// mpv sends one frame per change, so dropping it left a paused video on the old view after a
+    /// drag. Its generation keeps it from showing over another item.
     waiting: Option<(u64, Arc<RenderImage>)>,
 }
 
@@ -170,27 +166,27 @@ impl Default for NextFrame {
 }
 
 impl NextFrame {
-    /// Takes note that the frame on screen was drawn.
+    /// Notes that the frame on screen was drawn.
     pub fn was_drawn(&self) {
         self.drawn.set(true);
     }
 
-    /// Whether another frame can be put on screen.
+    /// Whether the next frame may go on screen.
     pub fn may_show(&self) -> bool {
         self.drawn.get()
     }
 
-    /// Whether one waits that can.
+    /// Whether a waiting frame may go on screen now.
     pub fn is_due(&self) -> bool {
         self.waiting.is_some() && self.may_show()
     }
 
-    /// Keeps `image`, which came for `generation`, until the one on screen was drawn.
+    /// Keeps `image`, a frame of `generation`, until the one on screen has been drawn.
     pub fn wait(&mut self, generation: u64, image: Arc<RenderImage>) {
         self.waiting = Some((generation, image));
     }
 
-    /// Takes note that a frame was put on screen, which is newer than the one waiting.
+    /// Notes that a new frame went on screen, and drops any that waited, as it is older.
     pub fn shown(&mut self) {
         self.waiting = None;
         self.drawn.set(false);
@@ -201,7 +197,7 @@ impl NextFrame {
         self.waiting.as_ref().map(|(_, image)| image)
     }
 
-    /// Takes the one waiting, with what it came for.
+    /// Takes the waiting frame and its generation.
     pub fn take(&mut self) -> Option<(u64, Arc<RenderImage>)> {
         self.waiting.take()
     }

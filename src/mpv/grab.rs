@@ -1,4 +1,5 @@
-//! Single frames of videos and the pictures libmpv decodes, and how long and large files are.
+//! Grabs single frames from videos and from the pictures libmpv decodes, and reads the length and
+//! size of files.
 
 use std::path::Path;
 use std::time::{Duration, Instant};

@@ -249,18 +249,17 @@ fn hears_pointer(
         }))
 }
 
-/// The pointer over the filmstrip, and how far that has scrolled it.
+/// Where the pointer is over the filmstrip, and how far the strip has scrolled.
 pub(crate) struct Strip {
-    /// Where the pointer is over it (window x), for its magnification. None
-    /// when it is elsewhere.
+    /// The pointer's window x while it is over the strip, for the magnification.
     pub(crate) x: Option<f32>,
-    /// How far it has been scrolled past the current picture (by resting on
-    /// its ends), as (pane, position, shift).
+    /// How far resting on an end has scrolled the strip past the current picture, as (pane,
+    /// position, shift).
     pub(crate) shift: (usize, usize, f32),
-    /// The end of it the pointer rests on (-1 left, 1 right, 0 none), since
-    /// when, and the last frame it moved on.
+    /// The end the pointer rests on (-1 left, 1 right, 0 none), since when, and the last frame that
+    /// moved the strip.
     pub(crate) edge: (i8, Instant, Instant),
-    /// How many thumbnails it last had room for.
+    /// How many thumbnails the strip last had room for.
     pub(crate) slots: usize,
 }
 

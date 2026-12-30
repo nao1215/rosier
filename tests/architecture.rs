@@ -147,7 +147,7 @@ fn the_parts_do_not_depend_on_each_other_in_a_circle() {
     assert_passes!(rule);
 }
 
-/// Checks that no file at `from` uses one at `to`.
+/// Checks that no file matching `from` depends on one matching `to`.
 fn stays_off(from: &str, to: &[&str]) {
     for to in to {
         let rule = files_in(&*SHIPPED).in_path(from).should_not().depend_on_files().in_path(*to);
@@ -155,7 +155,7 @@ fn stays_off(from: &str, to: &[&str]) {
     }
 }
 
-/// The state of a pane is told what to show, and asks nothing of what drives it.
+/// The viewer and the app drive a pane. A dependency back would be a circle.
 #[test]
 fn a_pane_does_not_depend_on_what_drives_it() {
     stays_off("src/pane.rs", &["src/viewer.rs", "src/app.rs", "src/ui.rs", "src/ui_*.rs"]);
@@ -166,8 +166,8 @@ fn the_viewer_does_not_depend_on_how_it_is_drawn() {
     stays_off("src/viewer.rs", &["src/ui.rs", "src/ui_*.rs"]);
 }
 
-/// What is drawn comes from the state in memory. The database is read and written by
-/// the app, off the thread that draws.
+/// The screen draws what is in memory. Only the app reads and writes the database, off the UI
+/// thread.
 #[test]
 fn what_draws_does_not_use_the_database() {
     for from in ["src/ui.rs", "src/ui_*.rs"] {

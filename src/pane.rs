@@ -94,8 +94,8 @@ pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
     pub source: Option<PaneSource>,
-    /// What it goes through and where it is. It is read through the pane too
-    /// (`items`, `pos` and so on).
+    /// The items to step through and the current one. `Pane` derefs to it, so `items` and `pos` can
+    /// be read directly.
     pub queue: Queue,
     /// Whether `items` is the library's list it was opened from (across
     /// folders) rather than that of `source`. It takes in what is new to that
@@ -267,7 +267,7 @@ pub struct Pane {
     pub book_ready: Vec<(BookKey, Ready)>,
     /// The sharp pictures made for those above and the one on screen.
     pub crisps: Vec<Crisp>,
-    /// Looking around in what is on screen, when it is a 360° or 180° picture or video.
+    /// Looking around in a 360° or 180° picture or video.
     pub around: Around,
     /// The pages in vertical scroll.
     pub column: Column,

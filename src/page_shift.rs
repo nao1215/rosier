@@ -1,4 +1,4 @@
-//! Pages of a book the user set alone, paired or left out.
+//! The pages the user set alone, paired or skipped in a book.
 
 use std::collections::BTreeSet;
 
@@ -23,17 +23,17 @@ pub struct BookShift {
 }
 
 impl BookShift {
-    /// One that sets nothing yet, for the book `e` as its file is now.
+    /// Starts one for the current file of the book `e`, with nothing set.
     pub fn of(e: &Entry) -> Self {
         Self { size: e.size, mtime: e.mtime, mtime_ns: e.mtime_ns, ..Self::default() }
     }
 
-    /// Whether it was set for the file of `e` as that is now.
+    /// Whether it was set for the current file of `e`.
     pub fn is_for(&self, e: &Entry) -> bool {
         (self.size, self.mtime, self.mtime_ns) == (e.size, e.mtime, e.mtime_ns)
     }
 
-    /// Leaves out the book's own page `page` of its `n`, or has it back. False when no page
+    /// Skips page `page` of a book of `n` pages, or brings it back. Returns false when no page
     /// would be left.
     pub fn toggle_skip(&mut self, page: usize, n: usize) -> bool {
         if !self.skipped.remove(&page) {
@@ -57,7 +57,7 @@ mod tests {
         assert!(shift.toggle_skip(0, 2) && shift.skipped.is_empty(), "had back");
     }
 
-    /// One left out of a longer file that had this name before is not among the pages left.
+    /// A page skipped in an earlier, longer file of this name does not count.
     #[test]
     fn a_page_the_book_does_not_have_does_not_count() {
         let mut shift = BookShift { skipped: BTreeSet::from([7]), ..Default::default() };

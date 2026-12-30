@@ -1,4 +1,4 @@
-//! The tiles picked with Ctrl or Shift, and what is done with all of them.
+//! Tiles picked with Ctrl or Shift, and what is done to all of them.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use super::Rosier;
 #[derive(Default)]
 pub(crate) struct Picks {
     pub(crate) files: HashSet<PathBuf>,
-    /// The one a range begins at.
+    /// Where a range picked with Shift begins.
     pub(crate) from: Option<PathBuf>,
 }
 
@@ -65,9 +65,9 @@ impl Rosier {
         all
     }
 
-    /// Picks the tile of `file` as a click with `m` held does. With Ctrl it is picked with
-    /// others or no more, with Shift all from the last one to it are. Returns whether the
-    /// click was for that, as without them it opens the tile.
+    /// Handles a click on the tile of `file` with `m` held. Ctrl adds or removes the tile, and
+    /// Shift picks all from the last one to it. Returns false for a plain click, which opens the
+    /// tile.
     pub(crate) fn pick_tile(&mut self, file: &Path, m: gpui::Modifiers) -> bool {
         let at = |p: &Path| self.shown.iter().position(|&i| self.lib.path(i) == Some(p));
         if m.shift {

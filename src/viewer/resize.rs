@@ -1,12 +1,12 @@
-//! What a pane does as it gets another size.
+//! Fits what a pane shows to a new size.
 
 use gpui::{Context, Window};
 
 use crate::app::Rosier;
 
 impl Rosier {
-    /// Puts pane `ix` at `rect` of the window, `phys` pixels large, and has what it shows
-    /// made for that if it was of another size.
+    /// Puts pane `ix` at `rect` in the window. When its size changed, what it shows is made again
+    /// for `phys` physical pixels.
     pub(crate) fn place_pane(
         &mut self,
         ix: usize,

@@ -331,7 +331,7 @@ impl Rosier {
         }))
     }
 
-    /// A tile was clicked, which picks it or opens it.
+    /// Picks or opens the tile that was clicked.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
         if self.pick_tile(file, m) { cx.notify() } else { self.open_tile(file, cx) }
     }
