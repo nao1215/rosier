@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use super::{SliderStyle, follow_drag};
+use crate::app::Slider;
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::i18n::{clock, t};
@@ -140,7 +141,7 @@ impl Rosier {
             .mx_1()
             .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
             .child(self.slider_along(
-                format!("seek-{ix}").into(),
+                Slider::Seek(ix),
                 if dur > 0.0 { pos / dur } else { 0.0 },
                 // In a loop, what plays starts at A.
                 pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
@@ -156,7 +157,7 @@ impl Rosier {
                 _ => None,
             })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if this.controls.slider.as_ref().is_some_and(|h| h.starts_with("ab-")) {
+                if matches!(this.controls.slider, Some(Slider::Mark(..))) {
                     return;
                 }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
@@ -191,7 +192,7 @@ impl Rosier {
             .min_w(px(40.0))
             .mx_1()
             .child(self.slider_along(
-                format!("frames-{ix}").into(),
+                Slider::Frames(ix),
                 pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
                 0.0,
                 SliderStyle::on_glass(),
@@ -254,11 +255,10 @@ impl Rosier {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let view = cx.entity().downgrade();
-        let id = move |end: bool| SharedString::from(format!("ab-{}-{ix}", if end { "b" } else { "a" }));
         let mark = |end: bool, f: f32| {
-            let held = id(end);
+            let held = Slider::Mark(ix, end);
             div()
-                .id(held.clone())
+                .id(held.name())
                 .absolute()
                 .top(px(-12.0))
                 .left(gpui::relative(f))
@@ -282,7 +282,7 @@ impl Rosier {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.controls.slider = Some(held.clone());
+                        this.controls.slider = Some(held);
                         cx.stop_propagation();
                         cx.notify();
                     }),
@@ -298,9 +298,8 @@ impl Rosier {
                     move |bb, _, _| b1.set(bb),
                     // Held: followed over the whole window, as a slider is.
                     move |_, _, window, _| {
-                        let held = move |this: &Rosier| {
-                            this.controls.slider.as_ref().is_some_and(|h| *h == id(false) || *h == id(true))
-                        };
+                        let held =
+                            move |this: &Rosier| matches!(this.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
                         let b2 = bounds.clone();
                         follow_drag(
                             window,
@@ -313,7 +312,7 @@ impl Rosier {
                                     f32::from(bb.origin.x),
                                     f32::from(bb.size.width),
                                 ));
-                                let end = this.controls.slider.as_ref() == Some(&id(true));
+                                let end = this.controls.slider == Some(Slider::Mark(ix, true));
                                 this.drag_ab(ix, end, f, cx);
                             },
                             move |this, cx| this.ab_dropped(ix, cx),

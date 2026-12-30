@@ -9,6 +9,7 @@ use std::path::Path;
 use gpui::Context;
 
 use crate::app::Rosier;
+use crate::app::Slider;
 use crate::library::Library;
 use crate::pane::{BackAt, Pane};
 use crate::prefs::PlayOrder;
@@ -131,7 +132,7 @@ impl Rosier {
     /// frame there shows, as each scene passed over would be opened.
     pub(crate) fn settle_scenes(&mut self, cx: &mut Context<Self>) {
         for ix in 0..self.panes.len() {
-            if self.controls.slider.as_ref().is_some_and(|h| h.as_ref() == format!("seek-{ix}")) {
+            if self.controls.slider == Some(Slider::Seek(ix)) {
                 continue;
             }
             let pane = &mut self.panes[ix];

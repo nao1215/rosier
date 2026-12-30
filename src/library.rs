@@ -177,8 +177,8 @@ pub struct Library {
     keys: Arc<Vec<Box<str>>>,
 }
 
-pub use crate::db::BookShift;
 pub use crate::filters::{KindFilter, Orientation};
+pub use crate::page_shift::BookShift;
 use crate::recent::Recent;
 
 mod index;

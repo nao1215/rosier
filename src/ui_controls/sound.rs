@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::bar_toggle;
 use super::slider::SliderStyle;
+use crate::app::Slider;
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::pane::MAX_VOLUME;
@@ -81,7 +82,7 @@ impl Rosier {
             .justify_center()
             .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
             .child(self.slider_along(
-                format!("vol-{ix}").into(),
+                Slider::Volume(ix),
                 self.panes[ix].volume / MAX_VOLUME,
                 0.0,
                 SliderStyle::on_chrome(),

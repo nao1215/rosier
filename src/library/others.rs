@@ -71,3 +71,59 @@ pub fn add_found_by_another(
     total.renamed.extend(in_case.into_iter().chain(moved));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::entry;
+    use crate::media::Kind;
+
+    /// What the other one found, with the files `marked` still having marks.
+    fn found(entries: &[Entry], items: &[Entry], marked: &[i64]) -> SyncStats {
+        let mut total = SyncStats::default();
+        add_found_by_another(&mut total, entries, items, || Ok(Marked::of(marked))).unwrap();
+        total
+    }
+
+    fn picture(id: i64, path: &str, mtime: u64) -> Entry {
+        entry(id, path, Kind::Image, 10, mtime)
+    }
+
+    #[test]
+    fn a_library_as_it_was_gives_nothing() {
+        let all = [picture(1, "/p/a.jpg", 1), picture(2, "/p/b.jpg", 1)];
+        assert!(found(&all, &all, &[]).is_empty());
+        assert!(found(&all[..1], &all, &[]).is_empty(), "a new file");
+        assert!(found(&all, &all[..1], &[]).is_empty(), "one that went");
+    }
+
+    /// One with its marks was edited. One without them may be another file.
+    #[test]
+    fn a_file_written_over_is_replaced_once_its_marks_went() {
+        let (was, now) = ([picture(1, "/p/a.jpg", 1)], [picture(1, "/p/a.jpg", 2)]);
+        let edited = found(&was, &now, &[1]);
+        assert_eq!((edited.changed_ids, edited.replaced_ids), (vec![1], vec![]));
+        let replaced = found(&was, &now, &[]);
+        assert_eq!((replaced.changed_ids, replaced.replaced_ids), (vec![1], vec![1]));
+        assert_eq!(replaced.replaced, [PathBuf::from("/p/a.jpg")]);
+    }
+
+    #[test]
+    fn a_file_made_anew_under_the_name_has_another_number() {
+        let total = found(&[picture(1, "/p/a.jpg", 1)], &[picture(5, "/p/a.jpg", 2)], &[]);
+        assert_eq!((total.replaced_ids, total.changed_ids), (vec![1], vec![]));
+        let same = found(&[picture(1, "/p/a.jpg", 1)], &[picture(5, "/p/a.jpg", 1)], &[]);
+        assert!(same.is_empty(), "the same file with another number is that file still");
+    }
+
+    #[test]
+    fn files_renamed_take_their_folder_along() {
+        let was = [picture(1, "/p/old/a.jpg", 1), picture(2, "/p/old/b.jpg", 1)];
+        let now = [picture(1, "/p/new/a.jpg", 1), picture(2, "/p/new/b.jpg", 1)];
+        let total = found(&was, &now, &[]);
+        assert_eq!(total.renamed.len(), 2);
+        assert_eq!(total.renamed_folders, [(PathBuf::from("/p/old"), PathBuf::from("/p/new"))]);
+        let edited = found(&was[..1], &[picture(1, "/p/new/a.jpg", 9)], &[]);
+        assert!(edited.renamed.is_empty(), "one edited meanwhile may be another file");
+    }
+}

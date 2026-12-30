@@ -697,10 +697,10 @@ fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let generation = h.read(|r| r.panes[0].generation);
     h.update(|r, cx| {
-        r.controls.slider = Some("seek-0".into());
+        r.controls.slider = Some(crate::app::Slider::Seek(0));
         r.on_video(generation, crate::video::Msg::Ended, cx);
     });
-    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider), None);
 }
 
 #[gpui::test]

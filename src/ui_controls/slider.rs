@@ -4,11 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString, canvas, div, px,
-};
+use gpui::{AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, canvas, div, px};
 
 use crate::app::Rosier;
+use crate::app::Slider;
 use crate::theme;
 use crate::ui::DrawnAs as _;
 
@@ -111,12 +110,12 @@ impl Rosier {
     /// A horizontal slider. `on_set` gets 0..=1 on click and while dragging.
     pub(crate) fn slider(
         &self,
-        id: SharedString,
+        slider: Slider,
         value: f64,
         cx: &mut Context<Self>,
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
-        self.slider_along(id, value, 0.0, SliderStyle::on_chrome(), None, false, cx, on_set)
+        self.slider_along(slider, value, 0.0, SliderStyle::on_chrome(), None, false, cx, on_set)
     }
 
     /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),
@@ -124,7 +123,7 @@ impl Rosier {
     #[expect(clippy::too_many_arguments, reason = "each slider sets all of them")]
     pub(super) fn slider_along(
         &self,
-        id: SharedString,
+        slider: Slider,
         value: f64,
         from: f64,
         style: SliderStyle,
@@ -140,8 +139,6 @@ impl Rosier {
         let b1 = bounds.clone();
         let b2 = bounds.clone();
         let set_down = on_set.clone();
-        let down_id = id.clone();
-        let held_id = id.clone();
         let view = cx.entity().downgrade();
         let frac = move |b: &Rc<Cell<Bounds<Pixels>>>, at: gpui::Point<Pixels>| -> f64 {
             let b = b.get();
@@ -175,10 +172,9 @@ impl Rosier {
                 knob.left(gpui::relative(value)).ml(px(-6.0)),
             )
         };
-        let name = id.clone();
         frame
-            .id(id)
-            .drawn_as(move || name.to_string())
+            .id(slider.name())
+            .drawn_as(move || slider.name().to_string())
             .relative()
             .flex()
             .items_center()
@@ -192,13 +188,12 @@ impl Rosier {
                     // and asking at each move whether this slider is held,
                     // also catches moves that come before the next frame.
                     move |_, _, window, _| {
-                        let held_id = held_id.clone();
                         let bounds = bounds.clone();
                         let on_set = on_set.clone();
                         follow_drag(
                             window,
                             view.clone(),
-                            move |this| this.controls.slider.as_ref() == Some(&held_id),
+                            move |this| this.controls.slider == Some(slider),
                             move |this, at, _| on_set(this, frac(&bounds, at)),
                             |_, _| {},
                         );
@@ -214,7 +209,7 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
-                    this.controls.slider = Some(down_id.clone());
+                    this.controls.slider = Some(slider);
                     this.controls.slider_at = Some(ev.position);
                     cx.stop_propagation();
                     cx.notify();

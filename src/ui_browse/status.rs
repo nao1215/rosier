@@ -4,6 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
 use crate::app::Rosier;
+use crate::app::Slider;
 use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{Scope, SortBy, Subfolders};
@@ -185,7 +186,7 @@ impl Rosier {
             .gap_2()
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
             .child(div().w(px(96.0)).child(self.slider(
-                "tile-size".into(),
+                Slider::TileSize,
                 f64::from((self.tile_size - theme::TILE_MIN) / range),
                 cx,
                 move |this, f| {

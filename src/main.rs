@@ -62,6 +62,7 @@ mod open_book;
 #[cfg(feature = "devtools")]
 mod optrace;
 mod orient;
+mod page_shift;
 mod pane;
 mod picture;
 mod pip;

@@ -13,6 +13,37 @@ use crate::render_images::{drop_images, to_render_image};
 /// drag. Windows can hand over the last moves after the button came up.
 const DRAG_TAIL: Duration = Duration::from_millis(150);
 
+/// A slider, or a mark dragged like one. One of a pane has the index of that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slider {
+    Seek(usize),
+    /// An end of the A-B loop, B when the second is true.
+    Mark(usize, bool),
+    Volume(usize),
+    /// The frames of an animation.
+    Frames(usize),
+    TileSize,
+    FilmstripSize,
+    MagnifierSize,
+    Blur,
+}
+
+impl Slider {
+    /// What it is called where it is drawn.
+    pub(crate) fn name(self) -> gpui::SharedString {
+        match self {
+            Self::Seek(ix) => format!("seek-{ix}").into(),
+            Self::Mark(ix, end) => format!("ab-{}-{ix}", if end { "b" } else { "a" }).into(),
+            Self::Volume(ix) => format!("vol-{ix}").into(),
+            Self::Frames(ix) => format!("frames-{ix}").into(),
+            Self::TileSize => "tile-size".into(),
+            Self::FilmstripSize => "filmstrip-size".into(),
+            Self::MagnifierSize => "magnifier-size".into(),
+            Self::Blur => "blur-strength".into(),
+        }
+    }
+}
+
 /// What is held or rested on in the controls over the panes. A pane is named by its
 /// index.
 pub(crate) struct Controls {
@@ -34,7 +65,7 @@ pub(crate) struct Controls {
     pub(crate) volume: Option<usize>,
     /// The slider the left button went down on and still holds. It follows the
     /// pointer anywhere in the window until let go.
-    pub(crate) slider: Option<gpui::SharedString>,
+    pub(crate) slider: Option<Slider>,
     /// Where the pointer was last heard of on the slider held.
     pub(crate) slider_at: Option<gpui::Point<gpui::Pixels>>,
     /// When a slider was last let go (see `DRAG_TAIL`).
@@ -264,8 +295,7 @@ impl Rosier {
 
     /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
     pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
-        let of_it = [format!("seek-{ix}"), format!("ab-a-{ix}"), format!("ab-b-{ix}")];
-        self.controls.slider.take_if(|held| of_it.iter().any(|of| of == held.as_ref()));
+        self.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
     }
 
     /// Lets go of the slider held, if one is. Returns whether one was.

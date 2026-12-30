@@ -175,9 +175,9 @@ fn a_held_seek_bar_is_let_go_by_a_step(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    h.update(|r, _| r.controls.slider = Some("seek-0".into()));
+    h.update(|r, _| r.controls.slider = Some(crate::app::Slider::Seek(0)));
     h.keys("right");
-    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider), None);
 }
 
 /// A slider goes to where the pointer let go, though no move there was told.
@@ -191,7 +191,7 @@ fn a_slider_ends_where_it_was_let_go(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_up(at(1.0), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.tile_size, r.controls.slider.clone())), (crate::theme::TILE_MAX, None));
+    assert_eq!(h.read(|r| (r.tile_size, r.controls.slider)), (crate::theme::TILE_MAX, None));
 }
 
 /// Space in picture in picture starts nothing in an empty pane.
