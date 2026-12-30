@@ -401,7 +401,7 @@ impl Rosier {
     /// Has the panes that go through what the library lists now do so in the order it has, as
     /// stars or favorites given meanwhile changed that.
     pub(crate) fn go_on_as_listed(&mut self, cx: &mut Context<Self>) {
-        let shown = self.browser.list_shown();
+        let shown = self.browser.list_shown().clone();
         self.order_panes(|list| *list == shown, cx);
     }
 

@@ -44,7 +44,7 @@ impl Browser {
     }
 
     pub(crate) fn subfolders(&self) -> Subfolders {
-        self.subfolders
+        self.listing.subfolders
     }
 
     pub(crate) fn justified(&self) -> bool {
@@ -104,11 +104,11 @@ impl Browser {
     }
 
     pub(crate) fn set_sort(&mut self, sort: SortBy) {
-        self.sort = sort;
+        self.listing.sort = sort;
     }
 
     pub(crate) fn set_sort_dir(&mut self, sort_dir: Option<crate::library::Dir>) {
-        self.sort_dir = sort_dir;
+        self.listing.dir = sort_dir;
     }
 
     pub(crate) fn set_shown(&mut self, shown: Vec<EntryIx>) {

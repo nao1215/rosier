@@ -42,6 +42,7 @@ pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
 pub(crate) use hide::order_of;
 pub(crate) use load::{Failure, NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
+pub(crate) use playing::Asked;
 pub(crate) use recent::{Fan, RecentRow};
 pub(crate) use split::Lent;
 
@@ -113,8 +114,6 @@ pub(crate) struct Viewer {
     early: Option<crate::viewer::Early>,
     /// The first page of the book opened from it, until the book shows.
     early_page: Option<crate::viewer::EarlyPage>,
-    /// What the file opened next is compared as, from the board.
-    comparing: Option<crate::pane::Compared>,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     split_side: bool,
     /// The user chose how many panes there are in this run.
@@ -140,11 +139,6 @@ pub(crate) struct Viewer {
 }
 
 impl Viewer {
-    /// Has the next file played be one of those compared, or none.
-    pub(crate) fn compare(&mut self, with: Option<crate::pane::Compared>) {
-        self.comparing = with;
-    }
-
     pub(crate) fn pip_closed(&mut self) {
         self.pip = None;
     }
@@ -209,7 +203,6 @@ impl Viewer {
             crisping: None,
             early,
             early_page: None,
-            comparing: None,
             split_side: false,
             split_chosen: false,
             strip: Default::default(),
@@ -254,7 +247,6 @@ impl Viewer {
             loupe_zoom: _,
             crisping: _,
             early_page: _,
-            comparing: _,
             split_side: _,
             split_chosen: _,
             strip: _,

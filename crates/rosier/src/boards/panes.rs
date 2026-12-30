@@ -76,9 +76,8 @@ impl Rosier {
             self.viewer.pane_mut(ix).into_iter().for_each(|p| before.lent.sound(ix, p));
         }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
-            self.viewer.compare(Some(Compared { path: path.clone(), page, alone: true }));
-            self.take_dropped(crate::app::Dropped::look(&[path]), Some(ix), true, cx);
-            self.viewer.compare(None);
+            let compared = Compared { path: path.clone(), page, alone: true };
+            self.take_dropped(crate::app::Dropped::look(&[path]).compared(compared), Some(ix), true, cx);
         }
         self.boards.before = Some(before);
         self.set_focus(0);

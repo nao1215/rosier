@@ -148,7 +148,7 @@ impl Rosier {
             };
             // Its own list, whatever the library shows. A session of an older version has the
             // library's, but for the favorites with something else there.
-            let shown = self.browser.list_shown();
+            let shown = self.browser.list_shown().clone();
             let of_it = (state.source == PaneSource::Favorites) == (shown.scope == Scope::Favorites);
             let prompts = self.base.settings.search_prompts;
             let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));

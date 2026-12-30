@@ -323,7 +323,7 @@ impl Rosier {
             // Not while its × asks, which takes the place of the number.
             let count = if name.is_some() && self.browser.tagging.sure == *name { None } else { Some(*count) };
             let group = name.is_some().then_some(SIDE_TAG);
-            let row = super::sidebar::list_row(id, Icon::Tag, label, count, self.browser.scope == scope, group);
+            let row = super::sidebar::list_row(id, Icon::Tag, label, count, self.browser.listing.scope == scope, group);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             let row = match name {
                 Some(name) => {

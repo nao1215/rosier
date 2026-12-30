@@ -571,7 +571,7 @@ impl Rosier {
         let (id, path) = (src.id, src.path.clone());
         let count = match &self.browser.narrowed {
             Some(n) => n.source(si),
-            None => self.base.lib.count_in_source(si, self.browser.kind),
+            None => self.base.lib.count_in_source(si, self.browser.listing.kind),
         };
         SideRow {
             id: format!("side-src-{si}").into(),
@@ -580,7 +580,7 @@ impl Rosier {
             alias: self.base.names().row_alias(si, None),
             colors: self.base.lib.colors_of(&src.path),
             count: Some(count),
-            active: self.browser.scope == Scope::Folder(path.clone()),
+            active: self.browser.listing.scope == Scope::Folder(path.clone()),
             indent: 0.0,
             group: Some("side-src"),
             path: Some(rosier_media::media::shown(&src.path)),
@@ -627,9 +627,12 @@ impl Rosier {
             alias: self.base.names().row_alias(si, Some(fi)),
             colors: self.base.lib.colors_of(&f.path),
             count: Some(
-                self.browser.narrowed.as_ref().map_or_else(|| f.count.of(self.browser.kind), |n| n.folder(&f.path)),
+                self.browser
+                    .narrowed
+                    .as_ref()
+                    .map_or_else(|| f.count.of(self.browser.listing.kind), |n| n.folder(&f.path)),
             ),
-            active: self.browser.scope == Scope::Folder(p.clone()),
+            active: self.browser.listing.scope == Scope::Folder(p.clone()),
             indent,
             group: Some("side-sub"),
             path: Some(rosier_media::media::shown(&f.path)),
@@ -680,7 +683,7 @@ impl Rosier {
         };
         for (scope, id, ic, label, count) in self.side_lists() {
             let cursor = self.browser.sidebar.cursor.as_ref() == Some(&scope);
-            let row = list_row(id.into(), ic, t(label).into(), Some(count), self.browser.scope == scope, None);
+            let row = list_row(id.into(), ic, t(label).into(), Some(count), self.browser.listing.scope == scope, None);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             push(&mut rows, row, cursor);
         }
@@ -703,7 +706,7 @@ impl Rosier {
             }
         }
         if let Some(n) = files {
-            let on = self.browser.scope == Scope::Hidden;
+            let on = self.browser.listing.scope == Scope::Hidden;
             let row =
                 list_row("side-hidden-files".into(), Icon::EyeOff, t("side.hidden_files").into(), Some(n), on, None);
             let row = row.on_click(cx.listener(|this, _, _, cx| this.set_scope(Scope::Hidden, cx)));

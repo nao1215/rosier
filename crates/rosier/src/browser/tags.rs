@@ -96,7 +96,7 @@ impl Tagging {
 impl crate::browser::Browser {
     /// The counts as they are now.
     pub(crate) fn tag_counts(&self, lib: &Library) -> Vec<(Option<String>, usize)> {
-        lib.count_tags(self.kind, self.orientation)
+        lib.count_tags(self.listing.kind, self.listing.orientation)
     }
 
     /// The files the open list of tags is for.
@@ -231,7 +231,7 @@ impl Rosier {
     /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
     pub(crate) fn rename_tag(&mut self, from: String, to: String) {
         let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
-        if self.browser.scope == was {
+        if self.browser.listing.scope == was {
             self.browser.list(now.clone());
         }
         if self.browser.sidebar.cursor.as_ref() == Some(&was) {
@@ -264,7 +264,7 @@ impl Rosier {
     }
 
     fn tags_changed(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.browser.scope, Scope::Tag(_)) {
+        if matches!(self.browser.listing.scope, Scope::Tag(_)) {
             self.recompute_keeping_place();
         }
         cx.notify();
@@ -297,7 +297,7 @@ impl Rosier {
         };
         let to = if self.base.lib.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
         let (list, side) = (
-            self.base.ingest.is_loaded() && gone(&self.browser.scope),
+            self.base.ingest.is_loaded() && gone(&self.browser.listing.scope),
             self.browser.sidebar.cursor.as_ref().is_some_and(gone),
         );
         if side {
@@ -386,7 +386,8 @@ impl Rosier {
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
     pub(crate) fn settle_tagging(&mut self) {
-        let browse = self.base.screen == Screen::Browse && !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
+        let browse =
+            self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.picks.files.is_empty();
         if !chosen {
             self.browser.tagging.leave_stars();

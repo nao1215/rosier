@@ -10,7 +10,9 @@ use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
 use crate::library::{Fresh, Library, Scope};
+use crate::pane::Compared;
 use crate::session::{self, Session};
+use crate::viewer::Asked;
 
 /// Files given from outside that open in a pane once the library has them.
 pub(super) struct Opening {
@@ -24,7 +26,7 @@ pub(super) struct Opening {
     /// A read of the library that took them in is over, so one still missing is not
     /// there.
     pub(super) read: bool,
-    pub(super) compared: Option<crate::pane::Compared>,
+    pub(super) compared: Option<Compared>,
 }
 
 /// What was dropped, as the disk says.
@@ -39,6 +41,8 @@ pub(crate) struct Dropped {
     several: bool,
     /// The files as they are now.
     now: Vec<rosier_media::media::Entry>,
+    /// The picture of the board that it is, to compare it with others.
+    compared: Option<Compared>,
 }
 
 /// The pictures, videos and books among `paths`, by the path the library keeps them
@@ -80,7 +84,11 @@ impl Dropped {
         let now = files.iter().filter_map(entry).collect();
         let several =
             paths.iter().filter(|p| rosier_media::media::kind_of(p).is_some() && !folders_as_given.contains(p));
-        Dropped { dirs, several: several.count() > 1, folders_as_given, files, now }
+        Dropped { dirs, several: several.count() > 1, folders_as_given, files, now, compared: None }
+    }
+
+    pub(crate) fn compared(self, compared: Compared) -> Self {
+        Dropped { compared: Some(compared), ..self }
     }
 }
 
@@ -235,8 +243,8 @@ impl Rosier {
         // Each in its own pane, and the one given last has the keys.
         for o in self.base.ingest.take_ready(&self.base.lib) {
             if let Some(files) = o.found(&self.base.lib) {
-                self.viewer.compare(o.compared);
-                self.play_files(o.pane.min(self.viewer.split() - 1), files, o.several, cx);
+                let ix = o.pane.min(self.viewer.split() - 1);
+                self.play(ix, Asked::Given { files, several: o.several, compared: o.compared }, cx);
             }
         }
     }
@@ -256,7 +264,7 @@ impl Rosier {
             self.folders_picked(dropped.folders_as_given, cx);
             return;
         }
-        let Dropped { dirs, files, now, several, .. } = dropped;
+        let Dropped { dirs, files, now, several, compared, .. } = dropped;
         let covered = |p: &std::path::Path| self.base.lib.source_of(p).is_some();
         // In private mode not a folder that holds a library folder. Adding
         // it would take that folder's files over, and the parent would stay
@@ -296,16 +304,12 @@ impl Rosier {
             };
             let found: Vec<EntryIx> = files.iter().filter_map(|f| self.base.lib.find(f)).filter(as_it_was).collect();
             if found.len() == files.len() {
-                self.play_files(ix, found, several, cx);
+                self.play(ix, Asked::Given { files: found, several, compared }, cx);
             } else {
                 read = true;
                 // What was dropped there later is still looked at.
                 self.base.ingest.opening.retain(|o| o.pane != ix || o.looking.is_some());
-                self.base.ingest.opening.push(Opening {
-                    several,
-                    compared: self.viewer.take_compared(),
-                    ..Opening::new(files, ix)
-                });
+                self.base.ingest.opening.push(Opening { several, compared, ..Opening::new(files, ix) });
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
             if self.base.screen == Screen::Split {

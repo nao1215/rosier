@@ -369,17 +369,40 @@ fn shipped_lines() -> Vec<String> {
     files.flat_map(|text| text.unwrap().lines().map(String::from).collect::<Vec<_>>()).collect()
 }
 
-/// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
-/// when it falls.
-const METHODS_OF_THE_MAIN_OBJECT: usize = 425;
+/// How large the structs that hold the state are, by file, name, fields and methods. A part with
+/// a job of its own becomes a struct of its own, so these numbers only fall. Under about 20
+/// fields and 50 methods, a struct can go from this list.
+const SIZES: [(&str, &str, usize, usize); 7] = [
+    ("app.rs", "Rosier", 5, 423),
+    ("viewer.rs", "Viewer", 36, 246),
+    ("pane.rs", "Pane", 82, 212),
+    ("browser.rs", "Browser", 29, 179),
+    ("boards.rs", "Boards", 68, 85),
+    ("shell.rs", "Shell", 16, 114),
+    ("library.rs", "Library", 33, 131),
+];
 
-#[test]
-fn the_main_object_gets_no_more_methods() {
+/// How many fields the struct `name` of `file` has. A pane keeps its own in its `State`.
+fn fields_of(file: &str, name: &str) -> usize {
+    let text = std::fs::read_to_string(SHIPPED.join("src").join(file)).unwrap();
+    let name = if name == "Pane" { "State" } else { name };
+    let start = format!("struct {name} {{");
+    let body = text.lines().skip_while(|line| !line.ends_with(&start)).skip(1).take_while(|line| *line != "}");
+    let field = |line: &&str| line.starts_with("    ") && !line.trim_start().starts_with(['/', '#', ' ', '}']);
+    body.filter(field).filter(|line| line[4..].starts_with(|c: char| c.is_ascii_lowercase())).count()
+}
+
+/// How many methods `name` has.
+fn methods_of(name: &str) -> usize {
     let (mut inside, mut methods) = (None, 0);
+    let of_it = |line: &str| {
+        let whose = line.trim_start().strip_prefix("impl ").and_then(|line| line.strip_suffix(" {"));
+        whose.is_some_and(|whose| !whose.contains(' ') && whose.rsplit("::").next() == Some(name))
+    };
     for line in shipped_lines() {
         let indent = line.len() - line.trim_start().len();
         match inside {
-            None if line.trim_start() == "impl Rosier {" => inside = Some(indent),
+            None if of_it(&line) => inside = Some(indent),
             Some(at) if line.trim_start() == "}" && indent == at => inside = None,
             Some(at) if indent == at + 4 => {
                 let word = |w: &str| w == "async" || w == "const" || w.starts_with("pub");
@@ -389,7 +412,13 @@ fn the_main_object_gets_no_more_methods() {
             _ => {}
         }
     }
-    assert_eq!(methods, METHODS_OF_THE_MAIN_OBJECT);
+    methods
+}
+
+#[test]
+fn the_large_structs_only_get_smaller() {
+    let now = SIZES.map(|(file, name, ..)| (file, name, fields_of(file, name), methods_of(name)));
+    assert_eq!(now, SIZES);
 }
 
 /// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a

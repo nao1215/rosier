@@ -30,18 +30,14 @@ use crate::session::Session;
 use crate::{grid, theme};
 
 pub(crate) struct Browser {
-    scope: Scope,
-    kind: KindFilter,
-    orientation: Orientation,
+    /// What is listed, and how.
+    listing: ListOf,
     /// The counts of the sidebar while an orientation is chosen.
     narrowed: Option<crate::library::Narrowed>,
     /// The counts in `narrowed` are from before a file was marked.
     narrowed_stale: bool,
     /// The pointer is on the filter buttons.
     over_filters: bool,
-    sort: SortBy,
-    /// Which way `sort` runs; None for the list's own order.
-    sort_dir: Option<crate::library::Dir>,
     /// Target tile width in logical pixels (status bar slider).
     tile_size: f32,
     /// Entry indices the grid shows, in display order.
@@ -52,9 +48,6 @@ pub(crate) struct Browser {
     /// Pictures kept in shape and packed into rows (the status bar's
     /// layout button) instead of square tiles.
     justified: bool,
-    /// Whether the folder shown includes its subfolders' files (the status
-    /// bar's subfolder button). Each folder opens with them included.
-    subfolders: Subfolders,
     /// Width the grid's rows fill, tiles and the gap after each, in px.
     grid_w: f32,
     list: ListState,
@@ -74,7 +67,6 @@ pub(crate) struct Browser {
     reveal_again: bool,
     packing: tiles::Packing,
     picks: picks::Picks,
-    query: crate::query::Query,
     /// The search box over the sidebar, and what it narrows the grid to.
     search: Entity<crate::search::SearchInput>,
     sidebar: sidebar::Sidebar,
@@ -92,9 +84,9 @@ pub(crate) struct Browser {
 impl Browser {
     /// Lists what the last session did, in the same order and size.
     pub(crate) fn restore(&mut self, s: &Session) {
-        self.scope = s.scope.clone();
-        (self.kind, self.orientation) = (s.kind, s.orientation);
-        (self.sort, self.sort_dir) = (s.sort, s.sort_dir);
+        self.listing.scope = s.scope.clone();
+        (self.listing.kind, self.listing.orientation) = (s.kind, s.orientation);
+        (self.listing.sort, self.listing.dir) = (s.sort, s.sort_dir);
         self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.justified = s.justified;
         self.sidebar.visible = s.sidebar;
@@ -102,33 +94,25 @@ impl Browser {
     }
 
     /// What picks and orders the tiles of the library now.
-    pub(crate) fn list_shown(&self) -> ListOf {
-        ListOf {
-            scope: self.scope.clone(),
-            subfolders: self.subfolders,
-            kind: self.kind,
-            orientation: self.orientation,
-            sort: self.sort,
-            dir: self.sort_dir,
-            query: self.query.clone(),
-        }
+    pub(crate) fn list_shown(&self) -> &ListOf {
+        &self.listing
     }
 
     /// Changes what is listed, before the list is made again.
     pub(crate) fn list(&mut self, scope: Scope) {
-        self.scope = scope;
+        self.listing.scope = scope;
     }
 
     pub(crate) fn filter_kind(&mut self, kind: KindFilter) {
-        self.kind = kind;
+        self.listing.kind = kind;
     }
 
     pub(crate) fn filter_orientation(&mut self, orientation: Orientation) {
-        self.orientation = orientation;
+        self.listing.orientation = orientation;
     }
 
     pub(crate) fn look_for(&mut self, query: Query) {
-        self.query = query;
+        self.listing.query = query;
     }
 
     /// Has the rows built again at the next frame.
@@ -175,7 +159,7 @@ impl Browser {
     }
 
     pub(crate) fn list_subfolders(&mut self, choice: Subfolders) {
-        self.subfolders = choice;
+        self.listing.subfolders = choice;
     }
 
     pub(crate) fn deselect(&mut self) {
@@ -201,20 +185,23 @@ impl Browser {
 
     pub(crate) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
         Self {
-            scope: Scope::All,
-            kind: KindFilter::All,
-            orientation: Orientation::All,
+            listing: ListOf {
+                scope: Scope::All,
+                subfolders: Subfolders::Included,
+                kind: KindFilter::All,
+                orientation: Orientation::All,
+                sort: SortBy::Name,
+                dir: None,
+                query: Query::default(),
+            },
             narrowed: None,
             narrowed_stale: false,
             over_filters: false,
-            sort: SortBy::Name,
-            sort_dir: None,
             tile_size: theme::TILE_DEFAULT,
             shown: Vec::new(),
             stacks: Default::default(),
             rows: grid::Layout::default(),
             justified: false,
-            subfolders: Subfolders::Included,
             grid_w: 0.0,
             // Overdraw doubles as prefetch: rows this far past the screen are
             // laid out, so their thumbnails are requested early.
@@ -229,7 +216,6 @@ impl Browser {
             reveal_again: false,
             packing: Default::default(),
             picks: Default::default(),
-            query: crate::query::Query::default(),
             search,
             sidebar: Default::default(),
             colors,
@@ -259,17 +245,12 @@ impl Browser {
             pointed,
             moving_tiles,
             // These hold no number of a file.
-            scope: _,
-            kind: _,
-            orientation: _,
+            listing: _,
             narrowed: _,
             narrowed_stale: _,
             over_filters: _,
-            sort: _,
-            sort_dir: _,
             tile_size: _,
             justified: _,
-            subfolders: _,
             grid_w: _,
             list: _,
             selected_first: _,
@@ -279,7 +260,6 @@ impl Browser {
             grid_motion: _,
             month_shown: _,
             reveal_again: _,
-            query: _,
             search: _,
             sidebar: _,
             colors: _,

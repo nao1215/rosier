@@ -302,13 +302,8 @@ impl Queue {
         } else {
             with_new(&before, &here, list)
         };
-        let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
-        let to = |at: usize| before.get(at).and_then(|k| places.get(k)).copied();
-        self.pos = to(self.pos).unwrap_or(0);
-        self.upcoming = self.upcoming.and_then(to);
-        for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
-            *way = way.iter().filter_map(|&at| to(at)).collect();
-        }
+        self.pos = self.place_of(before.get(self.pos).copied()).unwrap_or(0);
+        self.way_was(&before, Some);
     }
 
     /// Whether these are the files of `list` in the same order. For a shuffled queue, the
@@ -333,13 +328,8 @@ impl Queue {
             return false;
         }
         let before = std::mem::replace(&mut self.items, list.to_vec());
-        let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
-        let to = |at: usize| before.get(at).and_then(|k| places.get(k)).copied();
-        self.pos = to(self.pos).unwrap_or(0);
-        self.upcoming = self.upcoming.and_then(to);
-        for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
-            *way = way.iter().filter_map(|&at| to(at)).collect();
-        }
+        self.pos = self.place_of(before.get(self.pos).copied()).unwrap_or(0);
+        self.way_was(&before, Some);
         true
     }
 

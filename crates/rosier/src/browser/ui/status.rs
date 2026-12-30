@@ -56,23 +56,23 @@ impl crate::browser::Browser {
     /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
     fn sort_control(&self, cx: &mut Context<Rosier>) -> gpui::Div {
         let sorts = [
-            (SortBy::Name, t(own_order(&self.scope))),
+            (SortBy::Name, t(own_order(&self.listing.scope))),
             (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
         ];
         segmented().children(sorts.into_iter().map(|(s, label)| {
-            let arrow = match self.sort_dir.filter(|_| self.sort == s) {
+            let arrow = match self.listing.dir.filter(|_| self.listing.sort == s) {
                 Some(crate::library::Dir::Desc) => " ↓",
                 Some(crate::library::Dir::Asc) => " ↑",
                 None => "",
             };
-            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s)
+            segment(SharedString::from(format!("sort-{s:?}")), self.listing.sort == s)
                 .h(px(20.0))
                 .child(format!("{label}{arrow}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    (this.browser.sort, this.browser.sort_dir) =
-                        crate::library::next_sort((this.browser.sort, this.browser.sort_dir), s);
+                    (this.browser.listing.sort, this.browser.listing.dir) =
+                        crate::library::next_sort((this.browser.listing.sort, this.browser.listing.dir), s);
                     this.recompute_shown();
                     cx.notify();
                 }))
@@ -81,7 +81,7 @@ impl crate::browser::Browser {
 
     /// In a folder, whether its own files show alone or with its subfolders'.
     fn subfolders_control(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
-        matches!(self.scope, Scope::Folder(_)).then(|| {
+        matches!(self.listing.scope, Scope::Folder(_)).then(|| {
             segmented().children(
                 [
                     (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
@@ -89,14 +89,14 @@ impl crate::browser::Browser {
                 ]
                 .into_iter()
                 .map(|(choice, ic, tip)| {
-                    let on = self.subfolders == choice;
+                    let on = self.listing.subfolders == choice;
                     segment(SharedString::from(format!("subfolders-{choice:?}")), on)
                         .h(px(20.0))
                         .px_2()
                         .tooltip(crate::ui::tip(t(tip)))
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.browser.subfolders != choice {
+                            if this.browser.listing.subfolders != choice {
                                 this.browser.list_subfolders(choice);
                                 this.recompute_shown();
                                 cx.notify();
@@ -133,7 +133,7 @@ impl crate::browser::Browser {
     /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
     /// A folder above the one shown opens on a click.
     fn status_crumbs(&self, base: &Base, cx: &mut Context<Rosier>) -> gpui::Div {
-        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
+        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.listing.scope {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
             Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
@@ -198,7 +198,9 @@ impl crate::browser::Browser {
         if let Some(n) = base.ingest.prompts_left().filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
         }
-        if let Some(n) = base.ingest.sizes_left().filter(|_| self.orientation != crate::library::Orientation::All) {
+        if let Some(n) =
+            base.ingest.sizes_left().filter(|_| self.listing.orientation != crate::library::Orientation::All)
+        {
             meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
         if base.pictures.grid().pending > 0 {
@@ -269,7 +271,7 @@ impl Rosier {
                 .child(side().justify_end().children(size))
                 .into_any_element();
         }
-        let files = !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
+        let files = !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let meta = if !files { Vec::new() } else { self.browser.status_meta(&self.base) };
         bar.child(self.browser.status_crumbs(&self.base, cx))
             // A long file name gives way (cut with "…"), not the controls.

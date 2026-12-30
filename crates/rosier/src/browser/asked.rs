@@ -16,20 +16,20 @@ use gpui::{App, Context, Entity, Window};
 /// What is listed.
 impl Browser {
     pub(crate) fn scope(&self) -> &Scope {
-        &self.scope
+        &self.listing.scope
     }
 
     pub(crate) fn kind(&self) -> KindFilter {
-        self.kind
+        self.listing.kind
     }
 
     pub(crate) fn orientation(&self) -> Orientation {
-        self.orientation
+        self.listing.orientation
     }
 
     /// Whether files are left out for their shape.
     pub(crate) fn sifts_shapes(&self) -> bool {
-        self.orientation != Orientation::All
+        self.listing.orientation != Orientation::All
     }
 
     /// Whether the shapes of files say what is listed or how it lies.
@@ -38,15 +38,15 @@ impl Browser {
     }
 
     pub(crate) fn sort(&self) -> SortBy {
-        self.sort
+        self.listing.sort
     }
 
     pub(crate) fn sort_dir(&self) -> Option<Dir> {
-        self.sort_dir
+        self.listing.dir
     }
 
     pub(crate) fn query(&self) -> &Query {
-        &self.query
+        &self.listing.query
     }
 
     /// The tiles, in their order.
@@ -81,7 +81,7 @@ impl Browser {
         settings: &crate::prefs::Settings,
         list: &crate::library::ListOf,
     ) -> Vec<EntryIx> {
-        if self.list_shown() == *list {
+        if self.listing == *list {
             return self.files_listed();
         }
         let mut shown = lib.list(list);
@@ -110,7 +110,7 @@ impl Browser {
 
     /// Changes the folder listed with `change`, as it was renamed.
     pub(crate) fn rename_scope(&mut self, change: impl FnOnce(&mut Scope)) {
-        change(&mut self.scope);
+        change(&mut self.listing.scope);
     }
 
     /// Whether the counts of the sidebar are from before a file was marked.
@@ -128,7 +128,7 @@ impl Browser {
     pub(crate) fn come_back_to(&mut self, id: i64) {
         // The window may have another height now, which is known once it is drawn.
         self.reveal_again = true;
-        self.left_at = Some((id, self.list_shown()));
+        self.left_at = Some((id, self.listing.clone()));
         // Where the grid was when a rescan came is not where to go back to.
         self.packing.let_go();
     }
@@ -139,7 +139,7 @@ impl Browser {
 
     /// Whether the player was left at the file `id`, and the list is still the same.
     pub(crate) fn was_left_at(&self, id: i64) -> bool {
-        self.left_at.as_ref().is_some_and(|(at, list)| *at == id && self.list_shown() == *list)
+        self.left_at.as_ref().is_some_and(|(at, list)| *at == id && self.listing == *list)
     }
 }
 
