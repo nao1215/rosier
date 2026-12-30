@@ -218,7 +218,7 @@ impl Pane {
         self.state.play.leave_ab_past(start);
     }
 
-    /// Goes to `secs` of the scenes, or notes it for `Rosier::settle_scenes` when that
+    /// Goes to `secs` of the scenes, or notes it for `Viewer::settle_scenes` when that
     /// is in another one.
     pub fn seek_to(&mut self, secs: f64) {
         if let (Some(playing), Some(video)) = (&mut self.state.play.s.reel, &self.state.play.s.video)

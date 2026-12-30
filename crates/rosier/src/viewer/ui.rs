@@ -170,8 +170,8 @@ impl Rosier {
         }
         let (cols, rows) = self.viewer.lay_panes_out(&mut self.base, window, cx);
         // A slideshow in vertical scroll glides a little every frame.
-        self.glide_with(window, cx);
-        self.viewer.controls.shown = (0..self.viewer.panes.len()).any(|i| self.controls_visible(i));
+        self.viewer.glide_with(&mut self.base, window, cx);
+        self.viewer.controls.shown = (0..self.viewer.panes.len()).any(|i| self.viewer.controls_visible(&self.base, i));
         let mut grid_rows = Vec::new();
         for r in 0..rows {
             let mut row = Vec::new();
@@ -208,7 +208,7 @@ impl Rosier {
     fn over_chosen(&mut self, tix: usize, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (rx, ry, rw, rh) = self.viewer.panes[tix].view.rect;
         let has = self.viewer.panes[tix].current().is_some();
-        let strip = if has { self.filmstrip(tix, rw, rx, cx) } else { None };
+        let strip = if has { self.viewer.filmstrip(&mut self.base, tix, rw, rx, cx) } else { None };
         // Resting on an end of the strip slides it, a frame at a time. A strip
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
@@ -220,7 +220,7 @@ impl Rosier {
         self.viewer.controls.close_menu_if(|ix, menu| menu == PaneMenu::Page && (gone || ix != tix));
         if strip.is_none() {
             self.base.pictures.page_thumbs_mut().rest();
-            self.viewer.let_go_of_strip();
+            self.viewer.strip.let_go();
         } else if self.viewer.tick_strip(&self.base.lib, tix) {
             window.request_animation_frame();
         }
@@ -239,12 +239,15 @@ impl Rosier {
                 .top(px(ry))
                 .w(px(rw))
                 .h(px(rh))
-                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(tix), cx)))
+                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                    this.viewer.pointer_moved(&mut this.base, Some(tix), cx);
+                }))
                 // Faded out, the bar is not drawn at all: an invisible seek
                 // bar or button still took clicks and the wheel.
                 .children(
-                    self.bar_visible(tix)
-                        .then(|| controls::glass_controls(&self.viewer, &self.browser, &self.base, tix, (rw, rh), cx)),
+                    self.viewer
+                        .bar_visible(&self.base, tix)
+                        .then(|| controls::glass_controls(&self.viewer, &self.base, tix, (rw, rh), cx)),
                 )
                 .children(strip_in_bar)
         });
@@ -254,7 +257,9 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
-        if self.viewer.controls.pane == Some(ix) && !self.controls_visible(ix) && self.viewer.magnifier.loupe.is_none()
+        if self.viewer.controls.pane == Some(ix)
+            && !self.viewer.controls_visible(&self.base, ix)
+            && self.viewer.magnifier.loupe.is_none()
         {
             crate::pointer::hide(cx);
         }
@@ -280,14 +285,14 @@ impl Rosier {
         let (layers, column) = self.viewer.pane_layers(&self.base, ix, w, h);
         // A video frame that waited for this one to be drawn goes up next.
         if let Some(generation) = pane.frame_to_put_up() {
-            Self::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
+            crate::viewer::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
         }
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
             if !column && pane.motion.has {
                 root = root.children(self.viewer.details.live_chip(&self.viewer.panes[ix], ix, cx));
             }
-            root = root.children(self.ribbon(ix, w, &layers, column, cx));
+            root = root.children(ribbon(&self.viewer, &self.base, ix, w, &layers, column, cx));
             root = root.children(self.viewer.gray_chip(ix, cx));
         } else {
             // Can't open it: why, and which file (or, still loading, that).
@@ -316,74 +321,10 @@ impl Rosier {
         if let Some(panel) = self.viewer.details.info_panel(&self.viewer.panes[ix], &self.base, ix, w, cx) {
             root = root.child(panel);
         }
-        if self.viewer.panes.len() == 1 && self.bar_visible(ix) {
-            root = root.child(controls::glass_controls(&self.viewer, &self.browser, &self.base, ix, (w, h), cx));
+        if self.viewer.panes.len() == 1 && self.viewer.bar_visible(&self.base, ix) {
+            root = root.child(controls::glass_controls(&self.viewer, &self.base, ix, (w, h), cx));
         }
         root.children(focused.then(focus_ring)).into_any_element()
-    }
-
-    /// A book's bookmark, as in Kindle: a ribbon hanging from the
-    /// top edge of the pages, at the corner the book opens from (the
-    /// left reading right to left). It shows with the bars only, so
-    /// reading and a slideshow have the page to themselves: white
-    /// with an outline, a click sets it; blue once set. Both let a
-    /// little of the page through.
-    fn ribbon(&self, ix: usize, w: f32, layers: &[Layer], column: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.viewer.panes[ix];
-        if pane.reading.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
-            return None;
-        }
-        let marked = self.viewer.panes.pages(&self.base.lib, ix).is_some_and(|p| p.view_bookmarked());
-        let rtl = pane.reading.layout.is_some_and(|l| l.rtl);
-        // In vertical scroll, the column's top corner.
-        let (left, right, top) = match self
-            .viewer
-            .panes
-            .pages(&self.base.lib, ix)
-            .and_then(|p| p.column().laid_out())
-            .filter(|_| column)
-            .map(|laid| laid.width)
-        {
-            Some(cw) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
-            None => (
-                layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
-                layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
-                layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
-            ),
-        };
-        let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
-        let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
-        let shape = |ic: Icon, color: gpui::Rgba| {
-            icon(ic, RIBBON_H, color).w(px(RIBBON_W)).h(px(RIBBON_H)).absolute().top_0().left_0()
-        };
-        Some(
-            div()
-                .id(SharedString::from(format!("ribbon-{ix}")))
-                .floats_as(|| "ribbon".into())
-                .absolute()
-                .left(px(x))
-                .top(px(top))
-                .w(px(RIBBON_W))
-                .h(px(RIBBON_H))
-                .cursor_pointer()
-                // Not occluded: that takes the hover from the
-                // pane, whose bars (and this ribbon) then went
-                // away before the click. The press and the click
-                // stay here instead, so they turn no page.
-                .keeps_presses()
-                .tooltip(crate::ui::tip(t(tip)))
-                .opacity(RIBBON_OPACITY)
-                .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
-                .when(!marked, |d| {
-                    d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
-                        .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.viewer.reader_of(&mut this.base, ix).toggle_bookmark(cx);
-                }))
-                .into_any_element(),
-        )
     }
 }
 
@@ -516,7 +457,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                 if this.viewer.panes.focused != ix {
-                    this.set_focus(ix);
+                    this.viewer.set_focus(&mut this.base, ix);
                     cx.notify();
                 }
             }),
@@ -526,7 +467,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                 if ix < this.viewer.panes.len() && this.viewer.panes.focused != ix {
-                    this.set_focus(ix);
+                    this.viewer.set_focus(&mut this.base, ix);
                     cx.notify();
                 }
                 this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
@@ -543,14 +484,16 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
         // picture around the pointer. Drag pans while zoomed in. The
         // pane under the wheel becomes the focused one, as with a click,
         // so the keys pressed next act on the pane just moved.
-        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, false, ev, cx)))
+        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+            this.viewer.hand_of(&mut this.base, ix).wheel(false, ev, cx);
+        }))
         // Two fingers on a touchpad zoom as Ctrl + wheel does.
         .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
             if ix >= this.viewer.panes.len() {
                 return;
             }
             if this.viewer.panes.focused != ix {
-                this.set_focus(ix);
+                this.viewer.set_focus(&mut this.base, ix);
                 cx.notify();
             }
             // What the fingers scrolled on the way into the pinch is not
@@ -581,7 +524,9 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
                 cx.notify();
             }
         }))
-        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(ix), cx)))
+        .on_mouse_move(
+            cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.viewer.pointer_moved(&mut this.base, Some(ix), cx)),
+        )
         // The drag follows the pointer anywhere in the window, and the
         // button let go anywhere ends it: over the filmstrip or the
         // controls, which keep the pointer from the pane, the picture
@@ -596,6 +541,77 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
 /// away meanwhile (see `filmstrip`).
 fn hidden_note(viewer: &Viewer, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
     (viewer.hidden_from() == Some(ix)).then(|| hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
+}
+
+/// A book's bookmark, as in Kindle: a ribbon hanging from the
+/// top edge of the pages, at the corner the book opens from (the
+/// left reading right to left). It shows with the bars only, so
+/// reading and a slideshow have the page to themselves: white
+/// with an outline, a click sets it; blue once set. Both let a
+/// little of the page through.
+fn ribbon(
+    viewer: &Viewer,
+    base: &Base,
+    ix: usize,
+    w: f32,
+    layers: &[Layer],
+    column: bool,
+    cx: &mut Context<Rosier>,
+) -> Option<AnyElement> {
+    let pane = &viewer.panes[ix];
+    if pane.reading.book.is_none() || !(viewer.bar_visible(base, ix) || viewer.controls_visible(base, ix)) {
+        return None;
+    }
+    let marked = viewer.panes.pages(&base.lib, ix).is_some_and(|p| p.view_bookmarked());
+    let rtl = pane.reading.layout.is_some_and(|l| l.rtl);
+    // In vertical scroll, the column's top corner.
+    let (left, right, top) = match viewer
+        .panes
+        .pages(&base.lib, ix)
+        .and_then(|p| p.column().laid_out())
+        .filter(|_| column)
+        .map(|laid| laid.width)
+    {
+        Some(cw) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+        None => (
+            layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+            layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+            layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+        ),
+    };
+    let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
+    let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
+    let shape = |ic: Icon, color: gpui::Rgba| {
+        icon(ic, RIBBON_H, color).w(px(RIBBON_W)).h(px(RIBBON_H)).absolute().top_0().left_0()
+    };
+    Some(
+        div()
+            .id(SharedString::from(format!("ribbon-{ix}")))
+            .floats_as(|| "ribbon".into())
+            .absolute()
+            .left(px(x))
+            .top(px(top))
+            .w(px(RIBBON_W))
+            .h(px(RIBBON_H))
+            .cursor_pointer()
+            // Not occluded: that takes the hover from the
+            // pane, whose bars (and this ribbon) then went
+            // away before the click. The press and the click
+            // stay here instead, so they turn no page.
+            .keeps_presses()
+            .tooltip(crate::ui::tip(t(tip)))
+            .opacity(RIBBON_OPACITY)
+            .when(marked, |d| d.child(shape(Icon::Ribbon, theme::accent())))
+            .when(!marked, |d| {
+                d.child(shape(Icon::Ribbon, gpui::rgba(0xffffffff)))
+                    .child(shape(Icon::RibbonOutline, gpui::rgba(0x8a8a94ff)))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.viewer.reader_of(&mut this.base, ix).toggle_bookmark(cx);
+            }))
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

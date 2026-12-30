@@ -235,7 +235,7 @@ fn changes_under_a_pane_set_aside(cx: &mut TestAppContext) {
         play(h, 1, &dir.join("c.jpg"));
         play(h, 0, &dir.join("a.jpg"));
         h.update(|r, cx| {
-            r.set_focus(0);
+            r.viewer.set_focus(&mut r.base, 0);
             r.set_split(1, cx);
         });
     });

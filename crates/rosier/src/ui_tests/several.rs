@@ -99,7 +99,7 @@ fn write(h: &mut Harness, text: &str) {
 
 fn tags(h: &mut Harness) -> Vec<(String, usize)> {
     h.settle();
-    h.read(|r| r.browser.tagging().counts.iter().map(|(name, n)| (name.clone().unwrap_or("*".into()), *n)).collect())
+    h.read(|r| r.base.tagging.counts.iter().map(|(name, n)| (name.clone().unwrap_or("*".into()), *n)).collect())
 }
 
 fn of(all: &[(&str, usize)]) -> Vec<(String, usize)> {
@@ -145,8 +145,8 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     // Letters are the name's, not shortcuts.
     write(&mut h, "fig 1");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("fig 1", 2)]));
-    assert!(h.read(|r| r.browser.tagging().open.is_some()
-        && r.browser.tagging().writing.is_none()
+    assert!(h.read(|r| r.base.tagging.open.is_some()
+        && r.base.tagging.writing.is_none()
         && r.browser.picks().files.len() == 2));
     press(&mut h, "tag-new", left);
     write(&mut h, "  Bear ");
@@ -159,7 +159,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
     h.keys("escape");
     assert!(
-        h.read(|r| r.browser.tagging().open.is_none() && r.browser.picks().files.len() == 2),
+        h.read(|r| r.base.tagging.open.is_none() && r.browser.picks().files.len() == 2),
         "Escape closes the list first"
     );
     h.keys("escape");
@@ -307,16 +307,16 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
         (vec!["owl".to_string()], 0)
     );
     h.keys("escape");
-    assert!(h.read(|r| r.browser.tagging().open.is_none() && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.base.tagging.open.is_none() && r.base.screen == Screen::Split));
     // The bar comes up under the pointer.
     h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
     press(&mut h, "tags-0", left);
     press(&mut h, "tag-pick-0", left);
-    assert!(h.read(|r| r.base.lib.marks.tags().of(id).is_empty() && r.browser.tagging().open.is_some()));
+    assert!(h.read(|r| r.base.lib.marks.tags().of(id).is_empty() && r.base.tagging.open.is_some()));
     // The next file is another, and the list goes.
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     h.settle();
-    assert!(h.read(|r| r.browser.tagging().open.is_none()));
+    assert!(h.read(|r| r.base.tagging.open.is_none()));
 }
 
 /// The list of tags of a pane goes when another pane is chosen, as the keys would still be
@@ -327,21 +327,21 @@ fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     h.update(|r, _| r.base.lib.tags_mut().change(&crate::tags::Change::New { name: "owl".into(), private: false }));
     open_named(&mut h, "img_1.jpg");
     h.keys("2");
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.settle();
     h.keys("t down");
-    assert!(h.read(|r| r.browser.tagging.open_for_pane(0)));
-    h.update(|r, _| r.set_focus(1));
+    assert!(h.read(|r| r.base.tagging.open_for_pane(0)));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     h.settle();
-    assert!(h.read(|r| r.browser.tagging().open.is_none()));
-    h.update(|r, _| r.set_focus(0));
+    assert!(h.read(|r| r.base.tagging.open.is_none()));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.settle();
     h.keys("t up enter");
     h.cx.simulate_input("bea");
-    h.update(|r, _| r.set_focus(1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     h.settle();
     h.keys("1");
-    assert_eq!(h.read(|r| (r.browser.tagging().writing.is_none(), r.viewer.panes.len())), (true, 1));
+    assert_eq!(h.read(|r| (r.base.tagging.writing.is_none(), r.viewer.panes.len())), (true, 1));
 }
 
 /// A slideshow waits while the tags of its picture are open, and goes on after.
@@ -359,7 +359,7 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.tagging.open_for_pane(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.base.tagging.open_for_pane(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().play.shown_at = late;
@@ -378,15 +378,15 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     let at = h.read(|r| r.viewer.panes[0].pos);
     h.update(|r, cx| {
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
+        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.tagging.open_for_pane(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.base.tagging.open_for_pane(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| r.tick(cx));
     assert_ne!(h.read(|r| r.viewer.panes[0].pos), at);
-    assert!(h.read(|r| r.browser.tagging().ended.is_none()));
+    assert!(h.read(|r| r.base.tagging.ended.is_none()));
 }
 
 /// The frame that goes to the next file by itself, once a list lost the one that had it, was
@@ -420,16 +420,16 @@ fn a_tag_is_deleted_with_its_cross(cx: &mut TestAppContext) {
     click(&mut h, 0, shortcut_mods());
     press(&mut h, "chosen-tags", left);
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| r.base.lib.marks.tags().has("bear") && r.browser.tagging().sure.is_some()));
+    assert!(h.read(|r| r.base.lib.marks.tags().has("bear") && r.base.tagging.sure.is_some()));
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| !r.base.lib.marks.tags().has("bear") && r.browser.tagging().open.is_some()));
+    assert!(h.read(|r| !r.base.lib.marks.tags().has("bear") && r.base.tagging.open.is_some()));
     h.keys("escape escape");
-    let k = h.read(|r| r.browser.tagging().counts.iter().position(|(name, _)| name.as_deref() == Some("owl")).unwrap());
+    let k = h.read(|r| r.base.tagging.counts.iter().position(|(name, _)| name.as_deref() == Some("owl")).unwrap());
     let cross = format!("side-tag-x-{k}");
     press(&mut h, &cross, left);
     h.cx.simulate_mouse_move(point(px(900.0), px(400.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.base.lib.marks.tags().has("owl") && r.browser.tagging().sure.is_none()));
+    assert!(h.read(|r| r.base.lib.marks.tags().has("owl") && r.base.tagging.sure.is_none()));
     press(&mut h, &cross, left);
     press(&mut h, &cross, left);
     assert!(
@@ -453,7 +453,7 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.browser.tag_chosen(&mut r.base, "used", true, cx);
         r.toggle_private(cx);
-        r.browser.tagging.forget_private_sources(&mut r.base);
+        r.base.forget_private_sources();
     });
     let saved = h.read(|r| r.base.saver.saved());
     h.cx.executor().allow_parking();
@@ -525,7 +525,7 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
         r.browser.count_narrowed(&mut r.base);
         assert!(r.browser.tiles.shown().contains(&i), "it is in the grid still");
         let n = r.base.lib.list_counts(r.browser.listing().kind);
-        assert_eq!((n.favorites, r.browser.tagging().counts.iter().map(|c| c.1).collect::<Vec<_>>()), (0, vec![0, 0]));
+        assert_eq!((n.favorites, r.base.tagging.counts.iter().map(|c| c.1).collect::<Vec<_>>()), (0, vec![0, 0]));
         r.set_scope(Scope::Tag(Some("print".into())), cx);
         assert_eq!(r.browser.tiles.shown().len(), 0);
     });

@@ -404,7 +404,7 @@ fn four_panes(h: &mut Harness) {
             r.play_in_pane(ix, items[ix + 1], cx);
             r.viewer.panes[ix].state_mut().view.fit = fit;
         }
-        r.set_focus(2);
+        r.viewer.set_focus(&mut r.base, 2);
     });
     for ix in 0..4 {
         assert!(h.wait_frame(ix));

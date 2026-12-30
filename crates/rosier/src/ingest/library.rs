@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
+use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
+use crate::viewer::Viewer;
 use crate::{db, i18n, watch};
 use rosier_media::media::Kind;
 
@@ -204,7 +206,7 @@ impl crate::ingest::Ingest {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
     pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
@@ -215,10 +217,10 @@ impl crate::app::Base {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Lets go of the folders only looked at that no pane shows, but for those of
     /// `files`, which wait to open.
-    fn let_go_of_looked(&mut self, base: &mut crate::app::Base, files: &[PathBuf]) {
+    fn let_go_of_looked(&mut self, base: &mut Base, files: &[PathBuf]) {
         // Folders opened from outside are kept while a pane shows one. The
         // others go, or each one opened would stay till rosier quits. Not
         // the pane the file waiting to open goes to, which shows it next. What was dropped
@@ -248,11 +250,11 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
-    pub(crate) fn leave_gone_folder(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn leave_gone_folder(&mut self, base: &mut Base) {
         let Scope::Folder(dir) = &self.listing().scope else { return };
         // While the library is being read its list is not whole yet.
         if !base.ingest.loaded || base.lib.holds_folder(dir) {
@@ -296,7 +298,7 @@ impl Rosier {
             db_path: self.base.saver.db_path().clone(),
             add,
             own: self.base.ingest.private_files.added().to_vec(),
-            own_tags: self.browser.tagging.made_in_private().to_vec(),
+            own_tags: self.base.tagging.made_in_private().to_vec(),
             files: files.clone(),
             looked: self.base.ingest.looked.clone(),
         };
@@ -390,7 +392,7 @@ impl Rosier {
                 let others = std::mem::take(&mut snapshot.private_tags);
                 snapshot
                     .tags
-                    .retain(|name, _| !others.contains(name) || self.browser.tagging.made_in_private().contains(name));
+                    .retain(|name, _| !others.contains(name) || self.base.tagging.made_in_private().contains(name));
                 self.base.ingest.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane

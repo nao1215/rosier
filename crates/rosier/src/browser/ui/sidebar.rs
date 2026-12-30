@@ -360,9 +360,9 @@ impl crate::shell::Menus {
         // it closed the menu before a click on the other picked a color.
         let panel = panel.id("folder-menu-panels").floats_as(|| "folder-menu".into()).occlude().on_mouse_down_out(
             cx.listener(|this, ev, _, cx| {
-                this.shell.menus.menu_closed_by(ev, "folder-menu");
+                this.base.input.menu_closed_by(ev, "folder-menu");
                 this.shell.menus.close_folder_menu();
-                this.keep_from_tiles(ev, cx);
+                crate::app::keep_from_tiles(ev, cx);
                 cx.notify();
             }),
         );
@@ -664,7 +664,7 @@ impl Rosier {
             rows.extend(self.browser.sidebar.folder_rows(&self.base.lib, si, cx));
         }
         rows.push(section(t("side.tags")).into_any_element());
-        for (row, cursor) in side_tags(&self.browser, cx) {
+        for (row, cursor) in side_tags(&self.browser, &self.base, cx) {
             push(&mut rows, row, cursor);
         }
         let files = self.browser.side_hidden_files(&self.base.lib);

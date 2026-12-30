@@ -31,7 +31,7 @@ impl Base {
     }
 }
 
-impl crate::browser::tags::Tagging {
+impl Base {
     /// Forgets the folders a drop added in private mode (see `dropped`), as
     /// rosier quits.
     ///
@@ -41,12 +41,12 @@ impl crate::browser::tags::Tagging {
     ///
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
-    pub(crate) fn forget_private_sources(&mut self, base: &mut Base) {
-        let any = !base.ingest.private_files.added().is_empty() || !self.made_in_private().is_empty();
-        if any && base.ingest.private_files.forget() {
-            base.saver.order(Order::ForgetPrivate(
-                base.ingest.private_files.added().to_vec(),
-                self.made_in_private().to_vec(),
+    pub(crate) fn forget_private_sources(&mut self) {
+        let any = !self.ingest.private_files.added().is_empty() || !self.tagging.made_in_private().is_empty();
+        if any && self.ingest.private_files.forget() {
+            self.saver.order(Order::ForgetPrivate(
+                self.ingest.private_files.added().to_vec(),
+                self.tagging.made_in_private().to_vec(),
             ));
         }
     }

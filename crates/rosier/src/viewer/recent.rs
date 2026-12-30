@@ -11,6 +11,7 @@ use gpui::{Context, RenderImage};
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::render_images::drop_images;
+use crate::viewer::Viewer;
 use crate::viewer::ui::recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
 use rosier_media::media::Kind;
 
@@ -46,6 +47,8 @@ pub(crate) struct Recent {
     pub(super) row: Option<RecentRow>,
     /// When a click opened an item of the row, until the next click.
     pub(super) clicked: Option<Instant>,
+    /// The menu of an item, and where it was right-clicked.
+    pub(crate) menu: Option<(PathBuf, gpui::Point<gpui::Pixels>)>,
 }
 
 /// A folder's fan as drawn last: from which thumbnails, how high its cards
@@ -78,6 +81,11 @@ impl RecentRow {
 }
 
 impl Recent {
+    /// Whether the menu of an item is open.
+    pub(crate) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// Whether the row has the pointer on the book `i`, for its pages.
     pub(crate) fn flips(&self, base: &Base, i: EntryIx) -> bool {
         base.screen == Screen::Split
@@ -105,19 +113,6 @@ impl Recent {
 }
 
 impl Rosier {
-    /// Takes `path` off the folders and books opened last.
-    pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let marked = self.base.lib.forget_opened(path, crate::app::now_ms());
-        self.base.keep([marked]);
-        if let Some(row) = &mut self.viewer.recent.row {
-            row.opened.retain(|p| p != path);
-            row.items.retain(|p| p != path);
-            row.chosen = None;
-        }
-        self.shell.menus.close_recent_menu();
-        cx.notify();
-    }
-
     /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
     /// there, or a new one that starts at the item opened last. False when
     /// there is nothing to show.
@@ -159,7 +154,7 @@ impl Rosier {
 
     /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
-        self.shell.menus.close_recent_menu();
+        self.viewer.recent.menu = None;
         let Some(row) = self.viewer.recent.row.take() else { return };
         if row.flips.is_some() {
             self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
@@ -259,22 +254,37 @@ impl Rosier {
         self.close_recent(cx);
         self.play_with_folder(ix, i, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.set_focus(next);
+            self.viewer.set_focus(&mut self.base, next);
         }
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Takes note that the user opened a file in pane `ix` or went on to it.
     /// Its folder, or the book, is then the one opened last.
     ///
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
-    pub(crate) fn note_opened(&mut self, base: &mut crate::app::Base, ix: usize) {
+    pub(crate) fn note_opened(&mut self, base: &mut Base, ix: usize) {
         let Some(p) = self.panes.get(ix).filter(|p| !base.saver.private() && !p.opened_private) else {
             return;
         };
         let marked = p.current().and_then(|i| base.lib.opened(i, crate::app::now_ms()));
         base.keep(marked);
+    }
+}
+
+impl Viewer {
+    /// Takes `path` off the folders and books opened last.
+    pub(crate) fn forget_recent(&mut self, base: &mut Base, path: &Path, cx: &mut Context<Rosier>) {
+        let marked = base.lib.forget_opened(path, crate::app::now_ms());
+        base.keep([marked]);
+        if let Some(row) = &mut self.recent.row {
+            row.opened.retain(|p| p != path);
+            row.items.retain(|p| p != path);
+            row.chosen = None;
+        }
+        self.recent.menu = None;
+        cx.notify();
     }
 }

@@ -44,54 +44,6 @@ impl Rosier {
         }
     }
 
-    /// Listens for the side buttons over the whole window. On the root they
-    /// were not heard over the filmstrip or an open menu, which keep the
-    /// pointer from what is under them.
-    pub(crate) fn side_buttons(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        crate::ui::on_window(move |window| {
-            window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
-                let gpui::MouseButton::Navigate(to) = ev.button else { return };
-                if phase == gpui::DispatchPhase::Bubble {
-                    let forward = to == gpui::NavigationDirection::Forward;
-                    let _ = view.update(app, |this, cx| {
-                        if !this.shell.dialog_open() {
-                            this.nav_button(forward, cx);
-                        }
-                    });
-                }
-            });
-        })
-    }
-
-    /// Listens over the whole window for the magnifier's pointer and for the
-    /// right button let go, wherever that is.
-    pub(crate) fn loupe_follower(&self, cx: &mut Context<Self>) -> impl gpui::IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        crate::ui::on_window(move |window| {
-            let moved = view.clone();
-            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
-                if phase == gpui::DispatchPhase::Bubble {
-                    let _ = moved.update(app, |this, cx| {
-                        this.viewer.magnifier.moved(
-                            &this.viewer.panes,
-                            &this.viewer.books,
-                            &mut this.base,
-                            ev.position,
-                            ev.pressed_button.is_some(),
-                            cx,
-                        );
-                    });
-                }
-            });
-            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
-                if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
-                    let _ = view.update(app, |this, cx| this.viewer.magnifier.let_go(HeldBy::Button, cx));
-                }
-            });
-        })
-    }
-
     /// Whether the board or a text box takes `press`. The few shortcuts that work inside a box
     /// run here.
     fn key_is_anothers(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -118,7 +70,7 @@ impl Rosier {
             }
         }
         // So are those of a tag's name.
-        self.browser.name_has_keys(window, cx)
+        self.browser.name_has_keys(&self.base, window, cx)
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -221,7 +173,7 @@ impl Rosier {
         match asked {
             Some(Command::Fullscreen) => self.run(Command::Fullscreen, window, cx),
             Some(Command::Close)
-                if window.is_fullscreen() && over == Over::Nothing && !self.shell.menus.layouts_open() =>
+                if window.is_fullscreen() && over == Over::Nothing && !self.viewer.controls.lists_layouts() =>
             {
                 self.run(Command::Fullscreen, window, cx);
             }
@@ -399,7 +351,7 @@ impl Rosier {
             Command::Sphere => self.viewer.sight_of(&mut self.base, f).cycle_sphere(cx),
             Command::Library => self.go_browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
-            Command::NextPane => self.set_focus((f + 1) % self.viewer.panes.len()),
+            Command::NextPane => self.viewer.set_focus(&mut self.base, (f + 1) % self.viewer.panes.len()),
             // A book read right to left turns its pages the other way.
             Command::Step { right } => self.viewer.stepper_of(&mut self.base, f).sideways(right, cx),
             Command::Mirror => self.turn_picture(f, rosier_media::turn::MIRROR, cx),
@@ -422,7 +374,7 @@ impl Rosier {
                 self.viewer.panes[f].play_mut().toggle_mute();
                 cx.notify();
                 if self.viewer.panes.focused_pane().play.video.is_some() {
-                    self.viewer.note_volume(f, cx);
+                    self.viewer.film_of(&mut self.base, f).note_volume(cx);
                 }
             }
             Command::Favorite => {
@@ -430,14 +382,14 @@ impl Rosier {
                     self.toggle_favorite(i, cx);
                 }
             }
-            Command::Scroll { down } => self.viewer.scroll_by_key(&mut self.base, f, down, cx),
+            Command::Scroll { down } => self.viewer.hand_of(&mut self.base, f).scroll(down, cx),
             Command::Page(by) => self.viewer.stepper_of(&mut self.base, f).by_hand(by, cx),
             Command::End(last) => self.viewer.stepper_of(&mut self.base, f).end_by_hand(last, cx),
             Command::Volume { up } => {
                 let p = self.viewer.panes.focused_pane_mut();
                 let volume = p.play.volume + if up { 5.0 } else { -5.0 };
                 p.play_mut().set_volume(volume);
-                self.viewer.note_volume(f, cx);
+                self.viewer.film_of(&mut self.base, f).note_volume(cx);
             }
             Command::ColumnWidth { wider } => {
                 if self.viewer.panes.in_column(&self.base.lib, f) {
@@ -447,16 +399,66 @@ impl Rosier {
             Command::Interval(by) => self.viewer.panes.focused_pane_mut().play_mut().step_interval(by),
             Command::Speed(by) => {
                 self.viewer.panes.focused_pane_mut().play_mut().step_speed(by);
-                self.viewer.note_speed(f, cx);
+                self.viewer.film_of(&mut self.base, f).note_speed(cx);
             }
             Command::Frame { forward } => self.viewer.panes.focused_pane_mut().frame_step(forward),
-            Command::Chapter(by) => self.viewer.step_chapter(&mut self.base, f, by, cx),
+            Command::Chapter(by) => self.viewer.film_of(&mut self.base, f).step_chapter(by, cx),
             Command::NextTrack { audio } => {
-                self.viewer.cycle_track(f, if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
+                self.viewer
+                    .film_of(&mut self.base, f)
+                    .cycle_track(if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
             Command::Seek(by) => self.viewer.panes.focused_pane_mut().seek_by(by),
         }
     }
+}
+
+/// Listens for the side buttons over the whole window. On the root they
+/// were not heard over the filmstrip or an open menu, which keep the
+/// pointer from what is under them.
+pub(crate) fn side_buttons(cx: &mut Context<Rosier>) -> impl gpui::IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    crate::ui::on_window(move |window| {
+        window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, app| {
+            let gpui::MouseButton::Navigate(to) = ev.button else { return };
+            if phase == gpui::DispatchPhase::Bubble {
+                let forward = to == gpui::NavigationDirection::Forward;
+                let _ = view.update(app, |this, cx| {
+                    if !this.shell.dialog_open() {
+                        this.nav_button(forward, cx);
+                    }
+                });
+            }
+        });
+    })
+}
+
+/// Listens over the whole window for the magnifier's pointer and for the
+/// right button let go, wherever that is.
+pub(crate) fn loupe_follower(cx: &mut Context<Rosier>) -> impl gpui::IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    crate::ui::on_window(move |window| {
+        let moved = view.clone();
+        window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, app| {
+            if phase == gpui::DispatchPhase::Bubble {
+                let _ = moved.update(app, |this, cx| {
+                    this.viewer.magnifier.moved(
+                        &this.viewer.panes,
+                        &this.viewer.books,
+                        &mut this.base,
+                        ev.position,
+                        ev.pressed_button.is_some(),
+                        cx,
+                    );
+                });
+            }
+        });
+        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
+            if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
+                let _ = view.update(app, |this, cx| this.viewer.magnifier.let_go(HeldBy::Button, cx));
+            }
+        });
+    })
 }
 
 #[cfg(test)]

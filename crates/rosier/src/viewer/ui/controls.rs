@@ -3,7 +3,7 @@
 //! the slider the seek bar and volume share.
 
 use super::menus::{contents_menu_el, more_menu_el, speed_menu_el, track_menu_el};
-use crate::browser::{Browser, tag_list};
+use crate::browser::tag_list;
 use crate::i18n;
 use crate::scene_lists::ui::scene_label;
 use crate::viewer::Viewer;
@@ -235,61 +235,10 @@ pub(crate) fn bar_fits(is_video: bool, has_tracks: bool, w: f32) -> (bool, bool)
 /// The "…" button's width in the bar.
 const MORE_W: f32 = 36.0;
 
-impl Rosier {
-    /// The view settings of pane `ix` for the top bar, which are how the
-    /// picture fills it, view lock and book view.
-    pub(crate) fn view_settings(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(pane) = self.viewer.panes.get(ix) else { return Vec::new() };
-        let is_video = pane.play.video.is_some();
-        let tb = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
-            crate::ui::button(id).tooltip(crate::ui::tip(t(tip))).child(icon(
-                ic,
-                16.0,
-                if on { theme::accent() } else { theme::text_dim() },
-            ))
-        };
-        let mut v: Vec<AnyElement> = Vec::new();
-        v.push(
-            tb("top-fit".into(), Icon::Fit, self.viewer.controls.menu_of(ix, PaneMenu::Fit), "tip.fit")
-                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.toggle_pane_menu(ev, ix, PaneMenu::Fit);
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
-        if !is_video {
-            v.push(
-                tb("top-lock".into(), Icon::Lock, pane.view.lock_view, "help.lockview")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(p) = this.viewer.panes.get_mut(ix) {
-                            p.view_mut().toggle_lock();
-                        }
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-            let on = pane.reading.layout.is_some() || self.viewer.controls.menu_of(ix, PaneMenu::Book);
-            v.push(
-                tb("top-book".into(), Icon::Book, on, "tip.book")
-                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.toggle_pane_menu(ev, ix, PaneMenu::Book);
-                        cx.notify();
-                        if this.viewer.controls.menu_of(ix, PaneMenu::Book) {
-                            this.viewer.books.make_bookmark_thumbs(&this.viewer.panes, &this.base, ix, cx);
-                        }
-                    }))
-                    .into_any_element(),
-            );
-        }
-        v
-    }
-}
-
 /// The floating glass pill of pane `ix`, with transport, the seek bar and
 /// volume (video), and toggles.
 pub(crate) fn glass_controls(
     viewer: &Viewer,
-    browser: &Browser,
     base: &Base,
     ix: usize,
     (w, h): (f32, f32),
@@ -308,7 +257,7 @@ pub(crate) fn glass_controls(
     // narrow for all of it leaves out (first the slideshow's, then
     // favourite and stars).
     let mut core = transport(viewer, base, ix, cx);
-    let marks = mark_buttons(viewer, browser, base, ix, keep_marks, cx);
+    let marks = mark_buttons(viewer, base, ix, keep_marks, cx);
     let mut slides: Vec<AnyElement> = Vec::new();
     let mut sound: Vec<AnyElement> = Vec::new();
     if is_video {
@@ -340,8 +289,8 @@ pub(crate) fn glass_controls(
     } else {
         more.extend(marks);
         // The "…" menu its button is in gives way to it.
-        if let Some(i) = pane.current().filter(|_| browser.tagging.open_for_pane(ix)) {
-            row_items.push(div().relative().child(tag_list(browser, base, &[i], cx)).into_any_element());
+        if let Some(i) = pane.current().filter(|_| base.tagging.open_for_pane(ix)) {
+            row_items.push(div().relative().child(tag_list(base, &[i], cx)).into_any_element());
         }
     }
     if keep_slides {
@@ -356,7 +305,8 @@ pub(crate) fn glass_controls(
         row_items.push(
             bar_toggle(format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.toggle_pane_menu(ev, ix, PaneMenu::More);
+                    let closed = this.base.input.click_closed(ev, PaneMenu::More.id());
+                    this.viewer.controls.toggle_menu(ix, PaneMenu::More, closed);
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -471,7 +421,7 @@ fn video_time(viewer: &Viewer, base: &Base, ix: usize, w: f32, cx: &mut Context<
             .tooltip(crate::ui::tip(t("tip.ab")))
             .text_color(if on { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
             .child("A-B")
-            .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_ab(ix, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).toggle_ab(cx)))
             .into_any_element()
     }));
     // The speed: a button opening the speeds where there is room
@@ -492,7 +442,8 @@ fn speed_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
         .text_color(if pane.play.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
         .child(i18n::times(pane.play.speed))
         .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-            this.toggle_pane_menu(ev, ix, PaneMenu::Speed);
+            let closed = this.base.input.click_closed(ev, PaneMenu::Speed.id());
+            this.viewer.controls.toggle_menu(ix, PaneMenu::Speed, closed);
             cx.notify();
         }))
         .into_any_element()
@@ -513,7 +464,8 @@ fn page_number(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>
             .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
             .child(viewer.panes[ix].pages(&base.lib).counter())
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                this.toggle_pane_menu(ev, ix, PaneMenu::Contents);
+                let closed = this.base.input.click_closed(ev, PaneMenu::Contents.id());
+                this.viewer.controls.toggle_menu(ix, PaneMenu::Contents, closed);
                 cx.notify();
                 if this.viewer.controls.menu_of(ix, PaneMenu::Contents) {
                     this.viewer.books.open_contents(&this.viewer.panes, &this.base, ix, cx);
@@ -587,14 +539,7 @@ fn interval_steps(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEl
 
 /// The heart, the stars and the tags, whose list opens over their button where
 /// `with_list`.
-fn mark_buttons(
-    viewer: &Viewer,
-    browser: &Browser,
-    base: &Base,
-    ix: usize,
-    with_list: bool,
-    cx: &mut Context<Rosier>,
-) -> Vec<AnyElement> {
+fn mark_buttons(viewer: &Viewer, base: &Base, ix: usize, with_list: bool, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
     let pane = &viewer.panes[ix];
     let fav = pane.current().is_some_and(|i| base.lib.is_favorite(i));
     let mut marks = vec![
@@ -609,19 +554,19 @@ fn mark_buttons(
     if let Some(i) = pane.current() {
         marks.push(viewer.controls.star_row(ix, base.lib.rating(i), cx));
         if let Some(e) = base.lib.entries().get(i).filter(|e| crate::library::kept(e.id)) {
-            let (open, on) = (browser.tagging.open_for_pane(ix), base.lib.marks.tags().any_on(e.id));
+            let (open, on) = (base.tagging.open_for_pane(ix), base.lib.marks.tags().any_on(e.id));
             marks.push(
                 div()
                     .drawn_as(|| format!("tags-{ix}"))
                     .relative()
                     .child(bar_toggle(format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags")).on_click(
                         cx.listener(move |this, ev, window, cx| {
-                            if !this.shell.menus.click_closed(ev, "tag-list") {
+                            if !this.base.input.click_closed(ev, "tag-list") {
                                 this.open_pane_tags(ix, window, cx);
                             }
                         }),
                     ))
-                    .children((open && with_list).then(|| tag_list(browser, base, &[i], cx)))
+                    .children((open && with_list).then(|| tag_list(base, &[i], cx)))
                     .into_any_element(),
             );
         }
@@ -663,10 +608,61 @@ fn tracks_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
     let open = viewer.controls.menu_of(ix, PaneMenu::Tracks);
     bar_toggle(format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
         .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-            this.toggle_pane_menu(ev, ix, PaneMenu::Tracks);
+            let closed = this.base.input.click_closed(ev, PaneMenu::Tracks.id());
+            this.viewer.controls.toggle_menu(ix, PaneMenu::Tracks, closed);
             cx.notify();
         }))
         .into_any_element()
+}
+
+/// The view settings of pane `ix` for the top bar, which are how the
+/// picture fills it, view lock and book view.
+pub(crate) fn view_settings(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+    let Some(pane) = viewer.panes.get(ix) else { return Vec::new() };
+    let is_video = pane.play.video.is_some();
+    let tb = |id: SharedString, ic: Icon, on: bool, tip: &'static str| {
+        crate::ui::button(id).tooltip(crate::ui::tip(t(tip))).child(icon(
+            ic,
+            16.0,
+            if on { theme::accent() } else { theme::text_dim() },
+        ))
+    };
+    let mut v: Vec<AnyElement> = Vec::new();
+    v.push(
+        tb("top-fit".into(), Icon::Fit, viewer.controls.menu_of(ix, PaneMenu::Fit), "tip.fit")
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                let closed = this.base.input.click_closed(ev, PaneMenu::Fit.id());
+                this.viewer.controls.toggle_menu(ix, PaneMenu::Fit, closed);
+                cx.notify();
+            }))
+            .into_any_element(),
+    );
+    if !is_video {
+        v.push(
+            tb("top-lock".into(), Icon::Lock, pane.view.lock_view, "help.lockview")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(p) = this.viewer.panes.get_mut(ix) {
+                        p.view_mut().toggle_lock();
+                    }
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        let on = pane.reading.layout.is_some() || viewer.controls.menu_of(ix, PaneMenu::Book);
+        v.push(
+            tb("top-book".into(), Icon::Book, on, "tip.book")
+                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                    let closed = this.base.input.click_closed(ev, PaneMenu::Book.id());
+                    this.viewer.controls.toggle_menu(ix, PaneMenu::Book, closed);
+                    cx.notify();
+                    if this.viewer.controls.menu_of(ix, PaneMenu::Book) {
+                        this.viewer.books.make_bookmark_thumbs(&this.viewer.panes, &this.base, ix, cx);
+                    }
+                }))
+                .into_any_element(),
+        );
+    }
+    v
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::path::Path;
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
 use crate::app::{Base, Rosier};
+use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
@@ -138,18 +139,17 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl crate::shell::Menus {
+impl crate::viewer::recent::Recent {
     /// The menu of an item, where it was right-clicked.
-    fn recent_menu_el(&self, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        let (path, at) = self.recent_menu()?;
-        let path = path.to_path_buf();
+    fn menu_el(&self, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let (path, at) = self.menu.clone()?;
         let forget = crate::viewer::ui::menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
-            .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
+            .on_click(cx.listener(move |this, _, _, cx| this.viewer.forget_recent(&mut this.base, &path, cx)));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
-                    this.shell.menus.menu_closed_by(ev, "recent-menu");
-                    this.shell.menus.close_recent_menu();
+                    this.base.input.menu_closed_by(ev, "recent-menu");
+                    this.viewer.recent.menu = None;
                     cx.notify();
                 }),
             );
@@ -158,7 +158,7 @@ impl crate::shell::Menus {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// The name of the item `k` of `row`, which starts at x `left` in a pane
     /// `rw` wide.
     fn recent_name(&self, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
@@ -182,11 +182,11 @@ impl crate::app::Base {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// The items of `row` in sight, and a little past its ends.
     fn recent_items(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         row: &mut RecentRow,
         scale: f32,
         cx: &mut Context<Rosier>,
@@ -241,7 +241,7 @@ impl crate::browser::Browser {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                            this.shell.menus.open_recent_menu(menu.clone(), ev.position);
+                            this.viewer.recent.menu = Some((menu.clone(), ev.position));
                             cx.notify();
                         }),
                     ),
@@ -314,7 +314,7 @@ impl Rosier {
                 this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                this.pointer_moved(Some(ix), cx);
+                this.viewer.pointer_moved(&mut this.base, Some(ix), cx);
                 this.point_recent(Some(f32::from(ev.position.x) - origin), true, scale, cx);
             }))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
@@ -352,7 +352,7 @@ impl Rosier {
                 .h(px(rh))
                 .child(view)
                 .children(name)
-                .children(self.shell.menus.recent_menu_el(cx))
+                .children(self.viewer.recent.menu_el(cx))
                 .into_any_element(),
         )
     }

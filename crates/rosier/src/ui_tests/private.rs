@@ -269,7 +269,7 @@ fn a_folder_opened_in_private_and_shuffled_after_stays_out_of_the_session(cx: &m
             1
         };
         h.update(|r, cx| {
-            r.set_focus(ix);
+            r.viewer.set_focus(&mut r.base, ix);
             while !r.viewer.panes[ix].shuffled() {
                 r.viewer.stepper_of(&mut r.base, ix).cycle_play_order(cx);
             }
@@ -291,7 +291,7 @@ fn panes_come_back_private_and_playing_as_they_were(cx: &mut TestAppContext) {
         r.viewer.panes[1].state_mut().play.slideshow = true;
         r.toggle_private(cx);
         r.play_in_pane(3, i, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     h.keys("1 4");
     let state = |r: &Rosier| r.viewer.panes.iter().map(|p| (p.opened_private, p.play.slideshow)).collect::<Vec<_>>();
@@ -466,7 +466,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     h.keys("ctrl-shift-n");
     h.update(|r, _| {
         r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
-        r.browser.tagging.forget_private_sources(&mut r.base);
+        r.base.forget_private_sources();
     });
     let mut h = h.restart(cx);
     let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
@@ -497,7 +497,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, _| {
         r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
-        r.browser.tagging.forget_private_sources(&mut r.base);
+        r.base.forget_private_sources();
     });
     let mut h = h.restart(cx);
     let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();

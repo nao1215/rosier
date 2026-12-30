@@ -201,7 +201,7 @@ fn space_in_picture_in_picture_leaves_an_empty_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
-    h.update(|r, cx| assert!(!r.pip_key("space", cx)));
+    h.update(|r, cx| assert!(!r.viewer.hand_of(&mut r.base, r.viewer.panes.focused()).key("space", cx)));
     assert!(!h.read(|r| r.viewer.panes[1].play.slideshow));
 }
 

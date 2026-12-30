@@ -12,7 +12,7 @@ pub(crate) mod tile_play;
 mod tiles;
 mod ui;
 
-pub(crate) use folder_colors::Colors;
+pub(crate) use folder_colors::{Colors, start_color_writer};
 pub(crate) use picks::Tiles;
 pub(crate) use sidebar::Sidebar;
 pub(crate) use tiles::Grid;
@@ -44,7 +44,6 @@ pub(crate) struct Browser {
     pub(crate) search: saved::SearchBox,
     pub(crate) sidebar: Sidebar,
     pub(crate) colors: Colors,
-    pub(crate) tagging: tags::Tagging,
     /// The tile the player was left at, and the list it is in. Opened again from
     /// there, the panes go on as they were.
     left_at: Option<(i64, ListOf)>,
@@ -117,7 +116,6 @@ impl Browser {
             search: saved::SearchBox::new(search),
             sidebar: Default::default(),
             colors,
-            tagging: Default::default(),
             left_at: None,
             plays: tile_play::Plays::new(),
         }
@@ -143,7 +141,6 @@ impl Browser {
             search: _,
             sidebar: _,
             colors: _,
-            tagging: _,
             left_at: _,
         } = self;
         tiles.follow(to);

@@ -9,6 +9,7 @@ use gpui::Context;
 use crate::app::marks::plays_listed;
 use crate::app::{Base, FULL_KEPT, Rosier, Screen};
 use crate::pane::Step;
+use crate::viewer::Viewer;
 
 /// Whether a video's place, length or volume moved since the last tick,
 /// so the window has something new to draw.
@@ -42,11 +43,11 @@ impl crate::viewer::panes::Panes {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Lets go of the pictures the panes have ready to step to once the library has been on
     /// screen for a while, and reads them again back in the viewer. Three photos of 24
     /// megapixels take 288 MB.
-    pub(crate) fn keep_ready_while_seen(&mut self, base: &mut crate::app::Base, away: bool, cx: &mut Context<Rosier>) {
+    pub(crate) fn keep_ready_while_seen(&mut self, base: &mut Base, away: bool, cx: &mut Context<Rosier>) {
         match self.pip.away_since {
             None if away => self.pip.away_since = Some(Instant::now()),
             Some(since) if away && since.elapsed() >= FULL_KEPT => {
@@ -85,7 +86,7 @@ impl crate::viewer::panes::Panes {
 
     /// Takes over where the panes' videos are, and what has been watched of them.
     /// Tells whether something plays, and whether something shown changed.
-    pub(crate) fn follow_videos(&mut self, base: &mut crate::app::Base, now: i64) -> (bool, bool) {
+    pub(crate) fn follow_videos(&mut self, base: &mut Base, now: i64) -> (bool, bool) {
         let mut changed = false;
         // Not one whose last file went.
         let mut runs = self.list.iter().any(|p| p.play.slideshow && !p.play.paused && p.current().is_some());
@@ -132,26 +133,26 @@ impl crate::viewer::panes::Panes {
     }
 }
 
-impl Rosier {
-    /// Has the videos blur the strip under the controls, only while those show.
-    pub(crate) fn want_glass(&self) {
-        for (ix, p) in self.viewer.panes.iter().enumerate() {
-            if let Some(v) = &p.play.video {
-                v.want_glass(self.controls_visible(ix));
-            }
-        }
-    }
-}
-
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Goes on in the slideshows whose picture had its time. That of a picture still loading
     /// starts when it shows.
-    pub(crate) fn move_slides_on(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn move_slides_on(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let due: Vec<usize> = (0..self.panes.len())
             .filter(|&i| self.panes[i].slide_due() && self.panes.pages(&base.lib, i).is_some_and(|p| p.mark_ready()))
             .collect();
         for i in due {
             self.stepper_of(base, i).advance(Step::AUTO, cx);
+        }
+    }
+}
+
+impl Viewer {
+    /// Has the videos blur the strip under the controls, only while those show.
+    pub(crate) fn want_glass(&self, base: &Base) {
+        for (ix, p) in self.panes.iter().enumerate() {
+            if let Some(v) = &p.play.video {
+                v.want_glass(self.controls_visible(base, ix));
+            }
         }
     }
 }

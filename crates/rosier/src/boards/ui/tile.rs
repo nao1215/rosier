@@ -65,54 +65,52 @@ impl Render for TileGhost {
     }
 }
 
-impl Rosier {
-    /// Follows a dragged tile past the window's edge and over the board's window, which
-    /// hears nothing of it.
-    pub(crate) fn tile_let_go(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        crate::ui::on_window(move |window| {
-            let moves = view.clone();
-            // As on the desktop, where the board's window can have another scale.
-            let main = |window: &Window| {
-                let main = gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
-                crate::ui::on_desk(main, crate::ui::desk_scale(window))
-            };
-            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
-                if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
-                    let _ = moves.update(app, |this, cx| {
-                        if this.boards.carried.dragged.is_some() {
-                            this.boards.tile_dragged(
-                                &mut this.base,
-                                ev.position * crate::ui::desk_scale(window),
-                                main(window),
-                                cx,
-                            );
-                        }
-                    });
-                }
-            });
-            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Capture || !app.has_active_drag() {
-                    return;
-                }
-                let went = view.update(app, |this, cx| {
-                    this.tile_let_go_of(ev.position * crate::ui::desk_scale(window), main(window), cx)
+/// Follows a dragged tile past the window's edge and over the board's window, which
+/// hears nothing of it.
+pub(crate) fn tile_let_go(cx: &mut Context<Rosier>) -> impl IntoElement + use<> {
+    let view = cx.entity().downgrade();
+    crate::ui::on_window(move |window| {
+        let moves = view.clone();
+        // As on the desktop, where the board's window can have another scale.
+        let main = |window: &Window| {
+            let main = gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
+            crate::ui::on_desk(main, crate::ui::desk_scale(window))
+        };
+        window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
+            if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
+                let _ = moves.update(app, |this, cx| {
+                    if this.boards.carried.dragged.is_some() {
+                        this.boards.tile_dragged(
+                            &mut this.base,
+                            ev.position * crate::ui::desk_scale(window),
+                            main(window),
+                            cx,
+                        );
+                    }
                 });
-                // What lies under the board's window here does not take it as well.
-                if went.unwrap_or(false) {
-                    app.stop_active_drag(window);
-                    app.stop_propagation();
-                }
-                // Over with it, once whoever it was let go of over has heard.
-                let view = view.clone();
-                app.defer(move |app| {
-                    let _ = view.update(app, |this, cx| {
-                        if this.boards.carried.let_go() {
-                            cx.notify();
-                        }
-                    });
+            }
+        });
+        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
+            if phase != gpui::DispatchPhase::Capture || !app.has_active_drag() {
+                return;
+            }
+            let went = view.update(app, |this, cx| {
+                this.tile_let_go_of(ev.position * crate::ui::desk_scale(window), main(window), cx)
+            });
+            // What lies under the board's window here does not take it as well.
+            if went.unwrap_or(false) {
+                app.stop_active_drag(window);
+                app.stop_propagation();
+            }
+            // Over with it, once whoever it was let go of over has heard.
+            let view = view.clone();
+            app.defer(move |app| {
+                let _ = view.update(app, |this, cx| {
+                    if this.boards.carried.let_go() {
+                        cx.notify();
+                    }
                 });
             });
-        })
-    }
+        });
+    })
 }

@@ -18,10 +18,6 @@ macro_rules! job {
             pub(super) fn pane(&mut self) -> &mut Pane {
                 &mut self.viewer.panes[self.ix]
             }
-
-            pub(super) fn pages(&self) -> Pages<'_> {
-                self.viewer.panes[self.ix].pages(&self.base.lib)
-            }
         }
 
         impl Viewer {
@@ -31,6 +27,18 @@ macro_rules! job {
         }
     };
 }
+
+macro_rules! reads_pages {
+    ($($name:ident)*) => {$(
+        impl $name<'_> {
+            pub(super) fn pages(&self) -> Pages<'_> {
+                self.viewer.panes[self.ix].pages(&self.base.lib)
+            }
+        }
+    )*};
+}
+
+reads_pages!(Strip Reader Sight Stepper Opener);
 
 job!(
     /// The column of pages in vertical scroll.
@@ -60,4 +68,22 @@ job!(
     /// What it opens, from the read of the file until it shows.
     Opener,
     opener_of
+);
+
+job!(
+    /// The video it plays.
+    Film,
+    film_of
+);
+
+job!(
+    /// What the wheel and the keys do to it.
+    Hand,
+    hand_of
+);
+
+job!(
+    /// What it does as the library or its file changes under it.
+    Follower,
+    follower_of
 );

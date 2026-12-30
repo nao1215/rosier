@@ -26,16 +26,6 @@ impl crate::ingest::Ingest {
 }
 
 impl Rosier {
-    /// Calls `tick` five times a second, to advance image slideshows and
-    /// refresh video position and volume for the controls.
-    pub(crate) fn spawn_clock(cx: &mut Context<Self>) {
-        const EVERY: Duration = Duration::from_millis(200);
-        jobs::repeat(cx, EVERY, |this: &mut Self, cx| {
-            this.tick(cx);
-            Some(EVERY)
-        });
-    }
-
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.base.window.tick();
         self.lock_when_left(cx);
@@ -70,7 +60,7 @@ impl Rosier {
             return;
         }
         self.viewer.end_fades(cx);
-        self.want_glass();
+        self.viewer.want_glass(&self.base);
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.flipping();
         if self.base.screen != Screen::Browse && self.browser.plays.pointed_plays() && !on_row {
@@ -87,13 +77,13 @@ impl Rosier {
         }
         // What is looked at through the magnifier stays, and has its whole time again once the
         // magnifier is gone. So does the one whose tags are open, which would close with it.
-        for ix in self.viewer.magnifier.pane().into_iter().chain(self.browser.tagging.pane()) {
+        for ix in self.viewer.magnifier.pane().into_iter().chain(self.base.tagging.pane()) {
             if let Some(p) = self.viewer.panes.get_mut(ix) {
                 p.play_mut().count_slide_anew();
             }
         }
-        if let Some(generation) = self.browser.tagging.take_ended() {
-            self.on_video(generation, rosier_media::video::Msg::Ended, cx);
+        if let Some(generation) = self.base.tagging.take_ended() {
+            self.viewer.on_video(&mut self.base, generation, rosier_media::video::Msg::Ended, cx);
         }
         self.viewer.move_slides_on(&mut self.base, cx);
         if self.viewer.controls.are_over() {
@@ -103,4 +93,14 @@ impl Rosier {
             cx.notify();
         }
     }
+}
+
+/// Calls `tick` five times a second, to advance image slideshows and
+/// refresh video position and volume for the controls.
+pub(crate) fn spawn_clock(cx: &mut Context<crate::app::Rosier>) {
+    const EVERY: Duration = Duration::from_millis(200);
+    jobs::repeat(cx, EVERY, |this: &mut crate::app::Rosier, cx| {
+        this.tick(cx);
+        Some(EVERY)
+    });
 }

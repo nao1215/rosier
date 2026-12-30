@@ -38,7 +38,7 @@ impl Viewer {
                     segment(("pip-target", k), self.panes.focused() == k)
                         .h(px(22.0))
                         .child((k + 1).to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.viewer.aim_pip(&mut this.base, k, cx)))
                 })),
             )
         })
@@ -255,7 +255,14 @@ impl Rosier {
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
                 .when(self.browser.sidebar.is_drawn(), |d| d.child(self.browser.sidebar.render_edge(cx))),
         );
-        div().relative().size_full().flex().flex_row().child(library).children(self.dock(cx)).into_any_element()
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_row()
+            .child(library)
+            .children(crate::boards::dock(&self.boards, cx))
+            .into_any_element()
     }
 
     /// The buttons that show the sidebar and the board or put them away, at the right of
@@ -404,53 +411,9 @@ impl Rosier {
                 )
                 .children(self.scrollbar(cx))
                 .children(self.browser.grid.month_label(&self.base.lib, self.browser.listing.sort, cx))
-                .child(self.resizes_tiles(cx))
+                .child(resizes_tiles(cx))
                 .into_any_element()
         }
-    }
-
-    /// Hears Ctrl + wheel and a pinch over the tiles, which resize them. In the
-    /// capture phase, so the list does not scroll at the same time.
-    fn resizes_tiles(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let zoom_view = cx.entity().downgrade();
-        gpui::canvas(
-            // Hears nothing under a dialog or a menu, which lie over it.
-            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
-            move |bounds, hitbox: gpui::Hitbox, window, _| {
-                // Around the tile under the pointer: it stays put.
-                let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
-                    let _ = zoom_view.update(app, |this, cx| {
-                        this.browser.grid.resize_tiles(
-                            factor,
-                            f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
-                            f32::from(at.y - bounds.origin.y),
-                        );
-                        cx.notify();
-                    });
-                    app.stop_propagation();
-                };
-                let resize_by_pinch = resize.clone();
-                let pinched = hitbox.clone();
-                window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
-                    if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
-                        resize_by_pinch(crate::viewer::ui::pinch_factor(ev.delta), ev.position, app);
-                    }
-                });
-                window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
-                    if phase != gpui::DispatchPhase::Capture
-                        || !crate::keys::shortcut(&ev.modifiers)
-                        || !hitbox.should_handle_scroll(window)
-                    {
-                        return;
-                    }
-                    if let Some(factor) = crate::viewer::ui::wheel_factor(1.08, &ev.delta) {
-                        resize(factor, ev.position, app);
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full()
     }
 
     /// The scrollbar on the grid's right edge.
@@ -513,4 +476,48 @@ impl crate::browser::sidebar::Sidebar {
     pub(crate) fn is_drawn(&self) -> bool {
         self.visible && !self.gives_way
     }
+}
+
+/// Hears Ctrl + wheel and a pinch over the tiles, which resize them. In the
+/// capture phase, so the list does not scroll at the same time.
+fn resizes_tiles(cx: &Context<Rosier>) -> impl IntoElement + use<> {
+    let zoom_view = cx.entity().downgrade();
+    gpui::canvas(
+        // Hears nothing under a dialog or a menu, which lie over it.
+        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+        move |bounds, hitbox: gpui::Hitbox, window, _| {
+            // Around the tile under the pointer: it stays put.
+            let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
+                let _ = zoom_view.update(app, |this, cx| {
+                    this.browser.grid.resize_tiles(
+                        factor,
+                        f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
+                        f32::from(at.y - bounds.origin.y),
+                    );
+                    cx.notify();
+                });
+                app.stop_propagation();
+            };
+            let resize_by_pinch = resize.clone();
+            let pinched = hitbox.clone();
+            window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
+                if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
+                    resize_by_pinch(crate::viewer::ui::pinch_factor(ev.delta), ev.position, app);
+                }
+            });
+            window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
+                if phase != gpui::DispatchPhase::Capture
+                    || !crate::keys::shortcut(&ev.modifiers)
+                    || !hitbox.should_handle_scroll(window)
+                {
+                    return;
+                }
+                if let Some(factor) = crate::viewer::ui::wheel_factor(1.08, &ev.delta) {
+                    resize(factor, ev.position, app);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }

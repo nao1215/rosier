@@ -9,7 +9,7 @@ use rosier_media::book::Layout;
 fn over_the_comic(cx: &mut TestAppContext) -> Harness {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(1600.0), px(900.0)));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     over_pane(&mut h, 0);
     h
 }
@@ -198,10 +198,10 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
         let button = middle("layout");
         h.cx.simulate_mouse_move(button, None, Modifiers::none());
         h.settle();
-        assert!(h.read(|r| r.shell.menus.layouts_open()), "it opens under the pointer");
+        assert!(h.read(|r| r.viewer.controls.layouts), "it opens under the pointer");
         h.click(row);
         assert_eq!(
-            h.read(|r| (r.viewer.panes.len(), r.viewer.panes.split_side(), r.shell.menus.layouts_open())),
+            h.read(|r| (r.viewer.panes.len(), r.viewer.panes.split_side(), r.viewer.controls.layouts)),
             (panes, side, false),
             "{row}"
         );
@@ -222,14 +222,14 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
 fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.cx.simulate_resize(gpui::size(px(560.0), px(700.0)));
-    h.update(|r, _| r.set_focus(1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     over_pane(&mut h, 1);
     let before = h.read(|r| (r.viewer.panes[0].current(), r.viewer.panes[1].current(), r.viewer.panes.sync_view()));
     assert!(drawn_bounds("split-sync").is_none(), "not in the bar");
     h.click("split-more");
     h.click("split-sync");
     assert_eq!(h.read(|r| r.viewer.panes.sync_view()), !before.2);
-    if !h.read(|r| r.shell.menus.more_open()) {
+    if !h.read(|r| r.viewer.controls.more) {
         h.click("split-more");
     }
     h.click("split-pip");

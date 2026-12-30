@@ -170,7 +170,7 @@ impl PipView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_, _, app| {
                         rosier.update(app, |this, cx| {
-                            this.aim_pip(k, cx);
+                            this.viewer.aim_pip(&mut this.base, k, cx);
                         });
                     })
                     .child((k + 1).to_string())
@@ -240,7 +240,7 @@ impl PipView {
             window.remove_window();
             return;
         }
-        self.rosier.update(cx, |r, cx| r.pip_key(&key, cx));
+        self.rosier.update(cx, |r, cx| r.viewer.hand_of(&mut r.base, r.viewer.panes.focused()).key(&key, cx));
     }
 }
 
@@ -253,7 +253,7 @@ impl Render for PipView {
             r.viewer.panes.play_frames(window);
             // The main window does it while it shows the panes too.
             if r.base.screen != crate::app::Screen::Split {
-                r.glide_with(window, cx);
+                r.viewer.glide_with(&mut r.base, window, cx);
             }
         });
         let r = self.rosier.read(cx);
@@ -266,7 +266,7 @@ impl Render for PipView {
         // video frame that waited for one to be drawn goes up from here.
         let waiting: Vec<u64> = r.viewer.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
         for generation in waiting {
-            Rosier::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
+            crate::viewer::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
         }
 
         let show_bar = self.hovered && self.moved_at.elapsed() < controls_idle();
@@ -639,34 +639,6 @@ fn pin_on_kde(title: &'static str, on: bool) {
             let _ = call(&format!("/Scripting/Script{id}"), "org.kde.kwin.Script.run", &[]);
         }
     });
-}
-
-impl Rosier {
-    /// Handles a key pressed in the picture in picture window. Returns whether
-    /// the key did something.
-    ///
-    /// Space plays or pauses the focused pane, Left and Right step it (the
-    /// other way in a book read right to left).
-    pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let ix = self.viewer.panes.focused();
-        if ix >= self.viewer.panes.len() {
-            return false;
-        }
-        match key {
-            // An empty pane plays nothing, nor what is chosen for it next.
-            "space" if self.viewer.panes[ix].current().is_none() => return false,
-            "space" => self.viewer.panes.focused_pane_mut().play_pause(),
-            "right" => {
-                self.viewer.stepper_of(&mut self.base, ix).sideways(true, cx);
-            }
-            "left" => {
-                self.viewer.stepper_of(&mut self.base, ix).sideways(false, cx);
-            }
-            _ => return false,
-        }
-        cx.notify();
-        true
-    }
 }
 
 #[cfg(test)]

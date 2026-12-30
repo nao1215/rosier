@@ -4,13 +4,14 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{Library, Scope};
 use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
+use crate::viewer::Viewer;
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
     /// pane now shows another file.
     ///
@@ -49,7 +50,7 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
         p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
     }
@@ -169,7 +170,7 @@ impl Rosier {
             self.viewer.count_slides_anew(&mut self.base);
             self.base.screen = Screen::Split;
         }
-        self.set_focus(ix);
+        self.viewer.set_focus(&mut self.base, ix);
         self.viewer.resume_videos(self.shell.lock.is_locked());
         self.viewer.opener_of(&mut self.base, ix).load(cx);
         // The others too, not shown since rosier started in the library.

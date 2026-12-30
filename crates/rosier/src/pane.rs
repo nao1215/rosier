@@ -179,7 +179,7 @@ pub struct State {
     /// place, and goes back to its own when there are more again.
     pub place: usize,
     /// The histogram and clipping overlay of `frame`, while the info panel
-    /// or the overlay is on (see `Rosier::refresh_tones`).
+    /// or the overlay is on (see `Details::refresh_tones`).
     pub tones: Option<Tones>,
     /// The sharp pictures made for those above and the one on screen.
     pub crisps: Vec<Crisp>,
@@ -271,7 +271,7 @@ impl Pane {
     }
 
     /// The generation to put the waiting video frame up for, once the one
-    /// before is drawn (see `Rosier::show_waiting_frame`).
+    /// before is drawn (see `Panes::show_waiting_frame`).
     pub fn frame_to_put_up(&self) -> Option<u64> {
         self.screen.next_frame.is_due().then_some(self.generation)
     }

@@ -250,7 +250,7 @@ impl SettingsWindow {
                 .p_1()
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                     // Its button too: that press only closes it.
-                    this.keep_from_tiles(ev, cx);
+                    crate::app::keep_from_tiles(ev, cx);
                     this.shell.close_list(cx);
                 }))
                 .child(rows(cx).flex().flex_col());

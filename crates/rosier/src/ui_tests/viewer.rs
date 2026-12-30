@@ -211,10 +211,10 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].view.rect);
     h.cx.simulate_mouse_move(point(px(x0 + w / 4.0), px(y0 + ph / 2.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.controls_visible(0)));
+    assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)));
     h.keys("i");
     assert_eq!(h.read(|r| r.viewer.controls.pane()), Some(0));
-    assert!(h.read(|r| r.controls_visible(0)));
+    assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)));
 }
 
 /// A step in a list of one picture leaves it alone, as it has nowhere to go. It
@@ -292,7 +292,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.viewer.controls.open_menu(0, PaneMenu::More);
         cx.notify();
     });
@@ -396,10 +396,10 @@ fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.controls_visible(0)), "the pointer just moved");
+    assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)), "the pointer just moved");
     h.update(|r, cx| r.viewer.controls.rest_pointer(cx));
     h.settle();
-    assert!(!h.read(|r| r.controls_visible(0)));
+    assert!(!h.read(|r| r.viewer.controls_visible(&r.base, 0)));
     assert!(!h.read(|r| r.viewer.controls.shown()));
 }
 
@@ -419,7 +419,7 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
             cx.notify();
         });
         h.settle();
-        h.read(|r| r.controls_visible(0))
+        h.read(|r| r.viewer.controls_visible(&r.base, 0))
     };
     // Over the picture first: the bar comes up, then the pointer goes onto
     // it (16 px off the bottom, 48 px tall), low enough to miss the star in
@@ -1216,7 +1216,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     // The top bar's "…" in a window made wide, and menus of the viewer once
     // the library shows.
     h.update(|r, cx| {
-        r.shell.menus.open_more();
+        r.viewer.controls.more = true;
         cx.notify();
     });
     h.settle();
@@ -1233,7 +1233,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
             r.viewer.controls.open_menu(0, menu);
-            r.on_video(r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
+            r.viewer.on_video(&mut r.base, r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
             assert_eq!(r.viewer.controls.menu(), None);
         });
     }
@@ -1242,7 +1242,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
         r.viewer.controls.set_volume(Some(0));
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Volume(0)));
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
+        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
         assert!(
             r.viewer.controls.menu().is_none()
                 && r.viewer.controls.volume().is_none()
@@ -1267,7 +1267,7 @@ fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
     assert_eq!(title.as_deref(), Some("img_1.jpg"));
     assert!(window.starts_with("img_1.jpg — ") && window.ends_with(" — Rosier"), "{window}");
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         cx.notify();
     });
     h.settle();
@@ -1451,7 +1451,7 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
             .is_some()
     );
     h.keys("i");
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     let behind = |h: &mut Harness| {
         let state = |p: &crate::pane::Pane| {
             (
@@ -1585,14 +1585,14 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0) && h.wait_frame(1));
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Stretch, cx);
         r.viewer.share_settings(&mut r.base, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[1].view.fit), Fit::Stretch, "shared");
     h.update(|r, cx| {
         r.viewer.sight_of(&mut r.base, 0).toggle_actual_size(cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.viewer.panes[1].state_mut().play.volume = 40.0;
         r.viewer.share_settings(&mut r.base, cx);
     });

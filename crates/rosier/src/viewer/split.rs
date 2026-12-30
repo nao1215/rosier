@@ -6,7 +6,7 @@ use std::path::Path;
 use gpui::Context;
 
 use super::Panes;
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Pane, PanePreferences};
@@ -150,7 +150,7 @@ impl SetAside {
 
 impl Panes {
     /// Goes down to `n` panes. The others are set aside.
-    fn shrink(&mut self, base: &mut crate::app::Base, n: usize, cx: &mut Context<Rosier>) {
+    fn shrink(&mut self, base: &mut Base, n: usize, cx: &mut Context<Rosier>) {
         for p in self.list.split_off(n.min(self.list.len())) {
             let place = p.place;
             self.put_aside(base, p, place, cx);
@@ -161,7 +161,7 @@ impl Panes {
     ///
     /// Each pane goes to its own place (the one looked at alone stood in the
     /// first). The free places take the pane set aside there, or an empty one.
-    fn grow(&mut self, n: usize, base: &crate::app::Base) {
+    fn grow(&mut self, n: usize, base: &Base) {
         let mut slots: Vec<Option<Pane>> = (0..n).map(|_| None).collect();
         let (home, away): (Vec<_>, Vec<_>) = std::mem::take(&mut self.list).into_iter().partition(|p| p.place < n);
         for p in home {
@@ -190,7 +190,7 @@ impl Panes {
     }
 
     /// Sets all of them aside for pictures of the board, with an empty one in their place.
-    fn lend(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) -> Lent {
+    fn lend(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> Lent {
         self.set_aside = std::mem::take(&mut self.set_aside).into_iter().map(|(k, a)| (k + LENT, a)).collect();
         let mut panes = Vec::new();
         for p in std::mem::take(&mut self.list) {
@@ -212,7 +212,7 @@ impl Panes {
     }
 
     /// Puts them back as they were when they were lent, but for the chosen one.
-    fn take_back(&mut self, lent: Lent, base: &crate::app::Base) {
+    fn take_back(&mut self, lent: Lent, base: &Base) {
         self.list = Vec::new();
         for (place, preferences) in lent.panes {
             let pane = match self.set_aside.remove(&(place + LENT)) {
@@ -230,7 +230,7 @@ impl Panes {
     }
 
     /// Closes pane `p` and keeps it as number `key` of those set aside.
-    fn put_aside(&mut self, base: &mut crate::app::Base, mut p: Pane, key: usize, cx: &mut Context<Rosier>) {
+    fn put_aside(&mut self, base: &mut Base, mut p: Pane, key: usize, cx: &mut Context<Rosier>) {
         p.drop_every_image(cx);
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
@@ -259,9 +259,9 @@ impl Rosier {
             self.viewer.panes.swap(0, f);
             self.forget_over_panes();
             self.base.ingest.first_is_now(f);
-            self.set_focus(0);
+            self.viewer.set_focus(&mut self.base, 0);
         }
-        self.close_over_panes(|ix| ix >= n);
+        self.viewer.close_over_panes(&mut self.base, |ix| ix >= n);
         self.viewer.picking_for.take_if(|ix| *ix >= n);
         self.viewer.controls.pane.take_if(|ix| *ix >= n);
         self.viewer.controls.interval.take_if(|(ix, _, _)| *ix >= n);
@@ -277,11 +277,11 @@ impl Rosier {
             self.more_panes(n);
         }
         if self.viewer.panes.focused >= n {
-            self.set_focus(0);
+            self.viewer.set_focus(&mut self.base, 0);
         }
         // Point at the first empty pane so the next pick fills it.
         if let Some(empty) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
-            self.set_focus(empty);
+            self.viewer.set_focus(&mut self.base, empty);
         }
         self.keep_what_opened();
         self.show_panes(cx);
@@ -299,7 +299,7 @@ impl Rosier {
         }
         self.base.ingest.forget_given();
         let lent = self.viewer.panes.lend(&mut self.base, cx);
-        self.set_focus(0);
+        self.viewer.set_focus(&mut self.base, 0);
         lent
     }
 
@@ -310,7 +310,7 @@ impl Rosier {
         self.viewer.stop_picking();
         self.base.ingest.forget_given();
         self.viewer.panes.empty_lent(cx);
-        self.set_focus(0);
+        self.viewer.set_focus(&mut self.base, 0);
     }
 
     /// Puts the panes back as they were when they were lent.
@@ -318,7 +318,7 @@ impl Rosier {
         self.empty_lent_panes(cx);
         let focused = lent.focused;
         self.viewer.panes.take_back(lent, &self.base);
-        self.set_focus(focused.min(self.viewer.panes.len() - 1));
+        self.viewer.set_focus(&mut self.base, focused.min(self.viewer.panes.len() - 1));
     }
 
     /// Lets go of what the panes had before they were lent, as something else was
@@ -344,7 +344,7 @@ impl Rosier {
             && ix != self.viewer.panes.focused
         {
             self.forget_over_panes();
-            self.set_focus(ix);
+            self.viewer.set_focus(&mut self.base, ix);
         }
     }
 }

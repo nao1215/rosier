@@ -10,11 +10,11 @@ use std::path::Path;
 
 use gpui::Context;
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::library::Library;
 use crate::pane::{BackAt, Pane, Step};
 use crate::prefs::PlayOrder;
-use crate::viewer::Slider;
+use crate::viewer::{Slider, Viewer};
 use rosier_media::video::INTO_CHAPTER;
 
 /// How long before a scene ends the next one is opened, in seconds.
@@ -54,7 +54,7 @@ pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Opens the scene that comes next in each pane, a little before it does.
     pub(crate) fn open_scenes_ahead(&mut self, lib: &Library) {
         for pane in self.panes.iter_mut() {
@@ -79,9 +79,9 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
-    pub(crate) fn keep_scenes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn keep_scenes(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         for ix in 0..self.panes.len() {
             let pane = &mut self.panes[ix];
             let before = pane.play.reel.as_ref().map(|playing| playing.reel.len());
@@ -91,7 +91,7 @@ impl crate::viewer::Viewer {
                 && pane.play.seek_preview.at.is_some()
             {
                 let f = pane.play.seek_preview.at;
-                self.hover_seek(base, ix, f, cx);
+                self.film_of(base, ix).hover_seek(f, cx);
             }
         }
     }
@@ -116,10 +116,10 @@ impl Rosier {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Goes where the seek bar was left in another scene. While it is held only the
     /// frame there shows, as each scene passed over would be opened.
-    pub(crate) fn settle_scenes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn settle_scenes(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         for ix in 0..self.panes.len() {
             if self.controls.slider == Some(Slider::Seek(ix)) {
                 continue;

@@ -362,7 +362,7 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.viewer.opener_of(&mut r.base, 1).load(cx);
         assert_ne!(old, r.viewer.panes[1].generation);
-        assert!(!r.on_video(old, rosier_media::video::Msg::Failed, cx));
+        assert!(!r.viewer.on_video(&mut r.base, old, rosier_media::video::Msg::Failed, cx));
         assert!(r.viewer.panes[1].notes.error.is_none());
     });
 }

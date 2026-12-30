@@ -370,9 +370,9 @@ impl Opener<'_> {
                         // Same item: keep the generation, show it now.
                         this.viewer.reader_of(&mut this.base, ix).open(entry_ix);
                         this.viewer.reader_of(&mut this.base, ix).show(cx);
-                        this.read_contents(path.clone(), pages.clone(), cx);
+                        super::pages::read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
-                            this.read_wide_pages(path, pages, known, cx);
+                            super::pages::read_wide_pages(path, pages, known, cx);
                         }
                     }
                     Err(_) => p.notes_mut().fail(cannot_open(&path)),
@@ -592,8 +592,8 @@ impl Opener<'_> {
                 let of = entry.clone();
                 pane.start_video(video, entry, hidden, self.base.lib.loop_of(entry_ix));
                 clear_image(pane.play_mut().seek_preview_mut().image.take().map(|v| v.1), cx);
-                jobs::listen(cx, rx, move |this, msg, cx| this.on_video(generation, msg, cx));
-                self.viewer.know_a_growing_file(self.ix, of, cx);
+                jobs::listen(cx, rx, move |this, msg, cx| this.viewer.on_video(&mut this.base, generation, msg, cx));
+                self.viewer.follower_of(self.base, self.ix).know_a_growing_file(of, cx);
             }
             Err(_) => {
                 let path = entry.path;

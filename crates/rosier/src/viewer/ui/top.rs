@@ -5,12 +5,13 @@ use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::info::i18n_count;
 use super::menus::{book_menu_el, fit_menu_el};
-use crate::app::{PaneMenu, Rosier};
+use crate::app::{Base, PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::boards::Boards;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon};
+use crate::viewer::Viewer;
 
 /// The bar of a `corner`, known to the tests as `name`.
 fn corner_bar(name: &'static str) -> gpui::Div {
@@ -78,31 +79,31 @@ impl Rosier {
         };
         // Narrow, they go into a "…" menu instead of away.
         let (view_settings, more) = if narrow {
-            let mut more = self.view_settings(tix, cx);
+            let mut more = super::controls::view_settings(&self.viewer, tix, cx);
             if self.viewer.panes.len() > 1 {
                 more.push(sync_btn(cx));
             }
             more.push(pip_btn(cx));
             (Vec::new(), more)
         } else {
-            (self.view_settings(tix, cx), Vec::new())
+            (super::controls::view_settings(&self.viewer, tix, cx), Vec::new())
         };
         let more_btn = narrow.then(|| {
             button("split-more")
                 .tooltip(crate::ui::tip(t("tip.more")))
-                .when(self.shell.menus.more_open(), |d| d.bg(theme::raised_hover()))
+                .when(self.viewer.controls.more, |d| d.bg(theme::raised_hover()))
                 .child(icon(
                     Icon::More,
                     16.0,
-                    if self.shell.menus.more_open() { theme::accent() } else { theme::text_dim() },
+                    if self.viewer.controls.more { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                    this.viewer.controls.close_menu_if(|_, menu| menu.below_top_bar());
-                    this.shell.menus.toggle_more(ev);
+                    let closed = this.base.input.click_closed(ev, "top-more");
+                    this.viewer.controls.toggle_more(closed);
                     cx.notify();
                 }))
         });
-        let more_menu = (narrow && self.shell.menus.more_open()).then(|| {
+        let more_menu = (narrow && self.viewer.controls.more).then(|| {
             crate::ui::menu_surface()
                 .id("top-more")
                 .floats_as(|| "top-more".into())
@@ -116,8 +117,8 @@ impl Rosier {
                 .gap_1()
                 .children(more)
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                    this.shell.menus.menu_closed_by(ev, "top-more");
-                    this.shell.menus.close_top_more();
+                    this.base.input.menu_closed_by(ev, "top-more");
+                    this.viewer.controls.more = false;
                     cx.notify();
                 }))
         });
@@ -130,7 +131,7 @@ impl Rosier {
             .gap_2()
             .h(px(theme::TOOLBAR_H - 8.0))
             .px_2()
-            .child(self.layout_button(cx))
+            .child(layout_button(&self.viewer, cx))
             .child(self.board_buttons(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
@@ -162,9 +163,9 @@ impl Rosier {
                     .relative()
                     .when(
                         !self.viewer.controls.shown
-                            && !self.shell.menus.more_open()
+                            && !self.viewer.controls.more
                             && !self.viewer.controls.menu().is_some_and(|(_, menu)| menu.below_top_bar())
-                            && !self.shell.menus.layouts_open(),
+                            && !self.viewer.controls.layouts,
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
@@ -176,67 +177,8 @@ impl Rosier {
                     .children(more_menu),
             )
             .children(self.boards.board_bar(cx))
-            .children(self.details_bar(tix, cx))
-            .child(self.library_bar(narrow, cx))
-    }
-
-    /// A place at the top for a bar of its own, seen while the controls or the
-    /// layouts show, or `stays`, and under the pointer.
-    fn corner(&self, stays: bool) -> gpui::Div {
-        div()
-            .absolute()
-            .top(px(theme::GUTTER))
-            .when(!self.viewer.controls.shown && !self.shell.menus.layouts_open() && !stays, |d| {
-                d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-            })
-    }
-
-    /// The button of the file's details, apart at the right. The panel opens below
-    /// it. Private mode shows its eye there too, for videos as well.
-    fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let picture = self.viewer.panes[tix].play.video.is_none() && self.viewer.panes[tix].current().is_some();
-        (picture || self.base.saver.private()).then(|| {
-            self.corner(self.viewer.details.show_info).right(px(theme::GUTTER)).child(
-                corner_bar("private-bar")
-                    // Private mode: nothing watched here is kept.
-                    .when(self.base.saver.private(), |d| {
-                        d.child(
-                            div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
-                                Icon::EyeOff,
-                                16.0,
-                                theme::accent(),
-                            )),
-                        )
-                    })
-                    .when(picture, |d| {
-                        d.child(
-                            button("split-info")
-                                .tooltip(crate::ui::tip(t("help.info")))
-                                .child(icon(
-                                    Icon::Info,
-                                    16.0,
-                                    if self.viewer.details.show_info { theme::accent() } else { theme::text_dim() },
-                                ))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
-                                })),
-                        )
-                    }),
-            )
-        })
-    }
-
-    /// The way back to the library, apart from the settings at the left.
-    fn library_bar(&self, narrow: bool, cx: &mut Context<Self>) -> gpui::Div {
-        self.corner(false).left(px(theme::GUTTER)).child(
-            corner_bar("details-bar").child(
-                button("split-back")
-                    .tooltip(crate::ui::tip(t("tool.view.grid")))
-                    .child(icon(Icon::Grid, 16.0, theme::text_dim()))
-                    .when(!narrow, |d| d.child(t("tool.view.grid")))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
-            ),
-        )
+            .children(details_bar(&self.viewer, &self.base, tix, cx))
+            .child(library_bar(&self.viewer, narrow, cx))
     }
 
     /// The board, one press away from what is on screen. The plus puts that on it, of
@@ -264,116 +206,165 @@ impl Rosier {
                     .on_click(cx.listener(|this, _, _, cx| this.panes_to_board(cx))),
             )
     }
+}
 
-    /// The layout button of the top bar. It shows the current layout's icon,
-    /// and under the pointer the four layouts open below it.
-    fn layout_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let layouts = [
-            (1usize, false, Icon::Split1, "tip.split1"),
-            (2, false, Icon::Split2v, "tip.split2stacked"),
-            (2, true, Icon::Split2, "tip.split2side"),
-            (4, false, Icon::Split4, "tip.split4"),
-        ];
-        let now = layouts
-            .iter()
-            .find(|(n, side, _, _)| self.viewer.panes.len() == *n && (*n != 2 || self.viewer.panes.split_side == *side))
-            .map_or(Icon::Split1, |l| l.2);
-        // Panes that take each other's settings, under the layouts with more
-        // than one.
-        let on = self.viewer.panes.sync_settings;
-        let sync = (self.viewer.panes.len() > 1).then(|| {
-            div()
-                .id("sync-settings")
-                .mt_1()
-                .pt_1()
-                .border_t_1()
-                .border_color(theme::line())
-                .child(
-                    crate::viewer::ui::menus::drawn_menu_row(
-                        "sync-settings-row".into(),
-                        Icon::Link,
-                        "layout.syncsettings",
-                        on,
-                    )
-                    .child(crate::ui::keycap("E"))
-                    .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_settings(&mut this.base, cx))),
-                )
-                .into_any_element()
-        });
-        let menu = self.shell.menus.layouts_open().then(|| {
-            div()
-                .id("layout-menu")
-                .floats_as(|| "layout-menu".into())
-                // The panes under it must not see the pointer, which would
-                // close it (see pointer_moved).
-                .occlude()
-                .absolute()
-                // Right below the button, its top padding bridging the gap:
-                // the pointer never crosses a pane on its way down.
-                .top_full()
-                .left(px(-8.0))
-                .pt(px(12.0))
-                .child(
-                    crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
-                        layouts
-                            .into_iter()
-                            .enumerate()
-                            .map(|(k, (n, side, ic, tip))| {
-                                let active =
-                                    self.viewer.panes.len() == n && (n != 2 || self.viewer.panes.split_side == side);
-                                crate::ui::identified(("layout", k))
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .h(px(theme::ROW_H))
-                                    .rounded(px(theme::RADIUS))
-                                    .cursor_pointer()
-                                    .text_sm()
-                                    .text_color(if active { theme::text() } else { theme::text_dim() })
-                                    .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
-                                    .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
-                                    .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
-                                    .child(t(tip))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.viewer.panes.put_side_by_side(side);
-                                        this.shell.menus.close_layouts();
-                                        this.set_split(n, cx);
-                                    }))
-                                    .into_any_element()
-                            })
-                            .chain(sync),
-                    ),
-                )
-        });
-        div()
-            .id("layout-wrap")
-            .relative()
-            .occlude()
-            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-            // Opens under the pointer; moving on over a pane closes it.
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if *hovered && !this.shell.menus.layouts_open() {
-                    this.shell.menus.open_layouts();
-                    cx.notify();
-                }
-            }))
-            .child(
-                button("layout")
-                    // A pen that is not felt before it touches has no pointer over it.
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.shell.menus.open_layouts();
-                        cx.notify();
-                    }))
-                    .child(icon(
-                        now,
+/// A place at the top for a bar of its own, seen while the controls or the
+/// layouts show, or `stays`, and under the pointer.
+fn corner(viewer: &Viewer, stays: bool) -> gpui::Div {
+    div().absolute().top(px(theme::GUTTER)).when(!viewer.controls.shown && !viewer.controls.layouts && !stays, |d| {
+        d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+    })
+}
+
+/// The button of the file's details, apart at the right. The panel opens below
+/// it. Private mode shows its eye there too, for videos as well.
+fn details_bar(viewer: &Viewer, base: &Base, tix: usize, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+    let picture = viewer.panes[tix].play.video.is_none() && viewer.panes[tix].current().is_some();
+    (picture || base.saver.private()).then(|| {
+        corner(viewer, viewer.details.show_info).right(px(theme::GUTTER)).child(
+            corner_bar("private-bar")
+                // Private mode: nothing watched here is kept.
+                .when(base.saver.private(), |d| {
+                    d.child(div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
+                        Icon::EyeOff,
                         16.0,
-                        if on && self.viewer.panes.len() > 1 { theme::accent() } else { theme::text() },
-                    ))
-                    .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
+                        theme::accent(),
+                    )))
+                })
+                .when(picture, |d| {
+                    d.child(
+                        button("split-info")
+                            .tooltip(crate::ui::tip(t("help.info")))
+                            .child(icon(
+                                Icon::Info,
+                                16.0,
+                                if viewer.details.show_info { theme::accent() } else { theme::text_dim() },
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
+                            })),
+                    )
+                }),
+        )
+    })
+}
+
+/// The way back to the library, apart from the settings at the left.
+fn library_bar(viewer: &Viewer, narrow: bool, cx: &mut Context<Rosier>) -> gpui::Div {
+    corner(viewer, false).left(px(theme::GUTTER)).child(
+        corner_bar("details-bar").child(
+            button("split-back")
+                .tooltip(crate::ui::tip(t("tool.view.grid")))
+                .child(icon(Icon::Grid, 16.0, theme::text_dim()))
+                .when(!narrow, |d| d.child(t("tool.view.grid")))
+                .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
+        ),
+    )
+}
+
+/// The layout button of the top bar. It shows the current layout's icon,
+/// and under the pointer the four layouts open below it.
+fn layout_button(viewer: &Viewer, cx: &mut Context<Rosier>) -> AnyElement {
+    let layouts = [
+        (1usize, false, Icon::Split1, "tip.split1"),
+        (2, false, Icon::Split2v, "tip.split2stacked"),
+        (2, true, Icon::Split2, "tip.split2side"),
+        (4, false, Icon::Split4, "tip.split4"),
+    ];
+    let now = layouts
+        .iter()
+        .find(|(n, side, _, _)| viewer.panes.len() == *n && (*n != 2 || viewer.panes.split_side == *side))
+        .map_or(Icon::Split1, |l| l.2);
+    // Panes that take each other's settings, under the layouts with more
+    // than one.
+    let on = viewer.panes.sync_settings;
+    let sync = (viewer.panes.len() > 1).then(|| {
+        div()
+            .id("sync-settings")
+            .mt_1()
+            .pt_1()
+            .border_t_1()
+            .border_color(theme::line())
+            .child(
+                crate::viewer::ui::menus::drawn_menu_row(
+                    "sync-settings-row".into(),
+                    Icon::Link,
+                    "layout.syncsettings",
+                    on,
+                )
+                .child(crate::ui::keycap("E"))
+                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_settings(&mut this.base, cx))),
             )
-            .children(menu)
             .into_any_element()
-    }
+    });
+    let menu = viewer.controls.layouts.then(|| {
+        div()
+            .id("layout-menu")
+            .floats_as(|| "layout-menu".into())
+            // The panes under it must not see the pointer, which would
+            // close it (see pointer_moved).
+            .occlude()
+            .absolute()
+            // Right below the button, its top padding bridging the gap:
+            // the pointer never crosses a pane on its way down.
+            .top_full()
+            .left(px(-8.0))
+            .pt(px(12.0))
+            .child(
+                crate::ui::menu_surface().w(px(220.0)).p_1().flex().flex_col().children(
+                    layouts
+                        .into_iter()
+                        .enumerate()
+                        .map(|(k, (n, side, ic, tip))| {
+                            let active = viewer.panes.len() == n && (n != 2 || viewer.panes.split_side == side);
+                            crate::ui::identified(("layout", k))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .h(px(theme::ROW_H))
+                                .rounded(px(theme::RADIUS))
+                                .cursor_pointer()
+                                .text_sm()
+                                .text_color(if active { theme::text() } else { theme::text_dim() })
+                                .when(active, |d| d.bg(gpui::rgba(0xffffff14)))
+                                .hover(|s| s.bg(gpui::rgba(0xffffff1f)))
+                                .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
+                                .child(t(tip))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.viewer.panes.put_side_by_side(side);
+                                    this.viewer.controls.layouts = false;
+                                    this.set_split(n, cx);
+                                }))
+                                .into_any_element()
+                        })
+                        .chain(sync),
+                ),
+            )
+    });
+    div()
+        .id("layout-wrap")
+        .relative()
+        .occlude()
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        // Opens under the pointer; moving on over a pane closes it.
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if *hovered && !this.viewer.controls.layouts {
+                this.viewer.controls.layouts = true;
+                cx.notify();
+            }
+        }))
+        .child(
+            button("layout")
+                // A pen that is not felt before it touches has no pointer over it.
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.viewer.controls.layouts = true;
+                    cx.notify();
+                }))
+                .child(icon(now, 16.0, if on && viewer.panes.len() > 1 { theme::accent() } else { theme::text() }))
+                .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
+        )
+        .children(menu)
+        .into_any_element()
 }

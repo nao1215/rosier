@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
+use crate::browser::Browser;
 use crate::library::{Library, Scope, SideFolder};
 use crate::theme;
 
@@ -227,7 +228,7 @@ impl Sidebar {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// How many files are hidden, for the row at the foot of the sidebar. None
     /// when it has none and does not list them.
     pub(crate) fn side_hidden_files(&self, lib: &Library) -> Option<usize> {
@@ -239,7 +240,7 @@ impl crate::browser::Browser {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// Whether the library folder `si` has folders in it to list.
     pub(crate) fn source_has_folders(&self, si: usize) -> bool {
         self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
@@ -300,7 +301,7 @@ impl Rosier {
                 open: self.browser.sidebar.open.contains(&f.path),
             }));
         }
-        let tags = self.browser.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
+        let tags = self.base.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
         let hidden = self.browser.side_hidden_files(&self.base.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);
         rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));

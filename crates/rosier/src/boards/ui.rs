@@ -7,8 +7,9 @@
 
 mod bars;
 mod dock;
+pub(crate) use dock::dock;
 use items::{note_says, sticky};
-pub(crate) use tile::{TileDrag, TileGhost};
+pub(crate) use tile::{TileDrag, TileGhost, tile_let_go};
 mod items;
 mod keys;
 mod list;

@@ -10,26 +10,26 @@ mod pictures;
 mod plays;
 mod preview;
 
-impl crate::boards::Boards {
-    fn say_error(&mut self, base: &mut crate::app::Base, e: &anyhow::Error, cx: &mut Context<Rosier>) {
+impl Boards {
+    fn say_error(&mut self, base: &mut Base, e: &anyhow::Error, cx: &mut Context<Rosier>) {
         base.flash_note(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
     }
 
     /// Keeps the note that is written and where the board is looked at, before another board
     /// comes or this one goes.
-    fn flush(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    fn flush(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         self.keep_draft(base, cx);
         self.save_board_view(base);
     }
 
     /// The same as rosier ends, with what was read for the boards so far.
-    pub(crate) fn flush_at_quit(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn flush_at_quit(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         self.keep_what_came(base, cx);
         self.flush(base, cx);
     }
 
     /// Shows board `id`.
-    pub(crate) fn open_board(&mut self, base: &mut crate::app::Base, id: i64, cx: &mut Context<Rosier>) {
+    pub(crate) fn open_board(&mut self, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
         if self.desk.id == Some(id) || self.private() {
             return;
         }
@@ -48,7 +48,7 @@ impl crate::boards::Boards {
         }
     }
 
-    pub(crate) fn new_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn new_board(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
@@ -61,7 +61,7 @@ impl crate::boards::Boards {
 
     /// Deletes the board on screen, and shows the one before it. It can be brought
     /// back for a while. The padlock keeps it.
-    pub(crate) fn delete_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn delete_board(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let Some(id) = self.desk.id.filter(|_| !self.desk.board.locked) else { return };
         self.keep_draft(base, cx);
         self.put_by();
@@ -88,7 +88,7 @@ impl crate::boards::Boards {
         self.board_changed(cx);
     }
 
-    pub(crate) fn bring_board_back(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn bring_board_back(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
@@ -109,7 +109,7 @@ impl crate::boards::Boards {
     /// Does `change` to the board, and saves it when it says that something changed.
     pub(crate) fn change(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         change: impl FnOnce(&mut Boards) -> bool,
         cx: &mut Context<Rosier>,
     ) {
@@ -130,7 +130,7 @@ impl crate::boards::Boards {
 
     /// Puts the note that is being written on the board. All that takes the board or its
     /// window away does it first, so that no text is lost.
-    pub(crate) fn keep_draft(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn keep_draft(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let Some(Draft { id, on, at: (x, y, w, h), color, text, tall }) = self.desk.draft.take() else { return };
         self.change(
             base,
@@ -150,7 +150,7 @@ impl crate::boards::Boards {
     /// A note in both windows.
     /// Says why something was not done, also on the board's own window, as the main one may be
     /// behind it or another app.
-    fn say(&mut self, base: &mut crate::app::Base, key: &'static str, cx: &mut Context<Rosier>) {
+    fn say(&mut self, base: &mut Base, key: &'static str, cx: &mut Context<Rosier>) {
         if let Some(window) = self.stand.window {
             cx.defer(move |app| _ = window.update(app, |board, _, cx| board.say(key, cx)));
         }
@@ -188,7 +188,7 @@ use crate::render_images::{drop_images, render_shown};
 use crate::saver::Order;
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
-pub(crate) use ui::{BoardView, TileDrag, TileGhost};
+pub(crate) use ui::{BoardView, TileDrag, TileGhost, dock, tile_let_go};
 pub(crate) use window::Stand;
 
 /// How long a deleted board can be brought back.
@@ -558,7 +558,7 @@ impl crate::boards::list::Shelf {
     }
 }
 
-impl crate::boards::Boards {
+impl Boards {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
     pub(crate) fn kept_off_board(&self, base: &Base, source: &Source) -> Option<&'static str> {
@@ -587,7 +587,7 @@ impl crate::boards::Boards {
     }
 
     /// Reads the board shown last, or makes the first one.
-    pub(crate) fn have_board(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn have_board(&mut self, base: &mut Base) {
         if self.shelf.loaded {
             return;
         }
@@ -613,7 +613,7 @@ impl crate::boards::Boards {
         }
     }
 
-    fn read_first_board(&mut self, base: &mut crate::app::Base) -> anyhow::Result<()> {
+    fn read_first_board(&mut self, base: &mut Base) -> anyhow::Result<()> {
         let conn = db::open(base.saver.db_path())?;
         // One that was just deleted may still be there.
         self.shelf.list = boards::list(&conn)?.into_iter().filter(|b| !self.shelf.gone.contains(&b.id)).collect();
@@ -625,7 +625,7 @@ impl crate::boards::Boards {
         Ok(())
     }
 
-    pub(crate) fn rename_board(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<Rosier>) {
+    pub(crate) fn rename_board(&mut self, base: &mut Base, name: &str, cx: &mut Context<Rosier>) {
         let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
         let Some(id) = self.desk.id.filter(|_| !name.is_empty()) else { return };
         if let Some(b) = self.shelf.list.iter_mut().find(|b| b.id == id) {
@@ -638,7 +638,7 @@ impl crate::boards::Boards {
 
     /// Has the boards follow files that were renamed. Only private mode's own board takes a
     /// name given in that mode.
-    pub(crate) fn board_follows(&mut self, base: &mut crate::app::Base, renamed: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn board_follows(&mut self, base: &mut Base, renamed: &[(PathBuf, PathBuf)]) {
         if renamed.is_empty() {
             return;
         }
@@ -659,14 +659,14 @@ impl crate::boards::Boards {
         }
     }
 
-    fn save_board(&mut self, base: &mut crate::app::Base) {
+    fn save_board(&mut self, base: &mut Base) {
         self.desk.view_unsaved = false;
         if let Some(id) = self.desk.id {
             self.shelf.save_kept(base, id, Boards::to_keep(&self.desk.board));
         }
     }
 
-    pub(crate) fn save_board_view(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn save_board_view(&mut self, base: &mut Base) {
         if !std::mem::take(&mut self.desk.view_unsaved) {
             return;
         }
@@ -682,7 +682,7 @@ impl crate::boards::Boards {
 
 impl crate::boards::list::Shelf {
     /// Finds where the boards have their folders.
-    fn find_home(&mut self, base: &mut crate::app::Base) {
+    fn find_home(&mut self, base: &mut Base) {
         // `ROSIER_DB` may be a name in the current folder.
         let db = std::path::absolute(base.saver.db_path()).unwrap_or_else(|_| base.saver.db_path().clone());
         self.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));

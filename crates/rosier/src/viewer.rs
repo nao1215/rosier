@@ -45,6 +45,7 @@ pub(crate) use clock::video_moved;
 pub(crate) use controls::PaneMenu;
 pub(crate) use controls::Slider;
 pub(crate) use early::{Early, EarlyPage};
+pub(crate) use frames::show_waiting_frame_later;
 pub(crate) use hide::order_of;
 pub(crate) use load::{Failure, NOTE_TIME, PRESS_HELD, cannot_open, page_long, view_long};
 pub(crate) use panes::Panes;
@@ -81,7 +82,7 @@ pub(crate) struct Viewer {
     early: Option<crate::viewer::Early>,
     /// The first page of the book opened from it, until the book shows.
     early_page: Option<crate::viewer::EarlyPage>,
-    strip: ui::filmstrip::Strip,
+    pub(crate) strip: ui::filmstrip::Filmstrip,
     pub(crate) controls: controls::Controls,
     rng: Rng,
     pub(crate) recent: recent::Recent,

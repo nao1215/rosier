@@ -69,7 +69,7 @@ fn the_undo_button_stays_put_while_the_bars_come_up(cx: &mut TestAppContext) {
     let on_the_way = before.center() - point(px(0.0), px(120.0));
     h.cx.simulate_mouse_move(on_the_way, None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.bar_visible(0)));
+    assert!(h.read(|r| r.viewer.bar_visible(&r.base, 0)));
     assert_eq!(place("undo-hide"), Some(before));
     assert_eq!(place("filmstrip"), None);
     h.cx.simulate_click(before.center(), Modifiers::none());
@@ -328,7 +328,7 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
         r.play_in_pane(0, of[1], cx);
         r.play_in_pane(1, of[0], cx);
         r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     let before = h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(r.viewer.panes[1].generation)).unwrap();
     assert!(
@@ -352,7 +352,7 @@ fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
         r.play_in_pane(0, of[0], cx);
         r.play_in_pane(1, of[2], cx);
         r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     let before = h.read(|r| (r.viewer.panes[1].items.clone(), r.viewer.panes[1].current()));
@@ -378,7 +378,7 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
         r.play_in_pane(0, of[4], cx);
         r.play_in_pane(1, of[0], cx);
         r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).is_some());
     assert!(
@@ -473,7 +473,7 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.play_in_pane(0, a, cx);
         r.play_in_pane(1, b, cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
     });
     assert!(
         h.wait_for(|r| r.viewer.panes[0]
@@ -547,7 +547,7 @@ fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
             r.play_in_pane(ix, a, cx);
             r.viewer.panes[ix].state_mut().list.listed = true;
         }
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     assert!(
         h.wait_for(|r| r

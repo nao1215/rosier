@@ -34,6 +34,7 @@ pub(crate) use busy::report_busy;
 pub(crate) use crate::shell::Over;
 pub(crate) use crate::viewer::PaneMenu;
 pub(crate) use marks::plays_listed;
+pub(crate) use menus::keep_from_tiles;
 
 #[cfg(test)]
 pub(crate) use crate::viewer::video_moved;
@@ -164,6 +165,7 @@ pub(crate) struct Base {
     pub(crate) ingest: Ingest,
     pub(crate) saver: Saver,
     pub(crate) revisions: Revisions,
+    pub(crate) tagging: crate::tagging::Tagging,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
@@ -247,7 +249,7 @@ impl Base {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
@@ -276,7 +278,7 @@ impl Rosier {
         early: Option<crate::viewer::Early>,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::spawn_clock(cx);
+        clock::spawn_clock(cx);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let (pool, thumbs_made) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
         let made = thumbs_made.clone();
@@ -286,7 +288,7 @@ impl Rosier {
             }
             true
         });
-        let marks = Self::start_marks(db_path.clone(), cx);
+        let marks = marks::start_marks(db_path.clone(), cx);
         let lang_system = !crate::dirs::lang_file(&db_path).exists();
         let focus = cx.focus_handle();
         let search =
@@ -305,6 +307,7 @@ impl Rosier {
                 ingest: Ingest::new(),
                 saver: Saver::new(db_path, marks),
                 revisions: Default::default(),
+                tagging: Default::default(),
                 #[cfg(test)]
                 test_recomputed: 0,
                 #[cfg(test)]
@@ -323,7 +326,7 @@ impl Rosier {
                 hold_glides: false,
             },
             boards: Boards::default(),
-            browser: Browser::new(search, crate::browser::Colors::new(Self::start_color_writer(cx))),
+            browser: Browser::new(search, crate::browser::Colors::new(crate::browser::start_color_writer(cx))),
             viewer: Viewer::new(early),
             shell: Shell::new(),
         };
@@ -367,16 +370,6 @@ impl Rosier {
 
     // ---- Split view ------------------------------------------------------
 
-    /// Focuses pane `i`, or the last pane when `i` is past them.
-    ///
-    /// A click or a wheel turn on a pane just removed reaches its old listener,
-    /// as gpui sends mouse events to the frame before.
-    pub(crate) fn set_focus(&mut self, i: usize) {
-        self.viewer.panes.focus(i);
-        let focused = self.viewer.panes.focused();
-        self.close_over_panes(|ix| ix != focused);
-    }
-
     /// Settles what has changed since the last frame, before the window is drawn.
     fn before_drawn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.blur_thumbs(cx);
@@ -387,7 +380,7 @@ impl Rosier {
         self.base.settle_viewer_thumbs(self.base.window.scale(), cx);
         if self.base.screen != Screen::Split {
             self.close_recent(cx);
-            self.viewer.let_go_of_strip();
+            self.viewer.strip.let_go();
         }
         self.viewer.let_go_with_the_window(&mut self.base, window, cx);
         if self.base.window.take_keys_back() {
@@ -444,7 +437,7 @@ impl Rosier {
         // first screen shows, to add folders.
         self.base.screen = self.base.library_screen();
         if self.viewer.pip.is_open() {
-            self.aim_pip_at_waiting(cx);
+            self.viewer.aim_pip_at_waiting(&mut self.base, cx);
         }
         self.viewer.controls.leave_bar();
         cx.notify();
@@ -479,7 +472,7 @@ impl Drop for Rosier {
         }
         self.save_video_places();
         self.save_session();
-        self.browser.tagging.forget_private_sources(&mut self.base);
+        self.base.forget_private_sources();
         self.base.forget_prompts_at_quit();
     }
 }
@@ -587,11 +580,11 @@ impl Render for Rosier {
             }))
             // First, so it hears a press before what the press closes.
             .child(crate::shell::lock_screen::watch_mouse(cx.entity().downgrade()))
-            .child(self.second_press(cx))
+            .child(presses::second_press(cx))
             .child(ui::files_after_a_key())
-            .child(self.side_buttons(cx))
-            .child(self.tile_let_go(cx))
-            .child(self.loupe_follower(cx))
+            .child(crate::keys::side_buttons(cx))
+            .child(crate::boards::tile_let_go(cx))
+            .child(crate::keys::loupe_follower(cx))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                 this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
             }))

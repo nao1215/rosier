@@ -193,7 +193,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
                 p.state_mut().view.px_size =
                     ((p.view.rect.2 / long * 6400.0) as u32, (p.view.rect.3 / long * 6400.0) as u32);
             }
-            r.set_focus(ix);
+            r.viewer.set_focus(&mut r.base, ix);
             cx.notify();
         });
         h.settle();
