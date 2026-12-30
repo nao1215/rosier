@@ -9,7 +9,7 @@ fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut Te
     let mut h = Harness::open(cx, true);
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     let before = h.read(|r| r.viewer.panes[0].items.len());
@@ -33,7 +33,7 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     h.keys("enter");
     h.keys("4");
     assert_eq!(
-        h.read(|r| (r.split(), r.viewer.panes.len(), r.viewer.focused)),
+        h.read(|r| (r.viewer.split(), r.viewer.panes.len(), r.viewer.focused)),
         (4, 4, 1),
         "focus moves to the first empty pane"
     );
@@ -47,11 +47,11 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(h.read(|r| (r.screen, r.viewer.picking_for)), (Screen::Split, None));
     h.keys("2");
-    assert_eq!(h.read(|r| (r.split(), r.viewer.split_side)), (2, false));
+    assert_eq!(h.read(|r| (r.viewer.split(), r.viewer.split_side)), (2, false));
     h.keys("2");
     assert!(h.read(|r| r.viewer.split_side), "2 again turns stacked into side by side");
     h.keys("1");
-    assert_eq!(h.read(|r| (r.split(), r.viewer.panes.len(), r.viewer.focused)), (1, 1, 0));
+    assert_eq!(h.read(|r| (r.viewer.split(), r.viewer.panes.len(), r.viewer.focused)), (1, 1, 0));
 }
 
 #[cfg(feature = "devtools")]
@@ -605,8 +605,8 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.viewer.controls.slider = Some(crate::app::Slider::Seek(1));
         r.set_split(1, cx);
-        r.seek_pane(1, 0.5);
-        r.seek_pane_by(1, 5.0);
+        r.viewer.seek_pane(1, 0.5);
+        r.viewer.seek_pane_by(1, 5.0);
     });
     h.settle();
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());

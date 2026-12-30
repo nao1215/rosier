@@ -9,6 +9,8 @@ use super::playing::ListShown;
 use super::{folder_colors, hide, picks, saved, sidebar, tags, tile_play, tiles};
 use crate::entries::EntryIx;
 use crate::library::{KindFilter, Orientation, Replaced, Scope, SortBy, Subfolders};
+use crate::query::Query;
+use crate::session::Session;
 use crate::{grid, theme};
 
 pub(crate) struct Browser {
@@ -74,6 +76,90 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
+    /// Lists what the last session did, in the same order and size.
+    pub(super) fn restore(&mut self, s: &Session) {
+        self.scope = s.scope.clone();
+        (self.kind, self.orientation) = (s.kind, s.orientation);
+        (self.sort, self.sort_dir) = (s.sort, s.sort_dir);
+        self.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.justified = s.justified;
+        self.sidebar.visible = s.sidebar;
+        self.sidebar.width = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+    }
+
+    /// Changes what is listed, before the list is made again.
+    pub(super) fn list(&mut self, scope: Scope) {
+        self.scope = scope;
+    }
+
+    pub(crate) fn filter_kind(&mut self, kind: KindFilter) {
+        self.kind = kind;
+    }
+
+    pub(crate) fn filter_orientation(&mut self, orientation: Orientation) {
+        self.orientation = orientation;
+    }
+
+    pub(super) fn look_for(&mut self, query: Query) {
+        self.query = query;
+    }
+
+    /// Has the rows built again at the next frame.
+    pub(crate) fn pack_again(&mut self) {
+        self.packing.dirty = true;
+    }
+
+    /// Makes the tiles larger or smaller. The one at the top left stays.
+    pub(crate) fn size_tiles(&mut self, size: f32) {
+        self.anchor_top_left();
+        self.tile_size = size;
+        self.pack_again();
+    }
+
+    /// Puts the frame of the selection on tile `i`. It is `chosen` by the user, or else only
+    /// where Enter or an arrow begins from.
+    pub(super) fn put_frame(&mut self, i: Option<EntryIx>, chosen: bool) {
+        (self.selected, self.selected_first) = (i, !chosen);
+    }
+
+    /// Selects tile `i`, as the user chose it.
+    pub(crate) fn choose(&mut self, i: EntryIx) {
+        self.put_frame(Some(i), true);
+    }
+
+    /// Puts the frame on a tile nobody chose.
+    pub(super) fn start_on(&mut self, i: Option<EntryIx>) {
+        self.put_frame(i, false);
+    }
+
+    /// Keeps the frame on the first tile, which was `was` before others came.
+    pub(super) fn stay_on_first(&mut self, was: Option<EntryIx>) {
+        self.selected = self.shown.first().copied();
+        self.selected_first |= self.selected != was;
+    }
+
+    /// Goes on from the tiles that the files are under now, as those of a burst share one.
+    pub(super) fn follow_stacks(&mut self) {
+        self.selected = self.selected.map(|i| self.stacks.tile_of(i));
+        self.packing.follow(|i| Some(self.stacks.tile_of(i)));
+        self.pack_again();
+        // The list going to its place is no scrolling.
+        self.month_shown.0 = None;
+    }
+
+    pub(crate) fn list_subfolders(&mut self, choice: Subfolders) {
+        self.subfolders = choice;
+    }
+
+    pub(crate) fn deselect(&mut self) {
+        self.selected = None;
+    }
+
+    /// Has the narrowed lists counted again, as the marks of a file changed.
+    pub(crate) fn count_narrowed_again(&mut self) {
+        self.narrowed_stale = true;
+    }
+
     pub(super) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
         Self {
             scope: Scope::All,

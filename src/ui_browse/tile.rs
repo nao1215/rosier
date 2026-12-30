@@ -63,7 +63,7 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
         |this, i, cx| {
             // The heart's tile becomes the selected one, so the keys pressed
             // next (Ctrl+5) act on it too.
-            this.select(i);
+            this.browser.select(i);
             this.toggle_favorite(i, cx);
         },
     ))
@@ -195,7 +195,7 @@ impl Rosier {
         // file, so the listeners look the file up again.
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
         let side = self.browser.cell_w - theme::TILE_GAP;
-        let (tile_w, px_size) = self.tile_size_of(i);
+        let (tile_w, px_size) = self.browser.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
@@ -338,9 +338,8 @@ impl Rosier {
     /// Plays `file` in the pane being picked for, or else in the focused pane.
     fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
         let Some(i) = self.lib.find(file) else { return };
-        self.browser.selected = Some(i);
-        self.browser.selected_first = false;
-        self.browser.sidebar.cursor = None;
+        self.browser.choose(i);
+        self.browser.sidebar.give_keys_back();
         self.open(i, cx);
         cx.notify();
     }

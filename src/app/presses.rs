@@ -58,7 +58,7 @@ impl Rosier {
                 }
                 let dropped = view.update(app, |this, _| {
                     if ev.click_count < 2 {
-                        this.viewer.recent_clicked = None;
+                        this.viewer.forget_recent_click();
                         this.input.pressed_on = Some(this.on_screen());
                     }
                     ev.click_count >= 2

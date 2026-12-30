@@ -265,7 +265,7 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     hold(&mut h, "m");
     assert_ne!(h.read(|r| r.viewer.panes[0].muted), muted);
     hold(&mut h, "2");
-    assert_eq!(h.read(|r| r.split()), 2);
+    assert_eq!(h.read(|r| r.viewer.split()), 2);
     hold(&mut h, "i");
     assert!(h.read(|r| r.viewer.show_info));
 }

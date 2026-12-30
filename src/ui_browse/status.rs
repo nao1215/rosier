@@ -145,7 +145,7 @@ impl Rosier {
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.browser.subfolders != choice {
-                                this.browser.subfolders = choice;
+                                this.browser.list_subfolders(choice);
                                 this.recompute_shown();
                                 cx.notify();
                             }
@@ -192,9 +192,7 @@ impl Rosier {
                 cx,
                 move |this, f| {
                     // Larger or smaller tiles, the one at the top left stays.
-                    this.anchor_top_left();
-                    this.browser.tile_size = theme::TILE_MIN + f as f32 * range;
-                    this.browser.packing.dirty = true;
+                    this.browser.size_tiles(theme::TILE_MIN + f as f32 * range);
                 },
             )))
             .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))

@@ -104,7 +104,7 @@ impl Rosier {
     /// Plays the scenes of the `k`th list, in the pane being picked for or the focused one.
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
-        self.browser.sidebar.cursor = None;
+        self.browser.sidebar.give_keys_back();
         self.scenes.at = Some(k);
         let Some(list) = self.scenes.lists.get(k) else { return };
         let there = |s: &Scene| self.lib.find_id(s.item);

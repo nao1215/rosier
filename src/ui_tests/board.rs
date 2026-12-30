@@ -802,6 +802,31 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     assert_eq!((now.x, now.y, now.w), (items[0].x, items[0].y, items[0].w));
 }
 
+/// The file chosen for a missing one takes its place, though the board went back beside the
+/// library while the chooser was open.
+#[gpui::test]
+fn a_file_is_chosen_while_the_board_moves(cx: &mut TestAppContext) {
+    use crate::app::boards::Shows;
+    let mut b = open(cx);
+    let (file, away) = (b.root().join("Pictures/Out/a.png"), b.root().join("Pictures/away.png"));
+    picture(&file, 400, 300, 1);
+    b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], cx));
+    let shows = |r: &Rosier| r.boards.pictures.get(&1).map(|p| p.shows);
+    assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
+    std::fs::rename(&file, &away).unwrap();
+    b.h.update(|r, cx| r.look_after_board(cx));
+    assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Missing)).then_some(())).is_some());
+    b.click("board-find-1");
+    let Open { mut h, view, board } = b;
+    let was = view.downgrade();
+    drop((view, board));
+    h.update(|r, cx| r.set_board_apart(false, cx));
+    h.settle();
+    was.assert_released();
+    cx.simulate_path_prompt_response(|_| Some(vec![away.clone()]));
+    assert!(h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
+}
+
 /// Of two files chosen one after the other in place of a missing one the last shows, though the
 /// first is read later.
 #[gpui::test]
@@ -1482,7 +1507,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
             let p = &mut r.viewer.panes[0];
             p.order = PlayOrder::InOrder;
             if p.time.0 < 28.0 {
-                r.seek_pane(0, 0.95);
+                r.viewer.seek_pane(0, 0.95);
             }
             r.tick(cx);
         });
@@ -1860,14 +1885,14 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
             h.keys(open);
         }
         h.settle();
-        assert!(h.read(Rosier::dialog_open), "{open}");
+        assert!(h.read(|r| r.shell.dialog_open()), "{open}");
         h.keys("delete z ctrl-a");
         drag_in(&mut h, at, at + point(px(40.0), px(30.0)));
-        if h.read(Rosier::dialog_open) {
+        if h.read(|r| r.shell.dialog_open()) {
             h.keys("escape");
         }
         h.settle();
-        assert!(h.read(|r| !r.dialog_open()), "{open} closes");
+        assert!(h.read(|r| !r.shell.dialog_open()), "{open} closes");
         assert_eq!(items(&mut h), was, "{open}");
         h.cx.simulate_click(at, Modifiers::none());
         h.settle();

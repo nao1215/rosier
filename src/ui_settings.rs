@@ -169,7 +169,7 @@ impl Rosier {
         }
         self.close_menus();
         self.close_loupe(cx);
-        self.shell.show_help = false;
+        self.shell.close_help();
         self.shell.settings_window = Some(SettingsWindow::new());
         cx.notify();
     }
@@ -179,7 +179,7 @@ impl Rosier {
         self.leave_lock_page(cx);
         // The search box of the licenses may have had the keys.
         if let Some(window) = self.shell.settings_window.take() {
-            self.shell.keys_back = true;
+            self.shell.give_keys_back();
             crate::render_images::drop_images(window.samples, cx);
             crate::render_images::drop_images(window.soft.into_iter().collect(), cx);
             crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
@@ -190,8 +190,11 @@ impl Rosier {
     pub(crate) fn show_settings_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.leave_support(cx);
         self.leave_lock_page(cx);
+        if self.shell.settings_window.is_none() {
+            return;
+        }
+        self.shell.give_keys_back();
         let Some(window) = &mut self.shell.settings_window else { return };
-        self.shell.keys_back = true;
         window.page = page;
         window.list = None;
         window.licenses = None;
@@ -202,7 +205,7 @@ impl Rosier {
         match page {
             Page::Support => self.load_support(cx),
             Page::Privacy => {
-                self.shell.password = crate::lock::read_again(&self.saver.db_path, self.shell.password.take());
+                self.shell.read_password_again(&self.saver.db_path);
                 self.load_lock_previews(cx);
                 self.check_lock_picture(cx);
             }
@@ -420,18 +423,9 @@ impl Rosier {
             .on_click(cx.listener(|this, _, _, cx| this.close_settings(cx)))
     }
 
-    /// The part of a page that scrolls when the window is too low for it.
-    fn settings_scroll(&self) -> Stateful<Div> {
-        let area = div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll();
-        match &self.shell.settings_window {
-            Some(window) => area.track_scroll(&window.scroll),
-            None => area,
-        }
-    }
-
     /// `body` with room around it, and a scrollbar once it is too tall.
     fn settings_scrolled(&self, body: Div, cx: &mut Context<Self>) -> Div {
-        let area = self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
+        let area = self.shell.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
         let bar = self.shell.settings_window.as_ref().map(|window| {
             let (at, to) = (window.scroll.clone(), window.scroll.clone());
             let measure = move || {
@@ -655,4 +649,15 @@ fn name_and_about(name: impl Into<SharedString>, about: Option<SharedString>) ->
         .line_height(px(21.0))
         .child(name.into())
         .children(about.map(|about| div().text_xs().line_height(px(18.0)).text_color(theme::text_faint()).child(about)))
+}
+
+impl crate::app::Shell {
+    /// The part of a page that scrolls when the window is too low for it.
+    fn settings_scroll(&self) -> Stateful<Div> {
+        let area = div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll();
+        match &self.settings_window {
+            Some(window) => area.track_scroll(&window.scroll),
+            None => area,
+        }
+    }
 }

@@ -113,7 +113,7 @@ impl Rosier {
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
             let files = self.lib.stand_for(path, 3);
             for &i in &files {
-                self.viewer_thumbs_mut().saw(i);
+                self.pictures.viewer_thumbs_mut().saw(i);
             }
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| self.lib.path(i) == Some(path));
@@ -205,7 +205,7 @@ impl Rosier {
         let items = self.recent_items(&mut row, scale, cx);
         let left = (rw - track.w) / 2.0;
         let name = row.marked().map(|k| self.recent_name(&row, k, left, rw));
-        self.viewer.recent = Some(row);
+        self.viewer.show_recent(row);
         let origin = rx + left;
         let view = div()
             .drawn_as(|| "recent-row".to_string())
@@ -229,7 +229,7 @@ impl Rosier {
                 // It can come up under a resting pointer, as the filmstrip.
                 let x = on.then(|| f32::from(window.mouse_position().x) - origin);
                 if *on {
-                    this.viewer.controls.pane = Some(ix);
+                    this.viewer.controls.over_pane(ix);
                 }
                 this.point_recent(x, false, scale, cx);
             }))
@@ -297,7 +297,7 @@ impl Rosier {
         fans: &mut std::collections::HashMap<std::path::PathBuf, Fan>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let thumbs = self.viewer_thumbs();
+        let thumbs = self.pictures.viewer_thumbs();
         let waits = files.iter().any(|&i| thumbs.get(i).is_none() && !thumbs.failed(i));
         let pictures: Vec<_> = files.iter().filter_map(|&i| thumbs.get(i).cloned()).collect();
         let card = (card_h * scale).round() as u32;
@@ -335,8 +335,8 @@ impl Rosier {
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
-                    this.menu_closed_by(ev, "recent-menu");
-                    this.shell.recent_menu = None;
+                    this.shell.menu_closed_by(ev, "recent-menu");
+                    this.shell.close_recent_menu();
                     cx.notify();
                 }),
             );

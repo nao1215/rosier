@@ -32,6 +32,7 @@ use crate::app::boards::{Boards, Draft, Shows};
 use crate::assets::Icon;
 use crate::board::{CLEAR, Corner, Item, Rect, Source, View};
 use crate::i18n::{t, tf};
+use crate::jobs;
 use crate::search::{SearchEvent, SearchInput};
 use crate::ui::{DrawnAs as _, icon, tip};
 use crate::ui_note::{NoteEvent, NoteInput};
@@ -270,31 +271,26 @@ impl BoardView {
         .detach();
         // Wakes up for the buttons to fade while nothing else redraws, and looks for
         // files that were away.
-        cx.spawn(async move |this, cx| {
-            for k in 1u32.. {
-                cx.background_executor().timer(Duration::from_millis(500)).await;
-                let alive = this.update(cx, |this, cx| {
-                    let sleeps = this.drawn_awake && this.awake.elapsed() >= awake_for();
-                    if this.says.take_if(|(_, at)| at.elapsed() >= awake_for()).is_some() || sleeps {
-                        cx.notify();
-                    }
-                    if this.rosier.update(cx, |r, _| r.look_if_boards_are_saved()) {
-                        cx.notify();
-                    }
-                    // Where it is looked at from is kept soon after it moved.
-                    if k.is_multiple_of(2) && this.drag.is_none() {
-                        this.rosier.update(cx, |r, _| r.save_board_view());
-                    }
-                    if k.is_multiple_of(10) {
-                        this.rosier.update(cx, |r, cx| r.look_after_board(cx));
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
+        const EVERY: Duration = Duration::from_millis(500);
+        let mut k = 0u32;
+        jobs::repeat(cx, EVERY, move |this: &mut Self, cx| {
+            k = k.wrapping_add(1);
+            let sleeps = this.drawn_awake && this.awake.elapsed() >= awake_for();
+            if this.says.take_if(|(_, at)| at.elapsed() >= awake_for()).is_some() || sleeps {
+                cx.notify();
             }
-        })
-        .detach();
+            if this.rosier.update(cx, |r, _| r.look_if_boards_are_saved()) {
+                cx.notify();
+            }
+            // Where it is looked at from is kept soon after it moved.
+            if k.is_multiple_of(2) && this.drag.is_none() {
+                this.rosier.update(cx, |r, _| r.save_board_view());
+            }
+            if k.is_multiple_of(10) {
+                this.rosier.update(cx, |r, cx| r.look_after_board(cx));
+            }
+            Some(EVERY)
+        });
         BoardView {
             rosier,
             docked,
@@ -574,7 +570,7 @@ impl BoardView {
         }
         let scale = window.scale_factor();
         self.revealed = self.rosier.update(cx, |r, cx| {
-            theme::set_light(r.light_scheme(window));
+            theme::set_light(r.window.light_scheme(window));
             let b = &mut r.boards;
             // What was just put there is in view, with all the rest if it was not.
             let show = b.show.take();
@@ -698,11 +694,13 @@ impl Render for BoardView {
             // Beside the library, its window has heard it.
             .when(!self.docked, |d| {
                 d.capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                    this.rosier.update(cx, |r, _| r.key_goes_down(ev));
+                    this.rosier.update(cx, |r, _| r.input.key_goes_down(ev));
                 }))
             })
             .on_key_down(cx.listener(Self::on_key))
-            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.key_went_up())))
+            .on_key_up(
+                cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.input.key_went_up())),
+            )
             .capture_any_mouse_down(self.takes_keys(cx))
             .relative()
             .size_full()

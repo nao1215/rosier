@@ -253,7 +253,7 @@ fn the_bar_for_the_tiles_chosen_is_in_the_middle_of_the_library(cx: &mut TestApp
         h.settle();
         h.settle();
         let (bar, hide) = (bounds("chosen").unwrap(), bounds("chosen-hide").unwrap());
-        let library = h.read(|r| if r.sidebar_drawn() { r.browser.sidebar.shown_width } else { 0.0 });
+        let library = h.read(|r| if r.browser.sidebar_drawn() { r.browser.sidebar.shown_width } else { 0.0 });
         let middle = f32::midpoint(library, w);
         assert!((f32::from(bar.center().x) - middle).abs() < 14.0, "{w} {side}: {bar:?} around {middle}");
         assert!(f32::from(bar.origin.x) >= library && f32::from(hide.right()) <= w, "{w} {side}: {bar:?}");
@@ -327,7 +327,7 @@ fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     h.update(|r, _| r.set_focus(0));
     h.settle();
     h.keys("t down");
-    assert!(h.read(|r| r.pane_tags_open(0)));
+    assert!(h.read(|r| r.browser.pane_tags_open(0)));
     h.update(|r, _| r.set_focus(1));
     h.settle();
     assert!(h.read(|r| r.browser.tagging.open.is_none()));
@@ -356,7 +356,7 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.pane_tags_open(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.pane_tags_open(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| {
         r.viewer.panes[0].shown_at = late;
@@ -379,7 +379,7 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.pane_tags_open(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.pane_tags_open(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| r.tick(cx));
     assert_ne!(h.read(|r| r.viewer.panes[0].pos), at);

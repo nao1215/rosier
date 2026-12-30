@@ -333,6 +333,18 @@ fn from_name(stem: &str) -> Option<Mode> {
     }
 }
 
+/// The size a sphere's view is made at for a pane of `px` physical pixels. That
+/// is the pane's own, up to 2560 across (more is drawn enlarged), and some size
+/// before the pane is laid out.
+pub fn view_size(px: (u32, u32)) -> (u32, u32) {
+    const MAX: u32 = 2560;
+    let (w, h) = if px.0 < 2 || px.1 < 2 { (1280, 720) } else { px };
+    if w <= MAX {
+        return (w, h);
+    }
+    (MAX, (u64::from(h) * u64::from(MAX) / u64::from(w)).max(1) as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

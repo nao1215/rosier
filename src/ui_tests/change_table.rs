@@ -141,7 +141,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         );
         h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
         let c = h.read(|r| r.lib.find(&trip.join("c.jpg"))).unwrap();
-        h.update(|r, _| r.select(c));
+        h.update(|r, _| r.browser.select(c));
         open(&mut h, &trip);
         h.settle();
         h.read(is_of_its_file);

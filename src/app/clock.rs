@@ -8,6 +8,7 @@ use gpui::Context;
 use super::marks::{note_place, plays_listed};
 use super::recent::RecentRow;
 use super::{FULL_KEPT, Rosier, Screen, controls_idle, now_secs, tags};
+use crate::jobs;
 use crate::pane::Pane;
 
 /// Whether a video's place, length or volume moved since the last tick,
@@ -20,15 +21,11 @@ impl Rosier {
     /// Calls `tick` five times a second, to advance image slideshows and
     /// refresh video position and volume for the controls.
     pub(super) fn spawn_clock(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(200)).await;
-                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        const EVERY: Duration = Duration::from_millis(200);
+        jobs::repeat(cx, EVERY, |this: &mut Self, cx| {
+            this.tick(cx);
+            Some(EVERY)
+        });
     }
 
     /// The books the viewer shows.
@@ -52,16 +49,12 @@ impl Rosier {
     /// that does not answer does not hold up the window.
     fn look_for_missed_source(&self, cx: &mut Context<Self>) {
         if let Some(check) = self.ingest.watch.as_ref().and_then(crate::watch::Watch::missed_one_is_back) {
-            cx.spawn(async move |this, cx| {
-                let back = cx.background_executor().spawn(async move { check() }).await;
-                let _ = this.update(cx, |this, cx| {
-                    if back && this.ingest.watch.is_some() {
-                        this.watch_again(cx);
-                        this.rescan(cx);
-                    }
-                });
-            })
-            .detach();
+            jobs::run(cx, async move { check() }, move |this, back, cx| {
+                if back && this.ingest.watch.is_some() {
+                    this.watch_again(cx);
+                    this.rescan(cx);
+                }
+            });
         }
     }
 
@@ -102,25 +95,7 @@ impl Rosier {
                 if video_moved(p.time, (pos, dur), p.volume, vol) {
                     changed = true;
                 }
-                p.time = (pos, dur);
-                if let Some(playing) = &mut p.reel {
-                    playing.is_at(pos);
-                }
-                p.back_at.take_if(|b| b.reached(pos, dur));
-                // The video's own size, not the picture's before it.
-                if let Some(size) = v.source_size().filter(|&s| s != p.full) {
-                    p.full = size;
-                    changed = true;
-                }
-                if let Some(tracks) = v.new_tracks() {
-                    p.tracks = tracks;
-                    changed = true;
-                }
-                if p.chapters.is_empty() {
-                    p.chapters = v.chapters();
-                    changed |= !p.chapters.is_empty();
-                }
-                p.volume = vol;
+                changed |= p.is_at((pos, dur, vol));
                 if self.saver.private {
                     p.video_finished(pos, dur);
                 } else {
@@ -148,7 +123,7 @@ impl Rosier {
         if self.window.ticks.is_multiple_of(150) {
             self.look_for_missed_source(cx);
         }
-        self.note_scroll();
+        self.browser.note_scroll();
         self.turn_tiles(cx);
         let away = self.screen != Screen::Split && self.viewer.pip.is_none();
         for p in self.viewer.panes.iter().filter(|p| p.paused || away) {
@@ -160,11 +135,8 @@ impl Rosier {
             self.used(cx);
         }
         for p in self.viewer.panes.iter_mut().filter(|p| p.sharp.whole.is_some()) {
-            if !away && (p.wants_detail() || p.around.mode.is_some()) {
-                p.sharp.wanted_at = Instant::now();
-            } else if p.sharp.wanted_at.elapsed() >= FULL_KEPT {
-                p.sharp.whole = None;
-            }
+            let wanted = !away && (p.wants_detail() || p.around.mode.is_some());
+            p.sharp.age(wanted, FULL_KEPT);
         }
         self.keep_ready_while_seen(away, cx);
         self.keep_scenes(cx);
@@ -198,13 +170,13 @@ impl Rosier {
         // What is looked at through the magnifier stays, and has its whole
         // time again once the magnifier is gone.
         if let Some(p) = self.viewer.loupe.as_ref().and_then(|l| self.viewer.panes.get_mut(l.pane)) {
-            p.shown_at = Instant::now();
+            p.count_slide_anew();
         }
         // So does the one whose tags are open, which would close with it.
         if let Some(tags::TagsOf::Pane(ix, _)) = &self.browser.tagging.open
             && let Some(p) = self.viewer.panes.get_mut(*ix)
         {
-            p.shown_at = Instant::now();
+            p.count_slide_anew();
         }
         if let Some(generation) = self.browser.tagging.ended.take_if(|_| self.browser.tagging.open.is_none()) {
             self.on_video(generation, crate::video::Msg::Ended, cx);
@@ -213,7 +185,7 @@ impl Rosier {
         let due: Vec<usize> =
             (0..self.viewer.panes.len()).filter(|&i| self.viewer.panes[i].slide_due() && self.mark_ready(i)).collect();
         for i in due {
-            self.viewer.panes[i].auto_step_next = true;
+            self.viewer.panes[i].next_step_is_auto(true);
             self.advance(i, 1, cx);
         }
         if self.viewer.controls.shown && self.viewer.controls.moved_at.elapsed() >= controls_idle() {
@@ -238,7 +210,7 @@ impl Rosier {
                 self.viewer.away_since = None;
                 if since.elapsed() >= FULL_KEPT {
                     for ix in 0..self.viewer.panes.len() {
-                        if self.reads_pages(ix) {
+                        if self.viewer.reads_pages(ix) {
                             self.prefetch_spread(ix, cx);
                         } else {
                             self.prefetch(ix, cx);

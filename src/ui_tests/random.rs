@@ -456,8 +456,9 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
         let comes = !p.opened_private && !r.looking_at(p) && p.error.is_none() && file.exists() && !r.lib.is_hidden(i);
         let page = p.book.as_ref().filter(|b| pages && p.page + 2 < b.len()).map(|_| p.page);
         // Near its end a column of pictures starts at the one its last screen
-        // begins with.
-        let column = p.book.is_none() && p.layout.is_some_and(|l| l.vertical);
+        // begins with. A folder that was made one in another pane is one here too then.
+        let folder = file.parent().and_then(|dir| r.lib.layouts.get(dir));
+        let column = p.book.is_none() && [p.layout.as_ref(), folder].into_iter().flatten().any(|l| l.vertical);
         let list = listed(r, p);
         let plays = !p.paused && p.order != PlayOrder::RepeatOne && r.lib.entries[i].kind == Kind::Video;
         let next = plays.then(|| list.iter().skip_while(|f| **f != file).nth(1).or(list.first()).cloned()).flatten();
@@ -945,7 +946,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         21 => {
             let secs = [-30.0, -1.0, 0.5, 30.0][rng.below(4)];
-            h.update(|r, _| r.seek_pane_by(r.viewer.focused, secs));
+            h.update(|r, _| r.viewer.seek_pane_by(r.viewer.focused, secs));
             format!("seek {secs}")
         }
         22 => {

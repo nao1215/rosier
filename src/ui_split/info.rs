@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, SharedString, div, px};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
+use crate::jobs;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
 
@@ -217,15 +218,11 @@ impl Rosier {
         let at = std::time::Instant::now();
         self.viewer.copied = Some((id, text, at));
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(crate::viewer::NOTE_TIME).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.viewer.copied.take_if(|(_, _, last)| *last == at).is_some() {
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        jobs::later(cx, crate::viewer::NOTE_TIME, move |this, cx| {
+            if this.viewer.copied.take_if(|(_, _, last)| *last == at).is_some() {
+                cx.notify();
+            }
+        });
     }
 
     /// The histogram of the picture on screen, red, green and blue over each

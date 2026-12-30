@@ -20,8 +20,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         // A new pane size (layout or window change) needs a new cut-out
         // for pictures drawn from one.
-        let resized = !p.laid_out || (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
-        (p.rect, p.px_size, p.laid_out) = (rect, phys, true);
+        let resized = p.lay_out(rect, phys);
         if resized {
             // One that fits now is all in view again.
             p.keep_in_view();

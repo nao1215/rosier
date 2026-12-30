@@ -72,7 +72,7 @@ impl Rosier {
     /// open, so one can go back and forth and look.
     fn sharp_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.viewer.panes.get(ix).filter(|p| p.video.is_none())?;
-        let pages = self.reads_pages(ix);
+        let pages = self.viewer.reads_pages(ix);
         let on = if pages { self.settings.sharp_books } else { self.settings.sharp_photos };
         let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
@@ -90,7 +90,7 @@ impl Rosier {
             d.right(px(48.0)).bottom(px(theme::PILL_H + 8.0))
         };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-            this.menu_closed_by(ev, menu.id());
+            this.shell.menu_closed_by(ev, menu.id());
             this.shell.pane_menu.take_if(|open| *open == (ix, menu));
             cx.notify();
         }))
@@ -166,7 +166,7 @@ impl Rosier {
             let on = self.book_shifted(ix);
             drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.shell.pane_menu = None;
+                    this.shell.close_pane_menu();
                     this.shift_pages(ix, cx);
                 },
             ))
@@ -176,7 +176,7 @@ impl Rosier {
         let crop = cur.is_some_and(|l| !l.vertical).then(|| {
             drawn_menu_row(format!("book.crop-{ix}").into(), Icon::PageCrop, "book.crop", self.crops(ix)).on_click(
                 cx.listener(move |this, _, _, cx| {
-                    this.shell.pane_menu = None;
+                    this.shell.close_pane_menu();
                     this.crop_book(ix, cx);
                 }),
             )
@@ -186,7 +186,7 @@ impl Rosier {
         let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
             drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", self.viewer.split_wide)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.pane_menu = None;
+                    this.shell.close_pane_menu();
                     this.toggle_split_wide(cx);
                 }))
         });
@@ -194,7 +194,7 @@ impl Rosier {
             .children(rows.into_iter().map(|(ic, key, on, layout)| {
                 drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.shell.pane_menu = None;
+                        this.shell.close_pane_menu();
                         this.set_layout(ix, layout, cx);
                     },
                 ))
@@ -256,7 +256,7 @@ impl Rosier {
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.pane_menu = None;
+                    this.shell.close_pane_menu();
                     this.go_to_orig_page(ix, page, cx);
                 }))
                 .into_any_element()
@@ -333,7 +333,7 @@ impl Rosier {
                 )
                 .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.pane_menu = None;
+                    this.shell.close_pane_menu();
                     this.go_to_orig_page(ix, page, cx);
                 }))
         });
@@ -364,7 +364,7 @@ impl Rosier {
             .child(icon(mark, 15.0, theme::text_dim()))
             .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.pane_menu = None;
+                this.shell.close_pane_menu();
                 this.toggle_skip(ix, page, cx);
             }));
         self.menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
@@ -380,7 +380,7 @@ impl Rosier {
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.shell.pane_menu = None;
+                        this.shell.close_pane_menu();
                         if let Some(p) = this.viewer.panes.get_mut(ix) {
                             p.set_speed(s);
                         }

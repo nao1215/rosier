@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use super::given::Opening;
 use super::{private, readers, rescan};
+use crate::db::Source;
+use crate::library::Library;
 use crate::session::Session;
 use crate::watch;
 
@@ -38,6 +40,36 @@ pub(crate) struct Ingest {
 }
 
 impl Ingest {
+    /// The database or the folders are being read from now on.
+    pub(super) fn begin_read(&mut self) {
+        self.indexing = true;
+    }
+
+    pub(super) fn end_read(&mut self) {
+        self.indexing = false;
+    }
+
+    /// Looks no longer at files that the library holds itself, which has `sources`.
+    pub(super) fn leave_held_to_library(&mut self, sources: &[Source], hidden: &[PathBuf]) {
+        self.looked = self.looked.without_held(sources, hidden);
+    }
+
+    /// Takes the files that the library has now. The others wait on.
+    pub(super) fn take_ready(&mut self, lib: &Library) -> Vec<Opening> {
+        let (ready, waiting) = std::mem::take(&mut self.opening).into_iter().partition(|o| o.found(lib).is_some());
+        self.opening = waiting;
+        ready
+    }
+
+    pub(super) fn forget_last_session(&mut self) {
+        self.restore = None;
+    }
+
+    /// Says `note` in the status bar until it is closed.
+    pub(crate) fn say(&mut self, note: String) {
+        self.sync_note = Some(note);
+    }
+
     pub(super) fn new() -> Self {
         Self {
             loaded: false,

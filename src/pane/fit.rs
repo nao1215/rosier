@@ -84,6 +84,66 @@ impl Pane {
         self.pan = (0.0, 0.0);
     }
 
+    pub fn set_view(&mut self, (zoom, pan): (f32, (f32, f32))) {
+        (self.zoom, self.pan) = (zoom, pan);
+    }
+
+    pub fn set_fit(&mut self, fit: Fit) {
+        self.fit = fit;
+        self.stretched = None;
+        self.reset_view();
+    }
+
+    /// Notes that it was stretched before it went to actual size.
+    pub fn was_stretched(&mut self) {
+        self.stretched = Some(Fit::Stretch);
+    }
+
+    pub fn toggle_lock_view(&mut self) {
+        self.lock_view = !self.lock_view;
+    }
+
+    /// Takes its place in the window. Returns whether its size is another.
+    pub fn lay_out(&mut self, rect: (f32, f32, f32, f32), px_size: (u32, u32)) -> bool {
+        let resized = !self.laid_out || (self.rect.2, self.rect.3, self.px_size) != (rect.2, rect.3, px_size);
+        (self.rect, self.px_size, self.laid_out) = (rect, px_size, true);
+        resized
+    }
+
+    /// Takes the size it will have, before the viewer is drawn.
+    pub fn foresee(&mut self, (w, h): (f32, f32), px_size: (u32, u32)) {
+        (self.rect, self.px_size) = ((0.0, 0.0, w, h), px_size);
+    }
+
+    /// Begins a drag at `at` in the window, or goes on with it from there.
+    pub fn drag_from(&mut self, at: (f32, f32)) {
+        self.drag = Some(at);
+    }
+
+    pub fn end_drag(&mut self) {
+        self.drag = None;
+    }
+
+    pub fn pan_by(&mut self, dx: f32, dy: f32) {
+        self.pan = (self.pan.0 + dx, self.pan.1 + dy);
+        self.keep_in_view();
+    }
+
+    /// Notes that the picture is decoded again at long side `long`.
+    pub fn expect_long(&mut self, long: u32) {
+        self.decoded_long = long;
+    }
+
+    /// Notes that `frame` is now the whole picture at long side `long`.
+    pub fn is_sharper(&mut self, long: u32) {
+        (self.frame_long, self.partial) = (long, false);
+    }
+
+    /// The sharper decode failed. A later zoom may ask again.
+    pub fn no_sharper(&mut self) {
+        self.decoded_long = self.frame_long;
+    }
+
     /// Takes note that a whole-image decode at long side `need` is wanted, if
     /// it is over 25% larger than the one there. Returns whether it is.
     pub fn request_sharper(&mut self, need: u32) -> bool {

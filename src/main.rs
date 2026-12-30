@@ -46,6 +46,7 @@ mod grid;
 mod heif;
 mod i18n;
 mod icc;
+mod jobs;
 mod jpeg_parts;
 mod jxl;
 mod keys;

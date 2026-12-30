@@ -83,9 +83,9 @@ impl Rosier {
                 None => self.follow_system_language(cx),
             }
         }
-        self.window.scheme_choice = to.light;
+        self.window.choose_scheme(to.light);
         // A picture for the lock screen that is still read is not to come after this.
-        self.shell.lock_pick += 1;
+        self.shell.pick_lock_picture_anew();
         if now.crop_margins != to.crop_margins {
             self.toggle_crop(cx);
         }

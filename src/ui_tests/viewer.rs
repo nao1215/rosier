@@ -753,7 +753,7 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
 fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     let next = h.read(|r| r.viewer.panes[0].items[r.viewer.panes[0].pos + 1]);
@@ -785,7 +785,7 @@ fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
         h.read(|r| r.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
         "the tile after is in another folder"
     );
-    h.update(|r, _| r.select(last_png));
+    h.update(|r, _| r.browser.select(last_png));
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("right");

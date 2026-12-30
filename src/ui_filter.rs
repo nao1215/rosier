@@ -97,7 +97,7 @@ impl Rosier {
             .when(self.shell.filter_menu.is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
             .child(icon(now.face().0, 15.0, color))
             .on_click(cx.listener(move |this, ev, _, cx| {
-                let closed = this.click_closed(ev, id);
+                let closed = this.shell.click_closed(ev, id);
                 let was = this.shell.filter_menu;
                 this.close_menus();
                 this.shell.filter_menu = (was != Some(filter) && !closed).then_some(filter);
@@ -115,8 +115,8 @@ impl Rosier {
                 .flex_col()
                 .keeps_presses()
                 .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-                    this.menu_closed_by(ev, id);
-                    this.shell.filter_menu = None;
+                    this.shell.menu_closed_by(ev, id);
+                    this.shell.close_filter_menu();
                     // The buttons hear it. The other one opens its own menu.
                     if !this.browser.over_filters {
                         this.keep_from_tiles(ev, cx);
@@ -152,10 +152,10 @@ impl Rosier {
             .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 match choice {
-                    Choice::Kind(kind) => this.browser.kind = kind,
-                    Choice::Orientation(orientation) => this.browser.orientation = orientation,
+                    Choice::Kind(kind) => this.browser.filter_kind(kind),
+                    Choice::Orientation(orientation) => this.browser.filter_orientation(orientation),
                 }
-                this.shell.filter_menu = None;
+                this.shell.close_filter_menu();
                 this.filters_changed(cx);
                 cx.notify();
             }))

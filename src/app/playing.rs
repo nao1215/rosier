@@ -38,11 +38,6 @@ impl Rosier {
         })
     }
 
-    /// The pane loading or showing `generation`'s item, wherever it is now.
-    pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
-        self.viewer.panes.iter().position(|p| p.generation == generation)
-    }
-
     /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
     /// pane now shows another file.
     ///
@@ -163,17 +158,9 @@ impl Rosier {
         let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.layouts.get(d)).copied();
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
-            pane.folder_layout = remembered;
+            pane.read_folders_as(remembered);
         }
-        pane.source = Some(source);
-        pane.queue.open(items, pos);
-        pane.listed = own_list;
-        pane.given = is_given;
-        pane.asked = asked;
-        pane.compared = self.viewer.comparing.take();
-        pane.reel = self.scenes.opening.take();
-        let compared_or_scenes = pane.compared.is_some() || pane.reel.is_some();
-        pane.only = if from_grid {
+        let only = if from_grid {
             crate::library::Only {
                 kind: self.browser.kind,
                 orientation: self.browser.orientation,
@@ -182,11 +169,22 @@ impl Rosier {
         } else {
             crate::library::Only::default()
         };
-        pane.forget_begun();
-        pane.jump(pos);
+        let (compared, reel) = (self.viewer.comparing.take(), self.scenes.opening.take());
+        let compared_or_scenes = compared.is_some() || reel.is_some();
+        pane.open(crate::pane::Opened {
+            source,
+            items,
+            pos,
+            listed: own_list,
+            given: is_given,
+            only,
+            asked,
+            compared,
+            reel,
+        });
         // One opened from outside at a start that is locked waits.
-        pane.paused = self.shell.locked.is_some();
-        self.viewer.picking_for = None;
+        pane.open_paused(self.shell.locked.is_some());
+        self.viewer.stop_picking();
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
         if self.viewer.pip.is_none() {
@@ -210,7 +208,8 @@ impl Rosier {
     /// Opens entry `i` from the grid: into the pane being picked for, or the
     /// focused pane.
     pub(crate) fn open(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let as_left = |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.list_shown() == *list;
+        let as_left =
+            |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.browser.list_shown() == *list;
         // Picture in picture may have gone on to another file since.
         let there = self
             .viewer
@@ -232,7 +231,7 @@ impl Rosier {
                 .viewer
                 .panes
                 .get(self.viewer.focused)
-                .is_none_or(|p| !p.listed || p.given || self.goes_through_shown(p));
+                .is_none_or(|p| !p.listed || p.given || self.browser.goes_through_shown(p));
         if there
             && self.viewer.pip.is_none()
             && !self.viewer.pick_asked
@@ -246,22 +245,23 @@ impl Rosier {
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
     }
+}
 
+impl crate::app::Viewer {
+    /// The pane loading or showing `generation`'s item, wherever it is now.
+    pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
+        self.panes.iter().position(|p| p.generation == generation)
+    }
+}
+
+impl crate::app::Browser {
     /// Whether pane `p` goes through what the library lists now.
     fn goes_through_shown(&self, p: &Pane) -> bool {
-        p.goes_through(&self.browser.stacks.opened(&self.browser.shown))
+        p.goes_through(&self.stacks.opened(&self.shown))
     }
 
     /// What picks and orders the tiles of the library now.
     pub(super) fn list_shown(&self) -> ListShown {
-        (
-            self.browser.scope.clone(),
-            self.browser.subfolders,
-            self.browser.kind,
-            self.browser.orientation,
-            self.browser.sort,
-            self.browser.sort_dir,
-            self.browser.query.clone(),
-        )
+        (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
     }
 }

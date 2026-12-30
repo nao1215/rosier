@@ -210,8 +210,8 @@ impl Rosier {
         // The tile at the top of the grid, so a rescan landing mid-scroll
         // (Page Down through a folder still being read) leaves the view
         // where it was instead of back at the top.
-        let old_top = self.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
-        let old_scroll = self.scroll_top();
+        let old_top = self.browser.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
+        let old_scroll = self.browser.scroll_top();
         let old = self.lib.entries.clone();
         let following = self.following();
         let pairs: Vec<_> = (0..self.viewer.panes.len()).map(|ix| self.pair_versions(ix)).collect();
@@ -261,12 +261,9 @@ impl Rosier {
             self.read_new_folder_colors(cx);
         }
         // Each in its own pane, and the one given last has the keys.
-        let (ready, waiting) =
-            std::mem::take(&mut self.ingest.opening).into_iter().partition(|o| o.found(&self.lib).is_some());
-        self.ingest.opening = waiting;
-        for o in ready {
+        for o in self.ingest.take_ready(&self.lib) {
             if let Some(files) = o.found(&self.lib) {
-                self.viewer.comparing = o.compared;
+                self.viewer.compare(o.compared);
                 self.play_files(o.pane.min(self.viewer.panes.len() - 1), files, o.several, cx);
             }
         }
@@ -279,19 +276,12 @@ impl Rosier {
         if super::now_secs() - file.mtime as i64 > 600 {
             return;
         }
-        let generation = self.viewer.panes[ix].generation;
-        cx.spawn(async move |this, cx| {
-            let tail = cx.background_executor().spawn(async move { crate::media::tail(&file.path, file.size) }).await;
-            let _ = this.update(cx, |this, cx| {
-                // The pane may have moved meanwhile (one kept from a split).
-                if let Some(ix) = this.pane_of(generation) {
-                    this.viewer.panes[ix].video_tail = tail;
-                    // It may have grown by now, and a rescan found it.
-                    this.follow_a_growing_file(ix, cx);
-                }
-            });
-        })
-        .detach();
+        let read = async move { crate::media::tail(&file.path, file.size) };
+        self.run_for_pane(ix, cx, read, |this, ix, tail, cx| {
+            this.viewer.panes[ix].keep_tail(tail);
+            // It may have grown by now, and a rescan found it.
+            this.follow_a_growing_file(ix, cx);
+        });
     }
 
     /// Has the video pane `ix` plays count as the file listed now, if that is the
@@ -305,28 +295,23 @@ impl Rosier {
         }
         // Renamed in case only and written over at once, it counts as another.
         if was.path != now.path || now.size < tail.size {
-            p.ab_off = None;
+            p.forget_ab_marks();
             return;
         }
-        let (now, generation) = (now.clone(), p.generation);
-        cx.spawn(async move |this, cx| {
-            let path = now.path.clone();
-            let same = cx.background_executor().spawn(async move { crate::media::tail(&path, tail.size) }).await;
-            let _ = this.update(cx, |this, _| {
-                let Some(ix) = this.pane_of(generation) else { return };
-                let p = &mut this.viewer.panes[ix];
-                if same != Some(tail) {
-                    p.ab_off = None;
-                    return;
-                }
-                (p.video_of, p.noted.place) = (Some(now), None);
-                // The scan let go of the loop and the place noted before. In the
-                // library nothing notes them again.
-                this.keep_loop(ix);
-                this.note_video_place(ix, super::now_secs());
-            });
-        })
-        .detach();
+        let now = now.clone();
+        let path = now.path.clone();
+        self.run_for_pane(ix, cx, async move { crate::media::tail(&path, tail.size) }, move |this, ix, same, _| {
+            let p = &mut this.viewer.panes[ix];
+            if same != Some(tail) {
+                p.forget_ab_marks();
+                return;
+            }
+            p.video_grew(now);
+            // The scan let go of the loop and the place noted before. In the
+            // library nothing notes them again.
+            this.keep_loop(ix);
+            this.note_video_place(ix, super::now_secs());
+        });
     }
 
     /// Whether the picture pane `ix` shows by itself is in a folder that was set to be read as
@@ -357,7 +342,7 @@ impl Rosier {
             let beside = usize::from(p.layout.is_some_and(|l| l.spread));
             let mut row = p.items.iter().skip(p.pos).take(1 + beside);
             if row.any(|&i| self.lib.entries[i].path == page.path) {
-                p.column.scroll = 0.0;
+                p.column.scroll_to(0.0);
             }
             p.column.aspects.remove(&page.path);
             drop_images(vec![page.image], cx);
@@ -368,11 +353,7 @@ impl Rosier {
     fn open_book_again(&mut self, ix: usize, cx: &mut Context<Self>) {
         let place = self.viewer.panes[ix].resumed.then(|| self.place_shown(ix)).flatten();
         let p = &mut self.viewer.panes[ix];
-        p.close_book();
-        if place.is_some() {
-            p.back_at = place;
-            p.page = 0;
-        }
+        p.open_book_again(place);
         // What a column had of its pages. Their shapes stay until the
         // new ones are read, for the place to be found again.
         let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
@@ -455,7 +436,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         if moved {
             // One the user is shown now, in the mode it is now.
-            p.shown = None;
+            p.forget_shown();
             self.load_current(ix, cx);
         } else if book_again || repaired || pair_changed || as_pages || (rewritten && p.shown == p.current()) {
             self.reload_current(ix, cx);

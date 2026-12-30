@@ -176,24 +176,8 @@ impl Rosier {
                     window,
                     view,
                     |this| this.browser.sidebar.drag.is_some(),
-                    |this, at, _| {
-                        if let Some((from_x, from_w)) = this.browser.sidebar.drag {
-                            this.browser.sidebar.pull = from_w + f32::from(at.x) - from_x;
-                            this.browser.sidebar.width =
-                                this.browser.sidebar.pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
-                        }
-                    },
-                    |this, _| {
-                        // Pulled well past the narrowest width: the sidebar
-                        // closes, as its button closes it, and opens again
-                        // at the width it had before the drag.
-                        if let Some((_, from_w)) = this.browser.sidebar.drag.take()
-                            && this.browser.sidebar.pull < theme::SIDEBAR_CLOSE
-                        {
-                            this.browser.sidebar.width = from_w;
-                            this.browser.sidebar.visible = false;
-                        }
-                    },
+                    |this, at, _| this.browser.sidebar.pull_edge(f32::from(at.x)),
+                    |this, _| this.browser.sidebar.let_go_of_edge(),
                 );
             },
         );
@@ -222,8 +206,7 @@ impl Rosier {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.browser.sidebar.drag = Some((f32::from(ev.position.x), this.browser.sidebar.shown_width));
-                    this.browser.sidebar.pull = this.browser.sidebar.shown_width;
+                    this.browser.sidebar.hold_edge(f32::from(ev.position.x));
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -288,8 +271,8 @@ impl Rosier {
         // it closed the menu before a click on the other picked a color.
         let panel = panel.id("folder-menu-panels").floats_as(|| "folder-menu".into()).occlude().on_mouse_down_out(
             cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev, "folder-menu");
-                this.shell.folder_menu = None;
+                this.shell.menu_closed_by(ev, "folder-menu");
+                this.shell.close_folder_menu();
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
             }),
@@ -404,7 +387,7 @@ impl Rosier {
                 .when(self.shell.confirm_remove.is_none(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.shell.confirm_remove = Some(id);
+                    this.shell.ask_to_remove(id);
                     cx.notify();
                 })),
         )
@@ -483,7 +466,7 @@ impl Rosier {
         else {
             return;
         };
-        self.browser.sidebar.cursor_moved = false;
+        self.browser.sidebar.cursor_is_seen();
         let (seen, from) = (self.browser.sidebar.scroll.bounds(), top + step * k as f32);
         let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
@@ -664,7 +647,7 @@ impl Rosier {
         if let Some(menu) = &self.shell.folder_menu
             && !self.side_lists_folder(&menu.dir)
         {
-            self.shell.folder_menu = None;
+            self.shell.close_folder_menu();
         }
         if self.browser.narrowed_stale {
             self.count_narrowed();

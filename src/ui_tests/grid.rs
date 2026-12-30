@@ -235,7 +235,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.lib.rating(i), r.split())), (0, 1));
+    assert_eq!(h.read(|r| (r.lib.rating(i), r.viewer.split())), (0, 1));
     assert_eq!(h.read(|r| r.browser.shown.len()), 1);
     // Saved: a fresh read of the database has them.
     let db = h.read(|r| r.saver.db_path.clone());
@@ -259,7 +259,7 @@ fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContex
         h.update(|r, cx| r.toggle_favorite(i, cx));
     }
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
-    h.update(|r, _| r.select(favs[1]));
+    h.update(|r, _| r.browser.select(favs[1]));
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("f");
@@ -280,12 +280,12 @@ fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
     h.settle();
-    let before = h.read(|r| r.scroll_top());
+    let before = h.read(|r| r.browser.scroll_top());
     assert!(before > 0.0);
     // What a batch of dates read does (`read_taken`).
     h.update(|r, _| r.reshow());
     h.settle();
-    assert_eq!(h.read(|r| r.scroll_top()), before);
+    assert_eq!(h.read(|r| r.browser.scroll_top()), before);
 }
 
 /// End shows the last row even right after the grid was rebuilt, when the
@@ -302,7 +302,7 @@ fn end_reaches_the_last_row_after_a_rebuild(cx: &mut TestAppContext) {
     let (top, row, rows, row_h, view) = h.read(|r| {
         let row = r.browser.rows.row_of(r.browser.selected.unwrap()).unwrap();
         (
-            r.scroll_top(),
+            r.browser.scroll_top(),
             row,
             r.browser.rows.rows.len(),
             r.browser.cell_w,
@@ -337,9 +337,9 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     let (first, last, page) = h.read(|r| {
         let h = r.browser.cell_w;
         (
-            (r.scroll_top() / h).floor() as usize,
-            ((r.scroll_top() + r.browser.grid_h) / h).ceil() as usize,
-            r.page_rows(),
+            (r.browser.scroll_top() / h).floor() as usize,
+            ((r.browser.scroll_top() + r.browser.grid_h) / h).ceil() as usize,
+            r.browser.page_rows(),
         )
     });
     let rows: Vec<usize> = h.read(|r| wanted.iter().map(|&i| r.browser.rows.row_of(i).unwrap()).collect());
@@ -363,7 +363,7 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
     let (on_screen, wanted) = h.update(|r, _| {
         drop(r.pictures.thumbs.clear());
         r.pictures.thumbs.begin_frame();
-        let first = r.browser.rows.rows[(r.scroll_top() / r.browser.cell_w.max(1.0)).floor() as usize][0];
+        let first = r.browser.rows.rows[(r.browser.scroll_top() / r.browser.cell_w.max(1.0)).floor() as usize][0];
         r.pictures.thumbs.saw(first);
         r.want_rows_ahead();
         (first, r.pictures.thumbs.wanted.iter().copied().collect::<Vec<_>>())
@@ -397,7 +397,7 @@ fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
                 r.pictures.thumbs.wanted.iter().map(|&i| r.browser.rows.row_of(i).unwrap()).collect();
             rows.dedup();
             let h = r.browser.cell_w.max(1.0);
-            let screen = to..((r.scroll_top() + r.browser.grid_h) / h).ceil() as usize;
+            let screen = to..((r.browser.scroll_top() + r.browser.grid_h) / h).ceil() as usize;
             (rows, screen)
         })
     };
@@ -491,7 +491,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
 fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert!(h.wait_frame(0));
@@ -606,7 +606,7 @@ fn keys_go_on_from_the_tiles_in_view(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // Big tiles in a small window: a row or two at a time.
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
-    h.update(|r, _| r.resize_tiles(10.0, 0.0, 0.0));
+    h.update(|r, _| r.browser.resize_tiles(10.0, 0.0, 0.0));
     h.settle();
     h.keys("home");
     let first = h.read(|r| r.browser.selected);
@@ -671,7 +671,7 @@ fn the_picture_seen_last_is_in_view_in_a_shorter_window(cx: &mut TestAppContext)
     h.settle();
     let (top, tile, view) = h.read(|r| {
         let row = r.browser.rows.row_of(r.browser.selected.unwrap()).unwrap();
-        (row as f32 * r.browser.cell_w - r.scroll_top(), r.browser.cell_w, r.rows_view_h())
+        (row as f32 * r.browser.cell_w - r.browser.scroll_top(), r.browser.cell_w, r.browser.rows_view_h())
     });
     assert!(top >= -0.5 && top + tile <= view + 0.5, "{top} + {tile} in {view}");
 }
@@ -687,14 +687,14 @@ fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.settle();
-    let page = h.read(|r| r.page_rows());
+    let page = h.read(|r| r.browser.page_rows());
     let rows = h.read(|r| r.browser.rows.rows.len());
     assert!(rows > page * 3, "{rows} rows, {page} a page");
     h.keys("home down");
     h.settle();
     let on_screen = |r: &Rosier| {
         let row = r.browser.rows.row_of(r.browser.selected.unwrap()).unwrap();
-        row as f32 * r.browser.cell_w.max(1.0) - r.scroll_top()
+        row as f32 * r.browser.cell_w.max(1.0) - r.browser.scroll_top()
     };
     let y = h.read(on_screen);
     h.keys("pagedown");
@@ -708,15 +708,18 @@ fn paging_keeps_the_selection_where_it_is_on_screen(cx: &mut TestAppContext) {
     // the selection does.
     h.keys("pageup");
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.rows.row_of(r.browser.selected.unwrap()), r.scroll_top())), (Some(1), 0.0));
+    assert_eq!(
+        h.read(|r| (r.browser.rows.row_of(r.browser.selected.unwrap()), r.browser.scroll_top())),
+        (Some(1), 0.0)
+    );
     h.keys("pageup");
     h.settle();
     assert_eq!(h.read(|r| r.browser.rows.row_of(r.browser.selected.unwrap())), Some(0));
-    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+    assert_eq!(h.read(|r| r.browser.scroll_top()), 0.0);
     // The arrows still scroll only to reveal.
     h.keys("down");
     h.settle();
-    assert_eq!(h.read(|r| r.scroll_top()), 0.0);
+    assert_eq!(h.read(|r| r.browser.scroll_top()), 0.0);
 }
 
 /// Ctrl+0 takes the stars away and says so, by name, in the library's status
@@ -738,7 +741,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("ctrl-2 ctrl-0");
     assert_eq!(h.read(|r| r.lib.rating(i)), 0);
-    assert_eq!(h.read(|r| r.note_over(0)), Some(said));
+    assert_eq!(h.read(|r| r.viewer.note_over(0)), Some(said));
 }
 
 /// Taking a file out of the favorites (or stars below three) while that list
@@ -776,9 +779,9 @@ fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
 fn ctrl_wheel_resizes_tiles_around_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let before = h.read(|r| r.browser.tile_size);
-    h.update(|r, _| r.resize_tiles(1.08, 10.0, 10.0));
+    h.update(|r, _| r.browser.resize_tiles(1.08, 10.0, 10.0));
     assert!(h.read(|r| r.browser.tile_size) > before);
-    h.update(|r, _| r.resize_tiles(0.01, 10.0, 10.0));
+    h.update(|r, _| r.browser.resize_tiles(0.01, 10.0, 10.0));
     assert_eq!(h.read(|r| r.browser.tile_size), crate::theme::TILE_MIN);
 }
 

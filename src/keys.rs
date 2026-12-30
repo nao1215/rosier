@@ -39,7 +39,10 @@ impl Rosier {
     /// Handles the mouse's side buttons. Back goes to the previous file or page
     /// of the focused pane, forward to the next, whichever way a book reads.
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if self.screen == Screen::Split && !self.dialog_open() && self.viewer.panes.get(self.viewer.focused).is_some() {
+        if self.screen == Screen::Split
+            && !self.shell.dialog_open()
+            && self.viewer.panes.get(self.viewer.focused).is_some()
+        {
             self.step_by_hand(self.viewer.focused, if forward { 1 } else { -1 }, cx);
         }
     }
@@ -55,7 +58,7 @@ impl Rosier {
                 if phase == gpui::DispatchPhase::Bubble {
                     let forward = to == gpui::NavigationDirection::Forward;
                     let _ = view.update(app, |this, cx| {
-                        if !this.dialog_open() {
+                        if !this.shell.dialog_open() {
                             this.nav_button(forward, cx);
                         }
                     });
@@ -84,38 +87,13 @@ impl Rosier {
         })
     }
 
-    /// Whether `ev` is a key held down that repeats. X11 says so of none, and tells no key
-    /// up between, so one that comes again at once without that repeats too. It goes
-    /// for all windows, as one may open or close another.
-    fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
-        // The longest that X11 is set to wait for the first repeat, more or less.
-        const AGAIN: Duration = Duration::from_millis(700);
-        let now = Instant::now();
-        let last = self.input.key_down.replace((ev.keystroke.key.clone(), now));
-        // Until any key was heard to go up, that cannot be told.
-        ev.is_held
-            || self.input.keys_go_up
-                && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
-    }
-
-    /// Hears a key go down in any window, before whatever it is for. One press may come to
-    /// more than one, as those the board beside the library leaves.
-    pub(crate) fn key_goes_down(&mut self, ev: &KeyDownEvent) {
-        self.input.key_repeats = self.repeats(ev);
-    }
-
-    /// Hears that a key went up, in any window.
-    pub(crate) fn key_went_up(&mut self) {
-        (self.input.key_down, self.input.keys_go_up) = (None, true);
-    }
-
     /// Whether the board or a text box takes `press`. The few shortcuts that work inside a box
     /// run here.
     fn key_is_anothers(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // The board beside the library has its own. Those of the window go on.
         if let Some(board) = &self.boards.dock
             && self.screen == Screen::Browse
-            && !self.dialog_open()
+            && !self.shell.dialog_open()
             && board.read(cx).has_keys(window, cx)
             && !command::passes_board(press, board.read(cx).writes())
         {
@@ -124,7 +102,7 @@ impl Rosier {
         // Letters typed in the search box are its text, not shortcuts.
         // The box handles its own keys (Esc, Enter) before this.
         // A dialog opened while the box had the keys takes them back.
-        let covered = self.dialog_open();
+        let covered = self.shell.dialog_open();
         if self.browser.search.read(cx).is_focused(window) {
             if covered {
                 window.focus(&self.window.focus, cx);
@@ -261,7 +239,7 @@ impl Rosier {
             Some(Command::Close) if over == Over::Help => self.run(Command::Help, window, cx),
             // The shortcut sheet scrolls with the keys that page through a list.
             _ if over == Over::Help => {
-                if self.scroll_help(press.key) {
+                if self.shell.scroll_help(press.key) {
                     cx.notify();
                 }
             }
@@ -271,7 +249,7 @@ impl Rosier {
             _ if over == Over::Folder => self.folder_menu_key(press.key, cx),
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
             // The fit menu shows the keys of some of its rows.
-            _ if over == Over::Menu && !(self.fit_menu_open() && command::is_in_fit_menu(press)) => {}
+            _ if over == Over::Menu && !(self.shell.fit_menu_open() && command::is_in_fit_menu(press)) => {}
             Some(Command::Settings) => self.run(Command::Settings, window, cx),
             _ => return false,
         }
@@ -291,7 +269,7 @@ impl Rosier {
             cx.notify();
             return true;
         }
-        let in_sidebar = press.plain && self.browser.sidebar.cursor.is_some() && self.sidebar_drawn();
+        let in_sidebar = press.plain && self.browser.sidebar.cursor.is_some() && self.browser.sidebar_drawn();
         if in_sidebar && self.side_key(press.key, cx) {
             cx.notify();
             return true;
@@ -387,15 +365,15 @@ impl Rosier {
             }
             Command::Private => self.toggle_private(cx),
             Command::Sidebar => {
-                self.browser.sidebar.visible = !self.browser.sidebar.visible;
-                self.browser.sidebar.cursor = None;
+                self.browser.sidebar.toggle();
+                self.browser.sidebar.give_keys_back();
                 cx.notify();
             }
             Command::Unhide => self.unhide_last(cx),
             Command::Split(n) => {
                 // Pressing 2 again flips stacked / side by side.
-                if n == 2 && self.split() == 2 && viewing {
-                    self.viewer.split_side = !self.viewer.split_side;
+                if n == 2 && self.viewer.split() == 2 && viewing {
+                    self.viewer.put_side_by_side(!self.viewer.split_side);
                 }
                 self.set_split(n, cx);
             }
@@ -417,7 +395,7 @@ impl Rosier {
             Command::Tags => self.open_tags(window, cx),
             Command::Move(by) => self.step_selection(by),
             Command::MoveRow(by) => self.vertical_selection(by),
-            Command::MovePage(by) => self.page_selection(by * self.page_rows() as isize),
+            Command::MovePage(by) => self.page_selection(by * self.browser.page_rows() as isize),
             Command::MoveEnd(last) => self.select_end(last),
             Command::Open => {
                 if let Some(i) = self.browser.selected {
@@ -425,7 +403,7 @@ impl Rosier {
                 }
             }
             Command::FavoritePicked => self.toggle_favorites_picked(cx),
-            Command::PickNone => self.pick_no_tiles(),
+            Command::PickNone => self.browser.pick_no_tiles(),
             Command::Info => self.toggle_info(cx),
             Command::Clipping => self.toggle_clipping(cx),
             Command::SyncView => self.toggle_sync_view(cx),
@@ -498,7 +476,7 @@ impl Rosier {
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
         if at(&self.viewer.panes[f]) != before {
-            self.viewer.panes[f].column.stopped = false;
+            self.viewer.panes[f].column.go_on();
         }
     }
 
@@ -558,6 +536,33 @@ impl Rosier {
             i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
         };
         self.note_key(ix, text, cx);
+    }
+}
+
+impl crate::app::Input {
+    /// Whether `ev` is a key held down that repeats. X11 says so of none, and tells no key
+    /// up between, so one that comes again at once without that repeats too. It goes
+    /// for all windows, as one may open or close another.
+    fn repeats(&mut self, ev: &KeyDownEvent) -> bool {
+        // The longest that X11 is set to wait for the first repeat, more or less.
+        const AGAIN: Duration = Duration::from_millis(700);
+        let now = Instant::now();
+        let last = self.key_down.replace((ev.keystroke.key.clone(), now));
+        // Until any key was heard to go up, that cannot be told.
+        ev.is_held
+            || self.keys_go_up
+                && last.is_some_and(|(key, at)| key == ev.keystroke.key && now.duration_since(at) < AGAIN)
+    }
+
+    /// Hears a key go down in any window, before whatever it is for. One press may come to
+    /// more than one, as those the board beside the library leaves.
+    pub(crate) fn key_goes_down(&mut self, ev: &KeyDownEvent) {
+        self.key_repeats = self.repeats(ev);
+    }
+
+    /// Hears that a key went up, in any window.
+    pub(crate) fn key_went_up(&mut self) {
+        (self.key_down, self.keys_go_up) = (None, true);
     }
 }
 

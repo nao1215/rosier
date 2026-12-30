@@ -849,9 +849,9 @@ impl Rough {
             }
         });
         let opens = self.h.wait_for(|r| r.boards.window).is_some();
-        let state = self
-            .h
-            .read(|r| (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources.len(), r.dialog_open()));
+        let state = self.h.read(|r| {
+            (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources.len(), r.shell.dialog_open())
+        });
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
     }

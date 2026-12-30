@@ -371,22 +371,13 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Scrolls the shortcut sheet with the keys that page through a list.
-    /// Returns whether `key` is one of them.
-    pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
-        let height = f32::from(self.shell.help_scroll.bounds().size.height);
-        let Some(by) = crate::ui::key_scroll(key, height) else { return false };
-        crate::ui::scroll_by_key(&self.shell.help_scroll, by);
-        true
-    }
-
     pub(crate) fn render_help(&mut self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
         let keys = key_columns(self.help_groups(), wide);
         modal_backdrop("help")
             .p_4()
             .overflow_hidden()
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shell.show_help = false;
+                this.shell.close_help();
                 cx.notify();
             }))
             .child(
@@ -419,6 +410,17 @@ impl Rosier {
                     ),
             )
             .into_any_element()
+    }
+}
+
+impl crate::app::Shell {
+    /// Scrolls the shortcut sheet with the keys that page through a list.
+    /// Returns whether `key` is one of them.
+    pub(crate) fn scroll_help(&mut self, key: &str) -> bool {
+        let height = f32::from(self.help_scroll.bounds().size.height);
+        let Some(by) = crate::ui::key_scroll(key, height) else { return false };
+        crate::ui::scroll_by_key(&self.help_scroll, by);
+        true
     }
 }
 

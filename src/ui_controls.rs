@@ -85,8 +85,7 @@ impl Rosier {
             // pane closes it (see pointer_moved).
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered && this.viewer.controls.stars != Some(ix) {
-                    this.viewer.controls.stars = Some(ix);
-                    this.viewer.controls.star = None;
+                    this.viewer.controls.open_stars(ix);
                     cx.notify();
                 }
             }));
@@ -119,11 +118,7 @@ impl Rosier {
                 ))
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    if *hovered {
-                        this.viewer.controls.star = Some(n);
-                    } else if this.viewer.controls.star == Some(n) {
-                        this.viewer.controls.star = None;
-                    }
+                    this.viewer.controls.over_star(n, *hovered);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -151,7 +146,7 @@ impl Rosier {
         let has_tracks = has_tracks(pane);
         // What a narrow bar has no room for goes into the "…" menu at its
         // end, so every control can still be reached.
-        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w - contents_w(self.has_contents(ix)));
+        let (keep_slides, keep_marks) = bar_fits(moves, has_tracks, w - contents_w(self.viewer.has_contents(ix)));
         // The bar's parts, in groups: what always stays, and what a pane too
         // narrow for all of it leaves out (first the slideshow's, then
         // favourite and stars).
@@ -188,7 +183,7 @@ impl Rosier {
         } else {
             more.extend(marks);
             // The "…" menu its button is in gives way to it.
-            if let Some(i) = pane.current().filter(|_| self.pane_tags_open(ix)) {
+            if let Some(i) = pane.current().filter(|_| self.browser.pane_tags_open(ix)) {
                 row_items.push(div().relative().child(self.tag_list(&[i], cx)).into_any_element());
             }
         }
@@ -199,7 +194,7 @@ impl Rosier {
             more.extend(slides);
             more.extend(sound);
         }
-        let more_open = self.menu_of(ix, PaneMenu::More) && !more.is_empty();
+        let more_open = self.shell.menu_of(ix, PaneMenu::More) && !more.is_empty();
         if !more.is_empty() {
             row_items.push(
                 bar_toggle(self.bar_visible(ix), format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
@@ -250,15 +245,7 @@ impl Rosier {
             .when(moves, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.viewer.controls.on_bar = Some(ix);
-                    // The bar can come up under a resting pointer, which then
-                    // leaves the pane with no move over the bar to say where
-                    // it is (gpui 0.3).
-                    this.viewer.controls.pane = Some(ix);
-                } else if this.viewer.controls.on_bar == Some(ix) {
-                    this.viewer.controls.on_bar = None;
-                }
+                this.viewer.controls.over_bar(ix, *hovered);
                 cx.notify();
             }))
             .relative()
@@ -268,11 +255,13 @@ impl Rosier {
             .when(!self.bar_visible(ix), |d| d.opacity(0.0))
             .child(row)
             .children(self.scene_label(ix, cx))
-            .children((self.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some()).then(|| self.track_menu_el(ix, cx)))
-            .children((self.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
+            .children(
+                (self.shell.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some()).then(|| self.track_menu_el(ix, cx)),
+            )
+            .children((self.shell.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
             // Over the filmstrip, which is drawn after the bar.
             .children(
-                (self.menu_of(ix, PaneMenu::Contents) && !moves)
+                (self.shell.menu_of(ix, PaneMenu::Contents) && !moves)
                     .then(|| gpui::deferred(self.contents_menu_el(ix, w, cx))),
             )
             .children(more_menu);
@@ -343,7 +332,7 @@ impl Rosier {
     fn speed_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
-        let open = self.menu_of(ix, PaneMenu::Speed);
+        let open = self.shell.menu_of(ix, PaneMenu::Speed);
         text_button(("speed", ix))
             .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
             .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
@@ -358,9 +347,9 @@ impl Rosier {
     /// The page number of pane `ix`. In a book with a table of contents it opens that.
     fn page_number(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.bar_visible(ix);
-        if self.has_contents(ix) {
+        if self.viewer.has_contents(ix) {
             // The page number opens the table of contents.
-            let open = self.menu_of(ix, PaneMenu::Contents);
+            let open = self.shell.menu_of(ix, PaneMenu::Contents);
             return text_button(("contents", ix))
                 .drawn_as(|| "contents-button".into())
                 .when(shown && !open, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
@@ -372,7 +361,7 @@ impl Rosier {
                 .child(self.counter(ix))
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                     this.toggle_menu(ev, ix, PaneMenu::Contents, cx);
-                    if this.menu_of(ix, PaneMenu::Contents) {
+                    if this.shell.menu_of(ix, PaneMenu::Contents) {
                         this.open_contents(ix, cx);
                     }
                 }))
@@ -419,8 +408,11 @@ impl Rosier {
                 }))
                 // Held down: keeps stepping (see hold_interval).
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.hold_interval(ix, dir, cx)))
-                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.viewer.controls.interval = None))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.viewer.controls.interval = None))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.viewer.controls.let_go_of_interval()))
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.viewer.controls.let_go_of_interval()),
+                )
         };
         crate::ui::control_group()
             .child(step("slower", Icon::Minus, -1))
@@ -454,7 +446,7 @@ impl Rosier {
         if let Some(i) = pane.current() {
             marks.push(self.star_row(ix, self.lib.rating(i), cx));
             if let Some(e) = self.lib.entries.get(i).filter(|e| crate::library::kept(e.id)) {
-                let (open, on) = (self.pane_tags_open(ix), self.lib.tags.any_on(e.id));
+                let (open, on) = (self.browser.pane_tags_open(ix), self.lib.tags.any_on(e.id));
                 marks.push(
                     div()
                         .drawn_as(|| format!("tags-{ix}"))
@@ -462,7 +454,7 @@ impl Rosier {
                         .child(
                             bar_toggle(shown, format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags"))
                                 .on_click(cx.listener(move |this, ev, window, cx| {
-                                    if !this.click_closed(ev, "tag-list") {
+                                    if !this.shell.click_closed(ev, "tag-list") {
                                         this.open_pane_tags(ix, window, cx);
                                     }
                                 })),
@@ -509,7 +501,7 @@ impl Rosier {
     /// Opens the video's sound and subtitle tracks.
     fn tracks_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.bar_visible(ix);
-        let open = self.menu_of(ix, PaneMenu::Tracks);
+        let open = self.shell.menu_of(ix, PaneMenu::Tracks);
         bar_toggle(shown, format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 this.toggle_menu(ev, ix, PaneMenu::Tracks, cx);
@@ -626,7 +618,7 @@ impl Rosier {
         };
         let mut v: Vec<AnyElement> = Vec::new();
         v.push(
-            tb("top-fit".into(), Icon::Fit, self.menu_of(ix, PaneMenu::Fit), "tip.fit")
+            tb("top-fit".into(), Icon::Fit, self.shell.menu_of(ix, PaneMenu::Fit), "tip.fit")
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                     this.toggle_menu(ev, ix, PaneMenu::Fit, cx);
                 }))
@@ -638,12 +630,12 @@ impl Rosier {
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
                     .into_any_element(),
             );
-            let on = pane.layout.is_some() || self.menu_of(ix, PaneMenu::Book);
+            let on = pane.layout.is_some() || self.shell.menu_of(ix, PaneMenu::Book);
             v.push(
                 tb("top-book".into(), Icon::Book, on, "tip.book")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.toggle_menu(ev, ix, PaneMenu::Book, cx);
-                        if this.menu_of(ix, PaneMenu::Book) {
+                        if this.shell.menu_of(ix, PaneMenu::Book) {
                             this.make_bookmark_thumbs(ix, cx);
                         }
                     }))

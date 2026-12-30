@@ -9,6 +9,7 @@ use super::{PAD, R_INNER, group, link_row, name_and_about};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
+use crate::jobs;
 use crate::pixels::Bgra;
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
@@ -118,23 +119,19 @@ impl Rosier {
             return;
         }
         support.loading = true;
-        cx.spawn(async move |this, cx| {
-            let read = async {
-                let mut picture = read(PICTURE)?;
-                fade_out(&mut picture);
-                Some([to_render_image(picture)?, to_render_image(read(ICON)?)?])
-            };
-            let pictures = cx.background_executor().spawn(read).await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(window) = &mut this.shell.settings_window else { return };
-                window.support.loading = false;
-                if window.page == super::Page::Support {
-                    window.support.pictures = pictures;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        let read = async {
+            let mut picture = read(PICTURE)?;
+            fade_out(&mut picture);
+            Some([to_render_image(picture)?, to_render_image(read(ICON)?)?])
+        };
+        jobs::run(cx, read, move |this, pictures, cx| {
+            let Some(window) = &mut this.shell.settings_window else { return };
+            window.support.loading = false;
+            if window.page == super::Page::Support {
+                window.support.pictures = pictures;
+                cx.notify();
+            }
+        });
     }
 
     /// Lets the pictures of the page go.
@@ -211,7 +208,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .child(
-                self.settings_scroll().child(top.child(shade)).child(
+                self.shell.settings_scroll().child(top.child(shade)).child(
                     div()
                         .pt(px(18.0))
                         .px(px(PAD))

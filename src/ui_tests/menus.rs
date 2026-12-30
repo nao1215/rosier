@@ -184,7 +184,11 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
         h.settle();
         assert!(h.read(|r| r.shell.layout_open), "it opens under the pointer");
         h.click(row);
-        assert_eq!(h.read(|r| (r.split(), r.viewer.split_side, r.shell.layout_open)), (panes, side, false), "{row}");
+        assert_eq!(
+            h.read(|r| (r.viewer.split(), r.viewer.split_side, r.shell.layout_open)),
+            (panes, side, false),
+            "{row}"
+        );
         assert_eq!(h.read(|r| r.viewer.panes[0].current()), first);
     }
     over_pane(&mut h, 0);

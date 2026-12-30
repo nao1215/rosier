@@ -116,7 +116,7 @@ impl Rosier {
         if swapped && !held {
             // By whole notches, as it steps: a light swipe on a touchpad
             // reports many small moves.
-            let n = self.notches(WheelOver::Picture(ix), &ev.delta);
+            let n = self.input.notches(WheelOver::Picture(ix), &ev.delta);
             if n != 0 {
                 self.zoom_under(ix, 1.15_f32.powi(n), ev.position, cx);
             }
@@ -135,11 +135,11 @@ impl Rosier {
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
             };
             // Scrolled back from the end, a slideshow glides on.
-            self.viewer.panes[ix].column.stopped = false;
+            self.viewer.panes[ix].column.go_on();
             self.scroll_strip(ix, dy, cx);
             return;
         }
-        let n = self.notches(WheelOver::Picture(ix), &ev.delta);
+        let n = self.input.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
             // Wheel up (away from the user) goes back.
             self.step_by_hand(ix, -n as isize, cx);

@@ -648,7 +648,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     h.keys("end");
     h.keys("left");
     assert!(on(&mut h, nr(v2.row())));
-    let note = h.read(|r| r.note_over(0)).unwrap_or_default();
+    let note = h.read(|r| r.viewer.note_over(0)).unwrap_or_default();
     assert!(!note.contains("first"), "{note}");
     // A slideshow in order goes on from vol1's end to vol2 too.
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
@@ -928,7 +928,7 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Split, "still in the viewer");
     // A step says nothing over the picture, as the title bar has the name
     // and the place; past the last, that it went round to the first.
-    let note = |r: &Rosier| r.note_over(0).unwrap_or_default();
+    let note = |r: &Rosier| r.viewer.note_over(0).unwrap_or_default();
     h.keys("right");
     let name = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned());
     assert_eq!(h.read(note), "");
@@ -1121,7 +1121,7 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.pictures.thumbs.visible.contains(i))).unwrap();
     h.update(|r, cx| {
         r.browser.pointed.moved = true;
-        r.hover_tile(Some(i), r.tile_size_of(i).1, cx);
+        r.hover_tile(Some(i), r.browser.tile_size_of(i).1, cx);
     });
     let wide = |r: &Rosier| r.tile_frame(i).map(|f| i32::from(f.size(0).width) as u32);
     let flips = |h: &mut Harness| {
@@ -1135,7 +1135,7 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     });
     h.settle();
     let now = flips(&mut h).expect("it still flips");
-    assert!(now * 2 >= small * 3 && now == h.read(|r| r.tile_size_of(i).1.0), "{small} wide, then {now}");
+    assert!(now * 2 >= small * 3 && now == h.read(|r| r.browser.tile_size_of(i).1.0), "{small} wide, then {now}");
 }
 
 /// At actual size a page shows its own pixels, as a picture does.
@@ -1909,7 +1909,7 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
 fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let first_png = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_0.png")).unwrap());
-    h.update(|r, _| r.select(first_png));
+    h.update(|r, _| r.browser.select(first_png));
     h.keys("enter");
     assert!(h.wait_frame(0));
     let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
@@ -2312,11 +2312,12 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
     });
     crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&1)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 1).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].column.pages.is_empty()), "old page must not enter the new pane");
     assert!(h.read(|r| r.viewer.panes[1].column.aspects.is_empty()));
     assert_eq!(h.read(|r| r.viewer.panes[1].column.loading.clone()), vec![path]);
-    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
+    // It was never drawn, so it is freed at once and does not wait for the renderer.
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(v.is_empty()));
     new_tx.close();
     assert!(h.wait_for(|r| (!r.viewer.panes[1].column.pages.is_empty()).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].column.loading.is_empty()));
@@ -2342,10 +2343,10 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
         r.fill_strip(0, cx);
     });
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&1)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 1).then_some(())).is_some());
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "one redecode after learning the aspect ratio");
     tx.try_send(()).unwrap();
-    assert!(h.wait_for(|r| (r.test_decode_completed.get("strip") == Some(&2)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 2).then_some(())).is_some());
     assert_eq!(h.read(|r| i32::from(r.viewer.panes[0].column.pages[0].image.size(0).height)), 225);
     assert_eq!(h.read(|r| r.test_strip_requests), 2, "the memory cap must not cause another request");
     h.update(|r, cx| {
@@ -2817,7 +2818,7 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
         r.set_layout(0, Some(crate::book::Layout { spread: false, ..Default::default() }), cx);
     });
     // Decoded as it was, and held before it is taken in.
-    assert!(h.wait_for(|r| r.test_decode_completed.get("prefetch pages").copied()).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "prefetch pages").0 > 0).then_some(())).is_some());
     h.update(|r, cx| r.turn_picture(1, 1, cx));
     assert!(h.wait_for(|r| (r.viewer.panes[1].full == (90, 60)).then_some(())).is_some());
     drop(open);

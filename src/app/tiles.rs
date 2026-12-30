@@ -77,9 +77,9 @@ impl Rosier {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
     pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
-        self.browser.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0).or(self.browser.packing.anchor);
+        self.browser.packing.anchor = self.browser.anchor_at(theme::GRID_PAD, 0.0).or(self.browser.packing.anchor);
         self.browser.justified = !self.browser.justified;
-        self.browser.packing.dirty = true;
+        self.browser.pack_again();
         self.read_shapes(cx);
         cx.notify();
     }
@@ -90,13 +90,8 @@ impl Rosier {
     /// For dates taken that were read, a video's place saved, or one dropped
     /// from Continue.
     pub(crate) fn reshow(&mut self) {
-        self.anchor_top_left();
+        self.browser.anchor_top_left();
         self.recompute_shown();
-    }
-
-    /// Lets go of a selected tile that the filters have left out. Enter opened it all the same.
-    fn select_only_shown(&mut self) {
-        self.browser.selected.take_if(|i| !self.browser.shown.contains(i));
     }
 
     /// Counts the sidebar's files under the orientation filter anew.
@@ -135,14 +130,10 @@ impl Rosier {
             };
             let picked = self.browser.picks.files.iter().filter_map(|p| tile(p)).collect();
             let from = self.browser.picks.from.as_deref().and_then(tile);
-            (self.browser.picks.files, self.browser.picks.from) = (picked, from);
+            self.browser.picks = super::picks::Picks { files: picked, from };
         }
         // One that went under another's tile, as dates taken came in.
-        self.browser.selected = self.browser.selected.map(|i| self.browser.stacks.tile_of(i));
-        self.browser.packing.follow(|i| Some(self.browser.stacks.tile_of(i)));
-        self.browser.packing.dirty = true;
-        // The list going to its place is no scrolling.
-        self.browser.month_shown.0 = None;
+        self.browser.follow_stacks();
     }
 
     /// Handles the search box having changed or let the keys go.
@@ -151,17 +142,17 @@ impl Rosier {
         use crate::search::SearchEvent;
         match ev {
             SearchEvent::Changed => {
-                (self.browser.keeping.cursor, self.browser.keeping.sure) = (None, None);
+                self.browser.keeping.choose_none();
                 let query = Query::new(&self.browser.search.read(cx).text(), self.settings.search_prompts);
                 if query == self.browser.query {
                     return;
                 }
-                self.browser.query = query;
+                self.browser.look_for(query);
                 self.read_prompts(cx);
                 self.recompute_shown();
                 self.browser.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
-                self.browser.selected = None;
-                self.pick_no_tiles();
+                self.browser.deselect();
+                self.browser.pick_no_tiles();
             }
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
@@ -173,26 +164,25 @@ impl Rosier {
                     self.browser.keeping.next = Some(super::saved::Next::Run(name));
                     return cx.notify();
                 }
-                self.browser.selected = self.browser.shown.first().copied();
-                self.browser.selected_first = false;
+                self.browser.put_frame(self.browser.shown.first().copied(), true);
                 // The keys go to the tiles, also when the box was clicked
                 // while the sidebar had them.
-                self.browser.sidebar.cursor = None;
+                self.browser.sidebar.give_keys_back();
             }
             SearchEvent::Leave => {
-                self.browser.sidebar.cursor = None;
+                self.browser.sidebar.give_keys_back();
                 self.browser.keeping.close();
             }
             SearchEvent::Step(down) => self.step_searches(*down, cx),
             SearchEvent::Keep => self.browser.keeping.next = Some(super::saved::Next::Keep),
-            SearchEvent::Enter => self.browser.sidebar.cursor = None,
+            SearchEvent::Enter => self.browser.sidebar.give_keys_back(),
         }
         cx.notify();
     }
 
     /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.sidebar.cursor = None;
+        self.browser.sidebar.give_keys_back();
         self.browser.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
@@ -205,7 +195,7 @@ impl Rosier {
         }
         // A row clicked while the sidebar has the keys takes the cursor.
         if self.browser.sidebar.cursor.is_some() {
-            self.browser.sidebar.cursor = Some(scope.clone());
+            self.browser.sidebar.put_cursor(scope.clone());
             self.settle_side_cursor();
         }
         if self.browser.scope != scope {
@@ -213,8 +203,8 @@ impl Rosier {
                 self.drop_faces(cx);
                 self.boards.at = None;
             }
-            self.browser.scope = scope;
-            self.browser.subfolders = Subfolders::Included;
+            self.browser.list(scope);
+            self.browser.list_subfolders(Subfolders::Included);
             if !self.saver.private {
                 self.saver.public_scope = None;
             }
@@ -224,8 +214,8 @@ impl Rosier {
             // The month was the last list's.
             self.browser.month_shown = (None, None);
             self.browser.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
-            self.browser.selected = None;
-            self.pick_no_tiles();
+            self.browser.deselect();
+            self.browser.pick_no_tiles();
         }
         cx.notify();
     }
@@ -240,7 +230,7 @@ impl Rosier {
     /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
         self.recompute_shown();
-        self.select_only_shown();
+        self.browser.select_only_shown();
         // A list with nothing left in it goes from the sidebar.
         self.settle_side_cursor();
         self.read_sizes(cx);
@@ -284,7 +274,7 @@ impl Rosier {
             // on its row: the one now at the top left may be an earlier one
             // that the last packing moved up, and anchoring it would walk
             // the screen back a row at a time.
-            let now = self.anchor_at(theme::GRID_PAD, 0.0);
+            let now = self.browser.anchor_at(theme::GRID_PAD, 0.0);
             let kept = self.browser.packing.flow_anchor.filter(|a| {
                 now.is_some_and(|n| {
                     self.browser.rows.row_of(n.0).is_some()
@@ -314,10 +304,9 @@ impl Rosier {
         self.browser.packing.of_old_list = false;
         self.browser.list.reset(self.browser.rows.rows.len());
         match self.browser.selected {
-            Some(i) if self.browser.rows.contains(i) => self.reveal(i),
+            Some(i) if self.browser.rows.contains(i) => self.browser.reveal(i),
             _ => {
-                self.browser.selected = self.browser.rows.order.first().copied();
-                self.browser.selected_first = true;
+                self.browser.start_on(self.browser.rows.order.first().copied());
             }
         }
         let keep = self.browser.packing.scroll_keep.take();
@@ -335,39 +324,6 @@ impl Rosier {
         }
     }
 
-    /// How far down the grid list is scrolled, in pixels.
-    pub(crate) fn scroll_top(&self) -> f32 {
-        let top = self.browser.list.logical_scroll_top();
-        top.item_ix as f32 * self.browser.cell_w.max(1.0) + f32::from(top.offset_in_item)
-    }
-
-    /// The entry at (x, y) in the grid list's coordinates, with where in its
-    /// tile the point falls (as a fraction of the row height) and y itself.
-    /// None while the rows are of the old list.
-    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(EntryIx, f32, f32)> {
-        if self.browser.packing.of_old_list {
-            return None;
-        }
-        let (entry, frac) = self.browser.rows.hit(self.scroll_top(), x, y, self.browser.cell_w.max(1.0))?;
-        Some((entry, frac, y))
-    }
-
-    /// Grows or shrinks the tiles by the factor `step`, keeping the tile at (x,
-    /// y) under the pointer (Ctrl + wheel over the grid).
-    pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
-        self.browser.packing.anchor = self.anchor_at(x, y).or(self.browser.packing.anchor);
-        self.browser.tile_size = (self.browser.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
-        self.browser.packing.dirty = true;
-    }
-
-    /// Keeps the tile at the grid's top left in place when the rows are next
-    /// built again.
-    pub(crate) fn anchor_top_left(&mut self) {
-        if self.browser.packing.anchor.is_none() {
-            self.browser.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0);
-        }
-    }
-
     /// Rebuilds the list shown after a file left it by a change made to it
     /// (stars taken below three, a favorite removed).
     ///
@@ -379,8 +335,8 @@ impl Rosier {
         if let Some(k) = at
             && self.browser.selected.is_some_and(|i| !self.browser.shown.contains(&i))
         {
-            self.browser.selected = self.browser.shown.get(k.min(self.browser.shown.len().saturating_sub(1))).copied();
-            self.browser.selected_first = true;
+            let next = self.browser.shown.get(k.min(self.browser.shown.len().saturating_sub(1))).copied();
+            self.browser.start_on(next);
         }
     }
 
@@ -434,14 +390,6 @@ impl Rosier {
         if !self.pictures.viewer_apart && self.pictures.strip_thumbs.in_use() {
             drop_images(self.pictures.strip_thumbs.clear(), cx);
         }
-    }
-
-    pub(crate) fn viewer_thumbs(&self) -> &crate::thumbcache::ThumbCache<Arc<RenderImage>> {
-        if self.pictures.viewer_apart { &self.pictures.strip_thumbs } else { &self.pictures.thumbs }
-    }
-
-    pub(crate) fn viewer_thumbs_mut(&mut self) -> &mut crate::thumbcache::ThumbCache<Arc<RenderImage>> {
-        if self.pictures.viewer_apart { &mut self.pictures.strip_thumbs } else { &mut self.pictures.thumbs }
     }
 
     /// Starts a frame of them.
@@ -529,88 +477,6 @@ impl Rosier {
         (used, old)
     }
 
-    pub(crate) fn select(&mut self, i: EntryIx) {
-        self.browser.selected = Some(i);
-        self.browser.selected_first = false;
-        self.reveal(i);
-    }
-
-    /// Scrolls the grid just enough to show tile `i`.
-    ///
-    /// The place is worked out from the row height, which every row shares. The
-    /// list's own `scroll_to_reveal_item` counts only rows it has drawn since
-    /// the last rebuild, so End stopped a page or so down instead of at the
-    /// end.
-    pub(crate) fn reveal(&mut self, i: EntryIx) {
-        // Rows of the old list are built again soon, and that scrolls to the selected tile.
-        let Some(row) = self.browser.rows.row_of(i).filter(|_| !self.browser.packing.of_old_list) else { return };
-        let h = self.browser.cell_w.max(1.0);
-        let top = self.scroll_top();
-        let view = f32::from(self.browser.list.viewport_bounds().size.height);
-        let view = if view > 0.0 { view } else { self.browser.grid_h };
-        let (row_top, row_bottom) = (row as f32 * h, (row + 1) as f32 * h);
-        let goal = if row_top < top {
-            row_top
-        } else if row_bottom > top + view {
-            row_bottom - view
-        } else {
-            return;
-        };
-        let (item_ix, offset) = grid::row_offset(goal, h);
-        self.browser.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
-    }
-
-    /// The height the grid's rows show in. A banner above them takes some of the
-    /// grid's.
-    pub(crate) fn rows_view_h(&self) -> f32 {
-        match f32::from(self.browser.list.viewport_bounds().size.height) {
-            h if h > 0.0 => h,
-            _ => self.browser.grid_h,
-        }
-    }
-
-    /// The grid's rows on screen, each with how much of its height shows, 0 to
-    /// 1.
-    ///
-    /// They are worked out from the scroll position, as the tiles drawn last
-    /// frame include rows the list draws ahead, off screen.
-    fn rows_on_screen(&self) -> Vec<(usize, f32)> {
-        self.rows_at(self.scroll_top())
-    }
-
-    /// `rows_on_screen` with the grid scrolled down to `top`.
-    fn rows_at(&self, top: f32) -> Vec<(usize, f32)> {
-        let n = self.browser.rows.rows.len();
-        let row_h = self.browser.cell_w.max(1.0);
-        let view_h = self.rows_view_h();
-        if n == 0 || view_h <= 0.0 || self.browser.packing.of_old_list {
-            return Vec::new();
-        }
-        let lo = ((top / row_h).floor() as usize).min(n - 1);
-        let hi = ((((top + view_h) / row_h).ceil() as usize).saturating_sub(1)).clamp(lo, n - 1);
-        // A row's tiles, without the gap under them.
-        let part = |r: usize| {
-            let (a, b) = (r as f32 * row_h, (r + 1) as f32 * row_h - theme::TILE_GAP);
-            (b.min(top + view_h) - a.max(top)) / row_h
-        };
-        (lo..=hi).map(|r| (r, part(r))).collect()
-    }
-
-    /// The tiles of which more than `part` of the height is on screen, in the
-    /// grid's order.
-    pub(crate) fn tiles_on_screen(&self, part: f32) -> Vec<EntryIx> {
-        let rows = self.rows_on_screen().into_iter().filter(|&(_, shown)| shown > part);
-        rows.flat_map(|(r, _)| self.browser.rows.rows[r].iter().copied()).collect()
-    }
-
-    /// The tiles that come into view next when the grid scrolls on by `by` points.
-    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<EntryIx> {
-        let seen = |rows: Vec<(usize, f32)>| rows.into_iter().filter(|&(_, part)| part > 0.0).map(|(r, _)| r);
-        let on: Vec<usize> = seen(self.rows_on_screen()).collect();
-        let next = seen(self.rows_at((self.scroll_top() + by).max(0.0))).filter(|r| !on.contains(r));
-        next.flat_map(|r| self.browser.rows.rows[r].iter().copied()).collect()
-    }
-
     /// Selects the first tile on screen when the selection is off it (the grid
     /// was scrolled away with the wheel), and returns true.
     ///
@@ -618,7 +484,7 @@ impl Rosier {
     /// the selection was left.
     pub(crate) fn select_in_view(&mut self) -> bool {
         self.rows_of_new_list();
-        let shown = self.rows_on_screen();
+        let shown = self.browser.rows_on_screen();
         // Of the rows on screen the first at least half shown (or the first,
         // when none is).
         let Some(&(top, _)) = shown.first() else { return false };
@@ -628,8 +494,7 @@ impl Rosier {
         }
         let first = shown.iter().find(|(_, part)| *part >= 0.5).map_or(top, |&(r, _)| r);
         let Some(&i) = self.browser.rows.rows[first].first() else { return false };
-        self.browser.selected = Some(i);
-        self.browser.selected_first = false;
+        self.browser.choose(i);
         true
     }
 
@@ -648,7 +513,7 @@ impl Rosier {
         }
         let pos = self.browser.selected.and_then(|i| self.browser.rows.position(i)).unwrap_or(0);
         let next = (pos as isize + delta).clamp(0, n as isize - 1) as usize;
-        self.select(self.browser.rows.order[next]);
+        self.browser.select(self.browser.rows.order[next]);
     }
 
     /// Moves the selection by `rows` rows (Up and Down). The first press brings
@@ -657,7 +522,7 @@ impl Rosier {
         if self.select_in_view() {
             return;
         }
-        self.move_rows(rows);
+        self.browser.move_rows(rows);
     }
 
     /// Moves the selection by a screen of rows (Page Up and Down), from the
@@ -671,7 +536,7 @@ impl Rosier {
         let Some(cur) = self.browser.selected.or_else(|| self.browser.rows.order.first().copied()) else { return };
         let next = self.browser.rows.vertical_clamped(cur, rows);
         let (Some(from), Some(to)) = (self.browser.rows.row_of(cur), self.browser.rows.row_of(next)) else {
-            self.select(next);
+            self.browser.select(next);
             return;
         };
         let h = self.browser.cell_w.max(1.0);
@@ -680,16 +545,10 @@ impl Rosier {
             _ => self.browser.grid_h,
         };
         let max_top = (self.browser.rows.rows.len() as f32 * h - view).max(0.0);
-        let top = (self.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
+        let top = (self.browser.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
         let (item_ix, offset) = grid::row_offset(top, h);
         self.browser.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
-        self.select(next);
-    }
-
-    fn move_rows(&mut self, rows: isize) {
-        let Some(cur) = self.browser.selected.or_else(|| self.browser.rows.order.first().copied()) else { return };
-        let next = self.browser.rows.vertical_clamped(cur, rows);
-        self.select(next);
+        self.browser.select(next);
     }
 
     /// Selects the first (`last` false) or last tile.
@@ -697,11 +556,149 @@ impl Rosier {
         self.rows_of_new_list();
         let end = if last { self.browser.rows.order.last() } else { self.browser.rows.order.first() };
         if let Some(&i) = end {
-            self.select(i);
+            self.browser.select(i);
+        }
+    }
+}
+
+impl crate::app::Browser {
+    /// Lets go of a selected tile that the filters have left out. Enter opened it all the same.
+    fn select_only_shown(&mut self) {
+        self.selected.take_if(|i| !self.shown.contains(i));
+    }
+
+    /// How far down the grid list is scrolled, in pixels.
+    pub(crate) fn scroll_top(&self) -> f32 {
+        let top = self.list.logical_scroll_top();
+        top.item_ix as f32 * self.cell_w.max(1.0) + f32::from(top.offset_in_item)
+    }
+
+    /// The entry at (x, y) in the grid list's coordinates, with where in its
+    /// tile the point falls (as a fraction of the row height) and y itself.
+    /// None while the rows are of the old list.
+    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(EntryIx, f32, f32)> {
+        if self.packing.of_old_list {
+            return None;
+        }
+        let (entry, frac) = self.rows.hit(self.scroll_top(), x, y, self.cell_w.max(1.0))?;
+        Some((entry, frac, y))
+    }
+
+    /// Grows or shrinks the tiles by the factor `step`, keeping the tile at (x,
+    /// y) under the pointer (Ctrl + wheel over the grid).
+    pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
+        self.packing.anchor = self.anchor_at(x, y).or(self.packing.anchor);
+        self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
+        self.packing.dirty = true;
+    }
+
+    /// Keeps the tile at the grid's top left in place when the rows are next
+    /// built again.
+    pub(crate) fn anchor_top_left(&mut self) {
+        if self.packing.anchor.is_none() {
+            self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0);
         }
     }
 
+    pub(crate) fn select(&mut self, i: EntryIx) {
+        self.selected = Some(i);
+        self.selected_first = false;
+        self.reveal(i);
+    }
+
+    /// Scrolls the grid just enough to show tile `i`.
+    ///
+    /// The place is worked out from the row height, which every row shares. The
+    /// list's own `scroll_to_reveal_item` counts only rows it has drawn since
+    /// the last rebuild, so End stopped a page or so down instead of at the
+    /// end.
+    pub(crate) fn reveal(&mut self, i: EntryIx) {
+        // Rows of the old list are built again soon, and that scrolls to the selected tile.
+        let Some(row) = self.rows.row_of(i).filter(|_| !self.packing.of_old_list) else { return };
+        let h = self.cell_w.max(1.0);
+        let top = self.scroll_top();
+        let view = f32::from(self.list.viewport_bounds().size.height);
+        let view = if view > 0.0 { view } else { self.grid_h };
+        let (row_top, row_bottom) = (row as f32 * h, (row + 1) as f32 * h);
+        let goal = if row_top < top {
+            row_top
+        } else if row_bottom > top + view {
+            row_bottom - view
+        } else {
+            return;
+        };
+        let (item_ix, offset) = grid::row_offset(goal, h);
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+    }
+
+    /// The height the grid's rows show in. A banner above them takes some of the
+    /// grid's.
+    pub(crate) fn rows_view_h(&self) -> f32 {
+        match f32::from(self.list.viewport_bounds().size.height) {
+            h if h > 0.0 => h,
+            _ => self.grid_h,
+        }
+    }
+
+    /// The grid's rows on screen, each with how much of its height shows, 0 to
+    /// 1.
+    ///
+    /// They are worked out from the scroll position, as the tiles drawn last
+    /// frame include rows the list draws ahead, off screen.
+    fn rows_on_screen(&self) -> Vec<(usize, f32)> {
+        self.rows_at(self.scroll_top())
+    }
+
+    /// `rows_on_screen` with the grid scrolled down to `top`.
+    fn rows_at(&self, top: f32) -> Vec<(usize, f32)> {
+        let n = self.rows.rows.len();
+        let row_h = self.cell_w.max(1.0);
+        let view_h = self.rows_view_h();
+        if n == 0 || view_h <= 0.0 || self.packing.of_old_list {
+            return Vec::new();
+        }
+        let lo = ((top / row_h).floor() as usize).min(n - 1);
+        let hi = ((((top + view_h) / row_h).ceil() as usize).saturating_sub(1)).clamp(lo, n - 1);
+        // A row's tiles, without the gap under them.
+        let part = |r: usize| {
+            let (a, b) = (r as f32 * row_h, (r + 1) as f32 * row_h - theme::TILE_GAP);
+            (b.min(top + view_h) - a.max(top)) / row_h
+        };
+        (lo..=hi).map(|r| (r, part(r))).collect()
+    }
+
+    /// The tiles of which more than `part` of the height is on screen, in the
+    /// grid's order.
+    pub(crate) fn tiles_on_screen(&self, part: f32) -> Vec<EntryIx> {
+        let rows = self.rows_on_screen().into_iter().filter(|&(_, shown)| shown > part);
+        rows.flat_map(|(r, _)| self.rows.rows[r].iter().copied()).collect()
+    }
+
+    /// The tiles that come into view next when the grid scrolls on by `by` points.
+    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<EntryIx> {
+        let seen = |rows: Vec<(usize, f32)>| rows.into_iter().filter(|&(_, part)| part > 0.0).map(|(r, _)| r);
+        let on: Vec<usize> = seen(self.rows_on_screen()).collect();
+        let next = seen(self.rows_at((self.scroll_top() + by).max(0.0))).filter(|r| !on.contains(r));
+        next.flat_map(|r| self.rows.rows[r].iter().copied()).collect()
+    }
+
+    fn move_rows(&mut self, rows: isize) {
+        let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
+        let next = self.rows.vertical_clamped(cur, rows);
+        self.select(next);
+    }
+
     pub(crate) fn page_rows(&self) -> usize {
-        ((self.browser.grid_h / self.browser.cell_w.max(1.0)).floor() as usize).max(1)
+        ((self.grid_h / self.cell_w.max(1.0)).floor() as usize).max(1)
+    }
+}
+
+impl crate::app::Pictures {
+    pub(crate) fn viewer_thumbs(&self) -> &crate::thumbcache::ThumbCache<Arc<RenderImage>> {
+        if self.viewer_apart { &self.strip_thumbs } else { &self.thumbs }
+    }
+
+    pub(crate) fn viewer_thumbs_mut(&mut self) -> &mut crate::thumbcache::ThumbCache<Arc<RenderImage>> {
+        if self.viewer_apart { &mut self.strip_thumbs } else { &mut self.thumbs }
     }
 }

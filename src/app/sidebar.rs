@@ -23,8 +23,8 @@ pub(crate) struct SideRow {
     pub depth: usize,
     /// Whether it has folders to list under it, one level down, while it is
     /// open.
-    pub has_subfolders: bool,
-    pub open: bool,
+    has_subfolders: bool,
+    open: bool,
 }
 
 /// How wide the sidebar is, what is open in it and where its cursor is.
@@ -54,6 +54,56 @@ pub(crate) struct Sidebar {
     /// Library folders whose folders are not listed under them. They are
     /// open until closed, unlike the folders in them.
     closed: HashSet<PathBuf>,
+}
+
+impl Sidebar {
+    /// Takes note that the cursor has been scrolled into view.
+    pub(crate) fn cursor_is_seen(&mut self) {
+        self.cursor_moved = false;
+    }
+
+    /// Shows it or hides it.
+    pub(crate) fn toggle(&mut self) {
+        self.visible = !self.visible;
+    }
+
+    /// Takes hold of its edge at `x`.
+    pub(crate) fn hold_edge(&mut self, x: f32) {
+        (self.drag, self.pull) = (Some((x, self.shown_width)), self.shown_width);
+    }
+
+    /// Has its width follow the pointer at `x`.
+    pub(crate) fn pull_edge(&mut self, x: f32) {
+        if let Some((from_x, from_w)) = self.drag {
+            self.pull = from_w + x - from_x;
+            self.width = self.pull.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+        }
+    }
+
+    /// Lets go of its edge. Pulled well past the narrowest width it closes, as its button closes
+    /// it, and opens again at the width it had before.
+    pub(crate) fn let_go_of_edge(&mut self) {
+        if let Some((_, from_w)) = self.drag.take()
+            && self.pull < theme::SIDEBAR_CLOSE
+        {
+            (self.width, self.visible) = (from_w, false);
+        }
+    }
+
+    /// Puts the cursor on the row of `scope`.
+    pub(super) fn put_cursor(&mut self, scope: Scope) {
+        self.cursor = Some(scope);
+    }
+
+    /// Gives the keys back to the tiles.
+    pub(crate) fn give_keys_back(&mut self) {
+        self.cursor = None;
+    }
+
+    /// Moves the cursor by a key, which scrolls it into view.
+    fn move_cursor(&mut self, to: Option<Scope>) {
+        (self.cursor, self.cursor_moved) = (to, true);
+    }
 }
 
 impl Default for Sidebar {
@@ -218,7 +268,7 @@ impl Rosier {
             && at != dir
             && at.starts_with(dir)
         {
-            self.browser.sidebar.cursor = Some(Scope::Folder(dir.to_path_buf()));
+            self.browser.sidebar.put_cursor(Scope::Folder(dir.to_path_buf()));
         }
     }
 
@@ -232,7 +282,7 @@ impl Rosier {
     pub(crate) fn toggle_side_focus(&mut self) {
         self.browser.sidebar.cursor = match self.browser.sidebar.cursor {
             Some(_) => None,
-            None if self.sidebar_drawn() => Some(self.browser.scope.clone()),
+            None if self.browser.sidebar_drawn() => Some(self.browser.scope.clone()),
             None => None,
         };
         self.settle_side_cursor();
@@ -247,7 +297,7 @@ impl Rosier {
             let rows = self.side_rows();
             if !rows.is_empty() {
                 let at = self.side_cursor_at(&rows);
-                self.browser.sidebar.cursor = Some(rows[at].scope.clone());
+                self.browser.sidebar.put_cursor(rows[at].scope.clone());
             }
         }
     }
@@ -290,15 +340,14 @@ impl Rosier {
             }
             "c" => {
                 let Scope::Folder(dir) = &row.scope else { return false };
-                self.browser.sidebar.cursor = Some(row.scope.clone());
+                self.browser.sidebar.put_cursor(row.scope.clone());
                 self.open_color_menu(dir.clone(), cx);
                 self.browser.sidebar.cursor_moved = true;
                 return true;
             }
             _ => return false,
         };
-        self.browser.sidebar.cursor = Some(rows[to].scope.clone());
-        self.browser.sidebar.cursor_moved = true;
+        self.browser.sidebar.move_cursor(Some(rows[to].scope.clone()));
         true
     }
 

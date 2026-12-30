@@ -6,18 +6,6 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::render_images::{clear_image, to_render_image};
 
-/// The size a sphere's view is made at for a pane of `px` physical pixels. That
-/// is the pane's own, up to 2560 across (more is drawn enlarged), and some size
-/// before the pane is laid out.
-pub(super) fn sphere_size(px: (u32, u32)) -> (u32, u32) {
-    const MAX: u32 = 2560;
-    let (w, h) = if px.0 < 2 || px.1 < 2 { (1280, 720) } else { px };
-    if w <= MAX {
-        return (w, h);
-    }
-    (MAX, (u64::from(h) * u64::from(MAX) / u64::from(w)).max(1) as u32)
-}
-
 impl Rosier {
     /// Looks around in pane `ix`'s picture or video as a 360° or 180° one (V),
     /// stepping through the kinds files come in and back to flat.
@@ -27,9 +15,7 @@ impl Rosier {
         if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
             return;
         }
-        p.around.named = None;
-        p.around.mode = crate::sphere::Mode::next(p.around.mode);
-        p.around.view = crate::sphere::View::default();
+        p.around.next_mode();
         let text = crate::i18n::t(p.around.mode.map_or("sphere.flat", |m| m.label_key())).to_string();
         self.note_key(ix, text, cx);
         self.apply_sphere(ix, cx);
@@ -40,7 +26,7 @@ impl Rosier {
     pub(crate) fn apply_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         if let Some(v) = &p.video {
-            let (w, h) = sphere_size(p.px_size);
+            let (w, h) = crate::sphere::view_size(p.px_size);
             let filter = p.around.mode.map(|m| crate::sphere::video_filter(m, p.around.view, w, h));
             v.set_sphere(filter.as_deref());
             return;
@@ -51,7 +37,7 @@ impl Rosier {
             clear_image(p.around.image.take(), cx);
             // A view asked for while one was being made is not wanted any
             // more; left set, it kept the pane busy for good.
-            p.around.again = false;
+            p.around.forget_again();
             cx.notify();
             return;
         }
@@ -78,7 +64,7 @@ impl Rosier {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         match factor {
             Some(f) => p.around.view.zoom(f),
-            None => p.around.view = crate::sphere::View::default(),
+            None => p.around.look_ahead(),
         }
         self.sphere_view_changed(ix, cx);
     }
@@ -90,7 +76,7 @@ impl Rosier {
         // turn.
         p.around.view.keep_in(mode.cover, p.rect.2, p.rect.3);
         if let Some(v) = &p.video {
-            let (w, h) = sphere_size(p.px_size);
+            let (w, h) = crate::sphere::view_size(p.px_size);
             // The whole filter is set again: v360 takes its angles as
             // commands one at a time, each turning from where the last left
             // the camera, so absolute angles sent as commands do not add up.
@@ -106,32 +92,23 @@ impl Rosier {
     pub(super) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.viewer.panes.get(ix) else { return };
         let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
-        let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.viewer.panes[ix];
-        if pane.around.busy {
-            pane.around.again = true;
+        if pane.around.waits() {
             return;
         }
-        let (view, size) = (pane.around.view, sphere_size(pane.px_size));
-        pane.around.busy = true;
-        pane.around.again = false;
-        cx.spawn(async move |this, cx| {
-            let image = cx
-                .background_executor()
-                .spawn(async move { to_render_image(crate::sphere::project(&full, mode, view, size)) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                // The pane may have moved (1 pane kept from a split): found by generation.
-                let Some(ix) = this.pane_of(generation) else {
-                    clear_image(image, cx);
-                    return;
-                };
+        let (view, size) = (pane.around.view, crate::sphere::view_size(pane.px_size));
+        pane.around.begin();
+        self.run_for_pane(
+            ix,
+            cx,
+            async move { to_render_image(crate::sphere::project(&full, mode, view, size)) },
+            move |this, ix, image, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.around.busy = false;
+                p.around.end();
                 if p.shown != Some(entry) || p.around.mode != Some(mode) {
                     clear_image(image, cx);
-                    p.around.again = false;
+                    p.around.forget_again();
                     // Turned flat, or another kind, while this one was made.
                     if p.around.mode.is_some() {
                         this.update_sphere(ix, cx);
@@ -146,8 +123,7 @@ impl Rosier {
                     this.update_sphere(ix, cx);
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 }

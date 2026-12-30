@@ -31,6 +31,11 @@ pub(crate) enum Next {
 }
 
 impl Keeping {
+    /// Chooses no search of the list, as the text changed.
+    pub(super) fn choose_none(&mut self) {
+        (self.cursor, self.sure) = (None, None);
+    }
+
     pub(crate) fn close(&mut self) {
         (self.open, self.pressed) = (false, false);
         (self.cursor, self.sure, self.writing) = (None, None, None);
@@ -109,12 +114,13 @@ impl Rosier {
     pub(crate) fn run_search(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() else { return };
         self.browser.keeping.close();
-        (self.browser.kind, self.browser.orientation) = (s.kind, s.orientation);
+        self.browser.filter_kind(s.kind);
+        self.browser.filter_orientation(s.orientation);
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
         self.browser.search.update(cx, |input, cx| input.search_for(&s.text, window, cx));
         self.filters_changed(cx);
-        self.shell.keys_back = true;
+        self.shell.give_keys_back();
         if !self.saver.private {
             self.change_searches(Change::Used(s, super::now_secs() * 1000));
         }
@@ -159,7 +165,7 @@ impl Rosier {
 
     pub(crate) fn finish_search_name(&mut self, keep: bool, cx: &mut Context<Self>) {
         let Some((from, input)) = self.browser.keeping.writing.take() else { return };
-        self.shell.keys_back = true;
+        self.shell.give_keys_back();
         self.browser.keeping.close();
         cx.notify();
         let Some(name) = crate::tags::named(&input.read(cx).written()).filter(|_| keep) else { return };

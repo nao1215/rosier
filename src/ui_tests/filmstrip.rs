@@ -125,8 +125,8 @@ fn a_large_filmstrip_does_not_enlarge_small_thumbnails(cx: &mut TestAppContext) 
             cx.notify();
         });
         h.settle();
-        assert!(h.wait_for(|r| r.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
-        h.read(|r| (crate::thumb::px(r.viewer_thumbs().side()) as i32, r.pictures.viewer_apart))
+        assert!(h.wait_for(|r| r.pictures.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
+        h.read(|r| (crate::thumb::px(r.pictures.viewer_thumbs().side()) as i32, r.pictures.viewer_apart))
     };
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = (crate::ui_filmstrip::LARGEST * 1.7 * scale) as i32;
@@ -230,7 +230,7 @@ fn a_large_filmstrip_does_not_enlarge_a_tall_thumbnail(cx: &mut TestAppContext) 
         r.viewer.controls.shown = true;
         cx.notify();
     });
-    let size = h.wait_for(|r| r.viewer_thumbs().get(i).map(|t| t.size(0))).unwrap();
+    let size = h.wait_for(|r| r.pictures.viewer_thumbs().get(i).map(|t| t.size(0))).unwrap();
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = ((crate::ui_filmstrip::LARGEST * 1.7 + 4.0) * scale) as i32;
     let short = i32::from(size.width).min(i32::from(size.height));

@@ -3,6 +3,7 @@
 //! have.
 
 use crate::entries::EntryIx;
+use crate::jobs;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -364,7 +365,7 @@ impl Rosier {
                 }
             })
             .detach();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             while let Ok(batch) = rx.recv().await {
                 let alive = this.update(cx, |this, cx| this.apply_probes(batch, cx)).is_ok();
                 if !alive {
@@ -379,8 +380,7 @@ impl Rosier {
                     this.probe_durations(cx);
                 }
             });
-        })
-        .detach();
+        });
     }
 
     /// Takes in the lengths read for `batch` (each video as it was when its
@@ -416,7 +416,7 @@ impl Rosier {
         }
         self.ingest.reading.taken = true;
         let path = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             let mut relist = Relist::default();
             for batch in todo.chunks(256).map(<[Entry]>::to_vec) {
                 let read = read_and_keep_off(
@@ -463,8 +463,7 @@ impl Rosier {
                 // Files that arrived while reading get their turn.
                 this.read_taken(cx);
             });
-        })
-        .detach();
+        });
     }
 
     /// Whether the dates taken say what the grid lists, or in which order.
@@ -503,7 +502,7 @@ impl Rosier {
         let turn = self.ingest.reading.prompts_turn.load(Relaxed);
         let turns = self.ingest.reading.prompts_turn.clone();
         let path = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             if load {
                 let path = path.clone();
                 let kept = cx.background_executor().spawn(async move { db::prompts(&db::open(&path)?) }).await;
@@ -566,8 +565,7 @@ impl Rosier {
                 // deletion that waited for this.
                 this.read_prompts(cx);
             });
-        })
-        .detach();
+        });
     }
 
     /// The pictures to look in for a prompt. One that could not be opened waits
@@ -595,7 +593,7 @@ impl Rosier {
         // `model:` and the like name a setting only now, or no longer.
         let query = crate::query::Query::new(&self.browser.search.read(cx).text(), self.settings.search_prompts);
         if query != self.browser.query {
-            self.browser.query = query;
+            self.browser.look_for(query);
             self.recompute_shown();
         }
         if !self.settings.search_prompts {
@@ -616,22 +614,18 @@ impl Rosier {
         self.ingest.reading.prompts = Some(0);
         self.ingest.reading.prompts_to_forget = false;
         let path = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
-            let gone = cx.background_executor().spawn(async move { db::forget_prompts(&db::open(&path)?) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.ingest.reading.prompts = None;
-                match gone {
-                    Ok(()) => this.read_prompts(cx),
-                    // Tried again the next time this is called, or at quit.
-                    Err(e) => {
-                        log::warn!("deleting the prompts kept: {e:#}");
-                        this.ingest.reading.prompts_to_forget = true;
-                    }
+        jobs::run(cx, async move { db::forget_prompts(&db::open(&path)?) }, move |this, gone, cx| {
+            this.ingest.reading.prompts = None;
+            match gone {
+                Ok(()) => this.read_prompts(cx),
+                // Tried again the next time this is called, or at quit.
+                Err(e) => {
+                    log::warn!("deleting the prompts kept: {e:#}");
+                    this.ingest.reading.prompts_to_forget = true;
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+            }
+            cx.notify();
+        });
     }
 
     /// Has the writer that quitting waits for delete the prompts, in case the
@@ -659,15 +653,11 @@ impl Rosier {
         if std::mem::replace(&mut self.browser.packing.waiting, true) {
             return;
         }
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(EVERY - since).await;
-            let _ = this.update(cx, |this, cx| {
-                this.browser.packing.waiting = false;
-                this.browser.packing.pack_again();
-                cx.notify();
-            });
-        })
-        .detach();
+        jobs::later(cx, EVERY - since, move |this, cx| {
+            this.browser.packing.waiting = false;
+            this.browser.packing.pack_again();
+            cx.notify();
+        });
     }
 
     /// Reads in the background the width and height of the pictures not
@@ -688,7 +678,7 @@ impl Rosier {
         }
         self.ingest.reading.shapes = true;
         let path = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             // Packing 200,000 tiles again after every batch kept the UI
             // thread busy enough to double the time to the first screen:
             // at most twice a second, and once at the end.
@@ -751,8 +741,7 @@ impl Rosier {
                 // Files that arrived while reading get their turn.
                 this.read_shapes(cx);
             });
-        })
-        .detach();
+        });
     }
 
     /// Counts in the background the pages of books on screen whose tiles do not
@@ -781,7 +770,7 @@ impl Rosier {
         self.ingest.reading.pages = true;
         let path = self.saver.db_path.clone();
         let keep = !self.saver.private;
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             let counted = read_and_keep_off(
                 cx,
                 &path,
@@ -809,8 +798,7 @@ impl Rosier {
                 // The next books on screen are counted after the redraw.
                 cx.notify();
             });
-        })
-        .detach();
+        });
     }
 
     /// Reads, for the orientation filter, the shape of the files it could let
@@ -859,7 +847,7 @@ impl Rosier {
         }
         drop(tx);
         let path = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             while let Ok(first) = rx.recv().await {
                 let mut values = vec![first];
                 while values.len() < 256
@@ -911,8 +899,7 @@ impl Rosier {
                 // Files that arrived while reading get their turn.
                 this.read_shapes(cx);
             });
-        })
-        .detach();
+        });
     }
 
     /// Lists again what the orientation filter lets through, as shapes come in,
@@ -932,8 +919,7 @@ impl Rosier {
             if self.browser.selected == self.browser.shown.first().copied() {
                 let first = self.browser.selected;
                 self.recompute_shown();
-                self.browser.selected = self.browser.shown.first().copied();
-                self.browser.selected_first |= self.browser.selected != first;
+                self.browser.stay_on_first(first);
             } else {
                 self.reshow();
             }

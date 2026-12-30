@@ -324,7 +324,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     let [a, b] =
         ["a.pdf", "b.cbz"].map(|name| h.wait_for(|r| r.lib.find(&dir.join(name).canonicalize().ok()?)).unwrap());
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.has_contents(0).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.has_contents(0).then_some(())).is_some());
     let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     show_bars(&mut h);
@@ -350,7 +350,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().is_some_and(|o| o.entry == b).then_some(())).is_some());
     h.settle();
-    assert!(h.read(|r| !r.has_contents(0) && !r.menu_open()));
+    assert!(h.read(|r| !r.viewer.has_contents(0) && !r.menu_open()));
     assert!(crate::ui::drawn_bounds("contents-button").is_none());
 }
 

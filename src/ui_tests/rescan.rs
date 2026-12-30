@@ -11,7 +11,7 @@ fn a_picture_written_over_while_it_shows_is_shown_again(cx: &mut TestAppContext)
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let path = root.join("trip/img_2.jpg");
     let first = h.read(|r| r.lib.find(&path).unwrap());
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     assert_ne!(h.read(|r| r.viewer.panes[0].full), (77, 55));
@@ -103,13 +103,13 @@ fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let root = h.read(|r| r.lib.sources[0].path.clone());
     h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
     h.settle();
-    let before = h.read(|r| r.scroll_top());
+    let before = h.read(|r| r.browser.scroll_top());
     assert!(before > 0.0);
     picture(&lib.join("f39/p9.png"), 16, 16, 1);
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&root.join("f39/p9.png"))).is_some());
     h.settle();
-    assert_eq!(h.read(|r| r.scroll_top()), before);
+    assert_eq!(h.read(|r| r.browser.scroll_top()), before);
 }
 
 /// A rescan that moves the files leaves each prompt with its own picture.
@@ -408,12 +408,9 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.update(|r, cx| remove_from_library(r, &src.join("b.png"), cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].is_ready(nr(1)).then_some(())).is_some());
-    let completed = h.read(|r| r.test_decode_completed.get("prefetch").copied().unwrap_or(0));
+    let completed = h.read(|r| at_gate(r, "prefetch").1);
     tx.close();
-    assert!(
-        h.wait_for(|r| (r.test_decode_completed.get("prefetch").copied().unwrap_or(0) > completed).then_some(()))
-            .is_some()
-    );
+    assert!(h.wait_for(|r| (at_gate(r, "prefetch").1 > completed).then_some(())).is_some());
     h.keys("right");
     let read = crate::picture::decode_image(
         &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
@@ -505,10 +502,11 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
     });
     crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.close();
-    assert!(h.wait_for(|r| r.test_decode_completed.get("detail").copied()).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "detail").1 > 0).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].sharp.cut.is_none()), "old crop must not enter the new pane");
     assert!(h.read(|r| r.viewer.panes[1].sharp.busy), "old completion must not clear the new request");
-    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
+    // It was never drawn, so it is freed at once and does not wait for the renderer.
+    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(v.is_empty()));
 }
 
 /// A rescan that moves the picture shown in the list leaves its full-size
@@ -604,7 +602,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         entry
     });
     tx.close();
-    assert!(h.wait_for(|r| r.test_decode_completed.get("full_res").copied()).is_some());
+    assert!(h.wait_for(|r| (at_gate(r, "full_res").1 > 0).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].sharp.whole.is_none()), "old pixels must not enter the new pane");
     assert_eq!(h.read(|r| r.viewer.panes[1].sharp.loading), Some(entry));
 }
@@ -731,16 +729,18 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
     h.update(|r, cx| {
         let (y, i) = (0..40)
             .map(|k| k as f32 * 20.0)
-            .find_map(|y| r.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > nr(0)).map(|a| (y, a.0)))
+            .find_map(|y| {
+                r.browser.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > nr(0)).map(|a| (y, a.0))
+            })
             .expect("a second row");
         let path = r.lib.path(i).unwrap().to_path_buf();
-        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        r.browser.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
         let left = r.lib.entries.iter().skip(1).cloned().collect::<Vec<_>>();
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
         let anchor = r.browser.packing.anchor.expect("a tile to keep in place");
         assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
         // The tile itself gone: the view stays where it was scrolled.
-        r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
+        r.browser.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
         let at = r.browser.packing.anchor.unwrap().0;
         let mut left = r.lib.entries.to_vec();
         left.remove(at.row());

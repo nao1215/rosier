@@ -206,7 +206,7 @@ fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
     let last = h.read(|r| r.lib.entries.named("a05.cbz")).unwrap();
     assert!(!h.read(moving).contains(&last));
     h.update(|r, cx| {
-        let px = r.tile_size_of(last).1;
+        let px = r.browser.tile_size_of(last).1;
         r.hover_tile(Some(last), px, cx);
     });
     ticks(&mut h, 4);
@@ -519,7 +519,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
         cx.notify();
     });
     ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.pictures.thumbs.pending == 0);
-    let (row_h, view_h) = h.read(|r| (r.browser.cell_w, r.rows_view_h()));
+    let (row_h, view_h) = h.read(|r| (r.browser.cell_w, r.browser.rows_view_h()));
     let to = |h: &mut Harness, top: f32| {
         h.update(|r, cx| {
             let (item_ix, offset) = crate::grid::row_offset(top, r.browser.cell_w);
@@ -529,11 +529,11 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
         ticks(h, 1);
     };
     let below = |r: &Rosier| {
-        let last = r.tiles_on_screen(0.0).last().copied().unwrap();
+        let last = r.browser.tiles_on_screen(0.0).last().copied().unwrap();
         moving(r).iter().any(|&i| r.browser.rows.position(i) > r.browser.rows.position(last))
     };
     assert!(!h.read(below));
-    let all_play = |r: &Rosier| r.tiles_on_screen(0.0).iter().all(|i| moving(r).contains(i));
+    let all_play = |r: &Rosier| r.browser.tiles_on_screen(0.0).iter().all(|i| moving(r).contains(i));
     let mut early = 0;
     for k in 1..=8 {
         to(&mut h, k as f32 * row_h * 0.3);
@@ -589,7 +589,7 @@ fn a_video_ahead_waits_for_room_and_plays_through_the_gap(cx: &mut TestAppContex
     h.update(|r, _| r.browser.moving_tiles.room = Room { pixels: 1, books: 0 });
     to(&mut h, row_h * 2.0);
     ticks(&mut h, 80);
-    let shown = |r: &Rosier| r.tiles_on_screen(0.0);
+    let shown = |r: &Rosier| r.browser.tiles_on_screen(0.0);
     for k in 1..12 {
         to(&mut h, row_h * 2.0 + k as f32 * 2.0);
         assert!(h.read(|r| moving(r).iter().all(|i| shown(r).contains(i))), "step {k}");

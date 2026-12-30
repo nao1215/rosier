@@ -44,7 +44,7 @@ impl Rosier {
         // Narrow, they go into a "…" menu instead of away.
         let (view_settings, more) = if narrow {
             let mut more = self.view_settings(tix, cx);
-            if self.split() > 1 {
+            if self.viewer.split() > 1 {
                 more.push(sync_btn(cx));
             }
             more.push(pip_btn(cx));
@@ -58,7 +58,7 @@ impl Rosier {
                 .when(self.shell.top_more, |d| d.bg(theme::raised_hover()))
                 .child(icon(Icon::More, 16.0, if self.shell.top_more { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.click_closed(ev, "top-more");
+                    let closed = this.shell.click_closed(ev, "top-more");
                     this.shell.pane_menu.take_if(|(_, menu)| menu.below_top_bar());
                     this.shell.top_more = !this.shell.top_more && !closed;
                     cx.notify();
@@ -78,8 +78,8 @@ impl Rosier {
                 .gap_1()
                 .children(more)
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                    this.menu_closed_by(ev, "top-more");
-                    this.shell.top_more = false;
+                    this.shell.menu_closed_by(ev, "top-more");
+                    this.shell.close_top_more();
                     cx.notify();
                 }))
         });
@@ -96,7 +96,7 @@ impl Rosier {
             .child(self.board_buttons(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
-            .when(self.split() > 1 && !narrow, |d| d.child(sync_btn(cx)))
+            .when(self.viewer.split() > 1 && !narrow, |d| d.child(sync_btn(cx)))
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .when(!narrow, |d| d.child(pip_btn(cx)))
             .children(more_btn)
@@ -242,7 +242,7 @@ impl Rosier {
             )
             .child(
                 button("top-board-add")
-                    .tooltip(crate::ui::tip(if self.split() > 1 {
+                    .tooltip(crate::ui::tip(if self.viewer.split() > 1 {
                         t("board.add-panes").to_string()
                     } else {
                         format!("{} (Shift+G)", t("board.add"))
@@ -263,12 +263,12 @@ impl Rosier {
         ];
         let now = layouts
             .iter()
-            .find(|(n, side, _, _)| self.split() == *n && (*n != 2 || self.viewer.split_side == *side))
+            .find(|(n, side, _, _)| self.viewer.split() == *n && (*n != 2 || self.viewer.split_side == *side))
             .map_or(Icon::Split1, |l| l.2);
         // Panes that take each other's settings, under the layouts with more
         // than one.
         let on = self.viewer.sync_settings;
-        let sync = (self.split() > 1).then(|| {
+        let sync = (self.viewer.split() > 1).then(|| {
             div()
                 .id("sync-settings")
                 .mt_1()
@@ -301,7 +301,7 @@ impl Rosier {
                             .into_iter()
                             .enumerate()
                             .map(|(k, (n, side, ic, tip))| {
-                                let active = self.split() == n && (n != 2 || self.viewer.split_side == side);
+                                let active = self.viewer.split() == n && (n != 2 || self.viewer.split_side == side);
                                 crate::ui::identified(("layout", k))
                                     .flex()
                                     .flex_row()
@@ -318,8 +318,8 @@ impl Rosier {
                                     .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
                                     .child(t(tip))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.viewer.split_side = side;
-                                        this.shell.layout_open = false;
+                                        this.viewer.put_side_by_side(side);
+                                        this.shell.close_layouts();
                                         this.set_split(n, cx);
                                     }))
                                     .into_any_element()
@@ -347,7 +347,7 @@ impl Rosier {
                         this.shell.layout_open = true;
                         cx.notify();
                     }))
-                    .child(icon(now, 16.0, if on && self.split() > 1 { theme::accent() } else { theme::text() }))
+                    .child(icon(now, 16.0, if on && self.viewer.split() > 1 { theme::accent() } else { theme::text() }))
                     .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
             )
             .children(menu)

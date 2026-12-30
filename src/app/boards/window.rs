@@ -111,7 +111,7 @@ impl Rosier {
         }
         self.board_leaves_the_screen(cx);
         // The library has the keys again.
-        self.shell.keys_back = true;
+        self.shell.give_keys_back();
         cx.notify();
     }
 
@@ -252,10 +252,9 @@ impl Rosier {
         self.board_leaves_the_screen(cx);
         // It is black from the next frame on. Closed right away, it would hold up the
         // lock's own picture in the main window for as long as closing takes.
-        cx.spawn(async move |_, cx| {
+        jobs::steps(cx, async move |_, cx| {
             cx.background_executor().timer(CLOSED_AFTER).await;
             let _ = window.update(cx, |_, window, _| window.remove_window());
-        })
-        .detach();
+        });
     }
 }

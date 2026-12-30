@@ -14,12 +14,14 @@ use crate::video::Video;
 
 mod fit;
 mod follow;
+mod item;
 mod parts;
 mod playback;
 mod ready;
 mod volumes;
 
 pub use fit::{WHOLE_MAX, fit_rect, full_res_long, visible_part, zoomed};
+pub use item::Opened;
 use parts::{Around, Column, Motion, NextFrame, Noted, SeekPreview, SentToEnd, Sharp};
 pub use parts::{Crisp, StripPage};
 #[cfg(test)]

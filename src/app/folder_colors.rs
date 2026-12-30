@@ -9,6 +9,7 @@ use gpui::{Context, Pixels, Point};
 use super::Rosier;
 use crate::folder_colors::{self, Change, Color};
 use crate::i18n;
+use crate::jobs;
 use crate::watch::{self, Changed};
 
 /// A folder, and what saves the change to its colors. The color writer runs it.
@@ -73,13 +74,6 @@ impl Rosier {
         self.lib.sources.iter().map(|s| &s.path).chain(self.lib.side_folders.iter().flatten().map(|f| &f.path))
     }
 
-    /// Whether folder colors are being saved or read, so the sidebar may
-    /// not show them yet.
-    #[cfg(any(test, feature = "devtools"))]
-    pub(crate) fn colors_busy(&self) -> bool {
-        self.browser.colors.reading.is_some() || self.browser.colors.saving > 0
-    }
-
     /// Reads the colors of every folder the sidebar lists.
     fn read_folder_colors(&mut self, cx: &mut Context<Self>) {
         let all = self.sidebar_folders().cloned().collect();
@@ -140,7 +134,7 @@ impl Rosier {
         }
         self.browser.colors.reading = Some(folders.iter().cloned().collect());
         let db = self.saver.db_path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
             // watch is asked for here, as a load starts it after this pass.
@@ -163,8 +157,7 @@ impl Rosier {
                 this.read_colors(queued, cx);
                 cx.notify();
             });
-        })
-        .detach();
+        });
     }
 
     /// Starts the one writer of folder colors. It runs apart from the view,
@@ -182,14 +175,10 @@ impl Rosier {
                 }
             })
             .detach();
-        cx.spawn(async move |this, cx| {
-            while let Ok((dir, saved)) = saved_rx.recv().await {
-                if this.update(cx, |this, cx| this.colors_saved(dir, saved, cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        jobs::listen(cx, saved_rx, move |this, (dir, saved), cx| {
+            this.colors_saved(dir, saved, cx);
+            true
+        });
         super::wait_at_quit(tx.clone(), stopped_rx, cx);
         tx
     }
@@ -286,6 +275,15 @@ impl Rosier {
         let Some(menu) = self.shell.folder_menu.take() else { return };
         cx.open_with_system(&menu.dir);
         cx.notify();
+    }
+}
+
+impl crate::app::Browser {
+    /// Whether folder colors are being saved or read, so the sidebar may
+    /// not show them yet.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn colors_busy(&self) -> bool {
+        self.colors.reading.is_some() || self.colors.saving > 0
     }
 }
 

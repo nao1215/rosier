@@ -491,20 +491,22 @@ impl PaneState {
 
     /// Reads one line `put_lines` wrote after the source.
     fn read_line(&mut self, k: &str, v: &str) {
-        let p = &mut self.preferences;
+        let preferences = &mut self.preferences;
         match k {
             "file" => self.file = Some(PathBuf::from(v)),
             "listed" => self.listed = v == "1",
-            "muted" => p.muted = v == "1",
-            "fit" => p.fit = Fit::from_key(v).unwrap_or(p.fit),
-            "lock-view" => p.lock_view = v == "1",
+            "muted" => preferences.muted = v == "1",
+            "fit" => preferences.fit = Fit::from_key(v).unwrap_or(preferences.fit),
+            "lock-view" => preferences.lock_view = v == "1",
             // Older versions wrote more than one of these, of which the first counts.
-            "shuffle" if v == "1" => p.order = PlayOrder::Shuffle,
-            "repeat-one" if v == "1" && p.order == PlayOrder::Loop => p.order = PlayOrder::RepeatOne,
-            "stop-at-end" if v == "1" && p.order == PlayOrder::Loop => p.order = PlayOrder::InOrder,
-            "interval" => p.interval = v.parse().map_or(p.interval, clamp_interval),
-            "volume" => p.volume = v.parse().map_or(p.volume, |v: f64| v.clamp(0.0, MAX_VOLUME)),
-            "speed" => p.speed = v.parse().map_or(p.speed, |v: f64| v.clamp(0.25, 4.0)),
+            "shuffle" if v == "1" => preferences.order = PlayOrder::Shuffle,
+            "repeat-one" if v == "1" && preferences.order == PlayOrder::Loop => {
+                preferences.order = PlayOrder::RepeatOne;
+            }
+            "stop-at-end" if v == "1" && preferences.order == PlayOrder::Loop => preferences.order = PlayOrder::InOrder,
+            "interval" => preferences.interval = v.parse().map_or(preferences.interval, clamp_interval),
+            "volume" => preferences.volume = v.parse().map_or(preferences.volume, |v: f64| v.clamp(0.0, MAX_VOLUME)),
+            "speed" => preferences.speed = v.parse().map_or(preferences.speed, |v: f64| v.clamp(0.25, 4.0)),
             _ => {}
         }
     }

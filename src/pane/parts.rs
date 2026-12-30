@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{ImageId, RenderImage};
 
@@ -31,6 +31,43 @@ pub struct Around {
     /// Whether a view is being made. `again` asks for another once it is done.
     pub busy: bool,
     pub again: bool,
+}
+
+impl Around {
+    /// Goes to the next projection, or from the last to the flat file.
+    pub fn next_mode(&mut self) {
+        self.named = None;
+        self.mode = sphere::Mode::next(self.mode);
+        self.look_ahead();
+    }
+
+    pub fn look_in(&mut self, mode: sphere::Mode) {
+        self.mode = Some(mode);
+    }
+
+    /// Looks to where the view starts.
+    pub fn look_ahead(&mut self) {
+        self.view = sphere::View::default();
+    }
+
+    /// Whether a view is being made. Another is made after it then.
+    pub fn waits(&mut self) -> bool {
+        self.again |= self.busy;
+        self.busy
+    }
+
+    pub fn begin(&mut self) {
+        (self.busy, self.again) = (true, false);
+    }
+
+    pub fn end(&mut self) {
+        self.busy = false;
+    }
+
+    /// The view asked for while one was being made is not wanted any more.
+    pub fn forget_again(&mut self) {
+        self.again = false;
+    }
 }
 
 /// A page decoded for vertical scroll.
@@ -78,6 +115,31 @@ impl Column {
         self.loading.clear();
         self.failed.clear();
     }
+
+    /// Scrolls to `scroll` in the page at the top.
+    pub fn scroll_to(&mut self, scroll: f32) {
+        self.scroll = scroll;
+    }
+
+    /// Makes the column of the book at `of` wider or narrower (see `scale`).
+    pub fn set_scale(&mut self, of: Option<PathBuf>, scale: f32) {
+        self.scale = Some((of, scale));
+    }
+
+    /// Has a slideshow glide on once it goes down again.
+    pub fn go_on(&mut self) {
+        self.stopped = false;
+    }
+
+    /// Notes that a slideshow is at the end.
+    pub fn stop(&mut self) {
+        self.stopped = true;
+    }
+
+    /// Has the next frame of a slideshow be its first.
+    pub fn end_glide(&mut self) {
+        self.glided_at = None;
+    }
 }
 
 /// Where End took a column.
@@ -110,6 +172,43 @@ impl Default for Sharp {
     }
 }
 
+impl Sharp {
+    pub fn begin_loading(&mut self, entry: EntryIx) {
+        self.loading = Some(entry);
+    }
+
+    pub fn end_loading(&mut self) {
+        self.loading = None;
+    }
+
+    pub fn keep_whole(&mut self, entry: EntryIx, pixels: Arc<Bgra>) {
+        self.whole = Some((entry, pixels));
+    }
+
+    /// Lets go of the full-size picture once it was not `wanted` for `kept`.
+    pub fn age(&mut self, wanted: bool, kept: Duration) {
+        if wanted {
+            self.wanted_at = Instant::now();
+        } else if self.wanted_at.elapsed() >= kept {
+            self.whole = None;
+        }
+    }
+
+    /// Whether a cut is being made. Another is made after it then.
+    pub fn waits(&mut self) -> bool {
+        self.again |= self.busy;
+        self.busy
+    }
+
+    pub fn begin(&mut self) {
+        (self.busy, self.again) = (true, false);
+    }
+
+    pub fn end(&mut self) {
+        self.busy = false;
+    }
+}
+
 /// The moving part of a motion photo (Pixel, Samsung, iPhone Live).
 #[derive(Default)]
 pub struct Motion {
@@ -118,6 +217,22 @@ pub struct Motion {
     /// The video playing over the still, and its latest frame.
     pub video: Option<Video>,
     pub frame: Option<Arc<RenderImage>>,
+}
+
+impl Motion {
+    pub fn found(&mut self) {
+        self.has = true;
+    }
+
+    pub fn play(&mut self, video: Video) {
+        self.video = Some(video);
+    }
+
+    /// Goes back to the still. Returns the frame that was over it.
+    pub fn end(&mut self) -> Option<Arc<RenderImage>> {
+        self.video = None;
+        self.frame.take()
+    }
 }
 
 /// The second a frame over the seek bar is of. For scenes it goes with the id of their video.
@@ -134,6 +249,20 @@ pub struct SeekPreview {
     pub busy: bool,
 }
 
+impl SeekPreview {
+    pub fn hover(&mut self, at: Option<f32>) {
+        self.at = at;
+    }
+
+    pub fn begin(&mut self) {
+        self.busy = true;
+    }
+
+    pub fn end(&mut self) {
+        self.busy = false;
+    }
+}
+
 /// The place last noted for the item on screen. Only a change is noted.
 #[derive(Default)]
 pub struct Noted {
@@ -147,6 +276,28 @@ pub struct Noted {
     pub sought_start: bool,
     /// Where private mode left the video, which is not noted while it stands there.
     pub quiet_at: Option<f64>,
+}
+
+impl Noted {
+    /// Takes note of the video being at `pos`, `finished` by then or not. Returns whether that
+    /// is to be saved.
+    pub fn is_at(&mut self, pos: f64, finished: bool) -> bool {
+        // A seek settles some milliseconds from where it was sent.
+        if self.place.is_some_and(|(at, was)| (at - pos).abs() < 0.1 && was == finished) {
+            return false;
+        }
+        self.place = Some((pos, finished));
+        if self.quiet_at.is_some_and(|at| (at - pos).abs() < 1.0) {
+            return false;
+        }
+        self.quiet_at = None;
+        true
+    }
+
+    /// Has the video not be noted while it stands at `at`.
+    pub fn quiet(&mut self, at: Option<f64>) {
+        self.quiet_at = at;
+    }
 }
 
 /// Hands the frames of a video to the screen one at a time.

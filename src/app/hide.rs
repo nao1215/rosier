@@ -7,6 +7,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::jobs;
 use crate::library::PaneSource;
 use crate::media::Entry;
 use crate::pane::{BackAt, Pane};
@@ -258,27 +259,23 @@ impl Rosier {
             queues.push(queue);
         }
         let p = &mut self.viewer.panes[ix];
-        p.shown = None;
+        p.forget_shown();
         if p.items.is_empty() {
             drop_images(p.clear(), cx);
         } else {
             self.load_current(ix, cx);
         }
         // Gone while the note shows.
-        self.let_go_of_strip();
+        self.viewer.let_go_of_strip();
         let at = Instant::now();
         let files = files.into_iter().map(|k| self.lib.entries[k].path.clone()).collect();
         self.browser.just_hidden = Some(JustHidden { files, queues, place, at });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(undo_time()).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.browser.just_hidden.as_ref().is_some_and(|h| h.at == at) {
-                    this.browser.just_hidden = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        jobs::later(cx, undo_time(), move |this, cx| {
+            if this.browser.just_hidden.as_ref().is_some_and(|h| h.at == at) {
+                this.browser.just_hidden = None;
+                cx.notify();
+            }
+        });
         if self.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
@@ -317,14 +314,9 @@ impl Rosier {
         others
     }
 
-    /// The pane that still has the list `queue` is about.
-    fn pane_with(&self, queue: &Queue) -> Option<usize> {
-        self.viewer.panes.iter().position(|p| queue.is_of(p))
-    }
-
     /// The pane the file hidden last was on screen in.
     pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.pane_with(self.browser.just_hidden.as_ref()?.queues.first()?)
+        self.viewer.pane_with(self.browser.just_hidden.as_ref()?.queues.first()?)
     }
 
     /// Shows what was hidden last again, in the lists and places it had. In the
@@ -340,15 +332,15 @@ impl Rosier {
         self.reshow();
         let tile = files[0].map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i));
         if let Some(i) = tile.filter(|_| self.screen == Screen::Browse) {
-            self.select(i);
+            self.browser.select(i);
         }
         for (k, queue) in last.queues.iter().enumerate() {
             // One taken out of the favorites meanwhile is in their list no more.
             let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
             let files: Vec<Option<EntryIx>> = files.iter().map(|f| f.filter(of_it)).collect();
-            let Some(ix) = self.pane_with(queue) else {
+            let Some(ix) = self.viewer.pane_with(queue) else {
                 // Set aside since, it has the list it comes back with.
-                if let Some(aside) = self.aside_from(queue.place, |p| queue.is_of(p)) {
+                if let Some(aside) = self.viewer.aside_from(queue.place, |p| queue.is_of(p)) {
                     let p = &mut aside.pane;
                     let (items, order) = with_back(p, queue, &files);
                     let at = p.current().and_then(|i| items.iter().position(|&k| k == i));
@@ -375,29 +367,35 @@ impl Rosier {
             // The pane it was on screen in shows it again.
             let to = files[0].filter(|_| back).or(here);
             let at = to.and_then(|i| items.iter().position(|&k| k == i));
-            p.source.clone_from(&queue.source);
-            p.listed = queue.listed;
+            p.list_is_from(queue.source.clone(), queue.listed);
             p.replace_items(items, order, at, true, Some);
             if let (Some(playing), Some(was)) = (&mut p.reel, &queue.reel) {
                 playing.reel.restore(&was.reel);
             } else if back {
-                p.reel = queue.reel.as_ref().map(Playing::parked);
+                p.play_scenes(queue.reel.as_ref().map(Playing::parked));
             }
             if back && files[0].is_some() {
-                p.shown = None;
+                p.forget_shown();
                 let now = files[0].and_then(|i| self.lib.entries.get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
-                p.back_at = place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() });
+                p.come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
                 if let (Some(playing), Some(now)) = (&mut p.reel, now) {
                     playing.meet(now.id, p.back_at.as_ref().map(|b| b.at));
                 }
                 self.load_current(ix, cx);
-                self.viewer.panes[ix].opened_private |= queue.private;
-                self.viewer.panes[ix].noted.quiet_at = queue.quiet_at;
+                self.viewer.panes[ix].also_seen_in(queue.private);
+                self.viewer.panes[ix].noted.quiet(queue.quiet_at);
             } else {
                 let _ = self.pair_again(ix, pair, cx);
             }
         }
         cx.notify();
+    }
+}
+
+impl crate::app::Viewer {
+    /// The pane that still has the list `queue` is about.
+    fn pane_with(&self, queue: &Queue) -> Option<usize> {
+        self.panes.iter().position(|p| queue.is_of(p))
     }
 }

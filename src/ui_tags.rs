@@ -81,7 +81,7 @@ impl Rosier {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(icon(Icon::Close, 12.0, theme::text_dim()))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.pick_no_tiles();
+                        this.browser.pick_no_tiles();
                         cx.notify();
                     })),
             )
@@ -98,7 +98,7 @@ impl Rosier {
                         action("chosen-tags", Icon::Tag, "side.tags", open)
                             .when(open, |d| d.bg(theme::raised_active()))
                             .on_click(cx.listener(|this, ev, window, cx| {
-                                if !this.click_closed(ev, "tag-list") {
+                                if !this.shell.click_closed(ev, "tag-list") {
                                     this.open_tags(window, cx);
                                 }
                             })),
@@ -136,15 +136,11 @@ impl Rosier {
                     if on { theme::star() } else { theme::text_dim() },
                 ))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over {
-                        this.browser.tagging.star_over = Some(n);
-                    } else {
-                        this.browser.tagging.star_over.take_if(|at| *at == n);
-                    }
+                    this.browser.tagging.over_star(n, *over);
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browser.tagging.star_over = None;
+                    this.browser.tagging.leave_stars();
                     let stars = if same == n { 0 } else { n };
                     let tiles = this.tiles_to_mark();
                     this.set_ratings(&tiles, stars, cx);
@@ -202,7 +198,7 @@ impl Rosier {
             .text_sm()
             .keeps_presses()
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev, "tag-list");
+                this.shell.menu_closed_by(ev, "tag-list");
                 this.close_tag_list(cx);
                 this.keep_from_tiles(ev, cx);
             }))
@@ -266,8 +262,7 @@ impl Rosier {
     /// Closes the list of tags. A name half written is made a tag, as one in the sidebar is.
     fn close_tag_list(&mut self, cx: &mut Context<Self>) {
         self.finish_tag(true, cx);
-        self.browser.tagging.open = None;
-        self.browser.tagging.cursor = None;
+        self.browser.tagging.close_list();
         cx.notify();
     }
 
@@ -372,8 +367,8 @@ impl Rosier {
             .child(row("tag-rename", TagMenu::RENAME, "board.rename"))
             .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.menu_closed_by(ev, "tag-menu");
-                this.browser.tagging.menu = None;
+                this.shell.menu_closed_by(ev, "tag-menu");
+                this.browser.tagging.close_menu();
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
             }));

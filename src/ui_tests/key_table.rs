@@ -208,7 +208,7 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut TestAppContext
 fn library_open(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
     let i = h.read(|r| r.browser.shown[4]);
-    h.update(|r, _| r.select(i));
+    h.update(|r, _| r.browser.select(i));
     h
 }
 

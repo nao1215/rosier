@@ -29,6 +29,11 @@ pub(crate) struct MainWindow {
 }
 
 impl MainWindow {
+    /// Chooses the light or the dark scheme, or with None the system's.
+    pub(crate) fn choose_scheme(&mut self, light: Option<bool>) {
+        self.scheme_choice = light;
+    }
+
     pub(super) fn new(lang_system: bool, focus: FocusHandle) -> Self {
         Self {
             titlebar_h: 0.0,

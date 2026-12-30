@@ -303,7 +303,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     h.settle();
     let menu = floating().into_iter().find(|(name, _)| name == "layout-menu").expect("the layouts").1;
     twice(&mut h, menu.center());
-    assert!(h.read(|r| r.split() > 1), "the row was clicked");
+    assert!(h.read(|r| r.viewer.split() > 1), "the row was clicked");
     assert!(!full(&mut h), "the row's double click");
 
     // A double click on a picture still does.

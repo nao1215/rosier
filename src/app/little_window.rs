@@ -65,7 +65,7 @@ impl Rosier {
     pub(crate) fn aim_pip(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.set_focus(ix);
         // The empty pane that was waiting for one waits no more.
-        self.viewer.picking_for = None;
+        self.viewer.stop_picking();
         cx.notify();
     }
 
@@ -73,8 +73,8 @@ impl Rosier {
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
         self.screen = self.library_screen();
-        self.viewer.controls.on_bar = None;
-        self.viewer.picking_for = None;
+        self.viewer.controls.leave_bar();
+        self.viewer.stop_picking();
         self.show_main(cx);
         cx.notify();
     }

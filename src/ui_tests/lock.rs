@@ -49,8 +49,9 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(locked(&mut h) && drawn("lock-hint"));
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
-    let state =
-        h.read(|r| (r.screen, r.shell.settings_window.is_some(), r.shell.show_help, r.viewer.pip.is_some(), r.split()));
+    let state = h.read(|r| {
+        (r.screen, r.shell.settings_window.is_some(), r.shell.show_help, r.viewer.pip.is_some(), r.viewer.split())
+    });
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
     assert_eq!(h.read(|r| r.browser.selected), selected);
     h.update(|r, cx| r.open_settings(cx));
@@ -172,14 +173,14 @@ fn after_five_wrong_ones_the_right_one_waits_too(cx: &mut TestAppContext) {
             let ask = r.shell.locked.as_ref().unwrap().ask.as_ref().unwrap();
             ask.wrong
         });
-        assert_eq!(h.read(|r| r.lock_wait() > 0), k == 5, "{k}");
+        assert_eq!(h.read(|r| r.shell.lock_wait() > 0), k == 5, "{k}");
     }
     type_in(&mut h, "1234");
     h.keys("enter");
     assert!(locked(&mut h));
     // Starting again does not get around it.
     let mut h = h.restart(cx);
-    assert!(locked(&mut h) && h.read(|r| r.lock_wait() > 0));
+    assert!(locked(&mut h) && h.read(|r| r.shell.lock_wait() > 0));
 }
 
 /// With a password a start is locked before anything shows, also one with a
@@ -455,7 +456,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     h.keys("escape");
     let i = h.read(|r| name(r, "bars.png"));
     h.update(|r, cx| {
-        r.select(i);
+        r.browser.select(i);
         r.settings.video_tiles = crate::prefs::TileMotion::All;
         r.settings.book_tiles = crate::prefs::TileMotion::All;
         cx.notify();

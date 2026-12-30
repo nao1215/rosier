@@ -275,7 +275,7 @@ fn settled(r: &Rosier) -> bool {
     if !r.ingest.loaded
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
-        || r.loupe_busy()
+        || r.viewer.loupe_busy()
         || r.viewer.panes.iter().any(|p| p.around.busy || p.around.again)
         || r.viewer.strip.edge.0 != 0
         || r.viewer.recent.as_ref().is_some_and(|row| row.sliding())

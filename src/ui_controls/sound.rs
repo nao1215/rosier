@@ -102,7 +102,7 @@ impl Rosier {
     /// the speaker or its volume.
     fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        let n = self.notches(WheelOver::Volume(ix), &ev.delta);
+        let n = self.input.notches(WheelOver::Volume(ix), &ev.delta);
         if n != 0 {
             let Some(p) = self.viewer.panes.get_mut(ix) else { return };
             p.set_volume(p.volume + 5.0 * f64::from(n));
