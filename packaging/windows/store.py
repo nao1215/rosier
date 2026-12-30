@@ -32,7 +32,7 @@ def prepare(stage, version, target):
             if binary.read(6) != b"PE\0\0" + struct.pack("<H", machine):
                 raise ValueError(f"{name} is not a {arch} PE binary")
 
-    locales = sorted((ROOT / "locales").glob("*.ftl"))
+    locales = sorted((ROOT / "crates/rosier/locales").glob("*.ftl"))
     # The first language is the package default. Rosier embeds its translations.
     languages = ["en-US"] + [p.stem for p in locales if p.stem != "en"]
     manifest = Template((HERE / "AppxManifest.xml.in").read_text(encoding="utf-8"))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes assets/licenses.json.gz, the licenses the settings window shows.
+"""Writes crates/rosier/assets/licenses.json.gz, the licenses the settings window shows.
 
 It holds the name, the version and the license texts of every Rust crate
 compiled into a release (as cargo-about finds them, see about.toml), and those
@@ -7,7 +7,7 @@ of the C libraries and icons listed in third_party/README.
 
     python3 packaging/app-licenses.py
 
-Run it after a change of Cargo.lock. The tests of src/licenses.rs fail while the
+Run it after a change of Cargo.lock. The tests of crates/rosier/src/licenses.rs fail while the
 file and Cargo.lock differ. It needs cargo-about 0.9.2 (see
 packaging/third-party-licenses.sh).
 """
@@ -19,7 +19,7 @@ import subprocess
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "assets" / "licenses.json.gz"
+OUT = ROOT / "crates/rosier/assets" / "licenses.json.gz"
 THIRD_PARTY = ROOT / "third_party"
 
 GPL = ["licenses/GPL-2.0.txt", "licenses/GPL-3.0.txt", "licenses/LGPL-2.1.txt", "licenses/LGPL-3.0.txt"]
@@ -51,7 +51,7 @@ LIBRARIES = [
 
 
 def cargo_about():
-    args = ["cargo", "about", "generate", "--locked", "--fail", "--features", "vendored-turbojpeg", "--format", "json"]
+    args = ["cargo", "about", "generate", "--manifest-path", "crates/rosier/Cargo.toml", "--locked", "--fail", "--features", "vendored-turbojpeg", "--format", "json"]
     version = subprocess.run(["cargo", "about", "--version"], capture_output=True, text=True, check=True).stdout
     if version.strip() != "cargo-about 0.9.2":
         raise SystemExit(f"cargo-about 0.9.2 is needed, not {version.strip()}")
@@ -73,7 +73,7 @@ def main():
         n = text(one["name"], one["text"])
         for user in one["used_by"]:
             crate = user["crate"]
-            if crate["name"] == "rosier":
+            if crate["name"] in ("rosier", "rosier-media"):
                 continue
             found = crates.setdefault((crate["name"], crate["version"]), {"ids": set(), "texts": []})
             found["ids"].add(one["id"])

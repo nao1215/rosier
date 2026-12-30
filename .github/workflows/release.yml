@@ -115,6 +115,8 @@ jobs:
         run: |
           cargo cyclonedx --format json --features vendored-turbojpeg --target all \
             --spec-version 1.5 --override-filename "rosier-${GITHUB_REF_NAME}-sbom.cdx"
+          # It writes one beside each crate.
+          mv "crates/rosier/rosier-${GITHUB_REF_NAME}-sbom.cdx.json" .
           test -s "rosier-${GITHUB_REF_NAME}-sbom.cdx.json"
 
       - name: Upload

@@ -44,7 +44,7 @@ pub mod pngfast;
 #[path = "../../crates/rosier-media/src/pngscale.rs"]
 pub mod pngscale;
 
-#[path = "../../src/query.rs"]
+#[path = "../../crates/rosier/src/query.rs"]
 pub mod query;
 
 #[path = "../../crates/rosier-media/src/resize.rs"]
