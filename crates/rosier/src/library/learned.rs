@@ -77,24 +77,39 @@ impl Library {
 
     /// Takes note of what the search compares of a picture's prompt (empty: it has none).
     pub fn learn_prompt(&mut self, id: i64, text: String) {
+        self.learned.insert(id);
         self.prompts.insert(id, text.into());
     }
 
     pub fn forget_prompts(&mut self) {
+        self.learned.extend(self.prompts.keys());
         self.prompts = HashMap::default();
     }
 
     /// Takes note of the width and height in a picture's header.
     pub fn learn_size(&mut self, id: i64, wh: (u32, u32)) {
+        self.learned.insert(id);
         self.shapes.insert(id, wh);
     }
 
     /// The same, where a thumbnail may have told it meanwhile. A header that did not say leaves that.
     pub fn learn_size_too(&mut self, id: i64, wh: (u32, u32)) {
+        self.learned.insert(id);
         let known = self.shapes.entry(id).or_insert(wh);
         if wh.0 > 0 {
             *known = wh;
         }
+    }
+
+    /// Whether the prompt or the shape of file `i` changed since the lists were last made. It may
+    /// belong to others now.
+    pub fn learned_of(&self, i: crate::entries::EntryIx) -> bool {
+        self.entries.get(i).is_some_and(|e| self.learned.contains(&e.id))
+    }
+
+    /// Notes that the lists were made with all that is known.
+    pub fn listed_learned(&mut self) {
+        self.learned = HashSet::new();
     }
 
     /// Whether the colors of the folder `dir` were read.

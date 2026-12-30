@@ -24,6 +24,7 @@ pub struct Opened {
     pub listed: bool,
     pub given: bool,
     pub opened_from: Option<ListOf>,
+    pub private_list: bool,
     pub asked: Option<PathBuf>,
     pub compared: Option<Compared>,
     pub reel: Option<crate::reel::Playing>,
@@ -31,10 +32,10 @@ pub struct Opened {
 
 impl Pane {
     pub fn open(&mut self, opened: Opened) {
-        let Opened { source, items, pos, listed, given, opened_from, asked, compared, reel } = opened;
+        let Opened { source, items, pos, listed, given, opened_from, private_list, asked, compared, reel } = opened;
         self.state.queue.open(items, pos);
         (self.state.source, self.state.listed, self.state.given) = (Some(source), listed, given);
-        self.state.opened_from = opened_from;
+        (self.state.opened_from, self.state.private_list) = (opened_from, private_list);
         (self.state.asked, self.state.compared, self.state.reel) = (asked, compared, reel);
         self.forget_begun();
         self.jump(pos);
@@ -46,7 +47,7 @@ impl Pane {
         self.state.queue.open(items, pos);
         self.state.source = Some(source);
         self.state.listed = opened_from.is_some();
-        self.state.opened_from = opened_from;
+        (self.state.opened_from, self.state.private_list) = (opened_from, false);
     }
 
     /// Says where its list is from, for `replace_items`.

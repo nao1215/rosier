@@ -389,7 +389,8 @@ impl Rosier {
                 self.browser.keeping.choose_none();
                 let query = Query::new(&self.browser.search.read(cx).text(), self.base.settings.search_prompts);
                 if query == self.browser.query {
-                    return;
+                    // It finds the same, but may no longer do so once prompts are searched.
+                    return self.browser.look_for(query);
                 }
                 self.browser.look_for(query);
                 self.browser.read_prompts(&mut self.base, cx);
