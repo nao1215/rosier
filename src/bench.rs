@@ -35,6 +35,11 @@ fn turbo_path(e: &Entry) -> Result<()> {
     Ok(())
 }
 
+/// How many pictures to decode at once.
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(4, std::num::NonZero::get)
+}
+
 fn bench(root: &Path, n: usize) -> Result<()> {
     let t = Instant::now();
     let entries = media::scan(root).entries;
@@ -65,9 +70,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
         let ok = s.iter().filter(|e| f(e).is_ok()).count();
         let one = t.elapsed().as_secs_f64();
         let t = Instant::now();
-        s.par_iter().for_each(|e| {
-            let _ = f(e);
-        });
+        crate::files::side_by_side(s.iter().collect(), cores(), |e| _ = f(e));
         let all = t.elapsed().as_secs_f64();
         println!(
             "{name:22} 1 thread: {:6.2} ms/img ({ok}/{} ok) | all cores: {:6.0} img/s",
@@ -89,7 +92,7 @@ fn warm(root: &Path) -> Result<()> {
         let list: Vec<_> = entries.iter().filter(|e| e.kind == kind).collect();
         let (cached, generated, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         let t = Instant::now();
-        list.par_iter().for_each(|e| match load(e, thumb::SQUARE_PX) {
+        crate::files::side_by_side(list.iter().collect(), cores(), |e| match load(e, thumb::SQUARE_PX) {
             Ok((_, Origin::Cache)) => _ = cached.fetch_add(1, Relaxed),
             Ok((_, Origin::Generated)) => _ = generated.fetch_add(1, Relaxed),
             Err(_) => _ = failed.fetch_add(1, Relaxed),
@@ -110,12 +113,10 @@ fn warm(root: &Path) -> Result<()> {
 /// Groups thumbnail errors by message (`rosier failures <dir>`).
 fn failures(root: &Path) -> Result<()> {
     let entries = media::scan(root).entries;
-    let errs: Vec<String> = entries
-        .par_iter()
-        .filter_map(|e| {
-            load(e, thumb::SQUARE_PX).err().map(|err| format!("{:?} ext={:?}: {err:#}", e.kind, e.path.extension()))
-        })
-        .collect();
+    let errs = crate::files::map_side_by_side(entries.iter().collect(), cores(), |e| {
+        load(e, thumb::SQUARE_PX).err().map(|err| format!("{:?} ext={:?}: {err:#}", e.kind, e.path.extension()))
+    });
+    let errs = errs.into_iter().flatten();
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
     for e in errs {
         let key: String = e.chars().take(140).collect();

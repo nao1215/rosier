@@ -109,8 +109,13 @@ impl Gate {
     }
 
     /// `enter`, in the line of `turn`.
+    ///
+    /// Not for a thread of rayon. While it waits for its own work it takes up another picture,
+    /// which would then wait here for the room that the first one holds.
     pub fn enter_as(&'static self, turn: Turn, cost: u64) -> Slot {
         let cost = cost.clamp(1, self.budget);
+        #[cfg(test)]
+        assert!(rayon::current_thread_index().is_none(), "a thread of rayon comes to the gate");
         #[cfg(test)]
         ENTERED.set(ENTERED.get() + 1);
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
