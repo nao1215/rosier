@@ -351,7 +351,7 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
     assert_eq!(
-        h.read(|r| (r.split(), r.viewer.focused, r.browser.sort, r.browser.tile_size)),
+        h.read(|r| (r.viewer.split(), r.viewer.focused, r.browser.sort, r.browser.tile_size)),
         (2, 1, SortBy::Size, 240.0)
     );
     assert_eq!(h.read(|r| r.browser.scope.clone()), Scope::Folder(src.join("pngs")));

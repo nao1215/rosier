@@ -34,7 +34,7 @@ fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
         lib.entries.get(i)
     };
     if playing.keep(current, now) {
-        pane.reel = Some(playing);
+        pane.play_scenes(Some(playing));
     }
 }
 
@@ -77,7 +77,7 @@ impl Rosier {
         if let Some(pos) = place_of(pane, &self.lib, item) {
             pane.go_to(pos);
         }
-        pane.shown = None;
+        pane.forget_shown();
         self.load_current(ix, cx);
     }
 
@@ -87,11 +87,11 @@ impl Rosier {
         let Some(mut playing) = self.viewer.panes[ix].reel.take() else { return false };
         if !playing.reel.leave_out() {
             // Its list is not what was asked for. The slideshow would play it.
-            self.viewer.panes[ix].slideshow = false;
+            self.viewer.panes[ix].stop_slideshow();
             return false;
         }
         let k = playing.reel.at();
-        self.viewer.panes[ix].reel = Some(playing);
+        self.viewer.panes[ix].play_scenes(Some(playing));
         self.go_scene(ix, k, None, cx);
         true
     }
@@ -119,8 +119,8 @@ impl Rosier {
             if let Some(playing) = &mut pane.reel {
                 playing.end();
             }
-            pane.paused = true;
-            pane.shown = None;
+            pane.open_paused(true);
+            pane.forget_shown();
             return self.load_current(ix, cx);
         }
         self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
@@ -181,10 +181,10 @@ impl Rosier {
         let tracks = pane.place_in(Some(path.clone())).and_then(|place| place.tracks);
         // Another video written over it since has a place of its own.
         let of_it = crate::app::plays_listed(&self.lib, pane, i);
-        pane.reel = None;
+        pane.play_scenes(None);
         let (ab, ab_off) = (None, self.lib.loop_of(i));
         let place = BackAt { path, at, ab, ab_off, tracks, scroll: 0.0, end_seen: false, sent_back: false };
-        pane.back_at = of_it.then_some(place);
+        pane.come_back_to(of_it.then_some(place));
         self.play_with_folder(ix, i, cx);
     }
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui::{Context, RenderImage};
 
 use super::Rosier;
+use crate::jobs;
 use crate::media::Entry;
 use crate::render_images::{drop_images, to_render_image};
 
@@ -138,7 +139,7 @@ impl Rosier {
         t.shown = pages.into_iter().collect();
         for _ in t.workers..WORKERS.min(t.workers + t.wanted.len()) {
             self.pictures.page_thumbs.workers += 1;
-            cx.spawn(async move |this, cx| {
+            jobs::steps(cx, async move |this, cx| {
                 loop {
                     let next = this.update(cx, |this, cx| {
                         let next = this.pictures.page_thumbs.next();
@@ -160,8 +161,7 @@ impl Rosier {
                         cx.notify();
                     });
                 }
-            })
-            .detach();
+            });
         }
     }
 

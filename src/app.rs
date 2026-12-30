@@ -56,8 +56,16 @@ mod viewer;
 mod window;
 mod writer;
 
+pub(crate) use browser::Browser;
 pub(crate) use given::Dropped;
 use given::Opening;
+pub(crate) use ingest::Ingest;
+pub(crate) use input::Input;
+pub(crate) use pictures::Pictures;
+pub(crate) use saver::Saver;
+pub(crate) use shell::Shell;
+pub(crate) use viewer::Viewer;
+pub(crate) use window::MainWindow;
 
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
@@ -72,6 +80,7 @@ pub(crate) use folder_colors::FolderMenu;
 #[cfg(test)]
 pub(crate) use clock::video_moved;
 
+use crate::jobs;
 use crate::library::Library;
 use crate::viewer::loupe::HeldBy;
 use crate::{db, i18n, theme, thumbpool, ui};
@@ -303,27 +312,27 @@ pub struct Rosier {
     pub(crate) settings: crate::prefs::Settings,
     pub(crate) boards: boards::Boards,
     pub(crate) scenes: scenes::Scenes,
-    pub(crate) browser: browser::Browser,
-    pub(crate) viewer: viewer::Viewer,
-    pub(crate) pictures: pictures::Pictures,
-    pub(crate) shell: shell::Shell,
-    pub(crate) input: input::Input,
-    pub(crate) window: window::MainWindow,
-    pub(crate) ingest: ingest::Ingest,
-    pub(crate) saver: saver::Saver,
+    pub(crate) browser: Browser,
+    pub(crate) viewer: Viewer,
+    pub(crate) pictures: Pictures,
+    pub(crate) shell: Shell,
+    pub(crate) input: Input,
+    pub(crate) window: MainWindow,
+    pub(crate) ingest: Ingest,
+    pub(crate) saver: Saver,
     /// How many times the grid's files were listed.
     #[cfg(test)]
     pub(crate) test_recomputed: usize,
     #[cfg(test)]
     pub(crate) test_loads: usize,
     #[cfg(test)]
-    pub(crate) test_decode_completed: HashMap<&'static str, usize>,
-    #[cfg(test)]
     pub(crate) test_strip_requests: usize,
     #[cfg(test)]
     pub(crate) test_seek_requests: usize,
     #[cfg(test)]
     pub(crate) test_gates: HashMap<&'static str, async_channel::Receiver<()>>,
+    #[cfg(test)]
+    pub(crate) test_gate_log: gates::GateLog,
     /// Set by tests to make rescans wait, to see what happens before the
     /// library notices.
     #[cfg(test)]
@@ -346,19 +355,12 @@ impl Rosier {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let (pool, thumbs_made) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
         let made = thumbs_made.clone();
-        cx.spawn(async move |this, cx| {
-            while let Ok(d) = made.recv().await {
-                let taken = this.update(cx, |this, cx| {
-                    if this.take_thumbs(Some(d), cx) {
-                        cx.notify();
-                    }
-                });
-                if taken.is_err() {
-                    break;
-                }
+        jobs::listen(cx, made, move |this, d, cx| {
+            if this.take_thumbs(Some(d), cx) {
+                cx.notify();
             }
-        })
-        .detach();
+            true
+        });
         let marks = Self::start_marks(db_path.clone(), cx);
         let lang_system = !crate::dirs::lang_file(&db_path).exists();
         let focus = cx.focus_handle();
@@ -372,13 +374,13 @@ impl Rosier {
             #[cfg(test)]
             test_loads: 0,
             #[cfg(test)]
-            test_decode_completed: HashMap::new(),
-            #[cfg(test)]
             test_strip_requests: 0,
             #[cfg(test)]
             test_seek_requests: 0,
             #[cfg(test)]
             test_gates: crate::ui_tests::GATES_AT_START.take(),
+            #[cfg(test)]
+            test_gate_log: Default::default(),
             lib: Library::default(),
             screen: Screen::Browse,
             settings: Default::default(),
@@ -388,21 +390,21 @@ impl Rosier {
             hold_rescans: false,
             #[cfg(test)]
             hold_glides: false,
-            browser: browser::Browser::new(search, folder_colors::Colors::new(Self::start_color_writer(cx))),
-            viewer: viewer::Viewer::new(early),
-            pictures: pictures::Pictures::new(pool, thumbs_made),
-            shell: shell::Shell::new(),
-            input: input::Input::new(),
-            window: window::MainWindow::new(lang_system, focus),
-            ingest: ingest::Ingest::new(),
-            saver: saver::Saver::new(db_path, marks),
+            browser: Browser::new(search, folder_colors::Colors::new(Self::start_color_writer(cx))),
+            viewer: Viewer::new(early),
+            pictures: Pictures::new(pool, thumbs_made),
+            shell: Shell::new(),
+            input: Input::new(),
+            window: MainWindow::new(lang_system, focus),
+            ingest: Ingest::new(),
+            saver: Saver::new(db_path, marks),
         };
         this.take_last_session(cx);
         this.take_given(&initial);
         // A folder given is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
-        this.shell.password = crate::lock::read(&this.saver.db_path);
+        this.shell.keep_password(crate::lock::read(&this.saver.db_path));
         this.check_lock_picture(cx);
         if this.shell.password.is_some() {
             this.start_locked(cx);
@@ -424,11 +426,6 @@ impl Rosier {
         if self.ingest.loaded && self.lib.sources.is_empty() { Screen::Onboarding } else { Screen::Browse }
     }
 
-    /// Whether the library is drawn light.
-    pub(crate) fn light_scheme(&self, window: &Window) -> bool {
-        theme::pinned_light().or(self.window.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
-    }
-
     /// Pauses the videos and saves where they are, as the player is left for
     /// the library.
     ///
@@ -437,7 +434,7 @@ impl Rosier {
     pub(crate) fn leave_player(&mut self) {
         self.note_video_places();
         self.save_watch();
-        self.pause_videos();
+        self.viewer.pause_videos();
     }
 
     // ---- Library -------------------------------------------------------
@@ -452,16 +449,12 @@ impl Rosier {
     fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Option<String>, note: String, cx: &mut Context<Self>) {
         *place(self) = Some(note.clone());
         cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTE_SHOWN).await;
-            let _ = this.update(cx, |this, cx| {
-                if place(this).as_ref() == Some(&note) {
-                    *place(this) = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        jobs::later(cx, NOTE_SHOWN, move |this, cx| {
+            if place(this).as_ref() == Some(&note) {
+                *place(this) = None;
+                cx.notify();
+            }
+        });
     }
 
     // ---- Thumbnails ----------------------------------------------------
@@ -469,11 +462,6 @@ impl Rosier {
     // ---- Grid selection --------------------------------------------------
 
     // ---- Split view ------------------------------------------------------
-
-    /// How many panes the player shows: 1, 2 or 4.
-    pub(crate) fn split(&self) -> usize {
-        self.viewer.panes.len()
-    }
 
     /// Focuses pane `i`, or the last pane when `i` is past them.
     ///
@@ -497,7 +485,7 @@ impl Rosier {
         self.settle_viewer_thumbs(self.window.scale, cx);
         if self.screen != Screen::Split {
             self.close_recent(cx);
-            self.let_go_of_strip();
+            self.viewer.let_go_of_strip();
         }
         self.let_go_with_the_window(window, cx);
         if std::mem::take(&mut self.shell.keys_back) {
@@ -514,7 +502,7 @@ impl Rosier {
         self.name_window(window);
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
-        let covered = self.dialog_open();
+        let covered = self.shell.dialog_open();
         self.browser.search.update(cx, |s, _| {
             s.set_placeholder(i18n::t("search.placeholder").into());
             s.set_enabled(!covered);
@@ -530,12 +518,6 @@ impl Rosier {
         if self.screen == Screen::Split || self.viewer.pip.is_some() {
             self.refresh_crisps(cx);
         }
-    }
-
-    /// Whether a dialog covers the window: the shortcuts, the settings or
-    /// the question before a folder is taken out.
-    pub(crate) fn dialog_open(&self) -> bool {
-        self.shell.show_help || self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some()
     }
 
     /// Switches the display language and remembers it for next time.
@@ -562,11 +544,11 @@ impl Rosier {
     }
 
     pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
-        self.viewer.pick_asked = picking_for.is_some();
         // Leaving a split with empty panes: the next pick fills the first one.
-        self.viewer.picking_for = picking_for.or_else(|| {
-            (self.split() > 1).then(|| self.viewer.panes.iter().position(|p| p.source.is_none())).flatten()
-        });
+        let empty =
+            || (self.viewer.split() > 1).then(|| self.viewer.panes.iter().position(|p| p.source.is_none())).flatten();
+        let waits = picking_for.or_else(empty);
+        self.viewer.pick_for(waits, picking_for.is_some());
         if self.screen == Screen::Split {
             self.leave_player();
             self.forget_page_thumbs(cx);
@@ -578,10 +560,10 @@ impl Rosier {
             self.browser.left_at = None;
             let last = self.viewer.panes.get(self.viewer.focused).and_then(|p| p.current());
             if let Some(i) = last.map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i)) {
-                self.select(i);
+                self.browser.select(i);
                 // The window may have another height now, which is known once it is drawn.
                 self.browser.reveal_again = true;
-                self.browser.left_at = Some((self.lib.entries[i].id, self.list_shown()));
+                self.browser.left_at = Some((self.lib.entries[i].id, self.browser.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.
                 self.browser.packing.let_go();
@@ -590,12 +572,12 @@ impl Rosier {
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
         self.screen = self.library_screen();
-        self.viewer.controls.on_bar = None;
+        self.viewer.controls.leave_bar();
         cx.notify();
     }
 
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
-        self.viewer.picking_for = None;
+        self.viewer.stop_picking();
         self.show_panes(cx);
     }
 
@@ -615,7 +597,7 @@ impl Rosier {
     pub(crate) fn count_slides_anew(&mut self) {
         if self.screen != Screen::Split && self.viewer.pip.is_none() {
             for p in &mut self.viewer.panes {
-                p.shown_at = std::time::Instant::now();
+                p.count_slide_anew();
             }
         }
     }
@@ -736,7 +718,7 @@ impl Rosier {
             self.close_loupe(cx);
         }
         if self.window.window_was_active && !window.is_window_active() {
-            self.viewer.controls.interval = None;
+            self.viewer.controls.let_go_of_interval();
         }
         self.window.window_was_active = window.is_window_active();
     }
@@ -751,7 +733,7 @@ impl Rosier {
         }
         // Nor has the board beside the library the keys where it is not on screen, or
         // under a dialog.
-        let covered = self.screen != Screen::Browse || self.dialog_open();
+        let covered = self.screen != Screen::Browse || self.shell.dialog_open();
         if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
             window.focus(&self.window.focus, cx);
         }
@@ -787,7 +769,7 @@ impl Render for Rosier {
         #[cfg(test)]
         ui::forget_drawn();
         crate::render_images::main_drawn();
-        let light = self.light_scheme(window);
+        let light = self.window.light_scheme(window);
         theme::set_light(self.screen != Screen::Split && light);
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
@@ -814,10 +796,10 @@ impl Render for Rosier {
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
         root.track_focus(&self.window.focus)
-            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, _| this.key_goes_down(ev)))
+            .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, _| this.input.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
-                this.key_went_up();
+                this.input.key_went_up();
                 if crate::command::is_magnifier(&ev.keystroke.key) {
                     this.loupe_down(HeldBy::Key, cx);
                 }
@@ -835,7 +817,7 @@ impl Render for Rosier {
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)
-                    && (this.let_go_of_slider() | this.viewer.controls.interval.take().is_some())
+                    && (this.viewer.let_go_of_slider() | this.viewer.controls.interval.take().is_some())
                 {
                     cx.notify();
                 }
@@ -880,6 +862,28 @@ impl Render for Rosier {
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
             .into_any_element()
+    }
+}
+
+impl crate::app::MainWindow {
+    /// Whether the library is drawn light.
+    pub(crate) fn light_scheme(&self, window: &Window) -> bool {
+        theme::pinned_light().or(self.scheme_choice).unwrap_or_else(|| theme::system_light(window.appearance()))
+    }
+}
+
+impl crate::app::Viewer {
+    /// How many panes the player shows: 1, 2 or 4.
+    pub(crate) fn split(&self) -> usize {
+        self.panes.len()
+    }
+}
+
+impl crate::app::Shell {
+    /// Whether a dialog covers the window: the shortcuts, the settings or
+    /// the question before a folder is taken out.
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.show_help || self.settings_window.is_some() || self.confirm_remove.is_some()
     }
 }
 

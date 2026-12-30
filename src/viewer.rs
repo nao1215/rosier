@@ -28,15 +28,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use around::sphere_size;
 use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
+use crate::jobs;
 use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
-use crate::pane::{Note, Pane, PaneError, Ready};
+use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
 use crate::video::Video;
 
@@ -103,59 +103,39 @@ impl Rosier {
             return;
         }
         let path = entry.path.clone();
-        let generation = p.generation;
         let keep = !self.saver.private && !p.opened_private && !self.in_private_source(&path);
-        cx.spawn(async move |this, cx| {
-            let clip = cx
-                .background_executor()
-                .spawn(async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c, keep)) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                // The pane may have moved (1 pane kept from a split): found by generation.
-                let Some(ix) = this.pane_of(generation) else { return };
+        self.run_for_pane(
+            ix,
+            cx,
+            async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c, keep)) },
+            move |this, ix, clip, cx| {
                 let p = &mut this.viewer.panes[ix];
                 let Some(clip) = clip else { return };
-                p.motion.has = true;
+                p.motion.found();
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
                 video.set_target(p.px_size.0, p.px_size.1);
-                p.motion.video = Some(video);
+                p.motion.play(video);
                 cx.notify();
-                cx.spawn(async move |this, cx| {
-                    while let Ok(msg) = rx.recv().await {
-                        let keep = this
-                            .update(cx, |this, cx| {
-                                // The pane may have moved (1 pane kept from a split): found by generation.
-                                let Some(ix) = this.pane_of(generation) else {
-                                    return false;
-                                };
-                                let p = &mut this.viewer.panes[ix];
-                                match msg {
-                                    crate::video::Msg::Frame { image: b, .. } => {
-                                        if let Some(image) = to_render_image(b) {
-                                            swap_image(&mut p.motion.frame, image, cx);
-                                        }
-                                        cx.notify();
-                                        true
-                                    }
-                                    // Played once: back to the still.
-                                    _ => {
-                                        p.motion.video = None;
-                                        clear_image(p.motion.frame.take(), cx);
-                                        cx.notify();
-                                        false
-                                    }
-                                }
-                            })
-                            .unwrap_or(false);
-                        if !keep {
-                            break;
+                this.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
+                    let p = &mut this.viewer.panes[ix];
+                    match msg {
+                        crate::video::Msg::Frame { image: b, .. } => {
+                            if let Some(image) = to_render_image(b) {
+                                swap_image(&mut p.motion.frame, image, cx);
+                            }
+                            cx.notify();
+                            true
+                        }
+                        // Played once: back to the still.
+                        _ => {
+                            clear_image(p.motion.end(), cx);
+                            cx.notify();
+                            false
                         }
                     }
-                })
-                .detach();
-            });
-        })
-        .detach();
+                });
+            },
+        );
     }
 
     /// Shows pane `ix`'s item again, by itself (written over, or its book's
@@ -163,12 +143,12 @@ impl Rosier {
     /// was before, whatever the mode is now.
     pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         let (private, item) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].current());
-        self.viewer.panes[ix].shown = None;
+        self.viewer.panes[ix].forget_shown();
         self.load_current(ix, cx);
         // Another item now (a folder's spread starting elsewhere) is one
         // shown in the mode it is now.
         if self.viewer.panes[ix].current() == item {
-            self.viewer.panes[ix].opened_private = private;
+            self.viewer.panes[ix].seen_in(private);
         }
     }
 
@@ -184,25 +164,12 @@ impl Rosier {
             let current = p.current();
             p.note.take_if(|note| note.over.0 != current);
         }
-        let view = self.synced_view(ix);
+        let view = self.viewer.synced_view(ix);
         let pane = &mut self.viewer.panes[ix];
         scenes::meet_scene(pane, &self.lib);
-        pane.gray_left = Some(pane.draws_gray());
-        // Pictures that are read as pages, several at once, are gray together.
-        let now = pane.current().and_then(|i| self.lib.path(i));
-        let picture = |p: &std::path::Path| crate::media::kind_of(p) == Some(Kind::Image);
-        let together = |a: &std::path::Path, b: &std::path::Path| pane.layout.is_some() && picture(a) && picture(b);
-        let same = |of: &std::path::Path| now.filter(|now| *now == of || together(now, of));
-        pane.gray = pane.gray.take().and_then(|of| same(&of)).map(Into::into);
-        pane.opened_private = self.saver.private;
-        // Another item: the picture turned last is no longer the one to
-        // turn again while it loads (see turn_picture).
-        let path = pane.current().and_then(|i| self.lib.path(i));
-        if pane.turning.as_deref() != path {
-            pane.turning = None;
-        }
+        pane.come_to(pane.current().and_then(|i| self.lib.path(i)), self.saver.private);
         let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
-        self.let_go_of_seek_bar(ix);
+        self.viewer.let_go_of_seek_bar(ix);
         let pane = &mut self.viewer.panes[ix];
         pane.begin_with(pane.current().and_then(|i| self.lib.entries.get(i)).cloned().as_ref());
         let images = pane.begin_item(video_next);
@@ -217,14 +184,12 @@ impl Rosier {
         if pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
             && let Some(back) = pane.back_at.take()
         {
-            pane.column.scroll = back.scroll;
+            pane.column.scroll_to(back.scroll);
         }
-        if let Some((zoom, pan)) = view.filter(|_| !video_next) {
-            let pane = &mut self.viewer.panes[ix];
-            (pane.zoom, pane.pan) = (zoom, pan);
+        if let Some(view) = view.filter(|_| !video_next) {
+            pane.set_view(view);
         }
         let pane = &mut self.viewer.panes[ix];
-        let generation = pane.generation;
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.lib.entries[entry_ix].clone();
         if self.viewer.show_info {
@@ -235,34 +200,20 @@ impl Rosier {
             cx.notify();
             return;
         }
-        if self.show_book(ix, generation, cx) {
+        if self.show_book(ix, cx) {
             return;
         }
         match entry.kind {
-            Kind::Book => self.viewer.panes[ix].error = Some(cannot_open(&entry.path)),
+            Kind::Book => self.viewer.panes[ix].fail(cannot_open(&entry.path)),
             Kind::Image => self.read_picture(ix, entry_ix, entry, cx),
             Kind::Video => self.start_video(ix, entry_ix, entry, cx),
         }
         cx.notify();
     }
 
-    /// The pane still on the file at `path`, which it was given to show as its
-    /// `generation`th, and the file's place now.
-    ///
-    /// The pane may have moved (1 pane kept from a split), and a rescan may
-    /// have moved the file, or found it renamed.
-    fn still_showing(&self, generation: u64, file: &Entry) -> Option<(usize, EntryIx)> {
-        let ix = self.pane_of(generation)?;
-        let entry = self.viewer.panes[ix]
-            .current()
-            .filter(|&i| self.lib.entries.get(i).is_some_and(|now| now.path == file.path || now.id == file.id))?;
-        Some((ix, entry))
-    }
-
     /// Lists the pages of the book `entry`, the `entry_ix`th file, and shows
     /// it in pane `ix`.
     fn read_book(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
-        let generation = self.viewer.panes[ix].generation;
         let path = entry.path.clone();
         let upto = self.sizes_to_open(ix, entry_ix);
         let early = match self.viewer.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
@@ -273,36 +224,31 @@ impl Rosier {
             _ => None,
         };
         let gate = self.gate("book");
-        cx.spawn(async move |this, cx| {
-            let work_path = path.clone();
-            // The sizes that decide which pages show first, too: pairs
-            // made again once they came would move the page on screen.
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    let listed = match early {
-                        Some(rx) => rx.recv().await.ok(),
-                        None => None,
-                    };
-                    listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
-                        let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
-                        let comic = crate::book::comic_info(&work_path, pages.first().map(String::as_str));
-                        let says = crate::book::says(&work_path, comic.as_ref());
-                        (pages, wide, unread, says, comic)
-                    })
+        let work_path = path.clone();
+        // The sizes that decide which pages show first, too: pairs
+        // made again once they came would move the page on screen.
+        self.wait_for_file(
+            ix,
+            entry.clone(),
+            cx,
+            cx.background_executor().spawn(gate.hold(async move {
+                let listed = match early {
+                    Some(rx) => rx.recv().await.ok(),
+                    None => None,
+                };
+                listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
+                    let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
+                    let comic = crate::book::comic_info(&work_path, pages.first().map(String::as_str));
+                    let says = crate::book::says(&work_path, comic.as_ref());
+                    (pages, wide, unread, says, comic)
                 })
-                .await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
-                let Some((ix, entry_ix)) = this.still_showing(generation, &entry) else { return };
-                // Written over meanwhile, it has other pages now. Under its old name it may
-                // not have been read.
-                let now = &this.lib.entries[entry_ix];
-                if !now.same_version(&entry) || now.path != path {
-                    let now = now.clone();
-                    this.read_book(ix, entry_ix, now, cx);
-                    return;
-                }
+            })),
+            move |this, (ix, entry_ix), res, cx| {
+                // Written over, it has other pages now. Under its old name it may not have been
+                // read.
+                let Some(res) = res else {
+                    return this.read_book(ix, entry_ix, this.lib.entries[entry_ix].clone(), cx);
+                };
                 let p = &mut this.viewer.panes[ix];
                 match res {
                     Ok((pages, wide, unread, says, comic)) => {
@@ -310,32 +256,30 @@ impl Rosier {
                         let known = unread.map(|from| wide[..from.min(wide.len())].to_vec());
                         let book = OpenBook::new(entry_ix, pages, wide, says);
                         let pages = book.own_pages().clone();
-                        p.book = Some(book);
+                        p.show_pages_of(book);
                         if comic.is_some() {
-                            p.info = Some((entry_ix, crate::camera::Info { comic, ..Default::default() }));
+                            p.tell(entry_ix, crate::camera::Info { comic, ..Default::default() });
                         }
                         this.split_book(ix);
                         // Same item: keep the generation, show it now.
                         this.open_book(ix, entry_ix);
-                        this.show_book(ix, generation, cx);
+                        this.show_book(ix, cx);
                         this.read_contents(path.clone(), pages.clone(), cx);
                         if let Some(known) = known {
-                            this.read_wide_pages(path.clone(), pages, known, cx);
+                            this.read_wide_pages(path, pages, known, cx);
                         }
                     }
-                    Err(_) => p.error = Some(cannot_open(&path)),
+                    Err(_) => p.fail(cannot_open(&path)),
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`. One
     /// decoded ahead shows at once, another once it is decoded.
     fn read_picture(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
         let pane = &mut self.viewer.panes[ix];
-        let generation = pane.generation;
         let long = view_long(pane);
         let early = match self.viewer.early.take().filter(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Picture(rx)) => Some(rx),
@@ -345,56 +289,47 @@ impl Rosier {
             self.show_ready(ix, r, cx);
             self.prefetch(ix, cx);
         } else {
-            let (path, read_from) = (entry.path.clone(), entry.clone());
+            let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
             let gate = self.gate_once("picture");
-            cx.spawn(async move |this, cx| {
-                let res = match early {
-                    Some(rx) => rx.recv().await.unwrap_or_else(|e| Err(e.into())),
-                    None => cx.background_executor().spawn(async move { decode_ready(&entry, long) }).await,
-                };
-                gate.pass().await;
-                // Off this thread too, as a share that is gone answers after half a minute.
-                let failure = match &res {
-                    Ok(_) => None,
-                    Err(_) => {
-                        let path = path.clone();
-                        Some(cx.background_executor().spawn(async move { Failure::of(&path) }).await)
+            let background = cx.background_executor().clone();
+            let decoded = async move {
+                let decoded = gate.hold(async {
+                    match early {
+                        // Awaited on this thread, as the background workers may all be busy.
+                        Some(rx) => rx.recv().await.unwrap_or_else(|e| Err(e.into())),
+                        None => background.spawn(async move { decode_ready(&entry, long) }).await,
                     }
-                };
-                let _ = this.update(cx, |this, cx| {
-                    let Some((ix, entry)) = this.still_showing(generation, &read_from) else { return };
-                    // Written over while it was read, it is read again as it is now.
-                    let now = &this.lib.entries[entry];
-                    if !now.same_version(&read_from) || now.path != path {
-                        if let Ok(old) = res {
-                            drop_images(vec![old.image], cx);
-                        }
-                        this.reload_current(ix, cx);
-                        return;
-                    }
-                    match res {
-                        Ok(mut r) => {
-                            r.entry = Some(entry);
-                            // The early picture can be smaller than a
-                            // large screen needs: shown now, sharpened.
-                            let short = r.long < long;
-                            this.show_ready(ix, r, cx);
-                            if short && this.viewer.panes[ix].decoded_long < long {
-                                this.viewer.panes[ix].decoded_long = long;
-                                this.sharpen(ix, long, cx);
-                            }
-                        }
-                        Err(_) => {
-                            if failure.is_some_and(|failure| this.load_failed(ix, &path, failure, cx)) {
-                                return;
-                            }
-                        }
-                    }
-                    this.prefetch(ix, cx);
-                    cx.notify();
                 });
-            })
-            .detach();
+                match decoded.await {
+                    Ok(ready) => Ok(ready),
+                    // Off this thread, as a share that is gone answers after half a minute.
+                    Err(_) => Err(background.spawn(async move { Failure::of(&read) }).await),
+                }
+            };
+            self.wait_for_file(ix, read_from, cx, decoded, move |this, (ix, entry), res, cx| {
+                // Written over while it was read, it is read again as it is now.
+                let Some(res) = res else { return this.reload_current(ix, cx) };
+                match res {
+                    Ok(mut r) => {
+                        r.entry = Some(entry);
+                        // The early picture can be smaller than a
+                        // large screen needs: shown now, sharpened.
+                        let short = r.long < long;
+                        this.show_ready(ix, r, cx);
+                        if short && this.viewer.panes[ix].decoded_long < long {
+                            this.viewer.panes[ix].expect_long(long);
+                            this.sharpen(ix, long, cx);
+                        }
+                    }
+                    Err(failure) => {
+                        if this.load_failed(ix, &path, failure, cx) {
+                            return;
+                        }
+                    }
+                }
+                this.prefetch(ix, cx);
+                cx.notify();
+            });
         }
     }
 
@@ -442,49 +377,10 @@ impl Rosier {
         };
         match started {
             Ok((video, rx)) => {
-                video.set_target(pane.px_size.0, pane.px_size.1);
-                // Not the size of the picture before: the video's
-                // own comes on the next tick, once mpv knows it.
-                pane.full = (0, 0);
-                video.set_paused(pane.paused || hidden);
-                if let Some(back) = &pane.back_at {
-                    pane.ab = back.ab;
-                    pane.ab_off = back.ab_off;
-                    video.set_ab(pane.ab);
-                    if let Some([audio, sub]) = back.tracks {
-                        video.set_track(crate::mpv::TrackKind::Audio, audio);
-                        video.set_track(crate::mpv::TrackKind::Sub, sub);
-                    }
-                } else if pane.reel.is_none() {
-                    // Off, for A-B to start.
-                    pane.ab_off = self.lib.loop_of(entry_ix);
-                }
-                // A VR video named as such opens looked around in.
-                pane.around.mode = crate::sphere::detect(&entry.path, true);
-                if let Some(degrees) = crate::sphere::bare_number(&entry.path) {
-                    pane.around.named = pane.around.mode.take().map(|mode| (mode, degrees));
-                }
-                if let Some(mode) = pane.around.mode {
-                    let (w, h) = sphere_size(pane.px_size);
-                    video.set_sphere(Some(&crate::sphere::video_filter(mode, pane.around.view, w, h)));
-                }
-                pane.video = Some(video);
-                pane.video_of = Some(entry.clone());
-                pane.video_tail = None;
                 let of = entry.clone();
-                pane.tracks.clear();
-                pane.chapters.clear();
+                pane.start_video(video, entry, hidden, self.lib.loop_of(entry_ix));
                 clear_image(pane.seek_preview.image.take().map(|v| v.1), cx);
-                pane.time = (0.0, 0.0);
-                cx.spawn(async move |this, cx| {
-                    while let Ok(msg) = rx.recv().await {
-                        let keep = this.update(cx, |this, cx| this.on_video(generation, msg, cx)).unwrap_or(false);
-                        if !keep {
-                            break;
-                        }
-                    }
-                })
-                .detach();
+                jobs::listen(cx, rx, move |this, msg, cx| this.on_video(generation, msg, cx));
                 self.know_a_growing_file(ix, of, cx);
             }
             Err(_) => {
@@ -505,7 +401,7 @@ impl Rosier {
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, failure: Failure, cx: &mut Context<Self>) -> bool {
         let Failure { error, gone, folder_gone } = failure;
         if !gone {
-            self.viewer.panes[ix].error = Some(error);
+            self.viewer.panes[ix].fail(error);
             return false;
         }
         let lib = &self.lib;
@@ -515,7 +411,7 @@ impl Rosier {
         // The library catches up in the background.
         self.rescan(cx);
         if self.viewer.panes[ix].items.is_empty() {
-            self.viewer.panes[ix].error = Some(error);
+            self.viewer.panes[ix].fail(error);
             if self.viewer.panes.iter().all(|p| p.items.is_empty()) {
                 self.go_browse(None, cx);
             }
@@ -523,7 +419,7 @@ impl Rosier {
         }
         let pane = &mut self.viewer.panes[ix];
         pane.jump(kept_before.min(pane.items.len() - 1));
-        pane.shown = None;
+        pane.forget_shown();
         self.load_current(ix, cx);
         true
     }
@@ -541,19 +437,8 @@ impl Rosier {
         // decode of the same picture keeps the mode the user chose).
         let detect =
             pane.shown != r.entry && pane.around.mode.is_none() && pane.book.is_none() && pane.layout.is_none();
-        pane.shown = r.entry;
-        pane.around.told = r.sphere.or(pane.around.told);
-        pane.decoded_long = r.long;
-        pane.frame_long = r.long;
-        pane.full = r.full;
-        pane.partial = r.partial;
-        pane.first_missing = r.first_missing;
-        pane.page_missing = !r.complete;
-        pane.glass_src = Some(r.strip);
-        pane.shown_at = Instant::now();
-        pane.fades_gray = pane.draws_gray();
-        pane.frame_arrived();
-        let old = pane.frame.replace(r.image);
+        let (sphere, partial) = (r.sphere, r.partial);
+        let old = pane.put_up(r);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
             pane.frames.restart();
@@ -578,9 +463,8 @@ impl Rosier {
         self.refresh_glass(ix, cx);
         // Zoom and pan in sync (Y): the new picture takes the view the other
         // panes show, instead of the fitted view a step starts from.
-        if let Some(view) = self.synced_view(ix) {
-            let pane = &mut self.viewer.panes[ix];
-            (pane.zoom, pane.pan) = view;
+        if let Some(view) = self.viewer.synced_view(ix) {
+            self.viewer.panes[ix].set_view(view);
         }
         // A view kept from the picture before (Z, or sync) may be panned
         // further than this one reaches past the pane, zoomed in or not:
@@ -594,12 +478,12 @@ impl Rosier {
             self.update_detail(ix, cx);
         }
         // An animation shows its first frame at once; every frame follows.
-        if r.partial && !sharpening {
+        if partial && !sharpening {
             let long = self.viewer.panes[ix].decoded_long;
             self.sharpen(ix, long, cx);
         }
-        if let Some(mode) = r.sphere.filter(|_| detect) {
-            self.viewer.panes[ix].around.mode = Some(mode);
+        if let Some(mode) = sphere.filter(|_| detect) {
+            self.viewer.panes[ix].around.look_in(mode);
             self.apply_sphere(ix, cx);
         } else if self.viewer.panes[ix].around.mode.is_some() {
             self.update_sphere(ix, cx);
@@ -614,9 +498,7 @@ impl Rosier {
     /// starts over from the new fit.
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        p.fit = fit;
-        p.stretched = None;
-        p.reset_view();
+        p.set_fit(fit);
         self.shell.pane_menu.take_if(|(_, menu)| *menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
@@ -632,7 +514,7 @@ impl Rosier {
     pub(crate) fn toggle_gray(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         let of = p.current().and_then(|i| self.lib.path(i)).map(Into::into);
-        p.gray = if p.gray.is_some() { None } else { of };
+        p.toggle_gray(of);
         cx.notify();
     }
 
@@ -649,7 +531,7 @@ impl Rosier {
     /// player).
     pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
         if let Some(p) = self.viewer.panes.get_mut(ix) {
-            p.lock_view = !p.lock_view;
+            p.toggle_lock_view();
         }
         cx.notify();
     }
@@ -685,7 +567,7 @@ impl Rosier {
         if p.layout.is_some() || p.video.is_some() || !(p.on_screen() || turning) {
             return;
         }
-        self.viewer.panes[ix].turning = Some(entry.path.clone());
+        self.viewer.panes[ix].turned(entry.path.clone());
         let q = crate::turn::turn(&entry.path, by);
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
@@ -693,7 +575,7 @@ impl Rosier {
         // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.
-        self.browser.packing.dirty = true;
+        self.browser.pack_again();
         if self.browser.orientation != crate::library::Orientation::All {
             self.reshow();
         }
@@ -718,7 +600,7 @@ impl Rosier {
             if self.viewer.panes[j].current() == Some(i) || beside {
                 // Another pane's animation stays at its frame as well.
                 if self.viewer.panes[j].current() == Some(i) {
-                    self.viewer.panes[j].turning = Some(entry.path.clone());
+                    self.viewer.panes[j].turned(entry.path.clone());
                 }
                 self.reload_current(j, cx);
             } else if self.strip_at(j).is_some() {
@@ -741,19 +623,14 @@ impl Rosier {
     /// round, or what `note_key` puts there (see `note_over`).
     fn note(&mut self, ix: usize, round_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
-        let p = &mut self.viewer.panes[ix];
-        p.note = Some(Note { at, round_to_first, over: (p.current(), p.page) });
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTE_TIME).await;
-            let _ = this.update(cx, |this, cx| {
-                // Found by its note: the pane may have moved (see `set_split`).
-                if let Some(p) = this.viewer.panes.iter_mut().find(|p| p.note.is_some_and(|note| note.at == at)) {
-                    p.note = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        self.viewer.panes[ix].put_note(at, round_to_first);
+        jobs::later(cx, NOTE_TIME, move |this, cx| {
+            // Found by its note: the pane may have moved (see `set_split`).
+            if let Some(p) = this.viewer.panes.iter_mut().find(|p| p.note.is_some_and(|note| note.at == at)) {
+                p.end_note();
+                cx.notify();
+            }
+        });
         cx.notify();
     }
 
@@ -761,24 +638,7 @@ impl Rosier {
     /// pane `ix`, where a note goes and for as long.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
         self.note(ix, None, cx);
-        let p = &mut self.viewer.panes[ix];
-        p.key_note = p.note.map(|note| (note.at, text));
-    }
-
-    /// The note over pane `ix` while it shows. It is what a key just did, or
-    /// "Back to the first" (or "To the last") when a step went round.
-    pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
-        let p = &self.viewer.panes[ix];
-        let note = p.note?;
-        if let Some((key_at, text)) = &p.key_note
-            && *key_at == note.at
-        {
-            return Some(text.clone());
-        }
-        // Moved on since, it is no longer there.
-        note.round_to_first
-            .filter(|_| note.over == (p.current(), p.page))
-            .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
+        self.viewer.panes[ix].say(text);
     }
 
     /// What the title bar says in the viewer, which is the name of the file in
@@ -796,5 +656,23 @@ impl Rosier {
             Some(name) => Some((name, place)),
             None => Some((place?, None)),
         }
+    }
+}
+
+impl crate::app::Viewer {
+    /// The note over pane `ix` while it shows. It is what a key just did, or
+    /// "Back to the first" (or "To the last") when a step went round.
+    pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
+        let p = &self.panes[ix];
+        let note = p.note?;
+        if let Some((key_at, text)) = &p.key_note
+            && *key_at == note.at
+        {
+            return Some(text.clone());
+        }
+        // Moved on since, it is no longer there.
+        note.round_to_first
+            .filter(|_| note.over == (p.current(), p.page))
+            .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
     }
 }

@@ -7,6 +7,7 @@ use gpui::Context;
 
 use super::{Rosier, controls_idle};
 use crate::i18n;
+use crate::jobs;
 use crate::render_images::{drop_images, to_render_image};
 
 /// How long after a slider is let go a move still counts as part of its
@@ -77,6 +78,67 @@ pub(crate) struct Controls {
     pub(crate) interval_repeated: bool,
 }
 
+impl Controls {
+    /// Takes note that the pointer came over pane `ix`.
+    pub(crate) fn over_pane(&mut self, ix: usize) {
+        self.pane = Some(ix);
+    }
+
+    pub(crate) fn off_pane(&mut self) {
+        self.pane = None;
+    }
+
+    /// Takes hold of `slider`, with the pointer at `at`.
+    pub(crate) fn hold(&mut self, slider: Slider, at: gpui::Point<gpui::Pixels>) {
+        (self.slider, self.slider_at) = (Some(slider), Some(at));
+    }
+
+    /// Opens the row of stars of pane `ix`, with the pointer on none yet.
+    pub(crate) fn open_stars(&mut self, ix: usize) {
+        (self.stars, self.star) = (Some(ix), None);
+    }
+
+    /// Takes note that the pointer came on star `n` or left it.
+    pub(crate) fn over_star(&mut self, n: u8, on: bool) {
+        if on {
+            self.star = Some(n);
+        } else {
+            self.star.take_if(|at| *at == n);
+        }
+    }
+
+    /// Takes note that the pointer came on the bar of pane `ix` or left it.
+    pub(crate) fn over_bar(&mut self, ix: usize, on: bool) {
+        if on {
+            // The bar can come up under a resting pointer, which then
+            // leaves the pane with no move over the bar to say where
+            // it is (gpui 0.3).
+            (self.on_bar, self.pane) = (Some(ix), Some(ix));
+        } else {
+            self.on_bar.take_if(|at| *at == ix);
+        }
+    }
+
+    /// Forgets the bar the pointer was on, as it is drawn no more.
+    pub(crate) fn leave_bar(&mut self) {
+        self.on_bar = None;
+    }
+
+    pub(crate) fn let_go_of_interval(&mut self) {
+        self.interval = None;
+    }
+
+    /// Closes the stars and the volume, which opened under the pointer.
+    fn close_over_pane(&mut self) {
+        (self.stars, self.volume, self.star) = (None, None, None);
+    }
+
+    /// Forgets where the pointer is over the panes and what it holds there.
+    pub(super) fn forget_pointer(&mut self) {
+        (self.pane, self.on_bar, self.interval) = (None, None, None);
+    }
+}
+
 impl Default for Controls {
     fn default() -> Self {
         Self {
@@ -104,7 +166,7 @@ impl Rosier {
     /// is fetched once the one in flight is done.
     pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        p.seek_preview.at = f;
+        p.seek_preview.hover(f);
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
@@ -119,26 +181,22 @@ impl Rosier {
         if p.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        p.seek_preview.busy = true;
+        p.seek_preview.begin();
         // A scene is of a video of its own.
         let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
         let path = self.lib.entries[of.unwrap_or(i)].path.clone();
-        let generation = p.generation;
         #[cfg(test)]
         {
             self.test_seek_requests += 1;
         }
         let gate = self.gate("seek");
-        cx.spawn(async move |this, cx| {
-            let grabbed = cx
-                .background_executor()
-                .spawn(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) })
-                .await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(ix) = this.pane_of(generation) else { return };
+        self.run_for_pane(
+            ix,
+            cx,
+            gate.hold(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
+            move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.seek_preview.busy = false;
+                p.seek_preview.end();
                 if let Some(image) = grabbed.ok().and_then(to_render_image)
                     && let Some((_, old)) = p.seek_preview.image.replace((key, image))
                 {
@@ -151,9 +209,8 @@ impl Rosier {
                 if now.is_some_and(|f| p.preview_at(f).0 != key) {
                     this.hover_seek(ix, now, cx);
                 }
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
@@ -164,17 +221,8 @@ impl Rosier {
         id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(p) = self.viewer.panes.get_mut(ix)
-            && let Some(v) = &p.video
-        {
-            v.set_track(kind, id);
-            p.tracks = v.tracks();
-            if let Some(playing) = &mut p.reel {
-                playing.pick_track(kind, id);
-            }
-            if let Some([audio, sub]) = p.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
-                *(if kind == crate::mpv::TrackKind::Audio { audio } else { sub }) = id;
-            }
+        if let Some(p) = self.viewer.panes.get_mut(ix) {
+            p.pick_track(kind, id);
         }
         cx.notify();
     }
@@ -223,7 +271,7 @@ impl Rosier {
         // An open menu keeps its controls up.
         self.shell.pane_menu.is_some_and(|(at, _)| at == ix)
             || self.viewer.controls.stars == Some(ix)
-            || self.pane_tags_open(ix)
+            || self.browser.pane_tags_open(ix)
             || self.viewer.controls.volume == Some(ix)
             || self.shell.top_more
             // The pointer resting on the filmstrip (it may be scrolling it).
@@ -244,31 +292,19 @@ impl Rosier {
         let press = (ix, dir, Instant::now());
         self.viewer.controls.interval = Some(press);
         self.viewer.controls.interval_repeated = false;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
-            loop {
-                let go = this
-                    .update(cx, |this, cx| {
-                        // Its button is gone with the viewer, and hears no button let go.
-                        this.viewer.controls.interval.take_if(|_| this.screen != super::Screen::Split);
-                        if this.viewer.controls.interval != Some(press) {
-                            return false;
-                        }
-                        if let Some(p) = this.viewer.panes.get_mut(ix) {
-                            p.step_interval(dir);
-                        }
-                        this.viewer.controls.interval_repeated = true;
-                        cx.notify();
-                        true
-                    })
-                    .unwrap_or(false);
-                if !go {
-                    break;
-                }
-                cx.background_executor().timer(std::time::Duration::from_millis(110)).await;
+        jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut Self, cx| {
+            // Its button is gone with the viewer, and hears no button let go.
+            this.viewer.controls.interval.take_if(|_| this.screen != super::Screen::Split);
+            if this.viewer.controls.interval != Some(press) {
+                return None;
             }
-        })
-        .detach();
+            if let Some(p) = this.viewer.panes.get_mut(ix) {
+                p.step_interval(dir);
+            }
+            this.viewer.controls.interval_repeated = true;
+            cx.notify();
+            Some(std::time::Duration::from_millis(110))
+        });
     }
 
     /// Whether the player bar of pane `ix` shows. With several panes there
@@ -296,21 +332,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
-    pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
-        self.viewer.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
-    }
-
-    /// Lets go of the slider held, if one is. Returns whether one was.
-    pub(crate) fn let_go_of_slider(&mut self) -> bool {
-        self.viewer.controls.slider_at = None;
-        let held = self.viewer.controls.slider.take().is_some();
-        if held {
-            self.viewer.controls.let_go_at = Some(Instant::now());
-        }
-        held
-    }
-
     /// Records pointer movement over pane `ix` (None: over no pane).
     pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
         let was = ix.is_some_and(|i| self.controls_visible(i));
@@ -324,10 +345,8 @@ impl Rosier {
         if !dragging
             && (self.shell.layout_open || self.viewer.controls.stars.is_some() || self.viewer.controls.volume.is_some())
         {
-            self.shell.layout_open = false;
-            self.viewer.controls.stars = None;
-            self.viewer.controls.volume = None;
-            self.viewer.controls.star = None;
+            self.shell.close_layouts();
+            self.viewer.controls.close_over_pane();
             cx.notify();
         }
         if ix.is_some() {
@@ -340,5 +359,22 @@ impl Rosier {
         if !was {
             cx.notify();
         }
+    }
+}
+
+impl crate::app::Viewer {
+    /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
+    pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
+        self.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
+    }
+
+    /// Lets go of the slider held, if one is. Returns whether one was.
+    pub(crate) fn let_go_of_slider(&mut self) -> bool {
+        self.controls.slider_at = None;
+        let held = self.controls.slider.take().is_some();
+        if held {
+            self.controls.let_go_at = Some(Instant::now());
+        }
+        held
     }
 }

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use gpui::{Context, ImageId, RenderImage};
 
 use crate::app::Rosier;
+use crate::jobs;
 use crate::media::Entry;
 use crate::pixels::Bgra;
 use crate::render_images::{drop_images, to_render_image};
@@ -96,12 +97,6 @@ fn enlarge(
 }
 
 impl Rosier {
-    /// Whether pane `ix` shows the pages of a book, or a folder in book view.
-    /// Any other picture counts as a photo.
-    pub(crate) fn reads_pages(&self, ix: usize) -> bool {
-        self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
-    }
-
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
     pub(crate) fn crisp<'a>(&'a self, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
         let p = &self.viewer.panes[ix];
@@ -113,13 +108,13 @@ impl Rosier {
     }
 
     fn sharp_on(&self, ix: usize) -> bool {
-        if self.reads_pages(ix) { self.settings.sharp_books } else { self.settings.sharp_photos }
+        if self.viewer.reads_pages(ix) { self.settings.sharp_books } else { self.settings.sharp_photos }
     }
 
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
     fn crisp_wants(&self, ix: usize) -> Vec<Want> {
         let p = &self.viewer.panes[ix];
-        let (lines, on) = (self.reads_pages(ix), self.sharp_on(ix));
+        let (lines, on) = (self.viewer.reads_pages(ix), self.sharp_on(ix));
         let (_, _, pane_w, _) = p.rect;
         if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
             return Vec::new();
@@ -156,7 +151,7 @@ impl Rosier {
                 .filter_map(|(k, ahead)| {
                     let entry = self.strip_entry(ix, k)?;
                     let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
-                    let w = self.strip_width(ix, k, pw);
+                    let w = self.viewer.strip_width(ix, k, pw);
                     let size = (w * px, self.strip_height(ix, k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
                 })
@@ -254,14 +249,13 @@ impl Rosier {
         let stop = Arc::new(AtomicBool::new(false));
         self.viewer.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
         let gate = self.gate_once("crisp");
-        cx.spawn(async move |this, cx| {
-            let made = cx.background_executor().spawn(async move {
+        jobs::run(
+            cx,
+            gate.hold(async move {
                 let made = make(&want, &|| !stop.load(Relaxed));
                 (want, made.map(|b| b.and_then(to_render_image)))
-            });
-            let (want, made) = made.await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
+            }),
+            move |this, (want, made), cx| {
                 let stopped = this.viewer.crisping.take().is_some_and(|m| m.stop.load(Relaxed));
                 let image = made.unwrap_or_else(|e| {
                     log::warn!("a picture was not made sharp: {e:#}");
@@ -286,9 +280,8 @@ impl Rosier {
                 }
                 // Drawn again, which makes the next.
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Turns the sharp enlarging of photos, or of the pages of books, on or off.
@@ -296,5 +289,13 @@ impl Rosier {
         let on = if pages { &mut self.settings.sharp_books } else { &mut self.settings.sharp_photos };
         *on ^= true;
         cx.notify();
+    }
+}
+
+impl crate::app::Viewer {
+    /// Whether pane `ix` shows the pages of a book, or a folder in book view.
+    /// Any other picture counts as a photo.
+    pub(crate) fn reads_pages(&self, ix: usize) -> bool {
+        self.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
     }
 }

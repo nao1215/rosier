@@ -13,6 +13,7 @@ use crate::library::Replaced;
 use crate::pane::Pane;
 use crate::pip;
 use crate::queue::Rng;
+use crate::session::Session;
 
 pub(crate) struct Viewer {
     pub(crate) panes: Vec<Pane>,
@@ -91,6 +92,49 @@ pub(crate) struct Viewer {
 }
 
 impl Viewer {
+    /// Has the next file played be one of those compared, or none.
+    pub(super) fn compare(&mut self, with: Option<crate::pane::Compared>) {
+        self.comparing = with;
+    }
+
+    pub(crate) fn pip_closed(&mut self) {
+        self.pip = None;
+    }
+
+    /// Shows `row` in the empty pane.
+    pub(crate) fn show_recent(&mut self, row: RecentRow) {
+        self.recent = Some(row);
+    }
+
+    pub(super) fn forget_recent_click(&mut self) {
+        self.recent_clicked = None;
+    }
+
+    /// Lays the panes out as in the last session, empty until the library is read.
+    pub(super) fn restore(&mut self, s: &Session) {
+        self.fade = s.fade;
+        (self.sync_view, self.sync_settings) = (s.sync_view, s.sync_settings);
+        (self.crop_margins, self.split_wide, self.split_side) = (s.crop_margins, s.split_wide, s.split_side);
+        self.panes_before = s.panes.iter().cloned().enumerate().filter_map(|(k, state)| Some((k, state?))).collect();
+        self.panes = (0..s.split).map(Pane::at_place).collect();
+        self.focused = s.focused.min(s.split - 1);
+    }
+
+    /// Has pane `ix` wait for a file to be picked in the library. It was `asked` for from the
+    /// pane, or else is only the first empty one.
+    pub(super) fn pick_for(&mut self, ix: Option<usize>, asked: bool) {
+        (self.picking_for, self.pick_asked) = (ix, asked);
+    }
+
+    pub(super) fn stop_picking(&mut self) {
+        self.picking_for = None;
+    }
+
+    /// Puts two panes `side` by side, or one over the other.
+    pub(crate) fn put_side_by_side(&mut self, side: bool) {
+        self.split_side = side;
+    }
+
     pub(super) fn new(early: Option<crate::viewer::Early>) -> Self {
         Self {
             panes: vec![Pane::empty()],

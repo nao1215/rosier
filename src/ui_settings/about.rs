@@ -13,6 +13,7 @@ use super::{PAD, group, link_row, name_and_about};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, LANGS, t, tf, thousands};
+use crate::jobs;
 use crate::licenses::{Group, Licenses};
 use crate::privacy::{Piece, policy};
 use crate::search::{SearchEvent, SearchInput};
@@ -202,19 +203,15 @@ impl Rosier {
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             text: None,
         });
-        cx.spawn(async move |this, cx| {
-            let all = cx.background_executor().spawn(async { Licenses::load() }).await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
-                    return;
-                };
-                licenses.all = all.map(Arc::new);
-                let words = licenses.search.read(cx).text();
-                licenses.show(&words);
-                cx.notify();
-            });
-        })
-        .detach();
+        jobs::run(cx, async { Licenses::load() }, move |this, all, cx| {
+            let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
+                return;
+            };
+            licenses.all = all.map(Arc::new);
+            let words = licenses.search.read(cx).text();
+            licenses.show(&words);
+            cx.notify();
+        });
         cx.notify();
     }
 

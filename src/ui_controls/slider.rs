@@ -60,7 +60,7 @@ pub(crate) fn follow_drag(
                 this.viewer.controls.slider_at = Some(ev.position);
                 moved(this, ev.position, cx);
             } else {
-                this.let_go_of_slider();
+                this.viewer.let_go_of_slider();
                 this.settle_scenes(cx);
                 release(this, cx);
             }
@@ -75,7 +75,7 @@ pub(crate) fn follow_drag(
                     if this.viewer.controls.slider_at.take().is_some_and(|at| at != ev.position) {
                         on_move(this, ev.position, cx);
                     }
-                    this.let_go_of_slider();
+                    this.viewer.let_go_of_slider();
                     this.settle_scenes(cx);
                     on_release(this, cx);
                     cx.notify();
@@ -209,8 +209,7 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
-                    this.viewer.controls.slider = Some(slider);
-                    this.viewer.controls.slider_at = Some(ev.position);
+                    this.viewer.controls.hold(slider, ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),

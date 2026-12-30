@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui::{Bounds, Canvas, Context, PathBuilder, Pixels, Rgba, Styled, Window, canvas, fill, point, px, size};
 
 use crate::app::Rosier;
+use crate::jobs;
 use crate::media::Kind;
 use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme::{self, Sketch};
@@ -52,23 +53,13 @@ impl Moving {
     pub(super) fn start(cx: &mut Context<Rosier>) -> Self {
         let held = held();
         let clock = held.is_none().then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(FRAME).await;
-                    let drawn = this.update(cx, |this, cx| {
-                        let Some(moving) = this.shell.settings_window.as_mut().and_then(|w| w.moving.as_mut()) else {
-                            return false;
-                        };
-                        if this.window.window_visible {
-                            moving.frame = (moving.frame + 1) % FRAMES;
-                            cx.notify();
-                        }
-                        true
-                    });
-                    if !drawn.unwrap_or(false) {
-                        break;
-                    }
+            jobs::clock(cx, FRAME, |this: &mut Rosier, cx| {
+                let moving = this.shell.settings_window.as_mut()?.moving.as_mut()?;
+                if this.window.window_visible {
+                    moving.frame = (moving.frame + 1) % FRAMES;
+                    cx.notify();
                 }
+                Some(FRAME)
             })
         });
         Self { frame: held.unwrap_or(0) % FRAMES, _clock: clock }

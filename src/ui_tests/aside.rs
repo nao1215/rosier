@@ -32,7 +32,7 @@ pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf
     });
     assert!(h.wait_frame(1));
     assert!(ticked(&mut h, |r| !r.viewer.panes[1].tracks.is_empty() && r.viewer.panes[1].time.1 > 0.0));
-    h.update(|r, _| r.seek_pane_by(1, 10.0));
+    h.update(|r, _| r.viewer.seek_pane_by(1, 10.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|t| (t - 10.0).abs() < 1.5)));
     h.update(|r, _| r.set_focus(0));
     Some((h, film))
@@ -480,7 +480,7 @@ fn a_paused_film_does_not_undo_what_was_watched_elsewhere(cx: &mut TestAppContex
     assert_eq!(saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]), seen);
     // Watched on here, the place is the newer one, and the film was still seen
     // to its end.
-    h.update(|r, _| r.seek_pane_by(1, 5.0));
+    h.update(|r, _| r.viewer.seek_pane_by(1, 5.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > before.position + 2.0)));
     h.update(|r, _| r.save_video_places());
     let now = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
@@ -589,7 +589,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     assert!(h.wait_for(|r| r.viewer.panes[0].video_tail.map(|_| ())).is_some());
     assert!(ticked(&mut h, |r| r.viewer.panes[0].time.1 > 0.0));
-    h.update(|r, _| r.seek_pane_by(0, 13.0));
+    h.update(|r, _| r.viewer.seek_pane_by(0, 13.0));
     assert!(ticked(&mut h, |r| r.viewer.panes[0].video.as_ref().is_some_and(|v| v.status().0 > 11.0)));
     h.update(|r, cx| {
         r.viewer.panes[0].ab_off = Some((5.0, 15.0));
@@ -666,7 +666,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         let read = |r: &Rosier| r.lib.find(&film).filter(|&i| r.lib.entries[i].size == whole.len() as u64);
         let i = h.wait_for(read).unwrap();
         h.settle();
-        h.update(|r, _| r.seek_pane_by(0, 13.0));
+        h.update(|r, _| r.viewer.seek_pane_by(0, 13.0));
         let at = |r: &Rosier| r.viewer.panes[0].video.as_ref().map(|v| v.status().0);
         assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > 11.0)));
         h.update(|r, cx| r.tick(cx));

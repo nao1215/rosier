@@ -13,7 +13,7 @@ fn regression_picture_reloaded_after_private_mode_stays_out_of_the_session(cx: &
     let path = root.join("trip/img_2.jpg");
     let first = h.read(|r| r.lib.find(&path).unwrap());
     h.keys("ctrl-shift-n");
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
@@ -38,7 +38,7 @@ fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mu
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
     h.keys("ctrl-shift-n");
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
@@ -681,7 +681,7 @@ fn a_picture_that_took_anothers_place_in_private_stays_out_of_the_session(cx: &m
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let path = root.join("trip/img_2.jpg");
     let first = h.read(|r| r.lib.find(&path).unwrap());
-    h.update(|r, _| r.select(first));
+    h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.session().panes[0].is_some()));

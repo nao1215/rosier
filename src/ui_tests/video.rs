@@ -62,7 +62,7 @@ fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
     // No tick: straight to quitting.
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.ingest.loaded.then_some(())).is_some());
-    assert_eq!(h.read(|r| r.split()), 2);
+    assert_eq!(h.read(|r| r.viewer.split()), 2);
 }
 
 #[gpui::test]
@@ -302,7 +302,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     assert!(h.wait_frame(1));
     h.keys("space tab");
-    h.update(|r, _| r.seek_pane_by(1, 6.0));
+    h.update(|r, _| r.viewer.seek_pane_by(1, 6.0));
     let at = |r: &Rosier| r.viewer.panes[1].video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
     let was = h.wait_for(at).expect("six seconds on");
     h.keys("1 2");
@@ -334,7 +334,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(1));
     h.keys("space tab");
-    h.update(|r, _| r.seek_pane_by(1, 30.0));
+    h.update(|r, _| r.viewer.seek_pane_by(1, 30.0));
     let at = |r: &Rosier| r.viewer.panes[1].video.as_ref().map(|v| v.status().0).filter(|&t| t > 5.0);
     let was = h.wait_for(at).unwrap();
     h.update(|r, cx| {
@@ -348,7 +348,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     let back = h.update(|r, cx| {
         r.set_split(1, cx);
         r.set_split(2, cx);
-        r.seek_pane_by(1, -10.0);
+        r.viewer.seek_pane_by(1, -10.0);
         r.set_split(1, cx);
         r.set_split(2, cx);
         r.viewer.panes[1].back_at.as_ref().map(|b| b.at)
@@ -510,7 +510,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
     let dur = h.wait_for(|r| Some(r.viewer.panes[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
-    let note = |h: &mut Harness| h.read(|r| r.note_over(0)).unwrap_or_default();
+    let note = |h: &mut Harness| h.read(|r| r.viewer.note_over(0)).unwrap_or_default();
     // The whole video, by the longer of mpv's length and the one last
     // noted: a seek to the end, clamped to the latter, is not past B.
     let whole =
@@ -554,9 +554,9 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.ab_dropped(0, cx);
         r.tick(cx);
     });
-    h.update(|r, _| r.seek_pane(0, 0.1));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.1));
     assert!(h.read(|r| r.viewer.panes[0].ab).is_some(), "kept before A");
-    h.update(|r, _| r.seek_pane(0, 0.9));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.9));
     assert_eq!(h.read(|r| r.viewer.panes[0].ab), None, "ended past B");
     // On again between the same marks, from A.
     let (a, b) = h.read(|r| r.viewer.panes[0].ab_marks()).unwrap();
@@ -568,7 +568,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.drag_ab(0, true, 1.0, cx);
         r.ab_dropped(0, cx);
     });
-    h.update(|r, _| r.seek_pane_by(0, dur));
+    h.update(|r, _| r.viewer.seek_pane_by(0, dur));
     assert_eq!(h.read(|r| r.viewer.panes[0].ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| r.toggle_ab(0, cx));
     // A loop on, then another item: none.
@@ -787,7 +787,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     assert!(read(&mut h));
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
     h.keys("] [ space space up");
-    h.update(|r, _| r.seek_pane(0, 0.5));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.5));
     // Speed: faster, back to normal, slower; it stays for the next clip.
     h.keys("> > backspace <");
     assert_eq!(h.read(|r| r.viewer.panes[0].speed), 0.75);
@@ -922,7 +922,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     });
     let duration = h.read(|r| r.viewer.panes[0].time.1);
     assert!((duration - 30.0).abs() < 1.0, "{duration}");
-    h.update(|r, _| r.seek_pane(0, 9.75 / duration));
+    h.update(|r, _| r.viewer.seek_pane(0, 9.75 / duration));
     // Wait on where mpv itself stands, paused. The pane's time says 9.75 as
     // soon as the seek is asked for, and on a slow runner mpv may land later.
     let mut pos = 0.0;
@@ -970,7 +970,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
         if at(&mut h) > 12.0 {
             break;
         }
-        h.update(|r, _| r.seek_pane(0, 0.5));
+        h.update(|r, _| r.viewer.seek_pane(0, 0.5));
         std::thread::sleep(Duration::from_millis(20));
     }
     h.update(|r, _| r.note_video_places());
@@ -1024,7 +1024,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     // Paused, to a part of its 30 seconds.
     let go = |h: &mut Harness, part: f64| {
         for _ in 0..200 {
-            h.update(|r, _| r.seek_pane(0, part));
+            h.update(|r, _| r.viewer.seek_pane(0, part));
             std::thread::sleep(Duration::from_millis(20));
             h.update(|r, cx| r.tick(cx));
             if h.read(|r| (r.viewer.panes[0].time.0 - part * 30.0).abs() < 1.0) {
@@ -1103,7 +1103,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         "C turns them on"
     );
     // What a key did shows in a note.
-    let note = |r: &Rosier| r.note_over(0).unwrap_or_default();
+    let note = |r: &Rosier| r.viewer.note_over(0).unwrap_or_default();
     let sub_name = h.read(|r| {
         r.viewer.panes[0]
             .tracks
@@ -1155,7 +1155,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert_eq!(h.read(|r| r.viewer.panes[0].seek_preview.at), None);
 
     // Stop half way: the video is listed to continue, and starts there.
-    h.update(|r, _| r.seek_pane(0, 0.5));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.5));
     let mut pos = 0.0;
     for _ in 0..100 {
         h.update(|r, cx| r.tick(cx));
@@ -1172,7 +1172,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     // or the timer (every 5 s) saves it: the place is taken and saved on
     // the way out.
     let mpv_at = |h: &mut Harness| h.read(|r| r.viewer.panes[0].video.as_ref().map_or(0.0, |v| v.status().0));
-    h.update(|r, _| r.seek_pane(0, 0.6));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.6));
     for _ in 0..100 {
         if mpv_at(&mut h) > 16.5 {
             break;
@@ -1196,7 +1196,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
 
     // The window closing with the player open (from the system, before
     // the app quits) saves the place too.
-    h.update(|r, _| r.seek_pane(0, 0.4));
+    h.update(|r, _| r.viewer.seek_pane(0, 0.4));
     for _ in 0..100 {
         if mpv_at(&mut h) > 11.0 && mpv_at(&mut h) < 15.0 {
             break;
@@ -1671,7 +1671,7 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
     let marks = h.read(|r| r.viewer.panes[0].video.as_ref().unwrap().chapters());
     stand_at(&mut h, 0, marks[1] + 8.0);
     h.keys("pageup");
-    let said = h.read(|r| r.note_over(0)).unwrap();
+    let said = h.read(|r| r.viewer.note_over(0)).unwrap();
     assert!(said.contains('2'), "{said}");
     let there = h.wait_for(|r| ((r.viewer.panes[0].video.as_ref()?.status().0 - marks[1]).abs() < 1.0).then_some(()));
     assert!(there.is_some());

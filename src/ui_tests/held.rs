@@ -99,7 +99,7 @@ fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(640.0), px(600.0)));
     h.settle();
     h.update(|r, cx| {
-        assert!(!r.sidebar_drawn());
+        assert!(!r.browser.sidebar_drawn());
         r.toggle_side_focus();
         cx.notify();
     });
@@ -228,7 +228,7 @@ fn a_docked_board_leaves_room_for_the_tiles(cx: &mut TestAppContext) {
     for (w, sidebar) in [(640.0, false), (1400.0, true)] {
         h.cx.simulate_resize(gpui::size(px(w), px(600.0)));
         h.settle();
-        assert_eq!(h.read(|r| r.sidebar_drawn()), sidebar, "{w}");
+        assert_eq!(h.read(|r| r.browser.sidebar_drawn()), sidebar, "{w}");
         let i = h.read(|r| r.browser.shown[0]);
         let tile = drawn_bounds(&format!("tile-{i}")).expect("a tile");
         let board = h.read(|r| w - r.boards.dock_shown);

@@ -23,7 +23,7 @@ impl Rosier {
         }
         let by_hand = !self.viewer.panes[ix].auto_step_next;
         if self.viewer.panes[ix].reel.is_some() {
-            self.viewer.panes[ix].auto_step_next = false;
+            self.viewer.panes[ix].next_step_is_auto(false);
             return self.step_scene(ix, delta, by_hand, cx);
         }
         let (before, before_page, before_scroll) =
@@ -52,17 +52,12 @@ impl Rosier {
             let p = &mut self.viewer.panes[ix];
             // By the item: a shuffled folder read as pages went back to its
             // own order as the next one loaded.
-            p.go_to(p.items.iter().position(|&k| Some(k) == item).unwrap_or(before));
-            (p.page, p.column.scroll) = (before_page, before_scroll);
-            p.paused = true;
-            if back.is_some() {
-                p.back_at = back;
-                p.resumed = false;
-            }
+            let at = p.items.iter().position(|&k| Some(k) == item).unwrap_or(before);
+            p.stop_at_end(at, (before_page, before_scroll), back);
             self.load_current(ix, cx);
             // The same item, seen in the mode it was, and in its colors or not.
             if self.viewer.panes[ix].current() == item {
-                (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].gray) = (private, gray);
+                self.viewer.panes[ix].look_as_before(private, gray);
             }
             // Loaded again at its end, paused, a video draws no new frame:
             // its last one, still on screen, is this item's.
@@ -96,9 +91,7 @@ impl Rosier {
         self.note_book_pages(crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
-        p.auto_step = std::mem::take(&mut p.auto_step_next);
-        p.went_back = delta < 0;
-        p.column.stopped = false;
+        p.begin_step_by(delta);
         if p.items.is_empty() {
             return;
         }
@@ -122,7 +115,7 @@ impl Rosier {
                 let to = self.viewer.panes[ix].pos;
                 self.pass_series_behind(ix, before.1);
                 if self.viewer.panes[ix].pos != to {
-                    self.viewer.panes[ix].page = entered_at;
+                    self.viewer.panes[ix].turn_to(entered_at);
                     self.load_current(ix, cx);
                 }
                 return;
@@ -137,7 +130,7 @@ impl Rosier {
                 (false, true) => p.go_to(0),
                 (false, false) => p.go_to(n - 1),
             }
-            self.viewer.panes[ix].page = entered_at;
+            self.viewer.panes[ix].turn_to(entered_at);
             self.pass_series_behind(ix, from);
             self.load_current(ix, cx);
             return;
@@ -159,25 +152,25 @@ impl Rosier {
             };
             let p = &mut self.viewer.panes[ix];
             match to {
-                Some(s) if in_book => p.page = s,
+                Some(s) if in_book => p.turn_to(s),
                 Some(s) => {
                     p.go_to(s);
-                    p.page = entered_at;
+                    p.turn_to(entered_at);
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
                     self.step_book(ix, delta);
-                    self.viewer.panes[ix].page = entered_at;
+                    self.viewer.panes[ix].turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
                 None => {
                     p.go_to(if delta > 0 { 0 } else { last });
-                    p.page = entered_at;
+                    p.turn_to(entered_at);
                 }
             }
         } else {
             p.step(delta, &mut self.viewer.rng);
-            p.page = entered_at;
+            p.turn_to(entered_at);
         }
         self.pass_series_behind(ix, from);
         self.load_current(ix, cx);
@@ -201,10 +194,7 @@ impl Rosier {
         match to {
             Some(to) if to == p.pos => {}
             Some(to) => p.go_to(to),
-            None => {
-                p.go_to(0);
-                p.went_round = Some(true);
-            }
+            None => p.go_round_to(0, true),
         }
     }
 
@@ -214,8 +204,7 @@ impl Rosier {
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
         self.note_book_pages(crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
-        p.auto_step = std::mem::take(&mut p.auto_step_next);
-        p.column.stopped = false;
+        p.begin_step();
         if self.strip_at(ix).is_some() {
             if end {
                 self.strip_to_end(ix, self.saver.private, cx);
@@ -247,12 +236,7 @@ impl Rosier {
         // There already: loaded again, a video lost its tracks and A-B loop.
         let (at, _) = p.place();
         if at != to || peeked || p.error.is_some() {
-            if p.book.is_some() {
-                p.page = to;
-            } else {
-                p.go_to(to);
-                p.page = 0;
-            }
+            p.go_to_place(to);
             self.load_current(ix, cx);
         }
         self.note_opened(ix);
@@ -334,31 +318,24 @@ impl Rosier {
         if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
             return;
         }
-        let generation = pane.generation;
         let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
         let turn = crate::turn::of(&entry.path);
         let gate = self.gate_once("prefetch");
-        cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_ready(&read, long) }).await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
-                this.came_in("prefetch");
-                // The pane may have moved (1 pane kept from a split): found by generation.
-                if let (Ok(mut r), Some(ix)) = (res, this.pane_of(generation))
+        let work = gate.hold(async move { decode_ready(&read, long) });
+        self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
+            if let Ok(mut r) = res
                     && !this.settings.save_memory
                     && crate::turn::of(&entry.path) == turn
                     && this.viewer.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
                     // Written over meanwhile, it is not what the file holds.
                     && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
-                {
-                    r.entry = Some(next);
-                    let evicted = this.viewer.panes[ix].keep(r);
-                    drop_images(evicted, cx);
-                }
-            });
-        })
-        .detach();
+            {
+                r.entry = Some(next);
+                let evicted = this.viewer.panes[ix].keep(r);
+                drop_images(evicted, cx);
+            }
+        });
     }
 }

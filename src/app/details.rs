@@ -74,27 +74,21 @@ impl Rosier {
                 busy: true,
             });
             crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
-            let generation = p.generation;
             let picture = frame.clone();
-            cx.spawn(async move |this, cx| {
-                let (histogram, mask) = cx
-                    .background_executor()
-                    .spawn(async move {
-                        // Read where it lies: a copy on the UI thread cost a
-                        // frame's time on a large picture.
-                        let bytes = picture.as_bytes(0).unwrap_or_default();
-                        let histogram = crate::tones::histogram(bytes);
-                        let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
-                            crate::render_images::to_render_image(crate::pixels::Bgra {
-                                width: w,
-                                height: h,
-                                pixels: m,
-                            })
-                        });
-                        (histogram, mask)
-                    })
-                    .await;
-                let _ = this.update(cx, |this, cx| {
+            self.run_for_pane(
+                ix,
+                cx,
+                async move {
+                    // Read where it lies: a copy on the UI thread cost a
+                    // frame's time on a large picture.
+                    let bytes = picture.as_bytes(0).unwrap_or_default();
+                    let histogram = crate::tones::histogram(bytes);
+                    let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
+                        crate::render_images::to_render_image(crate::pixels::Bgra { width: w, height: h, pixels: m })
+                    });
+                    (histogram, mask)
+                },
+                move |this, ix, (histogram, mask), cx| {
                     // Turned off while it was made: the overlay is not kept.
                     let (mask, need_mask) = if this.viewer.show_clipping {
                         (mask, need_mask)
@@ -102,10 +96,7 @@ impl Rosier {
                         crate::render_images::clear_image(mask, cx);
                         (None, false)
                     };
-                    // By generation: the pane may have moved (a split
-                    // collapsed to the focused pane).
-                    let p = this.pane_of(generation).and_then(|ix| this.viewer.panes.get_mut(ix));
-                    let Some(t) = p.and_then(|p| p.tones.as_mut()).filter(|t| t.of.upgrade().is_some()) else {
+                    let Some(t) = this.viewer.panes[ix].tones.as_mut().filter(|t| t.of.upgrade().is_some()) else {
                         crate::render_images::clear_image(mask, cx);
                         return;
                     };
@@ -118,9 +109,8 @@ impl Rosier {
                     t.masked = need_mask;
                     t.busy = false;
                     cx.notify();
-                });
-            })
-            .detach();
+                },
+            );
         }
     }
 
@@ -137,39 +127,35 @@ impl Rosier {
         let wanted = |kind| kind == Kind::Image || self.viewer.show_info;
         let Some(e) = self.lib.entries.get(i).filter(|e| wanted(e.kind)) else { return };
         let read_from = e.clone();
-        let generation = self.viewer.panes[ix].generation;
         let (path, kind) = (e.path.clone(), e.kind);
-        cx.spawn(async move |this, cx| {
-            let info = cx
-                .background_executor()
-                .spawn(async move {
-                    if kind == Kind::Book {
-                        let comic = crate::book::comic_info(&path, None);
-                        return crate::camera::Info { comic, ..Default::default() };
-                    }
-                    let generation = crate::ai_meta::read(&path);
-                    if kind == Kind::Video {
-                        return crate::camera::Info { generation, ..Default::default() };
-                    }
-                    let mut info = crate::camera::info(&path);
-                    info.generation = generation;
-                    info.canvas = crate::layered::larger_canvas(&path);
-                    info
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
+        self.run_for_pane(
+            ix,
+            cx,
+            async move {
+                if kind == Kind::Book {
+                    let comic = crate::book::comic_info(&path, None);
+                    return crate::camera::Info { comic, ..Default::default() };
+                }
+                let generation = crate::ai_meta::read(&path);
+                if kind == Kind::Video {
+                    return crate::camera::Info { generation, ..Default::default() };
+                }
+                let mut info = crate::camera::info(&path);
+                info.generation = generation;
+                info.canvas = crate::layered::larger_canvas(&path);
+                info
+            },
+            move |this, ix, info, cx| {
                 // The file read, where it is now: a rescan meanwhile may
                 // have moved it, or found it written over (its details are
                 // then read again).
                 let Some(i) = this.lib.unchanged(&read_from) else { return };
-                // The pane may have moved (1 pane kept from a split).
-                let Some(ix) = this.pane_of(generation) else { return };
+
                 if this.viewer.panes[ix].current() == Some(i) {
-                    this.viewer.panes[ix].info = Some((i, info));
+                    this.viewer.panes[ix].tell(i, info);
                     cx.notify();
                 }
-            });
-        })
-        .detach();
+            },
+        );
     }
 }

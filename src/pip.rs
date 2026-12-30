@@ -17,6 +17,7 @@ use gpui::{
 
 use crate::app::{Rosier, controls_idle};
 use crate::assets::Icon;
+use crate::jobs;
 use crate::pane;
 use crate::ui::icon;
 
@@ -43,7 +44,7 @@ impl PipView {
             let r = r;
             app.defer(move |app| {
                 r.update(app, |this, cx| {
-                    this.viewer.pip = None;
+                    this.viewer.pip_closed();
                     // Back to a library alone: as if the player were left.
                     if this.screen != crate::app::Screen::Split {
                         this.leave_player();
@@ -55,22 +56,13 @@ impl PipView {
         .detach();
         // Wake up a few times a second so the bar can hide while nothing
         // else redraws (a still image).
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
-                let alive = this
-                    .update(cx, |this, cx| {
-                        if this.hovered && this.moved_at.elapsed() >= controls_idle() {
-                            cx.notify();
-                        }
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
+        const EVERY: std::time::Duration = std::time::Duration::from_millis(300);
+        jobs::repeat(cx, EVERY, |this: &mut Self, cx| {
+            if this.hovered && this.moved_at.elapsed() >= controls_idle() {
+                cx.notify();
             }
-        })
-        .detach();
+            Some(EVERY)
+        });
         PipView { rosier, hovered: false, moved_at: std::time::Instant::now(), focus: cx.focus_handle() }
     }
 }
@@ -114,7 +106,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
 /// The panes of `r`, row by row, in a window of `size`.
 fn pane_rows(r: &Rosier, size: (f32, f32)) -> Vec<gpui::Div> {
     let (w, h) = size;
-    let (cols, rows) = pane::layout(r.split(), r.viewer.split_side);
+    let (cols, rows) = pane::layout(r.viewer.split(), r.viewer.split_side);
     let (pw, ph) = (w / cols as f32, h / rows as f32);
     let mut grid_rows = Vec::new();
     for row in 0..rows {
@@ -259,7 +251,7 @@ impl Render for PipView {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         self.rosier.update(cx, |r, cx| {
-            r.play_frames(window);
+            r.viewer.play_frames(window);
             // The main window does it while it shows the panes too.
             if r.screen != crate::app::Screen::Split {
                 r.glide_with(window, cx);
@@ -298,10 +290,12 @@ impl Render for PipView {
             .group("pip")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                this.rosier.update(cx, |r, _| r.key_goes_down(ev));
+                this.rosier.update(cx, |r, _| r.input.key_goes_down(ev));
             }))
             .on_key_down(cx.listener(Self::on_key))
-            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.key_went_up())))
+            .on_key_up(
+                cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.input.key_went_up())),
+            )
             .cursor(gpui::CursorStyle::Arrow)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {

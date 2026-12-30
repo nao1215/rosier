@@ -7,13 +7,14 @@ use gpui::{Context, KeyDownEvent, PathPromptOptions, Window};
 
 use super::BoardView;
 use crate::board::Item;
+use crate::jobs;
 
 impl BoardView {
     pub(super) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (key, m) = (ev.keystroke.key.as_str(), ev.keystroke.modifiers);
         self.awake = Instant::now();
         // The letters of a note are the note's, and a dialog over the board has all keys.
-        if self.writing.is_some() || self.docked && self.rosier.read(cx).dialog_open() {
+        if self.writing.is_some() || self.docked && self.rosier.read(cx).shell.dialog_open() {
             return;
         }
         let held = self.rosier.read(cx).input.key_repeats;
@@ -140,16 +141,16 @@ impl BoardView {
     pub(super) fn find_file(&mut self, id: u64, cx: &mut Context<Self>) {
         let rx =
             cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
-        // Rosier may end with the chooser open.
-        let rosier = self.rosier.downgrade();
         let of = (id, self.turn);
-        cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(path) = paths.first()
-            {
-                let _ = rosier.update(cx, |r, cx| r.board_file_found(of, path, cx));
-            }
-        })
-        .detach();
+        // Rosier waits for it, as the board may move to another window meanwhile.
+        self.rosier.update(cx, |_, cx| {
+            jobs::wait(cx, rx, move |r: &mut crate::app::Rosier, picked, cx| {
+                if let Ok(Ok(Some(paths))) = picked
+                    && let Some(path) = paths.first()
+                {
+                    r.board_file_found(of, path, cx);
+                }
+            });
+        });
     }
 }

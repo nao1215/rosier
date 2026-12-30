@@ -7,6 +7,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::i18n::{t, tf};
+use crate::jobs;
 use crate::library::Scope;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
@@ -106,9 +107,9 @@ impl Rosier {
                 .flex_row()
                 .gap(px(theme::GUTTER))
                 .p(px(theme::GUTTER))
-                .when(self.sidebar_drawn(), |d| d.child(self.render_sidebar(cx)))
+                .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar(cx)))
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
-                .when(self.sidebar_drawn(), |d| d.child(self.render_sidebar_edge(cx))),
+                .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar_edge(cx))),
         );
         div()
             .relative()
@@ -195,7 +196,7 @@ impl Rosier {
                     t("help.sidebar").to_string(),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.browser.sidebar.visible = !this.browser.sidebar.visible;
+                    this.browser.sidebar.toggle();
                     cx.notify();
                 })),
             )
@@ -212,11 +213,6 @@ impl Rosier {
             })
     }
 
-    /// Whether the sidebar is there, which the board beside the library may leave no room for.
-    pub(crate) fn sidebar_drawn(&self) -> bool {
-        self.browser.sidebar.visible && !self.browser.sidebar.gives_way
-    }
-
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
     fn lay_out_grid(&mut self, window: &Window, cx: &mut Context<Self>) {
         let vp = window.viewport_size();
@@ -229,13 +225,13 @@ impl Rosier {
         // In a small window the board and the sidebar left no tile in view.
         let left = library_w - self.browser.sidebar.shown_width - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
         self.browser.sidebar.gives_way = self.boards.dock.is_some() && left < 120.0;
-        let side_w = if self.sidebar_drawn() { self.browser.sidebar.shown_width + theme::GUTTER } else { 0.0 };
+        let side_w = if self.browser.sidebar_drawn() { self.browser.sidebar.shown_width + theme::GUTTER } else { 0.0 };
         let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         let (cols, cell_w) = grid::columns(avail, self.browser.tile_size, theme::TILE_GAP);
         let dragged = self.browser.sidebar.drag.is_some() || self.boards.dock_drag.is_some();
         if dragged && !self.browser.justified && cols != self.browser.cols {
-            self.anchor_top_left();
+            self.browser.anchor_top_left();
         }
         (self.browser.cols, self.browser.cell_w) = (cols, cell_w);
         self.browser.grid_w = avail + theme::TILE_GAP;
@@ -271,7 +267,7 @@ impl Rosier {
             if std::mem::take(&mut this.browser.reveal_again)
                 && let Some(i) = this.browser.selected
             {
-                this.reveal(i);
+                this.browser.reveal(i);
                 cx.notify();
             }
             // A tile scrolled out of sight gets no pointer-leave: a video
@@ -335,7 +331,7 @@ impl Rosier {
                 // Around the tile under the pointer: it stays put.
                 let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
                     let _ = zoom_view.update(app, |this, cx| {
-                        this.resize_tiles(
+                        this.browser.resize_tiles(
                             factor,
                             f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
                             f32::from(at.y - bounds.origin.y),
@@ -405,7 +401,7 @@ impl Rosier {
         // Nothing to scroll: no scrollbar (the track's height is not known
         // yet, so any will do here).
         grid::Scrollbar::new(1.0, view, content, 0.0)?;
-        let top = self.scroll_top();
+        let top = self.browser.scroll_top();
         let list = self.browser.list.clone();
         let bar = self.scrollbar_for(
             Bar::Library,
@@ -426,7 +422,7 @@ impl Rosier {
         const STAYS: std::time::Duration = std::time::Duration::from_millis(900);
         const H: f32 = 32.0;
         let row_h = self.browser.cell_w.max(1.0);
-        let top = self.scroll_top();
+        let top = self.browser.scroll_top();
         // More of a row on screen than not is the topmost.
         let last = self.browser.rows.rows.len().checked_sub(1)?;
         let row = &self.browser.rows.rows[((top / row_h).round() as usize).min(last)];
@@ -439,27 +435,18 @@ impl Rosier {
             self.browser.month_shown.1 = Some(now);
             // One timer for a scroll, however many frames it takes.
             if since.is_none() {
-                cx.spawn(async move |this, cx| {
-                    let mut wait = STAYS;
-                    loop {
-                        cx.background_executor().timer(wait).await;
-                        // What is left of it since the last move.
-                        let left = this.update(cx, |this, cx| {
-                            let held = this.shell.scroll_drag.is_some_and(|(b, _)| b == Bar::Library);
-                            let since = this.browser.month_shown.1?.elapsed();
-                            let left = if held { STAYS } else { STAYS.saturating_sub(since) };
-                            if left.is_zero() {
-                                this.browser.month_shown.1 = None;
-                                cx.notify();
-                                return None;
-                            }
-                            Some(left)
-                        });
-                        let Ok(Some(left)) = left else { break };
-                        wait = left;
+                // Again in what is left of it since the last move.
+                jobs::repeat(cx, STAYS, |this: &mut Self, cx| {
+                    let held = this.shell.scroll_drag.is_some_and(|(b, _)| b == Bar::Library);
+                    let since = this.browser.month_shown.1?.elapsed();
+                    let left = if held { STAYS } else { STAYS.saturating_sub(since) };
+                    if left.is_zero() {
+                        this.browser.month_shown.1 = None;
+                        cx.notify();
+                        return None;
                     }
-                })
-                .detach();
+                    Some(left)
+                });
             }
         }
         self.browser.month_shown.1?;
@@ -501,14 +488,14 @@ impl Rosier {
     pub(crate) fn want_rows_ahead(&mut self) {
         let h = self.browser.cell_w.max(1.0);
         let n = self.browser.rows.rows.len();
-        let top = self.scroll_top();
+        let top = self.browser.scroll_top();
         let moving = self.browser.grid_motion.at(top);
         // Tiles on screen still waiting come first: made alongside them,
         // the rows ahead slowed a folder's first screen by a tenth.
         if n == 0 || moving.is_none() && !self.pictures.thumbs.wanted.is_empty() {
             return;
         }
-        let page = self.page_rows();
+        let page = self.browser.page_rows();
         let first = ((top / h).floor() as usize).min(n - 1);
         let last = (((top + self.browser.grid_h) / h).ceil() as usize).min(n);
         // The screen's own rows too while it moves. A key may have moved the
@@ -559,4 +546,11 @@ fn banner(mark: Icon, says: String) -> gpui::Div {
         .text_sm()
         .child(icon(mark, 16.0, theme::accent()))
         .child(div().flex_grow_1().child(says))
+}
+
+impl crate::app::Browser {
+    /// Whether the sidebar is there, which the board beside the library may leave no room for.
+    pub(crate) fn sidebar_drawn(&self) -> bool {
+        self.sidebar.visible && !self.sidebar.gives_way
+    }
 }

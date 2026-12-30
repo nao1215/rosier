@@ -17,10 +17,11 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 14] = [
+const SCREEN: [&str; 15] = [
     "src/app.rs",
     "src/assets.rs",
     "src/color_scheme.rs",
+    "src/jobs.rs",
     "src/keys.rs",
     "src/optrace.rs",
     "src/pane.rs",
@@ -276,7 +277,6 @@ fn drawing_the_window_settles_nothing_itself() {
     });
     let calls: Vec<&str> = calls.filter(|name| !name.starts_with("render_")).collect();
     let known = [
-        "light_scheme",
         "before_drawn",
         "after_body_drawn",
         "save_alert",
@@ -291,4 +291,140 @@ fn drawing_the_window_settles_nothing_itself() {
         "title",
     ];
     assert_eq!(calls, known);
+}
+
+/// Every line of the crate as it ships.
+fn shipped_lines() -> Vec<String> {
+    let files = std::fs::read_dir(SHIPPED.join("src")).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()));
+    files.flat_map(|text| text.unwrap().lines().map(String::from).collect::<Vec<_>>()).collect()
+}
+
+/// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
+/// when it falls.
+const METHODS_OF_THE_MAIN_OBJECT: usize = 831;
+
+#[test]
+fn the_main_object_gets_no_more_methods() {
+    let (mut inside, mut methods) = (None, 0);
+    for line in shipped_lines() {
+        let indent = line.len() - line.trim_start().len();
+        match inside {
+            None if line.trim_start() == "impl Rosier {" => inside = Some(indent),
+            Some(at) if line.trim_start() == "}" && indent == at => inside = None,
+            Some(at) if indent == at + 4 => {
+                let word = |w: &str| w == "async" || w == "const" || w.starts_with("pub");
+                let before = line.split_once("fn ").map(|(before, _)| before);
+                methods += usize::from(before.is_some_and(|b| b.split_whitespace().all(word)));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(methods, METHODS_OF_THE_MAIN_OBJECT);
+}
+
+/// A field of an owner is written in one file. Two that write the same one have to agree on what
+/// goes with it, so the owner has a method for that.
+#[test]
+fn a_field_of_an_owner_is_written_in_one_file() {
+    let mut writers = std::collections::BTreeMap::<String, std::collections::BTreeSet<PathBuf>>::new();
+    for (file, to) in assignments() {
+        for path in to.split(|c: char| c != '.' && c != '_' && !c.is_alphanumeric()) {
+            let field = path.strip_prefix("self.").or_else(|| path.strip_prefix("this."));
+            if let Some(field) = field.filter(|f| OWNERS.iter().any(|o| f.starts_with(&format!("{o}.")))) {
+                writers.entry(field.to_string()).or_default().insert(file.clone());
+            }
+        }
+    }
+    writers.retain(|_, files| files.len() > 1);
+    assert!(writers.is_empty(), "{writers:#?}");
+}
+
+/// Everything else asks the pane, which knows what goes with each field.
+#[test]
+fn only_the_pane_writes_its_fields() {
+    let text = source("pane.rs");
+    let body = text.split_once("pub struct Pane {").unwrap().1.split("\n}").next().unwrap();
+    let fields: Vec<&str> = body.lines().filter_map(|l| l.trim().split_once(": ")?.0.split(' ').next_back()).collect();
+    assert!(fields.len() > 70 && fields.contains(&"zoom") && fields.contains(&"begun"), "{fields:?}");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let outside = |file: &Path| file != src.join("pane.rs") && !file.starts_with(src.join("pane"));
+    let part = |c: char| c == '_' || c.is_alphanumeric();
+    let mut wrong = Vec::new();
+    for (file, to) in assignments().into_iter().filter(|(file, _)| outside(file)) {
+        // `p.zoom`, `pane.zoom` and `panes[ix].zoom`. The trace belongs to `optrace`.
+        let is_field = |(at, dot): (usize, &str)| {
+            let (of, name) = (&to[..at], to[at + dot.len()..].split(|c| !part(c)).next().unwrap());
+            let of_pane = of.ends_with(']') && of.contains("panes[")
+                || ["p", "pane"].contains(&of.rsplit(|c| !part(c)).next().unwrap());
+            of_pane && name != "trace" && fields.contains(&name)
+        };
+        if to.match_indices('.').any(is_field) {
+            wrong.push(format!("{}: {to}", file.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What the lines of the crate assign to, each with its file.
+fn assignments() -> Vec<(PathBuf, String)> {
+    let mut all = Vec::new();
+    for file in source_files() {
+        for line in without_tests(&std::fs::read_to_string(&file).unwrap()).lines().map(str::trim_start) {
+            let by = [" = ", " += ", " -= ", " |= ", " &= "].iter().filter_map(|by| line.find(by)).min();
+            let no_binding = |_: &usize| !["let ", "if ", "//"].iter().any(|start| line.starts_with(start));
+            all.extend(by.filter(no_binding).map(|by| (file.clone(), line[..by].to_string())));
+        }
+    }
+    all
+}
+
+/// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a
+/// window that is not there yet, and change no state of rosier.
+const OTHER_WAYS_BACK: [(&str, usize); 6] = [
+    ("app/busy.rs", 1),
+    ("color_scheme.rs", 1),
+    ("main.rs", 2),
+    ("pip.rs", 1),
+    ("render_images.rs", 1),
+    ("ui_board/window.rs", 1),
+];
+
+#[test]
+fn background_work_comes_back_one_way() {
+    let count = |what: &str| -> Vec<(String, usize)> {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut all: Vec<_> = source_files()
+            .iter()
+            .map(|file| {
+                let name = file.strip_prefix(&src).unwrap().components().map(|c| c.as_os_str().to_str().unwrap());
+                let name = name.collect::<Vec<_>>().join("/");
+                (name, without_tests(&std::fs::read_to_string(file).unwrap()).matches(what).count())
+            })
+            .filter(|(name, n)| *n > 0 && name != "jobs.rs")
+            .collect();
+        all.sort();
+        all
+    };
+    let known = OTHER_WAYS_BACK.map(|(name, n)| (name.to_string(), n));
+    assert_eq!(count("cx.spawn"), known);
+    // Which pane a result is for is looked up there too. A frame of a video and the panes of a
+    // split are looked up by those who know them.
+    let lookups = [("app/frames.rs", 2), ("app/playing.rs", 1), ("app/split.rs", 2)];
+    assert_eq!(count("pane_of("), lookups.map(|(name, n)| (name.to_string(), n)));
+}
+
+/// The files under `src` that are no tests.
+fn source_files() -> Vec<PathBuf> {
+    let (mut dirs, mut files) = (vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")], Vec::new());
+    while let Some(dir) = dirs.pop() {
+        for path in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+            let tests = path.file_stem().is_some_and(|name| name == "tests" || name == "ui_tests");
+            match path.is_dir() {
+                _ if tests => {}
+                true => dirs.push(path),
+                false => files.push(path),
+            }
+        }
+    }
+    files
 }

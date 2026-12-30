@@ -13,6 +13,7 @@ use gpui::{Context, RenderImage, Window};
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::jobs;
 use crate::media::Kind;
 use crate::pixels::Bgra;
 use crate::prefs::TileMotion;
@@ -260,26 +261,7 @@ impl Rosier {
     pub(crate) fn tile_frame(&self, i: EntryIx) -> Option<&Arc<RenderImage>> {
         // One started before the thumbnails were blurred shows what they hide.
         let blur = self.tile_blur();
-        self.tile_plays().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
-    }
-
-    fn tile_plays(&self) -> impl Iterator<Item = &TilePlay> {
-        self.browser.pointed.play.iter().chain(&self.browser.moving_tiles.plays)
-    }
-
-    fn play_of(&mut self, id: u64) -> Option<&mut TilePlay> {
-        self.browser.pointed.play.iter_mut().chain(&mut self.browser.moving_tiles.plays).find(|p| p.id == id)
-    }
-
-    /// The width of tile `i`, and the size to play or flip it at, in physical
-    /// pixels.
-    ///
-    /// That is twice the tile, 640 at most on the longer side.
-    pub(crate) fn tile_size_of(&self, i: EntryIx) -> (f32, (u32, u32)) {
-        let side = self.browser.cell_w - theme::TILE_GAP;
-        let w = if self.browser.justified { (self.browser.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
-        let k = 2.0f32.min(640.0 / w.max(side).max(1.0));
-        (w, ((w * k) as u32, (side * k) as u32))
+        self.browser.tile_plays().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
     }
 
     /// The pixels tile `i` has on the screen, and so its video's frames.
@@ -288,7 +270,7 @@ impl Rosier {
     /// four times the pixels it shows, and a very wide one was drawn enlarged.
     pub(crate) fn tile_pixels(&self, i: EntryIx) -> (u32, u32) {
         let side = self.browser.cell_w - theme::TILE_GAP;
-        let w = self.tile_size_of(i).0;
+        let w = self.browser.tile_size_of(i).0;
         let k = self.window.scale.min(TILE_FRAME_MAX / w.max(side).max(1.0));
         (((w * k).ceil() as u32).max(2), ((side * k).ceil() as u32).max(2))
     }
@@ -328,29 +310,25 @@ impl Rosier {
         }
         let seq = self.browser.pointed.seq;
         let path = self.lib.entries[i].path.clone();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(TILE_PLAY_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.browser.pointed.seq == seq
-                    && (this.screen == Screen::Browse || this.recent_flips(i))
-                    && this.viewer_thumbs().visible.contains(&i)
-                    && this.lib.path(i) == Some(path.as_path())
-                {
-                    if by_itself(this, i) {
-                        this.browser.moving_tiles.pointed = Some(i);
-                        this.turn_tiles(cx);
-                    } else {
-                        // The tiles may have been resized since.
-                        let px = if this.screen == Screen::Browse { this.tile_size_of(i).1 } else { px };
-                        let play = this.new_play(i, px);
-                        let id = play.id;
-                        this.browser.pointed.play = Some(play);
-                        this.start_play(id, cx);
-                    }
+        jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
+            if this.browser.pointed.seq == seq
+                && (this.screen == Screen::Browse || this.recent_flips(i))
+                && this.pictures.viewer_thumbs().visible.contains(&i)
+                && this.lib.path(i) == Some(path.as_path())
+            {
+                if by_itself(this, i) {
+                    this.browser.moving_tiles.pointed = Some(i);
+                    this.turn_tiles(cx);
+                } else {
+                    // The tiles may have been resized since.
+                    let px = if this.screen == Screen::Browse { this.browser.tile_size_of(i).1 } else { px };
+                    let play = this.new_play(i, px);
+                    let id = play.id;
+                    this.browser.pointed.play = Some(play);
+                    this.start_play(id, cx);
                 }
-            });
-        })
-        .detach();
+            }
+        });
     }
 
     /// Lets a tile under the pointer play or flip from now on, as the pointer
@@ -386,7 +364,7 @@ impl Rosier {
         self.screen == Screen::Browse
             && self.window.window_visible
             && self.shell.locked.is_none()
-            && !self.dialog_open()
+            && !self.shell.dialog_open()
             && (self.moves_by_itself(Kind::Video) || self.moves_by_itself(Kind::Book))
     }
 
@@ -421,7 +399,7 @@ impl Rosier {
     /// flip again for that.
     fn fit_hovered(&mut self, cx: &mut Context<Self>) {
         let Some(play) = self.browser.pointed.play.as_ref().filter(|_| self.screen == Screen::Browse) else { return };
-        let (i, now) = (play.entry, self.tile_size_of(play.entry).1);
+        let (i, now) = (play.entry, self.browser.tile_size_of(play.entry).1);
         if play.px == now {
             return;
         }
@@ -436,16 +414,16 @@ impl Rosier {
     /// stop, and those still there go on as it scrolls.
     pub(crate) fn tiles_drawn(&mut self, cx: &mut Context<Self>) {
         self.fit_hovered(cx);
-        let top = self.scroll_top();
+        let top = self.browser.scroll_top();
         if top != self.browser.moving_tiles.scroll.0 {
             self.browser.moving_tiles.scroll = (top, self.window.ticks);
         }
         if !self.browser.moving_tiles.plays.is_empty() {
-            let mut shown = self.tiles_on_screen(0.0);
+            let mut shown = self.browser.tiles_on_screen(0.0);
             // One started ahead goes on as the scrolling slows down, a row away at least.
             let by = self.browser.moving_tiles.ticked.1;
             let near = if by == 0.0 { 0.0 } else { (by * SCROLL_AHEAD).abs().max(self.browser.cell_w).copysign(by) };
-            shown.extend(self.tiles_ahead(near));
+            shown.extend(self.browser.tiles_ahead(near));
             self.keep_tiles(|_, p| shown.contains(&p.entry), cx);
         }
     }
@@ -453,15 +431,6 @@ impl Rosier {
     /// Whether the grid has not moved for a while.
     fn tiles_rest(&self) -> bool {
         self.window.ticks.wrapping_sub(self.browser.moving_tiles.scroll.1) >= TILES_REST
-    }
-
-    /// Takes note of how far the grid scrolled since the last tick.
-    pub(super) fn note_scroll(&mut self) {
-        let top = self.scroll_top();
-        let by = top - self.browser.moving_tiles.ticked.0;
-        let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;
-        self.browser.moving_tiles.ticked = (top, if slow { by } else { 0.0 });
-        self.browser.moving_tiles.slow = slow;
     }
 
     /// Has the next tile play or flip in the library where all of them are to.
@@ -484,14 +453,14 @@ impl Rosier {
         // A book drawn at another size by now starts again.
         self.keep_tiles(
             |this, p| {
-                let as_drawn = p.px == this.tile_size_of(p.entry).1 && p.blur == this.tile_blur();
+                let as_drawn = p.px == this.browser.tile_size_of(p.entry).1 && p.blur == this.tile_blur();
                 as_drawn && !this.browser.moving_tiles.still.contains(&p.entry)
             },
             cx,
         );
 
-        let shown = self.tiles_on_screen(if rest { 0.5 } else { 0.0 });
-        let ahead = self.tiles_ahead(self.browser.moving_tiles.ticked.1 * SCROLL_AHEAD);
+        let shown = self.browser.tiles_on_screen(if rest { 0.5 } else { 0.0 });
+        let ahead = self.browser.tiles_ahead(self.browser.moving_tiles.ticked.1 * SCROLL_AHEAD);
         self.browser.moving_tiles.ended.retain(|i, _| shown.contains(i) || ahead.contains(i));
         // A book is read before it flips, so that waits until the grid rests.
         let kinds: &[Kind] = if rest { &[Kind::Video, Kind::Book] } else { &[Kind::Video] };
@@ -540,7 +509,7 @@ impl Rosier {
             self.keep_tiles(|_, p| !next.stop.contains(&p.entry), cx);
         }
         if let Some(i) = next.start {
-            let play = self.new_play(i, self.tile_size_of(i).1);
+            let play = self.new_play(i, self.browser.tile_size_of(i).1);
             let id = play.id;
             self.browser.moving_tiles.plays.push(play);
             self.start_play(id, cx);
@@ -552,17 +521,17 @@ impl Rosier {
     /// play on, as all of them started again while the tiles were being resized.
     fn resize_videos(&mut self) {
         let blur = self.tile_blur();
-        let videos = self.tile_plays().filter(|p| p.blur == blur && p.video.is_some());
-        let sizes = videos.map(|p| (p.id, self.tile_size_of(p.entry).1, self.tile_pixels(p.entry)));
+        let videos = self.browser.tile_plays().filter(|p| p.blur == blur && p.video.is_some());
+        let sizes = videos.map(|p| (p.id, self.browser.tile_size_of(p.entry).1, self.tile_pixels(p.entry)));
         for (id, px, size) in sizes.collect::<Vec<_>>() {
-            let Some(p) = self.play_of(id) else { continue };
-            p.px = px;
-            let size = if blur.is_some() { p.made_at() } else { size };
-            if p.frames != size
-                && let Some(video) = &p.video
+            let Some(play) = self.browser.play_of(id) else { continue };
+            play.px = px;
+            let size = if blur.is_some() { play.made_at() } else { size };
+            if play.frames != size
+                && let Some(video) = &play.video
             {
                 video.set_target(size.0, size.1);
-                p.frames = size;
+                play.frames = size;
             }
         }
     }
@@ -584,7 +553,7 @@ impl Rosier {
     }
 
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
+        let Some(entry) = self.browser.play_of(id).map(|p| p.entry) else { return };
         if self.lib.entries[entry].kind == Kind::Book {
             self.start_tile_flip(id, cx);
         } else {
@@ -595,7 +564,7 @@ impl Rosier {
     /// Ends the play `id`, of which nothing can be shown. The tile keeps its
     /// still, and the pointer no longer counts as on it.
     fn give_up_on(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(entry) = self.play_of(id).map(|p| p.entry) else { return };
+        let Some(entry) = self.browser.play_of(id).map(|p| p.entry) else { return };
         if self.browser.pointed.play.as_ref().is_some_and(|p| p.id == id) {
             self.browser.pointed.play = None;
             self.browser.pointed.tile = None;
@@ -611,7 +580,7 @@ impl Rosier {
     /// Puts `image` on the tile of the play `id`. False when it has stopped.
     fn show_in_tile(&mut self, id: u64, image: Bgra, cx: &mut Context<Self>) -> bool {
         let now = self.window.ticks;
-        let Some(p) = self.play_of(id) else { return false };
+        let Some(p) = self.browser.play_of(id) else { return false };
         let first = p.frame.is_none();
         if let Some(image) = to_render_image(image) {
             if first {
@@ -629,12 +598,13 @@ impl Rosier {
     }
 
     fn start_tile_play(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, made_at, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
+        let Some((i, made_at, soft)) = self.browser.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some()))
+        else {
             return;
         };
         let size = if soft { made_at } else { self.tile_pixels(i) };
         let path = self.lib.entries[i].path.clone();
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
             let started = cx.background_executor().spawn(async move { Video::start_silent(&path, size, soft) }).await;
             let Ok((video, rx)) = started else {
@@ -642,7 +612,9 @@ impl Rosier {
                 return;
             };
             video.want_glass(false);
-            let kept = this.update(cx, |this, _| this.play_of(id).map(|p| (p.video, p.frames) = (Some(video), size)));
+            let kept = this.update(cx, |this, _| {
+                this.browser.play_of(id).map(|play| (play.video, play.frames) = (Some(video), size))
+            });
             if !matches!(kept, Ok(Some(()))) {
                 return;
             }
@@ -660,27 +632,28 @@ impl Rosier {
                     break;
                 }
             }
-        })
-        .detach();
+        });
     }
 
     /// Flips the play `id`'s book through its pages (see `flip_pages`), each
     /// whole in the tile, until it stops. The pages are read once and kept
     /// while it flips.
     fn start_tile_flip(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, size, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else { return };
+        let Some((i, size, soft)) = self.browser.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
+            return;
+        };
         let book = self.lib.entries[i].clone();
         // The book under the pointer waits for no other.
         let alone = self.browser.pointed.play.as_ref().is_some_and(|p| p.id == id);
         let reads = (!alone).then(|| self.browser.moving_tiles.reads.clone());
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             let may_read = async || match &reads {
                 Some((done, free)) => free.recv().await.ok().map(|()| Reading(done.clone())),
                 None => None,
             };
             let path = book.path.clone();
             let reading = may_read().await;
-            if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+            if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                 return;
             }
             // A solid 7z flips through the pages its first read decodes:
@@ -716,12 +689,12 @@ impl Rosier {
             // it, and each page then unpacked it from the start.
             if solid && !alone {
                 let _ = this.update(cx, |this, _| {
-                    if let Some(i) = this.play_of(id).map(|p| p.entry) {
+                    if let Some(i) = this.browser.play_of(id).map(|p| p.entry) {
                         this.browser.moving_tiles.takes.insert(i, turns::SOLID);
                     }
                 });
                 let reading = may_read().await;
-                if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                     return;
                 }
                 let pages: Vec<_> = picks.iter().map(|&p| crate::book::page_entry(&book, &names[p])).collect();
@@ -736,7 +709,7 @@ impl Rosier {
                 let _ = this.update(cx, |this, _| {
                     for (k, page) in made.iter().enumerate() {
                         match page {
-                            Some(page) => this.keep_page(id, (k, picks.len()), page),
+                            Some(page) => this.browser.keep_page(id, (k, picks.len()), page),
                             None => unreadable[k] = true,
                         }
                     }
@@ -744,7 +717,7 @@ impl Rosier {
             }
             let mut k = 0;
             loop {
-                if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                     return;
                 }
                 if unreadable.iter().all(|&u| u) {
@@ -755,13 +728,13 @@ impl Rosier {
                     k = (k + 1) % picks.len();
                     continue;
                 }
-                let kept = this.update(cx, |this, _| this.play_of(id)?.pages.get(k)?.clone());
+                let kept = this.update(cx, |this, _| this.browser.play_of(id)?.pages.get(k)?.clone());
                 let page = match kept.ok().flatten() {
                     Some(page) => page,
                     None => {
                         let reading = may_read().await;
                         // Scrolled away while it waited for its turn to read.
-                        if this.update(cx, |this, _| this.play_of(id).is_none()).unwrap_or(true) {
+                        if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                             return;
                         }
                         let page = crate::book::page_entry(&book, &names[picks[k]]);
@@ -771,7 +744,7 @@ impl Rosier {
                             unreadable[k] = true;
                             continue;
                         };
-                        let _ = this.update(cx, |this, _| this.keep_page(id, (k, picks.len()), &made));
+                        let _ = this.update(cx, |this, _| this.browser.keep_page(id, (k, picks.len()), &made));
                         made
                     }
                 };
@@ -781,8 +754,37 @@ impl Rosier {
                 k = (k + 1) % picks.len();
                 cx.background_executor().timer(tile_flip_page()).await;
             }
-        })
-        .detach();
+        });
+    }
+}
+
+impl crate::app::Browser {
+    fn tile_plays(&self) -> impl Iterator<Item = &TilePlay> {
+        self.pointed.play.iter().chain(&self.moving_tiles.plays)
+    }
+
+    fn play_of(&mut self, id: u64) -> Option<&mut TilePlay> {
+        self.pointed.play.iter_mut().chain(&mut self.moving_tiles.plays).find(|p| p.id == id)
+    }
+
+    /// The width of tile `i`, and the size to play or flip it at, in physical
+    /// pixels.
+    ///
+    /// That is twice the tile, 640 at most on the longer side.
+    pub(crate) fn tile_size_of(&self, i: EntryIx) -> (f32, (u32, u32)) {
+        let side = self.cell_w - theme::TILE_GAP;
+        let w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
+        let k = 2.0f32.min(640.0 / w.max(side).max(1.0));
+        (w, ((w * k) as u32, (side * k) as u32))
+    }
+
+    /// Takes note of how far the grid scrolled since the last tick.
+    pub(super) fn note_scroll(&mut self) {
+        let top = self.scroll_top();
+        let by = top - self.moving_tiles.ticked.0;
+        let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;
+        self.moving_tiles.ticked = (top, if slow { by } else { 0.0 });
+        self.moving_tiles.slow = slow;
     }
 
     /// Keeps page `k` of the `of` that the play `id` flips through, for the

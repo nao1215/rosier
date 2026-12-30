@@ -4,6 +4,7 @@
 use super::pictures::read;
 use super::{Arc, Context, Path, RenderImage, Rosier, Source, TINY, Tiny, boards, db, drop_images};
 use crate::board::{Item, around};
+use crate::jobs;
 
 /// The items of board `id` as they are in the database.
 pub(super) fn kept(db_path: &Path, id: i64) -> Option<Vec<Arc<Item>>> {
@@ -65,7 +66,7 @@ impl Rosier {
         (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
         let (db_path, this_time) = (self.saver.db_path.clone(), self.boards.tinies);
         let (hidden, blur) = (self.lib.excluded.clone(), self.settings.blur());
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
                 let (db_path, hidden) = (db_path.clone(), hidden.clone());
                 let read = cx.background_executor().spawn(async move {
@@ -86,8 +87,7 @@ impl Rosier {
                     break;
                 }
             }
-        })
-        .detach();
+        });
     }
 
     /// Lets go of what the list of boards showed, and reads no more for it.

@@ -3,6 +3,7 @@
 use super::preview::{kept, largest, small};
 use super::*;
 use crate::board::{Item, Rect, around};
+use crate::jobs;
 
 /// The longest side a picture of a board in the list is read at, which is that of one that
 /// fills its tile.
@@ -108,8 +109,9 @@ impl Rosier {
         b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (self.saver.db_path.clone(), self.known(), self.boards.face_time);
         let (library, blur) = (self.boards.library, self.settings.blur());
-        cx.spawn(async move |this, cx| {
-            let face = cx.background_executor().spawn(async move {
+        jobs::run(
+            cx,
+            async move {
                 let items = items.or_else(|| kept(&db_path, id)).unwrap_or_default();
                 let (mut images, mut blank) = (HashMap::new(), false);
                 let all = around(&items).unwrap_or_default();
@@ -123,9 +125,8 @@ impl Rosier {
                     images.extend(image.map(|image| (i.id, image)));
                 }
                 Face { items, images, blank_in: blank.then_some(library) }
-            });
-            let face = face.await;
-            let _ = this.update(cx, |this, cx| {
+            },
+            move |this, face, cx| {
                 this.boards.face_reading = false;
                 let wanted = this.boards.face_time == this_time;
                 let mut unused = had;
@@ -137,9 +138,8 @@ impl Rosier {
                 }
                 drop_images(unused, cx);
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Lets go of the pictures of the boards in the list, which is not on screen any more.
@@ -155,7 +155,7 @@ impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
-        self.browser.sidebar.cursor = None;
+        self.browser.sidebar.give_keys_back();
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
@@ -168,7 +168,7 @@ impl Rosier {
 
     /// Makes a board from the list, and opens it.
     pub(crate) fn new_listed(&mut self, cx: &mut Context<Self>) {
-        self.browser.sidebar.cursor = None;
+        self.browser.sidebar.give_keys_back();
         // The first one is made as a board is looked for.
         let first = self.boards.list.is_empty();
         self.have_board();

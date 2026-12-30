@@ -8,6 +8,7 @@ use gpui::Context;
 
 use super::Rosier;
 use crate::entries::{Entries, EntryIx};
+use crate::jobs;
 use crate::library::{Index, Looked, Scope, SourceIssue};
 use crate::{db, i18n, watch};
 
@@ -143,6 +144,13 @@ pub(crate) struct IndexReads {
     pub(super) stamp: Option<crate::db::Stamp>,
 }
 
+impl IndexReads {
+    /// Takes note that the library is as the index was at `stamp`.
+    pub(super) fn is_as_of(&mut self, stamp: crate::db::Stamp) {
+        self.stamp = Some(stamp);
+    }
+}
+
 impl Rosier {
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
@@ -155,7 +163,7 @@ impl Rosier {
             self.ingest.index.again = true;
             return;
         }
-        self.ingest.indexing = true;
+        self.ingest.begin_read();
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let before = Before {
@@ -184,40 +192,38 @@ impl Rosier {
         };
         // The read of all that follows finds what changes meanwhile.
         let watch_ready = self.ingest.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
-        cx.spawn(async move |this, cx| {
+        let read = async move {
             // A change made while the folders were still being registered
             // would be missed if the scan had already passed it.
             if let Some(ready) = watch_ready {
                 let _ = ready.recv().await;
             }
-            let read = cx.background_executor().spawn(async move { again.read() }).await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
-                this.ingest.indexing = false;
-                match read {
-                    Ok(mut back) => {
-                        if let Some(read) = only {
-                            // The others are as they were found last.
-                            let others = this.lib.source_issues.iter().filter(|(id, _)| !read.contains(id));
-                            back.issues.extend(others.map(|(id, issue)| (*id, *issue)));
-                        }
-                        this.show_read_back(back, &before, cx);
+            again.read()
+        };
+        jobs::run(cx, gate.hold(read), move |this: &mut Self, read, cx| {
+            this.ingest.end_read();
+            match read {
+                Ok(mut back) => {
+                    if let Some(read) = only {
+                        // The others are as they were found last.
+                        let others = this.lib.source_issues.iter().filter(|(id, _)| !read.contains(id));
+                        back.issues.extend(others.map(|(id, issue)| (*id, *issue)));
                     }
-                    Err(e) => {
-                        // Folders read before it failed are saved: the next
-                        // rescan finds nothing new in them, so it reads the
-                        // whole list again.
-                        this.ingest.index.stale = true;
-                        this.ingest.sync_note = Some(rescan_error(&e));
-                    }
+                    this.show_read_back(back, &before, cx);
                 }
-                if std::mem::take(&mut this.ingest.index.again) {
-                    this.rescan(cx);
+                Err(e) => {
+                    // Folders read before it failed are saved: the next
+                    // rescan finds nothing new in them, so it reads the
+                    // whole list again.
+                    this.ingest.index.stale = true;
+                    this.ingest.say(rescan_error(&e));
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+            }
+            if std::mem::take(&mut this.ingest.index.again) {
+                this.rescan(cx);
+            }
+            cx.notify();
+        });
     }
 
     /// Shows the files a read of the folders listed, unless a later one has to.
@@ -241,8 +247,8 @@ impl Rosier {
                 self.ingest.index.stale = true;
             } else {
                 self.ingest.index.stale = false;
-                self.ingest.index.stamp = Some(stamp);
-                self.ingest.looked = self.ingest.looked.without_held(sources, &hidden);
+                self.ingest.index.is_as_of(stamp);
+                self.ingest.leave_held_to_library(sources, &hidden);
                 let index = |lib: &mut crate::library::Library| {
                     // One renamed in case only has another path now.
                     lib.excluded = hidden;
@@ -263,7 +269,7 @@ impl Rosier {
             .filter(|&ix| self.viewer.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i)))
             .collect();
         for ix in stale {
-            self.viewer.panes[ix].info = None;
+            self.viewer.panes[ix].forget_info();
             if self.viewer.show_info {
                 self.read_info(ix, cx);
             }
@@ -333,7 +339,7 @@ impl Rosier {
         }
         if let Some(e) = failed {
             // Over the count of files, which would hide it.
-            self.ingest.sync_note = Some(rescan_error(&e));
+            self.ingest.say(rescan_error(&e));
         } else if new_issue.is_some() {
             unsaid = new_issue;
         } else if total.added + total.missing > 0 {
@@ -353,8 +359,8 @@ impl Rosier {
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
             if matches!(&self.browser.scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir)) {
-                self.browser.scope = Scope::All;
-                self.browser.selected = None;
+                self.browser.list(Scope::All);
+                self.browser.deselect();
             }
             self.load_library(Vec::new(), cx);
         }

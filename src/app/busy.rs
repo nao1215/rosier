@@ -108,13 +108,13 @@ impl Rosier {
         });
         [
             (self.ingest.indexing, "indexing"),
-            (self.looks_at_drops(), "what was dropped"),
+            (self.ingest.looks_at_drops(), "what was dropped"),
             (self.ingest.reading.lengths, "video lengths"),
             (self.ingest.reading.taken, "dates taken"),
             (self.ingest.reading.prompts.is_some(), "prompts"),
             (self.ingest.reading.shapes, "picture sizes"),
             (self.ingest.reading.pages, "book pages"),
-            (self.colors_busy(), "folder colors"),
+            (self.browser.colors_busy(), "folder colors"),
             (self.window.backdrop.making() || backdrop, "backdrop"),
             (self.pictures.thumbs.pending > 0 || self.pictures.strip_thumbs.pending > 0, "thumbnails"),
             (self.pictures.page_thumbs.busy(), "pages in the filmstrip"),
@@ -127,7 +127,7 @@ impl Rosier {
             (self.viewer.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
             (self.viewer.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
             (self.viewer.crisping.is_some(), "sharp enlarging"),
-            (self.loupe_busy(), "magnifier"),
+            (self.viewer.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
             (self.shell.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
         ]

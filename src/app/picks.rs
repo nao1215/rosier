@@ -16,6 +16,13 @@ pub(crate) struct Picks {
     pub(crate) from: Option<PathBuf>,
 }
 
+impl Picks {
+    /// Has a range picked with Shift begin at `file`.
+    pub(super) fn begin_range(&mut self, file: &Path) {
+        self.from = Some(file.to_path_buf());
+    }
+}
+
 impl Rosier {
     /// The files of the tiles picked that are shown, in their order.
     pub(crate) fn picked_tiles(&self) -> Vec<std::path::PathBuf> {
@@ -50,14 +57,6 @@ impl Rosier {
         let tiles = self.tiles_to_mark();
         let on = !tiles.iter().all(|&i| self.lib.is_favorite(i));
         self.set_favorites(&tiles, on, cx);
-    }
-
-    /// Lets go of the tiles picked, which the list may not have any more. The one that
-    /// keeps the frame is not chosen by it either.
-    pub(crate) fn pick_no_tiles(&mut self) {
-        self.browser.selected_first |= !self.browser.picks.files.is_empty();
-        self.browser.picks.files.clear();
-        self.browser.picks.from = None;
     }
 
     /// What is dragged with the tile of `file`, which is all picked when it is one of
@@ -95,14 +94,23 @@ impl Rosier {
                 self.browser.picks.files.extend(framed.map(Path::to_path_buf));
                 self.browser.picks.files.insert(file.to_path_buf());
             }
-            self.browser.picks.from = Some(file.to_path_buf());
+            self.browser.picks.begin_range(file);
         } else {
-            self.pick_no_tiles();
+            self.browser.pick_no_tiles();
             return false;
         }
-        self.browser.selected = self.lib.find(file);
         // The last one taken out again keeps the frame, and is not chosen by it.
-        self.browser.selected_first = self.browser.picks.files.is_empty();
+        self.browser.put_frame(self.lib.find(file), !self.browser.picks.files.is_empty());
         true
+    }
+}
+
+impl crate::app::Browser {
+    /// Lets go of the tiles picked, which the list may not have any more. The one that
+    /// keeps the frame is not chosen by it either.
+    pub(crate) fn pick_no_tiles(&mut self) {
+        self.selected_first |= !self.picks.files.is_empty();
+        self.picks.files.clear();
+        self.picks.from = None;
     }
 }

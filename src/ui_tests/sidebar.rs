@@ -452,9 +452,9 @@ fn a_color_picked_twice_quickly_ends_where_it_started(cx: &mut TestAppContext) {
             r.open_color_menu(src.clone(), cx);
             r.pick_color_menu_row(0, cx);
         }
-        assert!(r.colors_busy(), "busy until the folder is read back");
+        assert!(r.browser.colors_busy(), "busy until the folder is read back");
     });
-    assert!(h.wait_for(|r| (!r.colors_busy()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.browser.colors_busy()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), Vec::<Color>::new());
 }
 

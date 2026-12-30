@@ -3,6 +3,7 @@
 use super::collect::Incoming;
 use super::*;
 use crate::entries::EntryIx;
+use crate::jobs;
 
 /// How many files are copied at once.
 const COPIES: usize = 4;
@@ -66,9 +67,10 @@ impl Rosier {
         });
         self.boards.coming.push(coming.clone());
         let gate = self.gate_once("board");
-        cx.spawn(async move |this, cx| {
-            let to = coming.clone();
-            let measured = cx.background_executor().spawn(async move {
+        let to = coming.clone();
+        jobs::run(
+            cx,
+            gate.hold(async move {
                 let sorted = known.sorted(new);
                 let all = sorted.go.len();
                 let one = |(k, new): (usize, Incoming)| {
@@ -84,10 +86,8 @@ impl Rosier {
                 // A few at a time, as a disk reads one after another fastest.
                 crate::files::side_by_side(copied, COPIES, one);
                 (all, sorted.private, sorted.left_out, sorted.unread)
-            });
-            let (all, private, left_out, unread) = measured.await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
+            }),
+            move |this, (all, private, left_out, unread), cx| {
                 this.boards.measuring -= 1;
                 this.boards.coming.retain(|c| !Arc::ptr_eq(c, &coming));
                 let came = this.came_to_board(&coming, cx);
@@ -104,9 +104,8 @@ impl Rosier {
                     this.board_note(why, cx);
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does

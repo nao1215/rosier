@@ -25,7 +25,7 @@ impl Rosier {
     /// Puts on screen the video frame that waited for the last one to be drawn,
     /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
-        let Some(ix) = self.pane_of(generation) else { return };
+        let Some(ix) = self.viewer.pane_of(generation) else { return };
         let pane = &mut self.viewer.panes[ix];
         if !pane.next_frame.may_show() {
             return;
@@ -44,16 +44,16 @@ impl Rosier {
     /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
     /// listening.
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.pane_of(generation) else { return false };
+        let Some(ix) = self.viewer.pane_of(generation) else { return false };
         // A scene that is over before anything of it showed is not there.
         let nothing_shown = self.viewer.panes[ix].reel.is_some() && !self.viewer.panes[ix].on_screen();
         let msg = if nothing_shown && matches!(msg, Msg::Ended) { Msg::Failed } else { msg };
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
         if matches!(msg, Msg::Ended | Msg::Failed) {
-            self.let_go_of_seek_bar(ix);
+            self.viewer.let_go_of_seek_bar(ix);
         }
-        let tagged = self.pane_tags_open(ix);
+        let tagged = self.browser.pane_tags_open(ix);
         let pane = &mut self.viewer.panes[ix];
         if matches!(msg, Msg::Frame { .. }) {
             self.browser.tagging.ended.take_if(|ended| *ended == pane.generation);
@@ -74,11 +74,7 @@ impl Rosier {
             } => {
                 // Named like a VR video, and in the shape of one: this frame
                 // is flat still, and the next comes looked around in.
-                if let Some((mode, degrees)) = pane.around.named.take()
-                    && let Some(size) = pane.video.as_ref().and_then(crate::video::Video::decoded_size)
-                    && crate::sphere::shape_fits(degrees, size)
-                {
-                    pane.around.mode = Some(mode);
+                if pane.look_around_as_named() {
                     self.apply_sphere(ix, cx);
                     return true;
                 }
@@ -102,7 +98,7 @@ impl Rosier {
                     crate::optrace::video_received(pane, epoch);
                 }
                 if let Some(s) = s {
-                    pane.glass_src = Some(s);
+                    pane.take_strip(s);
                     self.refresh_glass(ix, cx);
                 }
                 cx.notify();
@@ -128,7 +124,7 @@ impl Rosier {
                     self.saver.unsaved.note(Some((id, w)));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
-                self.viewer.panes[ix].auto_step_next = true;
+                self.viewer.panes[ix].next_step_is_auto(true);
                 self.advance(ix, 1, cx);
                 false
             }
@@ -144,25 +140,9 @@ impl Rosier {
                     }
                 }
                 let p = &mut self.viewer.panes[ix];
-                // The player that failed goes: left in place, it kept a
-                // slideshow waiting on a video that never ends. The error
-                // shows for the slide's time, then the next item follows.
-                p.video = None;
-                p.shown_at = std::time::Instant::now();
+                p.end_video();
                 cx.notify();
                 false
-            }
-        }
-    }
-
-    pub(super) fn pause_videos(&self) {
-        // Picture in picture keeps everything playing.
-        if self.viewer.pip.is_some() {
-            return;
-        }
-        for p in &self.viewer.panes {
-            if let Some(v) = &p.video {
-                v.set_paused(true);
             }
         }
     }
@@ -171,6 +151,20 @@ impl Rosier {
         for p in &self.viewer.panes {
             if let Some(v) = &p.video {
                 v.set_paused(p.paused || self.shell.locked.is_some());
+            }
+        }
+    }
+}
+
+impl crate::app::Viewer {
+    pub(super) fn pause_videos(&self) {
+        // Picture in picture keeps everything playing.
+        if self.pip.is_some() {
+            return;
+        }
+        for p in &self.panes {
+            if let Some(v) = &p.video {
+                v.set_paused(true);
             }
         }
     }

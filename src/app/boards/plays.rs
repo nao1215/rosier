@@ -24,13 +24,13 @@ const PLAYS: usize = 4;
 impl Boards {
     /// Whether a video plays on the board now.
     pub(crate) fn playing(&self) -> bool {
-        !self.resting && self.plays.iter().any(|p| !p.paused && p.frame.is_some())
+        !self.resting && self.plays.iter().any(|play| !play.paused && play.frame.is_some())
     }
 }
 
 impl Rosier {
     pub(crate) fn board_play(&self, id: u64) -> Option<&Play> {
-        self.boards.plays.iter().find(|p| p.id == id)
+        self.boards.plays.iter().find(|play| play.id == id)
     }
 
     /// Whether item `id` is a video that can play there now.
@@ -65,10 +65,10 @@ impl Rosier {
     /// Plays the video that is item `id`, muted at first, or pauses it. With too many
     /// playing the one started first stops.
     pub(crate) fn play_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(p) = self.boards.plays.iter_mut().find(|p| p.id == id) {
-            p.paused = !p.paused;
-            if let Some(v) = &p.video {
-                v.set_paused(p.paused);
+        if let Some(play) = self.boards.plays.iter_mut().find(|play| play.id == id) {
+            play.paused = !play.paused;
+            if let Some(v) = &play.video {
+                v.set_paused(play.paused);
             }
             return cx.notify();
         }
@@ -83,7 +83,7 @@ impl Rosier {
         let many = self.boards.plays.len().saturating_sub(PLAYS);
         let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
         self.end_board_plays(|p| old.contains(&p.number), cx);
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which would hold up the window.
             let start = move || crate::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
             let started = cx.background_executor().spawn(async move { start() }).await;
@@ -95,10 +95,10 @@ impl Rosier {
             video.want_glass(false);
             let kept = this.update(cx, |this, cx| {
                 let Some(at) = of(this) else { return false };
-                let p = &mut this.boards.plays[at];
-                video.set_paused(p.paused || this.boards.resting);
-                video.set_muted(p.muted);
-                p.video = Some(video);
+                let play = &mut this.boards.plays[at];
+                video.set_paused(play.paused || this.boards.resting);
+                video.set_muted(play.muted);
+                play.video = Some(video);
                 cx.notify();
                 true
             });
@@ -137,17 +137,16 @@ impl Rosier {
                     break;
                 }
             }
-        })
-        .detach();
+        });
         cx.notify();
     }
 
     /// Turns the sound of the video that is item `id` on or off. One is heard at a time.
     pub(crate) fn sound_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
-        for p in &mut self.boards.plays {
-            p.muted = p.id != id || !p.muted;
-            if let Some(v) = &p.video {
-                v.set_muted(p.muted);
+        for play in &mut self.boards.plays {
+            play.muted = play.id != id || !play.muted;
+            if let Some(v) = &play.video {
+                v.set_muted(play.muted);
             }
         }
         cx.notify();
@@ -157,9 +156,9 @@ impl Rosier {
     pub(crate) fn rest_board_plays(&mut self) {
         let rests = self.screen == Screen::Split && self.boards.dock.is_some();
         if std::mem::replace(&mut self.boards.resting, rests) != rests {
-            for p in &self.boards.plays {
-                if let Some(v) = &p.video {
-                    v.set_paused(p.paused || rests);
+            for play in &self.boards.plays {
+                if let Some(v) = &play.video {
+                    v.set_paused(play.paused || rests);
                 }
             }
         }

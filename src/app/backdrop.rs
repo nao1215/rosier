@@ -6,6 +6,7 @@ use gpui::{Context, RenderImage};
 
 use super::{Rosier, no_backdrop};
 use crate::entries::EntryIx;
+use crate::jobs;
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use crate::{glass, thumb};
 
@@ -53,17 +54,15 @@ impl Rosier {
         self.window.backdrop.making = true;
         self.window.backdrop.missing = false;
         let side = self.pictures.thumbs.side();
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    // The justified grid makes only whole-picture thumbnails.
-                    thumb::cached(&entry, thumb::SQUARE_PX)
-                        .or_else(|| thumb::cached(&entry, side))
-                        .map(|b| glass::ambient(&b, size))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
+        jobs::run(
+            cx,
+            async move {
+                // The justified grid makes only whole-picture thumbnails.
+                thumb::cached(&entry, thumb::SQUARE_PX)
+                    .or_else(|| thumb::cached(&entry, side))
+                    .map(|b| glass::ambient(&b, size))
+            },
+            move |this, res, cx| {
                 this.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
@@ -85,9 +84,8 @@ impl Rosier {
                     }
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A

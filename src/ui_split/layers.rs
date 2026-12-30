@@ -89,23 +89,6 @@ impl Layer {
 }
 
 impl Rosier {
-    /// Moves the animations of the panes on, and has `window`, which shows them,
-    /// drawn again while one plays. They rest while no window with them is in
-    /// use. One that is not leaves their time to the one that is.
-    pub(crate) fn play_frames(&mut self, window: &Window) {
-        if !window.is_window_active() {
-            return;
-        }
-        let mut playing = false;
-        let shown = self.split();
-        for pane in self.viewer.panes.iter_mut().take(shown) {
-            playing |= pane.play_frames();
-        }
-        if playing {
-            window.request_animation_frame();
-        }
-    }
-
     /// What pane `ix`, `w` by `h`, shows, bottom first, and whether it is a
     /// column of pages. Empty when it shows no picture (nothing open, still
     /// loading, or it could not be opened).
@@ -218,5 +201,24 @@ impl Rosier {
             layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
         }
         (layers, false)
+    }
+}
+
+impl crate::app::Viewer {
+    /// Moves the animations of the panes on, and has `window`, which shows them,
+    /// drawn again while one plays. They rest while no window with them is in
+    /// use. One that is not leaves their time to the one that is.
+    pub(crate) fn play_frames(&mut self, window: &Window) {
+        if !window.is_window_active() {
+            return;
+        }
+        let mut playing = false;
+        let shown = self.split();
+        for pane in self.panes.iter_mut().take(shown) {
+            playing |= pane.play_frames();
+        }
+        if playing {
+            window.request_animation_frame();
+        }
     }
 }

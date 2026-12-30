@@ -84,16 +84,15 @@ impl Rosier {
         *latest += 1;
         let this_one = *latest;
         let gate = self.gate_once("board file");
-        cx.spawn(async move |this, cx| {
-            let is_book = media::kind_of(&source.path) == Some(Kind::Book);
-            let fits = is_book == source.page.is_some();
-            let found = cx.background_executor().spawn(async move {
+        let is_book = media::kind_of(&source.path) == Some(Kind::Book);
+        let fits = is_book == source.page.is_some();
+        jobs::run(
+            cx,
+            gate.hold(async move {
                 let of = if own.is_some() { Incoming::File(source) } else { Incoming::There(source) };
                 fits.then(|| of.measured(own.as_deref(), &Default::default())).flatten()
-            });
-            let found = found.await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
+            }),
+            move |this, found, cx| {
                 this.boards.measuring -= 1;
                 // Another file was found for it meanwhile, or chosen and is still read.
                 let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
@@ -110,9 +109,8 @@ impl Rosier {
                 if let Some(p) = this.boards.pictures.get_mut(&id) {
                     (p.long, p.shows) = (0, Shows::Nothing);
                 }
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Reads the pictures of the board that are in `view` of a window of `size`, as
@@ -215,33 +213,29 @@ impl Rosier {
             b.reading += 1;
             let (this_one, (source, stamp)) = (b.reads, p.of.clone());
             p.reading = Some(this_one);
-            cx.spawn(async move |this, cx| {
-                let done = cx.background_executor().spawn(async move { read(&source, stamp, long, turn) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.boards.reading -= 1;
-                    // For the next to be read.
-                    cx.notify();
-                    let for_it = |p: &&mut Picture| p.reading == Some(this_one);
-                    let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
-                    let old = std::mem::replace(&mut p.image, done.image);
-                    (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
-                    (p.pages, p.turn) = (done.pages, turn);
-                    let plays = done.shows == Shows::Picture;
-                    // A page turned to has a shape of its own.
-                    let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
-                    drop_images(old.into_iter().collect(), cx);
-                    if let Some(s) = shape {
-                        let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
-                        // As they are in the file.
-                        let pixels = crate::turn::size(pixels, turn);
-                        this.on_board(|b| b.board.shape_as(id, pixels), cx);
-                    }
-                    if !plays {
-                        this.end_board_plays(|p| p.id == id, cx);
-                    }
-                });
-            })
-            .detach();
+            jobs::run(cx, async move { read(&source, stamp, long, turn) }, move |this, done, cx| {
+                this.boards.reading -= 1;
+                // For the next to be read.
+                cx.notify();
+                let for_it = |p: &&mut Picture| p.reading == Some(this_one);
+                let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
+                let old = std::mem::replace(&mut p.image, done.image);
+                (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
+                (p.pages, p.turn) = (done.pages, turn);
+                let plays = done.shows == Shows::Picture;
+                // A page turned to has a shape of its own.
+                let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
+                drop_images(old.into_iter().collect(), cx);
+                if let Some(s) = shape {
+                    let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
+                    // As they are in the file.
+                    let pixels = crate::turn::size(pixels, turn);
+                    this.on_board(|b| b.board.shape_as(id, pixels), cx);
+                }
+                if !plays {
+                    this.end_board_plays(|p| p.id == id, cx);
+                }
+            });
         }
         drop_images(let_go, cx);
         self.turn_images(cx);
@@ -265,30 +259,26 @@ impl Rosier {
         for (id, image, has, to) in old {
             let of = image.id;
             self.boards.turning.insert(of);
-            cx.spawn(async move |this, cx| {
-                let by = crate::turn::between(has, to);
-                let work = async move { crate::render_images::turned(&image, by) };
-                let new = cx.background_executor().spawn(work).await;
-                let _ = this.update(cx, |this, cx| {
-                    let b = &mut this.boards;
-                    b.turning.remove(&of);
-                    cx.notify();
-                    let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
-                    let Some(new) = new else { return };
-                    // Another came in its place meanwhile, as when it was read larger.
-                    let slot = if let Some(p) = b.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
-                        p.turn = to;
-                        &mut p.image
-                    } else if let Some(p) = b.plays.iter_mut().find(|p| p.id == id && is_it(&p.frame)) {
-                        p.turn = to;
-                        &mut p.frame
-                    } else {
-                        return drop_images(vec![new], cx);
-                    };
-                    crate::render_images::swap_image(slot, new, cx);
-                });
-            })
-            .detach();
+            let by = crate::turn::between(has, to);
+            let work = async move { crate::render_images::turned(&image, by) };
+            jobs::run(cx, work, move |this, new, cx| {
+                let b = &mut this.boards;
+                b.turning.remove(&of);
+                cx.notify();
+                let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
+                let Some(new) = new else { return };
+                // Another came in its place meanwhile, as when it was read larger.
+                let slot = if let Some(p) = b.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
+                    p.turn = to;
+                    &mut p.image
+                } else if let Some(p) = b.plays.iter_mut().find(|p| p.id == id && is_it(&p.frame)) {
+                    p.turn = to;
+                    &mut p.frame
+                } else {
+                    return drop_images(vec![new], cx);
+                };
+                crate::render_images::swap_image(slot, new, cx);
+            });
         }
     }
 
@@ -309,39 +299,34 @@ impl Rosier {
         self.boards.looking_after = Some(turn);
         let settled = self.boards.pictures.iter().filter(|(_, p)| p.reading.is_none() && p.shows != Shows::Nothing);
         let files: Vec<(u64, u64, Source)> = settled.map(|(id, p)| (*id, p.read, p.of.0.clone())).collect();
-        cx.spawn(async move |this, cx| {
-            let look =
-                move || files.into_iter().map(|(id, read, s)| (id, read, stamp_now(&s.path))).collect::<Vec<_>>();
-            let files = cx.background_executor().spawn(async move { look() }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.boards.looking_after.take_if(|t| *t == turn);
-                if this.boards.turn != turn {
-                    return;
+        let look = move || files.into_iter().map(|(id, read, s)| (id, read, stamp_now(&s.path))).collect::<Vec<_>>();
+        jobs::run(cx, async move { look() }, move |this, files, cx| {
+            this.boards.looking_after.take_if(|t| *t == turn);
+            if this.boards.turn != turn {
+                return;
+            }
+            let (mut gone, mut others) = (Vec::new(), Vec::new());
+            for (id, read, now) in files {
+                let Some(p) = this.boards.pictures.get_mut(&id) else { continue };
+                // Read again since, that knows better.
+                if p.read != read || p.reading.is_some() || p.seen == now {
+                    continue;
                 }
-                let (mut gone, mut others) = (Vec::new(), Vec::new());
-                for (id, read, now) in files {
-                    let Some(p) = this.boards.pictures.get_mut(&id) else { continue };
-                    // Read again since, that knows better.
-                    if p.read != read || p.reading.is_some() || p.seen == now {
-                        continue;
-                    }
-                    others.push(id);
-                    if now.is_none() {
-                        gone.extend(p.image.take());
-                        (p.shows, p.seen) = (Shows::Missing, None);
-                    } else {
-                        // What it showed stays until the file is read.
-                        (p.long, p.shows) = (0, Shows::Nothing);
-                    }
-                    cx.notify();
+                others.push(id);
+                if now.is_none() {
+                    gone.extend(p.image.take());
+                    (p.shows, p.seen) = (Shows::Missing, None);
+                } else {
+                    // What it showed stays until the file is read.
+                    (p.long, p.shows) = (0, Shows::Nothing);
                 }
-                drop_images(gone, cx);
-                // A video plays on from a file that is not there under its name any more.
-                if !others.is_empty() {
-                    this.end_board_plays(|p| others.contains(&p.id), cx);
-                }
-            });
-        })
-        .detach();
+                cx.notify();
+            }
+            drop_images(gone, cx);
+            // A video plays on from a file that is not there under its name any more.
+            if !others.is_empty() {
+                this.end_board_plays(|p| others.contains(&p.id), cx);
+            }
+        });
     }
 }

@@ -6,7 +6,11 @@ use std::time::{Duration, Instant};
 use gpui::RenderImage;
 
 use super::parts::PreviewOf;
-use super::{MAX_VOLUME, Pane, PlayOrder, SPEEDS};
+use super::{MAX_VOLUME, Pane, PanePreferences, PlayOrder, SPEEDS};
+use crate::media::{Entry, Tail};
+use crate::mpv::TrackKind;
+use crate::sphere;
+use crate::video::Video;
 
 /// A video counts as at its start up to this second.
 pub const START: f64 = 0.5;
@@ -70,6 +74,130 @@ impl Pane {
         } else {
             self.toggle_pause();
         }
+    }
+
+    /// Plays `video` of the file `of` from where the pane was in it. `kept_loop` is the loop
+    /// kept in the library. Hidden behind the library it waits.
+    pub fn start_video(&mut self, video: Video, of: Entry, hidden: bool, kept_loop: Option<(f64, f64)>) {
+        video.set_target(self.px_size.0, self.px_size.1);
+        // Not the size of the picture before. The video's own comes on the next tick, once
+        // mpv knows it.
+        self.full = (0, 0);
+        video.set_paused(self.paused || hidden);
+        if let Some(back) = &self.back_at {
+            (self.ab, self.ab_off) = (back.ab, back.ab_off);
+            video.set_ab(self.ab);
+            if let Some([audio, sub]) = back.tracks {
+                video.set_track(TrackKind::Audio, audio);
+                video.set_track(TrackKind::Sub, sub);
+            }
+        } else if self.reel.is_none() {
+            // Off, for A-B to start.
+            self.ab_off = kept_loop;
+        }
+        // A VR video named as such opens looked around in.
+        self.around.mode = sphere::detect(&of.path, true);
+        if let Some(degrees) = sphere::bare_number(&of.path) {
+            self.around.named = self.around.mode.take().map(|mode| (mode, degrees));
+        }
+        if let Some(mode) = self.around.mode {
+            let (w, h) = sphere::view_size(self.px_size);
+            video.set_sphere(Some(&sphere::video_filter(mode, self.around.view, w, h)));
+        }
+        (self.video, self.video_of, self.video_tail) = (Some(video), Some(of), None);
+        self.tracks.clear();
+        self.chapters.clear();
+        self.time = (0.0, 0.0);
+    }
+
+    /// At the first frame of a video whose name only hints that it is one to look around in,
+    /// does so if the frame has the shape for it. Returns whether it does.
+    pub fn look_around_as_named(&mut self) -> bool {
+        let Some((mode, degrees)) = self.around.named.take() else { return false };
+        let size = self.video.as_ref().and_then(Video::decoded_size);
+        let fits = size.is_some_and(|size| sphere::shape_fits(degrees, size));
+        if fits {
+            self.around.mode = Some(mode);
+        }
+        fits
+    }
+
+    /// Takes over what the video says of itself. Returns whether something shown changed besides
+    /// its time and volume.
+    pub fn is_at(&mut self, (pos, dur, volume): (f64, f64, f64)) -> bool {
+        let Some(v) = &self.video else { return false };
+        let mut changed = false;
+        self.time = (pos, dur);
+        self.volume = volume;
+        if let Some(playing) = &mut self.reel {
+            playing.is_at(pos);
+        }
+        self.back_at.take_if(|b| b.reached(pos, dur));
+        // The video's own size, not the picture's before it.
+        if let Some(size) = v.source_size().filter(|&s| s != self.full) {
+            self.full = size;
+            changed = true;
+        }
+        if let Some(tracks) = v.new_tracks() {
+            self.tracks = tracks;
+            changed = true;
+        }
+        if self.chapters.is_empty() {
+            self.chapters = v.chapters();
+            changed |= !self.chapters.is_empty();
+        }
+        changed
+    }
+
+    /// Plays the audio or subtitle track `id` (None turns subtitles off).
+    pub fn pick_track(&mut self, kind: TrackKind, id: Option<i64>) {
+        let Some(v) = &self.video else { return };
+        v.set_track(kind, id);
+        self.tracks = v.tracks();
+        if let Some(playing) = &mut self.reel {
+            playing.pick_track(kind, id);
+        }
+        if let Some([audio, sub]) = self.back_at.as_mut().and_then(|b| b.tracks.as_mut()) {
+            *(if kind == TrackKind::Audio { audio } else { sub }) = id;
+        }
+    }
+
+    /// Lets go of the video that failed. Left in place, it kept a slideshow waiting on a video
+    /// that never ends. The error shows for the slide's time, then the next item follows.
+    pub fn end_video(&mut self) {
+        self.video = None;
+        self.count_slide_anew();
+    }
+
+    /// Keeps `tail` of the file that plays, to know it by while it grows.
+    pub fn keep_tail(&mut self, tail: Option<Tail>) {
+        self.video_tail = tail;
+    }
+
+    /// The file that plays was written on, and is `now`. Its place is to be noted again.
+    pub fn video_grew(&mut self, now: Entry) {
+        self.video_of = Some(now);
+        self.noted.place = None;
+    }
+
+    pub fn be_as_loud_as(&mut self, was: &PanePreferences) {
+        (self.volume, self.muted) = (was.volume, was.muted);
+    }
+
+    pub fn pause(&mut self) {
+        self.paused = true;
+        if let Some(v) = &self.video {
+            v.set_paused(true);
+        }
+    }
+
+    /// Has it wait, or not, once its file is open.
+    pub fn open_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
+    pub fn stop_slideshow(&mut self) {
+        self.slideshow = false;
     }
 
     pub(super) fn toggle_pause(&mut self) {
@@ -180,6 +308,31 @@ impl Pane {
             self.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
+    }
+
+    pub fn start_ab(&mut self, ab: (f64, f64)) {
+        self.ab = Some(ab);
+        if let Some(v) = &self.video {
+            v.set_ab(self.ab);
+        }
+    }
+
+    /// Moves the marks to `ab`, with the loop on or off.
+    pub fn move_ab(&mut self, ab: (f64, f64)) {
+        if self.ab.is_some() {
+            self.start_ab(ab);
+        } else {
+            self.ab_off = Some(ab);
+        }
+    }
+
+    pub fn forget_ab(&mut self) {
+        (self.ab, self.ab_off) = (None, None);
+    }
+
+    /// Forgets the marks of a loop that is off.
+    pub fn forget_ab_marks(&mut self) {
+        self.ab_off = None;
     }
 
     /// Ends the A-B loop on a seek to `t` past its B.

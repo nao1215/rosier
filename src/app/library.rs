@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::jobs;
 use crate::library::{Index, Looked, Scope, Snapshot, Subfolders};
 use crate::media::Kind;
 use crate::{db, i18n, watch};
@@ -188,10 +189,10 @@ impl Rosier {
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
         {
-            self.browser.scope = Scope::Folder(to);
-            self.browser.subfolders = Subfolders::Included;
+            self.browser.list(Scope::Folder(to));
+            self.browser.list_subfolders(Subfolders::Included);
             self.lib.lingering.clear();
-            self.browser.selected = None;
+            self.browser.deselect();
         }
     }
 
@@ -204,7 +205,7 @@ impl Rosier {
             self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
         self.ingest.index.added.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
-        self.ingest.indexing = true;
+        self.ingest.begin_read();
         self.ingest.index.begun += 1;
         let load = self.ingest.index.begun;
         let gate = self.gate_once("library");
@@ -221,7 +222,7 @@ impl Rosier {
         // read: in a library of a few hundred thousand files that read takes
         // longer than the picture's decode and the window together.
         let (first_tx, first_rx) = async_channel::bounded(1);
-        cx.spawn(async move |this, cx| {
+        jobs::steps(cx, async move |this, cx| {
             let read = cx.background_executor().spawn(async move {
                 if let Some(saved) = saved {
                     let _ = saved.recv().await;
@@ -232,11 +233,9 @@ impl Rosier {
             if let Ok(early) = first_rx.recv().await {
                 let _ = this.update(cx, |this, cx| this.show_early_read(early, cx));
             }
-            let read = read.await;
-            gate.pass().await;
+            let read = gate.hold(read).await;
             let _ = this.update(cx, |this, cx| this.show_library(read, &files, load, cx));
-        })
-        .detach();
+        });
     }
 
     /// Lets go of the folders only looked at that no pane shows, but for those of
@@ -335,7 +334,7 @@ impl Rosier {
             match read {
                 Ok((_, looked, _)) => self.ingest.looked = looked.union(&self.ingest.looked),
                 // A folder it was to add may not be in.
-                Err(e) => self.ingest.sync_note = Some(index_error(&e)),
+                Err(e) => self.ingest.say(index_error(&e)),
             }
             self.lib.read_ended();
             return self.load_library(Vec::new(), cx);
@@ -345,13 +344,13 @@ impl Rosier {
             o.read = true;
         }
         let first = !std::mem::replace(&mut self.ingest.loaded, true);
-        self.ingest.indexing = false;
+        self.ingest.end_read();
         match read {
             Ok((mut snapshot, looked, stamp)) => {
                 // One made or renamed here while it was read is not another rosier's.
                 let others = std::mem::take(&mut snapshot.private_tags);
                 snapshot.tags.retain(|name, _| !others.contains(name) || self.browser.tagging.private.contains(name));
-                self.ingest.index.stamp = Some(stamp);
+                self.ingest.index.is_as_of(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
@@ -368,7 +367,7 @@ impl Rosier {
                 // first screen shows.
                 if first && snapshot.sources.is_empty() && self.screen != Screen::Split {
                     self.screen = Screen::Onboarding;
-                    self.ingest.restore = None;
+                    self.ingest.forget_last_session();
                 }
                 let early = self.marks_on_looked_at();
                 self.replace_library(|lib| lib.apply(snapshot), cx);
@@ -387,7 +386,7 @@ impl Rosier {
             }
             Err(e) => {
                 self.lib.read_ended();
-                self.ingest.sync_note = Some(index_error(&e));
+                self.ingest.say(index_error(&e));
                 cx.notify();
             }
         }
@@ -413,21 +412,13 @@ impl Rosier {
         }
         let (watch, changed, attributes) = watch::Watch::start(dirs, away);
         self.ingest.watch = Some(watch);
-        cx.spawn(async move |this, cx| {
-            while changed.recv().await.is_ok() {
-                if this.update(cx, |this, cx| this.rescan(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        cx.spawn(async move |this, cx| {
-            while let Ok(changed) = attributes.recv().await {
-                if this.update(cx, |this, cx| this.attributes_changed(changed, cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        jobs::listen(cx, changed, |this: &mut Self, (), cx| {
+            this.rescan(cx);
+            true
+        });
+        jobs::listen(cx, attributes, move |this, changed, cx| {
+            this.attributes_changed(changed, cx);
+            true
+        });
     }
 }

@@ -20,12 +20,10 @@ impl Rosier {
             p.end_ab();
             self.note_key(ix, i18n::t("note.ab_off").to_string(), cx);
         } else if let Some(ab) = p.ab_off.take().filter(|&(a, b)| a < b && b <= dur + 0.5) {
-            p.ab = Some(ab);
-            p.video.as_ref().expect("checked above").set_ab(p.ab);
+            p.start_ab(ab);
             self.enter_loop(ix, cx);
         } else {
-            p.ab = Some((0.0, dur));
-            p.video.as_ref().expect("checked above").set_ab(p.ab);
+            p.start_ab((0.0, dur));
             self.note_key(ix, i18n::t("note.ab_start").to_string(), cx);
         }
         cx.notify();
@@ -35,15 +33,10 @@ impl Rosier {
     /// `f` of the video. The seek bar's preview shows the frame there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        let (Some(marks), Some(video)) = (p.ab_marks(), &p.video) else { return };
+        let Some(marks) = p.ab_marks().filter(|_| p.video.is_some()) else { return };
         let dur = p.video_length();
         let Some((a, b_)) = crate::pane::drag_ab(marks, b, f * dur, dur) else { return };
-        if p.ab.is_some() {
-            p.ab = Some((a, b_));
-            video.set_ab(p.ab);
-        } else {
-            p.ab_off = Some((a, b_));
-        }
+        p.move_ab((a, b_));
         let shown = if b { b_ } else { a } / dur;
         self.hover_seek(ix, Some(shown as f32), cx);
     }

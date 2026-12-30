@@ -228,7 +228,7 @@ fn hears_pointer(
             } else {
                 0
             };
-            this.rest_on_strip_edge(edge);
+            this.viewer.rest_on_strip_edge(edge);
             cx.notify();
         }))
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
@@ -238,11 +238,11 @@ fn hears_pointer(
             // strip to say where it is (gpui 0.3).
             if *hovered {
                 this.viewer.strip.x = Some(f32::from(window.mouse_position().x) - origin_x);
-                this.viewer.controls.pane = Some(ix);
+                this.viewer.controls.over_pane(ix);
                 cx.notify();
             } else {
                 this.viewer.strip.x = None;
-                this.rest_on_strip_edge(0);
+                this.viewer.rest_on_strip_edge(0);
                 // Left alone, the strip centres on the picture again.
                 this.viewer.strip.shift = (0, 0, 0.0);
                 cx.notify();
@@ -309,15 +309,6 @@ impl Rosier {
         if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
-    /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
-    /// or 1), or on neither (0).
-    fn rest_on_strip_edge(&mut self, edge: i8) {
-        if self.viewer.strip.edge.0 != edge {
-            let now = Instant::now();
-            self.viewer.strip.edge = (edge, now, now);
-        }
-    }
-
     /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
     /// ends. True while it is moving.
     ///
@@ -339,13 +330,6 @@ impl Rosier {
         self.viewer.strip.shift = (ix, reel.at, centre - reel.at as f32);
         self.viewer.strip.edge.2 = now;
         true
-    }
-
-    /// Forgets the pointer over the filmstrip, for when the strip is no longer
-    /// drawn, so it stops sliding and the controls can hide.
-    pub(crate) fn let_go_of_strip(&mut self) {
-        self.viewer.strip.x = None;
-        self.viewer.strip.edge.0 = 0;
     }
 
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
@@ -420,7 +404,7 @@ impl Rosier {
             self.begin_viewer_thumbs(cx);
             for k in first..=last {
                 let i = self.viewer.panes[ix].items[reel.flip(k)];
-                self.viewer_thumbs_mut().saw(i);
+                self.pictures.viewer_thumbs_mut().saw(i);
             }
             self.flush_wanted();
         }
@@ -490,7 +474,7 @@ impl Rosier {
                     .overflow_hidden()
                     .child(div().relative().left(z(-4.0)).size_full().children(items)),
             )
-            .children(self.menu_of(ix, PaneMenu::Page).then(|| {
+            .children(self.shell.menu_of(ix, PaneMenu::Page).then(|| {
                 // Above the page as large as it gets.
                 let left = self.viewer.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
                 let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));
@@ -583,7 +567,7 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.shell.pane_menu = Some((ix, PaneMenu::Page));
+                    this.shell.open_pane_menu(ix, PaneMenu::Page);
                     this.viewer.menu_page = (own, f32::from(ev.position.x) - origin_x);
                     cx.stop_propagation();
                     cx.notify();
@@ -605,7 +589,7 @@ impl Rosier {
         // By file, as on the grid's tiles: a rescan can land between
         // the drawing and the click.
         let file: std::rc::Rc<std::path::Path> = self.lib.entries[i].path.as_path().into();
-        let thumb = self.viewer_thumbs().get(i).map(|image| {
+        let thumb = self.pictures.viewer_thumbs().get(i).map(|image| {
             let (iw, ih) = crate::render_images::size_of(image);
             let fill = slot.side + 4.0 / slot.zoom;
             let scale = (fill / iw).max(fill / ih);
@@ -630,6 +614,24 @@ impl Rosier {
                     this.note_opened(ix);
                 }
             }))
+    }
+}
+
+impl crate::app::Viewer {
+    /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
+    /// or 1), or on neither (0).
+    fn rest_on_strip_edge(&mut self, edge: i8) {
+        if self.strip.edge.0 != edge {
+            let now = Instant::now();
+            self.strip.edge = (edge, now, now);
+        }
+    }
+
+    /// Forgets the pointer over the filmstrip, for when the strip is no longer
+    /// drawn, so it stops sliding and the controls can hide.
+    pub(crate) fn let_go_of_strip(&mut self) {
+        self.strip.x = None;
+        self.strip.edge.0 = 0;
     }
 }
 

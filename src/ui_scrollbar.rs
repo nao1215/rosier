@@ -93,7 +93,7 @@ impl Rosier {
                             }
                             let _ = view.update(app, |this, cx| {
                                 if ev.pressed_button != Some(MouseButton::Left) {
-                                    this.shell.scroll_drag = None;
+                                    this.shell.let_go_of_bar();
                                 }
                                 cx.notify();
                             });

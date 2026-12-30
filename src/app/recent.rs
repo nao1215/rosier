@@ -91,7 +91,7 @@ impl Rosier {
             row.items.retain(|p| p != path);
             row.chosen = None;
         }
-        self.shell.recent_menu = None;
+        self.shell.close_recent_menu();
         cx.notify();
     }
 
@@ -131,13 +131,13 @@ impl Rosier {
         row.track = Track::new(w, row.items.len());
         row.scroll = row.scroll.clamp(0.0, row.track.max);
         row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
-        self.viewer.recent = Some(row);
+        self.viewer.show_recent(row);
         true
     }
 
     /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
-        self.shell.recent_menu = None;
+        self.shell.close_recent_menu();
         let Some(row) = self.viewer.recent.take() else { return };
         if row.flips.is_some() {
             self.hover_tile(None, (0, 0), cx);

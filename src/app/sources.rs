@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui::{Context, PathPromptOptions};
 
 use super::{Mark, Rosier, Screen};
+use crate::jobs;
 use crate::library::Scope;
 use crate::{db, desktop, i18n};
 
@@ -57,14 +58,13 @@ impl Rosier {
             multiple: true,
             prompt: Some(i18n::t("onboard.folders.add").into()),
         });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
+        jobs::wait(cx, rx, |this: &mut Self, picked, cx| {
+            if let Ok(Ok(Some(paths))) = picked
                 && !paths.is_empty()
             {
-                let _ = this.update(cx, |this, cx| this.folders_picked(paths, cx));
+                this.folders_picked(paths, cx);
             }
-        })
-        .detach();
+        });
     }
 
     pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -94,7 +94,7 @@ impl Rosier {
         }
         // Reading is quick; the library fills in as it goes.
         self.screen = Screen::Browse;
-        self.viewer.controls.on_bar = None;
+        self.viewer.controls.leave_bar();
         self.load_library(add, cx);
         cx.notify();
     }
@@ -104,7 +104,7 @@ impl Rosier {
         if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
             && matches!(&self.browser.scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
-            self.browser.scope = Scope::All;
+            self.browser.list(Scope::All);
         }
         let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
         let dir_asked = dir.clone();

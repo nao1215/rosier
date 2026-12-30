@@ -46,15 +46,15 @@ impl Rosier {
             let lent = self.lend_panes(cx);
             Before { lent, in_player, picking, private: self.saver.private, shown: sources.len() }
         };
-        self.viewer.split_side = sources.len() == 2 || self.viewer.split_side;
+        self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.split_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
         for (ix, p) in self.viewer.panes.iter_mut().enumerate() {
             before.lent.sound(ix, p);
         }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
-            self.viewer.comparing = Some(Compared { path: path.clone(), page, alone: true });
+            self.viewer.compare(Some(Compared { path: path.clone(), page, alone: true }));
             self.take_dropped(crate::app::Dropped::look(&[path]), Some(ix), true, cx);
-            self.viewer.comparing = None;
+            self.viewer.compare(None);
         }
         self.boards.before = Some(before);
         self.set_focus(0);
@@ -77,7 +77,7 @@ impl Rosier {
         self.panes_back(before.lent, cx);
         if !before.in_player {
             self.go_browse(None, cx);
-            (self.viewer.picking_for, self.viewer.pick_asked) = before.picking;
+            self.viewer.pick_for(before.picking.0, before.picking.1);
         }
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_some() {
@@ -99,12 +99,12 @@ impl Rosier {
         let Some(i) = self.board_tile() else { return };
         self.go_browse(None, cx);
         if !self.browser.shown.contains(&i) {
-            self.browser.kind = crate::library::KindFilter::All;
-            self.browser.orientation = crate::library::Orientation::All;
+            self.browser.filter_kind(crate::library::KindFilter::All);
+            self.browser.filter_orientation(crate::library::Orientation::All);
             self.set_scope(Scope::All, cx);
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
-            self.browser.query = crate::query::Query::new("", false);
+            self.browser.look_for(crate::query::Query::new("", false));
             if let (Some(main), search) = (self.window.main_window, self.browser.search.clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
@@ -113,7 +113,7 @@ impl Rosier {
         }
         self.recompute_shown();
         // The tile of a burst that the search left out has the photo now.
-        self.select(self.browser.stacks.tile_of(i));
+        self.browser.select(self.browser.stacks.tile_of(i));
         self.show_main(cx);
         cx.notify();
     }

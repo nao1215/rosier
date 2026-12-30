@@ -8,11 +8,12 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::jobs;
 use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
 use crate::prefs::ScenesOf;
 use crate::session::{BoardSide, PaneState, Session};
-use crate::{i18n, session, theme};
+use crate::{i18n, session};
 
 impl Rosier {
     /// What to remember of this run (see `session`).
@@ -89,7 +90,7 @@ impl Rosier {
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
         for p in &mut self.viewer.panes {
-            p.noted.quiet_at = p.video.as_ref().filter(|_| self.saver.private).map(|video| video.status().0);
+            p.noted.quiet(p.video.as_ref().filter(|_| self.saver.private).map(|video| video.status().0));
         }
         self.saver.private = !self.saver.private;
         // Their lists are not for private mode.
@@ -138,13 +139,13 @@ impl Rosier {
             let now = self.session();
             let was = Session::parse(&self.saver.saved_session, self.session());
             if !self.saver.private && !self.saver.saved_session.is_empty() {
-                self.write_session(Session { board: now.board, board_side: now.board_side, ..was }.to_text());
+                self.saver.write_session(Session { board: now.board, board_side: now.board_side, ..was }.to_text());
             }
             return;
         }
         if self.saver.private {
             let text = session::with_settings(&self.saver.saved_session, &self.session());
-            return self.write_session(text);
+            return self.saver.write_session(text);
         }
         let mut now = self.session();
         // Another rosier has the boards, and its window for them stays noted.
@@ -161,7 +162,7 @@ impl Rosier {
             let was = Session::parse(&self.saver.saved_session, self.session());
             (now.panes, now.split, now.split_side) = (was.panes, was.split, was.split_side);
             (now.focused, now.in_player) = (was.focused, was.in_player);
-            return self.write_session(now.to_text());
+            return self.saver.write_session(now.to_text());
         }
         let looked: Vec<bool> = self.viewer.panes.iter().map(|p| self.looking_at(p)).collect();
         let before = looked.contains(&true).then(|| Session::parse(&self.saver.saved_session, self.session()));
@@ -200,51 +201,22 @@ impl Rosier {
                 }
             }
         }
-        self.write_session(now.to_text());
-    }
-
-    fn write_session(&mut self, text: String) {
-        if text == self.saver.saved_session {
-            return;
-        }
-        let file = session::file(&self.saver.db_path);
-        let there = std::fs::read_to_string(&file).unwrap_or_default();
-        let whole = session::with_changes_of_others(&text, &self.saver.saved_session, &there);
-        if session::write(&file, &whole).is_ok() {
-            self.saver.saved_session = text;
-        }
+        self.saver.write_session(now.to_text());
     }
 
     /// Applies the library settings of a session. The panes wait for the
     /// library.
     pub(crate) fn apply_view(&mut self, s: &Session) {
-        self.browser.scope = s.scope.clone();
-        self.browser.kind = s.kind;
-        self.browser.orientation = s.orientation;
-        self.browser.sort = s.sort;
-        self.browser.sort_dir = s.sort_dir;
-        self.browser.tile_size = s.tile_size.clamp(theme::TILE_MIN, theme::TILE_MAX);
-        self.browser.justified = s.justified;
-        self.browser.sidebar.visible = s.sidebar;
-        self.window.scheme_choice = s.light;
-        self.browser.sidebar.width = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
-        self.viewer.fade = s.fade;
-        self.viewer.sync_view = s.sync_view;
-        self.viewer.sync_settings = s.sync_settings;
-        self.viewer.crop_margins = s.crop_margins;
-        self.viewer.split_wide = s.split_wide;
+        self.browser.restore(s);
+        self.viewer.restore(s);
+        self.window.choose_scheme(s.light);
         self.settings = s.settings;
         // Turned off in private mode, where the list noted before stays noted.
         if self.browser.scope == Scope::Scenes && self.settings.scenes == ScenesOf::None {
-            self.browser.scope = Scope::All;
+            self.browser.list(Scope::All);
         }
         self.tell_memory();
-        self.viewer.split_side = s.split_side;
         (self.boards.apart, self.boards.dock_w) = (s.board_side.apart, s.board_side.width as f32);
-        self.viewer.panes_before =
-            s.panes.iter().cloned().enumerate().filter_map(|(k, state)| Some((k, state?))).collect();
-        self.viewer.panes = (0..s.split).map(Pane::at_place).collect();
-        self.viewer.focused = s.focused.min(s.split - 1);
     }
 
     /// Puts the last session's panes back once the library is read, each on the
@@ -254,7 +226,7 @@ impl Rosier {
         if let Scope::Folder(p) = &self.browser.scope
             && !self.lib.sources.iter().any(|src| p.starts_with(&src.path))
         {
-            self.browser.scope = Scope::All;
+            self.browser.list(Scope::All);
             self.recompute_shown();
         }
         if let Scope::Folder(dir) = self.browser.scope.clone() {
@@ -307,16 +279,17 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.viewer.panes[ix];
-            pane.queue.open(items, pos);
-            pane.listed = listed;
-            if listed {
-                (pane.only.kind, pane.only.orientation) = (self.browser.kind, self.browser.orientation);
-            }
-            pane.source = Some(source);
+            let (kind, orientation) = (self.browser.kind, self.browser.orientation);
+            pane.open_again(
+                source,
+                items,
+                pos,
+                listed.then(|| crate::library::Only { kind, orientation, ..Default::default() }),
+            );
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
             // on launch is a surprise.
-            pane.paused = true;
+            pane.open_paused(true);
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
             self.screen = Screen::Split;
@@ -333,27 +306,19 @@ impl Rosier {
     pub(super) fn check_session_files(&mut self, s: &Session, cx: &mut Context<Self>) {
         let files: Vec<PathBuf> = s.panes.iter().flatten().filter_map(|p| p.file.clone()).collect();
         let check = files.clone();
-        cx.spawn(async move |this, cx| {
-            // With no file listed, none of them is gone.
-            let gone = cx
-                .background_executor()
-                .spawn(async move { !check.is_empty() && !check.iter().any(|f| f.exists()) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if !gone {
-                    return;
-                }
-                this.ingest.session_files_gone = true;
-                // Only while the viewer still shows what was restored: not
-                // once the user has opened something else.
-                let restored =
-                    this.viewer.panes.iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
-                if this.ingest.restore.is_none() && this.screen == Screen::Split && restored {
-                    this.go_browse(None, cx);
-                }
-            });
-        })
-        .detach();
+        // With no file listed, none of them is gone.
+        jobs::run(cx, async move { !check.is_empty() && !check.iter().any(|f| f.exists()) }, move |this, gone, cx| {
+            if !gone {
+                return;
+            }
+            this.ingest.session_files_gone = true;
+            // Only while the viewer still shows what was restored: not
+            // once the user has opened something else.
+            let restored = this.viewer.panes.iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
+            if this.ingest.restore.is_none() && this.screen == Screen::Split && restored {
+                this.go_browse(None, cx);
+            }
+        });
     }
 
     /// Loads what panes restored from the last session show, the first time
@@ -371,6 +336,20 @@ impl Rosier {
                 // back from the last session or from being set aside.
                 self.reload_current(ix, cx);
             }
+        }
+    }
+}
+
+impl crate::app::Saver {
+    fn write_session(&mut self, text: String) {
+        if text == self.saved_session {
+            return;
+        }
+        let file = session::file(&self.db_path);
+        let there = std::fs::read_to_string(&file).unwrap_or_default();
+        let whole = session::with_changes_of_others(&text, &self.saved_session, &there);
+        if session::write(&file, &whole).is_ok() {
+            self.saved_session = text;
         }
     }
 }

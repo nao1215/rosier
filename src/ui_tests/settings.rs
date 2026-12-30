@@ -214,7 +214,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     assert!(h.wait_for(|r| (!r.viewer.panes[0].ready.is_empty()).then_some(())).is_some(), "the next one is ready");
-    let ahead = h.read(|r| r.test_decode_completed.get("prefetch").copied().unwrap_or(0));
+    let ahead = h.read(|r| at_gate(r, "prefetch").1);
     h.keys("ctrl-,");
     h.click("settings-memory-1");
     assert!(h.read(|r| r.settings.save_memory && r.viewer.panes[0].ready.is_empty()));
@@ -222,10 +222,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.viewer.panes[0].shown == r.viewer.panes[0].current()).then_some(())).is_some());
     h.keys("right");
     assert!(h.wait_for(|r| (r.viewer.panes[0].shown == r.viewer.panes[0].current()).then_some(())).is_some());
-    assert_eq!(
-        h.read(|r| (r.test_decode_completed.get("prefetch").copied().unwrap_or(0), r.viewer.panes[0].ready.len())),
-        (ahead, 0)
-    );
+    assert_eq!(h.read(|r| (at_gate(r, "prefetch").1, r.viewer.panes[0].ready.len())), (ahead, 0));
     session_text(&mut h);
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.ingest.loaded && r.ingest.restore.is_none()).then_some(())).is_some());
@@ -525,7 +522,7 @@ fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     h.settle();
     let (at, most) = h.read(top).unwrap();
     assert!(at == 0.0 && most > 1000.0, "{at} of {most}");
-    let library = h.read(|r| r.scroll_top());
+    let library = h.read(|r| r.browser.scroll_top());
     let track = drawn_bounds("settings-scrollbar").unwrap();
     let on = |y| gpui::point(track.center().x, y);
     h.cx.simulate_mouse_down(on(track.top() + px(4.0)), gpui::MouseButton::Left, Modifiers::none());
@@ -538,7 +535,7 @@ fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     h.cx.simulate_click(on(track.top() + px(1.0)), Modifiers::none());
     h.settle();
     assert_eq!(h.read(top).unwrap().0, 0.0);
-    assert_eq!(h.read(|r| r.scroll_top()), library);
+    assert_eq!(h.read(|r| r.browser.scroll_top()), library);
 }
 
 /// The licenses open in the settings, are found by name, and Esc goes back one

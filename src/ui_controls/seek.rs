@@ -149,7 +149,7 @@ impl Rosier {
                 Some(marks),
                 false,
                 cx,
-                move |this, f| this.seek_pane(ix, f),
+                move |this, f| this.viewer.seek_pane(ix, f),
             ))
             .children(preview)
             .children(match pane.ab_marks() {
@@ -171,9 +171,9 @@ impl Rosier {
             // Wheel over the seek bar: 5 s forward (up) or back (down).
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = this.notches(WheelOver::SeekBar(ix), &ev.delta);
+                let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0 {
-                    this.seek_pane_by(ix, 5.0 * f64::from(n));
+                    this.viewer.seek_pane_by(ix, 5.0 * f64::from(n));
                     cx.notify();
                 }
             }))
@@ -207,7 +207,7 @@ impl Rosier {
             ))
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = this.notches(WheelOver::SeekBar(ix), &ev.delta);
+                let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0
                     && let Some(p) = this.viewer.panes.get_mut(ix)
                 {
@@ -326,17 +326,19 @@ impl Rosier {
             .child(mark(true, b))
             .into_any_element()
     }
+}
 
+impl crate::app::Viewer {
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
-        if let Some(p) = self.viewer.panes.get_mut(ix) {
+        if let Some(p) = self.panes.get_mut(ix) {
             p.seek_by(secs);
         }
     }
 
     /// Seeks video pane `ix` to the fraction `f` of its length.
     pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
-        if let Some(p) = self.viewer.panes.get_mut(ix) {
+        if let Some(p) = self.panes.get_mut(ix) {
             p.seek(f);
         }
     }

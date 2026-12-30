@@ -34,7 +34,6 @@ impl Rosier {
     pub(super) fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::pixels::Bgra>> {
         let pane = self.viewer.panes.get_mut(ix)?;
         let entry = pane.shown?;
-        let generation = pane.generation;
         match &pane.sharp.whole {
             Some((e, b)) if *e == entry => Some(b.clone()),
             _ => {
@@ -43,36 +42,30 @@ impl Rosier {
                 // up; there is no one file to decode at full size.
                 let e = self.lib.entries.get(entry)?.clone();
                 if pane.sharp.loading != Some(entry) {
-                    pane.sharp.loading = Some(entry);
+                    pane.sharp.begin_loading(entry);
                     let long = crate::pane::full_res_long(pane.full);
                     let gate = self.gate_once("full_res");
                     let read_from = e.clone();
-                    cx.spawn(async move |this, cx| {
-                        let res = cx
-                            .background_executor()
-                            .spawn(async move { crate::picture::decode_image(&e, long).map(|d| d.image) })
-                            .await;
-                        gate.pass().await;
-                        let _ = this.update(cx, |this, cx| {
-                            this.came_in("full_res");
-                            // The pane may have moved (1 pane kept from a split): found by generation.
-                            let Some(ix) = this.pane_of(generation) else { return };
+                    self.run_for_pane(
+                        ix,
+                        cx,
+                        gate.hold(async move { crate::picture::decode_image(&e, long).map(|d| d.image) }),
+                        move |this, ix, res, cx| {
                             // A rescan may have moved the file in the list.
                             let Some(entry) = this.lib.same_file(&read_from) else { return };
                             let p = &mut this.viewer.panes[ix];
                             if p.sharp.loading == Some(entry) {
-                                p.sharp.loading = None;
+                                p.sharp.end_loading();
                                 if let Ok(b) = res
                                     && p.shown == Some(entry)
                                 {
-                                    p.sharp.whole = Some((entry, Arc::new(b)));
+                                    p.sharp.keep_whole(entry, Arc::new(b));
                                     this.update_detail(ix, cx);
                                     this.update_sphere(ix, cx);
                                 }
                             }
-                        });
-                    })
-                    .detach();
+                        },
+                    );
                 }
                 None
             }
@@ -95,11 +88,9 @@ impl Rosier {
             return;
         }
         let Some(entry) = pane.shown else { return };
-        let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.viewer.panes[ix];
-        if pane.sharp.busy {
-            pane.sharp.again = true;
+        if pane.sharp.waits() {
             return;
         }
         let (_, _, w, h) = pane.rect;
@@ -108,39 +99,28 @@ impl Rosier {
         let Some((n, size)) = crate::pane::visible_part(pane.full, pane.placement(), w, h, px_scale, nearest) else {
             return;
         };
-        pane.sharp.busy = true;
-        pane.sharp.again = false;
+        pane.sharp.begin();
         let gate = self.gate_once("detail");
         let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
-        cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { crate::resize::cut(&full, n, size, nearest) }).await;
-            gate.pass().await;
-            let _ = this.update(cx, |this, cx| {
-                this.came_in("detail");
-                let image = res.ok().and_then(to_render_image);
-                // The pane may have moved (1 pane kept from a split): found by generation.
-                let Some(ix) = this.pane_of(generation) else {
-                    clear_image(image, cx);
-                    return;
-                };
-                let entry = this.lib.unchanged(&read_from);
-                let p = &mut this.viewer.panes[ix];
-                p.sharp.busy = false;
-                if entry.is_none() || p.shown != entry {
-                    clear_image(image, cx);
-                    return;
-                }
-                if let Some(image) = image {
-                    let old = p.sharp.cut.replace((image, n));
-                    clear_image(old.map(|v| v.0), cx);
-                }
-                if p.sharp.again {
-                    this.update_detail(ix, cx);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let cut = gate.hold(async move { crate::resize::cut(&full, n, size, nearest) });
+        self.run_for_pane(ix, cx, cut, move |this, ix, res, cx| {
+            let image = res.ok().and_then(to_render_image);
+            let entry = this.lib.unchanged(&read_from);
+            let p = &mut this.viewer.panes[ix];
+            p.sharp.end();
+            if entry.is_none() || p.shown != entry {
+                clear_image(image, cx);
+                return;
+            }
+            if let Some(image) = image {
+                let old = p.sharp.cut.replace((image, n));
+                clear_image(old.map(|v| v.0), cx);
+            }
+            if p.sharp.again {
+                this.update_detail(ix, cx);
+            }
+            cx.notify();
+        });
     }
 
     /// Goes between fit and actual size ("0" in the player).
@@ -156,7 +136,7 @@ impl Rosier {
         }
         if p.fit == Fit::Stretch && p.zoom == 1.0 && p.video.is_none() {
             self.set_fit(ix, Fit::Actual, cx);
-            self.viewer.panes[ix].stretched = Some(Fit::Stretch);
+            self.viewer.panes[ix].was_stretched();
             return;
         }
         if let Some(need) = self.viewer.panes[ix].toggle_actual_size() {
@@ -211,27 +191,23 @@ impl Rosier {
     pub(crate) fn sharpen(&mut self, ix: usize, need: u32, cx: &mut Context<Self>) {
         let p = &self.viewer.panes[ix];
         let Some(i) = p.current() else { return };
-        let generation = p.generation;
         #[cfg(feature = "devtools")]
         crate::optrace::sharpen_started(&mut self.viewer.panes[ix]);
         let entry = self.lib.entries[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
         let crop = self.crops(ix);
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    match pages {
-                        Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
-                        None => crate::picture::decode_zoomed(&entry, need)
-                            .and_then(|d| render_shown(d, need).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
-                    }
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                // The pane may have moved (1 pane kept from a split): found by generation.
-                let Some(ix) = this.pane_of(generation) else { return };
+        self.run_for_pane(
+            ix,
+            cx,
+            async move {
+                match pages {
+                    Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
+                    None => crate::picture::decode_zoomed(&entry, need)
+                        .and_then(|d| render_shown(d, need).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
+                }
+            },
+            move |this, ix, res, cx| {
                 let pane = &mut this.viewer.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
@@ -239,18 +215,16 @@ impl Rosier {
                     match res {
                         Ok(image) => {
                             swap_image(&mut pane.frame, image, cx);
-                            pane.frame_long = need;
-                            pane.partial = false;
+                            pane.is_sharper(need);
                         }
-                        Err(_) => pane.decoded_long = pane.frame_long,
+                        Err(_) => pane.no_sharper(),
                     }
                     // The rest is cut from the picture at full size.
                     this.update_detail(ix, cx);
                 }
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Expands the latest blurred strip to device resolution before upload.

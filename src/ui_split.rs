@@ -74,7 +74,7 @@ impl Rosier {
                     // drag goes on to where the button was let go.
                     this.drag_to(ix, at, size, cx);
                     if let Some(p) = this.viewer.panes.get_mut(ix) {
-                        p.drag = None;
+                        p.end_drag();
                     }
                 });
             });
@@ -100,15 +100,13 @@ impl Rosier {
             log::info!("pane {ix}: drag move at ({x:.0}, {y:.0}) outside the window left out");
             return;
         }
-        p.drag = Some((x, y));
+        p.drag_from((x, y));
         if p.around.mode.is_some() {
             self.turn_sphere(ix, x - lx, y - ly, cx);
             cx.notify();
             return;
         }
-        p.pan.0 += x - lx;
-        p.pan.1 += y - ly;
-        p.keep_in_view();
+        p.pan_by(x - lx, y - ly);
         self.update_detail(ix, cx);
         self.mirror_view(ix, cx);
         cx.notify();
@@ -132,7 +130,7 @@ impl Rosier {
                     f32::from(ev.position.x),
                     f32::from(ev.position.y)
                 );
-                p.drag = None;
+                p.end_drag();
             }
             (None, Some(MouseButton::Left)) => {
                 log::info!(
@@ -151,8 +149,8 @@ impl Rosier {
         {
             window.request_animation_frame();
         }
-        self.play_frames(window);
-        if self.settings_differ() {
+        self.viewer.play_frames(window);
+        if self.viewer.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.share_settings(cx));
         }
         let (cols, rows) = self.lay_panes_out(window, cx);
@@ -201,16 +199,16 @@ impl Rosier {
     /// decoded before the viewer is drawn, and picture in picture can show them without it.
     pub(crate) fn foresee_panes(&mut self, window: &Window) {
         if self.viewer.panes.iter().any(|p| !p.laid_out) {
-            let (w, h, phys) = self.pane_size(pane::layout(self.split(), self.viewer.split_side), window);
+            let (w, h, phys) = self.pane_size(pane::layout(self.viewer.split(), self.viewer.split_side), window);
             for p in self.viewer.panes.iter_mut().filter(|p| !p.laid_out) {
-                (p.rect, p.px_size) = ((0.0, 0.0, w, h), phys);
+                p.foresee((w, h), phys);
             }
         }
     }
 
     /// Gives each pane its place in the window. Returns the columns and rows.
     fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
-        let (cols, rows) = pane::layout(self.split(), self.viewer.split_side);
+        let (cols, rows) = pane::layout(self.viewer.split(), self.viewer.split_side);
         let (pane_w, pane_h, phys) = self.pane_size((cols, rows), window);
         for ix in 0..self.viewer.panes.len() {
             let (col, row) = (ix % cols, ix / cols);
@@ -239,7 +237,7 @@ impl Rosier {
         self.shell.pane_menu.take_if(|(ix, menu)| *menu == PaneMenu::Page && (gone || *ix != tix));
         if strip.is_none() {
             self.pictures.page_thumbs.rest();
-            self.let_go_of_strip();
+            self.viewer.let_go_of_strip();
         } else if self.tick_strip(tix) {
             window.request_animation_frame();
         }
@@ -319,7 +317,7 @@ impl Rosier {
         // it shows whether or not the bars are out.
         if let Some(note) = self.hidden_note(ix, w, cx) {
             root = root.child(note);
-        } else if let Some(note) = self.note_over(ix) {
+        } else if let Some(note) = self.viewer.note_over(ix) {
             root = root.child(note_label(note, w));
         }
         if let Some(panel) = self.info_panel(ix, w, cx) {
@@ -352,7 +350,7 @@ impl Rosier {
             .bg(gpui::black())
             .when(pane.can_pan(), |d| d.cursor_grab())
             .when(self.viewer.loupe.is_some(), |d| d.cursor(gpui::CursorStyle::Crosshair))
-            .when(self.split() > 1, |d| d.border_1().border_color(theme::stage()))
+            .when(self.viewer.split() > 1, |d| d.border_1().border_color(theme::stage()))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -405,7 +403,7 @@ impl Rosier {
                     // A pane just removed (see `set_focus`).
                     let Some(p) = this.viewer.panes.get_mut(ix) else { return };
                     if p.can_pan() {
-                        p.drag = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
+                        p.drag_from((f32::from(ev.position.x), f32::from(ev.position.y)));
                         log::info!(
                             "pane {ix}: drag from ({:.0}, {:.0})",
                             f32::from(ev.position.x),
@@ -418,7 +416,7 @@ impl Rosier {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Onto the filmstrip over it is not off the pane.
                 if !*hovered && this.viewer.controls.pane == Some(ix) && this.viewer.strip.x.is_none() {
-                    this.viewer.controls.pane = None;
+                    this.viewer.controls.off_pane();
                     cx.notify();
                 }
             }))
@@ -614,22 +612,24 @@ const RIBBON_H: f32 = 41.6;
 const RIBBON_INSET: f32 = 16.0;
 const RIBBON_OPACITY: f32 = 0.75;
 
-impl Rosier {
-    /// Whole wheel notches in `delta` over `over` (see `notches`). What a touchpad scrolled
-    /// over something else does not count.
-    pub(crate) fn notches(&mut self, over: WheelOver, delta: &gpui::ScrollDelta) -> i32 {
-        if self.input.wheel_rest.0 != over {
-            self.input.wheel_rest = (over, 0.0);
-        }
-        notches(&mut self.input.wheel_rest.1, delta)
-    }
-}
+impl Rosier {}
 
 /// Narrower windows get a top bar with the layout and full screen only.
 pub(crate) const NARROW_W: f32 = 720.0;
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
+}
+
+impl crate::app::Input {
+    /// Whole wheel notches in `delta` over `over` (see `notches`). What a touchpad scrolled
+    /// over something else does not count.
+    pub(crate) fn notches(&mut self, over: WheelOver, delta: &gpui::ScrollDelta) -> i32 {
+        if self.wheel_rest.0 != over {
+            self.wheel_rest = (over, 0.0);
+        }
+        notches(&mut self.wheel_rest.1, delta)
+    }
 }
 
 #[cfg(test)]

@@ -122,6 +122,11 @@ thread_local! {
         std::cell::RefCell::default();
 }
 
+/// How many reads of the kind `name` waited at their gate, and how many went on.
+fn at_gate(r: &Rosier, name: &str) -> (usize, usize) {
+    r.test_gate_log.lock().unwrap().get(name).copied().unwrap_or_default()
+}
+
 impl Harness {
     /// Opens rosier on a fresh database. With `folder`, the library starts with
     /// it. Without, onboarding shows.
@@ -358,7 +363,7 @@ impl Harness {
     }
 
     fn loupe_done(&mut self) -> bool {
-        self.wait_for(|r| (r.viewer.loupe.as_ref()?.shown.is_some() && !r.loupe_busy()).then_some(())).is_some()
+        self.wait_for(|r| (r.viewer.loupe.as_ref()?.shown.is_some() && !r.viewer.loupe_busy()).then_some(())).is_some()
     }
 
     /// The darkest and the lightest blue the magnifier shows along a line

@@ -25,6 +25,7 @@ use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, Window
 use super::{Rosier, Screen};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
+use crate::jobs;
 use crate::library::Scope;
 use crate::media::{self, Entry, Kind};
 use crate::pane::Compared;
@@ -608,17 +609,13 @@ impl Rosier {
         self.boards.deleted = Some(gone);
         self.boards.deletions += 1;
         let this_one = self.boards.deletions;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REGRET).await;
-            let _ = this.update(cx, |this, cx| {
-                // Unless another was deleted since.
-                if this.boards.deletions == this_one {
-                    this.boards.deleted = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        jobs::later(cx, REGRET, move |this, cx| {
+            // Unless another was deleted since.
+            if this.boards.deletions == this_one {
+                this.boards.deleted = None;
+                cx.notify();
+            }
+        });
     }
 
     pub(crate) fn bring_board_back(&mut self, cx: &mut Context<Self>) {

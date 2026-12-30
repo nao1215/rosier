@@ -28,7 +28,7 @@ impl Lent {
     /// Has pane `ix`, `p`, be as loud as the one that was there, or as the last.
     pub(super) fn sound(&self, ix: usize, p: &mut Pane) {
         if let Some((_, was)) = self.panes.get(ix).or(self.panes.last()) {
-            (p.volume, p.muted) = (was.volume, was.muted);
+            p.be_as_loud_as(was);
         }
     }
 }
@@ -52,7 +52,7 @@ impl SetAside {
         p.put_away(path);
         if other {
             p.forget_place();
-            (p.ab, p.ab_off) = (None, None);
+            p.forget_ab();
         }
         Some(Self { pane: p, moved_on: false })
     }
@@ -119,7 +119,7 @@ impl SetAside {
             p.forget_place();
         }
         if self.moved_on || p.current() != on {
-            p.opened_private = private;
+            p.seen_in(private);
         }
         p
     }
@@ -129,13 +129,13 @@ impl SetAside {
     pub(super) fn dropped(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.current() == Some(i) {
-            p.noted.quiet_at = p.back_at.as_ref().map(|b| b.at);
+            p.noted.quiet(p.back_at.as_ref().map(|b| b.at));
         }
     }
 
     /// Has a video wait when the pane is back.
     pub(crate) fn pause(&mut self) {
-        self.pane.paused = true;
+        self.pane.pause();
     }
 
     /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
@@ -204,7 +204,7 @@ impl Rosier {
             return;
         };
         if private {
-            aside.pane.noted.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
+            aside.pane.noted.quiet(aside.pane.back_at.as_ref().map(|b| b.at));
         }
         self.viewer.set_aside.insert(key, aside);
     }
@@ -222,7 +222,7 @@ impl Rosier {
     pub(super) fn lend_panes(&mut self, cx: &mut Context<Self>) -> Lent {
         self.close_loupe(cx);
         self.forget_over_panes();
-        self.viewer.picking_for = None;
+        self.viewer.stop_picking();
         if self.screen == Screen::Split || self.viewer.pip.is_some() {
             self.note_video_places();
         }
@@ -250,7 +250,7 @@ impl Rosier {
     pub(super) fn empty_lent_panes(&mut self, cx: &mut Context<Self>) {
         self.close_loupe(cx);
         self.forget_over_panes();
-        self.viewer.picking_for = None;
+        self.viewer.stop_picking();
         self.ingest.opening.clear();
         for mut p in std::mem::take(&mut self.viewer.panes) {
             drop_images(p.take_images(), cx);
@@ -295,13 +295,6 @@ impl Rosier {
         self.viewer.set_aside.retain(|k, a| *k < LENT && a.pane.compared.is_none());
     }
 
-    /// The pane set aside from `place`, lent or not, that `is` the one looked for.
-    pub(super) fn aside_from(&mut self, place: usize, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
-        let key =
-            [place, place + LENT].into_iter().find(|k| self.viewer.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;
-        self.viewer.set_aside.get_mut(&key)
-    }
-
     /// Goes up to `n` panes.
     ///
     /// Each pane goes to its own place (the one looked at alone stood in the
@@ -340,13 +333,21 @@ impl Rosier {
         }
         self.ingest.opening = waiting
             .into_iter()
-            .filter_map(|(generation, o)| Some(super::Opening { pane: self.pane_of(generation)?, ..o }))
+            .filter_map(|(generation, o)| Some(super::Opening { pane: self.viewer.pane_of(generation)?, ..o }))
             .collect();
-        if let Some(ix) = focused.and_then(|generation| self.pane_of(generation))
+        if let Some(ix) = focused.and_then(|generation| self.viewer.pane_of(generation))
             && ix != self.viewer.focused
         {
             self.forget_over_panes();
             self.set_focus(ix);
         }
+    }
+}
+
+impl crate::app::Viewer {
+    /// The pane set aside from `place`, lent or not, that `is` the one looked for.
+    pub(super) fn aside_from(&mut self, place: usize, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
+        let key = [place, place + LENT].into_iter().find(|k| self.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;
+        self.set_aside.get_mut(&key)
     }
 }

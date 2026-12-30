@@ -7,6 +7,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
+use crate::jobs;
 use crate::library::{Library, Scope};
 use crate::session::{self, Session};
 use crate::{db, i18n};
@@ -121,11 +122,12 @@ impl Rosier {
                 s.in_player = false;
             }
             let name = gone.file_name().unwrap_or(gone.as_os_str()).to_string_lossy().into_owned();
-            self.ingest.sync_note = Some(if self.settings.hide_file_names {
+            let note = if self.settings.hide_file_names {
                 i18n::t("pane.reason_missing").to_string()
             } else {
                 i18n::tf("status.source_missing", &[("name", name)])
-            });
+            };
+            self.ingest.say(note);
         }
         if !files.is_empty() {
             self.leave_last_session();
@@ -147,17 +149,12 @@ impl Rosier {
         };
         let Some(outside) = early.outside() else { return self.show_alone(&file.clone(), cx) };
         let file = file.clone();
-        cx.spawn(async move |this, cx| {
-            if outside.recv().await == Ok(true) {
-                let _ = this.update(cx, |this, cx| {
-                    let waits = this.ingest.opening.iter().any(|o| o.files == [file.clone()]);
-                    if waits && this.lib.entries.is_empty() {
-                        this.show_alone(&file, cx);
-                    }
-                });
+        jobs::wait(cx, async move { outside.recv().await == Ok(true) }, move |this, is_outside, cx| {
+            let waits = this.ingest.opening.iter().any(|o| o.files == [file.clone()]);
+            if is_outside && waits && this.lib.entries.is_empty() {
+                this.show_alone(&file, cx);
             }
-        })
-        .detach();
+        });
     }
 
     /// Shows `file`, waiting to open, as the only one there is.
@@ -179,50 +176,40 @@ impl Rosier {
         self.look_at_dropped(paths, pane, false, cx);
     }
 
-    /// Whether the disk is still asked about something that was dropped.
-    #[cfg(any(test, feature = "devtools"))]
-    pub(crate) fn looks_at_drops(&self) -> bool {
-        self.ingest.opening.iter().any(|o| o.looking.is_some())
-    }
-
     /// `dropped`. `given` by the system, a file opens from the first screen too.
     fn look_at_dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Self>) {
         let (paths, private) = (paths.to_vec(), self.saver.private);
         self.input.drops += 1;
         let id = self.input.drops;
         self.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.viewer.focused), id));
-        cx.spawn(async move |this, cx| {
-            let dropped = cx.background_executor().spawn(async move { Dropped::look(&paths) }).await;
-            let _ = this.update(cx, |this, cx| {
-                let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
-                let waits = waits.map(|k| this.ingest.opening.remove(k).pane);
-                // One dropped there before, on a slower drive, is not to come after it.
-                // One with nothing in it for rosier changes nothing.
-                if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
-                    this.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+        jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
+            let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
+            let waits = waits.map(|k| this.ingest.opening.remove(k).pane);
+            // One dropped there before, on a slower drive, is not to come after it.
+            // One with nothing in it for rosier changes nothing.
+            if !(dropped.files.is_empty() && dropped.dirs.is_empty()) {
+                this.ingest.opening.retain(|o| waits != Some(o.pane) || o.looking.is_none_or(|other| other > id));
+            }
+            // Dropped in private mode, it is not for what comes after that.
+            if private && !this.saver.private {
+                return;
+            }
+            // The first screen asks for folders. A file opens all the same, as one
+            // given at the start does.
+            if given && this.screen == Screen::Onboarding && !dropped.files.is_empty() {
+                this.screen = Screen::Browse;
+            }
+            match waits {
+                Some(ix) => {
+                    // Files open in the pane that had the keys at the drop.
+                    let pane = pane.map(|_| ix).or((!dropped.files.is_empty()).then_some(ix));
+                    this.take_dropped(dropped, pane, true, cx);
                 }
-                // Dropped in private mode, it is not for what comes after that.
-                if private && !this.saver.private {
-                    return;
-                }
-                // The first screen asks for folders. A file opens all the same, as one
-                // given at the start does.
-                if given && this.screen == Screen::Onboarding && !dropped.files.is_empty() {
-                    this.screen = Screen::Browse;
-                }
-                match waits {
-                    Some(ix) => {
-                        // Files open in the pane that had the keys at the drop.
-                        let pane = pane.map(|_| ix).or((!dropped.files.is_empty()).then_some(ix));
-                        this.take_dropped(dropped, pane, true, cx);
-                    }
-                    // Something else was opened there since. A folder joins the library all
-                    // the same.
-                    None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
-                }
-            });
-        })
-        .detach();
+                // Something else was opened there since. A folder joins the library all
+                // the same.
+                None => this.take_dropped(Dropped { files: Vec::new(), ..dropped }, None, false, cx),
+            }
+        });
     }
 
     /// Takes what was dropped on the window, or on pane `pane`.
@@ -292,8 +279,8 @@ impl Rosier {
                 self.leave_player();
             }
             self.screen = Screen::Browse;
-            self.viewer.controls.on_bar = None;
-            (self.viewer.picking_for, self.viewer.pick_asked) = (pane, pane.is_some());
+            self.viewer.controls.leave_bar();
+            self.viewer.pick_for(pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }
         // In private mode a drop leaves no trace: what it added to the
@@ -307,5 +294,13 @@ impl Rosier {
             self.load_library(add, cx);
         }
         cx.notify();
+    }
+}
+
+impl crate::app::Ingest {
+    /// Whether the disk is still asked about something that was dropped.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn looks_at_drops(&self) -> bool {
+        self.opening.iter().any(|o| o.looking.is_some())
     }
 }

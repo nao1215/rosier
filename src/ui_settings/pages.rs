@@ -81,7 +81,7 @@ impl Rosier {
             false,
             cx,
             |light, _| self.scheme_drawing(light),
-            |this, choice, _| this.window.scheme_choice = choice,
+            |this, choice, _| this.window.choose_scheme(choice),
         );
         let light = theme::is_light();
         let start = self.cards(
