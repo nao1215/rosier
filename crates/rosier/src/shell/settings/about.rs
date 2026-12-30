@@ -133,6 +133,45 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// Opens the licenses over the About page. They are unpacked in the
+    /// background.
+    fn open_licenses(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let back = base.window.focus().clone();
+        let Some(window) = self.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
+        let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
+        cx.subscribe(&search, |this, search, ev, cx| match ev {
+            SearchEvent::Changed => {
+                let words = search.read(cx).text();
+                if let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) {
+                    licenses.show(&words);
+                    cx.notify();
+                }
+            }
+            SearchEvent::Leave => this.shell.settings_back(&mut this.base, cx),
+            _ => {}
+        })
+        .detach();
+        window.licenses = Some(LicenseList {
+            all: None,
+            search,
+            lines: Rc::default(),
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            text: None,
+        });
+        jobs::run(cx, async { Licenses::load() }, move |this, all, cx| {
+            let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
+                return;
+            };
+            licenses.all = all.map(Arc::new);
+            let words = licenses.search.read(cx).text();
+            licenses.show(&words);
+            cx.notify();
+        });
+        cx.notify();
+    }
+}
+
 impl Rosier {
     pub(super) fn about_page(&self, cx: &mut Context<Self>) -> Div {
         // The icon says whether a row opens the browser or the next page.
@@ -145,7 +184,7 @@ impl Rosier {
             row("about-privacy", t("about.privacy"), Icon::Chevron)
                 .on_click(cx.listener(|this, _, _, cx| this.shell.open_policy(cx))),
             row("about-licenses", t("about.licenses"), Icon::Chevron)
-                .on_click(cx.listener(|this, _, _, cx| this.open_licenses(cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.shell.open_licenses(&mut this.base, cx))),
         ];
         div()
             .child(
@@ -197,43 +236,6 @@ impl Rosier {
             .child(self.settings_header(t("about.privacy").into(), Some("policy-back"), cx))
             .child(self.shell.settings_scrolled(body, cx))
             .into_any_element()
-    }
-
-    /// Opens the licenses over the About page. They are unpacked in the
-    /// background.
-    fn open_licenses(&mut self, cx: &mut Context<Self>) {
-        let back = self.window.focus().clone();
-        let Some(window) = self.shell.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
-        let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
-        cx.subscribe(&search, |this, search, ev, cx| match ev {
-            SearchEvent::Changed => {
-                let words = search.read(cx).text();
-                if let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) {
-                    licenses.show(&words);
-                    cx.notify();
-                }
-            }
-            SearchEvent::Leave => this.settings_back(cx),
-            _ => {}
-        })
-        .detach();
-        window.licenses = Some(LicenseList {
-            all: None,
-            search,
-            lines: Rc::default(),
-            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
-            text: None,
-        });
-        jobs::run(cx, async { Licenses::load() }, move |this, all, cx| {
-            let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
-                return;
-            };
-            licenses.all = all.map(Arc::new);
-            let words = licenses.search.read(cx).text();
-            licenses.show(&words);
-            cx.notify();
-        });
-        cx.notify();
     }
 
     pub(super) fn render_licenses(&self, cx: &mut Context<Self>) -> AnyElement {

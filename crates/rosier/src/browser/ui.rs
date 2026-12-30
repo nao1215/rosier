@@ -144,16 +144,60 @@ impl crate::window::MainWindow {
     }
 }
 
+impl crate::browser::Browser {
+    /// Queues thumbnails for the rows past the screen, nearest first.
+    ///
+    /// At rest that is two screens below and one above. While the grid moves it
+    /// is every row the budget has room for, on the way it goes. With Page Down
+    /// held, a page shows for two frames, and one asked for once it was on
+    /// screen came too late for either.
+    ///
+    /// The list draws its overdraw rows only on its first frame after a
+    /// rebuild, so they cannot be relied on to ask for them.
+    pub(crate) fn want_rows_ahead(&mut self, base: &mut crate::app::Base) {
+        let h = self.cell_w.max(1.0);
+        let n = self.rows.rows.len();
+        let top = self.scroll_top();
+        let moving = self.grid_motion.at(top);
+        // Tiles on screen still waiting come first: made alongside them,
+        // the rows ahead slowed a folder's first screen by a tenth.
+        if n == 0 || moving.is_none() && !base.pictures.grid().wanted.is_empty() {
+            return;
+        }
+        let page = self.page_rows();
+        let first = ((top / h).floor() as usize).min(n - 1);
+        let last = (((top + self.grid_h) / h).ceil() as usize).min(n);
+        // The screen's own rows too while it moves. A key may have moved the
+        // grid since the frame was drawn, and the page it moved to is then
+        // neither among the tiles drawn nor past the screen. Left out, it was
+        // let go just before it showed.
+        let (screen, down, up) = match moving {
+            None => (first..first, 2 * page, page),
+            Some(true) => (first..last, n, 0),
+            Some(false) => (first..last, 0, n),
+        };
+        let below = last..(last + down).min(n);
+        let above = first.saturating_sub(up)..first;
+        for row in screen.chain(below).chain(above.rev()) {
+            for &i in &self.rows.rows[row] {
+                if !base.pictures.want_ahead(i) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 impl Rosier {
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.lay_out_grid(window, cx);
         self.load_after_drawing(window, cx);
         // Rows drawn this frame say which tiles are on screen.
-        self.pictures.begin_grid_frame();
+        self.base.pictures.begin_grid_frame();
 
         let grid = match self.browser.scope {
             Scope::Boards => self.render_board_list(cx),
-            Scope::Scenes => self.render_scene_list(cx),
+            Scope::Scenes => self.browser.render_scene_list(&mut self.base, cx),
             _ => self.render_grid(cx),
         };
         let grid_panel = div()
@@ -170,7 +214,7 @@ impl Rosier {
             .children(self.viewer.pick_banner(cx))
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
-            .when(self.window.titlebar_h() == 0.0, |d| {
+            .when(self.base.window.titlebar_h() == 0.0, |d| {
                 d.child(
                     div()
                         .flex_none()
@@ -188,7 +232,7 @@ impl Rosier {
                                 .w(px(theme::SEARCH_W))
                                 .min_w(px(120.0))
                                 .flex_shrink_1()
-                                .child(self.browser.search_box(&self.lib, cx)),
+                                .child(self.browser.search_box(&self.base.lib, cx)),
                         ),
                 )
             })
@@ -277,15 +321,19 @@ impl Rosier {
         }
         // Without a title bar of rosier's the search box takes a row above
         // the tiles.
-        let search_row = if self.window.titlebar_h() == 0.0 { SEARCH_ROW_H } else { 0.0 };
-        self.browser.grid_h =
-            f32::from(vp.height) - self.window.titlebar_h() - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
+        let search_row = if self.base.window.titlebar_h() == 0.0 { SEARCH_ROW_H } else { 0.0 };
+        self.browser.grid_h = f32::from(vp.height)
+            - self.base.window.titlebar_h()
+            - 2.0 * theme::GUTTER
+            - theme::STATUS_H
+            - 16.0
+            - search_row;
         // Thumbnails at least as sharp as the tiles they fill.
         let side = crate::thumb::side_for(self.browser.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
         let side = if self.browser.justified { side | crate::thumb::WHOLE } else { side };
-        self.pictures.set_thumb_side(side, cx);
-        self.browser.ensure_rows(&self.lib);
+        self.base.pictures.set_thumb_side(side, cx);
+        self.browser.ensure_rows(&self.base.lib);
     }
 
     /// Has what the tiles drawn now still need read once the frame is done. Their
@@ -295,7 +343,7 @@ impl Rosier {
         let scale = window.scale_factor();
         let backdrop_size = rosier_media::glass::target_size(
             // Sized to the library under the title bar; stretched over both.
-            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.window.titlebar_h()).max(1.0) * scale),
+            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.base.window.titlebar_h()).max(1.0) * scale),
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
@@ -307,22 +355,22 @@ impl Rosier {
             }
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
-            let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.pictures.grid().visible.contains(&i));
+            let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.base.pictures.grid().visible.contains(&i));
             if off(this.browser.pointed.tile) || off(this.browser.pointed.play.as_ref().map(|tp| tp.entry)) {
                 this.hover_tile(None, (0, 0), cx);
             }
             this.tiles_drawn(cx);
-            this.want_rows_ahead();
-            this.flush_wanted();
-            this.count_pages(cx);
-            this.update_backdrop(backdrop_size, cx);
+            this.browser.want_rows_ahead(&mut this.base);
+            this.base.flush_wanted();
+            this.base.count_pages(cx);
+            this.browser.update_backdrop(&mut this.base, backdrop_size, cx);
         });
     }
 
     /// The tiles, with their scrollbar and the month scrolled to.
     fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        if self.ingest.is_loaded() && self.browser.shown.is_empty() && !self.ingest.is_reading() {
+        if self.base.ingest.is_loaded() && self.browser.shown.is_empty() && !self.base.ingest.is_reading() {
             div()
                 .flex_grow_1()
                 .flex()
@@ -349,7 +397,7 @@ impl Rosier {
                     .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
-                .children(self.browser.month_label(&self.lib, cx))
+                .children(self.browser.month_label(&self.base.lib, cx))
                 .child(self.resizes_tiles(cx))
                 .into_any_element()
         }
@@ -424,55 +472,13 @@ impl Rosier {
         Some(bar.top(px(8.0)).bottom(px(4.0)).right(px(1.0)).into_any_element())
     }
 
-    /// Queues thumbnails for the rows past the screen, nearest first.
-    ///
-    /// At rest that is two screens below and one above. While the grid moves it
-    /// is every row the budget has room for, on the way it goes. With Page Down
-    /// held, a page shows for two frames, and one asked for once it was on
-    /// screen came too late for either.
-    ///
-    /// The list draws its overdraw rows only on its first frame after a
-    /// rebuild, so they cannot be relied on to ask for them.
-    pub(crate) fn want_rows_ahead(&mut self) {
-        let h = self.browser.cell_w.max(1.0);
-        let n = self.browser.rows.rows.len();
-        let top = self.browser.scroll_top();
-        let moving = self.browser.grid_motion.at(top);
-        // Tiles on screen still waiting come first: made alongside them,
-        // the rows ahead slowed a folder's first screen by a tenth.
-        if n == 0 || moving.is_none() && !self.pictures.grid().wanted.is_empty() {
-            return;
-        }
-        let page = self.browser.page_rows();
-        let first = ((top / h).floor() as usize).min(n - 1);
-        let last = (((top + self.browser.grid_h) / h).ceil() as usize).min(n);
-        // The screen's own rows too while it moves. A key may have moved the
-        // grid since the frame was drawn, and the page it moved to is then
-        // neither among the tiles drawn nor past the screen. Left out, it was
-        // let go just before it showed.
-        let (screen, down, up) = match moving {
-            None => (first..first, 2 * page, page),
-            Some(true) => (first..last, n, 0),
-            Some(false) => (first..last, 0, n),
-        };
-        let below = last..(last + down).min(n);
-        let above = first.saturating_sub(up)..first;
-        for row in screen.chain(below).chain(above.rev()) {
-            for &i in &self.browser.rows.rows[row] {
-                if !self.pictures.want_ahead(i) {
-                    return;
-                }
-            }
-        }
-    }
-
     /// Draws grid row `ix` and queues thumbnails for its tiles. The list
     /// calls this for rows on screen and, on its first frame, in the
     /// overdraw band.
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.browser.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {
-            self.pictures.saw(i);
+            self.base.pictures.saw(i);
         }
         let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()

@@ -225,7 +225,7 @@ impl crate::viewer::Viewer {
         self.controls.interval_repeated = false;
         jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut crate::app::Rosier, cx| {
             // Its button is gone with the viewer, and hears no button let go.
-            this.viewer.controls.interval.take_if(|_| this.screen != crate::app::Screen::Split);
+            this.viewer.controls.interval.take_if(|_| this.base.screen != crate::app::Screen::Split);
             if this.viewer.controls.interval != Some(press) {
                 return None;
             }
@@ -239,19 +239,25 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Takes note that the pointer is at `f` (0 to 1) over pane `ix`'s seek
     /// bar, or left it (None).
     ///
     /// Grabs the frame there in the background, one at a time. The latest spot
     /// is fetched once the one in flight is done.
-    pub(crate) fn hover_seek(&mut self, ix: usize, f: Option<f32>, cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
+    pub(crate) fn hover_seek(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        f: Option<f32>,
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
         p.seek_preview_mut().hover(f);
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
-        if !crate::app::marks::plays_listed(&self.lib, p, i) {
+        if !crate::app::marks::plays_listed(&base.lib, p, i) {
             return;
         }
         let dur = p.bar_time().1;
@@ -264,13 +270,13 @@ impl Rosier {
         }
         p.seek_preview_mut().begin();
         // A scene is of a video of its own.
-        let of = self.lib.find_id(key.0).filter(|_| p.reel.is_some());
-        let path = self.lib.entries()[of.unwrap_or(i)].path.clone();
+        let of = base.lib.find_id(key.0).filter(|_| p.reel.is_some());
+        let path = base.lib.entries()[of.unwrap_or(i)].path.clone();
         #[cfg(test)]
         {
-            self.test_seek_requests += 1;
+            base.test_seek_requests += 1;
         }
-        let gate = self.gate("seek");
+        let gate = base.gate("seek");
         self.run_for_pane(
             ix,
             cx,
@@ -288,12 +294,14 @@ impl Rosier {
                 // The pointer moved on while this one was grabbed.
                 let now = p.seek_preview.at;
                 if now.is_some_and(|f| p.preview_at(f).0 != key) {
-                    this.hover_seek(ix, now, cx);
+                    this.viewer.hover_seek(&mut this.base, ix, now, cx);
                 }
             },
         );
     }
+}
 
+impl Rosier {
     /// Whether pane `ix` shows its controls.
     ///
     /// They show while the pointer is over the pane and has moved recently,

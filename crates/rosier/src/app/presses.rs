@@ -24,7 +24,7 @@ pub(crate) struct OnScreen {
 impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
-            screen: self.screen,
+            screen: self.base.screen,
             panes: self.viewer.panes().iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),
@@ -50,9 +50,9 @@ impl Rosier {
                 let dropped = view.update(app, |this, _| {
                     if ev.click_count < 2 {
                         this.viewer.forget_recent_click();
-                        this.input.click_begins(this.on_screen());
+                        this.base.input.click_begins(this.on_screen());
                     }
-                    ev.click_count >= 2 && this.input.began_elsewhere(&this.on_screen())
+                    ev.click_count >= 2 && this.base.input.began_elsewhere(&this.on_screen())
                 });
                 if dropped.unwrap_or(false) {
                     app.stop_propagation();

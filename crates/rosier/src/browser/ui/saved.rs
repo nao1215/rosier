@@ -131,7 +131,9 @@ impl crate::browser::Browser {
             )))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, _, window, cx| this.name_search(Some(rename.clone()), window, cx)),
+                cx.listener(move |this, _, window, cx| {
+                    this.browser.name_search(&mut this.base, Some(rename.clone()), window, cx);
+                }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.run_search(&run, window, cx)))
             .into_any_element()

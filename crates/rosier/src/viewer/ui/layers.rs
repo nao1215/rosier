@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Window, div, img, px};
 
-use crate::app::Rosier;
+use crate::app::Base;
 use crate::{pane, theme};
 
 /// One thing a pane draws, placed in the pane.
@@ -88,7 +88,26 @@ impl Layer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
+    /// Moves the animations of the panes on, and has `window`, which shows them,
+    /// drawn again while one plays. They rest while no window with them is in
+    /// use. One that is not leaves their time to the one that is.
+    pub(crate) fn play_frames(&mut self, window: &Window) {
+        if !window.is_window_active() {
+            return;
+        }
+        let mut playing = false;
+        let shown = self.split();
+        for pane in self.panes.iter_mut().take(shown) {
+            playing |= pane.play_frames();
+        }
+        if playing {
+            window.request_animation_frame();
+        }
+    }
+}
+
+impl crate::viewer::Viewer {
     /// What pane `ix`, `w` by `h`, shows, bottom first, and whether it is a
     /// column of pages. Empty when it shows no picture (nothing open, still
     /// loading, or it could not be opened).
@@ -98,8 +117,8 @@ impl Rosier {
     /// in, and the full-detail part and a motion photo's motion over it. The
     /// picture in picture window draws the same, scaled down, so it shows each
     /// pane as the main window does.
-    pub(crate) fn pane_layers(&self, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
-        let pane = &self.viewer.panes[ix];
+    pub(crate) fn pane_layers(&self, base: &Base, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
+        let pane = &self.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
         let stretch = pane.fit == crate::pane::Fit::Stretch;
         let gray = pane.draws_gray();
@@ -113,9 +132,9 @@ impl Rosier {
             gray,
         };
         let mut layers = Vec::new();
-        if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
+        if let Some((_, pages)) = self.strip_visible(&base.lib, ix).filter(|_| pane.error.is_none()) {
             for (x, y, pw, ph, image) in pages {
-                let image = image.map(|i| self.crisp(ix, &i).clone());
+                let image = image.map(|i| self.crisp(base, ix, &i).clone());
                 layers.push(Layer {
                     image,
                     rect: (x, y, pw, ph),
@@ -166,10 +185,10 @@ impl Rosier {
             // out too: left whole, its sides vanished in one frame at the end.
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
-            let under = layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
+            let under = layer(Some(self.crisp(base, ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
             layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.fades_gray, ..under });
         }
-        let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
+        let shown = layer(Some(self.crisp(base, ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
         pane.next_frame.was_drawn();
         // Zoomed past the whole view's resolution: the visible part at
@@ -189,7 +208,7 @@ impl Rosier {
         if let Some(mask) = pane
             .tones
             .as_ref()
-            .filter(|t| self.viewer.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
             .and_then(|t| t.mask.as_ref())
         {
             // Its marks are told apart by color.
@@ -201,24 +220,5 @@ impl Rosier {
             layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
         }
         (layers, false)
-    }
-}
-
-impl crate::viewer::Viewer {
-    /// Moves the animations of the panes on, and has `window`, which shows them,
-    /// drawn again while one plays. They rest while no window with them is in
-    /// use. One that is not leaves their time to the one that is.
-    pub(crate) fn play_frames(&mut self, window: &Window) {
-        if !window.is_window_active() {
-            return;
-        }
-        let mut playing = false;
-        let shown = self.split();
-        for pane in self.panes.iter_mut().take(shown) {
-            playing |= pane.play_frames();
-        }
-        if playing {
-            window.request_animation_frame();
-        }
     }
 }

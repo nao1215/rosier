@@ -78,28 +78,30 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
-    pub(crate) fn keep_scenes(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.viewer.panes.len() {
-            let pane = &mut self.viewer.panes[ix];
+    pub(crate) fn keep_scenes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        for ix in 0..self.panes.len() {
+            let pane = &mut self.panes[ix];
             let before = pane.reel.as_ref().map(|playing| playing.reel.len());
-            keep_scenes(pane, &self.lib, true);
+            keep_scenes(pane, &base.lib, true);
             // Another scene can be under the pointer now.
             if before != pane.reel.as_ref().map(|playing| playing.reel.len()) && pane.seek_preview.at.is_some() {
                 let f = pane.seek_preview.at;
-                self.hover_seek(ix, f, cx);
+                self.hover_seek(base, ix, f, cx);
             }
         }
     }
+}
 
+impl Rosier {
     /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
     pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
         let pane = &mut self.viewer.panes[ix];
         let Some(playing) = pane.reel_mut() else { return };
         playing.go(k, pos);
         let item = playing.reel.scene().item;
-        if let Some(pos) = place_of(pane, &self.lib, item) {
+        if let Some(pos) = place_of(pane, &self.base.lib, item) {
             pane.go_to(pos);
         }
         pane.forget_shown();
@@ -127,7 +129,7 @@ impl Rosier {
     /// the pane plays in order.
     pub(super) fn step_scene(&mut self, ix: usize, delta: isize, by_hand: bool, cx: &mut Context<Self>) {
         let pane = &mut self.viewer.panes[ix];
-        keep_scenes(pane, &self.lib, true);
+        keep_scenes(pane, &self.base.lib, true);
         let Some(playing) = &pane.reel else { return };
         // Over while the seek bar was held in another one, or before that was opened.
         if let Some(secs) = playing.sought.filter(|_| !by_hand) {
@@ -178,13 +180,13 @@ impl Rosier {
     pub(crate) fn leave_scenes(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
         let (Some(playing), Some(i)) = (&pane.reel, pane.current()) else { return };
-        let Some(path) = self.lib.path(i).map(Path::to_path_buf) else { return };
+        let Some(path) = self.base.lib.path(i).map(Path::to_path_buf) else { return };
         let at = playing.from.unwrap_or(pane.time.0).max(playing.reel.scene().from);
         let tracks = pane.place_in(Some(path.clone())).and_then(|place| place.tracks);
         // Another video written over it since has a place of its own.
-        let of_it = crate::app::plays_listed(&self.lib, pane, i);
+        let of_it = crate::app::plays_listed(&self.base.lib, pane, i);
         pane.play_scenes(None);
-        let (ab, ab_off) = (None, self.lib.loop_of(i));
+        let (ab, ab_off) = (None, self.base.lib.loop_of(i));
         let place = BackAt { path, at, ab, ab_off, tracks, scroll: 0.0, end_seen: false, sent_back: false };
         pane.come_back_to(of_it.then_some(place));
         self.play_with_folder(ix, i, cx);

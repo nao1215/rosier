@@ -16,7 +16,7 @@ fn open_comic(h: &mut Harness, name: &str, manga: Option<&str>, chosen: Option<L
     });
     files.extend(xml.as_ref().map(|x| ("ComicInfo.xml", x.as_bytes())));
     open_archive(h, name, chosen, |path| rosier_media::book::tests::zip_of(path, &files));
-    h.read(|r| r.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().to_path_buf())
+    h.read(|r| r.base.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().to_path_buf())
 }
 
 fn rtl(h: &mut Harness) -> bool {
@@ -47,7 +47,7 @@ fn the_direction_chosen_for_a_comic_comes_first(cx: &mut TestAppContext) {
     assert!(rtl(&mut h));
     // What the comic says is not kept as a choice of the user's.
     open_comic(&mut h, "western2.cbz", Some("No"), None);
-    let kept = h.read(|r| (r.lib.layouts().len(), r.lib.layouts().contains_key(&path)));
+    let kept = h.read(|r| (r.base.lib.layouts().len(), r.base.lib.layouts().contains_key(&path)));
     assert_eq!(kept, (1, true));
     // Two pages or one, it stays left to right.
     h.keys("b");
@@ -65,7 +65,7 @@ fn the_info_panel_shows_what_a_comic_says(cx: &mut TestAppContext) {
     // Read again for a panel already open when the file changes.
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].state_mut().info = None;
-        r.read_info(0, cx);
+        r.viewer.read_info(&r.base.lib, 0, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes()[0].info.as_ref()?.1.comic.clone()).is_some());
     open_comic(&mut h, "unsaid.cbz", None, None);
@@ -90,7 +90,7 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
             let (n, now) = h.read(|r| {
                 let p = &r.viewer.panes()[0];
                 let n = p.book.as_ref().unwrap().len();
-                (n, p.layout.unwrap().shown_pages(p.page, n, &r.viewer.alone(&r.lib, 0)))
+                (n, p.layout.unwrap().shown_pages(p.page, n, &r.viewer.alone(&r.base.lib, 0)))
             });
             let last = now.last() == Some(&(n - 1));
             out.push(now);
@@ -110,12 +110,12 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     h.keys("shift-b");
     assert_eq!(views(&mut h), as_it_says);
     // Set alone in a version that did not read what the comic says, it stays so.
-    let path = h.read(|r| r.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().to_path_buf());
+    let path = h.read(|r| r.base.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().to_path_buf());
     h.update(|r, _| {
-        let e = r.lib.entries()[r.viewer.panes()[0].current().unwrap()].clone();
+        let e = r.base.lib.entries()[r.viewer.panes()[0].current().unwrap()].clone();
         let (size, mtime, mtime_ns) = (e.size, e.mtime, e.mtime_ns);
         let set = crate::library::BookShift { size, mtime, mtime_ns, pages: [3].into(), ..Default::default() };
-        r.lib.shifts_mut().set(&path, Some(set));
+        r.base.lib.shifts_mut().set(&path, Some(set));
     });
     assert_eq!(views(&mut h), as_it_says);
     // Two pages from the first on takes in the cover the comic names.
@@ -137,7 +137,7 @@ fn shift_b_twice_leaves_the_pages_a_comic_has_alone_as_they_were(cx: &mut TestAp
     let names: Vec<String> = (0..7).map(|k| format!("{k:02}.png")).collect();
     let pairs = |r: &Rosier| {
         let p = &r.viewer.panes()[0];
-        let (l, n, alone) = (p.layout.unwrap(), p.book.as_ref().unwrap().len(), r.viewer.alone(&r.lib, 0));
+        let (l, n, alone) = (p.layout.unwrap(), p.book.as_ref().unwrap().len(), r.viewer.alone(&r.base.lib, 0));
         (1..n).filter(|&k| l.view_start_in(k, &alone) < k).collect::<Vec<_>>()
     };
     for (name, says, at, before, after) in [
@@ -174,7 +174,11 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     let shown = |h: &mut Harness| {
         h.update(|r, cx| r.go_to_page(0, 3, cx));
         h.read(|r| {
-            r.viewer.panes()[0].layout.unwrap().shown_pages(r.viewer.panes()[0].page, 7, &r.viewer.alone(&r.lib, 0))
+            r.viewer.panes()[0].layout.unwrap().shown_pages(
+                r.viewer.panes()[0].page,
+                7,
+                &r.viewer.alone(&r.base.lib, 0),
+            )
         })
     };
     for want in [vec![3, 4], vec![3], vec![3, 4]] {
@@ -193,7 +197,7 @@ fn an_epub_opens_knowing_its_first_two_pages(cx: &mut TestAppContext) {
         open_archive(&mut h, name, None, |path| {
             rosier_media::book::tests::zip_of(path, &[("0.png", &page), ("1.png", &page)]);
         });
-        let sizes = h.read(|r| r.sizes_to_open(0, r.viewer.panes()[0].current().unwrap()));
+        let sizes = h.read(|r| r.viewer.sizes_to_open(&r.base, 0, r.viewer.panes()[0].current().unwrap()));
         assert_eq!(sizes, want, "{name}");
     }
 }

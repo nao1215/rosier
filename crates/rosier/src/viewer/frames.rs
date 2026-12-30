@@ -77,7 +77,7 @@ impl Rosier {
                 // Named like a VR video, and in the shape of one: this frame
                 // is flat still, and the next comes looked around in.
                 if pane.look_around_as_named() {
-                    self.apply_sphere(ix, cx);
+                    self.viewer.apply_sphere(&mut self.base, ix, cx);
                     return true;
                 }
                 // The frame before not drawn yet (no window drawing these
@@ -101,7 +101,7 @@ impl Rosier {
                 }
                 if let Some(s) = s {
                     pane.take_strip(s);
-                    self.viewer.refresh_glass(&self.settings, ix, cx);
+                    self.viewer.refresh_glass(&self.base.settings, ix, cx);
                 }
                 cx.notify();
                 true
@@ -115,15 +115,15 @@ impl Rosier {
             Msg::Ended => {
                 // Played to the end: next time it starts over.
                 let seen = pane.end_seen;
-                if !self.saver.private()
+                if !self.base.saver.private()
                     && !pane.opened_private
                     && let Some(i) = pane.current()
-                    && plays_listed(&self.lib, pane, i)
-                    && !only_looked_into(&self.lib, pane, i)
-                    && let Some(d) = self.lib.duration(i)
-                    && let Some((id, w)) = self.lib.record(i, d, d, !seen, now_secs())
+                    && plays_listed(&self.base.lib, pane, i)
+                    && !only_looked_into(&self.base.lib, pane, i)
+                    && let Some(d) = self.base.lib.duration(i)
+                    && let Some((id, w)) = self.base.lib.record(i, d, d, !seen, now_secs())
                 {
-                    self.saver.note((id, w));
+                    self.base.saver.note((id, w));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
                 self.viewer.panes[ix].next_step_is_auto(true);
@@ -131,7 +131,7 @@ impl Rosier {
                 false
             }
             Msg::Failed => {
-                match pane.current().and_then(|i| self.lib.path(i)).map(PathBuf::from) {
+                match pane.current().and_then(|i| self.base.lib.path(i)).map(PathBuf::from) {
                     Some(path) if self.load_failed(ix, &path, crate::viewer::Failure::of(&path), cx) => return false,
                     Some(_) if nothing_shown && self.leave_scene_out(ix, cx) => return false,
                     // It says why.

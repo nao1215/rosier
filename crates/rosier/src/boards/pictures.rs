@@ -113,69 +113,30 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
-    /// Has picture `id` of the board that had `turn` show the file at `path` in place
-    /// of its own.
-    pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
-        let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
-        let source = Source { path: media::canonical_or_original(path), page: was.page };
-        // One from elsewhere is kept as a new one is.
-        let own = self.boards.folder().filter(|_| !self.boards.may_go_on_board(&self.lib, &source.path));
-        if !self.boards.private() && self.ingest.in_private_source(&self.lib, &source.path) {
-            return self.board_note("board.only-private", cx);
-        }
-        // The board waits for it, also with its window closed.
-        self.boards.measuring += 1;
-        let latest = self.boards.relinks.entry(id).or_default();
-        *latest += 1;
-        let this_one = *latest;
-        let gate = self.gate_once("board file");
-        let is_book = media::kind_of(&source.path) == Some(Kind::Book);
-        let fits = is_book == source.page.is_some();
-        jobs::run(
-            cx,
-            gate.hold(async move {
-                let of = if own.is_some() { Incoming::File(source) } else { Incoming::There(source) };
-                fits.then(|| of.measured(own.as_deref(), &Default::default())).flatten()
-            }),
-            move |this, found, cx| {
-                this.boards.measuring -= 1;
-                // Another file was found for it meanwhile, or chosen and is still read.
-                let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
-                let latest = this.boards.relinks.get(&id) == Some(&this_one);
-                if this.boards.turn != turn || now != Some(&was) || !latest {
-                    return;
-                }
-                let Some(found) = found else { return this.board_note("board.unreadable", cx) };
-                if this.boards.board.find(&found.source).is_some_and(|k| k != id) {
-                    return this.board_note("board.there", cx);
-                }
-                this.on_board(|b| b.board.relink(id, found), cx);
-                // Read anew also when it is what was there before.
-                if let Some(p) = this.boards.pictures.get_mut(&id) {
-                    (p.long, p.shows) = (0, Shows::Nothing);
-                }
-            },
-        );
-    }
-
+impl crate::boards::Boards {
     /// Reads the pictures of the board that are in `view` of a window of `size`, as
     /// large as they are drawn at `scale`, the nearest to its middle first. Those out
     /// of view are kept small, and so are those that were looked at closer.
-    pub(crate) fn read_board_pictures(&mut self, size: (f32, f32), scale: f32, cx: &mut Context<Self>) {
+    pub(crate) fn read_board_pictures(
+        &mut self,
+        base: &mut crate::app::Base,
+        size: (f32, f32),
+        scale: f32,
+        cx: &mut Context<Rosier>,
+    ) {
         let mut let_go = Vec::new();
         // A video whose picture went, was hidden or is another file now plays no more.
-        let of = |p: &Play| self.boards.board.item(p.id).and_then(|i| i.source.as_ref()) == Some(&p.source);
+        let of = |p: &Play| self.board.item(p.id).and_then(|i| i.source.as_ref()) == Some(&p.source);
         let gone: Vec<u64> =
-            self.boards.plays.iter().filter(|p| !of(p) || !self.can_look_at(p.id)).map(|p| p.number).collect();
+            self.plays.iter().filter(|p| !of(p) || !self.can_look_at(base, p.id)).map(|p| p.number).collect();
         if !gone.is_empty() {
-            self.boards.end_board_plays(|p| gone.contains(&p.number), cx);
+            self.end_board_plays(|p| gone.contains(&p.number), cx);
         }
-        self.boards.blank = {
-            let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(s));
-            self.boards.board.items().iter().filter(|i| of(i)).map(|i| i.id).collect()
+        self.blank = {
+            let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(base, s));
+            self.board.items().iter().filter(|i| of(i)).map(|i| i.id).collect()
         };
-        let b = &mut self.boards;
+        let b = &mut *self;
         let mut far = Vec::new();
         let view = b.board.view;
         let mut wanted: Vec<(f32, u64, u32, u8)> = Vec::new();
@@ -284,25 +245,25 @@ impl Rosier {
             });
         }
         drop_images(let_go, cx);
-        self.boards.turn_images(cx);
+        self.turn_images(cx);
     }
 
     /// Looks for what changed outside while the board shows. Files go, come back and
     /// are written over.
-    pub(crate) fn look_after_board(&mut self, cx: &mut Context<Self>) {
-        if self.boards.unread.is_some() {
-            self.have_board();
-            if self.boards.unread.is_none() {
-                self.boards.board_changed(cx);
+    pub(crate) fn look_after_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        if self.unread.is_some() {
+            self.have_board(base);
+            if self.unread.is_none() {
+                self.board_changed(cx);
             }
         }
         // A drive that does not answer holds up the board on it alone.
-        let turn = self.boards.turn;
-        if !self.boards.board_open() || self.boards.looking_after == Some(turn) {
+        let turn = self.turn;
+        if !self.board_open() || self.looking_after == Some(turn) {
             return;
         }
-        self.boards.looking_after = Some(turn);
-        let settled = self.boards.pictures.iter().filter(|(_, p)| p.reading.is_none() && p.shows != Shows::Nothing);
+        self.looking_after = Some(turn);
+        let settled = self.pictures.iter().filter(|(_, p)| p.reading.is_none() && p.shows != Shows::Nothing);
         let files: Vec<(u64, u64, Source)> = settled.map(|(id, p)| (*id, p.read, p.of.0.clone())).collect();
         let look = move || files.into_iter().map(|(id, read, s)| (id, read, stamp_now(&s.path))).collect::<Vec<_>>();
         jobs::run(cx, async move { look() }, move |this, files, cx| {
@@ -333,5 +294,52 @@ impl Rosier {
                 this.boards.end_board_plays(|p| others.contains(&p.id), cx);
             }
         });
+    }
+}
+
+impl Rosier {
+    /// Has picture `id` of the board that had `turn` show the file at `path` in place
+    /// of its own.
+    pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
+        let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
+        let source = Source { path: media::canonical_or_original(path), page: was.page };
+        // One from elsewhere is kept as a new one is.
+        let own = self.boards.folder().filter(|_| !self.boards.may_go_on_board(&self.base.lib, &source.path));
+        if !self.boards.private() && self.base.ingest.in_private_source(&self.base.lib, &source.path) {
+            return self.board_note("board.only-private", cx);
+        }
+        // The board waits for it, also with its window closed.
+        self.boards.measuring += 1;
+        let latest = self.boards.relinks.entry(id).or_default();
+        *latest += 1;
+        let this_one = *latest;
+        let gate = self.base.gate_once("board file");
+        let is_book = media::kind_of(&source.path) == Some(Kind::Book);
+        let fits = is_book == source.page.is_some();
+        jobs::run(
+            cx,
+            gate.hold(async move {
+                let of = if own.is_some() { Incoming::File(source) } else { Incoming::There(source) };
+                fits.then(|| of.measured(own.as_deref(), &Default::default())).flatten()
+            }),
+            move |this, found, cx| {
+                this.boards.measuring -= 1;
+                // Another file was found for it meanwhile, or chosen and is still read.
+                let now = this.boards.board.item(id).and_then(|i| i.source.as_ref());
+                let latest = this.boards.relinks.get(&id) == Some(&this_one);
+                if this.boards.turn != turn || now != Some(&was) || !latest {
+                    return;
+                }
+                let Some(found) = found else { return this.board_note("board.unreadable", cx) };
+                if this.boards.board.find(&found.source).is_some_and(|k| k != id) {
+                    return this.board_note("board.there", cx);
+                }
+                this.on_board(|b| b.board.relink(id, found), cx);
+                // Read anew also when it is what was there before.
+                if let Some(p) = this.boards.pictures.get_mut(&id) {
+                    (p.long, p.shows) = (0, Shows::Nothing);
+                }
+            },
+        );
     }
 }

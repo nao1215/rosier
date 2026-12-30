@@ -53,7 +53,7 @@ impl Rosier {
             let now = stamp_now(&source.path);
             let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
             let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
-            (there && !self.hidden_on_board(&source)).then_some(source)
+            (there && !self.boards.hidden_on_board(&self.base, &source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.picked_pictures().iter().filter_map(shows).collect();
         if sources.is_empty() || sources.len() > 4 || self.shell.is_locked() {
@@ -62,13 +62,13 @@ impl Rosier {
         // Taken out while the panes change, which would end it otherwise.
         let before = if let Some(before) = self.boards.before.take() {
             self.empty_lent_panes(cx);
-            Before { private: before.private || self.saver.private(), shown: sources.len(), ..before }
+            Before { private: before.private || self.base.saver.private(), shown: sources.len(), ..before }
         } else {
             self.save_session();
             let (in_player, picking) =
-                (self.screen == Screen::Split, (self.viewer.picking_for(), self.viewer.pick_asked()));
+                (self.base.screen == Screen::Split, (self.viewer.picking_for(), self.viewer.pick_asked()));
             let lent = self.lend_panes(cx);
-            Before { lent, in_player, picking, private: self.saver.private(), shown: sources.len() }
+            Before { lent, in_player, picking, private: self.base.saver.private(), shown: sources.len() }
         };
         self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
@@ -82,7 +82,7 @@ impl Rosier {
         }
         self.boards.before = Some(before);
         self.set_focus(0);
-        self.window.to_front(cx);
+        self.base.window.to_front(cx);
         cx.notify();
         true
     }
@@ -104,7 +104,7 @@ impl Rosier {
         if self.boards.board_open() {
             self.open_board(cx);
         }
-        if let Some(dock) = self.boards.dock.clone().filter(|_| self.screen == Screen::Browse) {
+        if let Some(dock) = self.boards.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
         }
         cx.notify();
@@ -121,7 +121,7 @@ impl Rosier {
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));
-            if let (Some(main), search) = (self.window.main(), self.browser.search().clone()) {
+            if let (Some(main), search) = (self.base.window.main(), self.browser.search().clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
                 });
@@ -130,7 +130,7 @@ impl Rosier {
         self.recompute_shown();
         // The tile of a burst that the search left out has the photo now.
         self.browser.select(self.browser.tile_of(i));
-        self.window.to_front(cx);
+        self.base.window.to_front(cx);
         cx.notify();
     }
 
@@ -139,7 +139,7 @@ impl Rosier {
         let picked = self.boards.picked_pictures();
         let [id] = picked[..] else { return None };
         let path = &self.boards.board.item(id)?.source.as_ref()?.path;
-        let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries()[i].id))?;
+        let i = self.base.lib.find(path).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))?;
         Some(self.browser.tile_of(i))
     }
 }

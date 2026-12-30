@@ -11,7 +11,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     // From a picture that shows to the broken one: the reason and its name.
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let broken = h.read(|r| r.lib.entries().named("broken.jpg")).unwrap();
+    let broken = h.read(|r| r.base.lib.entries().named("broken.jpg")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, broken, cx));
     let error = h.wait_for(|r| r.viewer.panes()[0].error.clone()).unwrap();
     assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
@@ -36,12 +36,12 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("broken.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("broken.jpg"));
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].error.is_some().then_some(())).is_some());
     picture(&path, 77, 55, 200);
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     let shown = h.wait_for(|r| {
         let p = &r.viewer.panes()[0];
         (p.full == (77, 55) && p.frame.is_some() && p.error.is_none()).then_some(())
@@ -58,7 +58,7 @@ fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
     let first = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.viewer.mark_target(&r.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
+    assert_eq!(h.read(|r| r.viewer.mark_target(&r.base.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
     // A jump far away, in one go: the picture before is still on screen.
     let (target, pending) = h.update(|r, cx| {
         let far = r.viewer.panes()[0].items.len() / 2 + 2;
@@ -66,15 +66,15 @@ fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
         r.load_current(0, cx);
         r.viewer.panes_mut()[0].state_mut().slideshow = true;
         r.viewer.panes_mut()[0].state_mut().shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
-        let due = r.viewer.panes()[0].slide_due() && r.viewer.mark_ready(&r.lib, 0);
-        (r.viewer.mark_target(&r.lib, 0), (r.viewer.panes()[0].on_screen(), due))
+        let due = r.viewer.panes()[0].slide_due() && r.viewer.mark_ready(&r.base.lib, 0);
+        (r.viewer.mark_target(&r.base.lib, 0), (r.viewer.panes()[0].on_screen(), due))
     });
     assert!(!pending.0, "far from the first picture, the next one is not decoded ahead");
     assert_eq!(target, None, "no file to mark while the next one loads");
     assert!(!pending.1, "the slideshow waits for it");
     // Once it shows, it is the target.
     assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.mark_target(&r.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
+    assert_eq!(h.read(|r| r.viewer.mark_target(&r.base.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
 }
 
 #[gpui::test]
@@ -109,7 +109,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     // Zoomed with the pointer at the pane's center, the center stays put:
     // the pointer is in window coordinates, below rosier's title bar.
     h.update(|r, _| r.viewer.panes_mut()[0].reset_view());
-    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes()[0].rect, r.window.titlebar_h()));
+    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes()[0].rect, r.base.window.titlebar_h()));
     let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
     h.cx.simulate_mouse_move(center, None, Modifiers::none());
     h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, shortcut_mods()) });
@@ -128,15 +128,15 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(&path).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let full =
         |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.viewer.panes()[0].full == want).then_some(())).is_some();
     assert!(full(&mut h, (80, 40)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (40, 80)), "turned a quarter");
-    let db = h.read(|r| r.saver.db_path().clone());
+    let db = h.read(|r| r.base.saver.db_path().clone());
     let kept = || crate::db::turns(&crate::db::open(&db).unwrap()).unwrap().get(&path).copied();
     // Written by the one writer of marks, a moment later.
     let kept_is = |h: &mut Harness, want: Option<u8>| h.wait_for(|_| (kept() == want).then_some(())).is_some();
@@ -241,7 +241,7 @@ fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     h.keys("space escape");
     h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
     h.keys("enter");
-    assert!(h.read(|r| r.screen == Screen::Split && r.viewer.panes()[0].slideshow));
+    assert!(h.read(|r| r.base.screen == Screen::Split && r.viewer.panes()[0].slideshow));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), was);
     h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
@@ -286,7 +286,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
         cx.notify();
     });
     let (x, y, w, ph) = h.read(|r| r.viewer.panes()[1].rect);
-    let at = point(px(x + w / 2.0), px(h.read(|r| r.window.titlebar_h()) + y + ph * 0.6));
+    let at = point(px(x + w / 2.0), px(h.read(|r| r.base.window.titlebar_h()) + y + ph * 0.6));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.focused()), 1);
@@ -302,7 +302,7 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let width = h.cx.update(|window, _| f32::from(window.viewport_size().width));
-    let y = h.read(|r| r.window.titlebar_h()) + 30.0;
+    let y = h.read(|r| r.base.window.titlebar_h()) + 30.0;
     h.cx.simulate_mouse_move(point(px(width / 2.0), px(y)), None, Modifiers::none());
     let at = |h: &mut Harness, open: fn(&Rosier) -> bool| {
         (0..60)
@@ -347,8 +347,8 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&movie)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
@@ -458,7 +458,7 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
-    let top = h.read(|r| r.window.titlebar_h());
+    let top = h.read(|r| r.base.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
@@ -466,13 +466,13 @@ fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     let shown = h.update(|r, cx| {
         let p = &mut r.viewer.panes_mut()[0];
         let shown = std::mem::replace(&mut p.state_mut().shown_gen, 0);
-        r.update_loupe(cx);
+        r.viewer.update_loupe(&mut r.base, cx);
         assert!(r.viewer.loupe().as_ref().is_some_and(|l| l.shown.is_none()), "held, and nothing old is shown");
         shown
     });
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].state_mut().shown_gen = shown;
-        r.update_loupe(cx);
+        r.viewer.update_loupe(&mut r.base, cx);
     });
     assert!(h.loupe_done(), "back with the picture");
 }
@@ -570,7 +570,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
         std::fs::copy(from, dir.join(name)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     use rosier_media::sphere::Cover;
     for paused in [false, true] {
         for (name, cover) in [
@@ -580,7 +580,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             ("flat_180_LR.webm", Some(Cover::Half)),
         ] {
             let path = dir.join(name);
-            let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+            let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
             h.update(|r, cx| {
                 // Again and again: on a slow computer the two seconds were
                 // over first, and the next video took the pane.
@@ -702,17 +702,20 @@ fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
 #[gpui::test]
 fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
-    let n = h.read(|r| r.lib.entries().len());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let n = h.read(|r| r.base.lib.entries().len());
     let other = h._dir.0.join("Other");
     for i in 0..4 {
         picture(&other.join(format!("other_{i}.png")), 30, 30, i);
     }
     h.update(|r, cx| r.folders_picked(vec![other], cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.is_reading()).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
+    );
     h.update(|r, cx| {
-        let theirs =
-            |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
+        let theirs = |r: &Rosier| {
+            (0..n + 4).filter(|&i| !r.base.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>()
+        };
         for i in theirs(r) {
             r.toggle_favorite(nr(i), cx);
             r.set_rating(nr(i), 4, cx);
@@ -722,18 +725,22 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     h.settle();
     // One of them is gone from the list before the folder is.
     std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 3 && !r.ingest.is_reading()).then_some(())).is_some());
-    let id = h.read(|r| r.lib.sources().iter().find(|s| s.path != src).unwrap().id);
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(
+        h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.base.ingest.is_reading()).then_some(())).is_some()
+    );
+    let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path != src).unwrap().id);
     h.update(|r, cx| r.remove_source(id, cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n && !r.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == n && !r.base.ingest.is_reading()).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
     }
-    h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.is_reading()).then_some(())).is_some());
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(
+        h.wait_for(|r| (r.base.lib.entries().len() == n + 4 && !r.base.ingest.is_reading()).then_some(())).is_some()
+    );
     for i in 0..n + 4 {
-        let marks = h.read(|r| (r.lib.is_favorite(nr(i)), r.lib.rating(nr(i)), r.lib.is_hidden(nr(i))));
+        let marks = h.read(|r| (r.base.lib.is_favorite(nr(i)), r.base.lib.rating(nr(i)), r.base.lib.is_hidden(nr(i))));
         assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
     }
 }
@@ -742,21 +749,21 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (source, item) = h.read(|r| (r.lib.sources()[0].id, r.lib.entries()[nr(0)].id));
-    let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
+    let (source, item) = h.read(|r| (r.base.lib.sources()[0].id, r.base.lib.entries()[nr(0)].id));
+    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
-        r.saver.places_mut().insert(item, crate::db::Watch::default());
+        r.base.saver.places_mut().insert(item, crate::db::Watch::default());
         r.remove_source(source, cx);
     });
-    assert!(h.wait_for(|r| r.ingest.note().map(|_| ())).is_some(), "the failure is said");
-    assert!(h.read(|r| r.saver.places().contains_key(&item)));
+    assert!(h.wait_for(|r| r.base.ingest.note().map(|_| ())).is_some(), "the failure is said");
+    assert!(h.read(|r| r.base.saver.places().contains_key(&item)));
 }
 
 #[gpui::test]
 fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
+    let first = h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
@@ -782,11 +789,11 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let last_png = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_2.png")).unwrap());
+    let last_png = h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("pngs/shot_2.png")).unwrap());
     let after = h.read(|r| r.browser.shown()[r.browser.shown().iter().position(|&i| i == last_png).unwrap() + 1]);
     assert_ne!(
-        h.read(|r| r.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
-        h.read(|r| r.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        h.read(|r| r.base.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
+        h.read(|r| r.base.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
         "the tile after is in another folder"
     );
     h.update(|r, _| r.browser.select(last_png));
@@ -814,9 +821,9 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
         })
     };
     assert!((drawn(&mut h) - 32.0).abs() < 0.5, "{}", drawn(&mut h));
-    h.update(|r, cx| r.zoom_pane(0, 1.0 / 1.15, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.0 / 1.15, (0.0, 0.0), cx));
     assert!((drawn(&mut h) - 32.0).abs() < 0.5, "the wheel makes it no smaller");
-    h.update(|r, cx| r.zoom_pane(0, 1.15, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.15, (0.0, 0.0), cx));
     assert!(drawn(&mut h) > 33.0);
     h.keys("0");
     assert_eq!(h.read(|r| r.viewer.panes()[0].zoom), 1.0);
@@ -837,8 +844,8 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     });
     img.save(dir.join("half.png")).unwrap();
     let path = dir.join("half.png").canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.panes()[0].tones.is_none()), "worked out only when asked for");
@@ -853,15 +860,21 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     let at = |x: usize| &bytes[x * 4..x * 4 + 4];
     assert_eq!(at(1)[3], 255, "the white half is marked");
     assert_eq!(at(w - 2)[3], 0, "the gray half is not");
-    assert!(h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "drawn over the picture");
+    assert!(
+        h.read(|r| r.viewer.pane_layers(&r.base, 0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))),
+        "drawn over the picture"
+    );
     h.keys("o");
-    assert!(!h.read(|r| r.pane_layers(0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))), "and taken away");
+    assert!(
+        !h.read(|r| r.viewer.pane_layers(&r.base, 0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))),
+        "and taken away"
+    );
     assert!(h.read(|r| r.viewer.panes()[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
     // On and off again before the overlay is made: it is not kept.
     h.update(|r, _| r.viewer.panes_mut()[0].state_mut().tones = None);
     h.update(|r, cx| {
         r.viewer.toggle_clipping(cx);
-        r.refresh_tones(cx);
+        r.viewer.refresh_tones(&r.base.lib, &r.base.settings, cx);
         r.viewer.toggle_clipping(cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes()[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
@@ -879,8 +892,8 @@ fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/anim/big.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let frames = h.wait_for(|r| r.viewer.panes()[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
     assert_eq!(frames, Some(4));
@@ -899,11 +912,11 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     // The library keeps canonical paths (/private/var on macOS), and the
     // rescan runs in the background.
     let path = path.canonicalize().unwrap();
-    let found = h.wait_for(|r| r.lib.find(&path));
+    let found = h.wait_for(|r| r.base.lib.find(&path));
     let i = found.expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -964,7 +977,7 @@ fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext
     let mut h = Harness::open(cx, true);
     h.keys("right right enter");
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (40.0, -20.0), cx));
     let view = h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].pan));
     assert!(view.0 > 2.9, "{view:?}");
     // Unlocked: the next picture starts fitted.
@@ -972,7 +985,7 @@ fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].pan)), (1.0, (0.0, 0.0)));
     // Locked: zoom and pan stay, and the picture is decoded sharp enough.
-    h.update(|r, cx| r.zoom_pane(0, 3.0, (40.0, -20.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (40.0, -20.0), cx));
     h.keys("z right");
     assert!(h.read(|r| r.viewer.panes()[0].lock_view));
     assert!(h.wait_frame(0));
@@ -999,13 +1012,13 @@ fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
     .save(&path)
     .unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     // Fitted, it stays smooth; zoomed in, it is enlarged without smoothing.
     assert!(!h.read(|r| r.viewer.panes()[0].enlarged()));
-    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.5, (0.0, 0.0), cx));
     assert!(h.read(|r| r.viewer.panes()[0].enlarged()));
     let cut = h.wait_for(|r| {
         r.viewer.panes()[0].sharp.cut.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec)))
@@ -1033,8 +1046,8 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     .save(&path)
     .unwrap();
     let path = path.canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path));
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path));
     h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.panes()[0].sharp.cut.is_none()), "fitted: the whole view is enough");
@@ -1097,7 +1110,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
         p.state_mut().fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         // Fitted: the cut-out is no longer wanted.
-        r.update_detail(0, cx);
+        r.viewer.update_detail(&mut r.base, 0, cx);
         r.viewer.end_fades(cx);
         (detail.id, faded.id)
     });
@@ -1222,7 +1235,9 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let named = |h: &mut Harness| (h.read(|r| r.title().map(|(name, _)| name)), h.read(|r| r.window.name().clone()));
+    let named = |h: &mut Harness| {
+        (h.read(|r| r.viewer.title(&r.base).map(|(name, _)| name)), h.read(|r| r.base.window.name().clone()))
+    };
     assert_eq!(named(&mut h), (None, "Rosier".into()), "the library");
     open_named(&mut h, "img_0.jpg");
     h.keys("2");
@@ -1248,8 +1263,8 @@ fn open_gif(h: &mut Harness, frames: u8, cs: u16) {
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, rosier_media::anim::tests::gif(frames, 40, 20, cs)).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].animation().map(|_| ())).is_some());
 }
@@ -1403,7 +1418,7 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
         r.play_in_pane(1, b, cx);
         r.play_in_pane(0, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.mark_target(&r.lib, 0).and(r.viewer.mark_target(&r.lib, 1))).is_some());
+    assert!(h.wait_for(|r| r.viewer.mark_target(&r.base.lib, 0).and(r.viewer.mark_target(&r.base.lib, 1))).is_some());
     h.keys("i");
     h.update(|r, _| r.set_focus(0));
     let behind = |h: &mut Harness| {
@@ -1419,7 +1434,7 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
         })
     };
     let before = behind(&mut h);
-    let path = h.read(|r| rosier_media::media::shown(r.lib.path(b).unwrap()));
+    let path = h.read(|r| rosier_media::media::shown(r.base.lib.path(b).unwrap()));
     let name = std::path::Path::new(&path).file_name().unwrap().to_string_lossy().into_owned();
     for (line, text) in [("info-path-1", path), ("info-name-1", name)] {
         let at = crate::ui::drawn_bounds(line).unwrap().center();
@@ -1555,7 +1570,7 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     let file = dir.0.join("Pictures/large.png");
     picture(&file, 5000, 3000, 7);
     let mut h = Harness::open_in(cx, dir, vec![file.parent().unwrap().to_path_buf()]);
-    let i = h.wait_for(|r| r.lib.entries().nth(0)).unwrap();
+    let i = h.wait_for(|r| r.base.lib.entries().nth(0)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let sharp = |r: &Rosier| {
         let p = &r.viewer.panes()[0];
@@ -1584,7 +1599,8 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
     // Before anything is decoded for a larger one.
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && r.lib.entries().len() == 2).then_some(()))
+        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading() && r.base.lib.entries().len() == 2)
+            .then_some(()))
             .is_some()
     );
     h.keys("home enter");
@@ -1616,12 +1632,13 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading() && !r.lib.entries().is_empty()).then_some(()))
+        h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading() && !r.base.lib.entries().is_empty())
+            .then_some(()))
             .is_some()
     );
     h.keys("home enter");
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.zoom_pane(0, 1.5, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.5, (0.0, 0.0), cx));
     let full = |r: &Rosier| r.viewer.panes()[0].sharp.whole.is_some() || r.viewer.panes()[0].sharp.loading.is_some();
     assert!(!h.read(full), "both are read");
     let long = |r: &Rosier| r.viewer.panes()[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
@@ -1629,7 +1646,7 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(full) && h.read(|r| r.viewer.panes()[0].sharp.cut.is_none()));
     // Four of the screen's pixels for each of its own.
-    h.update(|r, cx| r.zoom_pane(0, 6.0, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 6.0, (0.0, 0.0), cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].sharp.cut.as_ref().map(|_| ())).is_some());
 }
 
@@ -1664,10 +1681,10 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
-        let i = h.read(|r| r.lib.find(&path).unwrap());
+        assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
+        let i = h.read(|r| r.base.lib.find(&path).unwrap());
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.settle();
     };
@@ -1695,7 +1712,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, cx| {
         r.turn_picture(0, rosier_media::turn::MIRROR, cx);
-        r.viewer.toggle_gray(&r.lib, 0, cx);
+        r.viewer.toggle_gray(&r.base.lib, 0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
     assert!(h.read(|r| r.shell.pane_menu().is_some()
@@ -1727,7 +1744,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
         let i = r.viewer.panes()[0].items[1];
         r.play_in_pane(1, i, cx);
         r.viewer.set_sync_settings(true);
-        r.viewer.toggle_gray(&r.lib, 0, cx);
+        r.viewer.toggle_gray(&r.base.lib, 0, cx);
     });
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes().iter().map(|p| p.gray.is_some()).collect::<Vec<_>>()), [true, false]);
@@ -1743,8 +1760,8 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
-    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let i = h.read(|r| r.base.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let keystroke = gpui::Keystroke::parse("shift-h").unwrap();
@@ -1766,11 +1783,12 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     image::RgbImage::from_pixel(80, 40, image::Rgb([200, 30, 30])).save(dir.join("b.png")).unwrap();
     std::fs::write(dir.join("a.png"), b"no picture").unwrap();
     let dir = dir.canonicalize().unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let (a, b) = h.wait_for(|r| Some((r.lib.find(&dir.join("b.png"))?, r.lib.find(&dir.join("a.png"))?))).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let (a, b) =
+        h.wait_for(|r| Some((r.base.lib.find(&dir.join("b.png"))?, r.base.lib.find(&dir.join("a.png"))?))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    h.update(|r, cx| r.viewer.toggle_gray(&r.lib, 0, cx));
+    h.update(|r, cx| r.viewer.toggle_gray(&r.base.lib, 0, cx));
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].error.is_some().then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes()[0].gray.is_none()
@@ -1785,7 +1803,7 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     assert_eq!(last, a);
     h.update(|r, cx| {
-        r.viewer.toggle_gray(&r.lib, 0, cx);
+        r.viewer.toggle_gray(&r.base.lib, 0, cx);
         r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
@@ -1799,12 +1817,12 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
+    let i = h.read(|r| r.base.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
-    let top = h.read(|r| r.window.titlebar_h());
+    let top = h.read(|r| r.base.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
@@ -1815,7 +1833,7 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     let before = h.loupe_line();
     let full = h.read(|r| r.viewer.panes()[0].full);
     picture(&path, full.0, full.1, 251);
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     let changed = (0..300).any(|_| {
         std::thread::sleep(Duration::from_millis(10));
         h.update(|r, cx| r.tick(cx));
@@ -1830,10 +1848,10 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("zoomed.png"));
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("zoomed.png"));
     image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let later = |h: &mut Harness| {
@@ -1862,8 +1880,8 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
-    let i = h.read(|r| r.lib.find(&path).unwrap());
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_1.jpg"));
+    let i = h.read(|r| r.base.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let shape =
@@ -1872,7 +1890,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     assert_ne!(was.width, was.height);
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].clear_ready();
-        r.viewer.press_picture(&r.lib, i, cx);
+        r.viewer.press_picture(&r.base.lib, i, cx);
     });
     h.settle();
     h.update(|r, cx| r.turn_picture(0, 1, cx));
@@ -1885,7 +1903,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.lib.sources()[0].path.join("round"));
+    let dir = h.read(|r| r.base.lib.sources()[0].path.join("round"));
     let wide = dir.join("a.jpg");
     picture(&wide, 400, 200, 1);
     picture(&dir.join("b.jpg"), 40, 40, 1);
@@ -1894,8 +1912,8 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     let len = u16::try_from(told.len() + 2).unwrap().to_be_bytes();
     bytes.splice(2..2, [&[0xff, 0xe1][..], &len, told].concat());
     std::fs::write(&wide, bytes).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&wide).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&wide).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let round = |r: &Rosier| r.viewer.panes()[0].around.mode.is_some().then_some(());
     assert!(h.wait_for(round).is_some(), "it is no panorama");

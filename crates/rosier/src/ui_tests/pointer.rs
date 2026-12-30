@@ -28,7 +28,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
 
 /// Moves the pointer over pane `ix`, which brings up its bars.
 pub(super) fn over_pane(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes()[ix].rect, r.window.titlebar_h()));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes()[ix].rect, r.base.window.titlebar_h()));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -54,11 +54,11 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter 2");
     assert!(h.wait_frame(0));
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     let (notes, dropped) = (src.join("notes.txt"), src.join("trip/img_4.jpg"));
     std::fs::write(&notes, b"not a picture").unwrap();
     let kept = h.read(|r| r.viewer.panes()[0].current());
-    let (rect, top) = h.read(|r| (r.viewer.panes()[1].rect, r.window.titlebar_h()));
+    let (rect, top) = h.read(|r| (r.viewer.panes()[1].rect, r.base.window.titlebar_h()));
     h.update(|r, _| r.set_focus(0));
     // The last thing done in the window was a key. What is no picture is
     // passed over, and the first that is one opens.
@@ -67,7 +67,7 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     h.cx.simulate_event(gpui::FileDropEvent::Entered { position, paths: gpui::ExternalPaths(paths.into()) });
     h.settle();
     h.cx.simulate_event(gpui::FileDropEvent::Submit { position });
-    let shows = |r: &Rosier| r.viewer.panes()[1].current().and_then(|i| r.lib.path(i)) == Some(dropped.as_path());
+    let shows = |r: &Rosier| r.viewer.panes()[1].current().and_then(|i| r.base.lib.path(i)) == Some(dropped.as_path());
     assert!(h.wait_for(|r| shows(r).then_some(())).is_some(), "in the pane it was dropped on");
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), kept, "the other keeps its file");
 }
@@ -82,13 +82,13 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     assert!(h.cx.did_prompt_for_paths(), "Enter with no folder yet picks one");
     h.cx.simulate_path_prompt_response(|_| None);
     h.settle();
-    assert_eq!(h.read(|r| (r.screen, r.ingest.picked_folders().len())), (Screen::Onboarding, 0), "cancelled");
-    h.update(|r, cx| r.dropped(&[src.clone(), other.clone()], None, cx));
+    assert_eq!(h.read(|r| (r.base.screen, r.base.ingest.picked_folders().len())), (Screen::Onboarding, 0), "cancelled");
+    h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.clone(), other.clone()], None, cx));
     h.settle();
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![other]);
+    assert_eq!(h.read(|r| r.base.ingest.picked_folders().to_vec()), vec![other]);
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| (r.screen, r.ingest.picked_folders().len())), (Screen::Onboarding, 0));
+    assert_eq!(h.read(|r| (r.base.screen, r.base.ingest.picked_folders().len())), (Screen::Onboarding, 0));
 }
 
 /// The × of a library folder asks first. Beside the card, or with Cancel,
@@ -96,8 +96,8 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
-    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources().len(), r.shell.asks_to_remove()));
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let sources = |h: &mut Harness| h.read(|r| (r.base.lib.sources().len(), r.shell.asks_to_remove()));
     h.click("side-remove-0");
     assert_eq!(sources(&mut h), (1, true), "it asks");
     h.click("remove-source-cancel");
@@ -108,13 +108,13 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     h.cx.simulate_click(card, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, true), "a click on the card keeps it open");
-    let beside = h.read(|r| point(px(8.0), px(r.window.titlebar_h() + 8.0)));
+    let beside = h.read(|r| point(px(8.0), px(r.base.window.titlebar_h() + 8.0)));
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, false), "a click beside it closes it");
     h.click("side-remove-0");
     h.click("remove-source-confirm");
-    assert!(h.wait_for(|r| r.lib.sources().is_empty().then_some(())).is_some(), "removed");
+    assert!(h.wait_for(|r| r.base.lib.sources().is_empty().then_some(())).is_some(), "removed");
     assert!(src.join("trip/img_0.jpg").is_file(), "the files stay");
 }
 
@@ -232,7 +232,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     }
     h.keys("escape");
     assert!(!full_screen(&mut h));
-    assert_eq!(h.read(|r| (r.screen, r.viewer.panes()[0].current())), (Screen::Split, shown));
+    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes()[0].current())), (Screen::Split, shown));
 }
 
 /// Presses `key` and holds it until it repeated three times.
@@ -258,9 +258,9 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let favorites = h.read(|r| r.lib.favorites().len());
+    let favorites = h.read(|r| r.base.lib.favorites().len());
     hold(&mut h, "f");
-    assert_eq!(h.read(|r| r.lib.favorites().len()), favorites + 1);
+    assert_eq!(h.read(|r| r.base.lib.favorites().len()), favorites + 1);
     let muted = h.read(|r| r.viewer.panes()[0].muted);
     hold(&mut h, "m");
     assert_ne!(h.read(|r| r.viewer.panes()[0].muted), muted);
@@ -321,15 +321,15 @@ fn the_first_enter_or_rating_picks_a_tile_in_view(cx: &mut TestAppContext) {
         });
         h.settle();
         h.keys(key);
-        assert_eq!(h.read(|r| r.screen), Screen::Browse, "{key}: nothing opened");
+        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{key}: nothing opened");
         let now = h.read(|r| r.browser.selected());
         assert_ne!(now, first, "{key}: one in view");
         h.keys(key);
         if key == "enter" {
-            assert_eq!(h.read(|r| (r.screen, r.viewer.panes()[0].current())), (Screen::Split, now));
+            assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes()[0].current())), (Screen::Split, now));
             h.keys("escape");
         } else {
-            let stars = |h: &mut Harness, i: Option<EntryIx>| h.read(|r| r.lib.rating(i.unwrap()));
+            let stars = |h: &mut Harness, i: Option<EntryIx>| h.read(|r| r.base.lib.rating(i.unwrap()));
             assert_eq!((stars(&mut h, now), stars(&mut h, first)), (1, 0));
         }
     }
@@ -393,7 +393,7 @@ fn an_input_method_edits_after_a_letter_of_two_units(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     let (trip, day) = (src.join("trip"), src.join("trip/day2"));
     h.update(|r, cx| r.set_scope(Scope::Folder(day), cx));
     h.settle();
@@ -432,11 +432,14 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
     };
     for on in [true, false] {
         button(&mut h, format!("tile-fav-{i}"));
-        assert_eq!(h.read(|r| (r.lib.is_favorite(i), r.browser.selected(), r.screen)), (on, Some(i), Screen::Browse));
+        assert_eq!(
+            h.read(|r| (r.base.lib.is_favorite(i), r.browser.selected(), r.base.screen)),
+            (on, Some(i), Screen::Browse)
+        );
     }
     for on in [true, false] {
         button(&mut h, format!("tile-hide-{i}"));
-        assert_eq!(h.read(|r| (r.lib.is_hidden(i), r.screen)), (on, Screen::Browse));
+        assert_eq!(h.read(|r| (r.base.lib.is_hidden(i), r.base.screen)), (on, Screen::Browse));
     }
 }
 
@@ -470,12 +473,13 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
 fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let all: Vec<_> = r.lib.entries().numbers().collect();
+        let all: Vec<_> = r.base.lib.entries().numbers().collect();
         r.set_ratings(&all, 4, cx);
         r.set_scope(Scope::Rated, cx);
         r.browser.start_on(r.browser.shown().first().copied());
     });
-    let rated = |h: &mut Harness| h.read(|r| r.lib.entries().numbers().filter(|&i| r.lib.rating(i) > 0).count());
+    let rated =
+        |h: &mut Harness| h.read(|r| r.base.lib.entries().numbers().filter(|&i| r.base.lib.rating(i) > 0).count());
     let before = rated(&mut h);
     hold(&mut h, "ctrl-0");
     assert_eq!(rated(&mut h), before - 1);
@@ -492,5 +496,5 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.shell.pane_menu().is_none(), r.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.pane_menu().is_none(), r.base.screen)), (true, Screen::Split));
 }

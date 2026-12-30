@@ -217,7 +217,7 @@ impl BoardView {
         if !over || r.boards.board.locked || self.drag.is_some() {
             return None;
         }
-        let (page, pages, rtl) = r.boards.board_book(&r.lib, &r.settings, id)?;
+        let (page, pages, rtl) = r.boards.board_book(&r.base.lib, &r.base.settings, id)?;
         if self.covered(id, (x + w / 2.0 - 60.0, y + h - 36.0, 120.0, 28.0), cx) {
             return None;
         }
@@ -270,7 +270,7 @@ impl BoardView {
                 .child(icon(ic, side * 0.5, gpui::white()))
         };
         let toggle = cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _, cx| {
-            this.rosier.update(cx, |r, cx| r.play_on_board(id, cx));
+            this.rosier.update(cx, |r, cx| r.boards.play_on_board(&mut r.base, id, cx));
         });
         let Some(play) = play.filter(|p| !p.paused) else {
             let side = (w.min(h) * 0.4).clamp(24.0, 52.0);
@@ -368,13 +368,13 @@ impl BoardView {
         cx: &Context<Self>,
     ) -> AnyElement {
         let says = match shows {
-            _ if hidden => self.rosier.read(cx).kept_off_board(source),
+            _ if hidden => self.rosier.read(cx).boards.kept_off_board(&self.rosier.read(cx).base, source),
             Shows::Missing => Some("board.missing"),
             Shows::Another => Some("board.another"),
             Shows::Broken => Some("board.unreadable"),
             Shows::Nothing | Shows::Picture => None,
         };
-        let name = self.rosier.read(cx).file_name_of(&source.path);
+        let name = self.rosier.read(cx).base.names().file_name_of(&source.path);
         let base = div().absolute().top_0().left_0().w(px(w)).h(px(h)).overflow_hidden();
         let Some(says) = says.filter(|_| w > 90.0 && h > 50.0) else { return base.into_any_element() };
         let (id, path) = (i.id, source.path.clone());
@@ -447,7 +447,7 @@ impl BoardView {
     pub(super) fn closer(&self, id: u64, plane: (f32, f32), cx: &Context<Self>) -> Div {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let shown = b.board.item(id).filter(|_| r.can_look_at(id)).map(|i| {
+        let shown = b.board.item(id).filter(|_| r.boards.can_look_at(&r.base, id)).map(|i| {
             let s = (plane.0 / i.w).min(plane.1 / i.h);
             let (w, h) = (i.w * s, i.h * s);
             let still = b.pictures.get(&id).and_then(|p| p.image.as_ref());
@@ -505,7 +505,7 @@ impl BoardView {
                         |this, _, cx| this.look_on(true, cx),
                         cx,
                     ))
-                    .when(r.plays_on_board(id), |d| {
+                    .when(r.boards.plays_on_board(&r.base, id), |d| {
                         let play = r.boards.board_play(id);
                         let on = play.is_some_and(|p| !p.paused);
                         d.child(self.tool(

@@ -19,7 +19,7 @@ impl crate::ingest::Ingest {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
         if self.saver.private() || self.ingest.in_private_source(&self.lib, path) {
@@ -28,7 +28,9 @@ impl Rosier {
             path.display().to_string()
         }
     }
+}
 
+impl crate::browser::Browser {
     /// Forgets the folders a drop added in private mode (see `dropped`), as
     /// rosier quits.
     ///
@@ -38,16 +40,16 @@ impl Rosier {
     ///
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
-    pub(crate) fn forget_private_sources(&mut self) {
-        let any = !self.ingest.private_files.added().is_empty() || !self.browser.private_tags().is_empty();
-        if any && self.ingest.private_files.forget() {
-            self.saver.order(Order::ForgetPrivate(
-                self.ingest.private_files.added().to_vec(),
-                self.browser.private_tags().to_vec(),
-            ));
+    pub(crate) fn forget_private_sources(&mut self, base: &mut crate::app::Base) {
+        let any = !base.ingest.private_files.added().is_empty() || !self.private_tags().is_empty();
+        if any && base.ingest.private_files.forget() {
+            base.saver
+                .order(Order::ForgetPrivate(base.ingest.private_files.added().to_vec(), self.private_tags().to_vec()));
         }
     }
+}
 
+impl Rosier {
     pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -65,15 +67,16 @@ impl Rosier {
     }
 
     pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if self.screen == Screen::Onboarding {
+        if self.base.screen == Screen::Onboarding {
             for p in paths {
-                if !self.ingest.pending_sources.contains(&p) {
-                    self.ingest.pending_sources.push(p);
+                if !self.base.ingest.pending_sources.contains(&p) {
+                    self.base.ingest.pending_sources.push(p);
                 }
             }
             cx.notify();
         } else {
-            self.ingest
+            self.base
+                .ingest
                 .private_files
                 .keep(paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect());
             self.load_library(paths, cx);
@@ -82,8 +85,8 @@ impl Rosier {
 
     /// Onboarding: register the picked folders and start indexing.
     pub(crate) fn finish_folder_step(&mut self, cx: &mut Context<Self>) {
-        let add = std::mem::take(&mut self.ingest.pending_sources);
-        if self.window.registers_app() && desktop::supported() {
+        let add = std::mem::take(&mut self.base.ingest.pending_sources);
+        if self.base.window.registers_app() && desktop::supported() {
             // Off the UI thread: Windows starts PowerShell for the shortcut.
             std::thread::spawn(|| {
                 if let Err(e) = desktop::install() {
@@ -92,7 +95,7 @@ impl Rosier {
             });
         }
         // Reading is quick; the library fills in as it goes.
-        self.screen = Screen::Browse;
+        self.base.screen = Screen::Browse;
         self.viewer.leave_bar();
         self.load_library(add, cx);
         cx.notify();
@@ -100,25 +103,25 @@ impl Rosier {
 
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(src) = self.lib.source(id)
+        if let Some(src) = self.base.lib.source(id)
             && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
         }
-        let dir = self.lib.source(id).map(|s| s.path.clone());
+        let dir = self.base.lib.source(id).map(|s| s.path.clone());
         let dir_asked = dir.clone();
         let gone = move |this: &mut Self, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
-            this.lib.source_removed(&ids);
+            this.base.lib.source_removed(&ids);
             if let Some(dir) = &dir {
-                this.forget_recent_under(dir);
-                if this.ingest.private_files.added().contains(dir) {
+                this.base.forget_recent_under(dir);
+                if this.base.ingest.private_files.added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }
-                this.ingest.private_files.retain_kept(|k| !k.starts_with(dir));
+                this.base.ingest.private_files.retain_kept(|k| !k.starts_with(dir));
             }
-            this.saver.forget_files(&ids);
+            this.base.saver.forget_files(&ids);
         };
         // Another rosier may have taken it out, and added one that has its number.
         let same = move |s: &db::Source| s.id == id && dir_asked.as_ref() == Some(&s.path);

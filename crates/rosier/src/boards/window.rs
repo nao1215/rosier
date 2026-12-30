@@ -1,7 +1,7 @@
 //! Where the board is: beside the library, in a window of its own, or away.
 
 use super::*;
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::session::BoardSide;
 
 /// How long the board's window stays black as rosier locks, before it closes.
@@ -78,6 +78,13 @@ impl crate::window::MainWindow {
     }
 }
 
+impl crate::boards::Boards {
+    /// Whether the board is on screen. The viewer covers the one beside the library.
+    pub(crate) fn board_seen(&self, base: &Base) -> bool {
+        self.window.is_some() || self.dock.is_some() && base.screen == Screen::Browse
+    }
+}
+
 impl Rosier {
     /// Where the board is, for the next start. First the place of its window, while that is open.
     pub(crate) fn board_places(&self) -> (Option<[i32; 4]>, BoardSide) {
@@ -101,11 +108,11 @@ impl Rosier {
         }
         // On the first screen there is nothing to put on one, unless it was open
         // before.
-        let no_library = self.lib.sources().is_empty() && self.screen == Screen::Onboarding;
+        let no_library = self.base.lib.sources().is_empty() && self.base.screen == Screen::Onboarding;
         if no_library && self.boards.place.is_none() {
             return;
         }
-        self.have_board();
+        self.boards.have_board(&mut self.base);
         if self.boards.unread == Some(ELSEWHERE) {
             return self.board_note(ELSEWHERE, cx);
         }
@@ -120,7 +127,7 @@ impl Rosier {
         }
         self.boards.opening = true;
         let (me, at, above) = (cx.entity(), self.boards.place, !self.boards.unpinned);
-        let main = self.window.main();
+        let main = self.base.window.main();
         cx.defer(move |app| {
             let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
             let opening = ui::open(me.clone(), at, beside, above, app);
@@ -164,10 +171,10 @@ impl Rosier {
     pub(crate) fn toggle_board(&mut self, cx: &mut Context<Self>) {
         if self.boards.apart || self.boards.dock.is_none() {
             self.bring_board(cx);
-        } else if self.screen == Screen::Browse {
+        } else if self.base.screen == Screen::Browse {
             return self.close_dock(cx);
         }
-        if self.boards.dock.is_some() && self.screen == Screen::Split {
+        if self.boards.dock.is_some() && self.base.screen == Screen::Split {
             self.go_browse(None, cx);
         }
     }
@@ -203,10 +210,10 @@ impl Rosier {
         (self.boards.apart, self.boards.homing, self.boards.to_front) = (apart, false, apart);
         self.open_board(cx);
         if !apart {
-            if self.screen == Screen::Split {
+            if self.base.screen == Screen::Split {
                 self.go_browse(None, cx);
             }
-            self.window.to_front(cx);
+            self.base.window.to_front(cx);
         }
     }
 
@@ -263,11 +270,6 @@ impl Rosier {
         } else if !self.shell.board_comes_back() {
             self.open_board(cx);
         }
-    }
-
-    /// Whether the board is on screen. The viewer covers the one beside the library.
-    pub(crate) fn board_seen(&self) -> bool {
-        self.boards.window.is_some() || self.boards.dock.is_some() && self.screen == Screen::Browse
     }
 
     /// Closes the window as rosier locks. It opens again where it was with the

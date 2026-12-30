@@ -64,26 +64,26 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Takes note of where each video is now, as the next tick would. For
     /// leaving the player, quitting or the save on the timer, which cannot wait
     /// for that tick.
-    pub(crate) fn note_video_places(&mut self) {
-        if self.saver.private() {
+    pub(crate) fn note_video_places(&mut self, base: &mut crate::app::Base) {
+        if base.saver.private() {
             return;
         }
         let now = now_secs();
-        for ix in 0..self.viewer.panes.len() {
-            self.note_video_place(ix, now);
+        for ix in 0..self.panes.len() {
+            self.note_video_place(base, ix, now);
         }
-        self.note_book_pages(now);
+        self.note_book_pages(base, now);
     }
 
     /// Takes note of where the video in pane `ix` is now.
-    pub(crate) fn note_video_place(&mut self, ix: usize, now: i64) {
-        let Some(p) = self.viewer.panes.get_mut(ix).filter(|_| !self.saver.private()) else { return };
+    pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
+        let Some(p) = self.panes.get_mut(ix).filter(|_| !base.saver.private()) else { return };
         let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
-        self.saver.note_video(&mut self.lib, p, (pos, dur), now);
+        base.saver.note_video(&mut base.lib, p, (pos, dur), now);
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -91,15 +91,15 @@ impl Rosier {
     ///
     /// A book counts only once its remembered page was applied, so that page is
     /// not lost before it shows.
-    pub(crate) fn note_book_pages(&mut self, now: i64) -> bool {
-        if self.saver.private() {
+    pub(crate) fn note_book_pages(&mut self, base: &mut crate::app::Base, now: i64) -> bool {
+        if base.saver.private() {
             return false;
         }
         let mut noted = false;
-        for ix in 0..self.viewer.panes.len() {
-            let p = &self.viewer.panes[ix];
+        for ix in 0..self.panes.len() {
+            let p = &self.panes[ix];
             let (Some(book), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed || p.opened_private || self.viewer.compared(&self.lib, ix).is_some() {
+            if !p.resumed || p.opened_private || self.compared(&base.lib, ix).is_some() {
                 continue;
             }
             let (b, n, page) = (book.entry, book.len(), p.page);
@@ -111,51 +111,53 @@ impl Rosier {
             // on the first half of a wide last page, the book's last page is
             // not read yet though it is the page shown.
             let read = if l.vertical {
-                self.strip_at_end(ix)
+                self.strip_at_end(&base.lib, ix)
             } else {
-                page >= book_last(l, n, &self.viewer.alone(&self.lib, ix))
+                page >= book_last(l, n, &self.alone(&base.lib, ix))
             };
             let (page, n, half) = (p.orig_page(page), p.orig_count(), p.book_at());
-            if self.saver.still_dropped(self.lib.entries().get(b).map(|e| e.id), half, 0.5) {
+            if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), half, 0.5) {
                 continue;
             }
-            let seen = self.viewer.panes[ix].stays_at_end(read);
+            let seen = self.panes[ix].stays_at_end(read);
             // Stepped back into from the next book, or opened there, it was not read to here.
             if read && seen {
                 continue;
             }
-            let finished = read && self.viewer.last_page_shows(&self.lib, ix);
-            if self.viewer.panes[ix].noted_mut().page.replace((page, read, finished)) == Some((page, read, finished)) {
+            let finished = read && self.last_page_shows(&base.lib, ix);
+            if self.panes[ix].noted_mut().page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
             }
-            if let Some((id, w)) = self.lib.record_page(b, page, n, read, finished, now) {
-                self.saver.note((id, w));
+            if let Some((id, w)) = base.lib.record_page(b, page, n, read, finished, now) {
+                base.saver.note((id, w));
                 noted = true;
             }
         }
         noted
     }
+}
 
+impl Rosier {
     /// Has the panes that go through the favorites take in `joining` and leave out what is none
     /// any more.
     pub(crate) fn panes_take_favorites(&mut self, joining: &[EntryIx], cx: &mut Context<Self>) {
         for &i in joining {
-            for aside in self.viewer.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
+            for aside in self.viewer.set_aside.values_mut().filter(|a| self.base.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
             }
         }
         for ix in 0..self.viewer.panes.len() {
             if self.viewer.panes[ix].source == Some(PaneSource::Favorites) {
-                let cur = self.current_path(&self.viewer.panes[ix]);
+                let cur = self.base.current_path(&self.viewer.panes[ix]);
                 // Opened from the grid, the pane keeps the grid's filter and
                 // order: a favorite taken out leaves it, one put back comes
                 // last, as it does in the favorites.
                 let kept = self.viewer.panes[ix].listed.then(|| {
                     let pane = &self.viewer.panes[ix];
                     let mut keep: Vec<EntryIx> =
-                        pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
+                        pane.items.iter().copied().filter(|&k| self.base.lib.is_favorite(k)).collect();
                     for &i in joining {
-                        if self.lib.fits(i, &pane.only) && !keep.contains(&i) {
+                        if self.base.lib.fits(i, &pane.only) && !keep.contains(&i) {
                             keep.push(i);
                         }
                     }
@@ -165,8 +167,8 @@ impl Rosier {
                 let way_back = pane.unshuffled.clone();
                 let random = way_back.as_ref().filter(|_| !pane.listed).map(|_| pane.items.clone());
                 let same = self.viewer.panes[ix].items.iter().map(|&i| (i, i)).collect();
-                let pair = self.viewer.pair_shown(&self.lib, ix);
-                if self.viewer.refresh_pane_items(&self.lib, ix, cur, None, kept, &same) {
+                let pair = self.viewer.pair_shown(&self.base.lib, ix);
+                if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
                     self.viewer.panes[ix].forget_shown();
                     self.load_current(ix, cx);
                 } else {

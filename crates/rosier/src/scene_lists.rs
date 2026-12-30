@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::library::{KindFilter, Scope};
 use crate::reel::Playing;
@@ -71,25 +71,25 @@ impl crate::scene_lists::Scenes {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// Lists the scenes anew, if the settings say so.
-    pub(super) fn list_scenes(&mut self) {
-        let lists = self.scene_lists();
-        let on = self.scenes.at.and_then(|k| self.scenes.lists.get(k)).map(|l| l.folder.clone());
-        self.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
-        self.scenes.lists = lists;
+    pub(super) fn list_scenes(&mut self, base: &mut crate::app::Base) {
+        let lists = self.scene_lists(base);
+        let on = base.scenes.at.and_then(|k| base.scenes.lists.get(k)).map(|l| l.folder.clone());
+        base.scenes.at = on.and_then(|folder| lists.iter().position(|l| l.folder == folder));
+        base.scenes.lists = lists;
     }
 
     /// The lists as they are now.
-    pub(crate) fn scene_lists(&self) -> Vec<Listed> {
-        let on = !self.saver.private() && matches!(self.browser.kind(), KindFilter::All | KindFilter::Videos);
-        let of_videos = if on { self.lib.scenes(self.settings.scenes) } else { Vec::new() };
+    pub(crate) fn scene_lists(&self, base: &Base) -> Vec<Listed> {
+        let on = !base.saver.private() && matches!(self.kind(), KindFilter::All | KindFilter::Videos);
+        let of_videos = if on { base.lib.scenes(base.settings.scenes) } else { Vec::new() };
         let mut lists: Vec<Listed> = Vec::new();
         let all: Vec<Scene> = of_videos.iter().flat_map(|(_, scenes)| scenes.iter().copied()).collect();
         // In the order of their paths, those of a folder are in a row, but for
         // the files after its subfolders.
         for (i, scenes) in of_videos {
-            let Some(dir) = self.lib.path(i).and_then(Path::parent) else { continue };
+            let Some(dir) = base.lib.path(i).and_then(Path::parent) else { continue };
             match lists.iter_mut().find(|l| l.folder.as_deref() == Some(dir)) {
                 Some(list) => list.scenes.extend(scenes),
                 None => lists.push(Listed { folder: Some(dir.to_path_buf()), face: scenes[0].item, scenes }),
@@ -111,18 +111,20 @@ impl Rosier {
         }
         lists
     }
+}
 
+impl Rosier {
     /// Has the sidebar go by the setting, which changed.
     pub(crate) fn scenes_switched(&mut self, cx: &mut Context<Self>) {
-        if self.settings.scenes == crate::prefs::ScenesOf::None && *self.browser.scope() == Scope::Scenes {
+        if self.base.settings.scenes == crate::prefs::ScenesOf::None && *self.browser.scope() == Scope::Scenes {
             self.set_scope(Scope::All, cx);
         }
-        self.count_narrowed();
+        self.browser.count_narrowed(&mut self.base);
     }
 
     /// Plays the scenes of `folder`, or of the whole library with None.
     pub(crate) fn open_scenes_of(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
-        if let Some(k) = self.scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
+        if let Some(k) = self.base.scenes.lists.iter().position(|l| l.folder.as_deref() == folder) {
             self.open_scenes(k, cx);
         }
     }
@@ -131,35 +133,35 @@ impl Rosier {
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
         self.browser.give_keys_to_tiles();
-        self.scenes.at = Some(k);
-        let Some(list) = self.scenes.lists.get(k) else { return };
-        let there = |s: &Scene| self.lib.find_id(s.item);
+        self.base.scenes.at = Some(k);
+        let Some(list) = self.base.scenes.lists.get(k) else { return };
+        let there = |s: &Scene| self.base.lib.find_id(s.item);
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
         let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
         videos.dedup();
-        debug_assert!(videos.iter().all(|&i| self.lib.entries()[i].kind == Kind::Video));
+        debug_assert!(videos.iter().all(|&i| self.base.lib.entries()[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };
-        let versions = videos.iter().map(|&i| &self.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
-        self.scenes.opening = Some(Playing::new(reel, versions));
+        let versions = videos.iter().map(|&i| &self.base.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
+        self.base.scenes.opening = Some(Playing::new(reel, versions));
         let ix = self.viewer.pane_to_fill();
         self.play_several(ix, videos, cx);
-        self.scenes.opening = None;
+        self.base.scenes.opening = None;
         cx.notify();
     }
 
     /// The keys of the lists of scenes. Whether `key` is one.
     pub(crate) fn scene_list_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let Some(last) = self.scenes.lists.len().checked_sub(1) else { return false };
-        if let ("enter", Some(at)) = (key, self.scenes.at) {
+        let Some(last) = self.base.scenes.lists.len().checked_sub(1) else { return false };
+        if let ("enter", Some(at)) = (key, self.base.scenes.at) {
             self.open_scenes(at, cx);
             return true;
         }
-        let to = crate::grid::step_in_tiles(key, self.scenes.at, self.scenes.cols, last);
+        let to = crate::grid::step_in_tiles(key, self.base.scenes.at, self.base.scenes.cols, last);
         if to.is_none() {
             return false;
         }
-        self.scenes.at = to;
-        self.scenes.at_moved = true;
+        self.base.scenes.at = to;
+        self.base.scenes.at_moved = true;
         true
     }
 }

@@ -17,7 +17,7 @@ impl BoardView {
         if self.writing.is_some() || self.docked && self.rosier.read(cx).shell.dialog_open() {
             return;
         }
-        let held = self.rosier.read(cx).input.repeats_now();
+        let held = self.rosier.read(cx).base.input.repeats_now();
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             // The library around it would take the same press for the one that unlocks.
@@ -113,8 +113,8 @@ impl BoardView {
         let b = &self.rosier.read(cx).boards;
         let ids = b.looking.map_or_else(|| b.picked_pictures(), |id| vec![id]);
         self.rosier.update(cx, |r, cx| {
-            for id in ids.into_iter().filter(|id| r.plays_on_board(*id)).collect::<Vec<_>>() {
-                r.play_on_board(id, cx);
+            for id in ids.into_iter().filter(|id| r.boards.plays_on_board(&r.base, *id)).collect::<Vec<_>>() {
+                r.boards.play_on_board(&mut r.base, id, cx);
             }
         });
     }

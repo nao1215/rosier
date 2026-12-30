@@ -33,45 +33,46 @@ impl Colors {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
     /// The folders the sidebar lists: the library folders and the folders
     /// in them.
     fn sidebar_folders(&self) -> impl Iterator<Item = &PathBuf> {
         self.lib.sources().iter().map(|s| &s.path).chain(self.lib.side_folders().iter().flatten().map(|f| &f.path))
     }
+}
 
+impl crate::browser::Browser {
     /// Reads the colors of every folder the sidebar lists.
-    fn read_folder_colors(&mut self, cx: &mut Context<Self>) {
-        let all = self.sidebar_folders().cloned().collect();
-        self.read_colors(all, cx);
+    fn read_folder_colors(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let all = base.sidebar_folders().cloned().collect();
+        self.read_colors(base, all, cx);
     }
 
     /// Reads the colors of the folders new to the sidebar, and forgets
     /// those of the folders that left it.
-    pub(crate) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn read_new_folder_colors(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
-        if !self.ingest.is_loaded() {
+        if !base.ingest.is_loaded() {
             return;
         }
-        let listed: HashSet<PathBuf> = self.sidebar_folders().cloned().collect();
-        self.lib.keep_colors_of(&listed);
-        self.browser.colors.queued.retain(|folder| listed.contains(folder));
-        if let Some(being_read) = &mut self.browser.colors.reading {
+        let listed: HashSet<PathBuf> = base.sidebar_folders().cloned().collect();
+        base.lib.keep_colors_of(&listed);
+        self.colors.queued.retain(|folder| listed.contains(folder));
+        if let Some(being_read) = &mut self.colors.reading {
             being_read.retain(|folder| listed.contains(folder));
         }
-        let being_read =
-            |folder: &PathBuf| self.browser.colors.reading.as_ref().is_some_and(|read| read.contains(folder));
+        let being_read = |folder: &PathBuf| self.colors.reading.as_ref().is_some_and(|read| read.contains(folder));
         let new =
-            listed.into_iter().filter(|folder| !self.lib.knows_colors_of(folder) && !being_read(folder)).collect();
-        self.read_colors(new, cx);
+            listed.into_iter().filter(|folder| !base.lib.knows_colors_of(folder) && !being_read(folder)).collect();
+        self.read_colors(base, new, cx);
     }
 
     /// Reads again the colors of those of `paths` the sidebar lists.
-    fn reread_folder_colors(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn reread_folder_colors(&mut self, base: &mut crate::app::Base, paths: Vec<PathBuf>, cx: &mut Context<Rosier>) {
         let paths: HashSet<PathBuf> = paths.into_iter().collect();
-        let changed = self.sidebar_folders().filter(|folder| paths.contains(*folder)).cloned().collect();
-        self.read_colors(changed, cx);
+        let changed = base.sidebar_folders().filter(|folder| paths.contains(*folder)).cloned().collect();
+        self.read_colors(base, changed, cx);
     }
 
     /// Reads folder colors again after the watcher saw extended attributes
@@ -79,30 +80,35 @@ impl Rosier {
     ///
     /// It reads those of the changed folders, or of every folder when the
     /// watcher cannot say where.
-    pub(crate) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
+    pub(crate) fn attributes_changed(
+        &mut self,
+        base: &mut crate::app::Base,
+        changed: Changed,
+        cx: &mut Context<Rosier>,
+    ) {
         match changed {
-            Changed::Paths(paths) => self.reread_folder_colors(paths, cx),
-            Changed::Unknown => self.read_folder_colors(cx),
+            Changed::Paths(paths) => self.reread_folder_colors(base, paths, cx),
+            Changed::Unknown => self.read_folder_colors(base, cx),
         }
     }
 
     /// Reads the colors of `folders` in the background. Folders asked for while
     /// a pass runs are read after it, since it may have passed them already.
-    fn read_colors(&mut self, folders: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn read_colors(&mut self, base: &mut crate::app::Base, folders: Vec<PathBuf>, cx: &mut Context<Rosier>) {
         if folders.is_empty() {
             return;
         }
-        if self.browser.colors.reading.is_some() {
-            self.browser.colors.queued.extend(folders);
+        if self.colors.reading.is_some() {
+            self.colors.queued.extend(folders);
             return;
         }
-        self.browser.colors.reading = Some(folders.iter().cloned().collect());
-        let db = self.saver.db_path().clone();
+        self.colors.reading = Some(folders.iter().cloned().collect());
+        let db = base.saver.db_path().clone();
         jobs::steps(cx, async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
             // watch is asked for here, as a load starts it after this pass.
-            let watch_ready = this.update(cx, |this, _| this.ingest.watch_ready());
+            let watch_ready = this.update(cx, |this, _| this.base.ingest.watch_ready());
             if let Ok(Some(ready)) = watch_ready {
                 let _ = ready.recv().await;
             }
@@ -113,17 +119,36 @@ impl Rosier {
                 match read {
                     Ok(colors) => {
                         let listed = colors.into_iter().filter(|(folder, _)| still_listed.contains(folder));
-                        this.lib.learn_colors(listed);
+                        this.base.lib.learn_colors(listed);
                     }
                     Err(e) => log::warn!("could not read the folder colors: {e:#}"),
                 }
                 let queued = this.browser.colors.queued.drain().collect();
-                this.read_colors(queued, cx);
+                this.browser.read_colors(&mut this.base, queued, cx);
                 cx.notify();
             });
         });
     }
 
+    /// Makes `change` to the colors of the folder `dir`, after the changes
+    /// asked for before it. When it cannot be saved, the status bar says so and
+    /// the folder keeps the colors it had.
+    pub(crate) fn change_folder_colors(
+        &mut self,
+        base: &mut crate::app::Base,
+        dir: PathBuf,
+        change: Change,
+        cx: &mut Context<Rosier>,
+    ) {
+        let save = folder_colors::change(base.saver.db_path(), &dir, change);
+        if self.colors.writer.try_send((dir, Box::new(save))).is_ok() {
+            self.colors.saving += 1;
+            cx.notify();
+        }
+    }
+}
+
+impl Rosier {
     /// Starts the one writer of folder colors. It runs apart from the view,
     /// so a change given to it is made even when the window closes first,
     /// and quitting waits for it as for the marks (a few seconds at most).
@@ -147,29 +172,18 @@ impl Rosier {
         tx
     }
 
-    /// Makes `change` to the colors of the folder `dir`, after the changes
-    /// asked for before it. When it cannot be saved, the status bar says so and
-    /// the folder keeps the colors it had.
-    pub(crate) fn change_folder_colors(&mut self, dir: PathBuf, change: Change, cx: &mut Context<Self>) {
-        let save = folder_colors::change(self.saver.db_path(), &dir, change);
-        if self.browser.colors.writer.try_send((dir, Box::new(save))).is_ok() {
-            self.browser.colors.saving += 1;
-            cx.notify();
-        }
-    }
-
     /// Reads the colors of `dir` back after the writer changed them. The status
     /// bar tells of a save that failed.
     fn colors_saved(&mut self, dir: PathBuf, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
         self.browser.colors.saving = self.browser.colors.saving.saturating_sub(1);
         if let Err(e) = saved {
             log::warn!("could not save the colors of {}: {e:#}", dir.display());
-            let name = self.folder_alias(&dir);
+            let name = self.base.names().folder_alias(&dir);
             let name =
                 name.unwrap_or_else(|| dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy().into_owned());
             self.save_failed(i18n::tf("status.colors_error", &[("name", name)]), cx);
         }
-        self.reread_folder_colors(vec![dir], cx);
+        self.browser.reread_folder_colors(&mut self.base, vec![dir], cx);
         cx.notify();
     }
 }

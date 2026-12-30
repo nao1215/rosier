@@ -2,6 +2,7 @@
 
 use super::collect::Incoming;
 use super::*;
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::Library;
@@ -92,6 +93,62 @@ impl crate::viewer::Viewer {
     }
 }
 
+impl crate::boards::Boards {
+    /// Where `at` of the main window, which lies at `main`, is in the board's own window,
+    /// from its top left. None when it is not over that. Both are as on the desktop (see
+    /// `ui::desk_scale`).
+    ///
+    /// Where the main window lies over the board's, `at` is on the main one.
+    fn over_board(
+        &self,
+        base: &Base,
+        at: gpui::Point<Pixels>,
+        main: Bounds<Pixels>,
+        cx: &gpui::App,
+    ) -> Option<(f32, f32)> {
+        let scale = self.desk_scale.unwrap_or(1.0);
+        let board = crate::ui::on_desk(self.window.and(self.place)?, scale);
+        let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        if on_main && !self.board_in_front(base, cx) {
+            return None;
+        }
+        let there = main.origin + at;
+        let on = there - board.origin;
+        board.contains(&there).then(|| (f32::from(on.x) / scale, f32::from(on.y) / scale))
+    }
+
+    /// Whether the board's window is in front of the main one. It is when it is kept above
+    /// the others, and else as the system says.
+    fn board_in_front(&self, base: &Base, cx: &gpui::App) -> bool {
+        if !self.unpinned && crate::pip::can_be_above(cx) {
+            return true;
+        }
+        let (Some(board), Some(main)) = (self.window, base.window.main()) else { return false };
+        let stack = cx.window_stack().unwrap_or_default();
+        let place = |id| stack.iter().position(|w| w.window_id() == id);
+        place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
+    }
+
+    /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
+    /// board's window too.
+    pub(crate) fn tile_dragged(
+        &mut self,
+        base: &mut crate::app::Base,
+        at: gpui::Point<Pixels>,
+        main: Bounds<Pixels>,
+        cx: &mut Context<Rosier>,
+    ) {
+        let blind = cx.compositor_name() == "Wayland";
+        let over = self.over_board(base, at, main, cx).filter(|_| !blind);
+        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
+        let above = blind && outside && self.window.is_some();
+        if (self.over, self.above) != (over, above) {
+            (self.over, self.above) = (over, above);
+            cx.notify();
+        }
+    }
+}
+
 impl Rosier {
     /// Puts `sources` on the board, where it is seen, as one step to undo.
     ///
@@ -100,13 +157,13 @@ impl Rosier {
     pub(crate) fn put_on_board(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         self.put_there(sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
-        if self.screen == Screen::Split && !self.boards.apart && self.boards.unread.is_none() {
+        if self.base.screen == Screen::Split && !self.boards.apart && self.boards.unread.is_none() {
             self.board_note("board.put", cx);
         }
     }
 
     pub(crate) fn put_there(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        self.have_board();
+        self.boards.have_board(&mut self.base);
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
@@ -128,7 +185,7 @@ impl Rosier {
             return;
         }
         self.boards.measuring += 1;
-        let known = self.known();
+        let known = self.boards.known(&self.base);
         let coming = Arc::new(Coming {
             on: (self.boards.id, self.boards.turn),
             at,
@@ -137,7 +194,7 @@ impl Rosier {
             lost: Default::default(),
         });
         self.boards.coming.push(coming.clone());
-        let gate = self.gate_once("board");
+        let gate = self.base.gate_once("board");
         let to = coming.clone();
         jobs::run(
             cx,
@@ -240,12 +297,12 @@ impl Rosier {
         let Some(put) = aside.or(self.boards.kept.get_mut(&id)) else { return };
         put.board.add(new, None, at);
         let kept = Boards::to_keep(&put.board);
-        self.save_kept(id, kept);
+        self.boards.save_kept(&self.base, id, kept);
     }
 
     /// Whether what tile `i` stands for is on the board.
     pub(crate) fn tile_on_board(&self, i: EntryIx) -> bool {
-        let sources = self.browser.sources_of_tile(&self.lib, i);
+        let sources = self.browser.sources_of_tile(&self.base.lib, i);
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
             Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.of_file(&s.path))),
@@ -257,57 +314,18 @@ impl Rosier {
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
     /// its plane and the others around it, or all where there is room.
     pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
+        let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.base.lib.find(p)).collect();
         if tiles.len() < paths.len() {
             // Renamed or deleted while they were dragged.
             self.board_note("board.unreadable", cx);
         }
-        let sources =
-            tiles.into_iter().flat_map(|i| self.browser.sources_of_tile(&self.lib, i)).map(Incoming::There).collect();
+        let sources = tiles
+            .into_iter()
+            .flat_map(|i| self.browser.sources_of_tile(&self.base.lib, i))
+            .map(Incoming::There)
+            .collect();
         self.browser.unpick();
         self.put_there(sources, at, cx);
-    }
-
-    /// Where `at` of the main window, which lies at `main`, is in the board's own window,
-    /// from its top left. None when it is not over that. Both are as on the desktop (see
-    /// `ui::desk_scale`).
-    ///
-    /// Where the main window lies over the board's, `at` is on the main one.
-    fn over_board(&self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &gpui::App) -> Option<(f32, f32)> {
-        let scale = self.boards.desk_scale.unwrap_or(1.0);
-        let board = crate::ui::on_desk(self.boards.window.and(self.boards.place)?, scale);
-        let on_main = Bounds { origin: Default::default(), size: main.size }.contains(&at);
-        if on_main && !self.board_in_front(cx) {
-            return None;
-        }
-        let there = main.origin + at;
-        let on = there - board.origin;
-        board.contains(&there).then(|| (f32::from(on.x) / scale, f32::from(on.y) / scale))
-    }
-
-    /// Whether the board's window is in front of the main one. It is when it is kept above
-    /// the others, and else as the system says.
-    fn board_in_front(&self, cx: &gpui::App) -> bool {
-        if !self.boards.unpinned && crate::pip::can_be_above(cx) {
-            return true;
-        }
-        let (Some(board), Some(main)) = (self.boards.window, self.window.main()) else { return false };
-        let stack = cx.window_stack().unwrap_or_default();
-        let place = |id| stack.iter().position(|w| w.window_id() == id);
-        place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
-    }
-
-    /// A tile is dragged at `at` of the main window, which goes on hearing of it over the
-    /// board's window too.
-    pub(crate) fn tile_dragged(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let blind = cx.compositor_name() == "Wayland";
-        let over = self.over_board(at, main, cx).filter(|_| !blind);
-        let outside = !Bounds { origin: Default::default(), size: main.size }.contains(&at);
-        let above = blind && outside && self.boards.window.is_some();
-        if (self.boards.over, self.boards.above) != (over, above) {
-            (self.boards.over, self.boards.above) = (over, above);
-            cx.notify();
-        }
     }
 
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
@@ -326,7 +344,7 @@ impl Rosier {
         let place = if cx.compositor_name() == "Wayland" {
             (outside && self.boards.window.is_some()).then_some(None)
         } else {
-            let on = self.over_board(at, main, cx);
+            let on = self.boards.over_board(&self.base, at, main, cx);
             on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui::BAR))))
         };
         let Some(place) = place else { return false };
@@ -337,7 +355,7 @@ impl Rosier {
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.put_on_board(self.browser.sources_of_tile(&self.lib, i), cx);
+        self.put_on_board(self.browser.sources_of_tile(&self.base.lib, i), cx);
         if !self.boards.board_open() {
             self.bring_board(cx);
         }
@@ -345,7 +363,7 @@ impl Rosier {
 
     /// Puts what pane `ix` shows on the board (Shift+G), a spread as both its pages.
     pub(crate) fn pane_to_board(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let sources = self.viewer.sources_of_pane(&self.lib, ix);
+        let sources = self.viewer.sources_of_pane(&self.base.lib, ix);
         if sources.is_empty() {
             return;
         }
@@ -358,7 +376,7 @@ impl Rosier {
     /// Puts what every pane shows on the board.
     pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
         let all: Vec<Source> =
-            (0..self.viewer.split()).flat_map(|ix| self.viewer.sources_of_pane(&self.lib, ix)).collect();
+            (0..self.viewer.split()).flat_map(|ix| self.viewer.sources_of_pane(&self.base.lib, ix)).collect();
         if !all.is_empty() {
             self.put_on_board(all, cx);
         }

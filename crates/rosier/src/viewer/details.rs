@@ -1,5 +1,7 @@
 //! The info panel, the histogram and the clipping overlay.
 
+use crate::library::Library;
+use crate::prefs::Settings;
 use std::sync::Arc;
 
 use gpui::Context;
@@ -25,21 +27,15 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Opens or closes the info panel in every pane (I).
-    pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
-        self.viewer.show_info = !self.viewer.show_info;
-        if self.viewer.show_info {
-            for ix in 0..self.viewer.panes.len() {
-                self.read_info(ix, cx);
+    pub(crate) fn toggle_info(&mut self, lib: &Library, cx: &mut Context<Rosier>) {
+        self.show_info = !self.show_info;
+        if self.show_info {
+            for ix in 0..self.panes.len() {
+                self.read_info(lib, ix, cx);
             }
         }
-        cx.notify();
-    }
-
-    /// Opens or closes the histogram in the info panel, for every picture.
-    pub(crate) fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
-        self.settings.histogram = !self.settings.histogram;
         cx.notify();
     }
 
@@ -48,13 +44,13 @@ impl Rosier {
     ///
     /// Each pane's picture is worked out once. Videos are left out, and so are
     /// the columns of vertical scroll, which are not one picture.
-    pub(crate) fn refresh_tones(&mut self, cx: &mut Context<Self>) {
-        if !(self.viewer.show_info && self.settings.histogram) && !self.viewer.show_clipping {
+    pub(crate) fn refresh_tones(&mut self, lib: &Library, settings: &Settings, cx: &mut Context<Rosier>) {
+        if !(self.show_info && settings.histogram) && !self.show_clipping {
             return;
         }
-        for ix in 0..self.viewer.panes.len() {
-            let column = self.viewer.strip_at(&self.lib, ix).is_some();
-            let p = &mut self.viewer.panes[ix];
+        for ix in 0..self.panes.len() {
+            let column = self.strip_at(lib, ix).is_some();
+            let p = &mut self.panes[ix];
             let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none() && !column) else {
                 continue;
             };
@@ -62,7 +58,7 @@ impl Rosier {
             // No overlay on an animation: it would stay on its first frame
             // while the picture moves on.
             let still = frame.frame_count() <= 1;
-            let need_mask = self.viewer.show_clipping && still && !p.tones.as_ref().is_some_and(|t| same && t.masked);
+            let need_mask = self.show_clipping && still && !p.tones.as_ref().is_some_and(|t| same && t.masked);
             if same && (p.tones.as_ref().is_some_and(|t| t.busy) || !need_mask) {
                 continue;
             }
@@ -124,15 +120,15 @@ impl Rosier {
     /// Reads what the info panel says about the item pane `ix` shows, in the
     /// background: a picture's Exif lines and prompt, a video's prompt, or a
     /// book's ComicInfo.xml.
-    pub(crate) fn read_info(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(i) = self.viewer.panes.get(ix).and_then(|p| p.current()) else { return };
-        if self.viewer.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
+    pub(crate) fn read_info(&mut self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) {
+        let Some(i) = self.panes.get(ix).and_then(|p| p.current()) else { return };
+        if self.panes[ix].info.as_ref().is_some_and(|(at, _)| *at == i) {
             return;
         }
         // A book is asked again only for an open panel: it was as it opened. A video
         // says nothing that shows elsewhere.
-        let wanted = |kind| kind == Kind::Image || self.viewer.show_info;
-        let Some(e) = self.lib.entries().get(i).filter(|e| wanted(e.kind)) else { return };
+        let wanted = |kind| kind == Kind::Image || self.show_info;
+        let Some(e) = lib.entries().get(i).filter(|e| wanted(e.kind)) else { return };
         let read_from = e.clone();
         let (path, kind) = (e.path.clone(), e.kind);
         self.run_for_pane(
@@ -156,7 +152,7 @@ impl Rosier {
                 // The file read, where it is now: a rescan meanwhile may
                 // have moved it, or found it written over (its details are
                 // then read again).
-                let Some(i) = this.lib.unchanged(&read_from) else { return };
+                let Some(i) = this.base.lib.unchanged(&read_from) else { return };
 
                 if this.viewer.panes[ix].current() == Some(i) {
                     this.viewer.panes[ix].tell(i, info);
@@ -164,5 +160,13 @@ impl Rosier {
                 }
             },
         );
+    }
+}
+
+impl crate::app::Base {
+    /// Opens or closes the histogram in the info panel, for every picture.
+    pub(crate) fn toggle_histogram(&mut self, cx: &mut Context<Rosier>) {
+        self.settings.histogram = !self.settings.histogram;
+        cx.notify();
     }
 }

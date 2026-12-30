@@ -32,7 +32,7 @@ impl Rosier {
             PaneMenu::Tracks => self.viewer.pane(ix).is_some_and(|p| p.video.is_some()),
             // Nor this one over another book, without a table.
             PaneMenu::Contents => self.viewer.has_contents(ix),
-            PaneMenu::Page => self.settings.filmstrip && self.viewer.pane(ix).is_some_and(|p| p.book.is_some()),
+            PaneMenu::Page => self.base.settings.filmstrip && self.viewer.pane(ix).is_some_and(|p| p.book.is_some()),
             _ => true,
         };
         self.shell.menu_open(drawn) || self.browser.tags_open() || self.browser.searches_open()
@@ -43,10 +43,10 @@ impl Rosier {
     pub(crate) fn close_undrawn_menus(&mut self, width: f32) {
         // The folder menu belongs to the library's sidebar, the others to the
         // viewer.
-        if self.screen != Screen::Browse {
+        if self.base.screen != Screen::Browse {
             self.shell.close_menus_of_library();
         }
-        if self.screen != Screen::Split {
+        if self.base.screen != Screen::Split {
             self.shell.close_pane_menu();
             self.shell.close_layouts();
         }
@@ -55,7 +55,7 @@ impl Rosier {
         self.shell.close_pane_menu_if(|ix, menu| {
             menu == PaneMenu::More && !self.viewer.pane(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
         });
-        if self.screen != Screen::Split || width >= crate::viewer::ui::NARROW_W {
+        if self.base.screen != Screen::Split || width >= crate::viewer::ui::NARROW_W {
             self.shell.close_top_more();
         }
     }

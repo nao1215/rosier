@@ -104,6 +104,11 @@ impl Browser {
         self.narrowed_stale
     }
 
+    /// Has the sidebar count its lists again as it is drawn.
+    pub(crate) fn count_again(&mut self) {
+        self.narrowed_stale = true;
+    }
+
     /// Notes that the player was left at the file `id` of the database, whose tile is in view once
     /// the grid is drawn.
     pub(crate) fn come_back_to(&mut self, id: i64) {

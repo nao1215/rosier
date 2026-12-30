@@ -272,7 +272,7 @@ impl crate::browser::Browser {
             .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.browser.toggle_open_folder(&this.lib, &toggled);
+                this.browser.toggle_open_folder(&this.base.lib, &toggled);
                 cx.notify();
             }))
     }
@@ -294,7 +294,7 @@ impl crate::browser::Browser {
                 let first = row_at(seen.top()).floor() as usize;
                 let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
                 let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
-                    this.browser.reveal_side_folder(&this.lib, si, &folders, (bounds.top(), step), cx);
+                    this.browser.reveal_side_folder(&this.base.lib, si, &folders, (bounds.top(), step), cx);
                     (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
                 });
                 let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
@@ -340,7 +340,7 @@ impl crate::browser::Browser {
             .tooltip(crate::ui::tip(t(chevron_tip)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.browser.toggle_open_folder(&this.lib, &open_path);
+                this.browser.toggle_open_folder(&this.base.lib, &open_path);
                 cx.notify();
             }))
     }
@@ -482,6 +482,65 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::app::Base {
+    /// What is wrong with library folder `si`, if it is not there or partly
+    /// unreadable. It is said under the folder, where the count would otherwise
+    /// just look wrong.
+    fn source_issue(&self, si: usize, id: i64) -> Option<Stateful<Div>> {
+        let issue = self.lib.source_issues().get(&id)?;
+        Some(
+            div()
+                .id(("side-issue", si))
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap_1()
+                .mx_2()
+                .mb(px(4.0))
+                .pl(px(8.0))
+                .pr_2()
+                .text_xs()
+                .text_color(theme::danger())
+                .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
+                .child(div().flex_grow_1().min_w_0().child(issue.text())),
+        )
+    }
+
+    /// The row of the hidden folder `x`, the `k`th.
+    fn hidden_row(&self, k: usize, x: &Path, cx: &mut Context<Rosier>) -> Stateful<Div> {
+        let path = x.to_path_buf();
+        let name = crate::library::folder_title(x, self.lib.sources());
+        div()
+            .id(("side-hidden", k))
+            .group("side-hidden")
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .h(px(28.0))
+            .pl_2()
+            .pr_2()
+            .mx_2()
+            .rounded(px(theme::RADIUS))
+            .text_xs()
+            .text_color(theme::text_faint())
+            .child(icon(Icon::Folder, 14.0, theme::text_faint()))
+            .child(named(Some("side-hidden"), name, self.names().folder_alias(x)).flex_grow_1().line_through())
+            .child(
+                crate::ui::identified(("side-show", k))
+                    .flex_none()
+                    .px_2()
+                    .rounded(px(theme::R_BADGE))
+                    .text_color(theme::text_dim())
+                    .opacity(0.0)
+                    .group_hover("side-hidden", |s| s.opacity(1.0))
+                    .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
+                    .child(t("side.show"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_hidden(path.clone(), false, cx))),
+            )
+    }
+}
+
 impl Rosier {
     /// "Library" over the lists, with the filters beside it.
     fn sidebar_header(&self, cx: &mut Context<Self>) -> Div {
@@ -508,18 +567,18 @@ impl Rosier {
 
     /// The row of the `si`th library folder.
     fn source_row(&self, si: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let src = &self.lib.sources()[si];
+        let src = &self.base.lib.sources()[si];
         let (id, path) = (src.id, src.path.clone());
         let count = match &self.browser.narrowed {
             Some(n) => n.source(si),
-            None => self.lib.count_in_source(si, self.browser.kind),
+            None => self.base.lib.count_in_source(si, self.browser.kind),
         };
         SideRow {
             id: format!("side-src-{si}").into(),
             icon: Icon::Folder,
             name: crate::library::source_name(src),
-            alias: self.row_alias(si, None),
-            colors: self.lib.colors_of(&src.path),
+            alias: self.base.names().row_alias(si, None),
+            colors: self.base.lib.colors_of(&src.path),
             count: Some(count),
             active: self.browser.scope == Scope::Folder(path.clone()),
             indent: 0.0,
@@ -528,8 +587,8 @@ impl Rosier {
             tips: self.shell.folder_menu().is_none(),
         }
         .draw()
-        .when(self.source_has_folders(si), |row| row.child(self.browser.source_chevron(si, &src.path, cx)))
-        .map(|row| self.shell.with_folder_menu(&self.lib, row, &src.path, cx))
+        .when(self.base.source_has_folders(si), |row| row.child(self.browser.source_chevron(si, &src.path, cx)))
+        .map(|row| self.shell.with_folder_menu(&self.base.lib, row, &src.path, cx))
         .child(
             row_button(("side-remove", si), "side-src", Icon::Close)
                 // Not while its dialog is open: the pointer is still
@@ -544,31 +603,8 @@ impl Rosier {
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
     }
 
-    /// What is wrong with library folder `si`, if it is not there or partly
-    /// unreadable. It is said under the folder, where the count would otherwise
-    /// just look wrong.
-    fn source_issue(&self, si: usize, id: i64) -> Option<Stateful<Div>> {
-        let issue = self.lib.source_issues().get(&id)?;
-        Some(
-            div()
-                .id(("side-issue", si))
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap_1()
-                .mx_2()
-                .mb(px(4.0))
-                .pl(px(8.0))
-                .pr_2()
-                .text_xs()
-                .text_color(theme::danger())
-                .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
-                .child(div().flex_grow_1().min_w_0().child(issue.text())),
-        )
-    }
-
     fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let f = self.lib.side_folders().get(si)?.get(fi)?;
+        let f = self.base.lib.side_folders().get(si)?.get(fi)?;
         let cursor = matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if *d == f.path);
         let row = self.folder_row(si, fi, f, cx).when(cursor, |d| d.border_color(theme::accent()));
         // A margin of its own would be left out.
@@ -588,8 +624,8 @@ impl Rosier {
             id: format!("side-f-{si}-{fi}").into(),
             icon: Icon::Folder,
             name: f.name.clone(),
-            alias: self.row_alias(si, Some(fi)),
-            colors: self.lib.colors_of(&f.path),
+            alias: self.base.names().row_alias(si, Some(fi)),
+            colors: self.base.lib.colors_of(&f.path),
             count: Some(
                 self.browser.narrowed.as_ref().map_or_else(|| f.count.of(self.browser.kind), |n| n.folder(&f.path)),
             ),
@@ -606,7 +642,7 @@ impl Rosier {
                 .map(|x| div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())),
         )
         .when(f.has_subfolders, |row| row.child(self.browser.folder_arrow(si, fi, f, indent, cx)))
-        .map(|row| self.shell.with_folder_menu(&self.lib, row, &f.path, cx))
+        .map(|row| self.shell.with_folder_menu(&self.base.lib, row, &f.path, cx))
         .child(
             row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)
                 // An eye, as on a tile: open while the folder
@@ -623,49 +659,15 @@ impl Rosier {
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
     }
 
-    /// The row of the hidden folder `x`, the `k`th.
-    fn hidden_row(&self, k: usize, x: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
-        let path = x.to_path_buf();
-        let name = crate::library::folder_title(x, self.lib.sources());
-        div()
-            .id(("side-hidden", k))
-            .group("side-hidden")
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .h(px(28.0))
-            .pl_2()
-            .pr_2()
-            .mx_2()
-            .rounded(px(theme::RADIUS))
-            .text_xs()
-            .text_color(theme::text_faint())
-            .child(icon(Icon::Folder, 14.0, theme::text_faint()))
-            .child(named(Some("side-hidden"), name, self.folder_alias(x)).flex_grow_1().line_through())
-            .child(
-                crate::ui::identified(("side-show", k))
-                    .flex_none()
-                    .px_2()
-                    .rounded(px(theme::R_BADGE))
-                    .text_color(theme::text_dim())
-                    .opacity(0.0)
-                    .group_hover("side-hidden", |s| s.opacity(1.0))
-                    .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
-                    .child(t("side.show"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_hidden(path.clone(), false, cx))),
-            )
-    }
-
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
         if let Some(menu) = self.shell.folder_menu()
-            && !self.browser.side_lists_folder(&self.lib, &menu.dir)
+            && !self.browser.side_lists_folder(&self.base.lib, &menu.dir)
         {
             self.shell.close_folder_menu();
         }
         if self.browser.narrowed_stale {
-            self.count_narrowed();
+            self.browser.count_narrowed(&mut self.base);
         }
         let mut rows: Vec<AnyElement> = vec![self.sidebar_header(cx).into_any_element()];
         let mut cursor_row = None;
@@ -684,20 +686,20 @@ impl Rosier {
         }
         rows.push(section(t("side.sources")).into_any_element());
         let on_folder = |dir: &Path| matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if d == dir);
-        for (si, src) in self.lib.sources().iter().enumerate() {
+        for (si, src) in self.base.lib.sources().iter().enumerate() {
             push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
-            rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
-            rows.extend(self.browser.folder_rows(&self.lib, si, cx));
+            rows.extend(self.base.source_issue(si, src.id).map(IntoElement::into_any_element));
+            rows.extend(self.browser.folder_rows(&self.base.lib, si, cx));
         }
         rows.push(section(t("side.tags")).into_any_element());
         for (row, cursor) in self.side_tags(cx) {
             push(&mut rows, row, cursor);
         }
-        let files = self.browser.side_hidden_files(&self.lib);
-        if !self.lib.excluded().is_empty() || files.is_some() {
+        let files = self.browser.side_hidden_files(&self.base.lib);
+        if !self.base.lib.excluded().is_empty() || files.is_some() {
             rows.push(section(t("side.hidden")).into_any_element());
-            for (k, x) in self.lib.excluded().iter().enumerate() {
-                push(&mut rows, self.hidden_row(k, x, cx), false);
+            for (k, x) in self.base.lib.excluded().iter().enumerate() {
+                push(&mut rows, self.base.hidden_row(k, x, cx), false);
             }
         }
         if let Some(n) = files {

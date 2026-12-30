@@ -21,7 +21,7 @@ fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
 
 fn with_password(h: &mut Harness, password: &str) {
     let password = Password::new(password).unwrap();
-    h.update(|r, _| r.set_password(Some(password)).unwrap());
+    h.update(|r, _| r.shell.set_password(&mut r.base, Some(password)).unwrap());
 }
 
 /// Types `text` a key at a time.
@@ -49,8 +49,9 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(locked(&mut h) && drawn("lock-hint"));
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
-    let state = h
-        .read(|r| (r.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip().is_some(), r.viewer.split()));
+    let state = h.read(|r| {
+        (r.base.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip().is_some(), r.viewer.split())
+    });
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
     assert_eq!(h.read(|r| r.browser.selected()), selected);
     h.update(|r, cx| r.open_settings(cx));
@@ -92,10 +93,10 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
     h.update(|r, _| r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
@@ -104,15 +105,15 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     waits_for(&mut h, "it plays", |r| r.viewer.panes()[0].frame.is_some() && !still(r) && !r.viewer.panes()[0].paused);
     h.keys("q");
     assert!(h.read(|r| r.viewer.panes()[0].paused && still(r)), "the player too");
-    assert_eq!(h.read(|r| r.window.name().clone()), crate::i18n::t("app.title"));
+    assert_eq!(h.read(|r| r.base.window.name().clone()), crate::i18n::t("app.title"));
     h.keys("space");
     assert!(h.read(|r| r.viewer.panes()[0].paused));
     // Neither does one opened meanwhile.
     h.update(|r, cx| r.open(video, cx));
     assert!(h.read(|r| r.viewer.panes()[0].paused));
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r) && r.screen == Screen::Split));
-    assert_ne!(h.read(|r| r.window.name().clone()), crate::i18n::t("app.title"));
+    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r) && r.base.screen == Screen::Split));
+    assert_ne!(h.read(|r| r.base.window.name().clone()), crate::i18n::t("app.title"));
 }
 
 #[gpui::test]
@@ -136,7 +137,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     type_in(&mut h, "fox-2");
     h.keys("enter");
     waits_for(&mut h, "wrong", |r| r.shell.lock().unwrap().ask.as_ref().unwrap().wrong);
-    assert_eq!(h.read(|r| crate::lock::read(r.saver.db_path()).unwrap().wait(0)), 0);
+    assert_eq!(h.read(|r| crate::lock::read(r.base.saver.db_path()).unwrap().wait(0)), 0);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(2));
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
@@ -199,7 +200,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
     type_in(&mut h2, "1234");
     h2.keys("enter");
     waits_for(&mut h2, "unlocked", |r| !r.shell.is_locked());
-    h2.update(|r, _| std::fs::remove_file(crate::lock::file(r.saver.db_path())).unwrap());
+    h2.update(|r, _| std::fs::remove_file(crate::lock::file(r.base.saver.db_path())).unwrap());
     let mut h3 = h2.restart(cx);
     assert!(!locked(&mut h3));
 }
@@ -213,7 +214,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     let is = |h: &mut Harness, p: &str| {
         let p = p.to_string();
         h.read(move |r| {
-            r.shell.password().is_some_and(|q| q.is(&p)) && crate::lock::read(r.saver.db_path()).unwrap().is(&p)
+            r.shell.password().is_some_and(|q| q.is(&p)) && crate::lock::read(r.base.saver.db_path()).unwrap().is(&p)
         })
     };
     assert!(!drawn("lock-change"));
@@ -258,7 +259,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     type_in(&mut h, "Fox!2");
     h.keys("enter");
     waits_for(&mut h, "off", |r| !r.shell.has_password());
-    assert!(h.read(|r| !crate::lock::file(r.saver.db_path()).exists()));
+    assert!(h.read(|r| !crate::lock::file(r.base.saver.db_path()).exists()));
     h.keys("escape");
     assert!(!drawn("settings-window"));
     h.keys("q");
@@ -366,7 +367,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
 fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     const OURS: Option<(i32, i32)> = Some((2560, 1600));
     let mut h = Harness::open(cx, true);
-    let from = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
+    let from = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_1.jpg"));
     let mine = from.clone();
     let shown = |h: &mut Harness| {
         h.keys("q");
@@ -397,7 +398,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     assert_eq!(shown(&mut h), Some((72, 48)));
     h.click("lock-screen-remove");
     assert_eq!(h.read(previews), 5);
-    assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Mist, "not the press's");
+    assert_eq!(h.read(|r| r.base.settings.background), crate::prefs::Background::Mist, "not the press's");
     assert_eq!(shown(&mut h), OURS);
     // Deleted on the disk, it goes the next time the window is locked.
     let gone = mine.with_file_name("gone.jpg");
@@ -406,20 +407,20 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     std::fs::remove_file(&gone).unwrap();
     h.keys("q");
-    waits_for(&mut h, "gone", |r| !crate::lock::picture_file(r.saver.db_path()).exists());
+    waits_for(&mut h, "gone", |r| !crate::lock::picture_file(r.base.saver.db_path()).exists());
     assert_eq!(h.read(|r| r.shell.lock().unwrap().picture_size()), OURS);
     h.keys("q");
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
-    let from = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
+    let from = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
     h.update(|r, cx| r.shell.lock_picture_picked(from, cx));
     h.click("lock-screen-dunes");
     h.settle();
-    assert!(h.read(|r| !r.settings.own_background));
+    assert!(h.read(|r| !r.base.settings.own_background));
     assert_eq!(shown(&mut h), OURS);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| r.settings.background), crate::prefs::Background::Dunes);
+    assert_eq!(h.read(|r| r.base.settings.background), crate::prefs::Background::Dunes);
 }
 
 /// How much neighboring pixels differ, in the line of `image` where they do most.
@@ -433,19 +434,19 @@ pub(super) fn lines(image: &gpui::RenderImage) -> Option<u64> {
 #[gpui::test]
 fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let name = |r: &Rosier, n: &str| r.lib.entries().named(n).unwrap();
+    let name = |r: &Rosier, n: &str| r.base.lib.entries().named(n).unwrap();
     // How much neighboring pixels differ across the thumbnail of `n`.
     let detail = |h: &mut Harness, n: &'static str| {
         let i = h.read(|r| name(r, n));
-        lines(&h.wait_for(|r| r.pictures.grid().get(i).cloned()).unwrap())
+        lines(&h.wait_for(|r| r.base.pictures.grid().get(i).cloned()).unwrap())
     };
     // Black and white columns, which a blur makes gray.
-    let bars = h.read(|r| r.lib.sources()[0].path.join("trip/bars.png"));
+    let bars = h.read(|r| r.base.lib.sources()[0].path.join("trip/bars.png"));
     image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
         .save(&bars)
         .unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.ingest.is_reading())).is_some());
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| r.base.lib.find(&bars).filter(|_| !r.base.ingest.is_reading())).is_some());
     let sharp = detail(&mut h, "bars.png").unwrap();
     assert!(sharp > 2000, "{sharp}");
     open_privacy(&mut h);
@@ -454,8 +455,8 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     let i = h.read(|r| name(r, "bars.png"));
     h.update(|r, cx| {
         r.browser.select(i);
-        r.settings.video_tiles = crate::prefs::TileMotion::All;
-        r.settings.book_tiles = crate::prefs::TileMotion::All;
+        r.base.settings.video_tiles = crate::prefs::TileMotion::All;
+        r.base.settings.book_tiles = crate::prefs::TileMotion::All;
         cx.notify();
     });
     let blurred = detail(&mut h, "bars.png").unwrap();
@@ -465,21 +466,23 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     let bar = drawn_bounds("settings-blur-strength").unwrap();
     h.cx.simulate_click(gpui::point(bar.left() + px(0.5), bar.center().y), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.settings.blur_strength), 0);
+    assert_eq!(h.read(|r| r.base.settings.blur_strength), 0);
     // It follows the pointer all the way.
     let steps: HashSet<u8> = (0..30)
         .map(|k| {
             let at = gpui::point(bar.left() + px(20.0 + 2.0 * k as f32), bar.center().y);
             h.cx.simulate_click(at, Modifiers::none());
-            h.read(|r| r.settings.blur_strength)
+            h.read(|r| r.base.settings.blur_strength)
         })
         .collect();
     assert_eq!(steps.len(), 30, "{steps:?}");
     h.cx.simulate_click(gpui::point(bar.left() + px(0.5), bar.center().y), Modifiers::none());
     h.settle();
     h.keys("escape");
-    let lighter =
-        h.wait_for(|r| (!r.pictures.grid().needs(i)).then_some(())).and_then(|()| detail(&mut h, "bars.png")).unwrap();
+    let lighter = h
+        .wait_for(|r| (!r.base.pictures.grid().needs(i)).then_some(()))
+        .and_then(|()| detail(&mut h, "bars.png"))
+        .unwrap();
     assert!(lighter > blurred * 2 && lighter * 2 < sharp, "{lighter} between {blurred} and {sharp}");
     h.keys("enter");
     assert!(h.wait_frame(0));
@@ -494,19 +497,19 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
         r.viewer.controls_mut().shown = true;
         cx.notify();
     });
-    let strip = h.wait_for(|r| r.pictures.strip().get(i).cloned()).expect("in the filmstrip");
+    let strip = h.wait_for(|r| r.base.pictures.strip().get(i).cloned()).expect("in the filmstrip");
     assert!(lines(&strip).unwrap() * 10 > sharp * 9);
     h.keys("escape");
-    assert!(h.read(|r| r.screen == Screen::Browse && !r.pictures.strip().in_use()));
-    assert!(lines(&h.read(|r| r.pictures.grid().get(i).cloned()).unwrap()).unwrap() * 2 < sharp);
+    assert!(h.read(|r| r.base.screen == Screen::Browse && !r.base.pictures.strip().in_use()));
+    assert!(lines(&h.read(|r| r.base.pictures.grid().get(i).cloned()).unwrap()).unwrap() * 2 < sharp);
     h.keys("enter");
     // It lasts, and off they are sharp again.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.read(|r| r.settings.blur_thumbs));
+    assert!(h.read(|r| r.base.settings.blur_thumbs));
     h.update(|r, cx| {
-        r.settings.blur_thumbs = false;
-        r.screen = Screen::Browse;
+        r.base.settings.blur_thumbs = false;
+        r.base.screen = Screen::Browse;
         cx.notify();
     });
     h.settle();
@@ -564,7 +567,7 @@ fn a_password_set_in_another_window_is_known(cx: &mut TestAppContext) {
 /// As if nobody had used rosier for `minutes`.
 fn left_for(h: &mut Harness, minutes: u64) {
     h.update(|r, cx| {
-        r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(60 * minutes));
+        r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(60 * minutes));
         r.tick(cx);
     });
     h.settle();
@@ -578,7 +581,7 @@ fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
     open_privacy(&mut h);
     h.click("lock-after");
     h.click("lock-after-5");
-    assert_eq!(h.read(|r| (r.settings.lock_after, r.shell.settings().unwrap().list)), (5, None));
+    assert_eq!(h.read(|r| (r.base.settings.lock_after, r.shell.settings().unwrap().list)), (5, None));
     h.keys("escape");
     left_for(&mut h, 4);
     assert!(!locked(&mut h));
@@ -589,7 +592,7 @@ fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
     assert!(!locked(&mut h), "it counts anew once unlocked");
     // A clock that was put back.
     h.update(|r, cx| {
-        r.input.used_last_at(std::time::SystemTime::now() + Duration::from_secs(3600));
+        r.base.input.used_last_at(std::time::SystemTime::now() + Duration::from_secs(3600));
         r.tick(cx);
     });
     left_for(&mut h, 5);
@@ -600,7 +603,7 @@ fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
 #[gpui::test]
 fn using_rosier_puts_the_lock_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.settings.lock_after = 5);
+    h.update(|r, _| r.base.settings.lock_after = 5);
     let middle = point(px(640.0), px(400.0));
     type Use = fn(&mut Harness, gpui::Point<gpui::Pixels>);
     let uses: [(&str, Use); 5] = [
@@ -614,9 +617,9 @@ fn using_rosier_puts_the_lock_off(cx: &mut TestAppContext) {
         ("a word in the search box", |h, _| h.keys("ctrl-f a")),
     ];
     for (what, act) in uses {
-        h.update(|r, _| r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60)));
+        h.update(|r, _| r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60)));
         act(&mut h, middle);
-        let since = h.read(|r| r.input.last_used().elapsed().unwrap());
+        let since = h.read(|r| r.base.input.last_used().elapsed().unwrap());
         assert!(since < Duration::from_secs(60), "{what}: {since:?}");
         assert!(!locked(&mut h), "{what}");
     }
@@ -629,27 +632,27 @@ fn the_first_key_after_a_sleep_only_locks(cx: &mut TestAppContext) {
     for key in ["enter", "q"] {
         let mut h = Harness::open(cx, true);
         h.update(|r, _| {
-            r.settings.lock_after = 5;
-            r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(3600));
+            r.base.settings.lock_after = 5;
+            r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(3600));
         });
         h.keys(key);
         assert!(locked(&mut h), "{key}");
-        assert_eq!(h.read(|r| r.screen), Screen::Browse, "{key}");
+        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{key}");
     }
 }
 
 #[gpui::test]
 fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.settings.lock_after = 5);
+    h.update(|r, _| r.base.settings.lock_after = 5);
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("space");
     let since = |h: &mut Harness, minutes: u64| {
         h.update(|r, cx| {
-            r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(60 * minutes));
+            r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(60 * minutes));
             r.tick(cx);
-            r.input.last_used().elapsed().unwrap().as_secs()
+            r.base.input.last_used().elapsed().unwrap().as_secs()
         })
     };
     assert!(h.read(|r| r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].paused));
@@ -659,7 +662,7 @@ fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
     assert!(since(&mut h, 4) >= 240, "paused, it does not");
     // Nor in the library, where it stands still.
     h.keys("space escape");
-    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
     assert!(since(&mut h, 4) >= 240);
 }
 
@@ -672,23 +675,23 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.settings.lock_after = 5;
+        r.base.settings.lock_after = 5;
         r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne;
         r.open(video, cx);
     });
     let four = Duration::from_secs(240);
-    let ago = |h: &mut Harness| h.update(|r, _| r.input.used_last_at(std::time::SystemTime::now() - four));
+    let ago = |h: &mut Harness| h.update(|r, _| r.base.input.used_last_at(std::time::SystemTime::now() - four));
     ago(&mut h);
     let plays = (0..500).any(|_| {
         std::thread::sleep(Duration::from_millis(20));
         h.settle();
         h.update(|r, cx| r.tick(cx));
-        h.read(|r| r.input.last_used().elapsed().unwrap() < four / 2)
+        h.read(|r| r.base.input.last_used().elapsed().unwrap() < four / 2)
     });
     assert!(plays, "it plays");
     h.update(|r, cx| {
@@ -699,7 +702,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     ago(&mut h);
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.viewer.panes()[0].paused && r.input.last_used().elapsed().unwrap() >= four));
+    assert!(h.read(|r| r.viewer.panes()[0].paused && r.base.input.last_used().elapsed().unwrap() >= four));
     // To its end, where it stays.
     h.update(|r, _| {
         let p = &mut r.viewer.panes_mut()[0];
@@ -714,7 +717,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(30));
         h.update(|r, cx| r.tick(cx));
         h.settle();
-        still = if h.read(|r| r.input.last_used().elapsed().unwrap() >= four) { still + 1 } else { 0 };
+        still = if h.read(|r| r.base.input.last_used().elapsed().unwrap() >= four) { still + 1 } else { 0 };
         still > 20
     });
     assert!(ended, "it no longer counts at its end");
@@ -725,7 +728,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
 #[gpui::test]
 fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.settings.lock_after = 5);
+    h.update(|r, _| r.base.settings.lock_after = 5);
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("p");
@@ -734,14 +737,15 @@ fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
     for click in [false, true] {
         let rosier = h.view.clone();
         window.update(|_, app| {
-            rosier.update(app, |r, _| r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(240)));
+            rosier
+                .update(app, |r, _| r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(240)));
         });
         if click {
             window.simulate_mouse_move(point(px(20.0), px(20.0)), None, Modifiers::none());
         } else {
             window.simulate_keystrokes("space");
         }
-        let since = window.update(|_, app| rosier.read(app).input.last_used().elapsed().unwrap());
+        let since = window.update(|_, app| rosier.read(app).base.input.last_used().elapsed().unwrap());
         assert!(since < Duration::from_secs(60), "{click}: {since:?}");
     }
 }
@@ -751,7 +755,7 @@ fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.settings.lock_after = 5);
+    h.update(|r, _| r.base.settings.lock_after = 5);
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
@@ -759,8 +763,8 @@ fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
         empty.state_mut().slideshow = true;
         empty.state_mut().paused = false;
         r.viewer.panes_mut().push(empty);
-        r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60));
+        r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60));
         r.tick(cx);
     });
-    assert!(h.read(|r| r.input.last_used().elapsed().unwrap().as_secs()) >= 240);
+    assert!(h.read(|r| r.base.input.last_used().elapsed().unwrap().as_secs()) >= 240);
 }

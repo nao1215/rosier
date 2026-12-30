@@ -81,7 +81,12 @@ impl Rosier {
                 if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
                     let _ = moves.update(app, |this, cx| {
                         if this.boards.dragged.is_some() {
-                            this.tile_dragged(ev.position * crate::ui::desk_scale(window), main(window), cx);
+                            this.boards.tile_dragged(
+                                &mut this.base,
+                                ev.position * crate::ui::desk_scale(window),
+                                main(window),
+                                cx,
+                            );
                         }
                     });
                 }

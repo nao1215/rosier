@@ -211,29 +211,15 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
-    /// Opens the settings, from the library or the player.
-    pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        let covered =
-            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.is_locked();
-        if covered || self.screen == Screen::Onboarding {
+impl crate::shell::Shell {
+    pub(crate) fn show_settings_page(&mut self, base: &mut crate::app::Base, page: Page, cx: &mut Context<Rosier>) {
+        self.leave_support(cx);
+        self.leave_lock_page(cx);
+        if self.settings_window.is_none() {
             return;
         }
-        self.close_menus();
-        self.viewer.close_loupe(cx);
-        self.shell.close_help();
-        self.shell.settings_window = Some(SettingsWindow::new());
-        cx.notify();
-    }
-
-    pub(crate) fn show_settings_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        self.shell.leave_support(cx);
-        self.shell.leave_lock_page(cx);
-        if self.shell.settings_window.is_none() {
-            return;
-        }
-        self.shell.give_keys_back();
-        let Some(window) = &mut self.shell.settings_window else { return };
+        self.give_keys_back();
+        let Some(window) = &mut self.settings_window else { return };
         window.page = page;
         window.list = None;
         window.licenses = None;
@@ -242,11 +228,11 @@ impl Rosier {
         window.moving = matches!(page, Page::Library | Page::Viewer).then(|| moving::Moving::start(cx));
         window.scroll.set_offset(gpui::Point::default());
         match page {
-            Page::Support => self.shell.load_support(cx),
+            Page::Support => self.load_support(cx),
             Page::Privacy => {
-                self.shell.read_password_again(self.saver.db_path());
-                self.load_lock_previews(cx);
-                self.check_lock_picture(cx);
+                self.read_password_again(base.saver.db_path());
+                self.load_lock_previews(base, cx);
+                self.check_lock_picture(base, cx);
             }
             _ => {}
         }
@@ -254,29 +240,35 @@ impl Rosier {
     }
 
     /// Goes one step back, which closes the settings from any of their pages.
-    fn settings_back(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = &mut self.shell.settings_window else { return };
+    fn settings_back(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let Some(window) = &mut self.settings_window else { return };
         if window.lock.dialog.is_some() {
-            self.shell.close_password_dialog(cx);
+            self.close_password_dialog(cx);
         } else if window.list.is_some() {
             window.list = None;
         } else if window.policy {
-            self.show_settings_page(Page::About, cx);
+            self.show_settings_page(base, Page::About, cx);
         } else if let Some(licenses) = &mut window.licenses {
             if licenses.text.take().is_none() {
                 window.licenses = None;
             }
         } else {
-            self.shell.close_settings(cx);
+            self.close_settings(cx);
         }
         cx.notify();
     }
 
     /// Handles a key while the settings are open. They keep every key but full
     /// screen's.
-    pub(crate) fn settings_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn settings_key(
+        &mut self,
+        base: &mut crate::app::Base,
+        ev: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Rosier>,
+    ) {
         let key = ev.keystroke.key.as_str();
-        let Some(settings) = &self.shell.settings_window else { return };
+        let Some(settings) = &self.settings_window else { return };
         let scroll = crate::ui::key_scroll(key, settings.view_height());
         if let Some(licenses) = &settings.licenses {
             let search = licenses.search.clone();
@@ -295,14 +287,14 @@ impl Rosier {
         }
         match key {
             "escape" if ev.is_held => return,
-            "escape" => self.settings_back(cx),
+            "escape" => self.settings_back(base, cx),
             _ if settings.lock.dialog.is_some() => return,
             "up" | "down" if settings.licenses.is_none() && !settings.policy => {
                 if settings.list.is_none() {
                     let at = Page::ALL.iter().position(|p| *p == settings.page).unwrap_or(0);
                     let to = if key == "down" { at + 1 } else { at.saturating_sub(1) };
                     if to != at && to < Page::ALL.len() {
-                        self.show_settings_page(Page::ALL[to], cx);
+                        self.show_settings_page(base, Page::ALL[to], cx);
                     }
                 }
             }
@@ -312,6 +304,22 @@ impl Rosier {
                 (None, None) => return,
             },
         }
+        cx.notify();
+    }
+}
+
+impl Rosier {
+    /// Opens the settings, from the library or the player.
+    pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
+        let covered =
+            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.is_locked();
+        if covered || self.base.screen == Screen::Onboarding {
+            return;
+        }
+        self.close_menus();
+        self.viewer.close_loupe(cx);
+        self.shell.close_help();
+        self.shell.settings_window = Some(SettingsWindow::new());
         cx.notify();
     }
 
@@ -371,7 +379,7 @@ impl Rosier {
             )
             .children(Page::ALL.into_iter().map(|p| {
                 nav_row(p, p == page, narrow).on_click(cx.listener(move |this, _, _, cx| {
-                    this.show_settings_page(p, cx);
+                    this.shell.show_settings_page(&mut this.base, p, cx);
                 }))
             }));
         Some(
@@ -422,7 +430,7 @@ impl Rosier {
                         icon(Icon::Chevron, 18.0, theme::text_dim())
                             .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))),
                     )
-                    .on_click(cx.listener(|this, _, _, cx| this.settings_back(cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base, cx)))
             }))
             .child(
                 div()

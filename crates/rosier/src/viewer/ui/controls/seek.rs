@@ -135,7 +135,9 @@ impl Rosier {
         // Scenes have a notch where each begins, as chapters do.
         let marks = match &pane.reel {
             Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
-            None => seek_marks(pane.current().and_then(|i| self.lib.heat_profile(i)), &pane.chapters, dur, pane.ab),
+            None => {
+                seek_marks(pane.current().and_then(|i| self.base.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)
+            }
         };
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
@@ -192,18 +194,18 @@ impl Rosier {
                 if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
                     return;
                 }
-                this.hover_seek(ix, Some(at(ev.position.x)), cx);
+                this.viewer.hover_seek(&mut this.base, ix, Some(at(ev.position.x)), cx);
             }))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if !*hovered {
-                    this.hover_seek(ix, None, cx);
+                    this.viewer.hover_seek(&mut this.base, ix, None, cx);
                 }
             }))
             // Wheel over the seek bar: 5 s forward (up) or back (down).
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+                let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0 {
                     this.viewer.seek_pane_by(ix, 5.0 * f64::from(n));
                     cx.notify();
@@ -239,7 +241,7 @@ impl Rosier {
             ))
             .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
                 cx.stop_propagation();
-                let n = this.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+                let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0
                     && let Some(p) = this.viewer.panes.get_mut(ix)
                 {
@@ -315,7 +317,7 @@ impl Rosier {
                                     f32::from(bb.size.width),
                                 ));
                                 let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
-                                this.drag_ab(ix, end, f, cx);
+                                this.viewer.drag_ab(&mut this.base, ix, end, f, cx);
                             },
                             move |this, cx| this.ab_dropped(ix, cx),
                         );

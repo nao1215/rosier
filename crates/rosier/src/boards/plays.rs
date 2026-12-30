@@ -1,6 +1,7 @@
 //! Videos and books on the board, which play and are turned where they lie.
 
 use super::*;
+use crate::app::{Base, Rosier};
 use crate::library::Library;
 use crate::prefs::Settings;
 
@@ -80,46 +81,38 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
+impl crate::boards::Boards {
     /// Whether item `id` is a video that can play there now.
-    pub(crate) fn plays_on_board(&self, id: u64) -> bool {
-        self.boards.board.item(id).is_some_and(|i| self.boards.is_video_on_board(i)) && self.can_look_at(id)
-    }
-
-    /// Turns the book that is item `id` to the next page or the one before, past those that
-    /// lie on the board already.
-    pub(crate) fn turn_on_board(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
-        let Some((page, pages, _)) = self.boards.board_book(&self.lib, &self.settings, id) else { return };
-        let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
-        self.on_board(|b| after.into_iter().any(|page| b.board.turn_to(id, page)), cx);
+    pub(crate) fn plays_on_board(&self, base: &Base, id: u64) -> bool {
+        self.board.item(id).is_some_and(|i| self.is_video_on_board(i)) && self.can_look_at(base, id)
     }
 
     /// Plays the video that is item `id`, muted at first, or pauses it. With too many
     /// playing the one started first stops.
-    pub(crate) fn play_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(play) = self.boards.plays.iter_mut().find(|play| play.id == id) {
+    pub(crate) fn play_on_board(&mut self, base: &mut crate::app::Base, id: u64, cx: &mut Context<Rosier>) {
+        if let Some(play) = self.plays.iter_mut().find(|play| play.id == id) {
             play.paused = !play.paused;
             if let Some(v) = &play.video {
                 v.set_paused(play.paused);
             }
             return cx.notify();
         }
-        let Some(source) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
-        if !self.plays_on_board(id) {
+        let Some(source) = self.board.item(id).and_then(|i| i.source.clone()) else { return };
+        if !self.plays_on_board(base, id) {
             return;
         }
-        self.boards.reads += 1;
-        let (number, path) = (self.boards.reads, source.path.clone());
+        self.reads += 1;
+        let (number, path) = (self.reads, source.path.clone());
         let new = Play { id, number, source, video: None, frame: None, paused: false, muted: true, turn: 0, width: 0 };
-        self.boards.plays.push(new);
-        let many = self.boards.plays.len().saturating_sub(PLAYS);
-        let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
-        self.boards.end_board_plays(|p| old.contains(&p.number), cx);
+        self.plays.push(new);
+        let many = self.plays.len().saturating_sub(PLAYS);
+        let old: Vec<u64> = self.plays[..many].iter().map(|p| p.number).collect();
+        self.end_board_plays(|p| old.contains(&p.number), cx);
         jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which would hold up the window.
             let start = move || rosier_media::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
             let started = cx.background_executor().spawn(async move { start() }).await;
-            let of = |this: &mut Self| this.boards.plays.iter().position(|p| p.number == number);
+            let of = |this: &mut crate::app::Rosier| this.boards.plays.iter().position(|p| p.number == number);
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.boards.end_board_plays(|p| p.number == number, cx));
                 return;
@@ -175,14 +168,24 @@ impl Rosier {
     }
 
     /// Has the videos of the board rest while the viewer covers it, and go on after.
-    pub(crate) fn rest_board_plays(&mut self) {
-        let rests = self.screen == Screen::Split && self.boards.dock.is_some();
-        if std::mem::replace(&mut self.boards.resting, rests) != rests {
-            for play in &self.boards.plays {
+    pub(crate) fn rest_board_plays(&mut self, base: &mut crate::app::Base) {
+        let rests = base.screen == Screen::Split && self.dock.is_some();
+        if std::mem::replace(&mut self.resting, rests) != rests {
+            for play in &self.plays {
                 if let Some(v) = &play.video {
                     v.set_paused(play.paused || rests);
                 }
             }
         }
+    }
+}
+
+impl Rosier {
+    /// Turns the book that is item `id` to the next page or the one before, past those that
+    /// lie on the board already.
+    pub(crate) fn turn_on_board(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
+        let Some((page, pages, _)) = self.boards.board_book(&self.base.lib, &self.base.settings, id) else { return };
+        let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
+        self.on_board(|b| after.into_iter().any(|page| b.board.turn_to(id, page)), cx);
     }
 }

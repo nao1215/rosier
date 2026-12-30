@@ -146,7 +146,7 @@ impl BoardView {
                     this.finish_writing(true, cx);
                     this.menu = !this.menu;
                     if this.menu {
-                        this.rosier.update(cx, |r, cx| r.read_tiny_boards(cx));
+                        this.rosier.update(cx, |r, cx| r.boards.read_tiny_boards(&mut r.base, cx));
                     }
                     cx.notify();
                 }))
@@ -322,7 +322,7 @@ impl BoardView {
                     .children(
                         t.image
                             .as_ref()
-                            .filter(|_| !r.hidden_on_board(&t.source))
+                            .filter(|_| !r.boards.hidden_on_board(&r.base, &t.source))
                             .map(|image| crate::ui::media(image, w, h, true, Some(0), t.gray)),
                     )
             });

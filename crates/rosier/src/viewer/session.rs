@@ -2,7 +2,7 @@
 
 use gpui::Context;
 
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::Scope;
 use crate::pane::PaneSource;
@@ -26,21 +26,20 @@ impl super::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// What each pane shows, for the next start.
-    pub(crate) fn panes_to_keep(&self) -> Vec<Option<PaneState>> {
-        self.viewer
-            .panes
+    pub(crate) fn panes_to_keep(&self, base: &Base) -> Vec<Option<PaneState>> {
+        self.panes
             .iter()
             .map(|p| {
                 // Nor a file only looked at, so the next start has no trace of it.
-                if p.opened_private || self.ingest.looking_at(&self.lib, p) {
+                if p.opened_private || base.ingest.looking_at(&base.lib, p) {
                     return None;
                 }
                 // Nor a folder a private drop added, which is forgotten on quit.
-                let file = self.current_path(p);
-                if matches!(&p.source, Some(PaneSource::Folder(d)) if self.ingest.in_private_source(&self.lib, d))
-                    || file.as_ref().is_some_and(|f| self.ingest.in_private_source(&self.lib, f))
+                let file = base.current_path(p);
+                if matches!(&p.source, Some(PaneSource::Folder(d)) if base.ingest.in_private_source(&base.lib, d))
+                    || file.as_ref().is_some_and(|f| base.ingest.in_private_source(&base.lib, f))
                 {
                     return None;
                 }
@@ -48,11 +47,14 @@ impl Rosier {
             })
             .collect()
     }
+}
 
+impl Rosier {
     /// Has `now` keep what the panes showed before a file only looked at.
     pub(crate) fn keep_panes_before(&mut self, now: &mut Session) {
-        let looked: Vec<bool> = self.viewer.panes.iter().map(|p| self.ingest.looking_at(&self.lib, p)).collect();
-        let before = looked.contains(&true).then(|| self.saver.last_session(self.session()));
+        let looked: Vec<bool> =
+            self.viewer.panes.iter().map(|p| self.base.ingest.looking_at(&self.base.lib, p)).collect();
+        let before = looked.contains(&true).then(|| self.base.saver.last_session(self.session()));
         match before {
             // Started with a file from outside, with fewer panes than before.
             Some(before) if !self.viewer.split_chosen && before.split != self.viewer.panes.len() => {
@@ -93,21 +95,21 @@ impl Rosier {
     /// Puts the last session's panes back once the library is read, each on the
     /// file it showed if that file is still there.
     pub(crate) fn restore_panes(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.ingest.take_last_session() else { return };
+        let Some(s) = self.base.ingest.take_last_session() else { return };
         if let Scope::Folder(p) = self.browser.scope()
-            && !self.lib.sources().iter().any(|src| p.starts_with(&src.path))
+            && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
             self.recompute_shown();
         }
         if let Scope::Folder(dir) = self.browser.scope().clone() {
-            self.browser.reveal_folder(&self.lib, &dir);
+            self.browser.reveal_folder(&self.base.lib, &dir);
         }
         // Back in the viewer only if a file it showed is still there: one
         // moved or deleted meanwhile (often a picture opened from a file
         // manager) opens the library instead. The index can still list it
         // until the rescan, which left the viewer on "Loading" for good.
-        let still_there = !self.ingest.session_files_gone();
+        let still_there = !self.base.ingest.session_files_gone();
         for (ix, state) in s.panes.into_iter().enumerate() {
             let Some(state) = state else { continue };
             if ix >= self.viewer.panes.len() {
@@ -117,12 +119,12 @@ impl Rosier {
             // library lists (restored above with its filter and order), as
             // long as its file is still in it; else through its source.
             // A RAW file that went under its JPEG since is the JPEG there.
-            let file = state.file.as_ref().and_then(|f| self.lib.find(f));
+            let file = state.file.as_ref().and_then(|f| self.base.lib.find(f));
             let place = |items: &[EntryIx], i: EntryIx| items.iter().position(|&k| k == i);
-            let pairs = self.settings.raw_with_jpeg;
+            let pairs = self.base.settings.raw_with_jpeg;
             let at = |items: &[EntryIx]| {
                 file.and_then(|i| {
-                    let jpeg = || self.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
+                    let jpeg = || self.base.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
                     place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tile_of(i)))
                 })
             };
@@ -132,15 +134,15 @@ impl Rosier {
             let of_it = (state.source == PaneSource::Favorites) == (*self.browser.scope() == Scope::Favorites);
             let listed = state.listed && of_it && at(&opened).is_some();
             let mut source = state.source;
-            let mut items = if listed { opened } else { self.lib.items_for(&source) };
+            let mut items = if listed { opened } else { self.base.lib.items_for(&source) };
             // Without that list, a file it reached in another folder than the
             // one it began in is in its own folder.
             if !listed
                 && at(&items).is_none()
-                && let Some(folder) = file.and_then(|i| self.lib.path(i)?.parent())
+                && let Some(folder) = file.and_then(|i| self.base.lib.path(i)?.parent())
             {
                 let own = PaneSource::Folder(folder.to_path_buf());
-                let there = self.lib.items_for(&own);
+                let there = self.base.lib.items_for(&own);
                 if at(&there).is_some() {
                     (source, items) = (own, there);
                 }
@@ -163,7 +165,7 @@ impl Rosier {
             pane.open_paused(true);
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
-            self.screen = Screen::Split;
+            self.base.screen = Screen::Split;
             self.load_waiting_panes(cx);
         }
     }

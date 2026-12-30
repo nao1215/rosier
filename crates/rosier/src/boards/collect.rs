@@ -4,6 +4,7 @@
 //! name is the number of the board, as the board may be renamed. So what is collected stays
 //! when a download is cleaned up, and no file is moved or changed where it was.
 
+use crate::app::Base;
 use crate::board_files::{What, keep_in, keep_set};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -223,6 +224,21 @@ impl Boards {
     }
 }
 
+impl crate::boards::Boards {
+    /// What decides where something from elsewhere goes, as it is now.
+    pub(crate) fn known(&self, base: &Base) -> Known {
+        let hidden = base.lib.entries().numbered().filter(|(i, _)| base.lib.is_hidden(*i));
+        Known {
+            private: self.private(),
+            own: self.folder(),
+            sources: base.lib.sources().to_vec(),
+            excluded: base.lib.excluded().to_vec(),
+            hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
+            of_private: base.ingest.private_files().clone(),
+        }
+    }
+}
+
 impl Rosier {
     /// Puts what the clipboard has on the board, around `at` of its plane or where it is
     /// seen (Ctrl+V).
@@ -240,24 +256,11 @@ impl Rosier {
     }
 
     fn bring_to_board(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        self.have_board();
+        self.boards.have_board(&mut self.base);
         if self.boards.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
             return self.board_note("board.private-files", cx);
         }
         self.put_there(all, at, cx);
-    }
-
-    /// What decides where something from elsewhere goes, as it is now.
-    pub(crate) fn known(&self) -> Known {
-        let hidden = self.lib.entries().numbered().filter(|(i, _)| self.lib.is_hidden(*i));
-        Known {
-            private: self.boards.private(),
-            own: self.boards.folder(),
-            sources: self.lib.sources().to_vec(),
-            excluded: self.lib.excluded().to_vec(),
-            hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: self.ingest.private_files().clone(),
-        }
     }
 }
 

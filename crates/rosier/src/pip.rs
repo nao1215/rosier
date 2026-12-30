@@ -46,7 +46,7 @@ impl PipView {
                 r.update(app, |this, cx| {
                     this.viewer.pip_closed();
                     // Back to a library alone: as if the player were left.
-                    if this.screen != crate::app::Screen::Split {
+                    if this.base.screen != crate::app::Screen::Split {
                         this.leave_player();
                     }
                     cx.notify();
@@ -84,7 +84,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
             let (rw, rh) = (p.rect.2, p.rect.3);
             let s = (pw / rw).min(ph / rh);
             let at = ((pw - rw * s) / 2.0, (ph - rh * s) / 2.0);
-            r.pane_layers(ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
+            r.viewer.pane_layers(&r.base, ix, rw, rh).0.iter().map(|l| l.element(s, at)).collect()
         }
         Some(p) => p
             .frame
@@ -193,7 +193,7 @@ impl PipView {
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx);
+                this.step_by_hand(ix, this.viewer.screen_step(&this.base.lib, ix, false), cx);
             })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.pane_mut(ix).filter(|p| p.current().is_some()) {
@@ -201,7 +201,7 @@ impl PipView {
                 }
             })))
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx);
+                this.step_by_hand(ix, this.viewer.screen_step(&this.base.lib, ix, true), cx);
             })))
             .children(pane_buttons.map(|b| {
                 div()
@@ -222,7 +222,7 @@ impl PipView {
     /// With the window focused, Space plays or pauses, and Left and Right step, as
     /// in the main player. P, which opened it, and Esc close it.
     fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let held = self.rosier.read(cx).input.repeats_now();
+        let held = self.rosier.read(cx).base.input.repeats_now();
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             return;
@@ -251,7 +251,7 @@ impl Render for PipView {
         self.rosier.update(cx, |r, cx| {
             r.viewer.play_frames(window);
             // The main window does it while it shows the panes too.
-            if r.screen != crate::app::Screen::Split {
+            if r.base.screen != crate::app::Screen::Split {
                 r.glide_with(window, cx);
             }
         });
@@ -288,12 +288,12 @@ impl Render for PipView {
             .group("pip")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                this.rosier.update(cx, |r, _| r.input.key_goes_down(ev));
+                this.rosier.update(cx, |r, _| r.base.input.key_goes_down(ev));
             }))
             .on_key_down(cx.listener(Self::on_key))
-            .on_key_up(
-                cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.input.key_went_up())),
-            )
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| {
+                this.rosier.update(cx, |r, _| r.base.input.key_went_up());
+            }))
             .cursor(gpui::CursorStyle::Arrow)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
@@ -652,8 +652,8 @@ impl Rosier {
             // An empty pane plays nothing, nor what is chosen for it next.
             "space" if self.viewer.panes()[ix].current().is_none() => return false,
             "space" => self.viewer.focused_pane_mut().play_pause(),
-            "right" => self.step_by_hand(ix, self.viewer.screen_step(&self.lib, ix, true), cx),
-            "left" => self.step_by_hand(ix, self.viewer.screen_step(&self.lib, ix, false), cx),
+            "right" => self.step_by_hand(ix, self.viewer.screen_step(&self.base.lib, ix, true), cx),
+            "left" => self.step_by_hand(ix, self.viewer.screen_step(&self.base.lib, ix, false), cx),
             _ => return false,
         }
         cx.notify();

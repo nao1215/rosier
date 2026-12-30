@@ -50,7 +50,7 @@ impl Rosier {
     /// A save that fails says so like theirs. Returns whether the grid lists
     /// them in a new order.
     pub(crate) fn save_watch(&mut self) -> bool {
-        let (saved, watched) = self.saver.take_places();
+        let (saved, watched) = self.base.saver.take_places();
         if saved.is_empty() && watched.is_empty() {
             return false;
         }
@@ -59,16 +59,16 @@ impl Rosier {
         let listed = match self.browser.scope() {
             Scope::Continue => true,
             Scope::Unfinished => {
-                let id = |&i: &EntryIx| self.lib.entries().get(i).map(|e| e.id);
+                let id = |&i: &EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
                 saved.iter().any(|(k, w)| w.finished && self.browser.shown().iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
         for (id, w) in saved {
-            self.marked(self.lib.place_to_save(id, w));
+            self.marked(self.base.lib.place_to_save(id, w));
         }
         for id in watched {
-            if let Some(heat) = self.lib.heat_to_save(id) {
+            if let Some(heat) = self.base.lib.heat_to_save(id) {
                 self.marked(heat);
             }
         }
@@ -84,8 +84,8 @@ impl Rosier {
     /// In the library they were saved on the way out. Taking their place again
     /// would put back an older one than another rosier may have saved since.
     pub(crate) fn save_video_places(&mut self) {
-        if self.screen == Screen::Split || self.viewer.has_pip() {
-            self.note_video_places();
+        if self.base.screen == Screen::Split || self.viewer.has_pip() {
+            self.viewer.note_video_places(&mut self.base);
         }
         self.save_watch();
     }
@@ -98,11 +98,11 @@ impl Rosier {
     pub(crate) fn set_ratings(&mut self, files: &[EntryIx], stars: u8, cx: &mut Context<Self>) {
         let mut rated = false;
         for &i in files {
-            let Some(marked) = self.lib.set_rating(i, stars) else { continue };
+            let Some(marked) = self.base.lib.set_rating(i, stars) else { continue };
             rated = true;
             self.marked(marked);
-            for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
-                if let Some(marked) = self.lib.set_rating(raw, stars) {
+            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
+                if let Some(marked) = self.base.lib.set_rating(raw, stars) {
                     self.marked(marked);
                 }
             }
@@ -112,6 +112,7 @@ impl Rosier {
         }
         if *self.browser.scope() == Scope::Rated {
             self.recompute_keeping_place();
+            self.browser.count_again();
         }
         cx.notify();
     }
@@ -121,8 +122,9 @@ impl Rosier {
     /// mode.
     pub(crate) fn keep_loop(&mut self, ix: usize) {
         let Some(p) = self.viewer.pane(ix) else { return };
-        let Some(i) =
-            p.current().filter(|&i| !self.saver.private() && !p.opened_private && plays_listed(&self.lib, p, i))
+        let Some(i) = p
+            .current()
+            .filter(|&i| !self.base.saver.private() && !p.opened_private && plays_listed(&self.base.lib, p, i))
         else {
             return;
         };
@@ -136,7 +138,7 @@ impl Rosier {
 
     /// Keeps `ab` as the loop of the video at entry `i`, or that it has none.
     pub(crate) fn give_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) {
-        if let Some(marked) = self.lib.set_loop(i, ab) {
+        if let Some(marked) = self.base.lib.set_loop(i, ab) {
             self.marked(marked);
         }
     }
@@ -203,8 +205,8 @@ impl Rosier {
             // The session too: it is written every second, and a change
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();
-            this.forget_private_sources();
-            this.forget_prompts_at_quit();
+            this.browser.forget_private_sources(&mut this.base);
+            this.base.forget_prompts_at_quit();
             rosier_media::loose_page::forget_ours();
             async {}
         })
@@ -220,7 +222,7 @@ impl Rosier {
     /// Says that a save failed, in the library's status bar and over the
     /// viewer.
     pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
-        self.show_a_while(|r| r.saver.save_error_mut(), note.clone(), cx);
+        self.show_a_while(|r| r.base.saver.save_error_mut(), note.clone(), cx);
         self.flash_note(note, cx);
     }
 
@@ -228,33 +230,33 @@ impl Rosier {
     pub(crate) fn marked(&mut self, marked: Marked) {
         self.browser.marked(&marked);
         self.boards.marked(&marked);
-        self.saver.save(marked);
+        self.base.saver.save(marked);
     }
 
     /// Makes `mark` without the library having it, as if another rosier had.
     #[cfg(test)]
     pub(crate) fn save(&mut self, mark: crate::library::Mark) {
-        self.marked(self.lib.as_marked(mark));
+        self.marked(self.base.lib.as_marked(mark));
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.set_favorites(&[i], !self.lib.is_favorite(i), cx);
+        self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
     }
 
     /// Makes all of `files` favorites, or takes them out.
     pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Self>) {
         let (mut changed, mut joining) = (false, Vec::new());
         for &i in files {
-            let Some(marked) = self.lib.set_favorite(i, on) else { continue };
+            let Some(marked) = self.base.lib.set_favorite(i, on) else { continue };
             // Not a file only looked at, nor a hidden one, which the favorites leave out.
-            if on && marked.lasts() && !self.lib.is_hidden(i) {
+            if on && marked.lasts() && !self.base.lib.is_hidden(i) {
                 joining.push(i);
             }
             changed = true;
             // Saved in the order they were added, which is the list's own.
             self.marked(marked);
-            for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
-                if let Some(marked) = self.lib.set_favorite(raw, on) {
+            for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
+                if let Some(marked) = self.base.lib.set_favorite(raw, on) {
                     self.marked(marked);
                 }
             }
@@ -264,9 +266,10 @@ impl Rosier {
         }
         if *self.browser.scope() == Scope::Favorites {
             self.recompute_keeping_place();
+            self.browser.count_again();
         }
         self.panes_take_favorites(&joining, cx);
-        if self.screen == Screen::Split && self.viewer.panes().iter().all(|p| p.current().is_none()) {
+        if self.base.screen == Screen::Split && self.viewer.panes().iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
         cx.notify();
@@ -275,17 +278,17 @@ impl Rosier {
     /// Hides tile `i` from the library, or shows it again. The tile stays
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some(marked) = self.lib.toggle_hidden(i) else { return };
+        let Some(marked) = self.base.lib.toggle_hidden(i) else { return };
         // A pane it was asked for in while hidden has it as any other now.
-        let path = self.lib.path(i).filter(|_| marked.lasts());
+        let path = self.base.lib.path(i).filter(|_| marked.lasts());
         for p in self.viewer.all_panes_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
             p.no_longer_asked();
         }
         self.marked(marked);
-        let on = self.lib.is_hidden(i);
-        for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
-            if self.lib.is_hidden(raw) != on
-                && let Some(marked) = self.lib.toggle_hidden(raw)
+        let on = self.base.lib.is_hidden(i);
+        for raw in self.browser.raws_with(&self.base.lib, &self.base.settings, i) {
+            if self.base.lib.is_hidden(raw) != on
+                && let Some(marked) = self.base.lib.toggle_hidden(raw)
             {
                 self.marked(marked);
             }
@@ -295,13 +298,13 @@ impl Rosier {
 
     /// Hides all that the tile of entry `i` stands for, or shows it again.
     pub(crate) fn toggle_tile_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.set_tiles_hidden(&[i], !self.lib.is_hidden(i), cx);
+        self.set_tiles_hidden(&[i], !self.base.lib.is_hidden(i), cx);
     }
 
     /// Hides all that `tiles` stand for, or shows it again.
     pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Self>) {
         for k in self.browser.files_of(tiles) {
-            if self.lib.is_hidden(k) != hide {
+            if self.base.lib.is_hidden(k) != hide {
                 self.toggle_hidden(k, cx);
             }
         }
@@ -309,8 +312,8 @@ impl Rosier {
 
     /// Shows entry `i` again if it is hidden, and nothing with it.
     pub(crate) fn show_again(&mut self, i: EntryIx) {
-        if self.lib.is_hidden(i)
-            && let Some(marked) = self.lib.toggle_hidden(i)
+        if self.base.lib.is_hidden(i)
+            && let Some(marked) = self.base.lib.toggle_hidden(i)
         {
             self.marked(marked);
         }
@@ -319,12 +322,12 @@ impl Rosier {
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((id, mut w)) = self.lib.forget_place(i) else { return };
-        w.finished = self.saver.take_place(id).is_some_and(|w| w.finished);
+        let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
+        w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
         if let Some(at) = self.viewer.leaves_continue(i) {
-            self.saver.dropped_at(id, at);
+            self.base.saver.dropped_at(id, at);
         }
-        self.marked(self.lib.place_to_save(id, w));
+        self.marked(self.base.lib.place_to_save(id, w));
         if *self.browser.scope() == Scope::Continue {
             self.reshow();
         }
@@ -335,11 +338,11 @@ impl Rosier {
     /// that show it do not put it back until another part of it is seen
     /// there, or it is opened again.
     pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((unfinished, w)) = self.lib.unfinish(i) else { return };
-        let id = self.lib.entries()[i].id;
+        let Some((unfinished, w)) = self.base.lib.unfinish(i) else { return };
+        let id = self.base.lib.entries()[i].id;
         // Only a place not saved yet. Another rosier may have saved a later one.
-        if self.saver.take_place(id).is_some() {
-            self.marked(self.lib.place_to_save(id, w));
+        if self.base.saver.take_place(id).is_some() {
+            self.marked(self.base.lib.place_to_save(id, w));
         }
         self.marked(unfinished);
         self.viewer.end_of_file_was_seen(i);
@@ -356,10 +359,10 @@ impl Rosier {
         done: impl FnOnce(&mut Self, T) + 'static,
         cx: &mut Context<Self>,
     ) {
-        let db_path = self.saver.db_path().clone();
+        let db_path = self.base.saver.db_path().clone();
         // After the marks made before it. Saved later, one would be back for a
         // folder that was taken out.
-        let saved = self.saver.saved();
+        let saved = self.base.saver.saved();
         let change = async move {
             let _ = saved.recv().await;
             change(&db::open(&db_path)?)
@@ -368,7 +371,7 @@ impl Rosier {
             match res {
                 Ok(told) => done(this, told),
                 Err(e) => {
-                    this.ingest.say(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
+                    this.base.ingest.say(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]));
                 }
             }
             this.load_library(Vec::new(), cx);

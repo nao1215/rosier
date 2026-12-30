@@ -15,6 +15,35 @@ fn corner_bar(name: &'static str) -> gpui::Div {
     crate::ui::floating_bar().floats_as(|| name.into()).flex().items_center().h(px(theme::TOOLBAR_H - 8.0)).px_2()
 }
 
+impl crate::boards::Boards {
+    /// While pictures of the board have the panes, the way back to what was there.
+    fn board_bar(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+        let shown = self.lent_panes()?.shown();
+        Some(
+            div().absolute().top(px(60.0)).left_0().w_full().flex().justify_center().child(
+                crate::ui::floating_bar()
+                    .occlude()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .h(px(36.0))
+                    .text_sm()
+                    .text_color(theme::text())
+                    .child(i18n_count(shown))
+                    .child(
+                        button("board-return")
+                            .h(px(26.0))
+                            .bg(theme::raised_active())
+                            .child(t("board.return"))
+                            .on_click(cx.listener(|this, _, _, cx| this.back_from_board(cx))),
+                    ),
+            ),
+        )
+    }
+}
+
 impl Rosier {
     /// The bars along the top of the window, with the layout and the view in the
     /// middle, the way back to the library at the left and the details at the
@@ -27,7 +56,7 @@ impl Rosier {
             button("split-sync")
                 .tooltip(crate::ui::tip(t("help.syncview")))
                 .child(icon(Icon::Link, 16.0, if self.viewer.sync_view { theme::accent() } else { theme::text_dim() }))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_view(&mut this.base, cx)))
                 .into_any_element()
         };
         let pip_btn = |cx: &mut Context<Self>| {
@@ -132,7 +161,7 @@ impl Rosier {
                     })
                     .children(more_menu),
             )
-            .children(self.board_bar(cx))
+            .children(self.boards.board_bar(cx))
             .children(self.details_bar(tix, cx))
             .child(self.library_bar(narrow, cx))
     }
@@ -152,11 +181,11 @@ impl Rosier {
     /// it. Private mode shows its eye there too, for videos as well.
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let picture = self.viewer.panes[tix].video.is_none() && self.viewer.panes[tix].current().is_some();
-        (picture || self.saver.private()).then(|| {
+        (picture || self.base.saver.private()).then(|| {
             self.corner(self.viewer.show_info).right(px(theme::GUTTER)).child(
                 corner_bar("private-bar")
                     // Private mode: nothing watched here is kept.
-                    .when(self.saver.private(), |d| {
+                    .when(self.base.saver.private(), |d| {
                         d.child(
                             div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
                                 Icon::EyeOff,
@@ -174,38 +203,11 @@ impl Rosier {
                                     16.0,
                                     if self.viewer.show_info { theme::accent() } else { theme::text_dim() },
                                 ))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_info(&this.base.lib, cx))),
                         )
                     }),
             )
         })
-    }
-
-    /// While pictures of the board have the panes, the way back to what was there.
-    fn board_bar(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let shown = self.boards.lent_panes()?.shown();
-        Some(
-            div().absolute().top(px(60.0)).left_0().w_full().flex().justify_center().child(
-                crate::ui::floating_bar()
-                    .occlude()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .h(px(36.0))
-                    .text_sm()
-                    .text_color(theme::text())
-                    .child(i18n_count(shown))
-                    .child(
-                        button("board-return")
-                            .h(px(26.0))
-                            .bg(theme::raised_active())
-                            .child(t("board.return"))
-                            .on_click(cx.listener(|this, _, _, cx| this.back_from_board(cx))),
-                    ),
-            ),
-        )
     }
 
     /// The way back to the library, apart from the settings at the left.

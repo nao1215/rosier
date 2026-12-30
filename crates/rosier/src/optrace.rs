@@ -200,8 +200,8 @@ pub fn reset(p: &mut Pane) {
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
     let book = r
         .viewer
-        .book_view(&r.lib, ix)
-        .map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.viewer.crops(&r.lib, ix)));
+        .book_view(&r.base.lib, ix)
+        .map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.viewer.crops(&r.base.lib, ix)));
     let p = r.viewer.pane_mut(ix).unwrap();
     let now = p.generation;
     p.trace_mut().generation = Some(now);
@@ -277,7 +277,7 @@ fn settled(r: &Rosier) -> bool {
     // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
     // steps in the player read 65 ms slower than they are, and the wheel over
     // a long list 140 ms.
-    if !r.ingest.is_loaded()
+    if !r.base.ingest.is_loaded()
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.viewer.loupe_busy()
@@ -286,10 +286,10 @@ fn settled(r: &Rosier) -> bool {
     {
         return false;
     }
-    if r.screen == Screen::Browse
+    if r.base.screen == Screen::Browse
         && (r.browser.is_to_pack()
-            || (!r.browser.shown().is_empty() && r.pictures.grid().visible.is_empty())
-            || r.pictures.grid().visible.iter().any(|&i| r.pictures.grid().needs(i)))
+            || (!r.browser.shown().is_empty() && r.base.pictures.grid().visible.is_empty())
+            || r.base.pictures.grid().visible.iter().any(|&i| r.base.pictures.grid().needs(i)))
     {
         return false;
     }
@@ -309,7 +309,7 @@ fn settled(r: &Rosier) -> bool {
         if p.error.is_some() {
             return false;
         } // Failed media must not produce fast success samples.
-        if let Some((_, pages)) = r.strip_visible(ix) {
+        if let Some((_, pages)) = r.viewer.strip_visible(&r.base.lib, ix) {
             return !pages.is_empty()
                 && pages.iter().all(|(_, _, w, h, image)| {
                     let Some(image) = image else {
@@ -323,16 +323,16 @@ fn settled(r: &Rosier) -> bool {
                         >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
         }
-        if let Some((pages, rtl)) = r.viewer.book_view(&r.lib, ix) {
+        if let Some((pages, rtl)) = r.viewer.book_view(&r.base.lib, ix) {
             let key = crate::viewer::pages::book_key(
                 &pages,
                 rtl,
                 crate::viewer::page_long(p, pages.len()),
-                r.viewer.crops(&r.lib, ix),
+                r.viewer.crops(&r.base.lib, ix),
             );
             return spread_ready(p, &key);
         }
-        match r.lib.entries()[i].kind {
+        match r.base.lib.entries()[i].kind {
             Kind::Image => picture_ready(p),
             Kind::Book => false,
             Kind::Video => {

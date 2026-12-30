@@ -43,7 +43,7 @@ impl crate::browser::Browser {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.browser.tagging.leave_stars();
                     let stars = if same == n { 0 } else { n };
-                    let tiles = this.browser.tiles_to_mark(&this.lib);
+                    let tiles = this.browser.tiles_to_mark(&this.base.lib);
                     this.set_ratings(&tiles, stars, cx);
                 }))
         }))
@@ -109,7 +109,7 @@ impl Rosier {
     /// What is done to the tiles chosen, for the bar under the library, `w` wide. None with no
     /// tile chosen.
     pub(crate) fn chosen_row(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let chosen = self.browser.tiles_to_mark(&self.lib);
+        let chosen = self.browser.tiles_to_mark(&self.base.lib);
         if self.browser.picks.files.is_empty() || chosen.is_empty() {
             return None;
         }
@@ -117,7 +117,7 @@ impl Rosier {
         let n = chosen.len();
         let count = if names { tn("chosen.count", n, &[("n", thousands(n))]) } else { thousands(n) };
         let all = |is: &dyn Fn(EntryIx) -> bool| chosen.iter().all(|&i| is(i));
-        let (loved, hidden) = (all(&|i| self.lib.is_favorite(i)), all(&|i| self.lib.is_hidden(i)));
+        let (loved, hidden) = (all(&|i| self.base.lib.is_favorite(i)), all(&|i| self.base.lib.is_hidden(i)));
         let line = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme::glass_edge());
         let action = |id: &'static str, ic: Icon, name: &'static str, on: bool| {
             let color = match on {
@@ -172,7 +172,7 @@ impl Rosier {
                     })),
             )
             .child(line())
-            .when(stars, |d| d.child(self.browser.chosen_stars(&self.lib, &chosen, cx)).child(line()))
+            .when(stars, |d| d.child(self.browser.chosen_stars(&self.base.lib, &chosen, cx)).child(line()))
             .child(
                 action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_favorites_picked(cx))),
@@ -199,7 +199,7 @@ impl Rosier {
                     hidden,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let tiles = this.browser.tiles_to_mark(&this.lib);
+                    let tiles = this.browser.tiles_to_mark(&this.base.lib);
                     this.set_tiles_hidden(&tiles, hide, cx);
                 })),
             );
@@ -209,14 +209,14 @@ impl Rosier {
     /// The tags to put on the files `chosen`, each with a box that is checked when all have it
     /// and has a line when some do.
     pub(crate) fn tag_list(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> AnyElement {
-        let names = self.lib.tags().names();
+        let names = self.base.lib.tags().names();
         let last = names.len();
         let keyed = |k: usize| self.browser.tagging.cursor == Some(k);
         let rows: Vec<_> = names
             .into_iter()
             .enumerate()
             .map(|(k, name)| {
-                let (on, picked) = (self.tag_on_chosen(chosen, &name), name.clone());
+                let (on, picked) = (self.base.tag_on_chosen(chosen, &name), name.clone());
                 let delete = self.browser.tag_delete(format!("tag-drop-{k}"), &name, TAG_ROW, cx);
                 let left = self.unsure_when_left(&name, cx);
                 crate::ui::menu_item(SharedString::from(format!("tag-pick-{k}")))

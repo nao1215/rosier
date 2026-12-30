@@ -4,6 +4,7 @@
 //! What it shows is decoded again for its size, so small lettering comes out
 //! sharp and a PDF page is drawn anew instead of its pixels blown up.
 
+use crate::library::Library;
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
@@ -217,85 +218,18 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
-    /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
-    /// pane's corner), if it shows a still picture or pages.
-    fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
-        if self.viewer.loupe.is_some() || self.screen != Screen::Split || self.shell.dialog_open() || self.menu_open() {
-            return;
-        }
-        if self.loupe_parts(ix).is_none_or(|p| p.is_empty()) {
-            return;
-        }
-        self.viewer.loupe = Some(Loupe {
-            pane: ix,
-            held_by,
-            at,
-            shown: None,
-            sources: Vec::new(),
-            loading: None,
-            cut_for: None,
-            busy: false,
-            again: false,
-        });
-        self.update_loupe(cx);
-        cx.notify();
-    }
-
-    /// As `loupe_up`, in the pane under `at` (window coordinates).
-    pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
-        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.window.titlebar_h());
-        let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
-        if let Some(ix) = self.viewer.panes.iter().position(|p| inside(p.rect)) {
-            let (px, py, ..) = self.viewer.panes[ix].rect;
-            self.loupe_up(ix, (x - px, y - py), held_by, cx);
-        }
-    }
-
-    /// Moves the magnifier with the pointer to `at`, in window coordinates. It
-    /// goes away when it was held by the button and `button` says that is up.
-    pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
-        let top = self.window.titlebar_h();
-        let Some(loupe) = self.viewer.loupe.as_mut() else { return };
-        // The button was let go where the window did not hear of it.
-        if loupe.held_by == HeldBy::Button && !button {
-            self.viewer.close_loupe(cx);
-            return;
-        }
-        let Some((x, y, w, h)) = self.viewer.panes.get(loupe.pane).map(|p| p.rect) else { return };
-        let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
-        loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
-        self.update_loupe(cx);
-    }
-
-    /// Makes the magnifier show things larger (the wheel turned away from the
-    /// user) or smaller (towards them). Returns whether it is up.
-    pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.viewer.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.viewer.panes.len()) else {
-            return false;
-        };
-        let n = self.input.notches(crate::app::WheelOver::Magnifier(ix), delta);
-        if n != 0 {
-            self.viewer.loupe_zoom = (self.viewer.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
-            let text = crate::i18n::times(f64::from((self.viewer.loupe_zoom * 10.0).round()) / 10.0);
-            self.viewer.note_key(ix, text, cx);
-            self.update_loupe(cx);
-            cx.notify();
-        }
-        true
-    }
-
+impl crate::viewer::Viewer {
     /// The still pictures pane `ix` draws, empty while the next one is being
     /// read. None for a video, an animation, a view looked around in and a pane
     /// with nothing to show.
-    fn loupe_parts(&self, ix: usize) -> Option<Vec<Part>> {
-        let p = self.viewer.panes.get(ix)?;
+    fn loupe_parts(&self, lib: &Library, ix: usize) -> Option<Vec<Part>> {
+        let p = self.panes.get(ix)?;
         if p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.source.is_none() {
             return None;
         }
-        if let Some((_, pages)) = self.strip_pages(ix) {
+        if let Some((_, pages)) = self.strip_pages(lib, ix) {
             let images = pages.into_iter().filter_map(|(rect, k)| {
-                let e = self.viewer.strip_entry(&self.lib, ix, k)?;
+                let e = self.strip_entry(lib, ix, k)?;
                 let page = p.column.pages.iter().find(|s| s.path == e.path);
                 // Not an animation, nor a page not known yet to be none.
                 let page = page.filter(|s| !s.animated)?;
@@ -307,10 +241,10 @@ impl Rosier {
         if frame.frame_count() > 1 {
             return None;
         }
-        let from = match self.viewer.book_view(&self.lib, ix) {
-            Some((pages, rtl)) => From::View { pages, rtl, crop: self.viewer.crops(&self.lib, ix) },
+        let from = match self.book_view(lib, ix) {
+            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crops(lib, ix) },
             None => {
-                let e = p.current().and_then(|i| self.lib.entries().get(i))?;
+                let e = p.current().and_then(|i| lib.entries().get(i))?;
                 From::File(Box::new(e.clone()))
             }
         };
@@ -319,20 +253,66 @@ impl Rosier {
         let rect = crate::pane::zoomed(fit, p.rect.2, p.rect.3, p.zoom, p.pan);
         Some(vec![Part { rect, drawn: Some(frame.clone()), from }])
     }
+}
+
+impl crate::viewer::Viewer {
+    /// Moves the magnifier with the pointer to `at`, in window coordinates. It
+    /// goes away when it was held by the button and `button` says that is up.
+    pub(crate) fn loupe_moved(
+        &mut self,
+        base: &mut crate::app::Base,
+        at: gpui::Point<gpui::Pixels>,
+        button: bool,
+        cx: &mut Context<Rosier>,
+    ) {
+        let top = base.window.titlebar_h();
+        let Some(loupe) = self.loupe.as_mut() else { return };
+        // The button was let go where the window did not hear of it.
+        if loupe.held_by == HeldBy::Button && !button {
+            self.close_loupe(cx);
+            return;
+        }
+        let Some((x, y, w, h)) = self.panes.get(loupe.pane).map(|p| p.rect) else { return };
+        let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
+        loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
+        self.update_loupe(base, cx);
+    }
+
+    /// Makes the magnifier show things larger (the wheel turned away from the
+    /// user) or smaller (towards them). Returns whether it is up.
+    pub(crate) fn loupe_wheel(
+        &mut self,
+        base: &mut crate::app::Base,
+        delta: &gpui::ScrollDelta,
+        cx: &mut Context<Rosier>,
+    ) -> bool {
+        let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else {
+            return false;
+        };
+        let n = base.input.notches(crate::app::WheelOver::Magnifier(ix), delta);
+        if n != 0 {
+            self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
+            let text = crate::i18n::times(f64::from((self.loupe_zoom * 10.0).round()) / 10.0);
+            self.note_key(ix, text, cx);
+            self.update_loupe(base, cx);
+            cx.notify();
+        }
+        true
+    }
 
     /// Cuts what the magnifier shows now, if that changed, and decodes what
     /// lies under it for its size. Until that is done, it shows what the
     /// pane drew, enlarged.
-    pub(crate) fn update_loupe(&mut self, cx: &mut Context<Self>) {
-        let Some(loupe) = &self.viewer.loupe else { return };
-        let Some(parts) = self.loupe_parts(loupe.pane).filter(|_| self.screen == Screen::Split) else {
-            self.viewer.close_loupe(cx);
+    pub(crate) fn update_loupe(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let Some(loupe) = &self.loupe else { return };
+        let Some(parts) = self.loupe_parts(&base.lib, loupe.pane).filter(|_| base.screen == Screen::Split) else {
+            self.close_loupe(cx);
             return;
         };
         if parts.is_empty() {
             // Still held: it comes back with the next picture. A cut under
             // way is of the one before.
-            if let Some(loupe) = self.viewer.loupe.as_mut() {
+            if let Some(loupe) = self.loupe.as_mut() {
                 (loupe.cut_for, loupe.busy, loupe.again) = (None, false, false);
                 let shown = loupe.shown.take();
                 clear_image(shown.map(|s| s.0), cx);
@@ -340,14 +320,14 @@ impl Rosier {
             }
             return;
         }
-        let p = &self.viewer.panes[loupe.pane];
+        let p = &self.panes[loupe.pane];
         let (_, _, w, h) = p.rect;
         let scale = p.px_size.0 as f32 / w.max(1.0);
-        let zoom = self.viewer.loupe_zoom;
-        let b = place(loupe.at, w, h, self.settings.magnifier_scale());
+        let zoom = self.loupe_zoom;
+        let b = place(loupe.at, w, h, base.settings.magnifier_scale());
         let area = area(b, loupe.at, zoom);
         let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
-        let Some(loupe) = self.viewer.loupe.as_mut() else { return };
+        let Some(loupe) = self.loupe.as_mut() else { return };
         let mut pieces = Vec::new();
         let mut read = None;
         let mut names = Vec::new();
@@ -385,7 +365,7 @@ impl Rosier {
                 let whole = image.as_ref().is_none_or(|i| before.is_some_and(|b| b.size(0) == i.size(0)));
                 loupe.sources.retain(|s| s.name != name);
                 loupe.sources.push(Source { name, long, image, whole });
-                this.update_loupe(cx);
+                this.viewer.update_loupe(&mut this.base, cx);
             });
         }
         let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (Arc::as_ptr(i) as usize, *r)).collect(), area, size };
@@ -410,10 +390,50 @@ impl Rosier {
                 loupe.shown = slot.map(|i| (i, b));
             }
             if std::mem::take(&mut loupe.again) {
-                this.update_loupe(cx);
+                this.viewer.update_loupe(&mut this.base, cx);
             }
             cx.notify();
         });
+    }
+}
+
+impl Rosier {
+    /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
+    /// pane's corner), if it shows a still picture or pages.
+    fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
+        if self.viewer.loupe.is_some()
+            || self.base.screen != Screen::Split
+            || self.shell.dialog_open()
+            || self.menu_open()
+        {
+            return;
+        }
+        if self.viewer.loupe_parts(&self.base.lib, ix).is_none_or(|p| p.is_empty()) {
+            return;
+        }
+        self.viewer.loupe = Some(Loupe {
+            pane: ix,
+            held_by,
+            at,
+            shown: None,
+            sources: Vec::new(),
+            loading: None,
+            cut_for: None,
+            busy: false,
+            again: false,
+        });
+        self.viewer.update_loupe(&mut self.base, cx);
+        cx.notify();
+    }
+
+    /// As `loupe_up`, in the pane under `at` (window coordinates).
+    pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.base.window.titlebar_h());
+        let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
+        if let Some(ix) = self.viewer.panes.iter().position(|p| inside(p.rect)) {
+            let (px, py, ..) = self.viewer.panes[ix].rect;
+            self.loupe_up(ix, (x - px, y - py), held_by, cx);
+        }
     }
 }
 

@@ -156,6 +156,24 @@ impl crate::viewer::Viewer {
     }
 }
 
+impl crate::viewer::Viewer {
+    /// Closes pane `p` and keeps it as number `key` of those set aside.
+    fn put_aside(&mut self, base: &mut crate::app::Base, mut p: Pane, key: usize, cx: &mut Context<Rosier>) {
+        drop_images(p.take_images(), cx);
+        // Sought in private mode, it stands where nobody is to know, also after
+        // the mode.
+        let private = base.saver.private() && p.video.is_some();
+        let Some(mut aside) = SetAside::of(p, &base.lib) else {
+            self.set_aside.remove(&key);
+            return;
+        };
+        if private {
+            aside.pane.quiet_at_place();
+        }
+        self.set_aside.insert(key, aside);
+    }
+}
+
 impl Rosier {
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         self.viewer.split_chosen = true;
@@ -168,23 +186,23 @@ impl Rosier {
         if n == 1 && f > 0 && self.viewer.panes.get(f).is_some_and(|p| p.source.is_some()) {
             self.viewer.panes.swap(0, f);
             self.forget_over_panes();
-            self.ingest.first_is_now(f);
+            self.base.ingest.first_is_now(f);
             self.set_focus(0);
         }
         self.close_over_panes(|ix| ix >= n);
         self.viewer.picking_for.take_if(|ix| *ix >= n);
         self.viewer.controls.pane.take_if(|ix| *ix >= n);
         self.viewer.controls.interval.take_if(|(ix, _, _)| *ix >= n);
-        self.ingest.panes_are_now(|ix| (ix < n).then_some(ix));
-        if n < self.viewer.panes.len() && (self.screen == Screen::Split || self.viewer.pip.is_some()) {
+        self.base.ingest.panes_are_now(|ix| (ix < n).then_some(ix));
+        if n < self.viewer.panes.len() && (self.base.screen == Screen::Split || self.viewer.pip.is_some()) {
             // Where their videos and books are, for Continue watching. From
             // the library they were saved on the way out (see
             // `save_video_places`).
-            self.note_video_places();
+            self.viewer.note_video_places(&mut self.base);
         }
         for p in self.viewer.panes.split_off(n.min(self.viewer.panes.len())) {
             let place = p.place;
-            self.put_aside(p, place, cx);
+            self.viewer.put_aside(&mut self.base, p, place, cx);
         }
         if self.viewer.panes.len() < n {
             self.more_panes(n);
@@ -200,22 +218,6 @@ impl Rosier {
         self.show_panes(cx);
     }
 
-    /// Closes pane `p` and keeps it as number `key` of those set aside.
-    fn put_aside(&mut self, mut p: Pane, key: usize, cx: &mut Context<Self>) {
-        drop_images(p.take_images(), cx);
-        // Sought in private mode, it stands where nobody is to know, also after
-        // the mode.
-        let private = self.saver.private() && p.video.is_some();
-        let Some(mut aside) = SetAside::of(p, &self.lib) else {
-            self.viewer.set_aside.remove(&key);
-            return;
-        };
-        if private {
-            aside.pane.quiet_at_place();
-        }
-        self.viewer.set_aside.insert(key, aside);
-    }
-
     /// Lends all panes to pictures of the board, with none of their own left in
     /// them. What was there comes back with `panes_back`, also those a smaller split
     /// had taken away.
@@ -223,17 +225,17 @@ impl Rosier {
         self.viewer.close_loupe(cx);
         self.forget_over_panes();
         self.viewer.stop_picking();
-        if self.screen == Screen::Split || self.viewer.pip.is_some() {
-            self.note_video_places();
+        if self.base.screen == Screen::Split || self.viewer.pip.is_some() {
+            self.viewer.note_video_places(&mut self.base);
         }
-        self.ingest.forget_given();
+        self.base.ingest.forget_given();
         self.viewer.set_aside =
             std::mem::take(&mut self.viewer.set_aside).into_iter().map(|(k, a)| (k + LENT, a)).collect();
         let mut panes = Vec::new();
         for p in std::mem::take(&mut self.viewer.panes) {
             let place = p.place;
             panes.push((place, p.preferences()));
-            self.put_aside(p, place + LENT, cx);
+            self.viewer.put_aside(&mut self.base, p, place + LENT, cx);
         }
         self.viewer.panes = vec![Pane::at_place(0)];
         let lent = Lent {
@@ -251,7 +253,7 @@ impl Rosier {
         self.viewer.close_loupe(cx);
         self.forget_over_panes();
         self.viewer.stop_picking();
-        self.ingest.forget_given();
+        self.base.ingest.forget_given();
         for mut p in std::mem::take(&mut self.viewer.panes) {
             drop_images(p.take_images(), cx);
         }
@@ -266,7 +268,7 @@ impl Rosier {
         self.viewer.panes = Vec::new();
         for (place, preferences) in lent.panes {
             let pane = match self.viewer.set_aside.remove(&(place + LENT)) {
-                Some(aside) => aside.come_back(&self.lib, self.saver.private()),
+                Some(aside) => aside.come_back(&self.base.lib, self.base.saver.private()),
                 None => {
                     let mut empty = Pane::at_place(place);
                     empty.restore_preferences(preferences);
@@ -285,7 +287,7 @@ impl Rosier {
     /// opened in them since. Private mode gives them back at its end whatever is there.
     pub(crate) fn keep_what_opened(&mut self) {
         let Some(before) = self.boards.lent_panes() else { return };
-        let compares = self.viewer.panes.iter().any(|p| p.compared.is_some()) || self.ingest.compares();
+        let compares = self.viewer.panes.iter().any(|p| p.compared.is_some()) || self.base.ingest.compares();
         if compares || before.private() {
             return;
         }
@@ -317,8 +319,10 @@ impl Rosier {
         for (place, slot) in slots.into_iter().enumerate() {
             let p = slot.unwrap_or_else(|| {
                 let aside = self.viewer.set_aside.remove(&place);
-                let mut p = aside
-                    .map_or_else(|| Pane::at_place(place), |aside| aside.come_back(&self.lib, self.saver.private()));
+                let mut p = aside.map_or_else(
+                    || Pane::at_place(place),
+                    |aside| aside.come_back(&self.base.lib, self.base.saver.private()),
+                );
                 // In sync, a new pane starts with what the others share.
                 if let Some(settings) = self.viewer.settings_shared.filter(|_| self.viewer.sync_settings) {
                     p.take_settings(settings);
@@ -327,7 +331,7 @@ impl Rosier {
             });
             self.viewer.panes.push(p);
         }
-        self.ingest.panes_are_now(|ix| self.viewer.pane_of(*before.get(ix)?));
+        self.base.ingest.panes_are_now(|ix| self.viewer.pane_of(*before.get(ix)?));
         if let Some(ix) = focused.and_then(|generation| self.viewer.pane_of(generation))
             && ix != self.viewer.focused
         {

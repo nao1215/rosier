@@ -18,78 +18,12 @@ const GAP: f32 = 12.0;
 const EDGE: f32 = 7.0;
 const LINE: f32 = 28.0;
 
-impl Rosier {
-    pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // The sidebar, which does it otherwise, may be hidden.
-        if self.browser.counts_are_old() {
-            self.count_narrowed();
-        }
-        if self.scenes.lists.is_empty() {
-            return div()
-                .flex_grow_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p_6()
-                .text_center()
-                .text_color(theme::text_dim())
-                .child(t("scenes.none"))
-                .into_any_element();
-        }
-        let room = self.browser.tiles_w();
-        let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
-        self.scenes.cols = cols;
-        let w = ((room + GAP) / cols as f32 - GAP).floor();
-        // The list goes to its row as it is laid out, which is after this.
-        let to = self.scenes.at.filter(|_| std::mem::take(&mut self.scenes.at_moved)).map(|at| at / cols);
-        if let Some(row) = to {
-            self.scenes.scroll.scroll_to_item(row);
-        }
-        let pitch = (w - 2.0 * EDGE) * HIGH + 2.0 * EDGE + LINE + GAP;
-        // The rows in sight and one either way. Only they ask for their pictures.
-        let top = -f32::from(self.scenes.scroll.offset().y);
-        // Not known before it is drawn once.
-        let high = match f32::from(self.scenes.scroll.bounds().size.height) {
-            0.0 => 2000.0,
-            high => high,
-        };
-        let seen = ((top / pitch) as usize).saturating_sub(1)..((top + high) / pitch) as usize + 2;
-        let around = seen.len();
-        let seen = |r: usize| seen.contains(&r) || to.is_some_and(|row| r.abs_diff(row) < around);
-        let lists = std::mem::take(&mut self.scenes.lists);
-        let mut rows = Vec::new();
-        for (r, row) in lists.chunks(cols).enumerate() {
-            let line = div().flex().flex_row().flex_none().gap(px(GAP)).h(px(pitch - GAP));
-            if !seen(r) {
-                rows.push(line);
-                continue;
-            }
-            for i in row.iter().filter_map(|l| self.lib.find_id(l.face)) {
-                self.pictures.saw(i);
-            }
-            rows.push(line.children(row.iter().enumerate().map(|(k, l)| self.scene_tile(r * cols + k, l, w, cx))));
-        }
-        self.scenes.lists = lists;
-        self.flush_wanted();
-        div()
-            .id("scene-list")
-            .flex_grow_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scenes.scroll)
-            .flex()
-            .flex_col()
-            .gap(px(GAP))
-            .p(px(theme::GRID_PAD))
-            .children(rows)
-            .into_any_element()
-    }
-
-    fn scene_tile(&self, k: usize, list: &Listed, w: f32, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
+impl crate::app::Base {
+    fn scene_tile(&self, k: usize, list: &Listed, w: f32, cx: &Context<Rosier>) -> gpui::Stateful<gpui::Div> {
         let (pw, ph) = (w - 2.0 * EDGE, (w - 2.0 * EDGE) * HIGH);
         let (n, folder) = (list.scenes.len(), list.folder.clone());
         let name = match &list.folder {
-            Some(dir) => self.folder_title(dir),
+            Some(dir) => self.names().folder_title(dir),
             None => t("scenes.all").to_string(),
         };
         let picture = self.lib.find_id(list.face).and_then(|i| self.pictures.grid().get(i)).map(|image| {
@@ -142,13 +76,84 @@ impl Rosier {
             )
             .on_click(cx.listener(move |this, _, _, cx| this.open_scenes_of(folder.as_deref(), cx)))
     }
+}
 
+impl crate::browser::Browser {
+    pub(crate) fn render_scene_list(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) -> AnyElement {
+        // The sidebar, which does it otherwise, may be hidden.
+        if self.counts_are_old() {
+            self.count_narrowed(base);
+        }
+        if base.scenes.lists.is_empty() {
+            return div()
+                .flex_grow_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .text_center()
+                .text_color(theme::text_dim())
+                .child(t("scenes.none"))
+                .into_any_element();
+        }
+        let room = self.tiles_w();
+        let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
+        base.scenes.cols = cols;
+        let w = ((room + GAP) / cols as f32 - GAP).floor();
+        // The list goes to its row as it is laid out, which is after this.
+        let to = base.scenes.at.filter(|_| std::mem::take(&mut base.scenes.at_moved)).map(|at| at / cols);
+        if let Some(row) = to {
+            base.scenes.scroll.scroll_to_item(row);
+        }
+        let pitch = (w - 2.0 * EDGE) * HIGH + 2.0 * EDGE + LINE + GAP;
+        // The rows in sight and one either way. Only they ask for their pictures.
+        let top = -f32::from(base.scenes.scroll.offset().y);
+        // Not known before it is drawn once.
+        let high = match f32::from(base.scenes.scroll.bounds().size.height) {
+            0.0 => 2000.0,
+            high => high,
+        };
+        let seen = ((top / pitch) as usize).saturating_sub(1)..((top + high) / pitch) as usize + 2;
+        let around = seen.len();
+        let seen = |r: usize| seen.contains(&r) || to.is_some_and(|row| r.abs_diff(row) < around);
+        let lists = std::mem::take(&mut base.scenes.lists);
+        let mut rows = Vec::new();
+        for (r, row) in lists.chunks(cols).enumerate() {
+            let line = div().flex().flex_row().flex_none().gap(px(GAP)).h(px(pitch - GAP));
+            if !seen(r) {
+                rows.push(line);
+                continue;
+            }
+            for i in row.iter().filter_map(|l| base.lib.find_id(l.face)) {
+                base.pictures.saw(i);
+            }
+            rows.push(line.children(row.iter().enumerate().map(|(k, l)| base.scene_tile(r * cols + k, l, w, cx))));
+        }
+        base.scenes.lists = lists;
+        base.flush_wanted();
+        div()
+            .id("scene-list")
+            .flex_grow_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&base.scenes.scroll)
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .p(px(theme::GRID_PAD))
+            .children(rows)
+            .into_any_element()
+    }
+}
+
+impl Rosier {
     /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
     /// A click goes on with that video.
     pub(crate) fn scene_label(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.viewer.panes()[ix];
         pane.reel.as_ref()?;
-        let name = pane.current().and_then(|i| self.lib.path(i)).and_then(|path| self.file_name_of(path));
+        let name =
+            pane.current().and_then(|i| self.base.lib.path(i)).and_then(|path| self.base.names().file_name_of(path));
         let shown = self.bar_visible(ix);
         Some(
             identified(gpui::SharedString::from(format!("scene-label-{ix}")))
@@ -169,7 +174,7 @@ impl Rosier {
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::scrim_light()))
                 .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.scene-video"))))
-                .child(div().flex_none().child(self.viewer.counter(&self.lib, ix)))
+                .child(div().flex_none().child(self.viewer.counter(&self.base.lib, ix)))
                 .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
                 .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
                 .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))

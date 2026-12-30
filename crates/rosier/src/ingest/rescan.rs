@@ -9,7 +9,7 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::entries::{Entries, EntryIx};
 use crate::jobs;
-use crate::library::{Fresh, Index, Looked, Scope, SourceIssue};
+use crate::library::{Fresh, Index, Library, Looked, Scope, SourceIssue};
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -151,10 +151,22 @@ impl IndexReads {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
+    /// Reads the details in an open info panel again when their file was edited.
+    fn read_info_of_edited(&mut self, lib: &Library, changed: &[i64], cx: &mut Context<Rosier>) {
+        let edited = |i: EntryIx| lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
+        for ix in self.forget_info_of(edited) {
+            if self.info_open() {
+                self.read_info(lib, ix, cx);
+            }
+        }
+    }
+}
+
+impl crate::app::Base {
     /// Rescans every source in the background and refreshes the library if
     /// anything changed on disk. A request while a scan runs queues one more.
-    pub(crate) fn rescan(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn rescan(&mut self, cx: &mut Context<Rosier>) {
         #[cfg(test)]
         if self.hold_rescans {
             return;
@@ -200,13 +212,13 @@ impl Rosier {
             }
             again.read()
         };
-        jobs::run(cx, gate.hold(read), move |this: &mut Self, read, cx| {
-            this.ingest.end_read();
+        jobs::run(cx, gate.hold(read), move |this: &mut crate::app::Rosier, read, cx| {
+            this.base.ingest.end_read();
             match read {
                 Ok(mut back) => {
                     if let Some(read) = only {
                         // The others are as they were found last.
-                        let others = this.lib.source_issues().iter().filter(|(id, _)| !read.contains(id));
+                        let others = this.base.lib.source_issues().iter().filter(|(id, _)| !read.contains(id));
                         back.issues.extend(others.map(|(id, issue)| (*id, *issue)));
                     }
                     this.show_read_back(back, &before, cx);
@@ -215,17 +227,19 @@ impl Rosier {
                     // Folders read before it failed are saved: the next
                     // rescan finds nothing new in them, so it reads the
                     // whole list again.
-                    this.ingest.index.stale = true;
-                    this.ingest.say(rescan_error(&e));
+                    this.base.ingest.index.stale = true;
+                    this.base.ingest.say(rescan_error(&e));
                 }
             }
-            if std::mem::take(&mut this.ingest.index.again) {
-                this.rescan(cx);
+            if std::mem::take(&mut this.base.ingest.index.again) {
+                this.base.rescan(cx);
             }
             cx.notify();
         });
     }
+}
 
+impl Rosier {
     /// Shows the files a read of the folders listed, unless a later one has to.
     /// `same_sources` says that the library has the folders it read.
     fn take_index(
@@ -239,32 +253,22 @@ impl Rosier {
         // A file was opened from outside while the read ran. This
         // list lacks its folder, and the next one has it. Or a folder was hidden or
         // shown again.
-        if !looked.covers(&self.ingest.looked) || *excluded != self.lib.excluded() {
-            self.ingest.index.stale = true;
-            self.ingest.index.again = true;
+        if !looked.covers(&self.base.ingest.looked) || *excluded != self.base.lib.excluded() {
+            self.base.ingest.index.stale = true;
+            self.base.ingest.index.again = true;
         } else if let Some((index, stamp, hidden)) = index {
-            if self.ingest.index.again && !same_sources {
-                self.ingest.index.stale = true;
+            if self.base.ingest.index.again && !same_sources {
+                self.base.ingest.index.stale = true;
             } else {
-                self.ingest.index.stale = false;
-                self.ingest.index.is_as_of(stamp);
-                self.ingest.leave_held_to_library(sources, &hidden);
+                self.base.ingest.index.stale = false;
+                self.base.ingest.index.is_as_of(stamp);
+                self.base.ingest.leave_held_to_library(sources, &hidden);
                 // One renamed in case only has another path now.
                 let index = Fresh::Found { index, excluded: hidden };
                 // Those of a folder added since that were looked at before.
-                let early = self.marks_on_looked_at();
+                let early = self.base.marks_on_looked_at();
                 self.replace_library(index, cx);
                 self.mark_again(early, cx);
-            }
-        }
-    }
-
-    /// Reads the details in an open info panel again when their file was edited.
-    fn read_info_of_edited(&mut self, changed: &[i64], cx: &mut Context<Self>) {
-        let edited = |i: EntryIx| self.lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
-        for ix in self.viewer.forget_info_of(edited) {
-            if self.viewer.info_open() {
-                self.read_info(ix, cx);
             }
         }
     }
@@ -277,48 +281,48 @@ impl Rosier {
             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
         }
         // A file read in since under that name may have marks of its own.
-        let (lib, gone) = (&self.lib, &total.replaced_ids);
+        let (lib, gone) = (&self.base.lib, &total.replaced_ids);
         let old = |p: &PathBuf| lib.find(p).is_none_or(|i| gone.contains(&lib.entries()[i].id));
         total.replaced.retain(old);
         total.moved_onto.retain(old);
-        self.lib.apply_sync(&total);
-        self.board_follows(&total.renamed);
+        self.base.lib.apply_sync(&total);
+        self.boards.board_follows(&mut self.base, &total.renamed);
         self.viewer.hidden_was_renamed(&total.renamed);
         for (from, to) in &total.renamed_folders {
-            self.ingest.private_files.renamed(from, to);
+            self.base.ingest.private_files.renamed(from, to);
         }
         self.follow_folders(&total.renamed_folders);
         self.viewer.compared_were_renamed(&total.renamed);
-        let id = |i: EntryIx| self.lib.entries().get(i).map(|e| e.id);
+        let id = |i: EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
         self.viewer.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));
-        self.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
+        self.base.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
-        let new_issue = self.lib.sources().iter().find_map(|s| {
+        let new_issue = self.base.lib.sources().iter().find_map(|s| {
             let issue = *issues.get(&s.id)?;
-            (self.lib.source_issues().get(&s.id) != Some(&issue)).then(|| (s.clone(), issue))
+            (self.base.lib.source_issues().get(&s.id) != Some(&issue)).then(|| (s.clone(), issue))
         });
         let mut unsaid = None;
         // A folder gone took its watch with it. It is
         // watched and read again once it is back.
-        if let Some(w) = &self.ingest.watch {
-            for s in self.lib.sources() {
+        if let Some(w) = &self.base.ingest.watch {
+            for s in self.base.lib.sources() {
                 if issues.get(&s.id) == Some(&SourceIssue::Missing) {
                     w.lost(&s.path);
                 }
             }
         }
-        self.lib.found_issues(issues);
+        self.base.lib.found_issues(issues);
         // Readable since, with nothing else about it changed.
-        if self.ingest.reading.failed.try_away_again() {
-            self.probe_durations(cx);
-            self.read_taken(cx);
-            self.read_shapes(cx);
-            self.read_prompts(cx);
+        if self.base.ingest.reading.failed.try_away_again() {
+            self.base.probe_durations(cx);
+            self.base.read_taken(cx);
+            self.browser.read_shapes(&mut self.base, cx);
+            self.browser.read_prompts(&mut self.base, cx);
         }
         if let Some(e) = failed {
             // Over the count of files, which would hide it.
-            self.ingest.say(rescan_error(&e));
+            self.base.ingest.say(rescan_error(&e));
         } else if new_issue.is_some() {
             unsaid = new_issue;
         } else if total.added + total.missing > 0 {
@@ -331,9 +335,9 @@ impl Rosier {
         // Otherwise what self one found shows now, even with
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
-        let same_sources = same_sources(self.lib.sources(), sources);
+        let same_sources = same_sources(self.base.lib.sources(), sources);
         self.take_index(index, before, same_sources, cx);
-        self.read_info_of_edited(&total.changed_ids, cx);
+        self.viewer.read_info_of_edited(&self.base.lib, &total.changed_ids, cx);
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
@@ -346,7 +350,7 @@ impl Rosier {
         }
         // With names hidden, by the number it has now.
         if let Some((s, issue)) = unsaid {
-            let name = self.folder_alias(&s.path).unwrap_or_else(|| crate::library::source_name(&s));
+            let name = self.base.names().folder_alias(&s.path).unwrap_or_else(|| crate::library::source_name(&s));
             self.flash_note(issue.note(name), cx);
         }
     }

@@ -28,7 +28,7 @@ impl crate::viewer::Viewer {
                             let _ = handle.update(app, |_, window, _| window.remove_window());
                         });
                     } else if let Some(handle) = opened {
-                        this.count_slides_anew();
+                        this.viewer.count_slides_anew(&mut this.base);
                         this.viewer.pip = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
@@ -75,10 +75,10 @@ impl Rosier {
     /// Brings the main window forward on the library, ready to send a file to
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
-        self.screen = self.library_screen();
+        self.base.screen = self.library_screen();
         self.viewer.controls.leave_bar();
         self.viewer.stop_picking();
-        self.window.to_front(cx);
+        self.base.window.to_front(cx);
         cx.notify();
     }
 }
