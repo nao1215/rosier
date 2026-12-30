@@ -297,8 +297,19 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     assert!(h.read(|r| r.viewer.panes.len() > 1), "the row was clicked");
     assert!(!full(&mut h), "the row's double click");
 
+    // The same with the menu of a pane, which a click on its row closes.
+    h.update(|r, cx| {
+        r.set_split(1, cx);
+        r.viewer.controls.open_menu(0, PaneMenu::Fit);
+        cx.notify();
+    });
+    h.settle();
+    let row = drawn_bounds(&format!("fit-0-{}", crate::pane::Fit::Cover.key())).expect("a row of the fit menu");
+    twice(&mut h, row.center());
+    assert_eq!(h.read(|r| (r.viewer.controls.menu(), r.viewer.panes[0].view.fit)), (None, crate::pane::Fit::Cover));
+    assert!(!full(&mut h), "the double click on a row of the fit menu");
+
     // A double click on a picture still does.
-    h.update(|r, cx| r.set_split(1, cx));
     h.settle();
     let (rect, top) = h.read(|r| (r.viewer.panes[0].view.rect, r.base.window.titlebar_h()));
     twice(&mut h, point(px(rect.0 + 60.0), px(top + rect.1 + rect.3 / 2.0)));
