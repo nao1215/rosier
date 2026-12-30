@@ -1,0 +1,12 @@
+? | help: false > true
+f11 | full screen: false > true
+shift-/ | help: false > true
+shift-? | help: false > true
+shift-f11 | full screen: false > true
+secondary-? | help: false > true
+secondary-f11 | full screen: false > true
+secondary-shift-/ | help: false > true
+secondary-shift-? | help: false > true
+secondary-shift-f11 | full screen: false > true
+alt-? | help: false > true
+alt-f11 | full screen: false > true

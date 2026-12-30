@@ -1,0 +1,117 @@
+b | pane 0 layout: None > Some((true, false))
+e | in sync: false settings false > false settings true | pane 0 says:  > Settings in sync
+f | favorites: 0 > 1
+g | board: false > true | layout menu: true > false | screen: Split > Browse
+h | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+i | info: false clipping false > true clipping false
+l | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+m | pane 0 sound: 80 muted false > 80 muted true
+o | info: false clipping false > false clipping true
+p | little window: false > true
+q | layout menu: true > false | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+r | pane 0 plays: paused false slideshow false order Loop > paused false slideshow false order InOrder
+s | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+t | layout menu: true > false | tags: false false > true false
+v | pane 0 says:  > 360° | pane 0 sphere: false > true
+x | magnifier: false > true
+y | in sync: false settings false > true settings false
+z | pane 0 view: Contain zoom 1 lock false > Contain zoom 1 lock true
+0 | pane 0 view: Contain zoom 1 lock false > Contain zoom 0.037037037 lock false
+2 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 2 side by side false | turned: [false] > [false, false]
+4 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | pane 2 goes through: - >  | pane 2 layout: - > None | pane 2 plays: - > paused false slideshow false order Loop | pane 2 says: - >  | pane 2 shows: - > - page 0 | pane 2 sound: - > 80 muted false | pane 2 speed: - > 1 interval 5s | pane 2 sphere: - > false | pane 2 view: - > Contain zoom 1 lock false | pane 3 goes through: - >  | pane 3 layout: - > None | pane 3 plays: - > paused false slideshow false order Loop | pane 3 says: - >  | pane 3 shows: - > - page 0 | pane 3 sound: - > 80 muted false | pane 3 speed: - > 1 interval 5s | pane 3 sphere: - > false | pane 3 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 4 side by side false | turned: [false] > [false, false, false, false]
+< | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+> | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+- | pane 0 speed: 1 interval 5s > 1 interval 4s
+= | pane 0 speed: 1 interval 5s > 1 interval 6s
++ | pane 0 speed: 1 interval 5s > 1 interval 6s
+? | help: false > true | layout menu: true > false
+space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+escape | layout menu: true > false
+delete | hidden: 0 > 1 | lists: broken.jpg shot_0.png shot_1.png shot_2.png late.jpg img_0.jpg img_1.jpg img_2.jpg img_3.jpg img_4.jpg img_5.jpg > broken.jpg shot_0.png shot_1.png shot_2.png img_0.jpg img_1.jpg img_2.jpg img_3.jpg img_4.jpg img_5.jpg | pane 0 goes through: broken.jpg shot_0.png shot_1.png shot_2.png late.jpg img_0.jpg img_1.jpg img_2.jpg img_3.jpg img_4.jpg img_5.jpg > broken.jpg shot_0.png shot_1.png shot_2.png img_0.jpg img_1.jpg img_2.jpg img_3.jpg img_4.jpg img_5.jpg | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+home | pane 0 shows: late.jpg page 0 > broken.jpg page 0
+end | pane 0 shows: late.jpg page 0 > img_5.jpg page 0
+pageup | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+pagedown | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+left | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+right | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+f11 | full screen: false > true | layout menu: true > false
+shift-g | board: false > true | on the board: 0 > 1
+shift-h | turned: [false] > [true]
+shift-i | info: false clipping false > true clipping false
+shift-l | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+shift-m | pane 0 sound: 80 muted false > 80 muted true
+shift-p | little window: false > true
+shift-q | layout menu: true > false | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+shift-r | pane 0 plays: paused false slideshow false order Loop > paused false slideshow false order InOrder
+shift-s | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+shift-y | in sync: false settings false > true settings false
+shift-z | pane 0 view: Contain zoom 1 lock false > Contain zoom 1 lock true
+shift-0 | pane 0 view: Contain zoom 1 lock false > Contain zoom 0.037037037 lock false
+shift-2 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 2 side by side false | turned: [false] > [false, false]
+shift-4 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | pane 2 goes through: - >  | pane 2 layout: - > None | pane 2 plays: - > paused false slideshow false order Loop | pane 2 says: - >  | pane 2 shows: - > - page 0 | pane 2 sound: - > 80 muted false | pane 2 speed: - > 1 interval 5s | pane 2 sphere: - > false | pane 2 view: - > Contain zoom 1 lock false | pane 3 goes through: - >  | pane 3 layout: - > None | pane 3 plays: - > paused false slideshow false order Loop | pane 3 says: - >  | pane 3 shows: - > - page 0 | pane 3 sound: - > 80 muted false | pane 3 speed: - > 1 interval 5s | pane 3 sphere: - > false | pane 3 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 4 side by side false | turned: [false] > [false, false, false, false]
+shift-, | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+shift-. | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+shift-< | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+shift-> | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+shift-- | pane 0 speed: 1 interval 5s > 1 interval 4s
+shift-= | pane 0 speed: 1 interval 5s > 1 interval 6s
+shift-+ | pane 0 speed: 1 interval 5s > 1 interval 6s
+shift-/ | help: false > true | layout menu: true > false
+shift-? | help: false > true | layout menu: true > false
+shift-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+shift-escape | layout menu: true > false
+shift-home | pane 0 shows: late.jpg page 0 > broken.jpg page 0
+shift-end | pane 0 shows: late.jpg page 0 > img_5.jpg page 0
+shift-pageup | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+shift-pagedown | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+shift-left | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+shift-right | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+shift-f11 | full screen: false > true | layout menu: true > false
+secondary-b | sidebar: true cursor false > false cursor false
+secondary-r | turned: [false] > [true]
+secondary-1 | ratings: 0 > 1
+secondary-2 | ratings: 0 > 2
+secondary-3 | ratings: 0 > 3
+secondary-4 | ratings: 0 > 4
+secondary-5 | ratings: 0 > 5
+secondary-, | layout menu: true > false | settings: false > true
+secondary-? | help: false > true | layout menu: true > false
+secondary-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+secondary-escape | layout menu: true > false
+secondary-home | pane 0 shows: late.jpg page 0 > broken.jpg page 0
+secondary-end | pane 0 shows: late.jpg page 0 > img_5.jpg page 0
+secondary-pageup | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+secondary-pagedown | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+secondary-left | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+secondary-right | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+secondary-f11 | full screen: false > true | layout menu: true > false
+secondary-shift-b | sidebar: true cursor false > false cursor false
+secondary-shift-n | pane 0 says:  > Private mode on: rosier keeps no history | private: false > true
+secondary-shift-r | turned: [false] > [true]
+secondary-shift-1 | ratings: 0 > 1
+secondary-shift-2 | ratings: 0 > 2
+secondary-shift-3 | ratings: 0 > 3
+secondary-shift-4 | ratings: 0 > 4
+secondary-shift-5 | ratings: 0 > 5
+secondary-shift-, | layout menu: true > false | settings: false > true
+secondary-shift-/ | help: false > true | layout menu: true > false
+secondary-shift-? | help: false > true | layout menu: true > false
+secondary-shift-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+secondary-shift-escape | layout menu: true > false
+secondary-shift-home | pane 0 shows: late.jpg page 0 > broken.jpg page 0
+secondary-shift-end | pane 0 shows: late.jpg page 0 > img_5.jpg page 0
+secondary-shift-pageup | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+secondary-shift-pagedown | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+secondary-shift-left | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+secondary-shift-right | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+secondary-shift-f11 | full screen: false > true | layout menu: true > false
+alt-? | help: false > true | layout menu: true > false
+alt-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+alt-escape | layout menu: true > false
+alt-home | pane 0 shows: late.jpg page 0 > broken.jpg page 0
+alt-end | pane 0 shows: late.jpg page 0 > img_5.jpg page 0
+alt-pageup | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+alt-pagedown | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+alt-left | pane 0 shows: late.jpg page 0 > shot_2.png page 0
+alt-right | pane 0 shows: late.jpg page 0 > img_0.jpg page 0
+alt-f11 | full screen: false > true | layout menu: true > false

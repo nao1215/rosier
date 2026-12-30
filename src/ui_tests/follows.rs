@@ -1,4 +1,4 @@
-//! What a pane shows, and what is noted of it, after the list, the view or the file changed.
+//! What a pane shows and what is saved about it after its list, view or file changed.
 
 use super::aside::{at, beside_a_film, ticked, write_over};
 use super::*;

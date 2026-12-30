@@ -21,6 +21,8 @@ mod board_list;
 mod board_rough;
 mod book_strip;
 mod books;
+#[cfg(target_os = "linux")]
+mod change_table;
 mod comic_info;
 mod crisp;
 mod filmstrip;
@@ -29,6 +31,8 @@ mod follows;
 mod grid;
 mod held;
 mod hide_key;
+#[cfg(target_os = "linux")]
+mod key_table;
 mod lock;
 mod menus;
 mod moving_tiles;
