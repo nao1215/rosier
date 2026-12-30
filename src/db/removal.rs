@@ -1,4 +1,4 @@
-//! Taking folders out of the library, with what was kept of their files.
+//! Removes folders from the library, along with everything kept about their files.
 
 use std::path::{Path, PathBuf};
 

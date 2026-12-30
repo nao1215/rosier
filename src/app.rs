@@ -233,17 +233,17 @@ pub(crate) enum WheelOver {
 enum About<'a> {
     /// A file of the library, by its number there.
     File(i64),
-    /// What is in that file, which another written over it does not have.
+    /// The contents of that file. The mark is dropped if another file was written over it.
     Content(i64),
     /// A file or folder, by its path.
     Path(&'a std::path::Path),
-    /// No file, so it is saved whatever is open.
+    /// No file. The mark is always saved.
     Nothing,
 }
 
 impl Mark {
-    /// What it is about. Each kind of mark is named here, so that a new one is not
-    /// saved for a file it does not belong to.
+    /// What the mark is about. The match has no catch-all arm, so a new kind of mark has to be
+    /// placed here.
     fn about(&self) -> About<'_> {
         match self {
             Self::Watch(id, _) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
@@ -1073,8 +1073,8 @@ impl Rosier {
 }
 
 impl Rosier {
-    /// Ends what is held down once the window is no longer the one worked in, as the
-    /// key or button let go over another is not heard.
+    /// Ends what is held down when the window loses focus, as it does not hear the key or button
+    /// let go over another window.
     fn let_go_with_the_window(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.loupe.is_some()
             && (self.screen != Screen::Split || self.window_was_active && !window.is_window_active())
@@ -1087,7 +1087,7 @@ impl Rosier {
         self.window_was_active = window.is_window_active();
     }
 
-    /// Gives the keys back to the window from what is not on screen any more.
+    /// Gives the keys back to the window when what had them is no longer on screen.
     fn give_keys_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
@@ -1109,7 +1109,7 @@ impl Rosier {
         }
     }
 
-    /// A save that failed, over the viewer. The library's status bar says it there.
+    /// Tells of a failed save over the viewer. In the library the status bar does.
     fn save_alert(&self) -> Option<gpui::Div> {
         self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
             div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(

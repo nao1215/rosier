@@ -87,8 +87,8 @@ impl TilePlay {
 pub(crate) struct PointedTile {
     /// The tile, if it is a video or a book.
     pub(crate) tile: Option<usize>,
-    /// What it plays once the pointer has rested on it, a video muted or a book
-    /// flipping through its pages.
+    /// What the tile plays once the pointer has rested on it. A video plays muted, and a book flips
+    /// through its pages.
     pub(crate) play: Option<TilePlay>,
     /// Whether the pointer has moved over the window since it opened.
     ///
@@ -96,7 +96,7 @@ pub(crate) struct PointedTile {
     /// does not play or flip. `waiting` keeps that tile's size for when it does.
     pub(crate) moved: bool,
     waiting: Option<(u32, u32)>,
-    /// Counts the tiles pointed at, so a late start for one already left is dropped.
+    /// Counts the tiles pointed at, so that a late start for one already left is dropped.
     seq: u64,
 }
 

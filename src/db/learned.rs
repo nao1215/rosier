@@ -1,4 +1,4 @@
-//! What was read from the files once, which is dates, shapes, lengths and prompts.
+//! Dates, shapes, lengths and prompts, each read from a file once.
 
 use std::collections::HashMap;
 

@@ -206,7 +206,7 @@ impl OpenBook {
 }
 
 impl OpenBook {
-    /// Whether page `k` stands alone, as the book says or the user set it (`shift`).
+    /// Whether page `k` stands alone because the book says so or the user set it (`shift`).
     fn is_alone(&self, k: usize, shift: Option<&BookShift>) -> bool {
         let page = self.own_page(k);
         let set = |pages: fn(&BookShift) -> &BTreeSet<usize>| shift.is_some_and(|s| pages(s).contains(&page));
@@ -214,16 +214,17 @@ impl OpenBook {
         set(|s| &s.pages) || self.half(k).is_none() && self.says().alone.contains(&page) && !set(|s| &s.paired)
     }
 
-    /// The same, or it is wide, or looked at though it is skipped, which has no page to pair with.
+    /// Whether page `k` stands alone for any reason. A wide page does, and so does a skipped one
+    /// that is looked at, as it has no page to pair with.
     pub fn stands_alone(&self, k: usize, shift: Option<&BookShift>) -> bool {
         self.is_wide(k) || self.is_alone(k, shift) || self.peeked() == Some(self.own_page(k))
     }
 
-    /// Moves the pairs from the view at `start` on by a page, in `shift`.
+    /// Moves the pairs by a page in `shift`, from the view at `start` on.
     ///
-    /// Its first page is set alone, or, already alone (the cover, a wide page),
-    /// the page after it. Done again on a page set alone, the page pairs
-    /// again. Returns the page to show, or None when no pair is left to move.
+    /// The first page of that view is set alone. If it is already alone (the cover, a wide page),
+    /// the first page of the next pair is. A second call pairs it again. Returns the page to show,
+    /// or None when no pair is left to move.
     pub fn move_pairs(&self, layout: Layout, start: usize, shift: &mut BookShift) -> Option<usize> {
         let n = self.len();
         let shown = layout.shown_pages(start, n, &|k| self.stands_alone(k, Some(shift)));
@@ -233,8 +234,8 @@ impl OpenBook {
         if shown.len() == 1 && (self.is_wide(start) || !self.is_alone(start, Some(shift))) {
             let alone = |k: usize| self.stands_alone(k, Some(shift));
             page = start + 1;
-            // One the user set alone is paired again first, or a second press set the
-            // next alone too.
+            // A page the user set alone is paired again first. A second press used to set the next
+            // one alone too.
             let set = |k: usize| shift.pages.contains(&self.own_page(k));
             while page < n && !set(page) && layout.shown_pages(page, n, &alone).len() < 2 {
                 page += 1;
@@ -333,7 +334,7 @@ mod tests {
         assert_eq!((b.len(), b.place_of(2)), (4, 2));
     }
 
-    /// Each page of a spread is on the screen once, and pairs moved twice are as they were.
+    /// Moving the pairs twice puts them back, and every page is shown once.
     #[test]
     fn pairs_move_by_a_page_and_back() {
         let spread = Layout { spread: true, cover: true, ..Default::default() };

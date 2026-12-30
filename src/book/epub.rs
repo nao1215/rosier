@@ -1,4 +1,4 @@
-//! The page order of a picture EPUB, as its package file gives it.
+//! Reads the page order of a picture EPUB from its package file.
 
 use super::{Says, is_page, read_text};
 use crate::archive::Archive;

@@ -1,4 +1,4 @@
-//! Wide pages, shown as their two halves, and pages joined into a spread.
+//! Splits wide pages into their two halves, and joins pages into a spread.
 
 use std::path::Path;
 

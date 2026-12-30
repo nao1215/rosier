@@ -152,9 +152,8 @@ impl Library {
         (w.position >= 1.0).then_some(w.position as usize)
     }
 
-    /// Notes that book entry `i` of `pages` pages shows `page` first, which is
-    /// its last view with `last`. Returns the item id and what to save,
-    /// when that changed.
+    /// Notes that book entry `i` of `pages` pages is open at `page`. `last` says that this is its
+    /// last view. Returns the item id and what to save if that changed.
     ///
     /// On the first page nothing is kept, and on the last view it opens at its
     /// start next time. `finished` marks it as read to its end, for good (what to

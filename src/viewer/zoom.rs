@@ -1,4 +1,4 @@
-//! Zooming into a picture, and the sharper decodes and cuts that needs.
+//! Zooms into a picture, and gets the sharper decodes and cut-outs that needs.
 
 use std::sync::Arc;
 

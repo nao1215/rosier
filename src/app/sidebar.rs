@@ -29,7 +29,7 @@ pub(crate) struct SideRow {
 
 /// How wide the sidebar is, what is open in it and where its cursor is.
 pub(crate) struct Sidebar {
-    /// Whether the user has it shown (Ctrl+B).
+    /// Whether the user wants it shown (Ctrl+B).
     pub(crate) visible: bool,
     /// The board beside the library leaves no room for it (see `sidebar_drawn`).
     pub(crate) gives_way: bool,
@@ -80,8 +80,7 @@ impl Sidebar {
         !self.closed.contains(dir)
     }
 
-    /// Lists the folders between `dir` and the library folder `source` it is in, so that
-    /// `dir` is listed.
+    /// Opens the folders from the library folder `source` down to `dir`, so that `dir` is listed.
     pub(super) fn reveal(&mut self, dir: &Path, source: &Path) {
         if dir != source {
             self.closed.remove(source);
@@ -92,7 +91,7 @@ impl Sidebar {
 
     /// Lists the folders in `dir` under it, or stops listing them.
     fn set_open(&mut self, dir: &Path, is_source: bool, open: bool) {
-        // A library folder is in its set while closed, and another while open.
+        // `closed` holds library folders, `open` all others.
         let (set, holds) = if is_source { (&mut self.closed, !open) } else { (&mut self.open, open) };
         if holds {
             set.insert(dir.to_path_buf());

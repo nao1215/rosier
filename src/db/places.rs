@@ -1,4 +1,4 @@
-//! Where watching and reading stopped, and how each video and book is shown.
+//! Where the user stopped watching or reading, and how each video and book is shown.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! What the user marks, which is favorites, stars, tags, kept searches and hidden files.
+//! Favorites, stars, tags, kept searches and hidden files.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

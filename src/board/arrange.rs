@@ -1,4 +1,4 @@
-//! Finding a place for what is put on a board, and laying it out in rows.
+//! Finds room on a board for new pictures, and lays the board out in rows.
 
 use std::collections::HashSet;
 use std::sync::Arc;

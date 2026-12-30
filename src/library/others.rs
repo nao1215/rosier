@@ -1,4 +1,4 @@
-//! What another rosier on the same library found on the disk before this one did.
+//! Works out what another rosier on the same library already took in from the disk.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -7,9 +7,9 @@ use super::kept;
 use crate::db::{self, Marked, SyncStats};
 use crate::media::Entry;
 
-/// Adds to `total`, which this rosier's scan found, the files another one found written
-/// over, made anew or renamed. They differ between `entries`, the library as it is on
-/// screen, and `items`, as the database has it now. `marked` reads which have marks there.
+/// Adds the files another rosier found written over, made anew or renamed to `total`, the result of
+/// this one's scan. It compares `entries`, the library on screen, with `items`, the database as it
+/// is now. `marked` reads which files have marks there.
 pub fn add_found_by_another(
     total: &mut SyncStats,
     entries: &[Entry],
@@ -78,7 +78,7 @@ mod tests {
     use crate::library::tests::entry;
     use crate::media::Kind;
 
-    /// What the other one found, with the files `marked` still having marks.
+    /// What the other one found when the files `marked` still have marks.
     fn found(entries: &[Entry], items: &[Entry], marked: &[i64]) -> SyncStats {
         let mut total = SyncStats::default();
         add_found_by_another(&mut total, entries, items, || Ok(Marked::of(marked))).unwrap();
@@ -97,7 +97,7 @@ mod tests {
         assert!(found(&all, &all[..1], &[]).is_empty(), "one that went");
     }
 
-    /// One with its marks was edited. One without them may be another file.
+    /// A file that kept its marks was edited. One without marks may be another file.
     #[test]
     fn a_file_written_over_is_replaced_once_its_marks_went() {
         let (was, now) = ([picture(1, "/p/a.jpg", 1)], [picture(1, "/p/a.jpg", 2)]);

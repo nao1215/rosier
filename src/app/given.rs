@@ -1,5 +1,4 @@
-//! Files and folders that come from outside, which are those given on the command line and those
-//! dropped on the window.
+//! Files and folders given on the command line or dropped on the window.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -51,12 +51,12 @@ impl FolderMenu {
 pub(super) struct Colors {
     /// The folders whose colors are being read in the background.
     reading: Option<HashSet<PathBuf>>,
-    /// Those to read once that is done.
+    /// The folders to read after those.
     queued: HashSet<PathBuf>,
     /// The one writer of folder colors, which makes them in the order asked
     /// and finishes them when the window closes first.
     writer: async_channel::Sender<ColorSave>,
-    /// Changes given to it whose folders are not read back yet.
+    /// How many changes were given to the writer whose folders are not read back yet.
     saving: usize,
 }
 

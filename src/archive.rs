@@ -388,9 +388,9 @@ impl Archive {
         Ok(())
     }
 
-    /// Has file `name` of a solid 7z decoded, or on its way. Returns what to wait for before the file can be read, best without
-    /// holding the archive. None when it reads at once, as any other archive's
-    /// does.
+    /// Has file `name` of a solid 7z decoded, or on its way. Returns what to wait for before
+    /// the file can be read, best without holding the archive. None when it reads at once, as
+    /// in any other archive.
     ///
     /// The first read decodes up to it and a few past it. A later one not among
     /// them has a thread decode the rest. With `read_on`, as for a book opened

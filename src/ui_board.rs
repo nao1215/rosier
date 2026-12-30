@@ -513,7 +513,7 @@ impl BoardView {
         cx.notify();
     }
 
-    /// Does `change` to what is picked, unless the board is closed to it.
+    /// Applies `change` to the picked items, unless the board is locked.
     fn change_picked(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
         if self.rosier.read(cx).boards.board.locked {
             return self.say("board.closed", cx);
@@ -551,7 +551,8 @@ impl BoardView {
 }
 
 impl BoardView {
-    /// Follows what changed since the last frame, on a board `plane` large.
+    /// Catches up with what changed since the last frame. `plane` is the size of the board on
+    /// screen.
     fn settle(&mut self, plane: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let turn = self.rosier.read(cx).boards.turn;
         if self.turn != turn {
@@ -601,7 +602,7 @@ impl BoardView {
         self.drawn_awake = self.awake.elapsed() < awake_for();
     }
 
-    /// The box that what is dragged over with it is picked by.
+    /// The box drawn while dragging to pick several items.
     fn band(&self, cx: &Context<Self>) -> Option<Div> {
         let Some(Drag::Band { from, now, .. }) = &self.drag else { return None };
         let (x, y, w, h) = self.rosier.read(cx).boards.board.view.on_screen(between(*from, *now));
@@ -609,7 +610,7 @@ impl BoardView {
         Some(band.bg(theme::accent_soft()).border_1().border_color(theme::accent()))
     }
 
-    /// The line at the top that tells of something, such as a board deleted.
+    /// The message at the top, such as after deleting a board.
     fn said(&self, cx: &Context<Self>) -> Option<Div> {
         let r = self.rosier.read(cx);
         let b = &r.boards;

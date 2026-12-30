@@ -1,4 +1,4 @@
-//! What the pointer does on a board, which is picking, dragging, zooming and moving the view.
+//! Picks, drags, zooms and moves the view of a board with the pointer.
 use std::collections::HashSet;
 use std::time::Instant;
 

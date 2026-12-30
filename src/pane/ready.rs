@@ -1,4 +1,4 @@
-//! The images of a pane, which are those decoded ahead and what is on screen.
+//! The images a pane holds, both on screen and decoded ahead.
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! What comes from the videos of the panes, which are their frames and how they go.
+//! Takes in the frames and events of the videos in the panes.
 
 use std::path::PathBuf;
 

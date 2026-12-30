@@ -1,4 +1,4 @@
-//! What moves in a pane, which is a video, an animation or a slideshow.
+//! Plays the video, animation or slideshow of a pane.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

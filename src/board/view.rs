@@ -1,4 +1,4 @@
-//! How a board is looked at.
+//! The zoom and position of the view over a board.
 
 /// Left, top, width and height.
 pub type Rect = (f32, f32, f32, f32);

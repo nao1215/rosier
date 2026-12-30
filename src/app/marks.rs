@@ -89,7 +89,7 @@ pub(super) fn note_place(
     lib.record(i, pos, dur, finished, now)
 }
 
-/// What was watched or read since the last save.
+/// Watching and reading not saved yet.
 #[derive(Default)]
 pub(crate) struct Unsaved {
     /// Places in videos and books, by item id.
@@ -103,15 +103,15 @@ pub(crate) struct Unsaved {
 }
 
 impl Unsaved {
-    /// Puts what was `noted` with what is not saved yet. A file seen to its end since the
-    /// last save is finished, wherever it is now.
+    /// Adds what was `noted`. A file seen to its end since the last save stays finished, wherever
+    /// it is now.
     pub(crate) fn note(&mut self, noted: Option<(i64, db::Watch)>) {
         let Some((id, w)) = noted else { return };
         let finished = w.finished || self.watch.get(&id).is_some_and(|w| w.finished);
         self.watch.insert(id, db::Watch { finished, ..w });
     }
 
-    /// Lets go of what was noted of the files `ids`.
+    /// Forgets everything about the files `ids`.
     pub(super) fn forget(&mut self, ids: &HashSet<i64>) {
         self.watch.retain(|id, _| !ids.contains(id));
         self.heat.retain(|id| !ids.contains(id));

@@ -1,4 +1,4 @@
-//! What private mode brought in, which is kept out of what stays when rosier quits.
+//! The files and folders that came in through private mode, which rosier forgets when it quits.
 
 use std::path::{Path, PathBuf};
 
@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 pub(crate) struct PrivateFiles {
     /// Folders a drop added to the library, forgotten when rosier quits.
     added: Vec<PathBuf>,
-    /// The folders inside those that were added for good since (see `keep`).
+    /// Folders inside those that were since added for good (see `keep`).
     kept: Vec<PathBuf>,
-    /// The folders that files given are in, which are only looked at.
+    /// The folders of the files in `given`. They are looked at, not added.
     looked: Vec<PathBuf>,
-    /// The files given, and not in public since.
+    /// Files opened in private mode, and not outside it since.
     given: Vec<PathBuf>,
     /// Set once they are forgotten, as rosier quits.
     forgotten: bool,
@@ -23,18 +23,18 @@ impl PrivateFiles {
         &self.added
     }
 
-    /// Takes note of `folders` added to the library in private mode.
+    /// Records `folders` added to the library in private mode.
     pub(super) fn add(&mut self, folders: &[PathBuf]) {
         self.added.extend_from_slice(folders);
     }
 
-    /// Takes note of `files` given in private mode, which are in `folders`.
+    /// Records `files` opened in private mode, and the `folders` they are in.
     pub(super) fn give(&mut self, folders: Vec<PathBuf>, files: &[PathBuf]) {
         self.looked.extend(folders);
         self.given.extend_from_slice(files);
     }
 
-    /// Takes note of `files` given outside private mode, which are in `folders`.
+    /// Forgets `files`, and the `folders` they are in, once they are opened outside private mode.
     pub(super) fn give_in_public(&mut self, folders: &[PathBuf], files: &[PathBuf]) {
         self.looked.retain(|d| !folders.contains(d));
         self.given.retain(|f| !files.contains(f));
@@ -51,7 +51,7 @@ impl PrivateFiles {
         self.kept.extend(add.into_iter().filter(inside));
     }
 
-    /// Lets go of the folders kept that `stays` says no to.
+    /// Keeps only the `kept` folders for which `stays` is true.
     pub(super) fn retain_kept(&mut self, stays: impl Fn(&Path) -> bool) {
         self.kept.retain(|k| stays(k));
     }
@@ -61,12 +61,12 @@ impl PrivateFiles {
         self.kept.iter_mut().filter(|k| *k == from).for_each(|k| *k = to.to_path_buf());
     }
 
-    /// Whether they are to be forgotten now, which is so once.
+    /// Returns true the first time only, so that they are forgotten once.
     pub(super) fn forget(&mut self) -> bool {
         !std::mem::replace(&mut self.forgotten, true)
     }
 
-    /// Whether `path` is of private mode alone. `held` says whether the library has it.
+    /// Whether `path` is known only through private mode. `held` says whether the library has it.
     pub(super) fn has(&self, path: &Path, held: impl FnOnce() -> bool) -> bool {
         let within = |dirs: &[PathBuf]| dirs.iter().any(|dir| path.starts_with(dir));
         // A page of a book there is not in the folder itself.

@@ -124,7 +124,7 @@ impl ReadAgain {
     }
 }
 
-/// How the reads of the library and its folders stand to each other.
+/// Keeps the reads of the library and the scans of its folders in order.
 #[derive(Default)]
 pub(crate) struct IndexReads {
     /// How many reads of the library began, and which of them is the latest shown.
