@@ -22,24 +22,24 @@ impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
             screen: self.screen,
-            panes: self.panes.iter().map(|p| p.source.is_none()).collect(),
-            side_by_side: self.split_side,
+            panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
+            side_by_side: self.viewer.split_side,
             open: [
-                self.show_help,
-                self.confirm_remove.is_some(),
-                self.folder_menu.is_some(),
-                self.filter_menu.is_some(),
-                self.recent_menu.is_some(),
-                self.layout_open,
-                self.top_more,
-                self.pane_menu.is_some(),
-                self.show_info,
-                self.tagging.open.is_some(),
-                self.tagging.menu.is_some(),
-                self.keeping.open || self.keeping.writing.is_some(),
+                self.shell.show_help,
+                self.shell.confirm_remove.is_some(),
+                self.shell.folder_menu.is_some(),
+                self.shell.filter_menu.is_some(),
+                self.shell.recent_menu.is_some(),
+                self.shell.layout_open,
+                self.shell.top_more,
+                self.shell.pane_menu.is_some(),
+                self.viewer.show_info,
+                self.browser.tagging.open.is_some(),
+                self.browser.tagging.menu.is_some(),
+                self.browser.keeping.open || self.browser.keeping.writing.is_some(),
             ],
-            settings: self.settings_window.as_ref().map(|w| w.shown()),
-            recent: self.recent.as_ref().map_or(0, |row| row.items.len()),
+            settings: self.shell.settings_window.as_ref().map(|w| w.shown()),
+            recent: self.viewer.recent.as_ref().map_or(0, |row| row.items.len()),
         }
     }
 
@@ -58,10 +58,11 @@ impl Rosier {
                 }
                 let dropped = view.update(app, |this, _| {
                     if ev.click_count < 2 {
-                        this.recent_clicked = None;
-                        this.pressed_on = Some(this.on_screen());
+                        this.viewer.recent_clicked = None;
+                        this.input.pressed_on = Some(this.on_screen());
                     }
-                    ev.click_count >= 2 && this.pressed_on.as_ref().is_some_and(|before| *before != this.on_screen())
+                    ev.click_count >= 2
+                        && this.input.pressed_on.as_ref().is_some_and(|before| *before != this.on_screen())
                 });
                 if dropped.unwrap_or(false) {
                     app.stop_propagation();

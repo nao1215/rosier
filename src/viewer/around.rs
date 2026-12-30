@@ -22,7 +22,7 @@ impl Rosier {
     /// Looks around in pane `ix`'s picture or video as a 360° or 180° one (V),
     /// stepping through the kinds files come in and back to flat.
     pub(crate) fn cycle_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         // Pages of a book are never spheres.
         if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
             return;
@@ -38,7 +38,7 @@ impl Rosier {
     /// Shows pane `ix` as its sphere mode says, after the mode changed, a
     /// video started or the pane changed size.
     pub(crate) fn apply_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         if let Some(v) = &p.video {
             let (w, h) = sphere_size(p.px_size);
             let filter = p.around.mode.map(|m| crate::sphere::video_filter(m, p.around.view, w, h));
@@ -60,7 +60,7 @@ impl Rosier {
 
     /// Turns pane `ix`'s camera by a drag of (dx, dy) logical pixels.
     pub(crate) fn turn_sphere(&mut self, ix: usize, dx: f32, dy: f32, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         // Every move of a drag, for the E2E shot that on Windows comes out
         // turned sideways after a straight up drag.
         log::info!(
@@ -75,7 +75,7 @@ impl Rosier {
     /// Narrows (factor < 1) or widens the view of pane `ix`'s camera (Ctrl +
     /// wheel). None sets it back to where it started ("0").
     pub(crate) fn zoom_sphere(&mut self, ix: usize, factor: Option<f32>, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         match factor {
             Some(f) => p.around.view.zoom(f),
             None => p.around.view = crate::sphere::View::default(),
@@ -84,7 +84,7 @@ impl Rosier {
     }
 
     fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
+        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         let Some(mode) = p.around.mode else { return };
         // A 180° view has an edge, and the wider the view, the less room to
         // turn.
@@ -104,11 +104,11 @@ impl Rosier {
     /// Makes what the camera sees of pane `ix`'s picture, from the picture at
     /// full size. One view is made at a time, the newest next.
     pub(super) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.get(ix) else { return };
+        let Some(pane) = self.viewer.panes.get(ix) else { return };
         let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
         let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         if pane.around.busy {
             pane.around.again = true;
             return;
@@ -127,7 +127,7 @@ impl Rosier {
                     clear_image(image, cx);
                     return;
                 };
-                let p = &mut this.panes[ix];
+                let p = &mut this.viewer.panes[ix];
                 p.around.busy = false;
                 if p.shown != Some(entry) || p.around.mode != Some(mode) {
                     clear_image(image, cx);

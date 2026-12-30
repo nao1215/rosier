@@ -256,7 +256,7 @@ impl Rosier {
             sources: self.lib.sources.clone(),
             excluded: self.lib.excluded.clone(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: self.private_files.clone(),
+            of_private: self.ingest.private_files.clone(),
         }
     }
 }

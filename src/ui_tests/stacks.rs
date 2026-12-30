@@ -36,17 +36,17 @@ const BURST: [(&str, &str); 6] = [
 fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     let mut h = taken(cx, &BURST);
     let tiles = ["DSC_1.jpg", "DSC_2.jpg", "DSC_5.jpg", "DSC_6.jpg"];
-    assert_eq!(names(&mut h, |r| r.shown.clone()), tiles);
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), tiles);
     h.keys("home right enter");
-    assert_eq!(names(&mut h, |r| r.panes[0].items.clone()), BURST.map(|f| f.0));
-    assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["DSC_2.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), BURST.map(|f| f.0));
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_2.jpg"]);
     // Left on its last photo, the library has its tile selected.
     h.keys("right right");
-    assert_eq!(names(&mut h, |r| r.panes[0].current().into_iter().collect()), ["DSC_4.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_4.jpg"]);
     h.keys("escape");
     assert_eq!(h.selected_name(), "DSC_2.jpg");
     // The eye on the tile hides them all, and shows them all again.
-    let tile = h.read(|r| r.selected.unwrap());
+    let tile = h.read(|r| r.browser.selected.unwrap());
     for hidden in [3, 0] {
         h.update(|r, cx| r.toggle_tile_hidden(tile, cx));
         assert_eq!(h.read(|r| (0..6).filter(|&i| r.lib.is_hidden(nr(i))).count()), hidden);
@@ -55,14 +55,14 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
         r.settings.stack_bursts = false;
         r.reshow();
     });
-    assert_eq!(h.read(|r| r.shown.len()), 6);
+    assert_eq!(h.read(|r| r.browser.shown.len()), 6);
 }
 
 #[gpui::test]
 fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at), ("b.CR2", at)]);
-    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.JPG", "b.CR2"]);
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), ["a.JPG", "b.CR2"]);
     let marks = |r: &Rosier, i: EntryIx| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i));
     let (raw, jpeg) = (0, 1);
     h.update(|r, cx| {
@@ -73,7 +73,7 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (marks(r, nr(raw)), marks(r, nr(jpeg)))), ((true, 4, true), (true, 4, true)));
     // Kept for both, also after a restart.
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.loaded && r.lib.entries.len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.loaded && r.lib.entries.len() == 3).then_some(())).is_some());
     assert_eq!(h.read(|r| marks(r, nr(raw))), (true, 4, true));
     h.update(|r, cx| r.toggle_hidden(nr(jpeg), cx));
     assert!(!h.read(|r| marks(r, nr(raw)).2));
@@ -96,14 +96,14 @@ fn a_chosen_raw_file_stays_chosen_under_its_photo(cx: &mut TestAppContext) {
         r.settings.raw_with_jpeg = false;
         r.reshow();
         let raw = r.lib.path(nr(0)).unwrap().to_path_buf();
-        r.picks.files = [raw].into();
+        r.browser.picks.files = [raw].into();
         r.settings.raw_with_jpeg = true;
         r.reshow();
         cx.notify();
     });
     let shown: Vec<PathBuf> =
-        h.read(|r| r.shown.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect());
-    let picked = h.read(|r| r.picks.files.clone());
+        h.read(|r| r.browser.shown.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect());
+    let picked = h.read(|r| r.browser.picks.files.clone());
     assert_eq!(picked.len(), 1);
     assert!(picked.iter().all(|p| shown.contains(p)), "{picked:?} of {shown:?}");
 }
@@ -119,8 +119,8 @@ fn the_month_shows_while_a_list_by_date_is_scrolled(cx: &mut TestAppContext) {
     h.keys("end");
     assert!(!shows(), "not by path");
     h.update(|r, cx| {
-        r.sort = SortBy::Taken;
-        r.sort_dir = None;
+        r.browser.sort = SortBy::Taken;
+        r.browser.sort_dir = None;
         r.recompute_shown();
         cx.notify();
     });
@@ -157,8 +157,8 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
         r.settings.stack_bursts = true;
         r.reshow();
     });
-    assert_eq!(names(&mut h, |r| r.shown.clone()), ["DSC_1.jpg", "DSC_2.jpg"]);
-    assert_eq!(h.read(|r| r.stacks.burst(nr(1)).map(<[EntryIx]>::len)), Some(3));
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), ["DSC_1.jpg", "DSC_2.jpg"]);
+    assert_eq!(h.read(|r| r.browser.stacks.burst(nr(1)).map(<[EntryIx]>::len)), Some(3));
 }
 
 /// A search that finds the JPEG without its RAW file marks that file alone. With the search
@@ -167,17 +167,17 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
 fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at)]);
-    let search = h.read(|r| r.search.clone());
+    let search = h.read(|r| r.browser.search.clone());
     let look_for = |h: &mut Harness, text: &'static str| {
         h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(text, cx)));
         h.settle();
     };
     let stars = |h: &mut Harness| h.read(|r| (r.lib.rating(nr(0)), r.lib.rating(nr(1))));
     look_for(&mut h, ".cr2");
-    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.CR2"]);
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), ["a.CR2"]);
     h.update(|r, cx| r.set_rating(nr(0), 5, cx));
     look_for(&mut h, ".jpg");
-    assert_eq!(names(&mut h, |r| r.shown.clone()), ["a.JPG"]);
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), ["a.JPG"]);
     h.update(|r, cx| r.set_rating(nr(1), 1, cx));
     assert_eq!(stars(&mut h), (5, 1));
     look_for(&mut h, "");
@@ -194,10 +194,10 @@ fn a_jpeg_of_a_burst_found_without_its_raw_file_is_marked_alone(cx: &mut TestApp
         h.read(|r| (0..4).find(|&i| r.lib.path(nr(i)).unwrap().file_name().unwrap() == name).unwrap())
     };
     let (raw, jpeg) = (find(&mut h, "DSC_2.CR2"), find(&mut h, "DSC_2.JPG"));
-    let search = h.read(|r| r.search.clone());
+    let search = h.read(|r| r.browser.search.clone());
     h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(".jpg", cx)));
     h.settle();
-    assert_eq!(names(&mut h, |r| r.shown.clone()), ["DSC_1.JPG"]);
+    assert_eq!(names(&mut h, |r| r.browser.shown.clone()), ["DSC_1.JPG"]);
     h.update(|r, cx| r.set_rating(nr(jpeg), 1, cx));
     assert_eq!(h.read(|r| (r.lib.rating(nr(raw)), r.lib.rating(nr(jpeg)))), (0, 1));
 }

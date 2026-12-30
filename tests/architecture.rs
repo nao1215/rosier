@@ -186,3 +186,30 @@ fn the_shared_parts_of_the_screen_do_not_depend_on_one_of_it() {
 fn the_grid_lays_out_files_without_the_database() {
     stays_off("src/grid.rs", &["src/db.rs"]);
 }
+
+/// The owners of the window's state. Every new field goes into one of them.
+const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
+
+/// `Rosier` holds the owners and what all of them read, and no state of its own.
+#[test]
+fn the_main_object_holds_only_the_owners() {
+    let app = std::fs::read_to_string(SHIPPED.join("src/app.rs")).unwrap();
+    let held = app.split_once("pub struct Rosier {\n").unwrap().1.split_once("\n}").unwrap().0;
+    let field = |l: &str| Some(l.trim().rsplit_once(") ").map_or(l.trim(), |(_, f)| f).split_once(": ")?.0.to_string());
+    let held: Vec<String> = held.lines().filter(|l| !l.trim_start().starts_with("//")).filter_map(field).collect();
+    let shared = ["lib", "screen", "settings", "boards", "scenes"];
+    assert_eq!(held, shared.into_iter().chain(OWNERS).collect::<Vec<_>>());
+}
+
+/// `Rosier` goes between the owners, so none uses another or `Rosier` itself.
+#[test]
+fn the_owners_do_not_know_each_other() {
+    for owner in OWNERS {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/app/{owner}.rs"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let known =
+            |other: &&str| text.contains(&format!("super::{other}::")) || text.contains(&format!("app::{other}::"));
+        assert_eq!(OWNERS.iter().find(|o| **o != owner && known(o)), None, "in {owner}");
+        assert!(!text.contains("Rosier"), "{owner} knows the main object");
+    }
+}

@@ -34,25 +34,25 @@ impl Backdrop {
 impl Rosier {
     /// Whether the backdrop is of the file at `i` as it is now, made or being made.
     pub(super) fn has_backdrop_of(&self, i: EntryIx) -> bool {
-        let of = self.backdrop.of.zip(self.lib.entries.get(i));
+        let of = self.window.backdrop.of.zip(self.lib.entries.get(i));
         of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
     }
 
     /// Refreshes the backdrop when the selection moves.
     pub(crate) fn update_backdrop(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
-        if self.backdrop.size != size {
-            self.backdrop.size = size;
-            self.backdrop.of = None;
+        if self.window.backdrop.size != size {
+            self.window.backdrop.size = size;
+            self.window.backdrop.of = None;
         }
-        let Some(i) = self.selected else { return };
-        if self.has_backdrop_of(i) || self.backdrop.making || no_backdrop() {
+        let Some(i) = self.browser.selected else { return };
+        if self.has_backdrop_of(i) || self.window.backdrop.making || no_backdrop() {
             return;
         }
         let Some(entry) = self.lib.entries.get(i).cloned() else { return };
-        self.backdrop.of = Some((entry.id, entry.version()));
-        self.backdrop.making = true;
-        self.backdrop.missing = false;
-        let side = self.thumbs.side();
+        self.window.backdrop.of = Some((entry.id, entry.version()));
+        self.window.backdrop.making = true;
+        self.window.backdrop.missing = false;
+        let side = self.pictures.thumbs.side();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_executor()
@@ -64,23 +64,24 @@ impl Rosier {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.backdrop.making = false;
+                this.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
-                if !this.selected.is_some_and(|i| this.has_backdrop_of(i)) || this.backdrop.size != size {
-                    this.backdrop.of = None;
+                if !this.browser.selected.is_some_and(|i| this.has_backdrop_of(i)) || this.window.backdrop.size != size
+                {
+                    this.window.backdrop.of = None;
                     cx.notify();
                     return;
                 }
                 match res.and_then(to_render_image) {
-                    Some(image) => swap_image(&mut this.backdrop.image, image, cx),
+                    Some(image) => swap_image(&mut this.window.backdrop.image, image, cx),
                     // Made from the tile's cached thumbnail: none yet (a new
                     // library). It is tried again when the tile's thumbnail
                     // arrives; meanwhile no backdrop rather than the last
                     // selection's.
                     None => {
-                        this.backdrop.missing = true;
-                        clear_image(this.backdrop.image.take(), cx);
+                        this.window.backdrop.missing = true;
+                        clear_image(this.window.backdrop.image.take(), cx);
                     }
                 }
                 cx.notify();
@@ -92,9 +93,9 @@ impl Rosier {
     /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
     /// lookup under way may have missed it, so that one is done again too.
     pub(super) fn backdrop_may_be_made(&mut self, i: EntryIx) {
-        if (self.backdrop.missing || self.backdrop.making) && self.has_backdrop_of(i) {
-            self.backdrop.missing = false;
-            self.backdrop.of = None;
+        if (self.window.backdrop.missing || self.window.backdrop.making) && self.has_backdrop_of(i) {
+            self.window.backdrop.missing = false;
+            self.window.backdrop.of = None;
         }
     }
 }

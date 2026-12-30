@@ -15,12 +15,12 @@ impl Rosier {
     /// moves them all (see `step_by_hand`). Turned on, they take the chosen
     /// pane's settings.
     pub(crate) fn toggle_sync_settings(&mut self, cx: &mut Context<Self>) {
-        self.sync_settings = !self.sync_settings;
-        self.settings_shared = None;
-        let on = self.sync_settings;
-        if self.panes.get(self.focused).is_some_and(|p| p.source.is_some()) {
+        self.viewer.sync_settings = !self.viewer.sync_settings;
+        self.viewer.settings_shared = None;
+        let on = self.viewer.sync_settings;
+        if self.viewer.panes.get(self.viewer.focused).is_some_and(|p| p.source.is_some()) {
             let text = i18n::t(if on { "note.syncsettings" } else { "note.syncsettings-off" });
-            self.note_key(self.focused, text.to_string(), cx);
+            self.note_key(self.viewer.focused, text.to_string(), cx);
         }
         if on {
             self.share_settings(cx);
@@ -31,10 +31,10 @@ impl Rosier {
     /// Whether a pane was set apart from the others since the settings were
     /// last shared. Empty panes alone have nothing to share.
     pub(crate) fn settings_differ(&self) -> bool {
-        self.sync_settings
-            && self.panes.len() > 1
-            && self.panes.iter().any(|p| p.source.is_some())
-            && self.panes.iter().any(|p| Some(p.shared_settings()) != self.settings_shared)
+        self.viewer.sync_settings
+            && self.viewer.panes.len() > 1
+            && self.viewer.panes.iter().any(|p| p.source.is_some())
+            && self.viewer.panes.iter().any(|p| Some(p.shared_settings()) != self.viewer.settings_shared)
     }
 
     /// Gives the settings of the pane just set to the others, while the
@@ -47,13 +47,18 @@ impl Rosier {
         if !self.settings_differ() {
             return;
         }
-        let set = |p: &crate::pane::Pane| p.source.is_some() && Some(p.shared_settings()) != self.settings_shared;
-        let focused = self.focused;
-        let from = if set(&self.panes[focused]) { Some(focused) } else { self.panes.iter().position(set) };
-        let Some(settings) = from.map(|ix| self.panes[ix].shared_settings()).or(self.settings_shared) else { return };
-        self.settings_shared = Some(settings);
-        for ix in (0..self.panes.len()).filter(|&ix| Some(ix) != from) {
-            let p = &mut self.panes[ix];
+        let set =
+            |p: &crate::pane::Pane| p.source.is_some() && Some(p.shared_settings()) != self.viewer.settings_shared;
+        let focused = self.viewer.focused;
+        let from =
+            if set(&self.viewer.panes[focused]) { Some(focused) } else { self.viewer.panes.iter().position(set) };
+        let Some(settings) = from.map(|ix| self.viewer.panes[ix].shared_settings()).or(self.viewer.settings_shared)
+        else {
+            return;
+        };
+        self.viewer.settings_shared = Some(settings);
+        for ix in (0..self.viewer.panes.len()).filter(|&ix| Some(ix) != from) {
+            let p = &mut self.viewer.panes[ix];
             let before = p.shared_settings();
             if before == settings {
                 continue;
@@ -75,15 +80,15 @@ impl Rosier {
     /// Turns on or off that zooming or panning one pane does the same in the
     /// others (Y).
     pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
-        self.sync_view = !self.sync_view;
-        if self.sync_view {
+        self.viewer.sync_view = !self.viewer.sync_view;
+        if self.viewer.sync_view {
             // The focused pane's view, unless it is fitted and another pane
             // was zoomed: that one is what to compare.
             let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
-            let from = if self.panes.get(self.focused).is_some_and(zoomed) {
-                self.focused
+            let from = if self.viewer.panes.get(self.viewer.focused).is_some_and(zoomed) {
+                self.viewer.focused
             } else {
-                (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
+                (0..self.viewer.panes.len()).find(|&j| zoomed(&self.viewer.panes[j])).unwrap_or(self.viewer.focused)
             };
             self.mirror_view(from, cx);
         }
@@ -93,12 +98,12 @@ impl Rosier {
     /// The zoom and pan pane `ix` should take with the others when they are in
     /// sync, which are those of another pane showing a picture.
     pub(super) fn synced_view(&self, ix: usize) -> Option<(f32, (f32, f32))> {
-        if !self.sync_view || self.split() < 2 || self.panes.get(ix).is_some_and(|p| p.video.is_some()) {
+        if !self.viewer.sync_view || self.split() < 2 || self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some()) {
             return None;
         }
-        (0..self.panes.len())
+        (0..self.viewer.panes.len())
             .filter(|&j| j != ix)
-            .map(|j| &self.panes[j])
+            .map(|j| &self.viewer.panes[j])
             .find(|p| p.video.is_none() && p.frame.is_some())
             .map(|p| (p.zoom, p.pan))
     }
@@ -106,13 +111,13 @@ impl Rosier {
     /// With the views in sync, gives every other pane showing a picture
     /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
     pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.sync_view || self.split() < 2 {
+        if !self.viewer.sync_view || self.split() < 2 {
             return;
         }
-        let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
+        let Some(src) = self.viewer.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
         let (zoom, pan) = (src.zoom, src.pan);
-        for j in 0..self.panes.len() {
-            let p = &mut self.panes[j];
+        for j in 0..self.viewer.panes.len() {
+            let p = &mut self.viewer.panes[j];
             if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
                 continue;
             }
@@ -131,8 +136,8 @@ impl Rosier {
     /// The panes a step by hand in pane `ix` moves, that one, or every pane
     /// while the settings are in sync.
     fn stepped_with(&self, ix: usize) -> std::ops::Range<usize> {
-        match self.sync_settings && ix < self.panes.len() {
-            true => 0..self.panes.len(),
+        match self.viewer.sync_settings && ix < self.viewer.panes.len() {
+            true => 0..self.viewer.panes.len(),
             false => ix..ix + 1,
         }
     }

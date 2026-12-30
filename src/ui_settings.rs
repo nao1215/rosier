@@ -162,14 +162,15 @@ impl SettingsWindow {
 impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
-        let covered = self.settings_window.is_some() || self.confirm_remove.is_some() || self.locked.is_some();
+        let covered =
+            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.locked.is_some();
         if covered || self.screen == Screen::Onboarding {
             return;
         }
         self.close_menus();
         self.close_loupe(cx);
-        self.show_help = false;
-        self.settings_window = Some(SettingsWindow::new());
+        self.shell.show_help = false;
+        self.shell.settings_window = Some(SettingsWindow::new());
         cx.notify();
     }
 
@@ -177,8 +178,8 @@ impl Rosier {
         self.leave_support(cx);
         self.leave_lock_page(cx);
         // The search box of the licenses may have had the keys.
-        if let Some(window) = self.settings_window.take() {
-            self.keys_back = true;
+        if let Some(window) = self.shell.settings_window.take() {
+            self.shell.keys_back = true;
             crate::render_images::drop_images(window.samples, cx);
             crate::render_images::drop_images(window.soft.into_iter().collect(), cx);
             crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
@@ -189,8 +190,8 @@ impl Rosier {
     pub(crate) fn show_settings_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.leave_support(cx);
         self.leave_lock_page(cx);
-        let Some(window) = &mut self.settings_window else { return };
-        self.keys_back = true;
+        let Some(window) = &mut self.shell.settings_window else { return };
+        self.shell.keys_back = true;
         window.page = page;
         window.list = None;
         window.licenses = None;
@@ -201,7 +202,7 @@ impl Rosier {
         match page {
             Page::Support => self.load_support(cx),
             Page::Privacy => {
-                self.password = crate::lock::read_again(&self.db_path, self.password.take());
+                self.shell.password = crate::lock::read_again(&self.saver.db_path, self.shell.password.take());
                 self.load_lock_previews(cx);
                 self.check_lock_picture(cx);
             }
@@ -212,7 +213,7 @@ impl Rosier {
 
     /// Goes one step back, which closes the settings from any of their pages.
     fn settings_back(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = &mut self.settings_window else { return };
+        let Some(window) = &mut self.shell.settings_window else { return };
         if window.lock.dialog.is_some() {
             self.close_password_dialog(cx);
         } else if window.list.is_some() {
@@ -233,7 +234,7 @@ impl Rosier {
     /// screen's.
     pub(crate) fn settings_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
-        let Some(settings) = &self.settings_window else { return };
+        let Some(settings) = &self.shell.settings_window else { return };
         let scroll = crate::ui::key_scroll(key, settings.view_height());
         if let Some(licenses) = &settings.licenses {
             let search = licenses.search.clone();
@@ -273,7 +274,7 @@ impl Rosier {
     }
 
     pub(crate) fn render_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let settings = self.settings_window.as_ref()?;
+        let settings = self.shell.settings_window.as_ref()?;
         let page = settings.page;
         let narrow = f32::from(window.viewport_size().width) < NARROW_W;
         let nav_w = if narrow { NAV_ICONS_W } else { NAV_W };
@@ -399,7 +400,7 @@ impl Rosier {
     /// are.
     pub(crate) fn blur_sample(&mut self, cx: &mut Context<Self>) {
         let blur = self.settings.blur();
-        let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
+        let Some(window) = self.shell.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
         if window.blurred.as_ref().is_some_and(|b| b.0 == blur) {
             return;
         }
@@ -422,7 +423,7 @@ impl Rosier {
     /// The part of a page that scrolls when the window is too low for it.
     fn settings_scroll(&self) -> Stateful<Div> {
         let area = div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll();
-        match &self.settings_window {
+        match &self.shell.settings_window {
             Some(window) => area.track_scroll(&window.scroll),
             None => area,
         }
@@ -431,7 +432,7 @@ impl Rosier {
     /// `body` with room around it, and a scrollbar once it is too tall.
     fn settings_scrolled(&self, body: Div, cx: &mut Context<Self>) -> Div {
         let area = self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
-        let bar = self.settings_window.as_ref().map(|window| {
+        let bar = self.shell.settings_window.as_ref().map(|window| {
             let (at, to) = (window.scroll.clone(), window.scroll.clone());
             let measure = move || {
                 let seen = f32::from(at.bounds().size.height);

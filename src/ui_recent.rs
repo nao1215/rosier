@@ -142,16 +142,16 @@ impl Rosier {
                     .child(picture)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // An item half shown slides the row and stays shut.
-                        if !this.recent.as_ref().is_some_and(|row| row.track.in_sight(k, row.scroll) > 0.99) {
+                        if !this.viewer.recent.as_ref().is_some_and(|row| row.track.in_sight(k, row.scroll) > 0.99) {
                             return;
                         }
-                        this.recent_clicked = Some(std::time::Instant::now());
+                        this.viewer.recent_clicked = Some(std::time::Instant::now());
                         this.open_recent(&opens, cx);
                     }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                            this.recent_menu = Some((menu.clone(), ev.position));
+                            this.shell.recent_menu = Some((menu.clone(), ev.position));
                             cx.notify();
                         }),
                     ),
@@ -200,12 +200,12 @@ impl Rosier {
         if self.tick_recent(scale, cx) {
             window.request_animation_frame();
         }
-        let mut row = self.recent.take()?;
+        let mut row = self.viewer.recent.take()?;
         let track = row.track;
         let items = self.recent_items(&mut row, scale, cx);
         let left = (rw - track.w) / 2.0;
         let name = row.marked().map(|k| self.recent_name(&row, k, left, rw));
-        self.recent = Some(row);
+        self.viewer.recent = Some(row);
         let origin = rx + left;
         let view = div()
             .drawn_as(|| "recent-row".to_string())
@@ -229,7 +229,7 @@ impl Rosier {
                 // It can come up under a resting pointer, as the filmstrip.
                 let x = on.then(|| f32::from(window.mouse_position().x) - origin);
                 if *on {
-                    this.controls.pane = Some(ix);
+                    this.viewer.controls.pane = Some(ix);
                 }
                 this.point_recent(x, false, scale, cx);
             }))
@@ -329,14 +329,14 @@ impl Rosier {
 
     /// The menu of an item, where it was right-clicked.
     fn recent_menu_el(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (path, at) = self.recent_menu.clone()?;
+        let (path, at) = self.shell.recent_menu.clone()?;
         let forget = crate::ui_menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
             .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
                     this.menu_closed_by(ev, "recent-menu");
-                    this.recent_menu = None;
+                    this.shell.recent_menu = None;
                     cx.notify();
                 }),
             );

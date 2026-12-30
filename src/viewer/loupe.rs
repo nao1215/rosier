@@ -203,13 +203,13 @@ impl Rosier {
     /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
     /// pane's corner), if it shows a still picture or pages.
     fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
-        if self.loupe.is_some() || self.screen != Screen::Split || self.dialog_open() || self.menu_open() {
+        if self.viewer.loupe.is_some() || self.screen != Screen::Split || self.dialog_open() || self.menu_open() {
             return;
         }
         if self.loupe_parts(ix).is_none_or(|p| p.is_empty()) {
             return;
         }
-        self.loupe = Some(Loupe {
+        self.viewer.loupe = Some(Loupe {
             pane: ix,
             held_by,
             at,
@@ -226,28 +226,28 @@ impl Rosier {
 
     /// As `loupe_up`, in the pane under `at` (window coordinates).
     pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
-        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.titlebar_h);
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.window.titlebar_h);
         let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
-        if let Some(ix) = self.panes.iter().position(|p| inside(p.rect)) {
-            let (px, py, ..) = self.panes[ix].rect;
+        if let Some(ix) = self.viewer.panes.iter().position(|p| inside(p.rect)) {
+            let (px, py, ..) = self.viewer.panes[ix].rect;
             self.loupe_up(ix, (x - px, y - py), held_by, cx);
         }
     }
 
     /// Whether the magnifier is up over pane `ix`. Its slideshow waits.
     pub(super) fn magnified(&self, ix: usize) -> bool {
-        self.loupe.as_ref().is_some_and(|l| l.pane == ix)
+        self.viewer.loupe.as_ref().is_some_and(|l| l.pane == ix)
     }
 
     /// Takes the magnifier away, if `held_by` holds it up.
     pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Self>) {
-        if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
+        if self.viewer.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
             self.close_loupe(cx);
         }
     }
 
     pub(crate) fn close_loupe(&mut self, cx: &mut Context<Self>) {
-        if let Some(loupe) = self.loupe.take() {
+        if let Some(loupe) = self.viewer.loupe.take() {
             clear_image(loupe.shown.map(|s| s.0), cx);
             // The controls stay away until the pointer moves on its own.
             cx.notify();
@@ -257,14 +257,14 @@ impl Rosier {
     /// Moves the magnifier with the pointer to `at`, in window coordinates. It
     /// goes away when it was held by the button and `button` says that is up.
     pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
-        let top = self.titlebar_h;
-        let Some(loupe) = self.loupe.as_mut() else { return };
+        let top = self.window.titlebar_h;
+        let Some(loupe) = self.viewer.loupe.as_mut() else { return };
         // The button was let go where the window did not hear of it.
         if loupe.held_by == HeldBy::Button && !button {
             self.close_loupe(cx);
             return;
         }
-        let Some((x, y, w, h)) = self.panes.get(loupe.pane).map(|p| p.rect) else { return };
+        let Some((x, y, w, h)) = self.viewer.panes.get(loupe.pane).map(|p| p.rect) else { return };
         let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
         loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
         self.update_loupe(cx);
@@ -273,11 +273,13 @@ impl Rosier {
     /// Makes the magnifier show things larger (the wheel turned away from the
     /// user) or smaller (towards them). Returns whether it is up.
     pub(crate) fn loupe_wheel(&mut self, delta: &gpui::ScrollDelta, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else { return false };
+        let Some(ix) = self.viewer.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.viewer.panes.len()) else {
+            return false;
+        };
         let n = self.notches(crate::app::WheelOver::Magnifier(ix), delta);
         if n != 0 {
-            self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
-            let text = crate::i18n::times(f64::from((self.loupe_zoom * 10.0).round()) / 10.0);
+            self.viewer.loupe_zoom = (self.viewer.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
+            let text = crate::i18n::times(f64::from((self.viewer.loupe_zoom * 10.0).round()) / 10.0);
             self.note_key(ix, text, cx);
             self.update_loupe(cx);
             cx.notify();
@@ -289,7 +291,7 @@ impl Rosier {
     /// read. None for a video, an animation, a view looked around in and a pane
     /// with nothing to show.
     fn loupe_parts(&self, ix: usize) -> Option<Vec<Part>> {
-        let p = self.panes.get(ix)?;
+        let p = self.viewer.panes.get(ix)?;
         if p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.source.is_none() {
             return None;
         }
@@ -324,7 +326,7 @@ impl Rosier {
     /// lies under it for its size. Until that is done, it shows what the
     /// pane drew, enlarged.
     pub(crate) fn update_loupe(&mut self, cx: &mut Context<Self>) {
-        let Some(loupe) = &self.loupe else { return };
+        let Some(loupe) = &self.viewer.loupe else { return };
         let Some(parts) = self.loupe_parts(loupe.pane).filter(|_| self.screen == Screen::Split) else {
             self.close_loupe(cx);
             return;
@@ -332,7 +334,7 @@ impl Rosier {
         if parts.is_empty() {
             // Still held: it comes back with the next picture. A cut under
             // way is of the one before.
-            if let Some(loupe) = self.loupe.as_mut() {
+            if let Some(loupe) = self.viewer.loupe.as_mut() {
                 (loupe.cut_for, loupe.busy, loupe.again) = (None, false, false);
                 let shown = loupe.shown.take();
                 clear_image(shown.map(|s| s.0), cx);
@@ -340,14 +342,14 @@ impl Rosier {
             }
             return;
         }
-        let p = &self.panes[loupe.pane];
+        let p = &self.viewer.panes[loupe.pane];
         let (_, _, w, h) = p.rect;
         let scale = p.px_size.0 as f32 / w.max(1.0);
-        let zoom = self.loupe_zoom;
+        let zoom = self.viewer.loupe_zoom;
         let b = place(loupe.at, w, h, self.settings.magnifier_scale());
         let area = area(b, loupe.at, zoom);
         let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
-        let Some(loupe) = self.loupe.as_mut() else { return };
+        let Some(loupe) = self.viewer.loupe.as_mut() else { return };
         let mut pieces = Vec::new();
         let mut read = None;
         let mut names = Vec::new();
@@ -376,7 +378,9 @@ impl Rosier {
                 let res = cx.background_executor().spawn(async move { from.read(long) }).await;
                 let _ = this.update(cx, |this, cx| {
                     // Let go meanwhile, or up again for another picture.
-                    let Some(loupe) = this.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name)) else { return };
+                    let Some(loupe) = this.viewer.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name)) else {
+                        return;
+                    };
                     loupe.loading = None;
                     let image = res.ok();
                     // By its size alone it cannot be told: cut margins and
@@ -403,7 +407,7 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let image = cx.background_executor().spawn(async move { to_render_image(draw(&pieces, area, size)) }).await;
             let _ = this.update(cx, |this, cx| {
-                let Some(loupe) = this.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted)) else {
+                let Some(loupe) = this.viewer.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted)) else {
                     clear_image(image, cx);
                     return;
                 };
@@ -425,7 +429,7 @@ impl Rosier {
     /// Whether the magnifier still has something to read or draw.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn loupe_busy(&self) -> bool {
-        self.loupe.as_ref().is_some_and(|l| l.busy || l.again || l.loading.is_some())
+        self.viewer.loupe.as_ref().is_some_and(|l| l.busy || l.again || l.loading.is_some())
     }
 }
 

@@ -28,10 +28,10 @@ pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
-        r.panes[1].play_pause();
+        r.viewer.panes[1].play_pause();
     });
     assert!(h.wait_frame(1));
-    assert!(ticked(&mut h, |r| !r.panes[1].tracks.is_empty() && r.panes[1].time.1 > 0.0));
+    assert!(ticked(&mut h, |r| !r.viewer.panes[1].tracks.is_empty() && r.viewer.panes[1].time.1 > 0.0));
     h.update(|r, _| r.seek_pane_by(1, 10.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|t| (t - 10.0).abs() < 1.5)));
     h.update(|r, _| r.set_focus(0));
@@ -40,7 +40,7 @@ pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf
 
 /// Where the film in pane 1 is.
 pub(super) fn at(r: &Rosier) -> Option<f64> {
-    r.panes[1].video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0).map(|s| s.0)
+    r.viewer.panes[1].video.as_ref().map(|v| v.status()).filter(|s| s.1 > 0.0).map(|s| s.0)
 }
 
 /// Waits for `f`, ticking as the app does.
@@ -65,11 +65,12 @@ pub(super) fn write_over(path: &Path) {
 #[gpui::test]
 fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
-    let ids =
-        |r: &Rosier, kind| -> Vec<i64> { r.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect() };
+    let ids = |r: &Rosier, kind| -> Vec<i64> {
+        r.viewer.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
+    };
     let picked = |r: &Rosier| {
         [TrackKind::Audio, TrackKind::Sub]
-            .map(|kind| r.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id))
+            .map(|kind| r.viewer.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id))
     };
     let before = h.read(picked);
     let audio = h.read(|r| ids(r, TrackKind::Audio)).into_iter().find(|id| Some(*id) != before[0]);
@@ -77,15 +78,15 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_track(1, TrackKind::Audio, audio, cx);
         r.set_track(1, TrackKind::Sub, sub, cx);
-        r.panes[1].ab = Some((5.0, 15.0));
-        r.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
+        r.viewer.panes[1].ab = Some((5.0, 15.0));
+        r.viewer.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
     assert!(ticked(&mut h, |r| picked(r) == [audio, sub]));
     assert_ne!([audio, sub], before);
     // Twice in a row too, before the film has been read again.
     h.keys("1 2 1 2");
     assert!(ticked(&mut h, |r| at(r).is_some() && picked(r) == [audio, sub]), "{:?}", h.read(picked));
-    assert_eq!(h.read(|r| r.panes[1].ab), Some((5.0, 15.0)));
+    assert_eq!(h.read(|r| r.viewer.panes[1].ab), Some((5.0, 15.0)));
 }
 
 /// A film hidden with Delete is back where it was with the undo, with its loop.
@@ -93,34 +94,34 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
 fn a_hidden_film_comes_back_where_it_was(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
     h.update(|r, _| {
-        r.panes[1].paused = true;
-        let video = r.panes[1].video.as_ref().unwrap();
+        r.viewer.panes[1].paused = true;
+        let video = r.viewer.panes[1].video.as_ref().unwrap();
         video.set_paused(true);
         video.seek_to(9.0);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| (8.0..12.0).contains(&at))));
     h.update(|r, _| {
-        r.panes[1].ab = Some((5.0, 15.0));
+        r.viewer.panes[1].ab = Some((5.0, 15.0));
         r.set_focus(1);
     });
-    let film = h.read(|r| r.panes[1].current());
+    let film = h.read(|r| r.viewer.panes[1].current());
     h.keys("delete");
-    assert_ne!(h.read(|r| r.panes[1].current()), film);
+    assert_ne!(h.read(|r| r.viewer.panes[1].current()), film);
     h.keys("secondary-z");
-    assert_eq!(h.read(|r| r.panes[1].current()), film);
+    assert_eq!(h.read(|r| r.viewer.panes[1].current()), film);
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| (8.0..12.0).contains(&at))), "{:?}", h.read(at));
-    assert_eq!(h.read(|r| (r.panes[1].ab, r.panes[1].paused)), (Some((5.0, 15.0)), true));
+    assert_eq!(h.read(|r| (r.viewer.panes[1].ab, r.viewer.panes[1].paused)), (Some((5.0, 15.0)), true));
 }
 
 /// Locking pauses the film of a pane that is away as well.
 #[gpui::test]
 fn a_film_that_is_away_waits_after_the_lock(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
-    h.update(|r, _| r.panes[1].paused = false);
+    h.update(|r, _| r.viewer.panes[1].paused = false);
     h.keys("1 q q 2");
-    assert!(h.read(|r| r.locked.is_none()));
+    assert!(h.read(|r| r.shell.locked.is_none()));
     assert!(ticked(&mut h, |r| at(r).is_some()));
-    assert!(h.read(|r| r.panes[1].paused && r.panes[1].video.as_ref().unwrap().is_paused()));
+    assert!(h.read(|r| r.viewer.panes[1].paused && r.viewer.panes[1].video.as_ref().unwrap().is_paused()));
 }
 
 /// A film written over the one of a pane that is away starts at its own
@@ -150,7 +151,7 @@ fn a_film_another_rosier_found_written_over_starts_anew(cx: &mut TestAppContext)
     assert!(h.read(|r| r.lib.resume_at(i)).is_some());
     h.update(|r, _| r.hold_rescans = true);
     write_over(&film);
-    let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].clone()));
     crate::db::sync_source(&mut crate::db::open(&db).unwrap(), &source).unwrap();
     h.update(|r, cx| {
         r.hold_rescans = false;
@@ -170,7 +171,7 @@ fn marks_go_with_a_file_another_rosier_saw_replaced(cx: &mut TestAppContext) {
         let path = h.read(|r| r.lib.entries.iter().max_by_key(|e| e.id).unwrap().path.clone());
         let i = h.read(|r| r.lib.find(&path)).unwrap();
         let id = h.read(|r| r.lib.entries[i].id);
-        let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));
+        let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].clone()));
         let mut conn = crate::db::open(&db).unwrap();
         crate::db::set_favorite(&conn, id, true).unwrap();
         h.update(|r, cx| {
@@ -207,10 +208,10 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     let id = h.read(|r| r.lib.entries[r.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.save_watch();
-        r.unsaved.watch.clear();
+        r.saver.unsaved.watch.clear();
     });
     h.update(|r, cx| r.set_split(1, cx));
-    assert!(!h.read(|r| r.unsaved.watch.contains_key(&id)));
+    assert!(!h.read(|r| r.saver.unsaved.watch.contains_key(&id)));
 }
 
 /// When the file of a pane that is away goes, the next one is first shown in
@@ -219,7 +220,7 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
 fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     four_panes(&mut h);
-    let gone = h.read(|r| r.lib.path(r.panes[1].current().unwrap()).unwrap().to_path_buf());
+    let gone = h.read(|r| r.lib.path(r.viewer.panes[1].current().unwrap()).unwrap().to_path_buf());
     h.update(|r, _| r.set_focus(0));
     h.keys("1");
     h.update(|r, cx| r.toggle_private(cx));
@@ -227,8 +228,8 @@ fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&gone).is_none().then_some(())).is_some());
     h.keys("4");
-    assert!(h.read(|r| r.panes[1].opened_private));
-    assert!(!h.read(|r| r.panes[2].opened_private), "its file is still there");
+    assert!(h.read(|r| r.viewer.panes[1].opened_private));
+    assert!(!h.read(|r| r.viewer.panes[2].opened_private), "its file is still there");
     h.update(|r, cx| r.toggle_private(cx));
     assert!(h.read(|r| r.session().panes[1].is_none()));
 }
@@ -250,7 +251,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
         r.play_in_pane(0, nr(0), cx);
         r.play_in_pane(1, i, cx);
     });
-    assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
     let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(1, Some(single), cx));
     h.update(|r, cx| r.toggle_split_wide(cx));
@@ -260,8 +261,8 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
             r.set_focus(0);
         });
         h.keys("1 2");
-        assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
-        assert_eq!(h.read(|r| r.panes[1].page), page);
+        assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
+        assert_eq!(h.read(|r| r.viewer.panes[1].page), page);
     }
 }
 
@@ -269,7 +270,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
 #[gpui::test]
 fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.shown[1]);
+    let i = h.read(|r| r.browser.shown[1]);
     h.update(|r, cx| {
         r.toggle_favorite(i, cx);
         r.toggle_favorite(i + 1, cx);
@@ -278,9 +279,9 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
         r.go_browse(Some(1), cx);
     });
     h.update(|r, cx| r.play_in_pane(1, i, cx));
-    let listed = h.read(|r| r.panes[1].items.clone());
+    let listed = h.read(|r| r.viewer.panes[1].items.clone());
     assert_eq!(listed.len(), 2);
-    assert!(h.read(|r| r.panes[1].listed));
+    assert!(h.read(|r| r.viewer.panes[1].listed));
     h.update(|r, cx| {
         r.play_in_pane(0, nr(0), cx);
         r.set_focus(0);
@@ -289,7 +290,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
         r.toggle_favorite(i + 1, cx);
         r.set_split(2, cx);
     });
-    assert_eq!(h.read(|r| r.panes[1].items.clone()), [i, i + 2]);
+    assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i, i + 2]);
 }
 
 /// A favorite taken out while a shuffled pane is away moves the others up. Left
@@ -297,7 +298,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.shown[1]);
+    let i = h.read(|r| r.browser.shown[1]);
     h.update(|r, cx| {
         (0..4).for_each(|k| r.toggle_favorite(i + k, cx));
         r.set_scope(Scope::Favorites, cx);
@@ -306,18 +307,19 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     });
     h.update(|r, cx| {
         r.play_in_pane(1, i + 1, cx);
-        r.panes[1].order = PlayOrder::Shuffle;
+        r.viewer.panes[1].order = PlayOrder::Shuffle;
         let mut rng = crate::queue::Rng::of(3);
-        r.panes[1].step(1, &mut rng);
-        assert_eq!(r.panes[1].shuffle_back, [1]);
+        r.viewer.panes[1].step(1, &mut rng);
+        assert_eq!(r.viewer.panes[1].shuffle_back, [1]);
         r.play_in_pane(0, nr(0), cx);
         r.set_focus(0);
         r.set_split(1, cx);
         r.toggle_favorite(i, cx);
         r.set_split(2, cx);
     });
-    assert_eq!(h.read(|r| r.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
-    let back = h.read(|r| r.panes[1].shuffle_back.iter().map(|&at| r.panes[1].items[at]).collect::<Vec<_>>());
+    assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [i + 1, i + 2, i + 3]);
+    let back =
+        h.read(|r| r.viewer.panes[1].shuffle_back.iter().map(|&at| r.viewer.panes[1].items[at]).collect::<Vec<_>>());
     assert_eq!(back, [i + 1]);
 }
 
@@ -326,7 +328,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
-    let one = h.read(|r| r.lib.path(r.panes[0].current().unwrap()).unwrap().to_path_buf());
+    let one = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
     let two = one.with_file_name("two.cbz");
     std::fs::copy(&one, &two).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -339,7 +341,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         r.set_scope(Scope::Favorites, cx);
         r.play_in_pane(0, a, cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|b| b.entry == a).map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().filter(|b| b.entry == a).map(|_| ())).is_some());
     h.update(|r, cx| {
         r.go_to_page(0, 4, cx);
         r.set_focus(1);
@@ -347,8 +349,8 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
         r.toggle_favorite(a, cx);
         r.set_split(2, cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].book.as_ref().filter(|o| o.entry == b).map(|_| ())).is_some());
-    assert_eq!(h.read(|r| r.panes[0].page), 0);
+    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().filter(|o| o.entry == b).map(|_| ())).is_some());
+    assert_eq!(h.read(|r| r.viewer.panes[0].page), 0);
 }
 
 /// A picture opened from outside, with nothing on screen, leaves the panes
@@ -364,10 +366,10 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
         r.set_focus(0);
         r.set_split(1, cx);
         // Nothing in the pane that is left.
-        r.panes[0] = crate::pane::Pane::at_place(0);
+        r.viewer.panes[0] = crate::pane::Pane::at_place(0);
         r.dropped(std::slice::from_ref(&outside), Some(0), cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.keys("4");
     assert_eq!(on_panes(&mut h)[1..], was[1..]);
 }
@@ -378,7 +380,7 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (db, book) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].path.join("trip/book.cbz")));
+    let (db, book) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].path.join("trip/book.cbz")));
     let alone =
         |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
     h.update(|r, cx| {
@@ -407,8 +409,8 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
         r.lib.set_loop(i, Some((0.0, 0.7)));
         r.play_in_pane(0, i, cx);
         // Neither mpv nor the library has read the length yet.
-        r.panes[0].video = None;
-        r.panes[0].time = (0.0, 0.0);
+        r.viewer.panes[0].video = None;
+        r.viewer.panes[0].time = (0.0, 0.0);
         r.ab_dropped(0, cx);
         r.lib.loop_of(i)
     });
@@ -420,16 +422,18 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
 #[gpui::test]
 fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.indexing)).unwrap();
+    let i = h
+        .wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
+        .unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.keys("2 escape");
-    assert_eq!(h.read(|r| r.picking_for), Some(1));
+    assert_eq!(h.read(|r| r.viewer.picking_for), Some(1));
     h.update(|r, cx| r.toggle_pip(cx));
-    assert!(h.wait_for(|r| r.pip.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.pip.is_some().then_some(())).is_some());
     h.update(|r, cx| r.aim_pip(0, cx));
     let j = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| r.open(j, cx));
-    assert_eq!(h.read(|r| r.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), [Some(j), None]);
+    assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), [Some(j), None]);
 }
 
 /// Closing the main window closes picture in picture, which would be left with
@@ -437,12 +441,14 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
 #[gpui::test]
 fn picture_in_picture_closes_with_the_main_window(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.indexing)).unwrap();
+    let i = h
+        .wait_for(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).filter(|_| !r.ingest.indexing))
+        .unwrap();
     let view = h.view.clone();
     h.cx.update(|window, cx| crate::pip::closes_with(&view, window, cx));
     h.update(|r, cx| r.open(i, cx));
     h.update(|r, cx| r.toggle_pip(cx));
-    let pip = h.wait_for(|r| r.pip).unwrap();
+    let pip = h.wait_for(|r| r.viewer.pip).unwrap();
     assert!(h.cx.simulate_close());
     h.cx.run_until_parked();
     assert!(h.cx.cx.windows().iter().all(|w| w.window_id() != pip.window_id()), "it is left open");
@@ -454,7 +460,7 @@ fn saved<T>(h: &mut Harness, read: impl Fn(&rusqlite::Connection) -> T) -> T {
     let done = h.update(|r, _| r.saved());
     h.settle();
     assert!(done.try_recv().is_ok());
-    read(&crate::db::open(&h.read(|r| r.db_path.clone())).unwrap())
+    read(&crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap())
 }
 
 /// A film paused here and watched to its end in another rosier since stays
@@ -492,7 +498,7 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| r.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
     let book = h.read(|r| r.lib.entries[i].path.clone());
     let skipped = |c: &rusqlite::Connection| {
         crate::db::shifts(c).unwrap().get(&book).map_or_default(|s| s.skipped.iter().copied().collect::<Vec<_>>())
@@ -520,42 +526,42 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
         r.set_focus(1);
         r.set_layout(1, Some(spread), cx);
     });
-    assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
+    assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].tracks.is_empty()));
     let audio = h.read(|r| {
-        let mut audio = r.panes[1].tracks.iter().filter(|t| t.kind == TrackKind::Audio && !t.selected);
+        let mut audio = r.viewer.panes[1].tracks.iter().filter(|t| t.kind == TrackKind::Audio && !t.selected);
         audio.next().map(|t| t.id)
     });
     h.update(|r, cx| {
         r.set_track(1, TrackKind::Audio, audio, cx);
-        r.panes[1].ab = Some((5.0, 15.0));
-        r.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
+        r.viewer.panes[1].ab = Some((5.0, 15.0));
+        r.viewer.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
-    let picked = |r: &Rosier| r.panes[1].tracks.iter().any(|t| Some(t.id) == audio && t.selected);
+    let picked = |r: &Rosier| r.viewer.panes[1].tracks.iter().any(|t| Some(t.id) == audio && t.selected);
     assert!(ticked(&mut h, picked));
-    let film = h.read(|r| r.panes[1].current());
-    let was = h.read(|r| r.panes[1].shuffled());
+    let film = h.read(|r| r.viewer.panes[1].current());
+    let was = h.read(|r| r.viewer.panes[1].shuffled());
     let mut orders = 0;
     while orders < 2 {
-        let before = h.read(|r| r.panes[1].shuffled());
+        let before = h.read(|r| r.viewer.panes[1].shuffled());
         h.update(|r, cx| r.cycle_play_order(1, cx));
-        orders += usize::from(h.read(|r| r.panes[1].shuffled()) != before);
+        orders += usize::from(h.read(|r| r.viewer.panes[1].shuffled()) != before);
         h.settle();
-        assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
+        assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].tracks.is_empty()));
         assert!(h.read(picked), "the track");
-        assert_eq!(h.read(|r| (r.panes[1].ab, r.panes[1].current())), (Some((5.0, 15.0)), film));
+        assert_eq!(h.read(|r| (r.viewer.panes[1].ab, r.viewer.panes[1].current())), (Some((5.0, 15.0)), film));
     }
-    assert_eq!(h.read(|r| r.panes[1].shuffled()), was);
+    assert_eq!(h.read(|r| r.viewer.panes[1].shuffled()), was);
     // Set in the pane beside it with the settings in sync too.
     h.update(|r, cx| {
-        r.sync_settings = true;
+        r.viewer.sync_settings = true;
         r.share_settings(cx);
-        r.panes[0].order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
+        r.viewer.panes[0].order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
         r.set_focus(0);
         r.share_settings(cx);
     });
     h.settle();
-    assert!(ticked(&mut h, |r| at(r).is_some() && !r.panes[1].tracks.is_empty()));
-    assert_eq!(h.read(|r| (r.panes[1].shuffled(), r.panes[1].ab)), (!was, Some((5.0, 15.0))));
+    assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].tracks.is_empty()));
+    assert_eq!(h.read(|r| (r.viewer.panes[1].shuffled(), r.viewer.panes[1].ab)), (!was, Some((5.0, 15.0))));
     assert!(h.read(picked), "the track");
 }
 
@@ -578,15 +584,15 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     let i = h.wait_for(|r| r.lib.find(&film)).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
-        r.panes[0].play_pause();
+        r.viewer.panes[0].play_pause();
     });
     assert!(h.wait_frame(0));
-    assert!(h.wait_for(|r| r.panes[0].video_tail.map(|_| ())).is_some());
-    assert!(ticked(&mut h, |r| r.panes[0].time.1 > 0.0));
+    assert!(h.wait_for(|r| r.viewer.panes[0].video_tail.map(|_| ())).is_some());
+    assert!(ticked(&mut h, |r| r.viewer.panes[0].time.1 > 0.0));
     h.update(|r, _| r.seek_pane_by(0, 13.0));
-    assert!(ticked(&mut h, |r| r.panes[0].video.as_ref().is_some_and(|v| v.status().0 > 11.0)));
+    assert!(ticked(&mut h, |r| r.viewer.panes[0].video.as_ref().is_some_and(|v| v.status().0 > 11.0)));
     h.update(|r, cx| {
-        r.panes[0].ab_off = Some((5.0, 15.0));
+        r.viewer.panes[0].ab_off = Some((5.0, 15.0));
         r.go_browse(None, cx);
     });
     std::fs::write(&film, &whole).unwrap();
@@ -595,7 +601,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     let i = h.wait_for(read).unwrap();
     h.settle();
     assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|at| at > 10.0));
-    assert_eq!(h.read(|r| r.panes[0].ab_off), Some((5.0, 15.0)));
+    assert_eq!(h.read(|r| r.viewer.panes[0].ab_off), Some((5.0, 15.0)));
 }
 
 /// What there is of a film that may still grow is known after its pane moved, too.
@@ -619,7 +625,7 @@ fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppCont
         // While it is read.
         r.set_split(1, cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].video_tail.map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].video_tail.map(|_| ())).is_some());
 }
 
 /// A film opened while it is still copied in keeps its place and its loop once
@@ -642,13 +648,13 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         let i = h.wait_for(|r| r.lib.find(&film)).unwrap();
         h.update(|r, cx| {
             r.play_in_pane(0, i, cx);
-            r.panes[0].play_pause();
+            r.viewer.panes[0].play_pause();
         });
         assert!(h.wait_frame(0));
-        assert!(h.wait_for(|r| r.panes[0].video_tail.map(|_| ())).is_some());
-        assert!(ticked(&mut h, |r| r.panes[0].time.1 > 0.0));
+        assert!(h.wait_for(|r| r.viewer.panes[0].video_tail.map(|_| ())).is_some());
+        assert!(ticked(&mut h, |r| r.viewer.panes[0].time.1 > 0.0));
         h.update(|r, _| {
-            r.panes[0].ab = Some((5.0, 15.0));
+            r.viewer.panes[0].ab = Some((5.0, 15.0));
             r.keep_loop(0);
         });
         let mut now = whole.clone();
@@ -661,7 +667,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         let i = h.wait_for(read).unwrap();
         h.settle();
         h.update(|r, _| r.seek_pane_by(0, 13.0));
-        let at = |r: &Rosier| r.panes[0].video.as_ref().map(|v| v.status().0);
+        let at = |r: &Rosier| r.viewer.panes[0].video.as_ref().map(|v| v.status().0);
         assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > 11.0)));
         h.update(|r, cx| r.tick(cx));
         assert_eq!(h.read(|r| r.lib.resume_at(i).is_some()), same, "same: {same}");
@@ -680,7 +686,7 @@ fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     crate::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
     h.update(|r, cx| r.rescan(cx));
     // Read to the end, as what that finds takes the place of the marks here.
-    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.ingest.indexing)).unwrap();
     let id = h.read(|r| r.lib.entries[i].id);
     // Its one page may be counted meanwhile.
     let read = crate::db::Watch { duration: Some(1.0), position: 0.0, at: 5, finished: true };
@@ -703,7 +709,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    let pages = |r: &Rosier| r.panes[0].book.as_ref().map(|b| b.len());
+    let pages = |r: &Rosier| r.viewer.panes[0].book.as_ref().map(|b| b.len());
     assert!(h.wait_for(|r| pages(r)).is_some());
     h.update(|r, cx| r.toggle_skip(0, 2, cx));
     assert_eq!(h.read(pages), Some(3));
@@ -723,14 +729,14 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
 fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let i = r.shown[0];
+        let i = r.browser.shown[0];
         r.lib.toggle_favorite(i);
         r.set_scope(Scope::Favorites, cx);
         r.lib.toggle_hidden(i);
         r.lib.lingering.clear();
         r.play_in_pane(0, i, cx);
-        assert!(matches!(r.panes[0].source, Some(PaneSource::Folder(_))));
-        assert_eq!(r.panes[0].current(), Some(i));
+        assert!(matches!(r.viewer.panes[0].source, Some(PaneSource::Folder(_))));
+        assert_eq!(r.viewer.panes[0].current(), Some(i));
     });
 }
 
@@ -740,12 +746,12 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
 fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let id = h.read(|r| r.lib.entries[nr(0)].id);
-    let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
     let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
             let noted = r.lib.record_page(nr(0), page, 10, page >= 9, end, 1);
-            r.unsaved.note(noted);
+            r.saver.unsaved.note(noted);
         });
     };
     let save = |h: &mut Harness| {

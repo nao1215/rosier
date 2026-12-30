@@ -26,14 +26,18 @@ impl Rosier {
         let sync_btn = |cx: &mut Context<Self>| {
             button("split-sync")
                 .tooltip(crate::ui::tip(t("help.syncview")))
-                .child(icon(Icon::Link, 16.0, if self.sync_view { theme::accent() } else { theme::text_dim() }))
+                .child(icon(Icon::Link, 16.0, if self.viewer.sync_view { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_view(cx)))
                 .into_any_element()
         };
         let pip_btn = |cx: &mut Context<Self>| {
             button("split-pip")
                 .tooltip(crate::ui::tip(t("help.pip")))
-                .child(icon(Icon::Pip, 16.0, if self.pip.is_some() { theme::accent() } else { theme::text_dim() }))
+                .child(icon(
+                    Icon::Pip,
+                    16.0,
+                    if self.viewer.pip.is_some() { theme::accent() } else { theme::text_dim() },
+                ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx)))
                 .into_any_element()
         };
@@ -51,16 +55,16 @@ impl Rosier {
         let more_btn = narrow.then(|| {
             button("split-more")
                 .tooltip(crate::ui::tip(t("tip.more")))
-                .when(self.top_more, |d| d.bg(theme::raised_hover()))
-                .child(icon(Icon::More, 16.0, if self.top_more { theme::accent() } else { theme::text_dim() }))
+                .when(self.shell.top_more, |d| d.bg(theme::raised_hover()))
+                .child(icon(Icon::More, 16.0, if self.shell.top_more { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
                     let closed = this.click_closed(ev, "top-more");
-                    this.pane_menu.take_if(|(_, menu)| menu.below_top_bar());
-                    this.top_more = !this.top_more && !closed;
+                    this.shell.pane_menu.take_if(|(_, menu)| menu.below_top_bar());
+                    this.shell.top_more = !this.shell.top_more && !closed;
                     cx.notify();
                 }))
         });
-        let more_menu = (narrow && self.top_more).then(|| {
+        let more_menu = (narrow && self.shell.top_more).then(|| {
             crate::ui::menu_surface()
                 .id("top-more")
                 .floats_as(|| "top-more".into())
@@ -75,7 +79,7 @@ impl Rosier {
                 .children(more)
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                     this.menu_closed_by(ev, "top-more");
-                    this.top_more = false;
+                    this.shell.top_more = false;
                     cx.notify();
                 }))
         });
@@ -119,14 +123,14 @@ impl Rosier {
                 div()
                     .relative()
                     .when(
-                        !self.controls.shown
-                            && !self.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
-                            && !self.top_more
-                            && !self.layout_open,
+                        !self.viewer.controls.shown
+                            && !self.shell.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
+                            && !self.shell.top_more
+                            && !self.shell.layout_open,
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
-                    .children(match self.pane_menu {
+                    .children(match self.shell.pane_menu {
                         Some((ix, PaneMenu::Fit)) => Some(self.fit_menu_el(ix, cx)),
                         Some((ix, PaneMenu::Book)) => Some(self.book_menu_el(ix, cx)),
                         _ => None,
@@ -141,20 +145,23 @@ impl Rosier {
     /// A place at the top for a bar of its own, seen while the controls or the
     /// layouts show, or `stays`, and under the pointer.
     fn corner(&self, stays: bool) -> gpui::Div {
-        div().absolute().top(px(theme::GUTTER)).when(!self.controls.shown && !self.layout_open && !stays, |d| {
-            d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
-        })
+        div()
+            .absolute()
+            .top(px(theme::GUTTER))
+            .when(!self.viewer.controls.shown && !self.shell.layout_open && !stays, |d| {
+                d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
+            })
     }
 
     /// The button of the file's details, apart at the right. The panel opens below
     /// it. Private mode shows its eye there too, for videos as well.
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let picture = self.panes[tix].video.is_none() && self.panes[tix].current().is_some();
-        (picture || self.private).then(|| {
-            self.corner(self.show_info).right(px(theme::GUTTER)).child(
+        let picture = self.viewer.panes[tix].video.is_none() && self.viewer.panes[tix].current().is_some();
+        (picture || self.saver.private).then(|| {
+            self.corner(self.viewer.show_info).right(px(theme::GUTTER)).child(
                 corner_bar("private-bar")
                     // Private mode: nothing watched here is kept.
-                    .when(self.private, |d| {
+                    .when(self.saver.private, |d| {
                         d.child(
                             div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
                                 Icon::EyeOff,
@@ -170,7 +177,7 @@ impl Rosier {
                                 .child(icon(
                                     Icon::Info,
                                     16.0,
-                                    if self.show_info { theme::accent() } else { theme::text_dim() },
+                                    if self.viewer.show_info { theme::accent() } else { theme::text_dim() },
                                 ))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
                         )
@@ -256,11 +263,11 @@ impl Rosier {
         ];
         let now = layouts
             .iter()
-            .find(|(n, side, _, _)| self.split() == *n && (*n != 2 || self.split_side == *side))
+            .find(|(n, side, _, _)| self.split() == *n && (*n != 2 || self.viewer.split_side == *side))
             .map_or(Icon::Split1, |l| l.2);
         // Panes that take each other's settings, under the layouts with more
         // than one.
-        let on = self.sync_settings;
+        let on = self.viewer.sync_settings;
         let sync = (self.split() > 1).then(|| {
             div()
                 .id("sync-settings")
@@ -275,7 +282,7 @@ impl Rosier {
                 )
                 .into_any_element()
         });
-        let menu = self.layout_open.then(|| {
+        let menu = self.shell.layout_open.then(|| {
             div()
                 .id("layout-menu")
                 .floats_as(|| "layout-menu".into())
@@ -294,7 +301,7 @@ impl Rosier {
                             .into_iter()
                             .enumerate()
                             .map(|(k, (n, side, ic, tip))| {
-                                let active = self.split() == n && (n != 2 || self.split_side == side);
+                                let active = self.split() == n && (n != 2 || self.viewer.split_side == side);
                                 crate::ui::identified(("layout", k))
                                     .flex()
                                     .flex_row()
@@ -311,8 +318,8 @@ impl Rosier {
                                     .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
                                     .child(t(tip))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.split_side = side;
-                                        this.layout_open = false;
+                                        this.viewer.split_side = side;
+                                        this.shell.layout_open = false;
                                         this.set_split(n, cx);
                                     }))
                                     .into_any_element()
@@ -328,8 +335,8 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             // Opens under the pointer; moving on over a pane closes it.
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if *hovered && !this.layout_open {
-                    this.layout_open = true;
+                if *hovered && !this.shell.layout_open {
+                    this.shell.layout_open = true;
                     cx.notify();
                 }
             }))
@@ -337,7 +344,7 @@ impl Rosier {
                 button("layout")
                     // A pen that is not felt before it touches has no pointer over it.
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.layout_open = true;
+                        this.shell.layout_open = true;
                         cx.notify();
                     }))
                     .child(icon(now, 16.0, if on && self.split() > 1 { theme::accent() } else { theme::text() }))

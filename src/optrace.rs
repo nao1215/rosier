@@ -199,7 +199,7 @@ pub fn reset(p: &mut Pane) {
 }
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
     let book = r.book_view(ix).map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.crops(ix)));
-    let p = &mut r.panes[ix];
+    let p = &mut r.viewer.panes[ix];
     p.trace.generation = Some(p.generation);
     p.trace.book = book;
     p.trace.complete = ready.complete;
@@ -272,24 +272,24 @@ fn settled(r: &Rosier) -> bool {
     // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
     // steps in the player read 65 ms slower than they are, and the wheel over
     // a long list 140 ms.
-    if !r.loaded
+    if !r.ingest.loaded
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.loupe_busy()
-        || r.panes.iter().any(|p| p.around.busy || p.around.again)
-        || r.strip.edge.0 != 0
-        || r.recent.as_ref().is_some_and(|row| row.sliding())
+        || r.viewer.panes.iter().any(|p| p.around.busy || p.around.again)
+        || r.viewer.strip.edge.0 != 0
+        || r.viewer.recent.as_ref().is_some_and(|row| row.sliding())
     {
         return false;
     }
     if r.screen == Screen::Browse
-        && (r.packing.dirty
-            || (!r.shown.is_empty() && r.thumbs.visible.is_empty())
-            || r.thumbs.visible.iter().any(|&i| r.thumbs.needs(i)))
+        && (r.browser.packing.dirty
+            || (!r.browser.shown.is_empty() && r.pictures.thumbs.visible.is_empty())
+            || r.pictures.thumbs.visible.iter().any(|&i| r.pictures.thumbs.needs(i)))
     {
         return false;
     }
-    r.panes.iter().enumerate().all(|(ix, p)| {
+    r.viewer.panes.iter().enumerate().all(|(ix, p)| {
         if p.trace.sharpening != 0
             || p.sharp.busy
             || p.sharp.again

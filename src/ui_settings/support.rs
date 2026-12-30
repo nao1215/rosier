@@ -113,7 +113,7 @@ fn fade_out(b: &mut Bgra) {
 impl Rosier {
     /// Reads the pictures of the page in the background.
     pub(super) fn load_support(&mut self, cx: &mut Context<Self>) {
-        let Some(support) = self.settings_window.as_mut().map(|w| &mut w.support) else { return };
+        let Some(support) = self.shell.settings_window.as_mut().map(|w| &mut w.support) else { return };
         if support.loading {
             return;
         }
@@ -126,7 +126,7 @@ impl Rosier {
             };
             let pictures = cx.background_executor().spawn(read).await;
             let _ = this.update(cx, |this, cx| {
-                let Some(window) = &mut this.settings_window else { return };
+                let Some(window) = &mut this.shell.settings_window else { return };
                 window.support.loading = false;
                 if window.page == super::Page::Support {
                     window.support.pictures = pictures;
@@ -139,14 +139,16 @@ impl Rosier {
 
     /// Lets the pictures of the page go.
     pub(super) fn leave_support(&mut self, cx: &mut Context<Self>) {
-        if let Some(pictures) = self.settings_window.as_mut().and_then(|w| w.support.pictures.take()) {
+        if let Some(pictures) = self.shell.settings_window.as_mut().and_then(|w| w.support.pictures.take()) {
             drop_images(pictures.into(), cx);
         }
     }
 
     /// The page, `width` wide.
     pub(super) fn render_support(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
-        let Some(support) = self.settings_window.as_ref().map(|w| &w.support) else { return div().into_any_element() };
+        let Some(support) = self.shell.settings_window.as_ref().map(|w| &w.support) else {
+            return div().into_any_element();
+        };
         let [picture, maintainer] = support.pictures.clone().map_or([None, None], |p| p.map(Some));
         let height = width * PICTURE_SHAPE.1 / PICTURE_SHAPE.0;
         let rows = support_rows(support.from_store).into_iter().map(|row| {

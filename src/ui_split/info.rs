@@ -73,8 +73,8 @@ impl Rosier {
     /// its size and, of a picture, what the camera recorded. In full screen it
     /// is where the name is.
     pub(super) fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.panes[ix];
-        let i = pane.current().filter(|_| self.show_info)?;
+        let pane = &self.viewer.panes[ix];
+        let i = pane.current().filter(|_| self.viewer.show_info)?;
         let e = self.lib.entries.get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
@@ -165,7 +165,7 @@ impl Rosier {
     /// the mark for it all the time, beside its heading.
     fn copied_by_click(&self, id: String, text: String, line: gpui::Div, cx: &Context<Self>) -> AnyElement {
         let marked = id.starts_with("info.");
-        let copied = self.copied.as_ref().is_some_and(|(at, what, _)| *at == id && *what == text);
+        let copied = self.viewer.copied.as_ref().is_some_and(|(at, what, _)| *at == id && *what == text);
         let mark = |d: gpui::Div| d.absolute().top(px(2.0)).right(px(4.0)).rounded_full();
         let tag = copied.then(|| {
             let ink = gpui::rgba(0x1a1a1cff);
@@ -215,12 +215,12 @@ impl Rosier {
     /// and while it still reads `text`.
     fn say_copied(&mut self, id: String, text: String, cx: &mut Context<Self>) {
         let at = std::time::Instant::now();
-        self.copied = Some((id, text, at));
+        self.viewer.copied = Some((id, text, at));
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(crate::viewer::NOTE_TIME).await;
             let _ = this.update(cx, |this, cx| {
-                if this.copied.take_if(|(_, _, last)| *last == at).is_some() {
+                if this.viewer.copied.take_if(|(_, _, last)| *last == at).is_some() {
                     cx.notify();
                 }
             });
@@ -236,7 +236,7 @@ impl Rosier {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         if self.strip_at(ix).is_some() || pane.error.is_some() {
             return None;
         }
@@ -259,7 +259,7 @@ impl Rosier {
                 )
             },
         );
-        let on = self.show_clipping;
+        let on = self.viewer.show_clipping;
         let chart = gpui::canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {

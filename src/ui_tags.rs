@@ -24,7 +24,7 @@ impl Rosier {
     /// tile chosen.
     pub(crate) fn chosen_row(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chosen = self.tiles_to_mark();
-        if self.picks.files.is_empty() || chosen.is_empty() {
+        if self.browser.picks.files.is_empty() || chosen.is_empty() {
             return None;
         }
         let (names, stars) = (w >= WITH_NAMES, w >= WITH_STARS);
@@ -56,7 +56,7 @@ impl Rosier {
                 .when(names, |d| d.child(div().whitespace_nowrap().child(t(name))))
         };
         let hide = !hidden;
-        let open = self.tagging.open == Some(TagsOf::Tiles);
+        let open = self.browser.tagging.open == Some(TagsOf::Tiles);
         let row = div()
             .drawn_as(|| "chosen".into())
             .flex_none()
@@ -125,7 +125,7 @@ impl Rosier {
     fn chosen_stars(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> Div {
         let first = chosen.first().map_or(0, |&i| self.lib.rating(i));
         let same = if chosen.iter().all(|&i| self.lib.rating(i) == first) { first } else { 0 };
-        let lit = self.tagging.star_over.unwrap_or(same);
+        let lit = self.browser.tagging.star_over.unwrap_or(same);
         div().flex_none().flex().flex_row().children((1..=5u8).map(|n| {
             let on = n <= lit;
             crate::ui::round_button(SharedString::from(format!("chosen-star-{n}")), 21.0)
@@ -137,14 +137,14 @@ impl Rosier {
                 ))
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
-                        this.tagging.star_over = Some(n);
+                        this.browser.tagging.star_over = Some(n);
                     } else {
-                        this.tagging.star_over.take_if(|at| *at == n);
+                        this.browser.tagging.star_over.take_if(|at| *at == n);
                     }
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.tagging.star_over = None;
+                    this.browser.tagging.star_over = None;
                     let stars = if same == n { 0 } else { n };
                     let tiles = this.tiles_to_mark();
                     this.set_ratings(&tiles, stars, cx);
@@ -157,7 +157,7 @@ impl Rosier {
     pub(crate) fn tag_list(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> AnyElement {
         let names = self.lib.tags.names();
         let last = names.len();
-        let keyed = |k: usize| self.tagging.cursor == Some(k);
+        let keyed = |k: usize| self.browser.tagging.cursor == Some(k);
         let rows: Vec<_> = names
             .into_iter()
             .enumerate()
@@ -182,7 +182,7 @@ impl Rosier {
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_tag(&picked, cx)))
             })
             .collect();
-        let new = match self.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
+        let new = match self.browser.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::ForChosen) {
             Some((_, input)) => div().p_1().child(input.clone()).into_any_element(),
             None => crate::ui::menu_item("tag-new")
                 .when(keyed(last), |d| d.bg(theme::raised_hover()))
@@ -207,7 +207,11 @@ impl Rosier {
                 this.keep_from_tiles(ev, cx);
             }))
             .when(last > 0, |d| {
-                let list = div().id("tag-rows").max_h(px(320.0)).overflow_y_scroll().track_scroll(&self.tagging.scroll);
+                let list = div()
+                    .id("tag-rows")
+                    .max_h(px(320.0))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.browser.tagging.scroll);
                 let list = list.flex().flex_col().children(rows);
                 d.child(list).child(div().flex_none().h(px(1.0)).my_1().bg(theme::line()))
             })
@@ -220,7 +224,7 @@ impl Rosier {
     /// The × at the end of the row of the tag `name`, under the pointer. Clicked once it asks
     /// whether to delete it.
     fn tag_delete(&self, id: String, name: &str, group: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let sure = self.tagging.sure.as_deref() == Some(name);
+        let sure = self.browser.tagging.sure.as_deref() == Some(name);
         let name = name.to_string();
         let end = identified(SharedString::from(id)).flex_none().rounded(px(theme::R_BADGE)).cursor_pointer();
         let end = if sure {
@@ -251,7 +255,7 @@ impl Rosier {
         move |over, _, app| {
             if !*over {
                 let _ = view.update(app, |this, cx| {
-                    if this.tagging.sure.take_if(|sure| *sure == name).is_some() {
+                    if this.browser.tagging.sure.take_if(|sure| *sure == name).is_some() {
                         cx.notify();
                     }
                 });
@@ -262,8 +266,8 @@ impl Rosier {
     /// Closes the list of tags. A name half written is made a tag, as one in the sidebar is.
     fn close_tag_list(&mut self, cx: &mut Context<Self>) {
         self.finish_tag(true, cx);
-        self.tagging.open = None;
-        self.tagging.cursor = None;
+        self.browser.tagging.open = None;
+        self.browser.tagging.cursor = None;
         cx.notify();
     }
 
@@ -272,10 +276,11 @@ impl Rosier {
     pub(crate) fn side_tags(&self, cx: &mut Context<Self>) -> Vec<(Stateful<Div>, bool)> {
         use crate::library::Scope;
         let mut rows = Vec::new();
-        for (k, (name, count)) in self.tagging.counts.iter().enumerate() {
+        for (k, (name, count)) in self.browser.tagging.counts.iter().enumerate() {
             let scope = Scope::Tag(name.clone());
-            let on_it = self.sidebar.cursor.as_ref() == Some(&scope);
+            let on_it = self.browser.sidebar.cursor.as_ref() == Some(&scope);
             let renamed = self
+                .browser
                 .tagging
                 .writing
                 .as_ref()
@@ -287,9 +292,9 @@ impl Rosier {
             let label = name.clone().unwrap_or_else(|| t("tag.all").into());
             let id = SharedString::from(format!("side-tag-{k}"));
             // Not while its × asks, which takes the place of the number.
-            let count = if name.is_some() && self.tagging.sure == *name { None } else { Some(*count) };
+            let count = if name.is_some() && self.browser.tagging.sure == *name { None } else { Some(*count) };
             let group = name.is_some().then_some(SIDE_TAG);
-            let row = crate::ui_sidebar::list_row(id, Icon::Tag, label, count, self.scope == scope, group);
+            let row = crate::ui_sidebar::list_row(id, Icon::Tag, label, count, self.browser.scope == scope, group);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             let row = match name {
                 Some(name) => {
@@ -313,7 +318,7 @@ impl Rosier {
             };
             rows.push((row, on_it));
         }
-        let new = match self.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::New) {
+        let new = match self.browser.tagging.writing.as_ref().filter(|(what, _)| *what == Writes::New) {
             Some((_, input)) => self.side_tag_input(input.clone(), cx),
             None => identified("side-tag-new")
                 .flex()
@@ -347,7 +352,7 @@ impl Rosier {
 
     /// The menu of the tag `name`, if it is open.
     fn tag_menu(&self, name: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let menu = self.tagging.menu.as_ref().filter(|menu| menu.name == name)?;
+        let menu = self.browser.tagging.menu.as_ref().filter(|menu| menu.name == name)?;
         let row = |id: &'static str, k: usize, label: &'static str| {
             crate::ui::menu_item(id)
                 .when(menu.cursor == Some(k), |d| d.bg(theme::raised_hover()))
@@ -368,7 +373,7 @@ impl Rosier {
             .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                 this.menu_closed_by(ev, "tag-menu");
-                this.tagging.menu = None;
+                this.browser.tagging.menu = None;
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
             }));

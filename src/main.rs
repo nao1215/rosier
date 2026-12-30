@@ -346,7 +346,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 let handle = window.window_handle();
                 let view = cx.new(|cx| {
                     let mut r = Rosier::new(db_path.clone(), initial.clone(), early.take(), cx);
-                    r.main_window = Some(handle);
+                    r.window.main_window = Some(handle);
                     r.follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -363,7 +363,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                 })
                 .detach();
                 pip::closes_with(&view, window, cx);
-                let focus = view.read(cx).focus.clone();
+                let focus = view.read(cx).window.focus.clone();
                 window.focus(&focus, cx);
                 #[cfg(feature = "devtools")]
                 app::report_busy(&view, cx);

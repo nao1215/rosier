@@ -1,9 +1,8 @@
-//! The files of the library in one list, and the numbers they have in it.
+//! The library's files in one list, and the number each has in it.
 //!
-//! A number is good for the list it came from alone. Files that come and go move the others,
-//! and `Library::moved` says where one is in the list that follows. Only the list gives out
-//! numbers, so none can be made up. In the tests each remembers its list, and using it on
-//! another stops the test.
+//! A number is valid only for the list it came from. When files come or go the others move, and
+//! `Library::moved` finds a file's number in the next list. Only the list hands out numbers. In
+//! tests each one remembers its list, and using it on another fails the test.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -37,7 +36,7 @@ impl EntryIx {
     }
 }
 
-/// Number `at` of whatever list it is used on, for the tests.
+/// Number `at` of any list, for the tests.
 #[cfg(test)]
 pub fn nr(at: usize) -> EntryIx {
     EntryIx { at: at as u32, list: 0 }
@@ -66,7 +65,7 @@ impl PartialEq<usize> for EntryIx {
     }
 }
 
-/// As the ids of the tiles have it.
+/// The ids of the tiles are made from it.
 impl std::fmt::Display for EntryIx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.at.fmt(f)
@@ -168,7 +167,7 @@ impl Entries {
         self.all.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok().map(|at| self.number(at))
     }
 
-    /// How many files come before `path`, which may be of none.
+    /// How many files come before `path`, which need not be in the list.
     pub fn before(&self, path: &Path) -> usize {
         self.all.partition_point(|e| media::natural_cmp(&e.path, path).is_lt())
     }
@@ -241,7 +240,7 @@ mod tests {
 
     #[test]
     fn a_number_is_small() {
-        // The list, the panes and the grid hold one for each file.
+        // The list, the panes and the grid each hold one per file.
         assert_eq!(size_of::<EntryIx>(), 4 + 4, "with its list, which it has in the tests alone");
     }
 }

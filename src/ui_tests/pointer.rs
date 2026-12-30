@@ -28,7 +28,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
 
 /// Moves the pointer over pane `ix`, which brings up its bars.
 pub(super) fn over_pane(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.panes[ix].rect, r.titlebar_h));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -57,8 +57,8 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let (notes, dropped) = (src.join("notes.txt"), src.join("trip/img_4.jpg"));
     std::fs::write(&notes, b"not a picture").unwrap();
-    let kept = h.read(|r| r.panes[0].current());
-    let (rect, top) = h.read(|r| (r.panes[1].rect, r.titlebar_h));
+    let kept = h.read(|r| r.viewer.panes[0].current());
+    let (rect, top) = h.read(|r| (r.viewer.panes[1].rect, r.window.titlebar_h));
     h.update(|r, _| r.set_focus(0));
     // The last thing done in the window was a key. What is no picture is
     // passed over, and the first that is one opens.
@@ -67,9 +67,9 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     h.cx.simulate_event(gpui::FileDropEvent::Entered { position, paths: gpui::ExternalPaths(paths.into()) });
     h.settle();
     h.cx.simulate_event(gpui::FileDropEvent::Submit { position });
-    let shows = |r: &Rosier| r.panes[1].current().and_then(|i| r.lib.path(i)) == Some(dropped.as_path());
+    let shows = |r: &Rosier| r.viewer.panes[1].current().and_then(|i| r.lib.path(i)) == Some(dropped.as_path());
     assert!(h.wait_for(|r| shows(r).then_some(())).is_some(), "in the pane it was dropped on");
-    assert_eq!(h.read(|r| r.panes[0].current()), kept, "the other keeps its file");
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), kept, "the other keeps its file");
 }
 
 #[gpui::test]
@@ -82,13 +82,13 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     assert!(h.cx.did_prompt_for_paths(), "Enter with no folder yet picks one");
     h.cx.simulate_path_prompt_response(|_| None);
     h.settle();
-    assert_eq!(h.read(|r| (r.screen, r.pending_sources.len())), (Screen::Onboarding, 0), "cancelled");
+    assert_eq!(h.read(|r| (r.screen, r.ingest.pending_sources.len())), (Screen::Onboarding, 0), "cancelled");
     h.update(|r, cx| r.dropped(&[src.clone(), other.clone()], None, cx));
     h.settle();
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| r.pending_sources.clone()), vec![other]);
+    assert_eq!(h.read(|r| r.ingest.pending_sources.clone()), vec![other]);
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| (r.screen, r.pending_sources.len())), (Screen::Onboarding, 0));
+    assert_eq!(h.read(|r| (r.screen, r.ingest.pending_sources.len())), (Screen::Onboarding, 0));
 }
 
 /// The × of a library folder asks first. Beside the card, or with Cancel,
@@ -97,7 +97,7 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
 fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources.len(), r.confirm_remove.is_some()));
+    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources.len(), r.shell.confirm_remove.is_some()));
     h.click("side-remove-0");
     assert_eq!(sources(&mut h), (1, true), "it asks");
     h.click("remove-source-cancel");
@@ -108,7 +108,7 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     h.cx.simulate_click(card, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, true), "a click on the card keeps it open");
-    let beside = h.read(|r| point(px(8.0), px(r.titlebar_h + 8.0)));
+    let beside = h.read(|r| point(px(8.0), px(r.window.titlebar_h + 8.0)));
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, false), "a click beside it closes it");
@@ -121,18 +121,18 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_folder_is_hidden_and_shown_again_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let all = h.read(|r| r.shown.len());
+    let all = h.read(|r| r.browser.shown.len());
     let mut hide = None;
     for fi in 0..4 {
         hide = hide.or_else(|| Some(format!("side-hide-0-{fi}")).filter(|name| drawn_bounds(name).is_some()));
     }
     let hide = hide.expect("a folder's eye");
     h.click(&hide);
-    let fewer = h.wait_for(|r| (r.shown.len() < all).then_some(r.shown.len()));
+    let fewer = h.wait_for(|r| (r.browser.shown.len() < all).then_some(r.browser.shown.len()));
     assert!(fewer.is_some(), "its files are gone from the library");
     assert!(h.wait_for(|_| drawn_bounds("side-show-0").map(|_| ())).is_some(), "it is listed as hidden");
     h.click("side-show-0");
-    assert!(h.wait_for(|r| (r.shown.len() == all).then_some(())).is_some(), "and back");
+    assert!(h.wait_for(|r| (r.browser.shown.len() == all).then_some(())).is_some(), "and back");
 }
 
 /// The details show for a video as well, where the title bar is away.
@@ -143,7 +143,7 @@ fn the_details_show_for_a_video(cx: &mut TestAppContext) {
     assert!(!panel());
     h.keys("1 i");
     h.settle();
-    assert!(h.read(|r| r.panes[0].video.is_some()) && panel());
+    assert!(h.read(|r| r.viewer.panes[0].video.is_some()) && panel());
     h.keys("i");
     h.settle();
     assert!(!panel());
@@ -157,11 +157,11 @@ fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {
     let at = |f: f32| point(bar.left() + bar.size.width * f, bar.center().y);
     let near = |h: &mut Harness, f: f64| ticked(h, |r| place(r).is_some_and(|t| (t / 30.0 - f).abs() < 0.07));
     drag(&mut h, at(0.1), &[at(0.3), at(0.6)]);
-    assert!(near(&mut h, 0.6), "{:?}", h.read(|r| r.panes[1].time));
-    assert!(h.read(|r| r.controls.slider.is_none()), "let go");
+    assert!(near(&mut h, 0.6), "{:?}", h.read(|r| r.viewer.panes[1].time));
+    assert!(h.read(|r| r.viewer.controls.slider.is_none()), "let go");
     // Off the bar on both sides, and up over the picture.
     drag(&mut h, at(0.5), &[at(0.2), point(px(2.0), bar.top() - px(200.0))]);
-    assert!(near(&mut h, 0.0), "{:?}", h.read(|r| r.panes[1].time));
+    assert!(near(&mut h, 0.0), "{:?}", h.read(|r| r.viewer.panes[1].time));
     h.cx.simulate_mouse_move(at(0.9), None, Modifiers::none());
     h.settle();
     assert!(near(&mut h, 0.0), "the pointer alone moves nothing");
@@ -170,25 +170,26 @@ fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext) {
     let Some(mut h) = beside_a_paused_film(cx) else { return };
-    let picked =
-        |r: &Rosier, kind: TrackKind| r.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+    let picked = |r: &Rosier, kind: TrackKind| {
+        r.viewer.panes[1].tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id)
+    };
     let ids = |r: &Rosier, kind: TrackKind| -> Vec<i64> {
-        r.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
+        r.viewer.panes[1].tracks.iter().filter(|t| t.kind == kind).map(|t| t.id).collect()
     };
     let open = |h: &mut Harness, menu: PaneMenu| {
         over_pane(h, 1);
         h.update(|r, cx| {
-            r.pane_menu = Some((1, menu));
+            r.shell.pane_menu = Some((1, menu));
             cx.notify();
         });
         h.settle();
     };
-    let speed = h.read(|r| r.panes[1].speed);
+    let speed = h.read(|r| r.viewer.panes[1].speed);
     open(&mut h, PaneMenu::Speed);
     let rows: Vec<_> = (0..12).filter(|k| drawn_bounds(&format!("speed-1-{k}")).is_some()).collect();
     assert!(rows.len() > 3, "{rows:?}");
     h.click(&format!("speed-1-{}", rows[rows.len() - 1]));
-    let faster = h.read(|r| (r.panes[0].speed, r.panes[1].speed));
+    let faster = h.read(|r| (r.viewer.panes[0].speed, r.viewer.panes[1].speed));
     assert!(faster.1 != speed && faster.0 == speed, "only that pane's: {faster:?}");
 
     let other = h.read(|r| ids(r, TrackKind::Audio).into_iter().find(|&id| Some(id) != picked(r, TrackKind::Audio)));
@@ -211,27 +212,27 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let shown = h.read(|r| r.panes[0].current());
+    let shown = h.read(|r| r.viewer.panes[0].current());
     over_pane(&mut h, 0);
     h.click("split-full");
     assert!(full_screen(&mut h));
     for open in ["?", "menu"] {
         if open == "menu" {
             h.update(|r, cx| {
-                r.pane_menu = Some((0, PaneMenu::Fit));
+                r.shell.pane_menu = Some((0, PaneMenu::Fit));
                 cx.notify();
             });
         } else {
             h.keys(open);
         }
-        assert!(h.read(|r| r.show_help || r.menu_open()), "{open}");
+        assert!(h.read(|r| r.shell.show_help || r.menu_open()), "{open}");
         h.keys("escape");
-        assert!(!h.read(|r| r.show_help || r.menu_open()), "{open} closed");
+        assert!(!h.read(|r| r.shell.show_help || r.menu_open()), "{open} closed");
         assert!(full_screen(&mut h), "{open}: still full screen");
     }
     h.keys("escape");
     assert!(!full_screen(&mut h));
-    assert_eq!(h.read(|r| (r.screen, r.panes[0].current())), (Screen::Split, shown));
+    assert_eq!(h.read(|r| (r.screen, r.viewer.panes[0].current())), (Screen::Split, shown));
 }
 
 /// Presses `key` and holds it until it repeated three times.
@@ -260,13 +261,13 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
     let favorites = h.read(|r| r.lib.favorites.len());
     hold(&mut h, "f");
     assert_eq!(h.read(|r| r.lib.favorites.len()), favorites + 1);
-    let muted = h.read(|r| r.panes[0].muted);
+    let muted = h.read(|r| r.viewer.panes[0].muted);
     hold(&mut h, "m");
-    assert_ne!(h.read(|r| r.panes[0].muted), muted);
+    assert_ne!(h.read(|r| r.viewer.panes[0].muted), muted);
     hold(&mut h, "2");
     assert_eq!(h.read(|r| r.split()), 2);
     hold(&mut h, "i");
-    assert!(h.read(|r| r.show_info));
+    assert!(h.read(|r| r.viewer.show_info));
 }
 
 /// The search box cuts, copies and pastes, with the text in it picked both
@@ -275,7 +276,7 @@ fn a_held_key_switches_once(cx: &mut TestAppContext) {
 fn the_search_box_edits_as_a_text_box_does(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let text = |h: &mut Harness| {
-        let search = h.read(|r| r.search.clone());
+        let search = h.read(|r| r.browser.search.clone());
         h.cx.update(|_, cx| search.read(cx).text())
     };
     let clipboard = |h: &mut Harness| h.cx.read_from_clipboard().and_then(|item| item.text());
@@ -289,7 +290,7 @@ fn the_search_box_edits_as_a_text_box_does(cx: &mut TestAppContext) {
     // A pasted line break is a space: every word has to match.
     h.cx.write_to_clipboard(gpui::ClipboardItem::new_string("trip\nlate".into()));
     h.keys("ctrl-a ctrl-v");
-    assert_eq!((text(&mut h).as_str(), h.read(|r| r.shown.len())), ("trip late", 1));
+    assert_eq!((text(&mut h).as_str(), h.read(|r| r.browser.shown.len())), ("trip late", 1));
     for key in ["down", "tab"] {
         h.keys("ctrl-f");
         h.keys(key);
@@ -311,19 +312,19 @@ fn the_first_enter_or_rating_picks_a_tile_in_view(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     for key in ["enter", "ctrl-1"] {
         h.keys("home");
-        let first = h.read(|r| r.selected);
+        let first = h.read(|r| r.browser.selected);
         h.update(|r, cx| {
-            r.list.scroll_to(ListOffset { item_ix: r.rows.rows.len() - 1, offset_in_item: px(0.0) });
+            r.browser.list.scroll_to(ListOffset { item_ix: r.browser.rows.rows.len() - 1, offset_in_item: px(0.0) });
             cx.notify();
         });
         h.settle();
         h.keys(key);
         assert_eq!(h.read(|r| r.screen), Screen::Browse, "{key}: nothing opened");
-        let now = h.read(|r| r.selected);
+        let now = h.read(|r| r.browser.selected);
         assert_ne!(now, first, "{key}: one in view");
         h.keys(key);
         if key == "enter" {
-            assert_eq!(h.read(|r| (r.screen, r.panes[0].current())), (Screen::Split, now));
+            assert_eq!(h.read(|r| (r.screen, r.viewer.panes[0].current())), (Screen::Split, now));
             h.keys("escape");
         } else {
             let stars = |h: &mut Harness, i: Option<EntryIx>| h.read(|r| r.lib.rating(i.unwrap()));
@@ -337,7 +338,7 @@ fn the_first_enter_or_rating_picks_a_tile_in_view(cx: &mut TestAppContext) {
 #[gpui::test]
 fn text_is_picked_with_the_mouse_in_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let search = h.read(|r| r.search.clone());
+    let search = h.read(|r| r.browser.search.clone());
     h.keys("ctrl-f s h o t space x");
     let text = drawn_bounds("search").expect("the box");
     let y = text.center().y;
@@ -351,7 +352,7 @@ fn text_is_picked_with_the_mouse_in_the_search_box(cx: &mut TestAppContext) {
     h.settle();
     h.keys("l a t e");
     assert_eq!(h.cx.update(|_, cx| search.read(cx).text()), "late");
-    assert_eq!(h.read(|r| r.shown.len()), 1);
+    assert_eq!(h.read(|r| r.browser.shown.len()), 1);
 }
 
 /// An input method counts in UTF-16, where a letter outside the first plane
@@ -361,7 +362,7 @@ fn text_is_picked_with_the_mouse_in_the_search_box(cx: &mut TestAppContext) {
 fn an_input_method_edits_after_a_letter_of_two_units(cx: &mut TestAppContext) {
     use gpui::EntityInputHandler as _;
     let mut h = Harness::open(cx, true);
-    let search = h.read(|r| r.search.clone());
+    let search = h.read(|r| r.browser.search.clone());
     h.keys("ctrl-f");
     h.cx.update(|window, cx| {
         search.update(cx, |s, cx| {
@@ -382,7 +383,7 @@ fn an_input_method_edits_after_a_letter_of_two_units(cx: &mut TestAppContext) {
         });
     });
     h.settle();
-    assert_eq!(h.read(|r| r.shown.len()), 0, "searched once it is settled");
+    assert_eq!(h.read(|r| r.browser.shown.len()), 0, "searched once it is settled");
 }
 
 /// The path above the grid, the buttons beside it and the size of the tiles
@@ -394,21 +395,21 @@ fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
     let (trip, day) = (src.join("trip"), src.join("trip/day2"));
     h.update(|r, cx| r.set_scope(Scope::Folder(day), cx));
     h.settle();
-    assert_eq!(h.read(|r| r.shown.len()), 1);
+    assert_eq!(h.read(|r| r.browser.shown.len()), 1);
     let up = (0..5).rev().map(|k| format!("crumb-{k}")).filter(|name| drawn_bounds(name).is_some()).nth(1);
     h.click(&up.expect("the folder above"));
-    assert_eq!(h.read(|r| (r.scope.clone(), r.shown.len())), (Scope::Folder(trip), 7));
+    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.browser.shown.len())), (Scope::Folder(trip), 7));
     h.click("subfolders-Excluded");
-    assert_eq!(h.read(|r| r.shown.len()), 6, "without day2");
+    assert_eq!(h.read(|r| r.browser.shown.len()), 6, "without day2");
     h.click("subfolders-Included");
-    assert_eq!(h.read(|r| r.shown.len()), 7);
+    assert_eq!(h.read(|r| r.browser.shown.len()), 7);
 
     let bar = drawn_bounds("tile-size").expect("the size of the tiles");
     let at = |f: f32| point(bar.left() + bar.size.width * f, bar.center().y);
     drag(&mut h, at(0.5), &[at(0.8), at(3.0)]);
-    assert_eq!(h.read(|r| r.tile_size), crate::theme::TILE_MAX);
+    assert_eq!(h.read(|r| r.browser.tile_size), crate::theme::TILE_MAX);
     drag(&mut h, at(0.9), &[at(-3.0)]);
-    assert_eq!(h.read(|r| r.tile_size), crate::theme::TILE_MIN);
+    assert_eq!(h.read(|r| r.browser.tile_size), crate::theme::TILE_MIN);
     drag(&mut h, at(0.1), &[at(0.5)]);
 }
 
@@ -416,7 +417,7 @@ fn the_buttons_around_the_grid_change_what_it_shows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.shown[2]);
+    let i = h.read(|r| r.browser.shown[2]);
     let button = |h: &mut Harness, name: String| {
         // They show while the pointer is on the tile.
         let tile = drawn_bounds(&format!("tile-{i}")).unwrap().center();
@@ -429,7 +430,7 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
     };
     for on in [true, false] {
         button(&mut h, format!("tile-fav-{i}"));
-        assert_eq!(h.read(|r| (r.lib.is_favorite(i), r.selected, r.screen)), (on, Some(i), Screen::Browse));
+        assert_eq!(h.read(|r| (r.lib.is_favorite(i), r.browser.selected, r.screen)), (on, Some(i), Screen::Browse));
     }
     for on in [true, false] {
         button(&mut h, format!("tile-hide-{i}"));
@@ -442,7 +443,7 @@ fn the_heart_and_the_eye_of_a_tile_leave_it_shut(cx: &mut TestAppContext) {
 #[gpui::test]
 fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.shown[1], r.shown[2]));
+    let (a, b) = h.read(|r| (r.browser.shown[1], r.browser.shown[2]));
     let hearts = || floating().into_iter().map(|(n, _)| n).filter(|n| n.starts_with("tile-fav-")).collect::<Vec<_>>();
     let on = |h: &mut Harness, i: EntryIx| {
         h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
@@ -470,7 +471,7 @@ fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
         let all: Vec<_> = r.lib.entries.numbers().collect();
         r.set_ratings(&all, 4, cx);
         r.set_scope(Scope::Rated, cx);
-        r.selected = r.shown.first().copied();
+        r.browser.selected = r.browser.shown.first().copied();
     });
     let rated = |h: &mut Harness| h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.rating(i) > 0).count());
     let before = rated(&mut h);
@@ -485,9 +486,9 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.pane_menu = Some((0, crate::app::PaneMenu::Fit));
+        r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit));
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.pane_menu.is_none(), r.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.pane_menu.is_none(), r.screen)), (true, Screen::Split));
 }

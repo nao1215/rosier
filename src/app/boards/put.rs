@@ -176,7 +176,7 @@ impl Rosier {
     /// The pictures that tile `i` stands for. A burst is all its photos.
     fn sources_of_tile(&self, i: EntryIx) -> Vec<Source> {
         let of = |i: EntryIx| self.lib.entries.get(i);
-        let burst = self.stacks.burst(i).map_or_else(|| vec![i], <[EntryIx]>::to_vec);
+        let burst = self.browser.stacks.burst(i).map_or_else(|| vec![i], <[EntryIx]>::to_vec);
         let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
         burst.into_iter().filter_map(of).map(source).collect()
     }
@@ -201,7 +201,7 @@ impl Rosier {
             self.board_note("board.unreadable", cx);
         }
         let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).map(Incoming::There).collect();
-        self.picks.files.clear();
+        self.browser.picks.files.clear();
         self.put_there(sources, at, cx);
     }
 
@@ -228,7 +228,7 @@ impl Rosier {
         if !self.boards.unpinned && crate::pip::can_be_above(cx) {
             return true;
         }
-        let (Some(board), Some(main)) = (self.boards.window, self.main_window) else { return false };
+        let (Some(board), Some(main)) = (self.boards.window, self.window.main_window) else { return false };
         let stack = cx.window_stack().unwrap_or_default();
         let place = |id| stack.iter().position(|w| w.window_id() == id);
         place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)
@@ -301,7 +301,7 @@ impl Rosier {
     /// What pane `ix` has on screen. While the next file loads, that is still the one
     /// before.
     pub(crate) fn sources_of_pane(&self, ix: usize) -> Vec<Source> {
-        let Some(p) = self.panes.get(ix) else { return Vec::new() };
+        let Some(p) = self.viewer.panes.get(ix) else { return Vec::new() };
         let Some(now) = p.current() else { return Vec::new() };
         let path = |i: EntryIx| self.lib.path(i).map(Path::to_path_buf);
         let picture = self.lib.entries[now].kind == Kind::Image;
@@ -336,7 +336,7 @@ impl Rosier {
 
     /// Puts what every pane shows on the board.
     pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
-        let all: Vec<Source> = (0..self.panes.len()).flat_map(|ix| self.sources_of_pane(ix)).collect();
+        let all: Vec<Source> = (0..self.viewer.panes.len()).flat_map(|ix| self.sources_of_pane(ix)).collect();
         if !all.is_empty() {
             self.put_on_board(all, cx);
         }

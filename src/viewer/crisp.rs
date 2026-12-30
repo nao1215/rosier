@@ -99,12 +99,12 @@ impl Rosier {
     /// Whether pane `ix` shows the pages of a book, or a folder in book view.
     /// Any other picture counts as a photo.
     pub(crate) fn reads_pages(&self, ix: usize) -> bool {
-        self.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
+        self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
     }
 
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
     pub(crate) fn crisp<'a>(&'a self, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         // Enlarged by hand, the pixels show as they are.
         if p.enlarged() || !self.sharp_on(ix) {
             return image;
@@ -118,7 +118,7 @@ impl Rosier {
 
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
     fn crisp_wants(&self, ix: usize) -> Vec<Want> {
-        let p = &self.panes[ix];
+        let p = &self.viewer.panes[ix];
         let (lines, on) = (self.reads_pages(ix), self.sharp_on(ix));
         let (_, _, pane_w, _) = p.rect;
         if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
@@ -192,9 +192,9 @@ impl Rosier {
     /// Makes the next picture that is to be sharp, one at a time, and lets go of
     /// those no longer shown.
     pub(crate) fn refresh_crisps(&mut self, cx: &mut Context<Self>) {
-        let focused = self.focused;
-        let order = std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused));
-        let order = order.filter(|&ix| ix < self.panes.len());
+        let focused = self.viewer.focused;
+        let order = std::iter::once(focused).chain((0..self.viewer.panes.len()).filter(|&k| k != focused));
+        let order = order.filter(|&ix| ix < self.viewer.panes.len());
         let mut wants: Vec<(usize, Want)> =
             order.flat_map(|ix| self.crisp_wants(ix).into_iter().map(move |w| (ix, w))).collect();
         // What is on screen in any pane before what is ahead in another.
@@ -211,20 +211,20 @@ impl Rosier {
                 || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
             shown && !wanted.contains(&of)
         };
-        let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
+        let kept = self.viewer.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
         let mut pixels: u64 = kept.map(|c| pixels_of(c.size)).sum();
         wants.retain(|(_, w)| {
             // The one there, until another takes its place.
-            let there = self.panes.iter().flat_map(|p| &p.crisps).filter(|c| c.of == w.of.id);
+            let there = self.viewer.panes.iter().flat_map(|p| &p.crisps).filter(|c| c.of == w.of.id);
             let more = there.map(|c| pixels_of(c.size)).fold(pixels_of(w.size), u64::max);
             let fits = pixels + more <= MOST;
             pixels += if fits { more } else { 0 };
             fits
         });
         let mut again = false;
-        for ix in 0..self.panes.len() {
+        for ix in 0..self.viewer.panes.len() {
             let on = self.sharp_on(ix);
-            let p = &mut self.panes[ix];
+            let p = &mut self.viewer.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();
             let gone = p.crisps.extract_if(.., |c| {
@@ -240,7 +240,7 @@ impl Rosier {
             let view = cx.entity();
             cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
         }
-        if let Some(making) = &self.crisping {
+        if let Some(making) = &self.viewer.crisping {
             // At another size it is made anew, not first at the one before.
             if !wants.iter().any(|(_, w)| does_for((making.of, making.size, making.lines), w)) {
                 making.stop.store(true, Relaxed);
@@ -249,10 +249,10 @@ impl Rosier {
         }
         let next = wants
             .into_iter()
-            .find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| does_for((c.of, c.size, c.lines), w)));
+            .find(|(ix, w)| !self.viewer.panes[*ix].crisps.iter().any(|c| does_for((c.of, c.size, c.lines), w)));
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
-        self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
+        self.viewer.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
         let gate = self.gate_once("crisp");
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move {
@@ -262,7 +262,7 @@ impl Rosier {
             let (want, made) = made.await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                let stopped = this.crisping.take().is_some_and(|m| m.stop.load(Relaxed));
+                let stopped = this.viewer.crisping.take().is_some_and(|m| m.stop.load(Relaxed));
                 let image = made.unwrap_or_else(|e| {
                     log::warn!("a picture was not made sharp: {e:#}");
                     None
@@ -274,10 +274,10 @@ impl Rosier {
                     let ready = p.ready.iter().chain(p.book_ready.iter().map(|(_, r)| r)).map(|r| &r.image);
                     ready.chain(&p.frame).chain(p.column.pages.iter().map(|s| &s.image)).any(|i| i.id == of)
                 };
-                match this.panes.iter().position(holds).filter(|_| !stopped) {
+                match this.viewer.panes.iter().position(holds).filter(|_| !stopped) {
                     Some(ix) => {
                         let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
-                        let p = &mut this.panes[ix];
+                        let p = &mut this.viewer.panes[ix];
                         let old = p.crisps.extract_if(.., |c| c.of == crisp.of).filter_map(|c| c.image).collect();
                         p.crisps.push(crisp);
                         drop_images(old, cx);

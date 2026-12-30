@@ -21,7 +21,7 @@ const LINE: f32 = 28.0;
 impl Rosier {
     pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
-        if self.narrowed_stale {
+        if self.browser.narrowed_stale {
             self.count_narrowed();
         }
         if self.scenes.lists.is_empty() {
@@ -36,7 +36,7 @@ impl Rosier {
                 .child(t("scenes.none"))
                 .into_any_element();
         }
-        let room = self.grid_w - theme::TILE_GAP;
+        let room = self.browser.grid_w - theme::TILE_GAP;
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.scenes.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();
@@ -65,7 +65,7 @@ impl Rosier {
                 continue;
             }
             for i in row.iter().filter_map(|l| self.lib.find_id(l.face)) {
-                self.thumbs.saw(i);
+                self.pictures.thumbs.saw(i);
             }
             rows.push(line.children(row.iter().enumerate().map(|(k, l)| self.scene_tile(r * cols + k, l, w, cx))));
         }
@@ -92,7 +92,7 @@ impl Rosier {
             Some(dir) => self.folder_title(dir),
             None => t("scenes.all").to_string(),
         };
-        let picture = self.lib.find_id(list.face).and_then(|i| self.thumbs.get(i)).map(|image| {
+        let picture = self.lib.find_id(list.face).and_then(|i| self.pictures.thumbs.get(i)).map(|image| {
             // Fills it, and what is over is cut off.
             let (iw, ih) = crate::render_images::size_of(image);
             let by = (pw / iw).max(ph / ih);
@@ -146,7 +146,7 @@ impl Rosier {
     /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
     /// A click goes on with that video.
     pub(crate) fn scene_label(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         pane.reel.as_ref()?;
         let name = pane.current().and_then(|i| self.lib.path(i)).and_then(|path| self.file_name_of(path));
         let shown = self.bar_visible(ix);

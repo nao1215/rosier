@@ -50,14 +50,14 @@ impl Rosier {
     /// very press already closed it).
     pub(crate) fn toggle_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu, cx: &mut Context<Self>) {
         let closed = self.click_closed(ev, menu.id());
-        self.top_more = false;
-        self.pane_menu = if self.menu_of(ix, menu) || closed { None } else { Some((ix, menu)) };
+        self.shell.top_more = false;
+        self.shell.pane_menu = if self.menu_of(ix, menu) || closed { None } else { Some((ix, menu)) };
         cx.notify();
     }
 
     /// Whether `menu` is open for pane `ix`.
     pub(crate) fn menu_of(&self, ix: usize, menu: PaneMenu) -> bool {
-        self.pane_menu == Some((ix, menu))
+        self.shell.pane_menu == Some((ix, menu))
     }
 
     /// Whether a menu that has the keys is open: folder, recently
@@ -66,22 +66,22 @@ impl Rosier {
     pub(crate) fn menu_open(&self) -> bool {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
-        let of_pane = self.pane_menu.is_some_and(|(ix, menu)| match menu {
-            PaneMenu::Speed => self.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
-            PaneMenu::Tracks => self.panes.get(ix).is_some_and(|p| p.video.is_some()),
+        let of_pane = self.shell.pane_menu.is_some_and(|(ix, menu)| match menu {
+            PaneMenu::Speed => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
+            PaneMenu::Tracks => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some()),
             // Nor this one over another book, without a table.
             PaneMenu::Contents => self.has_contents(ix),
-            PaneMenu::Page => self.settings.filmstrip && self.panes.get(ix).is_some_and(|p| p.book.is_some()),
+            PaneMenu::Page => self.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some()),
             _ => true,
         });
-        self.folder_menu.is_some()
-            || self.filter_menu.is_some()
-            || self.recent_menu.is_some()
-            || self.tagging.open.is_some()
-            || self.tagging.menu.is_some()
-            || self.keeping.open
-            || self.keeping.writing.is_some()
-            || self.top_more
+        self.shell.folder_menu.is_some()
+            || self.shell.filter_menu.is_some()
+            || self.shell.recent_menu.is_some()
+            || self.browser.tagging.open.is_some()
+            || self.browser.tagging.menu.is_some()
+            || self.browser.keeping.open
+            || self.browser.keeping.writing.is_some()
+            || self.shell.top_more
             || of_pane
     }
 
@@ -91,34 +91,34 @@ impl Rosier {
         // The folder menu belongs to the library's sidebar, the others to the
         // viewer.
         if self.screen != Screen::Browse {
-            self.folder_menu = None;
-            self.filter_menu = None;
+            self.shell.folder_menu = None;
+            self.shell.filter_menu = None;
         }
         if self.screen != Screen::Split {
-            self.pane_menu = None;
-            self.layout_open = false;
+            self.shell.pane_menu = None;
+            self.shell.layout_open = false;
         }
         self.settle_tagging();
         // What came after a video or an animation may need no "…".
-        self.pane_menu.take_if(|(ix, menu)| {
-            *menu == PaneMenu::More && !self.panes.get(*ix).is_some_and(crate::ui_controls::bar_has_more)
+        self.shell.pane_menu.take_if(|(ix, menu)| {
+            *menu == PaneMenu::More && !self.viewer.panes.get(*ix).is_some_and(crate::ui_controls::bar_has_more)
         });
         if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
-            self.top_more = false;
+            self.shell.top_more = false;
         }
     }
 
     /// Closes every open menu. Returns whether one was open.
     pub(crate) fn close_menus(&mut self) -> bool {
-        let open = self.menu_open() || self.layout_open;
-        self.folder_menu = None;
-        self.filter_menu = None;
-        self.recent_menu = None;
-        self.tagging.close();
-        self.keeping.close();
-        self.layout_open = false;
-        self.pane_menu = None;
-        self.top_more = false;
+        let open = self.menu_open() || self.shell.layout_open;
+        self.shell.folder_menu = None;
+        self.shell.filter_menu = None;
+        self.shell.recent_menu = None;
+        self.browser.tagging.close();
+        self.browser.keeping.close();
+        self.shell.layout_open = false;
+        self.shell.pane_menu = None;
+        self.shell.top_more = false;
         open
     }
 
@@ -126,10 +126,10 @@ impl Rosier {
     /// stars, tags and volume. Left open, they still acted on that pane, or were not
     /// drawn and kept the keys.
     pub(super) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
-        self.pane_menu.take_if(|(ix, _)| goes(*ix));
-        self.controls.stars.take_if(|ix| goes(*ix));
-        self.controls.volume.take_if(|ix| goes(*ix));
-        if matches!(&self.tagging.open, Some(TagsOf::Pane(ix, _)) if goes(*ix)) {
+        self.shell.pane_menu.take_if(|(ix, _)| goes(*ix));
+        self.viewer.controls.stars.take_if(|ix| goes(*ix));
+        self.viewer.controls.volume.take_if(|ix| goes(*ix));
+        if matches!(&self.browser.tagging.open, Some(TagsOf::Pane(ix, _)) if goes(*ix)) {
             self.drop_tag_list();
         }
     }
@@ -139,15 +139,15 @@ impl Rosier {
     pub(super) fn forget_over_panes(&mut self) {
         self.close_menus();
         self.close_over_panes(|_| true);
-        self.controls.pane = None;
-        self.controls.on_bar = None;
-        self.controls.interval = None;
+        self.viewer.controls.pane = None;
+        self.viewer.controls.on_bar = None;
+        self.viewer.controls.interval = None;
     }
 
     /// Takes note that `ev`, a press outside the menu called `name`, closed it.
     /// The press may be on the menu's own button (see `click_closed`).
     pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
-        self.menu_closed_at = Some((ev.position, name));
+        self.shell.menu_closed_at = Some((ev.position, name));
     }
 
     /// Keeps the press that closes a menu of the library from doing anything
@@ -161,7 +161,7 @@ impl Rosier {
     /// Whether `ev`, a click on the button of the menu called `name`, is the
     /// press that just closed that menu. The click then leaves it closed.
     pub(crate) fn click_closed(&mut self, ev: &gpui::ClickEvent, name: &'static str) -> bool {
-        let closed = self.menu_closed_at.take();
+        let closed = self.shell.menu_closed_at.take();
         matches!(ev, gpui::ClickEvent::Mouse(m) if Some((m.down.position, name)) == closed)
     }
 }

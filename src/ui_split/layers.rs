@@ -98,7 +98,7 @@ impl Rosier {
         }
         let mut playing = false;
         let shown = self.split();
-        for pane in self.panes.iter_mut().take(shown) {
+        for pane in self.viewer.panes.iter_mut().take(shown) {
             playing |= pane.play_frames();
         }
         if playing {
@@ -116,7 +116,7 @@ impl Rosier {
     /// picture in picture window draws the same, scaled down, so it shows each
     /// pane as the main window does.
     pub(crate) fn pane_layers(&self, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
         let stretch = pane.fit == crate::pane::Fit::Stretch;
         let gray = pane.draws_gray();
@@ -206,7 +206,7 @@ impl Rosier {
         if let Some(mask) = pane
             .tones
             .as_ref()
-            .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .filter(|t| self.viewer.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
             .and_then(|t| t.mask.as_ref())
         {
             // Its marks are told apart by color.

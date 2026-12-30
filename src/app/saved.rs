@@ -39,7 +39,7 @@ impl Keeping {
 
 impl Rosier {
     fn searches_now(&self, cx: &Context<Self>) -> (String, KindFilter, Orientation) {
-        (self.search.read(cx).text().trim().to_string(), self.kind, self.orientation)
+        (self.browser.search.read(cx).text().trim().to_string(), self.browser.kind, self.browser.orientation)
     }
 
     /// The kept search that is run now.
@@ -53,14 +53,14 @@ impl Rosier {
     fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
         let (text, kind, orientation) = self.searches_now(cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
-        any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.private)
+        any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.saver.private)
     }
 
     /// The kept searches under the box, which are all while it is empty, and else those with
     /// what is typed in their name.
     pub(crate) fn searches_offered(&self, cx: &Context<Self>) -> Vec<Search> {
         let all = self.lib.searches.all();
-        let typed = crate::query::fold(&self.search.read(cx).text());
+        let typed = crate::query::fold(&self.browser.search.read(cx).text());
         if typed.is_empty() {
             return all.to_vec();
         }
@@ -72,48 +72,50 @@ impl Rosier {
 
     /// Takes note of what the search box and the screen are now, before they are drawn.
     pub(super) fn settle_keeping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.keeping.next.take() {
+        match self.browser.keeping.next.take() {
             Some(Next::Run(name)) => self.run_search(&name, window, cx),
             Some(Next::Keep) => self.keep_search(window, cx),
             None => {}
         }
         if self.screen != Screen::Browse {
-            self.keeping.close();
+            self.browser.keeping.close();
         }
-        let keys = self.screen == Screen::Browse && self.search.read(cx).is_focused(window);
-        self.keeping.open = keys || self.keeping.open && self.keeping.pressed;
+        let keys = self.screen == Screen::Browse && self.browser.search.read(cx).is_focused(window);
+        self.browser.keeping.open = keys || self.browser.keeping.open && self.browser.keeping.pressed;
         // The arrows go through the list only while nothing is typed, or Down could not go on
         // to the tiles.
-        let lists = self.keeping.open && self.search.read(cx).text().is_empty() && !self.lib.searches.all().is_empty();
+        let lists = self.browser.keeping.open
+            && self.browser.search.read(cx).text().is_empty()
+            && !self.lib.searches.all().is_empty();
         let kept = self.search_kept(cx);
-        self.search.update(cx, |s, _| s.keeps(kept, lists));
+        self.browser.search.update(cx, |s, _| s.keeps(kept, lists));
     }
 
     /// Moves through the list under the search box.
     pub(super) fn step_searches(&mut self, down: bool, cx: &mut Context<Self>) {
         let last = self.lib.searches.all().len().saturating_sub(1);
-        let to = match self.keeping.cursor {
+        let to = match self.browser.keeping.cursor {
             None if down => 0,
             None => last,
             Some(at) if down => (at + 1).min(last),
             Some(at) => at.saturating_sub(1),
         };
-        self.keeping.cursor = Some(to);
-        self.keeping.scroll.scroll_to_item(to);
+        self.browser.keeping.cursor = Some(to);
+        self.browser.keeping.scroll.scroll_to_item(to);
         cx.notify();
     }
 
     /// Runs the kept search `name` over the whole library.
     pub(crate) fn run_search(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() else { return };
-        self.keeping.close();
-        (self.kind, self.orientation) = (s.kind, s.orientation);
+        self.browser.keeping.close();
+        (self.browser.kind, self.browser.orientation) = (s.kind, s.orientation);
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
-        self.search.update(cx, |input, cx| input.search_for(&s.text, window, cx));
+        self.browser.search.update(cx, |input, cx| input.search_for(&s.text, window, cx));
         self.filters_changed(cx);
-        self.keys_back = true;
-        if !self.private {
+        self.shell.keys_back = true;
+        if !self.saver.private {
             self.change_searches(Change::Used(s, super::now_secs() * 1000));
         }
         cx.notify();
@@ -126,7 +128,7 @@ impl Rosier {
 
     /// Has the name of what is searched for be written, or that of the kept one be changed.
     pub(crate) fn name_search(&mut self, from: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let back = self.focus.clone();
+        let back = self.window.focus.clone();
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(i18n::t("keep.name").into(), back, cx).in_dialog();
             input.start_with(from.as_deref().unwrap_or_default());
@@ -134,7 +136,7 @@ impl Rosier {
         });
         input.update(cx, |i, cx| i.focus(window, cx));
         cx.subscribe(&input, |this, input, ev, cx| {
-            if !this.keeping.writing.as_ref().is_some_and(|(_, now)| *now == input) {
+            if !this.browser.keeping.writing.as_ref().is_some_and(|(_, now)| *now == input) {
                 return;
             }
             match ev {
@@ -144,8 +146,8 @@ impl Rosier {
             }
         })
         .detach();
-        self.keeping.sure = None;
-        self.keeping.writing = Some((from, input));
+        self.browser.keeping.sure = None;
+        self.browser.keeping.writing = Some((from, input));
         cx.notify();
     }
 
@@ -156,9 +158,9 @@ impl Rosier {
     }
 
     pub(crate) fn finish_search_name(&mut self, keep: bool, cx: &mut Context<Self>) {
-        let Some((from, input)) = self.keeping.writing.take() else { return };
-        self.keys_back = true;
-        self.keeping.close();
+        let Some((from, input)) = self.browser.keeping.writing.take() else { return };
+        self.shell.keys_back = true;
+        self.browser.keeping.close();
         cx.notify();
         let Some(name) = crate::tags::named(&input.read(cx).written()).filter(|_| keep) else { return };
         if from.as_ref() == Some(&name) {
@@ -184,13 +186,13 @@ impl Rosier {
 
     /// Deletes the kept search `name` once its × is clicked a second time.
     pub(crate) fn delete_search(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.keeping.sure.as_deref() == Some(name) {
-            self.keeping.sure = None;
+        if self.browser.keeping.sure.as_deref() == Some(name) {
+            self.browser.keeping.sure = None;
             if let Some(search) = self.lib.searches.all().iter().find(|s| s.name == name).cloned() {
                 self.change_searches(Change::Delete(search));
             }
         } else {
-            self.keeping.sure = Some(name.into());
+            self.browser.keeping.sure = Some(name.into());
         }
         cx.notify();
     }

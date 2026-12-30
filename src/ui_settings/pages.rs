@@ -72,7 +72,7 @@ fn folder_names_drawing(hidden: bool) -> Div {
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let scheme = self.cards(
-            ("settings-scheme", self.scheme_choice),
+            ("settings-scheme", self.window.scheme_choice),
             &[
                 (None, t("settings.scheme-system")),
                 (Some(true), t("settings.scheme-light")),
@@ -81,7 +81,7 @@ impl Rosier {
             false,
             cx,
             |light, _| self.scheme_drawing(light),
-            |this, choice, _| this.scheme_choice = choice,
+            |this, choice, _| this.window.scheme_choice = choice,
         );
         let light = theme::is_light();
         let start = self.cards(
@@ -115,7 +115,7 @@ impl Rosier {
 
     /// One of the pictures the drawings are made of, over the whole of a box.
     fn over_all(&self, k: usize) -> Option<gpui::Img> {
-        let image = self.settings_window.as_ref()?.samples.get(k)?.clone();
+        let image = self.shell.settings_window.as_ref()?.samples.get(k)?.clone();
         Some(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
     }
 
@@ -192,7 +192,7 @@ impl Rosier {
         // What one does not do the other does, so setting either moves both.
         let zooms = self.settings.wheel_zooms;
         let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
-        let at = self.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
+        let at = self.shell.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
         let drawing = |zoom: bool, _: bool| self.wheel_drawing(zoom, at);
         let wheel = self.cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
             this.settings.wheel_zooms = zooms;
@@ -213,7 +213,7 @@ impl Rosier {
     /// larger, or brings the next one.
     fn wheel_drawing(&self, zoom: bool, at: f32) -> Div {
         let (w, h) = moving::DRAWING;
-        let samples = self.settings_window.as_ref().map_or(&[][..], |w| &w.samples);
+        let samples = self.shell.settings_window.as_ref().map_or(&[][..], |w| &w.samples);
         let put = |k: usize, (x, y, w, h): (f32, f32, f32, f32)| {
             let picture = img(samples.get(k)?.clone()).object_fit(gpui::ObjectFit::Cover);
             Some(picture.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)))
@@ -244,7 +244,7 @@ impl Rosier {
     /// The picture `k` times as large, its middle in the middle of a box of
     /// this size.
     fn sample_picture(&self, k: f32, (w, h): (f32, f32)) -> Option<gpui::Img> {
-        let image = self.settings_window.as_ref()?.samples.first()?.clone();
+        let image = self.shell.settings_window.as_ref()?.samples.first()?.clone();
         let (iw, ih) = (SAMPLE.0 * k, SAMPLE.1 * k);
         let picture = img(image).absolute().rounded(px(5.0)).w(px(iw)).h(px(ih));
         Some(picture.left(px((w - iw) / 2.0)).top(px((h - ih) / 2.0)))
@@ -302,7 +302,7 @@ impl Rosier {
     /// the left and sharp on the right.
     fn sharp_row_for_photos(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let half = SAMPLE.0 / 2.0;
-        let soft = self.settings_window.as_ref().and_then(|w| w.soft.clone());
+        let soft = self.shell.settings_window.as_ref().and_then(|w| w.soft.clone());
         let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
         let left = div().absolute().top_0().left_0().w(px(half)).h_full().overflow_hidden().children(soft);
         let line = div().absolute().top_0().left(px(half - 0.5)).w(px(1.0)).h_full().bg(gpui::white());
@@ -318,10 +318,10 @@ impl Rosier {
     /// The language in use, with the list of them.
     fn language_choice(&self, cx: &mut Context<Self>) -> Div {
         let current = i18n::current();
-        let name = if self.lang_system { t("lang.system") } else { i18n::LANGS[current].1 };
+        let name = if self.window.lang_system { t("lang.system") } else { i18n::LANGS[current].1 };
         self.choice_list("settings-language", name, cx, |cx| {
             // First: follow the system.
-            let system = menu_row("lang-system".into(), t("lang.system").into(), self.lang_system).on_click(
+            let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system).on_click(
                 cx.listener(|this, _, _, cx| {
                     this.follow_system_language(cx);
                     this.close_list(cx);
@@ -329,7 +329,7 @@ impl Rosier {
             );
             let line = div().my_1().h(px(1.0)).bg(theme::line());
             let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                let on = i == current && !self.lang_system;
+                let on = i == current && !self.window.lang_system;
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
                     this.set_language(i, cx);
                     this.close_list(cx);
@@ -340,7 +340,7 @@ impl Rosier {
     }
 
     pub(super) fn close_list(&mut self, cx: &mut Context<Self>) {
-        if let Some(window) = &mut self.settings_window {
+        if let Some(window) = &mut self.shell.settings_window {
             window.list = None;
         }
         cx.notify();
@@ -355,7 +355,7 @@ impl Rosier {
         cx: &mut Context<Self>,
         rows: impl FnOnce(&mut Context<Self>) -> Div,
     ) -> Div {
-        let open = self.settings_window.as_ref().is_some_and(|w| w.list == Some(id));
+        let open = self.shell.settings_window.as_ref().is_some_and(|w| w.list == Some(id));
         let list = open.then(|| {
             let list = crate::ui::menu_surface()
                 .id("settings-list")
@@ -381,7 +381,7 @@ impl Rosier {
                             .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(window) = &mut this.settings_window {
+                        if let Some(window) = &mut this.shell.settings_window {
                             window.list = Some(id);
                         }
                         cx.notify();
@@ -419,8 +419,8 @@ impl Rosier {
             },
             move |this, view, cx| this.set_first_book(FirstBook { view, ..first }, cx),
         );
-        let crop = self.switch("settings-crop", self.crop_margins, cx, Self::toggle_crop);
-        let split = self.switch("settings-split", self.split_wide, cx, Self::toggle_split_wide);
+        let crop = self.switch("settings-crop", self.viewer.crop_margins, cx, Self::toggle_crop);
+        let split = self.switch("settings-split", self.viewer.split_wide, cx, Self::toggle_split_wide);
         let on = self.settings.sharp_books;
         let sharp = self.switch("settings-sharp-books", on, cx, |this, cx| this.toggle_sharp(true, cx));
         div()
@@ -438,7 +438,7 @@ impl Rosier {
 
     /// The page in a space `w` wide.
     pub(super) fn library_page(&self, w: f32, cx: &mut Context<Self>) -> Div {
-        let frame = self.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0, |m| m.frame);
+        let frame = self.shell.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0, |m| m.frame);
         let choices = [
             (TileMotion::Never, t("settings.move-never")),
             (TileMotion::Pointed, t("settings.move-pointed")),
@@ -520,14 +520,14 @@ impl Rosier {
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
-        let private = self.switch("settings-private", self.private, cx, Self::toggle_private);
+        let private = self.switch("settings-private", self.saver.private, cx, Self::toggle_private);
         let switch = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
             this.settings.blur_thumbs ^= true;
             this.hover_tile(None, (0, 0), cx);
         });
         // Beside its switch, so that the rows below stay where they are.
         let level = self.settings.blur_thumbs.then(|| self.blur_slider(cx));
-        let sample = self.settings_window.as_ref().and_then(|w| w.blurred.as_ref()).map(|(_, p)| {
+        let sample = self.shell.settings_window.as_ref().and_then(|w| w.blurred.as_ref()).map(|(_, p)| {
             let picture = img(p.clone()).size_full().object_fit(gpui::ObjectFit::Cover);
             div()
                 .drawn_as(|| "blur-drawing".into())
@@ -549,7 +549,7 @@ impl Rosier {
             |this, hidden, _| {
                 this.settings.hide_file_names = hidden;
                 // The status bar may still say what was done to a file by name.
-                this.sync_note = None;
+                this.ingest.sync_note = None;
             },
         );
         let folders = self.cards(

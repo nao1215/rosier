@@ -77,7 +77,7 @@ impl Rosier {
     /// not show them yet.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn colors_busy(&self) -> bool {
-        self.colors.reading.is_some() || self.colors.saving > 0
+        self.browser.colors.reading.is_some() || self.browser.colors.saving > 0
     }
 
     /// Reads the colors of every folder the sidebar lists.
@@ -91,16 +91,17 @@ impl Rosier {
     pub(super) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
-        if !self.loaded {
+        if !self.ingest.loaded {
             return;
         }
         let listed: HashSet<PathBuf> = self.sidebar_folders().cloned().collect();
         self.lib.folder_colors.retain(|folder, _| listed.contains(folder));
-        self.colors.queued.retain(|folder| listed.contains(folder));
-        if let Some(being_read) = &mut self.colors.reading {
+        self.browser.colors.queued.retain(|folder| listed.contains(folder));
+        if let Some(being_read) = &mut self.browser.colors.reading {
             being_read.retain(|folder| listed.contains(folder));
         }
-        let being_read = |folder: &PathBuf| self.colors.reading.as_ref().is_some_and(|read| read.contains(folder));
+        let being_read =
+            |folder: &PathBuf| self.browser.colors.reading.as_ref().is_some_and(|read| read.contains(folder));
         let new = listed
             .into_iter()
             .filter(|folder| !self.lib.folder_colors.contains_key(folder) && !being_read(folder))
@@ -133,24 +134,24 @@ impl Rosier {
         if folders.is_empty() {
             return;
         }
-        if self.colors.reading.is_some() {
-            self.colors.queued.extend(folders);
+        if self.browser.colors.reading.is_some() {
+            self.browser.colors.queued.extend(folders);
             return;
         }
-        self.colors.reading = Some(folders.iter().cloned().collect());
-        let db = self.db_path.clone();
+        self.browser.colors.reading = Some(folders.iter().cloned().collect());
+        let db = self.saver.db_path.clone();
         cx.spawn(async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the pass had already read its folder. The
             // watch is asked for here, as a load starts it after this pass.
-            let watch_ready = this.update(cx, |this, _| this.watch.as_ref().map(watch::Watch::ready));
+            let watch_ready = this.update(cx, |this, _| this.ingest.watch.as_ref().map(watch::Watch::ready));
             if let Ok(Some(ready)) = watch_ready {
                 let _ = ready.recv().await;
             }
             let read = cx.background_executor().spawn(async move { folder_colors::read(&db, &folders) }).await;
             let _ = this.update(cx, |this, cx| {
                 // Without the folders that left the sidebar meanwhile.
-                let still_listed = this.colors.reading.take().unwrap_or_default();
+                let still_listed = this.browser.colors.reading.take().unwrap_or_default();
                 match read {
                     Ok(colors) => {
                         let listed = colors.into_iter().filter(|(folder, _)| still_listed.contains(folder));
@@ -158,7 +159,7 @@ impl Rosier {
                     }
                     Err(e) => log::warn!("could not read the folder colors: {e:#}"),
                 }
-                let queued = this.colors.queued.drain().collect();
+                let queued = this.browser.colors.queued.drain().collect();
                 this.read_colors(queued, cx);
                 cx.notify();
             });
@@ -197,9 +198,9 @@ impl Rosier {
     /// asked for before it. When it cannot be saved, the status bar says so and
     /// the folder keeps the colors it had.
     pub(crate) fn change_folder_colors(&mut self, dir: PathBuf, change: Change, cx: &mut Context<Self>) {
-        let save = folder_colors::change(&self.db_path, &dir, change);
-        if self.colors.writer.try_send((dir, Box::new(save))).is_ok() {
-            self.colors.saving += 1;
+        let save = folder_colors::change(&self.saver.db_path, &dir, change);
+        if self.browser.colors.writer.try_send((dir, Box::new(save))).is_ok() {
+            self.browser.colors.saving += 1;
             cx.notify();
         }
     }
@@ -207,7 +208,7 @@ impl Rosier {
     /// Reads the colors of `dir` back after the writer changed them. The status
     /// bar tells of a save that failed.
     fn colors_saved(&mut self, dir: PathBuf, saved: anyhow::Result<()>, cx: &mut Context<Self>) {
-        self.colors.saving = self.colors.saving.saturating_sub(1);
+        self.browser.colors.saving = self.browser.colors.saving.saturating_sub(1);
         if let Err(e) = saved {
             log::warn!("could not save the colors of {}: {e:#}", dir.display());
             let name = self.folder_alias(&dir);
@@ -222,7 +223,7 @@ impl Rosier {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
     pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.close_menus();
-        self.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
+        self.shell.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
         cx.notify();
     }
 
@@ -230,14 +231,14 @@ impl Rosier {
     /// start on the first color.
     pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.close_menus();
-        self.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
+        self.shell.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
         cx.notify();
     }
 
     /// Shows the colors beside "Color ▸" when the pointer went onto it (`on`),
     /// and closes them when it went onto "Open in".
     pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.folder_menu else { return };
+        let Some(menu) = &mut self.shell.folder_menu else { return };
         if menu.top && menu.colors != on {
             menu.colors = on;
             menu.cursor = None;
@@ -250,7 +251,7 @@ impl Rosier {
     /// Up and Down move through the rows shown last, and Enter picks the one
     /// they are on. Right goes into the colors and Left back out of them.
     pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.folder_menu else { return };
+        let Some(menu) = &mut self.shell.folder_menu else { return };
         let last = if menu.colors { FolderMenu::REMOVE_ALL } else { FolderMenu::COLOR };
         match (key, menu.cursor) {
             ("down", at) => menu.cursor = Some(at.map_or(0, |row| (row + 1).min(last))),
@@ -273,7 +274,7 @@ impl Rosier {
     /// Closes the folder menu and does to its folder what the color row
     /// `row` says.
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(menu) = self.folder_menu.take() else { return };
+        let Some(menu) = self.shell.folder_menu.take() else { return };
         let change = FolderMenu::picked(row);
         self.change_folder_colors(menu.dir, change, cx);
         cx.notify();
@@ -282,7 +283,7 @@ impl Rosier {
     /// Closes the folder menu and opens its folder in the system's file
     /// manager, which is Finder, File Explorer or whatever xdg-open picks.
     pub(crate) fn open_folder_in_file_manager(&mut self, cx: &mut Context<Self>) {
-        let Some(menu) = self.folder_menu.take() else { return };
+        let Some(menu) = self.shell.folder_menu.take() else { return };
         cx.open_with_system(&menu.dir);
         cx.notify();
     }

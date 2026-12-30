@@ -11,19 +11,19 @@ use crate::ui::{button, dialog_card, modal_backdrop, primary_button};
 impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.confirm_remove.take() {
+        if let Some(id) = self.shell.confirm_remove.take() {
             self.remove_source(id, cx);
         }
         cx.notify();
     }
 
     pub(crate) fn cancel_remove_source(&mut self, cx: &mut Context<Self>) {
-        self.confirm_remove = None;
+        self.shell.confirm_remove = None;
         cx.notify();
     }
 
     pub(crate) fn render_confirm_remove(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let id = self.confirm_remove?;
+        let id = self.shell.confirm_remove?;
         let src = self.lib.sources.iter().find(|s| s.id == id)?;
         let (name, path) = self.source_words(src);
         let title = tf("remove.title", &[("name", name)]);

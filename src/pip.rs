@@ -43,7 +43,7 @@ impl PipView {
             let r = r;
             app.defer(move |app| {
                 r.update(app, |this, cx| {
-                    this.pip = None;
+                    this.viewer.pip = None;
                     // Back to a library alone: as if the player were left.
                     if this.screen != crate::app::Screen::Split {
                         this.leave_player();
@@ -87,7 +87,7 @@ fn round(id: &'static str, ic: Icon) -> gpui::Stateful<gpui::Div> {
 /// zoom), scaled down into a cell of `pw`x`ph`. One the main window has not laid
 /// out yet shows its picture fitted.
 fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
-    match r.panes.get(ix) {
+    match r.viewer.panes.get(ix) {
         Some(p) if p.rect.2 > 1.0 && p.rect.3 > 1.0 => {
             let (rw, rh) = (p.rect.2, p.rect.3);
             let s = (pw / rw).min(ph / rh);
@@ -114,7 +114,7 @@ fn pane_media(r: &Rosier, ix: usize, (pw, ph): (f32, f32)) -> Vec<AnyElement> {
 /// The panes of `r`, row by row, in a window of `size`.
 fn pane_rows(r: &Rosier, size: (f32, f32)) -> Vec<gpui::Div> {
     let (w, h) = size;
-    let (cols, rows) = pane::layout(r.split(), r.split_side);
+    let (cols, rows) = pane::layout(r.split(), r.viewer.split_side);
     let (pw, ph) = (w / cols as f32, h / rows as f32);
     let mut grid_rows = Vec::new();
     for row in 0..rows {
@@ -145,14 +145,14 @@ impl PipView {
     /// way to the library.
     fn bar(&self, cx: &Context<Self>) -> gpui::Stateful<gpui::Div> {
         let r = self.rosier.read(cx);
-        let (n_panes, focused) = (r.panes.len(), r.focused);
-        let playing = r.panes.get(focused).is_some_and(pane::Pane::playing);
+        let (n_panes, focused) = (r.viewer.panes.len(), r.viewer.focused);
+        let playing = r.viewer.panes.get(focused).is_some_and(pane::Pane::playing);
         let rosier = self.rosier.clone();
         let act = move |f: fn(&mut Rosier, usize, &mut Context<Rosier>)| {
             let rosier = rosier.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, app: &mut App| {
                 rosier.update(app, |this, cx| {
-                    let ix = this.focused;
+                    let ix = this.viewer.focused;
                     f(this, ix, cx);
                     cx.notify();
                 });
@@ -205,7 +205,7 @@ impl PipView {
                     .on_click(act(|this, ix, cx| this.step_by_hand(ix, this.screen_step(ix, false), cx))),
             )
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
-                if let Some(p) = this.panes.get_mut(ix).filter(|p| p.current().is_some()) {
+                if let Some(p) = this.viewer.panes.get_mut(ix).filter(|p| p.current().is_some()) {
                     p.play_pause();
                 }
             })))
@@ -232,7 +232,7 @@ impl PipView {
     /// With the window focused, Space plays or pauses, and Left and Right step, as
     /// in the main player. P, which opened it, and Esc close it.
     fn on_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let held = self.rosier.read(cx).key_repeats;
+        let held = self.rosier.read(cx).input.key_repeats;
         if crate::ui_lock::is_lock_key(&ev.keystroke) && !held {
             self.rosier.update(cx, |r, cx| r.lock(cx));
             return;
@@ -266,14 +266,14 @@ impl Render for PipView {
             }
         });
         let r = self.rosier.read(cx);
-        if r.locked.is_some() {
+        if r.shell.locked.is_some() {
             // It opened as the window was locked, and closes in a moment.
             return div().id("pip").size_full().bg(gpui::black());
         }
         let grid_rows = pane_rows(r, (w, h));
         // With the library in the main window, only PiP draws the panes: a
         // video frame that waited for one to be drawn goes up from here.
-        let waiting: Vec<u64> = r.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
+        let waiting: Vec<u64> = r.viewer.panes.iter().filter_map(pane::Pane::frame_to_put_up).collect();
         for generation in waiting {
             Rosier::show_waiting_frame_later(self.rosier.downgrade(), generation, cx);
         }
@@ -579,7 +579,7 @@ mod x11 {
 pub fn closes_with(rosier: &gpui::Entity<Rosier>, window: &gpui::Window, cx: &gpui::App) {
     let rosier = rosier.downgrade();
     window.on_window_should_close(cx, move |_, cx| {
-        let (pip, board) = rosier.update(cx, |r, cx| (r.pip.take(), r.board_ends(cx))).unwrap_or_default();
+        let (pip, board) = rosier.update(cx, |r, cx| (r.viewer.pip.take(), r.board_ends(cx))).unwrap_or_default();
         if let Some(board) = board {
             let _ = board.update(cx, |_, window, _| window.remove_window());
         }
@@ -650,14 +650,14 @@ impl Rosier {
     /// Space plays or pauses the focused pane, Left and Right step it (the
     /// other way in a book read right to left).
     pub(crate) fn pip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let ix = self.focused;
-        if ix >= self.panes.len() {
+        let ix = self.viewer.focused;
+        if ix >= self.viewer.panes.len() {
             return false;
         }
         match key {
             // An empty pane plays nothing, nor what is chosen for it next.
-            "space" if self.panes[ix].current().is_none() => return false,
-            "space" => self.panes[ix].play_pause(),
+            "space" if self.viewer.panes[ix].current().is_none() => return false,
+            "space" => self.viewer.panes[ix].play_pause(),
             "right" => self.step_by_hand(ix, self.screen_step(ix, true), cx),
             "left" => self.step_by_hand(ix, self.screen_step(ix, false), cx),
             _ => return false,

@@ -36,8 +36,8 @@ fn says(s: &Search) -> String {
 impl Rosier {
     /// The list, or the box a name is written in. None while there is nothing to show.
     pub(crate) fn searches_kept(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let offered = if self.keeping.open { self.searches_offered(cx) } else { Vec::new() };
-        let inside = match &self.keeping.writing {
+        let offered = if self.browser.keeping.open { self.searches_offered(cx) } else { Vec::new() };
+        let inside = match &self.browser.keeping.writing {
             // The name of one in the list is written in its place.
             Some((from, input)) if !offered.iter().any(|s| Some(&s.name) == from.as_ref()) => {
                 div().child(input.clone()).into_any_element()
@@ -52,7 +52,7 @@ impl Rosier {
                     .id("kept-rows")
                     .max_h(px(ROWS * ROW_H + ROW_H / 2.0))
                     .overflow_y_scroll()
-                    .track_scroll(&self.keeping.scroll)
+                    .track_scroll(&self.browser.keeping.scroll)
                     .flex()
                     .flex_col()
                     .children(rows)
@@ -68,11 +68,11 @@ impl Rosier {
             .p_1()
             .text_sm()
             .keeps_presses()
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.keeping.pressed = true))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.browser.keeping.pressed = true))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // A name half written is kept, as a tag's is.
                 this.finish_search_name(true, cx);
-                this.keeping.close();
+                this.browser.keeping.close();
                 cx.notify();
             }))
             .child(inside);
@@ -81,10 +81,13 @@ impl Rosier {
     }
 
     fn search_row(&self, k: usize, s: &Search, cx: &mut Context<Self>) -> AnyElement {
-        if let Some((_, input)) = self.keeping.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name)) {
+        if let Some((_, input)) =
+            self.browser.keeping.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name))
+        {
             return div().flex_none().p_1().child(input.clone()).into_any_element();
         }
-        let (keyed, sure) = (self.keeping.cursor == Some(k), self.keeping.sure.as_ref() == Some(&s.name));
+        let (keyed, sure) =
+            (self.browser.keeping.cursor == Some(k), self.browser.keeping.sure.as_ref() == Some(&s.name));
         let [run, rename, delete] = [s.name.clone(), s.name.clone(), s.name.clone()];
         let end = if sure {
             identified(SharedString::from(format!("kept-sure-{k}")))

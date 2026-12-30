@@ -98,7 +98,7 @@ impl Rosier {
     /// The seek bar of video pane `ix`, with what was watched most, the
     /// chapters, and the frame under the pointer while it hovers.
     pub(super) fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let (pos, dur) = pane.bar_time();
         // Scenes have a notch where each begins, as chapters do.
         let marks = match &pane.reel {
@@ -157,7 +157,7 @@ impl Rosier {
                 _ => None,
             })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if matches!(this.controls.slider, Some(Slider::Mark(..))) {
+                if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
                     return;
                 }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
@@ -183,7 +183,7 @@ impl Rosier {
     /// The seek bar of an animation in pane `ix`, over its frames. The wheel over
     /// it steps through them.
     pub(super) fn frame_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let n = pane.animation().map_or(1, |image| image.frame_count());
         div()
             .id(("frame-wrap", ix))
@@ -200,7 +200,7 @@ impl Rosier {
                 false,
                 cx,
                 move |this, f| {
-                    if let Some(p) = this.panes.get_mut(ix) {
+                    if let Some(p) = this.viewer.panes.get_mut(ix) {
                         p.seek_frame(f);
                     }
                 },
@@ -209,7 +209,7 @@ impl Rosier {
                 cx.stop_propagation();
                 let n = this.notches(WheelOver::SeekBar(ix), &ev.delta);
                 if n != 0
-                    && let Some(p) = this.panes.get_mut(ix)
+                    && let Some(p) = this.viewer.panes.get_mut(ix)
                 {
                     p.frame_step(n > 0);
                     cx.notify();
@@ -221,7 +221,7 @@ impl Rosier {
     /// The number of the frame on screen in pane `ix`, between buttons to the
     /// one before and after it.
     pub(super) fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.panes[ix];
+        let pane = &self.viewer.panes[ix];
         let count = pane.animation().map(|image| image.frame_count());
         let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.frames.at(n) + 1));
         let step = |forward: bool| {
@@ -234,7 +234,7 @@ impl Rosier {
             .hover(|s| s.bg(gpui::rgba(0xffffff24)))
             .child(icon(Icon::Chevron, 14.0, gpui::rgba(0xffffffd0)).with_transformation(turn))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(p) = this.panes.get_mut(ix) {
+                if let Some(p) = this.viewer.panes.get_mut(ix) {
                     p.frame_step(forward);
                 }
                 cx.notify();
@@ -282,7 +282,7 @@ impl Rosier {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.controls.slider = Some(held);
+                        this.viewer.controls.slider = Some(held);
                         cx.stop_propagation();
                         cx.notify();
                     }),
@@ -299,7 +299,7 @@ impl Rosier {
                     // Held: followed over the whole window, as a slider is.
                     move |_, _, window, _| {
                         let held =
-                            move |this: &Rosier| matches!(this.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
+                            move |this: &Rosier| matches!(this.viewer.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
                         let b2 = bounds.clone();
                         follow_drag(
                             window,
@@ -312,7 +312,7 @@ impl Rosier {
                                     f32::from(bb.origin.x),
                                     f32::from(bb.size.width),
                                 ));
-                                let end = this.controls.slider == Some(Slider::Mark(ix, true));
+                                let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
                                 this.drag_ab(ix, end, f, cx);
                             },
                             move |this, cx| this.ab_dropped(ix, cx),
@@ -329,14 +329,14 @@ impl Rosier {
 
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
-        if let Some(p) = self.panes.get_mut(ix) {
+        if let Some(p) = self.viewer.panes.get_mut(ix) {
             p.seek_by(secs);
         }
     }
 
     /// Seeks video pane `ix` to the fraction `f` of its length.
     pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
-        if let Some(p) = self.panes.get_mut(ix) {
+        if let Some(p) = self.viewer.panes.get_mut(ix) {
             p.seek(f);
         }
     }

@@ -149,7 +149,7 @@ impl Rosier {
 
     /// Opens the privacy policy over the About page.
     fn open_policy(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = &mut self.settings_window else { return };
+        let Some(window) = &mut self.shell.settings_window else { return };
         window.policy = true;
         window.scroll.set_offset(gpui::Point::default());
         cx.notify();
@@ -180,13 +180,13 @@ impl Rosier {
     /// Opens the licenses over the About page. They are unpacked in the
     /// background.
     fn open_licenses(&mut self, cx: &mut Context<Self>) {
-        let back = self.focus.clone();
-        let Some(window) = self.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
+        let back = self.window.focus.clone();
+        let Some(window) = self.shell.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
         let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
         cx.subscribe(&search, |this, search, ev, cx| match ev {
             SearchEvent::Changed => {
                 let words = search.read(cx).text();
-                if let Some(licenses) = this.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) {
+                if let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) {
                     licenses.show(&words);
                     cx.notify();
                 }
@@ -205,7 +205,9 @@ impl Rosier {
         cx.spawn(async move |this, cx| {
             let all = cx.background_executor().spawn(async { Licenses::load() }).await;
             let _ = this.update(cx, |this, cx| {
-                let Some(licenses) = this.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
+                let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
+                    return;
+                };
                 licenses.all = all.map(Arc::new);
                 let words = licenses.search.read(cx).text();
                 licenses.show(&words);
@@ -218,7 +220,7 @@ impl Rosier {
 
     /// Opens the license of the `i`th library.
     fn open_license(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(licenses) = self.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
+        let Some(licenses) = self.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
         let Some(all) = &licenses.all else { return };
         let Some(library) = all.libraries.get(i) else { return };
         let lines: Vec<SharedString> = all.lines(library).into_iter().map(Into::into).collect();
@@ -236,7 +238,7 @@ impl Rosier {
     }
 
     pub(super) fn render_licenses(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(licenses) = self.settings_window.as_ref().and_then(|w| w.licenses.as_ref()) else {
+        let Some(licenses) = self.shell.settings_window.as_ref().and_then(|w| w.licenses.as_ref()) else {
             return div().into_any_element();
         };
         let page = div().size_full().flex().flex_col();

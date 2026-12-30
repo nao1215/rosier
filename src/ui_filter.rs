@@ -47,7 +47,7 @@ impl Choice {
 impl Rosier {
     pub(crate) fn filter_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         // The one for books only in a library that has some, or while it is on.
-        let books = self.lib.has_books() || self.kind == KindFilter::Books;
+        let books = self.lib.has_books() || self.browser.kind == KindFilter::Books;
         let kinds = [KindFilter::All, KindFilter::Photos, KindFilter::Videos].into_iter();
         let kinds = kinds.chain(books.then_some(KindFilter::Books)).map(Choice::Kind).collect();
         let orientations = [Orientation::All, Orientation::Tall, Orientation::Wide, Orientation::Square];
@@ -58,13 +58,18 @@ impl Rosier {
             .flex_row()
             .gap(px(5.0))
             .id("filters")
-            .on_hover(cx.listener(|this, on: &bool, _, _| this.over_filters = *on))
-            .child(self.filter_button(Filter::Kind, Choice::Kind(self.kind), kinds, cx))
-            .child(self.filter_button(Filter::Orientation, Choice::Orientation(self.orientation), orientations, cx))
+            .on_hover(cx.listener(|this, on: &bool, _, _| this.browser.over_filters = *on))
+            .child(self.filter_button(Filter::Kind, Choice::Kind(self.browser.kind), kinds, cx))
+            .child(self.filter_button(
+                Filter::Orientation,
+                Choice::Orientation(self.browser.orientation),
+                orientations,
+                cx,
+            ))
     }
 
     fn filter_button(&self, filter: Filter, now: Choice, choices: Vec<Choice>, cx: &Context<Self>) -> AnyElement {
-        let open = self.filter_menu == Some(filter);
+        let open = self.shell.filter_menu == Some(filter);
         let (id, name) = match filter {
             Filter::Kind => ("filter-kind", "filter.kind"),
             Filter::Orientation => ("filter-orientation", "filter.orient"),
@@ -89,13 +94,13 @@ impl Rosier {
             .cursor_pointer()
             .hover(|s| s.bg(theme::raised_hover()))
             // Not over its own menu.
-            .when(self.filter_menu.is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
+            .when(self.shell.filter_menu.is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
             .child(icon(now.face().0, 15.0, color))
             .on_click(cx.listener(move |this, ev, _, cx| {
                 let closed = this.click_closed(ev, id);
-                let was = this.filter_menu;
+                let was = this.shell.filter_menu;
                 this.close_menus();
-                this.filter_menu = (was != Some(filter) && !closed).then_some(filter);
+                this.shell.filter_menu = (was != Some(filter) && !closed).then_some(filter);
                 cx.notify();
             }));
         let menu = open.then(|| {
@@ -111,9 +116,9 @@ impl Rosier {
                 .keeps_presses()
                 .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
                     this.menu_closed_by(ev, id);
-                    this.filter_menu = None;
+                    this.shell.filter_menu = None;
                     // The buttons hear it. The other one opens its own menu.
-                    if !this.over_filters {
+                    if !this.browser.over_filters {
                         this.keep_from_tiles(ev, cx);
                     }
                     cx.notify();
@@ -147,10 +152,10 @@ impl Rosier {
             .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 match choice {
-                    Choice::Kind(kind) => this.kind = kind,
-                    Choice::Orientation(orientation) => this.orientation = orientation,
+                    Choice::Kind(kind) => this.browser.kind = kind,
+                    Choice::Orientation(orientation) => this.browser.orientation = orientation,
                 }
-                this.filter_menu = None;
+                this.shell.filter_menu = None;
                 this.filters_changed(cx);
                 cx.notify();
             }))

@@ -151,39 +151,39 @@ impl Rosier {
         if self.hold_rescans {
             return;
         }
-        if self.indexing {
-            self.index.again = true;
+        if self.ingest.indexing {
+            self.ingest.index.again = true;
             return;
         }
-        self.indexing = true;
+        self.ingest.indexing = true;
         // The status bar says folders are being checked (it may be a while).
         cx.notify();
         let before = Before {
             sources: self.lib.sources.clone(),
-            looked: self.looked.clone(),
+            looked: self.ingest.looked.clone(),
             excluded: self.lib.excluded.clone(),
         };
         let sources = &before.sources;
         // Folders just added show before the others are read again, which may be long
         // or on a drive that sleeps.
-        let added = std::mem::take(&mut self.index.added);
+        let added = std::mem::take(&mut self.ingest.index.added);
         let new: HashSet<i64> = sources.iter().filter(|s| added.contains(&s.path)).map(|s| s.id).collect();
         let only = (!new.is_empty() && new.len() < sources.len()).then_some(new);
-        self.index.again |= only.is_some();
+        self.ingest.index.again |= only.is_some();
         let gate = self.gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
-            db_path: self.db_path.clone(),
+            db_path: self.saver.db_path.clone(),
             sources: sources.clone(),
             only: only.clone(),
-            stale: self.index.stale,
-            shown: self.index.stamp,
+            stale: self.ingest.index.stale,
+            shown: self.ingest.index.stamp,
             looked: before.looked.clone(),
             entries: self.lib.entries.clone(),
-            own: self.private_files.added().to_vec(),
-            away: self.watch.as_ref().map(watch::Watch::away),
+            own: self.ingest.private_files.added().to_vec(),
+            away: self.ingest.watch.as_ref().map(watch::Watch::away),
         };
         // The read of all that follows finds what changes meanwhile.
-        let watch_ready = self.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
+        let watch_ready = self.ingest.watch.as_ref().filter(|_| only.is_none()).map(watch::Watch::ready);
         cx.spawn(async move |this, cx| {
             // A change made while the folders were still being registered
             // would be missed if the scan had already passed it.
@@ -193,7 +193,7 @@ impl Rosier {
             let read = cx.background_executor().spawn(async move { again.read() }).await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
-                this.indexing = false;
+                this.ingest.indexing = false;
                 match read {
                     Ok(mut back) => {
                         if let Some(read) = only {
@@ -207,11 +207,11 @@ impl Rosier {
                         // Folders read before it failed are saved: the next
                         // rescan finds nothing new in them, so it reads the
                         // whole list again.
-                        this.index.stale = true;
-                        this.sync_note = Some(rescan_error(&e));
+                        this.ingest.index.stale = true;
+                        this.ingest.sync_note = Some(rescan_error(&e));
                     }
                 }
-                if std::mem::take(&mut this.index.again) {
+                if std::mem::take(&mut this.ingest.index.again) {
                     this.rescan(cx);
                 }
                 cx.notify();
@@ -233,16 +233,16 @@ impl Rosier {
         // A file was opened from outside while the read ran. This
         // list lacks its folder, and the next one has it. Or a folder was hidden or
         // shown again.
-        if !looked.covers(&self.looked) || *excluded != self.lib.excluded {
-            self.index.stale = true;
-            self.index.again = true;
+        if !looked.covers(&self.ingest.looked) || *excluded != self.lib.excluded {
+            self.ingest.index.stale = true;
+            self.ingest.index.again = true;
         } else if let Some((index, stamp, hidden)) = index {
-            if self.index.again && !same_sources {
-                self.index.stale = true;
+            if self.ingest.index.again && !same_sources {
+                self.ingest.index.stale = true;
             } else {
-                self.index.stale = false;
-                self.index.stamp = Some(stamp);
-                self.looked = self.looked.without_held(sources, &hidden);
+                self.ingest.index.stale = false;
+                self.ingest.index.stamp = Some(stamp);
+                self.ingest.looked = self.ingest.looked.without_held(sources, &hidden);
                 let index = |lib: &mut crate::library::Library| {
                     // One renamed in case only has another path now.
                     lib.excluded = hidden;
@@ -259,11 +259,12 @@ impl Rosier {
     /// Reads the details in an open info panel again when their file was edited.
     fn read_info_of_edited(&mut self, changed: &[i64], cx: &mut Context<Self>) {
         let edited = |i: EntryIx| self.lib.entries.get(i).is_some_and(|e| changed.contains(&e.id));
-        let stale: Vec<usize> =
-            (0..self.panes.len()).filter(|&ix| self.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i))).collect();
+        let stale: Vec<usize> = (0..self.viewer.panes.len())
+            .filter(|&ix| self.viewer.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i)))
+            .collect();
         for ix in stale {
-            self.panes[ix].info = None;
-            if self.show_info {
+            self.viewer.panes[ix].info = None;
+            if self.viewer.show_info {
                 self.read_info(ix, cx);
             }
         }
@@ -283,14 +284,14 @@ impl Rosier {
         total.moved_onto.retain(old);
         self.lib.apply_sync(&total);
         self.board_follows(&total.renamed);
-        if let Some(hidden) = &mut self.just_hidden {
+        if let Some(hidden) = &mut self.browser.just_hidden {
             hidden.renamed(&total.renamed);
         }
         for (from, to) in &total.renamed_folders {
-            self.private_files.renamed(from, to);
+            self.ingest.private_files.renamed(from, to);
         }
         self.follow_folders(&total.renamed_folders);
-        for p in self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane)) {
+        for p in self.viewer.panes.iter_mut().chain(self.viewer.set_aside.values_mut().map(|a| &mut a.pane)) {
             if let Some(compared) = &mut p.compared
                 && let Some((_, to)) = total.renamed.iter().find(|(from, _)| compared.is_of(from))
             {
@@ -298,14 +299,14 @@ impl Rosier {
             }
         }
         // The A and B marks were in the video written over.
-        for p in &mut self.panes {
+        for p in &mut self.viewer.panes {
             let id = p.current().and_then(|i| self.lib.entries.get(i)).map(|e| e.id);
             // One still being written may be the same video (see
             // `follow_a_growing_file`).
             let grows = p.video_tail.is_some();
             p.ab_off.take_if(|_| !grows && id.is_some_and(|id| total.changed_ids.contains(&id)));
         }
-        self.unsaved.forget(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
+        self.saver.unsaved.forget(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
         let new_issue = self.lib.sources.iter().find_map(|s| {
@@ -315,7 +316,7 @@ impl Rosier {
         let mut unsaid = None;
         // A folder gone took its watch with it. It is
         // watched and read again once it is back.
-        if let Some(w) = &self.watch {
+        if let Some(w) = &self.ingest.watch {
             for s in &self.lib.sources {
                 if issues.get(&s.id) == Some(&SourceIssue::Missing) {
                     w.lost(&s.path);
@@ -324,7 +325,7 @@ impl Rosier {
         }
         self.lib.source_issues = issues;
         // Readable since, with nothing else about it changed.
-        if self.reading.failed.try_away_again() {
+        if self.ingest.reading.failed.try_away_again() {
             self.probe_durations(cx);
             self.read_taken(cx);
             self.read_shapes(cx);
@@ -332,7 +333,7 @@ impl Rosier {
         }
         if let Some(e) = failed {
             // Over the count of files, which would hide it.
-            self.sync_note = Some(rescan_error(&e));
+            self.ingest.sync_note = Some(rescan_error(&e));
         } else if new_issue.is_some() {
             unsaid = new_issue;
         } else if total.added + total.missing > 0 {
@@ -351,9 +352,9 @@ impl Rosier {
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
-            if matches!(&self.scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir)) {
-                self.scope = Scope::All;
-                self.selected = None;
+            if matches!(&self.browser.scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir)) {
+                self.browser.scope = Scope::All;
+                self.browser.selected = None;
             }
             self.load_library(Vec::new(), cx);
         }

@@ -56,8 +56,8 @@ pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
 impl Rosier {
     /// Leaves out the scenes that went from the library, in each pane. What plays goes on.
     pub(crate) fn keep_scenes(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.panes.len() {
-            let pane = &mut self.panes[ix];
+        for ix in 0..self.viewer.panes.len() {
+            let pane = &mut self.viewer.panes[ix];
             let before = pane.reel.as_ref().map(|playing| playing.reel.len());
             keep_scenes(pane, &self.lib, true);
             // Another scene can be under the pointer now.
@@ -70,7 +70,7 @@ impl Rosier {
 
     /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
     pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         let Some(playing) = &mut pane.reel else { return };
         playing.go(k, pos);
         let item = playing.reel.scene().item;
@@ -84,14 +84,14 @@ impl Rosier {
     /// Leaves out the scene of pane `ix`, of which nothing showed, and plays the next.
     /// Returns false when it was the last.
     pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(mut playing) = self.panes[ix].reel.take() else { return false };
+        let Some(mut playing) = self.viewer.panes[ix].reel.take() else { return false };
         if !playing.reel.leave_out() {
             // Its list is not what was asked for. The slideshow would play it.
-            self.panes[ix].slideshow = false;
+            self.viewer.panes[ix].slideshow = false;
             return false;
         }
         let k = playing.reel.at();
-        self.panes[ix].reel = Some(playing);
+        self.viewer.panes[ix].reel = Some(playing);
         self.go_scene(ix, k, None, cx);
         true
     }
@@ -101,7 +101,7 @@ impl Rosier {
     /// Past either end it goes round. Not `by_hand`, it stops after the last if
     /// the pane plays in order.
     pub(super) fn step_scene(&mut self, ix: usize, delta: isize, by_hand: bool, cx: &mut Context<Self>) {
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.viewer.panes[ix];
         keep_scenes(pane, &self.lib, true);
         let Some(playing) = &pane.reel else { return };
         // Over while the seek bar was held in another one, or before that was opened.
@@ -132,11 +132,11 @@ impl Rosier {
     /// Goes where the seek bar was left in another scene. While it is held only the
     /// frame there shows, as each scene passed over would be opened.
     pub(crate) fn settle_scenes(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.panes.len() {
-            if self.controls.slider == Some(Slider::Seek(ix)) {
+        for ix in 0..self.viewer.panes.len() {
+            if self.viewer.controls.slider == Some(Slider::Seek(ix)) {
                 continue;
             }
-            let pane = &mut self.panes[ix];
+            let pane = &mut self.viewer.panes[ix];
             let Some(playing) = &mut pane.reel else { continue };
             let Some(secs) = playing.sought else { continue };
             let (k, pos) = playing.reel.find(secs);
@@ -150,7 +150,7 @@ impl Rosier {
 
     /// Opens the scene that comes next in each pane, a little before it does.
     pub(crate) fn open_scenes_ahead(&mut self) {
-        for pane in &mut self.panes {
+        for pane in &mut self.viewer.panes {
             let Some(playing) = &pane.reel else { continue };
             let round = pane.order != PlayOrder::InOrder;
             let left = (playing.reel.scene().to - pane.time.0) / pane.speed.max(0.1);
@@ -174,7 +174,7 @@ impl Rosier {
     /// Leaves the scenes of pane `ix` for the video of the one that plays, which goes
     /// on from there with the rest of its folder.
     pub(crate) fn leave_scenes(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
         let (Some(playing), Some(i)) = (&pane.reel, pane.current()) else { return };
         let Some(path) = self.lib.path(i).map(Path::to_path_buf) else { return };
         let at = playing.from.unwrap_or(pane.time.0).max(playing.reel.scene().from);

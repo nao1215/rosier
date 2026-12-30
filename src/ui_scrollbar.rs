@@ -26,7 +26,7 @@ impl Rosier {
         cx: &mut Context<Self>,
         scroll_to: impl Fn(f32) + Clone + 'static,
     ) -> Div {
-        let dragging = self.scroll_drag.is_some_and(|(b, _)| b == bar);
+        let dragging = self.shell.scroll_drag.is_some_and(|(b, _)| b == bar);
         let view = cx.entity().downgrade();
         let name = match bar {
             Bar::Library => "library-scrollbar",
@@ -74,7 +74,7 @@ impl Rosier {
                                 drag_to(y, grab);
                             }
                             let _ = view.update(app, |this, cx| {
-                                this.scroll_drag = Some((bar, grab));
+                                this.shell.scroll_drag = Some((bar, grab));
                                 cx.notify();
                             });
                             app.stop_propagation();
@@ -86,14 +86,14 @@ impl Rosier {
                             if phase != gpui::DispatchPhase::Bubble {
                                 return;
                             }
-                            let held = view.read_with(app, |this, _| this.scroll_drag).ok().flatten();
+                            let held = view.read_with(app, |this, _| this.shell.scroll_drag).ok().flatten();
                             let Some((_, grab)) = held.filter(|(b, _)| *b == bar) else { return };
                             if ev.pressed_button == Some(MouseButton::Left) {
                                 drag_to(f32::from(ev.position.y), grab);
                             }
                             let _ = view.update(app, |this, cx| {
                                 if ev.pressed_button != Some(MouseButton::Left) {
-                                    this.scroll_drag = None;
+                                    this.shell.scroll_drag = None;
                                 }
                                 cx.notify();
                             });
@@ -102,7 +102,7 @@ impl Rosier {
                     window.on_mouse_event(move |ev: &gpui::MouseUpEvent, _, _, app| {
                         if ev.button == MouseButton::Left {
                             let _ = view.update(app, |this, cx| {
-                                if this.scroll_drag.take().is_some() {
+                                if this.shell.scroll_drag.take().is_some() {
                                     cx.notify();
                                 }
                             });

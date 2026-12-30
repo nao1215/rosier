@@ -194,7 +194,7 @@ impl Rosier {
         // and before the click is delivered, which leaves `i` to another
         // file, so the listeners look the file up again.
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
-        let side = self.cell_w - theme::TILE_GAP;
+        let side = self.browser.cell_w - theme::TILE_GAP;
         let (tile_w, px_size) = self.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
@@ -206,7 +206,7 @@ impl Rosier {
         let over = crate::ui::under_pointer({
             let (file, view) = (file.clone(), view);
             let named = !self.settings.hide_file_names;
-            let (size, of_continue) = (entry.size, self.scope == Scope::Continue);
+            let (size, of_continue) = (entry.size, self.browser.scope == Scope::Continue);
             move || {
                 let all = div().size_full().relative();
                 all.children((!is_hidden).then(|| hide_button(i, &file, false, &view)))
@@ -218,10 +218,10 @@ impl Rosier {
         });
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
-        let selected = self.selected == Some(i);
-        let picked = self.picks.files.contains(&entry.path);
+        let selected = self.browser.selected == Some(i);
+        let picked = self.browser.picks.files.contains(&entry.path);
         // With some chosen all of those have the frame, and where the keys are has a thin one.
-        let (frame, keys_here) = (picked || selected && self.picks.files.is_empty(), selected && !picked);
+        let (frame, keys_here) = (picked || selected && self.browser.picks.files.is_empty(), selected && !picked);
         div()
             .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i.row()))
@@ -278,7 +278,7 @@ impl Rosier {
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.hover_tile(Some(i), px_size, cx);
-                        } else if this.pointed.tile == Some(i) {
+                        } else if this.browser.pointed.tile == Some(i) {
                             this.hover_tile(None, (0, 0), cx);
                         }
                     },
@@ -287,7 +287,7 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.tile_pressed_at = ev.position;
+                    this.input.tile_pressed_at = ev.position;
                     this.press_picture(i, cx);
                 }),
             )
@@ -306,7 +306,7 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         const SLIP: f32 = 10.0;
-        let (image, view) = (self.thumbs.get(i).cloned(), cx.entity().downgrade());
+        let (image, view) = (self.pictures.thumbs.get(i).cloned(), cx.entity().downgrade());
         let own = file.clone();
         d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
             let dragged = view.update(app, |this, cx| {
@@ -323,7 +323,7 @@ impl Rosier {
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
             cx.notify();
-            let by = window.mouse_position() - this.tile_pressed_at;
+            let by = window.mouse_position() - this.input.tile_pressed_at;
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
                 this.tile_clicked(&own, window.modifiers(), cx);
             }
@@ -338,9 +338,9 @@ impl Rosier {
     /// Plays `file` in the pane being picked for, or else in the focused pane.
     fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
         let Some(i) = self.lib.find(file) else { return };
-        self.selected = Some(i);
-        self.selected_first = false;
-        self.sidebar.cursor = None;
+        self.browser.selected = Some(i);
+        self.browser.selected_first = false;
+        self.browser.sidebar.cursor = None;
         self.open(i, cx);
         cx.notify();
     }
@@ -350,7 +350,7 @@ impl Rosier {
     fn tile_picture(&self, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
         let entry = &self.lib.entries[i];
         let playing = self.tile_frame(i);
-        match playing.or(self.thumbs.get(i)) {
+        match playing.or(self.pictures.thumbs.get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
@@ -367,7 +367,7 @@ impl Rosier {
                 let scale = tile_scale(tile_w, side, w, h, whole);
                 let (iw, ih) = (w * scale, h * scale);
                 let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
-                if self.justified {
+                if self.browser.justified {
                     // Placed by hand in the middle: flex centering put a
                     // picture taller than its tile at the top, cropping its
                     // bottom only. (Square tiles overscan 4 px and keep
@@ -377,7 +377,7 @@ impl Rosier {
                     pic.into_any_element()
                 }
             }
-            None if self.thumbs.failed(i) => {
+            None if self.pictures.thumbs.failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
             }
             None => div().into_any_element(),
@@ -420,9 +420,9 @@ impl Rosier {
             ),
             // How many photos of a burst the tile stands for, or that it is
             // also for a photo's RAW file.
-            Kind::Image => match self.stacks.burst(i) {
+            Kind::Image => match self.browser.stacks.burst(i) {
                 Some(photos) => Some(tile_badge(Icon::Library, 14.0, Some(crate::i18n::thousands(photos.len())))),
-                None => self.stacks.has_raw(i).then(|| {
+                None => self.browser.stacks.has_raw(i).then(|| {
                     // Left of the heart and the eye, also on the smallest tile.
                     let label = if tile_w < RAW_BADGE_ROOM { "RAW" } else { "RAW + JPEG" };
                     tile_badge(Icon::Image, 12.0, Some(label.into()))

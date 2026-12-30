@@ -56,7 +56,7 @@ impl Rosier {
     /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
     /// A folder above the one shown opens on a click.
     fn status_crumbs(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
+        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.browser.scope {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
             Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
@@ -104,22 +104,23 @@ impl Rosier {
     /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
     fn sort_control(&self, cx: &mut Context<Self>) -> gpui::Div {
         let sorts = [
-            (SortBy::Name, t(own_order(&self.scope))),
+            (SortBy::Name, t(own_order(&self.browser.scope))),
             (SortBy::Taken, t("tool.sort.taken")),
             (SortBy::Date, t("tool.sort.date")),
             (SortBy::Size, t("tool.sort.size")),
         ];
         segmented().children(sorts.into_iter().map(|(s, label)| {
-            let arrow = match self.sort_dir.filter(|_| self.sort == s) {
+            let arrow = match self.browser.sort_dir.filter(|_| self.browser.sort == s) {
                 Some(crate::library::Dir::Desc) => " ↓",
                 Some(crate::library::Dir::Asc) => " ↑",
                 None => "",
             };
-            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s)
+            segment(SharedString::from(format!("sort-{s:?}")), self.browser.sort == s)
                 .h(px(20.0))
                 .child(format!("{label}{arrow}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    (this.sort, this.sort_dir) = crate::library::next_sort((this.sort, this.sort_dir), s);
+                    (this.browser.sort, this.browser.sort_dir) =
+                        crate::library::next_sort((this.browser.sort, this.browser.sort_dir), s);
                     this.recompute_shown();
                     cx.notify();
                 }))
@@ -128,7 +129,7 @@ impl Rosier {
 
     /// In a folder, whether its own files show alone or with its subfolders'.
     fn subfolders_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        matches!(self.scope, Scope::Folder(_)).then(|| {
+        matches!(self.browser.scope, Scope::Folder(_)).then(|| {
             segmented().children(
                 [
                     (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
@@ -136,15 +137,15 @@ impl Rosier {
                 ]
                 .into_iter()
                 .map(|(choice, ic, tip)| {
-                    let on = self.subfolders == choice;
+                    let on = self.browser.subfolders == choice;
                     segment(SharedString::from(format!("subfolders-{choice:?}")), on)
                         .h(px(20.0))
                         .px_2()
                         .tooltip(crate::ui::tip(t(tip)))
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.subfolders != choice {
-                                this.subfolders = choice;
+                            if this.browser.subfolders != choice {
+                                this.browser.subfolders = choice;
                                 this.recompute_shown();
                                 cx.notify();
                             }
@@ -160,14 +161,14 @@ impl Rosier {
             [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
                 .into_iter()
                 .map(|(justified, ic, tip)| {
-                    let on = self.justified == justified;
+                    let on = self.browser.justified == justified;
                     segment(SharedString::from(if justified { "layout-justified" } else { "layout-square" }), on)
                         .h(px(20.0))
                         .px_2()
                         .tooltip(crate::ui::tip(t(tip)))
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.justified != justified {
+                            if this.browser.justified != justified {
                                 this.toggle_justified(cx);
                             }
                         }))
@@ -187,13 +188,13 @@ impl Rosier {
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
             .child(div().w(px(96.0)).child(self.slider(
                 Slider::TileSize,
-                f64::from((self.tile_size - theme::TILE_MIN) / range),
+                f64::from((self.browser.tile_size - theme::TILE_MIN) / range),
                 cx,
                 move |this, f| {
                     // Larger or smaller tiles, the one at the top left stays.
                     this.anchor_top_left();
-                    this.tile_size = theme::TILE_MIN + f as f32 * range;
-                    this.packing.dirty = true;
+                    this.browser.tile_size = theme::TILE_MIN + f as f32 * range;
+                    this.browser.packing.dirty = true;
                 },
             )))
             .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))
@@ -217,18 +218,19 @@ impl Rosier {
             .border_color(theme::line())
             .text_xs()
             .text_color(theme::text_dim());
-        if let Some(chosen) = self.chosen_row(self.grid_w, cx) {
+        if let Some(chosen) = self.chosen_row(self.browser.grid_w, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
-            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(self.sync_note.clone());
-            let size = (self.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
+            let note =
+                div().min_w_0().truncate().text_color(theme::text_faint()).children(self.ingest.sync_note.clone());
+            let size = (self.browser.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
                 .child(chosen)
                 .child(side().justify_end().children(size))
                 .into_any_element();
         }
-        let files = !matches!(self.scope, Scope::Boards | Scope::Scenes);
+        let files = !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
         let meta = if !files { Vec::new() } else { self.status_meta() };
         bar.child(self.status_crumbs(cx))
             // A long file name gives way (cut with "…"), not the controls.
@@ -247,35 +249,43 @@ impl Rosier {
     /// The status bar's words after the list's name, with how many files there
     /// are, the selected one, and what is still going on.
     pub(crate) fn status_meta(&self) -> Vec<String> {
-        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
-        if self.private {
+        let mut meta = vec![crate::i18n::tn(
+            "grid.items",
+            self.browser.shown.len(),
+            &[("n", thousands(self.browser.shown.len()))],
+        )];
+        if self.saver.private {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
-        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
+        if let Some(e) =
+            self.browser.selected.filter(|i| self.browser.shown.contains(i)).and_then(|i| self.lib.entries.get(i))
+        {
             let size = human_size(e.size);
             meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
         }
         // Folders being read: added ones show up as they are found.
-        if self.indexing && self.loaded {
+        if self.ingest.indexing && self.ingest.loaded {
             meta.push(t("status.scanning").into());
         }
-        if let Some(n) = self.reading.prompts.filter(|&n| n > 0) {
+        if let Some(n) = self.ingest.reading.prompts.filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
         }
-        if let Some(n) = self.reading.sizes.filter(|_| self.orientation != crate::library::Orientation::All) {
+        if let Some(n) =
+            self.ingest.reading.sizes.filter(|_| self.browser.orientation != crate::library::Orientation::All)
+        {
             meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
-        if self.thumbs.pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
+        if self.pictures.thumbs.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.pictures.thumbs.pending.to_string())]));
         }
-        if !self.loaded {
+        if !self.ingest.loaded {
             meta.push(t("grid.loading").into());
         }
         // What the last rescan found (files added or gone while running),
         // or why reading the library failed.
-        if let Some(note) = &self.sync_note {
+        if let Some(note) = &self.ingest.sync_note {
             meta.push(note.clone());
         }
         meta

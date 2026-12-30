@@ -9,13 +9,13 @@ impl Rosier {
     /// Opens picture in picture (the split view in a small, chrome-less window
     /// kept above others), or closes it.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        if self.pip_opening || self.locked.is_some() {
+        if self.viewer.pip_opening || self.shell.locked.is_some() {
             return;
         }
         // Opening or closing a window from inside this update would make the
         // PiP view read Rosier while it is still borrowed (gpui panics), so
         // both happen after the current update finishes.
-        if let Some(handle) = self.pip.take() {
+        if let Some(handle) = self.viewer.pip.take() {
             cx.defer(move |app| {
                 let _ = handle.update(app, |_, window, _| window.remove_window());
             });
@@ -27,18 +27,18 @@ impl Rosier {
 
     /// Opens picture in picture, at `at` when it was open there before.
     pub(crate) fn open_pip(&mut self, at: Option<gpui::Bounds<gpui::Pixels>>, cx: &mut Context<Self>) {
-        if self.pip_opening || self.panes.iter().all(|p| p.source.is_none()) {
+        if self.viewer.pip_opening || self.viewer.panes.iter().all(|p| p.source.is_none()) {
             return;
         }
-        self.pip_opening = true;
+        self.viewer.pip_opening = true;
         let me = cx.entity();
         cx.defer(move |app| {
             let opening = pip::open(me.clone(), at, app);
             app.spawn(async move |cx| {
                 let opened = opening.await;
                 me.update(cx, |this, cx| {
-                    this.pip_opening = false;
-                    if let (Some(handle), Some(locked)) = (opened, this.locked.as_mut()) {
+                    this.viewer.pip_opening = false;
+                    if let (Some(handle), Some(locked)) = (opened, this.shell.locked.as_mut()) {
                         // Locked while it opened. It opens again with the
                         // window.
                         locked.pip = Some(at);
@@ -47,7 +47,7 @@ impl Rosier {
                         });
                     } else if let Some(handle) = opened {
                         this.count_slides_anew();
-                        this.pip = Some(handle);
+                        this.viewer.pip = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
                         this.load_waiting_panes(cx);
@@ -65,7 +65,7 @@ impl Rosier {
     pub(crate) fn aim_pip(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.set_focus(ix);
         // The empty pane that was waiting for one waits no more.
-        self.picking_for = None;
+        self.viewer.picking_for = None;
         cx.notify();
     }
 
@@ -73,8 +73,8 @@ impl Rosier {
     /// the focused PiP pane.
     pub(crate) fn show_library_for_pip(&mut self, cx: &mut Context<Self>) {
         self.screen = self.library_screen();
-        self.controls.on_bar = None;
-        self.picking_for = None;
+        self.viewer.controls.on_bar = None;
+        self.viewer.picking_for = None;
         self.show_main(cx);
         cx.notify();
     }

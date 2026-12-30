@@ -67,10 +67,10 @@ impl Kept {
 impl Rosier {
     fn kept(&self) -> Kept {
         Kept {
-            language: (!self.lang_system).then(i18n::current),
-            light: self.scheme_choice,
-            crop_margins: self.crop_margins,
-            split_wide: self.split_wide,
+            language: (!self.window.lang_system).then(i18n::current),
+            light: self.window.scheme_choice,
+            crop_margins: self.viewer.crop_margins,
+            split_wide: self.viewer.split_wide,
             settings: self.settings,
         }
     }
@@ -83,9 +83,9 @@ impl Rosier {
                 None => self.follow_system_language(cx),
             }
         }
-        self.scheme_choice = to.light;
+        self.window.scheme_choice = to.light;
         // A picture for the lock screen that is still read is not to come after this.
-        self.lock_pick += 1;
+        self.shell.lock_pick += 1;
         if now.crop_margins != to.crop_margins {
             self.toggle_crop(cx);
         }
@@ -111,7 +111,7 @@ impl Rosier {
     /// The button for the page that is open, if anything on it is not as rosier
     /// comes. Pressed, it takes that back until something else is set.
     pub(super) fn reset_button(&self, cx: &mut Context<Self>) -> Option<Stateful<gpui::Div>> {
-        let window = self.settings_window.as_ref()?;
+        let window = self.shell.settings_window.as_ref()?;
         let now = self.kept();
         let new = now.as_it_comes(window.page)?;
         let (label, to, undo) = match window.undo {
@@ -121,7 +121,7 @@ impl Rosier {
         };
         Some(small_button("settings-reset", label).flex_none().on_click(cx.listener(move |this, _, _, cx| {
             this.put_back(to, cx);
-            if let Some(window) = &mut this.settings_window {
+            if let Some(window) = &mut this.shell.settings_window {
                 window.undo = undo;
             }
         })))

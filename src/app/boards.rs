@@ -390,7 +390,7 @@ impl Rosier {
     /// folder of the library has it any more.
     pub(crate) fn kept_off_board(&self, source: &Source) -> Option<&'static str> {
         // What is hidden is not known before the library is.
-        let hidden = !self.loaded
+        let hidden = !self.ingest.loaded
             || self.lib.excluded.iter().any(|x| source.path.starts_with(x))
             || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i));
         if hidden {
@@ -418,12 +418,12 @@ impl Rosier {
         if self.boards.loaded {
             return;
         }
-        if self.private {
+        if self.saver.private {
             self.boards.loaded = true;
             self.boards.name = i18n::t("board.private").to_string();
             return;
         }
-        let Some(mut held) = self.boards.held.take().or_else(|| boards::hold(&self.db_path)) else {
+        let Some(mut held) = self.boards.held.take().or_else(|| boards::hold(&self.saver.db_path)) else {
             self.boards.unread = Some(ELSEWHERE);
             return;
         };
@@ -443,7 +443,7 @@ impl Rosier {
     /// Finds where the boards have their folders.
     fn find_home(&mut self) {
         // `ROSIER_DB` may be a name in the current folder.
-        let db = std::path::absolute(&self.db_path).unwrap_or_else(|_| self.db_path.clone());
+        let db = std::path::absolute(&self.saver.db_path).unwrap_or_else(|_| self.saver.db_path.clone());
         self.boards.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
@@ -457,7 +457,7 @@ impl Rosier {
             || b.measuring > 0
             || b.aside.is_some()
             || b.saving.owes();
-        let locked = self.locked.as_ref().is_some_and(|l| l.board);
+        let locked = self.shell.locked.as_ref().is_some_and(|l| l.board);
         if b.held.is_none() || busy || locked || b.view_unsaved || b.deleted.is_some() || b.private() {
             return;
         }
@@ -468,7 +468,7 @@ impl Rosier {
     }
 
     fn read_first_board(&mut self) -> anyhow::Result<()> {
-        let conn = db::open(&self.db_path)?;
+        let conn = db::open(&self.saver.db_path)?;
         // One that was just deleted may still be there.
         self.boards.list = boards::list(&conn)?.into_iter().filter(|b| !self.boards.gone.contains(&b.id)).collect();
         let Some(first) = self.boards.list.first().map(|b| b.id) else {
@@ -543,7 +543,7 @@ impl Rosier {
             return self.board_note(why, cx);
         }
         self.flush_board(cx);
-        match db::open(&self.db_path).and_then(|conn| self.find_board(&conn, id)) {
+        match db::open(&self.saver.db_path).and_then(|conn| self.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
                 self.boards.show(id, put);
@@ -558,7 +558,7 @@ impl Rosier {
             return;
         }
         self.flush_board(cx);
-        match db::open(&self.db_path).and_then(|conn| self.start_board(&conn)) {
+        match db::open(&self.saver.db_path).and_then(|conn| self.start_board(&conn)) {
             Ok(()) => self.board_changed(cx),
             Err(e) => self.board_error(&e, cx),
         }
@@ -588,7 +588,7 @@ impl Rosier {
         self.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
-        let shown = db::open(&self.db_path).and_then(|conn| {
+        let shown = db::open(&self.saver.db_path).and_then(|conn| {
             match next.into_iter().find_map(|id| Some((id, self.find_board(&conn, id).ok()?))) {
                 Some((id, put)) => {
                     self.boards.show(id, put);
@@ -760,8 +760,8 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.drop_dragged_tiles();
-        if self.private {
-            if self.scope == Scope::Boards {
+        if self.saver.private {
+            if self.browser.scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
             self.flush_board(cx);
