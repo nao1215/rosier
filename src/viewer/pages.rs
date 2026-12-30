@@ -10,7 +10,6 @@ use super::decode::decode_pages;
 use super::page_long;
 use crate::app::{PaneMenu, Rosier};
 use crate::media::{Entry, Kind};
-use crate::open_book::OpenBook;
 use crate::pane::{Pane, PaneError};
 use crate::render_images::drop_images;
 
@@ -268,7 +267,7 @@ impl Rosier {
         let shift = self.book_shift(ix);
         move |k| match &p.book {
             // One looked at though it is skipped has no page to pair with.
-            Some(book) => book.is_wide(k) || set_alone(book, k, shift) || book.peeked() == Some(book.own_page(k)),
+            Some(book) => book.stands_alone(k, shift),
             None => p.items.get(k).and_then(|&i| self.lib.entries.get(i)).is_none_or(|e| e.kind != Kind::Image),
         }
     }
@@ -276,7 +275,7 @@ impl Rosier {
     /// The pages set alone in pane `ix`'s book, if set for this very file.
     fn book_shift(&self, ix: usize) -> Option<&crate::library::BookShift> {
         let e = self.lib.entries.get(self.panes[ix].book.as_ref()?.entry)?;
-        self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime, s.mtime_ns) == (e.size, e.mtime, e.mtime_ns))
+        self.lib.shifts.get(&e.path).filter(|s| s.is_for(e))
     }
 
     /// The page of pane `ix`'s book a bookmark goes on, which is the first page
@@ -438,14 +437,10 @@ impl Rosier {
         let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
         let (b, n) = (book.entry, book.own_pages().len());
         let e = &self.lib.entries[b];
-        let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
-        let new = crate::library::BookShift { size, mtime, mtime_ns, ..Default::default() };
-        let was = self.book_shift(ix).cloned().unwrap_or(new);
+        let path = e.path.clone();
+        let was = self.book_shift(ix).cloned().unwrap_or_else(|| crate::library::BookShift::of(e));
         let mut shift = was.clone();
-        if !shift.skipped.remove(&page) {
-            shift.skipped.insert(page);
-        }
-        if shift.skipped.iter().filter(|&&k| k < n).count() >= n {
+        if !shift.toggle_skip(page, n) {
             return;
         }
         self.lib.shifts.set(&path, Some(shift.clone()));
@@ -624,56 +619,10 @@ impl Rosier {
         }
         let (b, n, start) = (book.entry, book.len(), p.page);
         let e = &self.lib.entries[b];
-        let (path, size, mtime, mtime_ns) = (e.path.clone(), e.size, e.mtime, e.mtime_ns);
-        let new = crate::library::BookShift { size, mtime, mtime_ns, ..Default::default() };
-        let was = self.book_shift(ix).cloned().unwrap_or(new);
+        let path = e.path.clone();
+        let was = self.book_shift(ix).cloned().unwrap_or_else(|| crate::library::BookShift::of(e));
         let mut shift = was.clone();
-        let shown = {
-            let alone = self.alone(ix);
-            layout.shown_pages(start, n, &alone)
-        };
-        // On a page alone (the cover, a wide page) the first pair after it
-        // is the one that moves.
-        let mut page = start;
-        if shown.len() == 1 && (book.is_wide(start) || !set_alone(book, start, Some(&shift))) {
-            let alone = self.alone(ix);
-            page = start + 1;
-            while page < n && layout.shown_pages(page, n, &alone).len() < 2 {
-                page += 1;
-            }
-        }
-        if page >= n {
-            return;
-        }
-        // Kept in the book's own page numbers.
-        let half = |k: usize| book.half(k).is_some();
-        let own = |k: usize| book.own_page(k);
-        let (at, page) = (page, own(page));
-        let says = &book.says().alone;
-        // Those of the pair on screen that the book has alone, by their place.
-        let pair = if shown.len() == 2 { shown } else { Vec::new() };
-        let paired: Vec<usize> = pair.into_iter().filter(|&k| !half(k) && shift.paired.contains(&own(k))).collect();
-        let mut on = start;
-        if let Some(&first) = paired.first() {
-            for k in paired {
-                shift.paired.remove(&own(k));
-            }
-            // Pressed again, it pairs that page once more.
-            on = first;
-        } else if !half(at) && says.contains(&page) {
-            shift.pages.remove(&page);
-            shift.paired.insert(page);
-            // The next may stand alone too, with none before it to pair with.
-            let next = at + 1;
-            if next < n && !half(next) && says.contains(&own(next)) && !shift.pages.contains(&own(next)) {
-                let alone = |k: usize| book.is_wide(k) || set_alone(book, k, Some(&shift));
-                if layout.view_start_in(at, &alone) == at && layout.view_in(at, n, &alone).len() == 1 {
-                    shift.paired.insert(own(next));
-                }
-            }
-        } else if !shift.pages.remove(&page) {
-            shift.pages.insert(page);
-        }
+        let Some(on) = book.move_pairs(layout, start, &mut shift) else { return };
         self.panes[ix].page = on;
         self.lib.shifts.set(&path, Some(shift.clone()));
         // Every pane on this book: the view now holding the page it showed.
@@ -1004,15 +953,4 @@ impl Rosier {
         };
         self.set_layout(ix, next, cx);
     }
-}
-
-/// Whether page `k` of `book` stands alone, as the book says or the user set it
-/// (`shift`).
-fn set_alone(book: &OpenBook, k: usize, shift: Option<&crate::library::BookShift>) -> bool {
-    let page = book.own_page(k);
-    let set = |pages: fn(&crate::library::BookShift) -> &std::collections::BTreeSet<usize>| {
-        shift.is_some_and(|s| pages(s).contains(&page))
-    };
-    // The halves of a page the book has alone, cut in two, go together.
-    set(|s| &s.pages) || book.half(k).is_none() && book.says().alone.contains(&page) && !set(|s| &s.paired)
 }

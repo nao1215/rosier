@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
+use super::controls::Slider;
 use super::marks::{only_looked_into, plays_listed};
 use super::menus::PaneMenu;
 use super::{Rosier, now_secs};
@@ -59,8 +60,7 @@ impl Rosier {
         }
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
-            let volume = format!("vol-{ix}");
-            self.controls.slider.take_if(|h| h.as_ref() == volume);
+            self.controls.slider.take_if(|held| *held == Slider::Volume(ix));
             self.controls.volume.take_if(|open| *open == ix);
             let of_video = [PaneMenu::More, PaneMenu::Speed, PaneMenu::Tracks];
             self.pane_menu.take_if(|(at, menu)| *at == ix && of_video.contains(menu));

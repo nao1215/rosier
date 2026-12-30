@@ -3,6 +3,7 @@ use super::places::set_shift;
 use super::removal::{give_numbers_again, set_private};
 use super::scan::sync_source_with;
 use super::*;
+use crate::page_shift::BookShift;
 use crate::test_dir::TempDir;
 
 /// The bytes older versions wrote for a Windows path, half a surrogate

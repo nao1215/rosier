@@ -37,8 +37,8 @@ pub use learned::{
 #[cfg(test)]
 pub use places::set_shift;
 pub use places::{
-    BookShift, Watch, bookmarks, change_shift, crops, heat, layouts, loops, recent, set_bookmark, set_crop, set_heat,
-    set_layout, set_loop, set_position, set_recent, set_turn, set_unfinished, shifts, turns, watch,
+    Watch, bookmarks, change_shift, crops, heat, layouts, loops, recent, set_bookmark, set_crop, set_heat, set_layout,
+    set_loop, set_position, set_recent, set_turn, set_unfinished, shifts, turns, watch,
 };
 
 pub use marks::{

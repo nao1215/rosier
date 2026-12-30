@@ -349,7 +349,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
         r.controls.volume = Some(0);
-        r.controls.slider = Some("vol-0".into());
+        r.controls.slider = Some(crate::app::Slider::Volume(0));
         cx.notify();
     };
     let (off, further) = (point(px(200.0), px(200.0)), point(px(210.0), px(210.0)));
@@ -357,7 +357,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_up(off, gpui::MouseButton::Left, Modifiers::none());
-    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider), None);
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
     assert_eq!(h.read(|r| r.controls.volume), Some(0), "late from the drag");
     h.update(|r, _| r.controls.let_go_at = r.controls.let_go_at.map(|t| t - Duration::from_secs(1)));
@@ -367,7 +367,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
-    assert_eq!(h.read(|r| (r.controls.volume, r.controls.slider.clone())), (Some(0), None));
+    assert_eq!(h.read(|r| (r.controls.volume, r.controls.slider)), (Some(0), None));
 }
 
 /// The screenshot tests' rest file takes the controls down at once, as
@@ -1188,7 +1188,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.pane_menu = Some((0, PaneMenu::More));
         r.controls.volume = Some(0);
-        r.controls.slider = Some("vol-0".into());
+        r.controls.slider = Some(crate::app::Slider::Volume(0));
         let playing = r.panes[0].generation;
         r.on_video(playing, crate::video::Msg::Ended, cx);
         assert!(r.pane_menu.is_none() && r.controls.volume.is_none() && r.controls.slider.is_none());

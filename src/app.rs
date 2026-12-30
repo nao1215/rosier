@@ -57,6 +57,7 @@ use given::Opening;
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
 
+pub(crate) use controls::Slider;
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
 
@@ -1009,7 +1010,7 @@ const BLUR_STEP: Duration = Duration::from_millis(120);
 impl Rosier {
     /// Has the thumbnails blurred as the settings say.
     fn blur_thumbs(&mut self, cx: &mut Context<Self>) {
-        let dragged = self.controls.slider.as_ref().is_some_and(|h| h.as_ref() == crate::ui_settings::BLUR_SLIDER);
+        let dragged = self.controls.slider == Some(Slider::Blur);
         if dragged && self.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP) {
             return;
         }

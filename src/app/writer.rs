@@ -186,7 +186,7 @@ fn passes(e: &anyhow::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::BookShift;
+    use crate::page_shift::BookShift;
     use crate::test_dir::TempDir;
 
     /// A view that is saved does not hide that what lies on the board was not.

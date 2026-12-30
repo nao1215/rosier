@@ -7,6 +7,7 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
 use super::{blob_path, path_blob};
+use crate::page_shift::BookShift;
 
 /// Where the user is in a video or a book.
 ///
@@ -210,24 +211,6 @@ pub fn set_bookmark(conn: &Connection, path: &Path, page: usize, on: bool) -> Re
         conn.execute("DELETE FROM bookmark WHERE path = ?1 AND page = ?2", params![path_blob(path), page as i64])?;
     }
     Ok(())
-}
-
-/// Pages of a book the user set alone in a spread.
-///
-/// The pairs after each one move by a page, for a book whose pairs came out of
-/// step, as after a missing or doubled page. They hold only for the file of
-/// this size and modification time, because another file under that name has
-/// other pages.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BookShift {
-    pub size: u64,
-    pub mtime: u64,
-    pub mtime_ns: u32,
-    pub pages: std::collections::BTreeSet<usize>,
-    /// Pages the book has alone that the user paired.
-    pub paired: std::collections::BTreeSet<usize>,
-    /// Pages left out when turning pages.
-    pub skipped: std::collections::BTreeSet<usize>,
 }
 
 /// The pages each book has set alone, with the size and modification time

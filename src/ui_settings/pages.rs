@@ -4,6 +4,7 @@ use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::{drawing, drawn_row, group, heading, moving, row};
 use crate::app::Rosier;
+use crate::app::Slider;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::media::Kind;
@@ -39,9 +40,6 @@ const SAMPLE: (f32, f32) = (90.0, 56.0);
 const SWITCH_W: f32 = 38.0;
 /// How long their sliders are.
 const SIZE_W: f32 = 110.0;
-/// The slider of the blur's strength.
-pub(crate) const BLUR_SLIDER: &str = "blur-strength";
-
 /// The picture of the drawings as it is when it was small and is enlarged.
 pub(super) fn soft_sample() -> Option<crate::pixels::Bgra> {
     let whole = crate::lock::builtin_small(crate::prefs::Background::Mist)?;
@@ -266,7 +264,7 @@ impl Rosier {
         let sample = self.sample(div().absolute().size_full().children(strip));
         let at = f64::from(self.settings.filmstrip_size) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.filmstrip_size = (f * 100.0).round() as u8;
-        let slider = self.slider("filmstrip-size".into(), at, cx, set);
+        let slider = self.slider(Slider::FilmstripSize, at, cx, set);
         // Its place stays while it is off.
         let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
         let switch = self.switch("settings-filmstrip", on, cx, |this, _| this.settings.filmstrip ^= true);
@@ -292,7 +290,7 @@ impl Rosier {
         let sample = self.sample(glass);
         let at = f64::from(self.settings.magnifier) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
-        let slider = self.slider("magnifier-size".into(), at, cx, set);
+        let slider = self.slider(Slider::MagnifierSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
         // Under those of the filmstrip, which has a switch after them.
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
@@ -517,7 +515,7 @@ impl Rosier {
     fn blur_slider(&self, cx: &mut Context<Self>) -> Div {
         let at = f64::from(self.settings.blur_strength) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.blur_strength = (f * 100.0).round() as u8;
-        let slider = self.slider(BLUR_SLIDER.into(), at, cx, set);
+        let slider = self.slider(Slider::Blur, at, cx, set);
         div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
     }
 

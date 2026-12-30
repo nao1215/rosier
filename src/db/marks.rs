@@ -255,6 +255,12 @@ pub fn set_hidden_item(conn: &Connection, item_id: i64, hidden: bool) -> Result<
 }
 
 impl Marked {
+    /// The files `ids`, for the tests.
+    #[cfg(test)]
+    pub fn of(ids: &[i64]) -> Self {
+        Self { ids: ids.iter().copied().collect(), paths: HashSet::new() }
+    }
+
     pub fn has(&self, e: &Entry) -> bool {
         self.ids.contains(&e.id) || self.paths.contains(&e.path)
     }

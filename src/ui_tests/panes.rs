@@ -587,7 +587,7 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.controls.slider = Some("seek-1".into());
+        r.controls.slider = Some(crate::app::Slider::Seek(1));
         r.set_split(1, cx);
         r.seek_pane(1, 0.5);
         r.seek_pane_by(1, 5.0);

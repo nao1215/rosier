@@ -7,8 +7,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::book::Says;
+use crate::book::{Layout, Says};
 use crate::contents::Chapter;
+use crate::page_shift::BookShift;
 
 #[derive(Clone, Debug)]
 pub struct OpenBook {
@@ -204,6 +205,74 @@ impl OpenBook {
     }
 }
 
+impl OpenBook {
+    /// Whether page `k` stands alone, as the book says or the user set it (`shift`).
+    fn is_alone(&self, k: usize, shift: Option<&BookShift>) -> bool {
+        let page = self.own_page(k);
+        let set = |pages: fn(&BookShift) -> &BTreeSet<usize>| shift.is_some_and(|s| pages(s).contains(&page));
+        // The halves of a page the book has alone, cut in two, go together.
+        set(|s| &s.pages) || self.half(k).is_none() && self.says().alone.contains(&page) && !set(|s| &s.paired)
+    }
+
+    /// The same, or it is wide, or looked at though it is skipped, which has no page to pair with.
+    pub fn stands_alone(&self, k: usize, shift: Option<&BookShift>) -> bool {
+        self.is_wide(k) || self.is_alone(k, shift) || self.peeked() == Some(self.own_page(k))
+    }
+
+    /// Moves the pairs from the view at `start` on by a page, in `shift`.
+    ///
+    /// Its first page is set alone, or, already alone (the cover, a wide page),
+    /// the page after it. Done again on a page set alone, the page pairs
+    /// again. Returns the page to show, or None when no pair is left to move.
+    pub fn move_pairs(&self, layout: Layout, start: usize, shift: &mut BookShift) -> Option<usize> {
+        let n = self.len();
+        let shown = layout.shown_pages(start, n, &|k| self.stands_alone(k, Some(shift)));
+        // On a page alone (the cover, a wide page) the first pair after it
+        // is the one that moves.
+        let mut page = start;
+        if shown.len() == 1 && (self.is_wide(start) || !self.is_alone(start, Some(shift))) {
+            let alone = |k: usize| self.stands_alone(k, Some(shift));
+            page = start + 1;
+            while page < n && layout.shown_pages(page, n, &alone).len() < 2 {
+                page += 1;
+            }
+        }
+        if page >= n {
+            return None;
+        }
+        // Kept in the book's own page numbers.
+        let half = |k: usize| self.half(k).is_some();
+        let own = |k: usize| self.own_page(k);
+        let (at, page) = (page, own(page));
+        let says = &self.says().alone;
+        // Those of the pair on screen that the book has alone, by their place.
+        let pair = if shown.len() == 2 { shown } else { Vec::new() };
+        let paired: Vec<usize> = pair.into_iter().filter(|&k| !half(k) && shift.paired.contains(&own(k))).collect();
+        let mut on = start;
+        if let Some(&first) = paired.first() {
+            for k in paired {
+                shift.paired.remove(&own(k));
+            }
+            // Pressed again, it pairs that page once more.
+            on = first;
+        } else if !half(at) && says.contains(&page) {
+            shift.pages.remove(&page);
+            shift.paired.insert(page);
+            // The next may stand alone too, with none before it to pair with.
+            let next = at + 1;
+            if next < n && !half(next) && says.contains(&own(next)) && !shift.pages.contains(&own(next)) {
+                let alone = |k: usize| self.is_wide(k) || self.is_alone(k, Some(shift));
+                if layout.view_start_in(at, &alone) == at && layout.view_in(at, n, &alone).len() == 1 {
+                    shift.paired.insert(own(next));
+                }
+            }
+        } else if !shift.pages.remove(&page) {
+            shift.pages.insert(page);
+        }
+        Some(on)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +328,13 @@ mod tests {
         b.peek(None);
         b.cut(false, false, &[0, 1, 2, 3].into());
         assert_eq!((b.len(), b.place_of(2)), (4, 2));
+    }
+
+    #[test]
+    fn no_pair_is_moved_past_the_last_page() {
+        let spread = Layout { spread: true, cover: true, ..Default::default() };
+        let mut shift = BookShift::default();
+        assert_eq!(book(&[false, true]).move_pairs(spread, 1, &mut shift), None);
+        assert_eq!(shift, BookShift::default());
     }
 }
