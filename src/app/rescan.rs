@@ -221,9 +221,58 @@ impl Rosier {
         .detach();
     }
 
+    /// Shows the files a read of the folders listed, unless a later one has to.
+    /// `same_sources` says that the library has the folders it read.
+    fn take_index(
+        &mut self,
+        index: Option<(Index, db::Stamp, Vec<PathBuf>)>,
+        before: &Before,
+        same_sources: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Before { sources, looked, excluded } = before;
+        // A file was opened from outside while the read ran. This
+        // list lacks its folder, and the next one has it. Or a folder was hidden or
+        // shown again.
+        if !looked.covers(&self.looked) || *excluded != self.lib.excluded {
+            self.index.stale = true;
+            self.index.again = true;
+        } else if let Some((index, stamp, hidden)) = index {
+            if self.index.again && !same_sources {
+                self.index.stale = true;
+            } else {
+                self.index.stale = false;
+                self.index.stamp = Some(stamp);
+                self.looked = self.looked.without_held(sources, &hidden);
+                let index = |lib: &mut crate::library::Library| {
+                    // One renamed in case only has another path now.
+                    lib.excluded = hidden;
+                    lib.set_index(index);
+                };
+                // Those of a folder added since that were looked at before.
+                let early = self.marks_on_looked_at();
+                self.replace_library(index, cx);
+                self.mark_again(early, cx);
+            }
+        }
+    }
+
+    /// Reads the details in an open info panel again when their file was edited.
+    fn read_info_of_edited(&mut self, changed: &[i64], cx: &mut Context<Self>) {
+        let edited = |i: usize| self.lib.entries.get(i).is_some_and(|e| changed.contains(&e.id));
+        let stale: Vec<usize> =
+            (0..self.panes.len()).filter(|&ix| self.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i))).collect();
+        for ix in stale {
+            self.panes[ix].info = None;
+            if self.show_info {
+                self.read_info(ix, cx);
+            }
+        }
+    }
+
     /// Takes in what a read of the folders found.
     fn show_read_back(&mut self, back: ReadBack, before: &Before, cx: &mut Context<Self>) {
-        let Before { sources, looked, excluded } = before;
+        let sources = &before.sources;
         let ReadBack { mut total, index, issues, other_sources, failed } = back;
         if !total.changed_ids.is_empty() {
             log::info!("rescan: {} file(s) changed", total.changed_ids.len());
@@ -291,41 +340,8 @@ impl Rosier {
         // another queued: in a library files keep coming
         // into, every scan has the next one queued.
         let same_sources = same_sources(&self.lib.sources, sources);
-        // A file was opened from outside while self ran. This
-        // list lacks its folder, and the next one has it. Or a folder was hidden or
-        // shown again.
-        if !looked.covers(&self.looked) || *excluded != self.lib.excluded {
-            self.index.stale = true;
-            self.index.again = true;
-        } else if let Some((index, stamp, hidden)) = index {
-            if self.index.again && !same_sources {
-                self.index.stale = true;
-            } else {
-                self.index.stale = false;
-                self.index.stamp = Some(stamp);
-                self.looked = self.looked.without_held(sources, &hidden);
-                let index = |lib: &mut crate::library::Library| {
-                    // One renamed in case only has another path now.
-                    lib.excluded = hidden;
-                    lib.set_index(index);
-                };
-                // Those of a folder added since that were looked at before.
-                let early = self.marks_on_looked_at();
-                self.replace_library(index, cx);
-                self.mark_again(early, cx);
-            }
-        }
-        // An open info panel shows an edited file's details
-        // anew (they may have been what changed), of the file as the list has it now.
-        let edited = |i: usize| self.lib.entries.get(i).is_some_and(|e| total.changed_ids.contains(&e.id));
-        let stale: Vec<usize> =
-            (0..self.panes.len()).filter(|&ix| self.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i))).collect();
-        for ix in stale {
-            self.panes[ix].info = None;
-            if self.show_info {
-                self.read_info(ix, cx);
-            }
-        }
+        self.take_index(index, before, same_sources, cx);
+        self.read_info_of_edited(&total.changed_ids, cx);
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();

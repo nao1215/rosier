@@ -365,6 +365,44 @@ impl Rosier {
             && !self.compared(ix).is_some_and(|c| c.alone)
     }
 
+    /// Lets go of the pages of pane `ix`'s column that were written over since `old`, so that
+    /// they are read again.
+    fn drop_rewritten_pages(&mut self, ix: usize, old: &[Entry], cx: &mut Context<Self>) {
+        let p = &mut self.panes[ix];
+        let rewritten = |path: &Path| {
+            let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
+            was.is_some_and(|i| self.lib.rewritten(&old[i]))
+        };
+        let pages: Vec<_> = p.column.pages.extract_if(.., |s| rewritten(&s.path)).collect();
+        p.column.failed.retain(|path| !rewritten(path));
+        for page in pages {
+            // Of another shape now, its row is seen from the top.
+            let beside = usize::from(p.layout.is_some_and(|l| l.spread));
+            let mut row = p.items.iter().skip(p.pos).take(1 + beside);
+            if row.any(|&i| self.lib.entries[i].path == page.path) {
+                p.column.scroll = 0.0;
+            }
+            p.column.aspects.remove(&page.path);
+            drop_images(vec![page.image], cx);
+        }
+    }
+
+    /// Closes the book in pane `ix`, which was written over, to open it again at the same page.
+    fn open_book_again(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let place = self.panes[ix].resumed.then(|| self.place_shown(ix)).flatten();
+        let p = &mut self.panes[ix];
+        p.close_book();
+        if place.is_some() {
+            p.back_at = place;
+            p.page = 0;
+        }
+        // What a column had of its pages. Their shapes stay until the
+        // new ones are read, for the place to be found again.
+        let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
+        let pages = p.column.pages.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
+        drop_images(pages, cx);
+    }
+
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
     fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
@@ -404,24 +442,8 @@ impl Rosier {
             was.path.clone_from(&now.path);
         }
         self.follow_a_growing_file(ix, cx);
+        self.drop_rewritten_pages(ix, old, cx);
         let p = &mut self.panes[ix];
-        // Pages of a column that were written over are read again.
-        let rewritten = |path: &Path| {
-            let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
-            was.is_some_and(|i| self.lib.rewritten(&old[i]))
-        };
-        let pages: Vec<_> = p.column.pages.extract_if(.., |s| rewritten(&s.path)).collect();
-        p.column.failed.retain(|path| !rewritten(path));
-        for page in pages {
-            // Of another shape now, its row is seen from the top.
-            let beside = usize::from(p.layout.is_some_and(|l| l.spread));
-            let mut row = p.items.iter().skip(p.pos).take(1 + beside);
-            if row.any(|&i| self.lib.entries[i].path == page.path) {
-                p.column.scroll = 0.0;
-            }
-            p.column.aspects.remove(&page.path);
-            drop_images(vec![page.image], cx);
-        }
         p.shown = p.shown.and_then(|i| self.lib.moved(old, i));
         // Its full-size picture too: decoded again, it took a second and
         // hundreds of MB beside the one it had.
@@ -456,18 +478,7 @@ impl Rosier {
             now.path == was.path && !now.same_version(&was)
         });
         if book_again {
-            let place = self.panes[ix].resumed.then(|| self.place_shown(ix)).flatten();
-            let p = &mut self.panes[ix];
-            p.close_book();
-            if place.is_some() {
-                p.back_at = place;
-                p.page = 0;
-            }
-            // What a column had of its pages. Their shapes stay until the
-            // new ones are read, for the place to be found again.
-            let was = p.current().and_then(|i| self.lib.path(i)).map_or_default(PathBuf::from);
-            let pages = p.column.pages.extract_if(.., |s| s.path.starts_with(&was)).map(|s| s.image).collect();
-            drop_images(pages, cx);
+            self.open_book_again(ix, cx);
         }
         // The second of two side by side went, moved or was written over.
         let pair_changed = pair.is_some() && self.pair_versions(ix) != pair;
