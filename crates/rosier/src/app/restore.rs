@@ -13,7 +13,7 @@ use crate::jobs;
 use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
 use crate::prefs::ScenesOf;
-use crate::session::{BoardSide, PaneState, Session};
+use crate::session::{PaneState, Session};
 
 impl Rosier {
     /// What to remember of this run (see `session`).
@@ -39,6 +39,7 @@ impl Rosier {
             .collect();
         let scope = self.saver.public_scope().unwrap_or(&self.browser.scope);
         let private = matches!(scope, Scope::Folder(d) if self.in_private_source(d));
+        let (board, board_side) = self.board_places();
         Session {
             scope: if private { Scope::All } else { scope.clone() },
             kind: self.browser.kind,
@@ -59,15 +60,8 @@ impl Rosier {
             split: self.viewer.panes.len(),
             split_side: self.viewer.split_side,
             in_player: self.screen == Screen::Split,
-            board: self.boards.place.filter(|_| self.board_shown()).map(|b| {
-                let whole = |p: gpui::Pixels| f32::from(p).round() as i32;
-                [whole(b.origin.x), whole(b.origin.y), whole(b.size.width), whole(b.size.height)]
-            }),
-            board_side: BoardSide {
-                apart: self.boards.apart,
-                open: self.board_docked(),
-                width: self.boards.dock_w.round() as i32,
-            },
+            board,
+            board_side,
             focused: self.viewer.focused,
             panes,
         }
@@ -153,12 +147,12 @@ impl Rosier {
             let was = self.saver.last_session(self.session());
             (now.board, now.board_side) = (was.board, was.board_side);
         }
-        if let Some(at) = self.boards.waits {
+        if let Some(at) = self.boards.waits_for_next_start() {
             (now.board, now.board_side.apart) = (Some(at), true);
         }
         // While pictures of the board have the panes, what was there before is what
         // comes back.
-        if self.boards.before.is_some() {
+        if self.boards.lent_panes().is_some() {
             let was = self.saver.last_session(self.session());
             (now.panes, now.split, now.split_side) = (was.panes, was.split, was.split_side);
             (now.focused, now.in_player) = (was.focused, was.in_player);
@@ -216,7 +210,7 @@ impl Rosier {
             self.browser.list(Scope::All);
         }
         self.tell_memory();
-        (self.boards.apart, self.boards.dock_w) = (s.board_side.apart, s.board_side.width as f32);
+        self.boards.restore(&s.board_side);
     }
 
     /// Puts the last session's panes back once the library is read, each on the

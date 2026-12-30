@@ -1,21 +1,26 @@
 //! The board's window (#456). Pictures lie on it wherever the user put them, each at
 //! its own size.
 //!
-//! What is on the board belongs to `Rosier` (`app::boards`), and this window draws it
+//! What is on the board belongs to `Rosier` (`boards`), and this window draws it
 //! and hands on what is done to it. All of it works with the tip of a pen alone, so
 //! everything that has a key has a button too.
 
 mod bars;
-pub(crate) use items::{note_says, sticky};
+mod dock;
+use items::{note_says, sticky};
+pub(crate) use tile::{TileDrag, TileGhost};
 mod items;
 mod keys;
+mod list;
 mod pointer;
+mod tile;
 mod window;
 mod writing;
 
 pub use window::open;
 
 use pointer::watch_pointer;
+use tile::ghost;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -28,9 +33,9 @@ use gpui::{
 };
 
 use crate::app::Rosier;
-use crate::app::boards::{Boards, Draft, Shows};
 use crate::assets::Icon;
 use crate::board::{CLEAR, Corner, Item, Rect, Source, View};
+use crate::boards::{Boards, Draft, Shows};
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::search::{SearchEvent, SearchInput};
@@ -68,64 +73,6 @@ const CORNERS: [Corner; 4] = [
     Corner { right: false, bottom: true },
     Corner { right: true, bottom: true },
 ];
-
-/// A tile of the library on its way to the board.
-pub struct TileDrag {
-    /// The one held. Those picked with it are in `Boards::dragged`.
-    pub own: std::path::PathBuf,
-}
-
-/// The picture of the tile under the pointer as it is dragged.
-pub struct TileGhost {
-    pub image: Option<Arc<gpui::RenderImage>>,
-    /// How many are dragged with it.
-    pub many: usize,
-    /// The window it is dragged in. gpui draws it in every one.
-    pub of: gpui::WindowId,
-    pub rosier: gpui::WeakEntity<Rosier>,
-}
-
-/// `image`, as large as it is under the pointer, with how `many` it stands for.
-fn ghost(image: Option<&Arc<gpui::RenderImage>>, many: usize) -> Div {
-    const LONG: f32 = 132.0;
-    let (w, h) = image.map_or((LONG, LONG), |i| crate::render_images::size_of(i));
-    let by = LONG / w.max(h).max(1.0);
-    let (w, h) = (w * by, h * by);
-    div()
-        .w(px(w))
-        .h(px(h))
-        .opacity(0.85)
-        .shadow_lg()
-        .bg(theme::raised())
-        .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0), false)))
-        .when(many > 1, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top(px(-8.0))
-                    .right(px(-8.0))
-                    .px_2()
-                    .rounded_full()
-                    .bg(theme::media_accent())
-                    .text_sm()
-                    .text_color(gpui::white())
-                    .child(many.to_string()),
-            )
-        })
-}
-
-impl Render for TileGhost {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // gpui goes on drawing it over all else until the button is let go of, also over the
-        // lock (see `drop_dragged_tiles`).
-        let dragged = self.rosier.read_with(cx, |r, _| r.boards.dragged.is_some()).unwrap_or(false);
-        if dragged && window.window_handle().window_id() == self.of {
-            ghost(self.image.as_ref(), self.many)
-        } else {
-            div()
-        }
-    }
-}
 
 /// What the pressed pointer does.
 #[derive(Clone, Debug)]
@@ -279,7 +226,7 @@ impl BoardView {
             if this.says.take_if(|(_, at)| at.elapsed() >= awake_for()).is_some() || sleeps {
                 cx.notify();
             }
-            if this.rosier.update(cx, |r, _| r.look_if_boards_are_saved()) {
+            if this.rosier.update(cx, |r, _| r.boards.look_if_boards_are_saved()) {
                 cx.notify();
             }
             // Where it is looked at from is kept soon after it moved.
@@ -441,7 +388,7 @@ impl BoardView {
         self.rosier.update(cx, |r, cx| {
             let around = r.boards.board.bounds(None).unwrap_or((0.0, 0.0, plane.0, plane.1));
             r.boards.board.view.show(around, plane);
-            r.board_view_moved(cx);
+            r.boards.board_view_moved(cx);
         });
     }
 
@@ -590,7 +537,7 @@ impl BoardView {
         });
         // Another view of the board may have its list open.
         if !self.menu && std::mem::take(&mut self.had_menu) {
-            self.rosier.update(cx, |r, cx| r.drop_tiny_boards(cx));
+            self.rosier.update(cx, |r, cx| r.boards.drop_tiny_boards(cx));
         }
         self.had_menu |= self.menu;
         let b = &self.rosier.read(cx).boards;

@@ -61,7 +61,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
             }
             if rest.exists() {
                 let _ = std::fs::remove_file(&rest);
-                let Ok(()) = view.update(cx, |r, cx| r.rest_pointer(cx)) else { return };
+                let Ok(()) = view.update(cx, |r, cx| r.viewer.rest_pointer(cx)) else { return };
                 // Written on the next pass, after the frame without them.
                 last.set(None);
                 continue;

@@ -262,7 +262,7 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
     check(cx, "board", |h, dir| {
         let all = ["a.jpg", "c.jpg"].map(|n| dir.join(n));
         h.update(|r, cx| r.drop_tiles(&all, None, cx));
-        assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+        assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     });
 }
 

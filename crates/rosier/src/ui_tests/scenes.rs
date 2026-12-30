@@ -395,7 +395,7 @@ fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
     };
     let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     let other = first.iter().find(|t| !t.1).unwrap().0;
-    h.update(|r, cx| r.set_track(0, rosier_media::mpv::TrackKind::Audio, Some(other), cx));
+    h.update(|r, cx| r.viewer.set_track(0, rosier_media::mpv::TrackKind::Audio, Some(other), cx));
     h.keys("pagedown");
     let then = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     assert!(then.contains(&(other, true)), "{then:?}");

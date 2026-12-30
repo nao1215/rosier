@@ -6,6 +6,7 @@ mod assets;
 mod bench;
 mod board;
 mod board_files;
+mod boards;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod color_scheme;
@@ -66,8 +67,6 @@ mod thumbpool;
 mod turns;
 mod ui;
 mod ui_app_menu;
-mod ui_board;
-mod ui_board_list;
 mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;

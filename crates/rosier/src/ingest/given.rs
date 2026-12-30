@@ -91,7 +91,7 @@ impl Rosier {
         if let Some(s) = self.ingest.restore.take() {
             // The board's window would lie over the file that was asked for. It waits for
             // the next start, and the board beside the library comes with that.
-            (self.boards.waits, self.boards.dock_waits) = (s.board, s.board_side.open && !s.board_side.apart);
+            self.boards.wait(s.board, &s.board_side);
             self.viewer.not_back = self.viewer.panes_before.keys().copied().collect();
         }
     }

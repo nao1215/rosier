@@ -188,7 +188,7 @@ impl BoardView {
                     self.rosier.update(cx, |r, cx| {
                         let v = &mut r.boards.board.view;
                         (v.x, v.y) = (v.x - by.0 / v.zoom, v.y - by.1 / v.zoom);
-                        r.board_view_moved(cx);
+                        r.boards.board_view_moved(cx);
                     });
                 }
             }
@@ -269,7 +269,7 @@ impl BoardView {
         self.rosier.update(cx, |r, cx| {
             if r.boards.looking.is_none() {
                 r.boards.board.view.zoom_at(at, by);
-                r.board_view_moved(cx);
+                r.boards.board_view_moved(cx);
             }
         });
     }

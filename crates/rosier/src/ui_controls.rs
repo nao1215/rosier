@@ -627,7 +627,7 @@ impl Rosier {
         if !is_video {
             v.push(
                 tb("top-lock".into(), Icon::Lock, pane.lock_view, "help.lockview")
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_lock_view(ix, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_lock_view(ix, cx)))
                     .into_any_element(),
             );
             let on = pane.layout.is_some() || self.shell.menu_of(ix, PaneMenu::Book);

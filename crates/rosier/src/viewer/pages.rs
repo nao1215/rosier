@@ -35,7 +35,7 @@ impl Rosier {
             self.keep_strip_within(ix, cx);
             return true;
         }
-        self.clear_strip(ix, cx);
+        self.viewer.clear_strip(ix, cx);
         let Some((pages, rtl)) = self.book_view(ix) else { return false };
         let long = page_long(&self.viewer.panes[ix], pages.len());
         self.viewer.panes[ix].forget_shown();

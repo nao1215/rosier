@@ -7,6 +7,24 @@ use gpui::Context;
 use super::Rosier;
 use rosier_media::media::Kind;
 
+impl crate::app::Viewer {
+    /// Shows or hides the clipping overlay in every pane (O).
+    pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Rosier>) {
+        self.show_clipping = !self.show_clipping;
+        // Off, the overlays go: each is as large as the picture.
+        if !self.show_clipping {
+            for p in &mut self.panes {
+                if let Some(t) = p.tones.as_mut() {
+                    t.masked = false;
+                    let mask = t.mask.take();
+                    crate::render_images::clear_image(mask, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Opens or closes the info panel in every pane (I).
     pub(crate) fn toggle_info(&mut self, cx: &mut Context<Self>) {
@@ -22,22 +40,6 @@ impl Rosier {
     /// Opens or closes the histogram in the info panel, for every picture.
     pub(crate) fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
         self.settings.histogram = !self.settings.histogram;
-        cx.notify();
-    }
-
-    /// Shows or hides the clipping overlay in every pane (O).
-    pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Self>) {
-        self.viewer.show_clipping = !self.viewer.show_clipping;
-        // Off, the overlays go: each is as large as the picture.
-        if !self.viewer.show_clipping {
-            for p in &mut self.viewer.panes {
-                if let Some(t) = p.tones.as_mut() {
-                    t.masked = false;
-                    let mask = t.mask.take();
-                    crate::render_images::clear_image(mask, cx);
-                }
-            }
-        }
         cx.notify();
     }
 

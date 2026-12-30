@@ -33,8 +33,8 @@ fn empty_picture(light: bool) -> Option<Arc<gpui::RenderImage>> {
         image.pixels_mut().for_each(|p| p.0.swap(0, 2));
         Some(Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image)])))
     }
-    static DARK: Drawn = LazyLock::new(|| read(include_bytes!("../../assets/board/empty-dark.webp")));
-    static LIGHT: Drawn = LazyLock::new(|| read(include_bytes!("../../assets/board/empty-light.webp")));
+    static DARK: Drawn = LazyLock::new(|| read(include_bytes!("../../../assets/board/empty-dark.webp")));
+    static LIGHT: Drawn = LazyLock::new(|| read(include_bytes!("../../../assets/board/empty-light.webp")));
     if light { LIGHT.clone() } else { DARK.clone() }
 }
 
@@ -170,7 +170,7 @@ impl BoardView {
         // A file hidden from the library, or in a folder that is, leaves its place
         // blank.
         let hidden = b.blank.contains(&id);
-        let play = r.board_play(id).filter(|_| !hidden);
+        let play = r.boards.board_play(id).filter(|_| !hidden);
         let image = play
             .and_then(|p| p.frame.as_ref().map(|f| (f, p.turn)))
             .or(known.and_then(|p| p.image.as_ref().map(|f| (f, p.turn))));
@@ -192,7 +192,7 @@ impl BoardView {
                 .child(inside)
                 .into_any_element(),
         ];
-        if w > 60.0 && h > 40.0 && !hidden && r.is_video_on_board(i) {
+        if w > 60.0 && h > 40.0 && !hidden && r.boards.is_video_on_board(i) {
             out.extend(self.play_buttons(id, (x, y, w, h), cx));
         }
         if !hidden && w > 90.0 && h > 60.0 {
@@ -258,7 +258,7 @@ impl BoardView {
     /// The button that plays video `id`, which lies at `r` of the window. While it plays,
     /// those to pause it and for its sound show under the pointer.
     fn play_buttons(&self, id: u64, (x, y, w, h): Rect, cx: &Context<Self>) -> Vec<AnyElement> {
-        let play = self.rosier.read(cx).board_play(id);
+        let play = self.rosier.read(cx).boards.board_play(id);
         // One that another picture lies over would take the press from that.
         let covered = |r: Rect| self.covered(id, r, cx);
         let round = |name: &str, side: f32, ic: Icon| {
@@ -304,7 +304,7 @@ impl BoardView {
                 .top(px(y + h - 36.0))
                 .floats_as(move || format!("board-sound-{id}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.sound_on_board(id, cx));
+                    this.rosier.update(cx, |r, cx| r.boards.sound_on_board(id, cx));
                 }))
                 .into_any_element(),
         ]
@@ -451,7 +451,7 @@ impl BoardView {
             let s = (plane.0 / i.w).min(plane.1 / i.h);
             let (w, h) = (i.w * s, i.h * s);
             let still = b.pictures.get(&id).and_then(|p| p.image.as_ref());
-            let image = r.board_play(id).and_then(|p| p.frame.as_ref()).or(still);
+            let image = r.boards.board_play(id).and_then(|p| p.frame.as_ref()).or(still);
             div()
                 .absolute()
                 .left(px((plane.0 - w) / 2.0))
@@ -506,7 +506,7 @@ impl BoardView {
                         cx,
                     ))
                     .when(r.plays_on_board(id), |d| {
-                        let play = r.board_play(id);
+                        let play = r.boards.board_play(id);
                         let on = play.is_some_and(|p| !p.paused);
                         d.child(self.tool(
                             "board-closer-play",
@@ -524,7 +524,7 @@ impl BoardView {
                                 Some(false),
                                 |this, _, cx| {
                                     if let Some(id) = this.rosier.read(cx).boards.looking {
-                                        this.rosier.update(cx, |r, cx| r.sound_on_board(id, cx));
+                                        this.rosier.update(cx, |r, cx| r.boards.sound_on_board(id, cx));
                                     }
                                 },
                                 cx,

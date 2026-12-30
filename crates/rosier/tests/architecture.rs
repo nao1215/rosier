@@ -20,9 +20,10 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 22] = [
+const SCREEN: [&str; 23] = [
     "src/app.rs",
     "src/assets.rs",
+    "src/boards.rs",
     "src/color_scheme.rs",
     "src/ingest.rs",
     "src/input.rs",
@@ -195,6 +196,20 @@ fn what_draws_does_not_use_the_database() {
     }
 }
 
+/// Nor does what draws a part that keeps its state, its saving and its drawing in one folder.
+#[test]
+fn what_draws_a_part_does_not_use_the_database() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let draws = |file: &&PathBuf| file.strip_prefix(&src).unwrap().with_extension("").iter().any(|c| c == "ui");
+    let files = source_files();
+    let drawing: Vec<_> = files.iter().filter(draws).collect();
+    assert!(drawing.len() > 8);
+    for file in drawing {
+        let text = without_tests(&std::fs::read_to_string(file).unwrap());
+        assert!(!["db::", "rusqlite"].iter().any(|of| text.contains(of)), "{}", file.display());
+    }
+}
+
 #[test]
 fn the_shared_parts_of_the_screen_do_not_depend_on_one_of_it() {
     stays_off("src/ui.rs", &["src/ui_*.rs"]);
@@ -324,7 +339,7 @@ fn shipped_lines() -> Vec<String> {
 
 /// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
 /// when it falls.
-const METHODS_OF_THE_MAIN_OBJECT: usize = 830;
+const METHODS_OF_THE_MAIN_OBJECT: usize = 774;
 
 #[test]
 fn the_main_object_gets_no_more_methods() {
@@ -405,11 +420,11 @@ fn assignments() -> Vec<(PathBuf, String)> {
 /// window that is not there yet, and change no state of rosier.
 const OTHER_WAYS_BACK: [(&str, usize); 6] = [
     ("app/busy.rs", 1),
+    ("boards/ui/window.rs", 1),
     ("color_scheme.rs", 1),
     ("main.rs", 2),
     ("pip.rs", 1),
     ("render_images.rs", 1),
-    ("ui_board/window.rs", 1),
 ];
 
 #[test]

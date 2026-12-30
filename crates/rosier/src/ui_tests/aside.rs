@@ -76,8 +76,8 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     let audio = h.read(|r| ids(r, TrackKind::Audio)).into_iter().find(|id| Some(*id) != before[0]);
     let sub = h.read(|r| ids(r, TrackKind::Sub)).into_iter().find(|id| Some(*id) != before[1]);
     h.update(|r, cx| {
-        r.set_track(1, TrackKind::Audio, audio, cx);
-        r.set_track(1, TrackKind::Sub, sub, cx);
+        r.viewer.set_track(1, TrackKind::Audio, audio, cx);
+        r.viewer.set_track(1, TrackKind::Sub, sub, cx);
         r.viewer.panes[1].ab = Some((5.0, 15.0));
         r.viewer.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
@@ -535,7 +535,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
         audio.next().map(|t| t.id)
     });
     h.update(|r, cx| {
-        r.set_track(1, TrackKind::Audio, audio, cx);
+        r.viewer.set_track(1, TrackKind::Audio, audio, cx);
         r.viewer.panes[1].ab = Some((5.0, 15.0));
         r.viewer.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });

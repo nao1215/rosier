@@ -401,7 +401,7 @@ impl Rosier {
             // from eviction and asked for (the grid starts its frames the same
             // way). Without it, every thumbnail slid past stayed "on screen"
             // for good.
-            self.begin_viewer_thumbs(cx);
+            self.pictures.begin_viewer_thumbs(cx);
             for k in first..=last {
                 let i = self.viewer.panes[ix].items[reel.flip(k)];
                 self.pictures.viewer_saw(i);

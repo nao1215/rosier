@@ -132,8 +132,8 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("info", format!("{} clipping {}", r.viewer.show_info, r.viewer.show_clipping));
         put("in sync", format!("{} settings {}", r.viewer.sync_view, r.viewer.sync_settings));
         put("magnifier", r.viewer.loupe.is_some().to_string());
-        put("board", r.board_open().to_string());
-        put("on the board", r.boards.board.items().len().to_string());
+        put("board", r.boards.board_open().to_string());
+        put("on the board", r.boards.board().items().len().to_string());
         put("little window", (r.viewer.pip.is_some() || r.viewer.pip_opening).to_string());
         put("ratings", r.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
         put("favorites", r.lib.favorites().len().to_string());

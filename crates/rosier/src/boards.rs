@@ -1,5 +1,7 @@
-//! What rosier does with the boards (#456). They are kept here, and `ui_board` is
-//! the window that shows one of them.
+//! What rosier does with the boards (#456). They are kept here, and `ui` is what shows one
+//! of them.
+//!
+//! Nothing outside sees the fields, so what a board is changed by is all in here.
 
 mod collect;
 mod list;
@@ -7,7 +9,10 @@ mod panes;
 mod pictures;
 mod plays;
 mod preview;
+#[cfg(test)]
+mod probe;
 mod put;
+mod ui;
 mod window;
 
 pub(crate) use list::{At, Face};
@@ -22,16 +27,17 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, WindowHandle};
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::jobs;
 use crate::library::{Mark, Marked, Scope};
 use crate::pane::Compared;
 use crate::render_images::{drop_images, render_shown};
-use crate::ui_board::{self, BoardView};
+use crate::saver::Order;
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
+pub(crate) use ui::{BoardView, TileDrag, TileGhost};
 
 /// How long a deleted board can be brought back.
 pub(crate) const REGRET: Duration = Duration::from_secs(8);
@@ -135,38 +141,38 @@ struct Put {
 #[derive(Default)]
 pub(crate) struct Boards {
     /// A window of its own has the board, when it is open and `apart`.
-    pub(crate) window: Option<WindowHandle<BoardView>>,
+    window: Option<WindowHandle<BoardView>>,
     /// The board beside the library, when it is open and not `apart`.
-    pub(crate) dock: Option<Entity<BoardView>>,
-    pub(crate) apart: bool,
+    dock: Option<Entity<BoardView>>,
+    apart: bool,
     /// The window was asked for just now, and takes the keys as it opens. After a start or
     /// the lock it leaves them where they are.
     to_front: bool,
     /// The window is held where it goes back beside the library when it is let go of.
-    pub(crate) homing: bool,
+    homing: bool,
     /// How wide it is there. 0 is as wide as it is at first.
-    pub(crate) dock_w: f32,
+    dock_w: f32,
     /// How wide it is drawn now, and where a drag of its edge began, with the width.
-    pub(crate) dock_shown: f32,
-    pub(crate) dock_drag: Option<(f32, f32)>,
+    dock_shown: f32,
+    dock_drag: Option<(f32, f32)>,
     /// The tiles that are dragged and the picture of the one held, to be put on the board
     /// where they are let go of. `over` is where it is in the board's own window.
-    pub(crate) dragged: Option<(Vec<PathBuf>, Option<Arc<RenderImage>>)>,
-    pub(crate) over: Option<(f32, f32)>,
+    dragged: Option<(Vec<PathBuf>, Option<Arc<RenderImage>>)>,
+    over: Option<(f32, f32)>,
     /// It is past the edge of the main window, where the system does not tell what it is
     /// over. It may be the board.
-    pub(crate) above: bool,
+    above: bool,
     /// What the next sticky note is colored.
-    pub(crate) color: u8,
+    color: u8,
     /// The note that is being written, to be kept however the writing ends.
-    pub(crate) draft: Option<Draft>,
+    draft: Option<Draft>,
     /// The videos rest while the viewer is where the board beside the library was.
     resting: bool,
     /// Where the window was when rosier ended. It was not opened again, as rosier was
     /// started to show a file, and is noted for the start after.
-    pub(crate) waits: Option<[i32; 4]>,
+    waits: Option<[i32; 4]>,
     /// The board is to be shown beside the library once that is read.
-    pub(crate) dock_waits: bool,
+    dock_waits: bool,
     opening: bool,
     /// None is private mode's, which is kept nowhere, or none was read yet (see `loaded`).
     id: Option<i64>,
@@ -177,35 +183,35 @@ pub(crate) struct Boards {
     saving: Arc<crate::saver::Saving>,
     /// The others shown since rosier started, with what can be undone on each.
     kept: HashMap<i64, Put>,
-    pub(crate) name: String,
-    pub(crate) board: Board,
+    name: String,
+    board: Board,
     /// Read from the database.
     loaded: bool,
     /// Why no board could be read, which is the database or another rosier that has
     /// them. Nothing is put on this one, as it would be lost. It is tried again every
     /// now and then.
-    pub(crate) unread: Option<&'static str>,
-    pub(crate) list: Vec<Listed>,
-    pub(crate) picked: HashSet<u64>,
-    pub(crate) pictures: HashMap<u64, Picture>,
+    unread: Option<&'static str>,
+    list: Vec<Listed>,
+    picked: HashSet<u64>,
+    pictures: HashMap<u64, Picture>,
     /// The one that fills the window.
-    pub(crate) looking: Option<u64>,
-    pub(crate) notes_hidden: bool,
+    looking: Option<u64>,
+    notes_hidden: bool,
     /// Not above other windows. Said this way round for it to be so at first.
-    pub(crate) unpinned: bool,
+    unpinned: bool,
     /// The board that was deleted last, while it can be brought back.
-    pub(crate) deleted: Option<(i64, String, Board)>,
+    deleted: Option<(i64, String, Board)>,
     /// Those deleted since rosier started. The database may still have them.
     gone: HashSet<i64>,
     /// Counts the boards deleted, for each to be let go of at its own time.
     deletions: u64,
     /// The board of the usual mode while private mode has one of its own.
     aside: Option<(i64, Put)>,
-    pub(crate) before: Option<Before>,
-    pub(crate) view_unsaved: bool,
+    before: Option<Before>,
+    view_unsaved: bool,
     /// Goes up when another board comes, so that what was begun on the last one is not
     /// done to this one.
-    pub(crate) turn: u64,
+    turn: u64,
     /// How many files are being read, for any board.
     reading: usize,
     /// Numbers the reads.
@@ -225,49 +231,61 @@ pub(crate) struct Boards {
     /// The list of boards is open, and has them.
     lists: bool,
     /// The pictures that may not be shown, as of the last drawing.
-    pub(crate) blank: HashSet<u64>,
+    blank: HashSet<u64>,
     /// It was said that something is not saved.
     said_unsaved: bool,
     /// The small pictures of the boards in the list, while that is open.
-    pub(crate) tiny: HashMap<i64, Vec<Tiny>>,
+    tiny: HashMap<i64, Vec<Tiny>>,
     /// The boards in the list that has the library's place, while that is shown.
-    pub(crate) faces: HashMap<i64, Face>,
+    faces: HashMap<i64, Face>,
     face_reading: bool,
     /// Counts the times a file of the library may have been hidden or shown again.
-    pub(crate) library: u64,
+    library: u64,
     /// It was read which boards there are.
     counted: bool,
     /// Counts the times the list was left.
     face_time: u64,
     /// The tile there that the keys are on, and whether they just moved.
-    pub(crate) at: Option<At>,
-    pub(crate) at_moved: bool,
+    at: Option<At>,
+    at_moved: bool,
     /// How many are side by side.
-    pub(crate) cols: usize,
-    pub(crate) scroll: gpui::ScrollHandle,
+    cols: usize,
+    scroll: gpui::ScrollHandle,
     /// Since when something is not saved.
     owing: Option<Instant>,
     /// Counts the windows opened. The lock closes one a moment after it is let go of.
-    pub(crate) opened: u64,
+    opened: u64,
     /// The size of the plane in the window, once it was drawn.
-    pub(crate) plane: Option<(f32, f32)>,
+    plane: Option<(f32, f32)>,
     /// The videos that play.
-    pub(crate) plays: Vec<Play>,
+    plays: Vec<Play>,
     /// Where the window is, for the next start.
-    pub(crate) place: Option<Bounds<Pixels>>,
+    place: Option<Bounds<Pixels>>,
     /// Its `ui::desk_scale`, once it was drawn.
-    pub(crate) desk_scale: Option<f32>,
+    desk_scale: Option<f32>,
     /// rosier ends with the window open, which then comes back at the next start.
     ends_open: bool,
     /// What was just put on the board, to bring into view.
-    pub(crate) show: Option<HashSet<u64>>,
+    show: Option<HashSet<u64>>,
 }
 
 impl Boards {
     /// Has the pictures of the boards in the list looked at again if `marked` hides one or shows
     /// it.
     pub(crate) fn marked(&mut self, marked: &Marked) {
-        self.library += u64::from(matches!(marked.mark(), Mark::Hidden(..)));
+        if matches!(marked.mark(), Mark::Hidden(..)) {
+            self.library_changed();
+        }
+    }
+
+    /// Has them looked at again, as files of the library may have been hidden or shown.
+    pub(crate) fn library_changed(&mut self) {
+        self.library += 1;
+    }
+
+    /// How many boards there are.
+    pub(crate) fn count(&self) -> usize {
+        self.list.len()
     }
 
     pub(crate) fn private(&self) -> bool {
@@ -392,6 +410,70 @@ fn measured(mut source: Source) -> Option<New> {
     Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp) })
 }
 
+impl Boards {
+    /// Board `id`, as it was left here or from the database.
+    fn find_board(&mut self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
+        if let Err(e) = boards::used(conn, id, now_ms()) {
+            log::warn!("noting the board shown: {e:#}");
+        }
+        if let Some(put) = self.kept.remove(&id) {
+            return Ok(put);
+        }
+        let board = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
+        let name = self.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
+        Ok(Put { name, board })
+    }
+
+    /// Makes an empty board and shows it.
+    fn start_board(&mut self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
+        let (name, board) = (new_name(&self.list), Board::default());
+        let id = boards::create(conn, &name, now_ms(), &board)?;
+        self.put_by();
+        self.list.insert(0, Listed { id, name: name.clone() });
+        self.show(id, Put { name, board });
+        Ok(())
+    }
+
+    /// Lets go of everything drawn for the board that was shown, and of what was begun
+    /// on it.
+    fn board_changed(&mut self, cx: &mut Context<Rosier>) {
+        self.turn += 1;
+        self.picked.clear();
+        self.looking = None;
+        self.show = None;
+        self.view_unsaved = false;
+        self.drop_board_pictures(cx);
+        self.drop_tiny_boards(cx);
+        cx.notify();
+    }
+
+    /// Hides the sticky notes or shows them. Hidden ones are not picked, as nothing may
+    /// be done to what is not seen.
+    pub(crate) fn toggle_notes(&mut self, cx: &mut Context<Rosier>) {
+        self.notes_hidden = !self.notes_hidden;
+        if self.notes_hidden {
+            self.picked.retain(|id| self.board.item(*id).is_some_and(|i| i.source.is_some()));
+        }
+        cx.notify();
+    }
+
+    /// Notes that the board is looked at from another place, which is saved after a
+    /// while.
+    pub(crate) fn board_view_moved(&mut self, cx: &mut Context<Rosier>) {
+        self.view_unsaved = true;
+        cx.notify();
+    }
+
+    /// Notes whether what was done to the boards is saved. Returns whether the board
+    /// has something else to say of it than before.
+    pub(crate) fn look_if_boards_are_saved(&mut self) -> bool {
+        let owes = self.saving.owes();
+        self.owing = owes.then(|| self.owing.unwrap_or_else(Instant::now));
+        let now = self.unsaved();
+        std::mem::replace(&mut self.said_unsaved, now) != now
+    }
+}
+
 impl Rosier {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
@@ -479,48 +561,11 @@ impl Rosier {
         // One that was just deleted may still be there.
         self.boards.list = boards::list(&conn)?.into_iter().filter(|b| !self.boards.gone.contains(&b.id)).collect();
         let Some(first) = self.boards.list.first().map(|b| b.id) else {
-            return self.start_board(&conn);
+            return self.boards.start_board(&conn);
         };
-        let put = self.find_board(&conn, first)?;
+        let put = self.boards.find_board(&conn, first)?;
         self.boards.show(first, put);
         Ok(())
-    }
-
-    /// Board `id`, as it was left here or from the database.
-    fn find_board(&mut self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
-        if let Err(e) = boards::used(conn, id, super::now_ms()) {
-            log::warn!("noting the board shown: {e:#}");
-        }
-        if let Some(put) = self.boards.kept.remove(&id) {
-            return Ok(put);
-        }
-        let board = boards::load(conn, id)?.ok_or_else(|| anyhow::anyhow!("board {id} is gone"))?;
-        let name = self.boards.list.iter().find(|b| b.id == id).map_or_default(|b| b.name.clone());
-        Ok(Put { name, board })
-    }
-
-    /// Makes an empty board and shows it.
-    fn start_board(&mut self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
-        let (name, board) = (new_name(&self.boards.list), Board::default());
-        let id = boards::create(conn, &name, super::now_ms(), &board)?;
-        self.boards.put_by();
-        self.boards.list.insert(0, Listed { id, name: name.clone() });
-        self.boards.show(id, Put { name, board });
-        Ok(())
-    }
-
-    /// Lets go of everything drawn for the board that was shown, and of what was begun
-    /// on it.
-    fn board_changed(&mut self, cx: &mut Context<Self>) {
-        let b = &mut self.boards;
-        b.turn += 1;
-        b.picked.clear();
-        b.looking = None;
-        b.show = None;
-        b.view_unsaved = false;
-        self.drop_board_pictures(cx);
-        self.drop_tiny_boards(cx);
-        cx.notify();
     }
 
     fn board_error(&mut self, e: &anyhow::Error, cx: &mut Context<Self>) {
@@ -550,11 +595,11 @@ impl Rosier {
             return self.board_note(why, cx);
         }
         self.flush_board(cx);
-        match db::open(self.saver.db_path()).and_then(|conn| self.find_board(&conn, id)) {
+        match db::open(self.saver.db_path()).and_then(|conn| self.boards.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
                 self.boards.show(id, put);
-                self.board_changed(cx);
+                self.boards.board_changed(cx);
             }
             Err(e) => self.board_error(&e, cx),
         }
@@ -565,8 +610,8 @@ impl Rosier {
             return;
         }
         self.flush_board(cx);
-        match db::open(self.saver.db_path()).and_then(|conn| self.start_board(&conn)) {
-            Ok(()) => self.board_changed(cx),
+        match db::open(self.saver.db_path()).and_then(|conn| self.boards.start_board(&conn)) {
+            Ok(()) => self.boards.board_changed(cx),
             Err(e) => self.board_error(&e, cx),
         }
     }
@@ -578,7 +623,7 @@ impl Rosier {
             b.name.clone_from(&name);
         }
         self.boards.name.clone_from(&name);
-        self.saver.order(super::Order::BoardName(id, name));
+        self.saver.order(Order::BoardName(id, name));
         cx.notify();
     }
 
@@ -589,26 +634,26 @@ impl Rosier {
         self.keep_draft(cx);
         self.boards.put_by();
         let Some(Put { name, board, .. }) = self.boards.kept.remove(&id) else { return };
-        self.saver.order(super::Order::BoardGone(id));
+        self.saver.order(Order::BoardGone(id));
         self.boards.gone.insert(id);
         self.boards.list.retain(|b| b.id != id);
         self.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
         let shown = db::open(self.saver.db_path()).and_then(|conn| {
-            match next.into_iter().find_map(|id| Some((id, self.find_board(&conn, id).ok()?))) {
+            match next.into_iter().find_map(|id| Some((id, self.boards.find_board(&conn, id).ok()?))) {
                 Some((id, put)) => {
                     self.boards.show(id, put);
                     Ok(())
                 }
-                None => self.start_board(&conn),
+                None => self.boards.start_board(&conn),
             }
         });
         if let Err(e) = shown {
             (self.boards.loaded, self.boards.unread) = (false, Some("board.unread"));
             self.board_error(&e, cx);
         }
-        self.board_changed(cx);
+        self.boards.board_changed(cx);
     }
 
     fn keep_deleted(&mut self, gone: (i64, String, Board), cx: &mut Context<Self>) {
@@ -637,9 +682,9 @@ impl Rosier {
         self.boards.list.insert(0, Listed { id, name: name.clone() });
         self.boards.saving.gave();
         let (kept, saving) = (Arc::new(Boards::to_keep(&board)), self.boards.saving.clone());
-        self.saver.order(super::Order::BoardBack(id, name.clone(), kept, saving));
+        self.saver.order(Order::BoardBack(id, name.clone(), kept, saving));
         self.boards.show(id, Put { name, board });
-        self.board_changed(cx);
+        self.boards.board_changed(cx);
     }
 
     /// Does `change` to the board, and saves it when it says that something changed.
@@ -677,17 +722,6 @@ impl Rosier {
         );
     }
 
-    /// Hides the sticky notes or shows them. Hidden ones are not picked, as nothing may
-    /// be done to what is not seen.
-    pub(crate) fn toggle_notes(&mut self, cx: &mut Context<Self>) {
-        let b = &mut self.boards;
-        b.notes_hidden = !b.notes_hidden;
-        if b.notes_hidden {
-            b.picked.retain(|id| b.board.item(*id).is_some_and(|i| i.source.is_some()));
-        }
-        cx.notify();
-    }
-
     /// Has the boards follow files that were renamed. Only private mode's own board takes a
     /// name given in that mode.
     pub(crate) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
@@ -716,14 +750,7 @@ impl Rosier {
 
     fn save_kept(&self, id: i64, kept: Board) {
         self.boards.saving.gave();
-        self.saver.order(super::Order::Board(id, Arc::new(kept), self.boards.saving.clone()));
-    }
-
-    /// Notes that the board is looked at from another place, which is saved after a
-    /// while.
-    pub(crate) fn board_view_moved(&mut self, cx: &mut Context<Self>) {
-        self.boards.view_unsaved = true;
-        cx.notify();
+        self.saver.order(Order::Board(id, Arc::new(kept), self.boards.saving.clone()));
     }
 
     pub(crate) fn save_board_view(&mut self) {
@@ -736,7 +763,7 @@ impl Rosier {
         }
         // What lies there is saved already, and a large board is much to save every second.
         self.boards.saving.gave();
-        self.saver.order(super::Order::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
+        self.saver.order(Order::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
     }
 
     /// A note in both windows.
@@ -749,20 +776,10 @@ impl Rosier {
         self.flash_note(i18n::t(key).to_string(), cx);
     }
 
-    /// Notes whether what was done to the boards is saved. Returns whether the board
-    /// has something else to say of it than before.
-    pub(crate) fn look_if_boards_are_saved(&mut self) -> bool {
-        let b = &mut self.boards;
-        let owes = b.saving.owes();
-        b.owing = owes.then(|| b.owing.unwrap_or_else(Instant::now));
-        let now = b.unsaved();
-        std::mem::replace(&mut b.said_unsaved, now) != now
-    }
-
     /// Private mode has an empty board of its own. The usual one is put aside, and
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
-        self.drop_dragged_tiles();
+        self.boards.drop_dragged_tiles();
         if self.saver.private() {
             if self.browser.scope == Scope::Boards {
                 self.set_scope(Scope::All, cx);
@@ -782,18 +799,18 @@ impl Rosier {
                 // None was read before the mode.
                 None => {
                     self.boards.loaded = false;
-                    if self.board_open() {
+                    if self.boards.board_open() {
                         self.have_board();
                     }
                 }
             }
             // Nothing opened from the private board stays in the panes.
-            if self.boards.before.as_ref().is_some_and(|b| b.private) {
+            if self.boards.before.as_ref().is_some_and(|b| b.private()) {
                 self.back_from_board(cx);
             }
         }
         self.boards.deleted = None;
-        self.board_changed(cx);
+        self.boards.board_changed(cx);
     }
 }
 

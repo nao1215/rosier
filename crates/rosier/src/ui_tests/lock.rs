@@ -351,7 +351,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     type_in(&mut h, "1234");
     h.update(|r, cx| {
         r.change_password(cx);
-        r.close_password_dialog(cx);
+        r.shell.close_password_dialog(cx);
         r.open_password_dialog(crate::shell::settings::Change::Another, cx);
     });
     h.settle();

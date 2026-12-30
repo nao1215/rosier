@@ -70,53 +70,10 @@ fn folder_names_drawing(hidden: bool) -> Div {
     list.text_color(theme::text()).children(rows)
 }
 
-impl Rosier {
-    pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
-        let scheme = self.cards(
-            ("settings-scheme", self.window.scheme()),
-            &[
-                (None, t("settings.scheme-system")),
-                (Some(true), t("settings.scheme-light")),
-                (Some(false), t("settings.scheme-dark")),
-            ],
-            false,
-            cx,
-            |light, _| self.scheme_drawing(light),
-            |this, choice, _| this.window.choose_scheme(choice),
-        );
-        let light = theme::is_light();
-        let start = self.cards(
-            ("settings-start", self.settings.start_in_library),
-            &[(false, t("settings.start-last")), (true, t("side.library"))],
-            false,
-            cx,
-            |library, _| if library { self.library_drawing(light) } else { self.viewer_drawing() },
-            |this, library, _| this.settings.start_in_library = library,
-        );
-        let memory = self.cards(
-            ("settings-memory", self.settings.save_memory),
-            &[(false, t("settings.memory-fast")), (true, t("settings.memory-small"))],
-            false,
-            cx,
-            |small, _| self.memory_drawing(!small),
-            |this, small, cx| {
-                this.settings.save_memory = small;
-                this.apply_memory(cx);
-            },
-        );
-        div()
-            .child(group(vec![row("settings-row-language", t("settings.language"), None, self.language_choice(cx))]))
-            .child(heading(t("settings.scheme")))
-            .child(scheme)
-            .child(heading(t("settings.start")))
-            .child(start)
-            .child(heading(t("settings.memory")))
-            .child(memory)
-    }
-
+impl crate::shell::Shell {
     /// One of the pictures the drawings are made of, over the whole of a box.
     fn over_all(&self, k: usize) -> Option<gpui::Img> {
-        let image = self.shell.settings_window.as_ref()?.samples.get(k)?.clone();
+        let image = self.settings_window.as_ref()?.samples.get(k)?.clone();
         Some(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
     }
 
@@ -189,32 +146,11 @@ impl Rosier {
         self.library_drawing(light)
     }
 
-    pub(super) fn viewer_page(&self, cx: &mut Context<Self>) -> Div {
-        // What one does not do the other does, so setting either moves both.
-        let zooms = self.settings.wheel_zooms;
-        let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
-        let at = self.shell.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
-        let drawing = |zoom: bool, _: bool| self.wheel_drawing(zoom, at);
-        let wheel = self.cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.settings.wheel_zooms = zooms;
-        });
-        let with_ctrl = self.cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.settings.wheel_zooms = !zooms;
-        });
-        div()
-            .child(heading(t("settings.wheel-alone")).pt_0())
-            .child(wheel)
-            .child(heading(tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())])))
-            .child(with_ctrl)
-            .child(div().h(px(14.0)))
-            .child(group(vec![self.filmstrip_row(cx), self.magnifier_row(cx), self.sharp_row_for_photos(cx)]))
-    }
-
     /// What the wheel does to a picture, `at` of the way (0 to 1). It makes it
     /// larger, or brings the next one.
     fn wheel_drawing(&self, zoom: bool, at: f32) -> Div {
         let (w, h) = moving::DRAWING;
-        let samples = self.shell.settings_window.as_ref().map_or(&[][..], |w| &w.samples);
+        let samples = self.settings_window.as_ref().map_or(&[][..], |w| &w.samples);
         let put = |k: usize, (x, y, w, h): (f32, f32, f32, f32)| {
             let picture = img(samples.get(k)?.clone()).object_fit(gpui::ObjectFit::Cover);
             Some(picture.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)))
@@ -245,10 +181,83 @@ impl Rosier {
     /// The picture `k` times as large, its middle in the middle of a box of
     /// this size.
     fn sample_picture(&self, k: f32, (w, h): (f32, f32)) -> Option<gpui::Img> {
-        let image = self.shell.settings_window.as_ref()?.samples.first()?.clone();
+        let image = self.settings_window.as_ref()?.samples.first()?.clone();
         let (iw, ih) = (SAMPLE.0 * k, SAMPLE.1 * k);
         let picture = img(image).absolute().rounded(px(5.0)).w(px(iw)).h(px(ih));
         Some(picture.left(px((w - iw) / 2.0)).top(px((h - ih) / 2.0)))
+    }
+
+    pub(super) fn close_list(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(window) = &mut self.settings_window {
+            window.list = None;
+        }
+        cx.notify();
+    }
+}
+
+impl Rosier {
+    pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
+        let scheme = self.cards(
+            ("settings-scheme", self.window.scheme()),
+            &[
+                (None, t("settings.scheme-system")),
+                (Some(true), t("settings.scheme-light")),
+                (Some(false), t("settings.scheme-dark")),
+            ],
+            false,
+            cx,
+            |light, _| self.shell.scheme_drawing(light),
+            |this, choice, _| this.window.choose_scheme(choice),
+        );
+        let light = theme::is_light();
+        let start = self.cards(
+            ("settings-start", self.settings.start_in_library),
+            &[(false, t("settings.start-last")), (true, t("side.library"))],
+            false,
+            cx,
+            |library, _| if library { self.shell.library_drawing(light) } else { self.shell.viewer_drawing() },
+            |this, library, _| this.settings.start_in_library = library,
+        );
+        let memory = self.cards(
+            ("settings-memory", self.settings.save_memory),
+            &[(false, t("settings.memory-fast")), (true, t("settings.memory-small"))],
+            false,
+            cx,
+            |small, _| self.shell.memory_drawing(!small),
+            |this, small, cx| {
+                this.settings.save_memory = small;
+                this.apply_memory(cx);
+            },
+        );
+        div()
+            .child(group(vec![row("settings-row-language", t("settings.language"), None, self.language_choice(cx))]))
+            .child(heading(t("settings.scheme")))
+            .child(scheme)
+            .child(heading(t("settings.start")))
+            .child(start)
+            .child(heading(t("settings.memory")))
+            .child(memory)
+    }
+
+    pub(super) fn viewer_page(&self, cx: &mut Context<Self>) -> Div {
+        // What one does not do the other does, so setting either moves both.
+        let zooms = self.settings.wheel_zooms;
+        let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
+        let at = self.shell.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
+        let drawing = |zoom: bool, _: bool| self.shell.wheel_drawing(zoom, at);
+        let wheel = self.cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
+            this.settings.wheel_zooms = zooms;
+        });
+        let with_ctrl = self.cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, _| {
+            this.settings.wheel_zooms = !zooms;
+        });
+        div()
+            .child(heading(t("settings.wheel-alone")).pt_0())
+            .child(wheel)
+            .child(heading(tf("settings.wheel-ctrl", &[("ctrl", shortcut_key())])))
+            .child(with_ctrl)
+            .child(div().h(px(14.0)))
+            .child(group(vec![self.filmstrip_row(cx), self.magnifier_row(cx), self.sharp_row_for_photos(cx)]))
     }
 
     /// Whether there is a filmstrip, and its size.
@@ -262,7 +271,7 @@ impl Rosier {
             let glass = glass.rounded(px(2.5)).bg(gpui::rgba(0x000000a0)).children(pictures);
             div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(glass)
         });
-        let sample = self.sample(div().absolute().size_full().children(strip));
+        let sample = self.shell.sample(div().absolute().size_full().children(strip));
         let at = f64::from(self.settings.filmstrip_size) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.filmstrip_size = (f * 100.0).round() as u8;
         let slider = self.slider(Slider::FilmstripSize, at, cx, set);
@@ -286,9 +295,9 @@ impl Rosier {
             .w(px(wide))
             .h(px(tall))
             .overflow_hidden()
-            .children(self.sample_picture(2.0, (wide, tall)))
+            .children(self.shell.sample_picture(2.0, (wide, tall)))
             .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
-        let sample = self.sample(glass);
+        let sample = self.shell.sample(glass);
         let at = f64::from(self.settings.magnifier) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
         let slider = self.slider(Slider::MagnifierSize, at, cx, set);
@@ -307,7 +316,7 @@ impl Rosier {
         let soft = soft.map(|p| img(p).absolute().top_0().left_0().w(px(SAMPLE.0)).h(px(SAMPLE.1)).rounded(px(5.0)));
         let left = div().absolute().top_0().left_0().w(px(half)).h_full().overflow_hidden().children(soft);
         let line = div().absolute().top_0().left(px(half - 0.5)).w(px(1.0)).h_full().bg(gpui::white());
-        let sample = self.sample(div().absolute().size_full().child(left).child(line));
+        let sample = self.shell.sample(div().absolute().size_full().child(left).child(line));
         let on = self.settings.sharp_photos;
         let switch = self.switch("settings-sharp-photos", on, cx, |this, cx| this.toggle_sharp(false, cx));
         // In line with those above.
@@ -325,7 +334,7 @@ impl Rosier {
             let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
                     this.follow_system_language(cx);
-                    this.close_list(cx);
+                    this.shell.close_list(cx);
                 }),
             );
             let line = div().my_1().h(px(1.0)).bg(theme::line());
@@ -333,18 +342,11 @@ impl Rosier {
                 let on = i == current && !self.window.lang_system();
                 menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
                     this.set_language(i, cx);
-                    this.close_list(cx);
+                    this.shell.close_list(cx);
                 }))
             });
             div().child(system).child(line).children(languages)
         })
-    }
-
-    pub(super) fn close_list(&mut self, cx: &mut Context<Self>) {
-        if let Some(window) = &mut self.shell.settings_window {
-            window.list = None;
-        }
-        cx.notify();
     }
 
     /// A button with what is chosen now, and the list to choose from under it
@@ -367,7 +369,7 @@ impl Rosier {
                 .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
                     // Its button too: that press only closes it.
                     this.keep_from_tiles(ev, cx);
-                    this.close_list(cx);
+                    this.shell.close_list(cx);
                 }))
                 .child(rows(cx).flex().flex_col());
             gpui::anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(list)
@@ -546,7 +548,7 @@ impl Rosier {
             &shown,
             false,
             cx,
-            |hidden, _| self.file_name_drawing(hidden),
+            |hidden, _| self.shell.file_name_drawing(hidden),
             |this, hidden, _| {
                 this.settings.hide_file_names = hidden;
                 // The status bar may still say what was done to a file by name.

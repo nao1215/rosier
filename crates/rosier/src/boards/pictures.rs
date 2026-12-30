@@ -60,14 +60,16 @@ pub(crate) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     Read { image, shows, seen, pages }
 }
 
-impl Rosier {
+impl Boards {
     /// Lets go of the pictures read. They are read again when the board shows.
-    pub(crate) fn drop_board_pictures(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn drop_board_pictures(&mut self, cx: &mut Context<Rosier>) {
         self.end_board_plays(|_| true, cx);
-        let images = self.boards.pictures.drain().filter_map(|(_, p)| p.image).collect();
+        let images = self.pictures.drain().filter_map(|(_, p)| p.image).collect();
         drop_images(images, cx);
     }
+}
 
+impl Rosier {
     /// Has picture `id` of the board that had `turn` show the file at `path` in place
     /// of its own.
     pub(crate) fn board_file_found(&mut self, (id, turn): (u64, u64), path: &Path, cx: &mut Context<Self>) {
@@ -123,7 +125,7 @@ impl Rosier {
         let gone: Vec<u64> =
             self.boards.plays.iter().filter(|p| !of(p) || !self.can_look_at(p.id)).map(|p| p.number).collect();
         if !gone.is_empty() {
-            self.end_board_plays(|p| gone.contains(&p.number), cx);
+            self.boards.end_board_plays(|p| gone.contains(&p.number), cx);
         }
         self.boards.blank = {
             let of = |i: &crate::board::Item| i.source.as_ref().is_some_and(|s| self.hidden_on_board(s));
@@ -233,7 +235,7 @@ impl Rosier {
                     this.on_board(|b| b.board.shape_as(id, pixels), cx);
                 }
                 if !plays {
-                    this.end_board_plays(|p| p.id == id, cx);
+                    this.boards.end_board_plays(|p| p.id == id, cx);
                 }
             });
         }
@@ -288,12 +290,12 @@ impl Rosier {
         if self.boards.unread.is_some() {
             self.have_board();
             if self.boards.unread.is_none() {
-                self.board_changed(cx);
+                self.boards.board_changed(cx);
             }
         }
         // A drive that does not answer holds up the board on it alone.
         let turn = self.boards.turn;
-        if !self.board_open() || self.boards.looking_after == Some(turn) {
+        if !self.boards.board_open() || self.boards.looking_after == Some(turn) {
             return;
         }
         self.boards.looking_after = Some(turn);
@@ -325,7 +327,7 @@ impl Rosier {
             drop_images(gone, cx);
             // A video plays on from a file that is not there under its name any more.
             if !others.is_empty() {
-                this.end_board_plays(|p| others.contains(&p.id), cx);
+                this.boards.end_board_plays(|p| others.contains(&p.id), cx);
             }
         });
     }

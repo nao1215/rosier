@@ -73,6 +73,28 @@ impl Packing {
     }
 }
 
+impl crate::app::Browser {
+    /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
+    pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Rosier>) {
+        self.sidebar.give_keys_back();
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
+    }
+}
+
+impl crate::pictures::Pictures {
+    /// Switches thumbnail resolution (after a tile resize or a move to a screen
+    /// with another scale factor) and drops the ones made at the old size.
+    pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Rosier>) {
+        drop_images(self.set_side(side), cx);
+    }
+
+    /// Starts a frame of them.
+    pub(crate) fn begin_viewer_thumbs(&mut self, cx: &mut Context<Rosier>) {
+        drop_images(self.begin_viewer_frame(), cx);
+    }
+}
+
 impl Rosier {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
@@ -104,7 +126,7 @@ impl Rosier {
 
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
-        self.boards.library += 1;
+        self.boards.library_changed();
         #[cfg(test)]
         {
             self.test_recomputed += 1;
@@ -180,13 +202,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
-    pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.sidebar.give_keys_back();
-        self.browser.search.update(cx, |s, cx| s.focus(window, cx));
-        cx.notify();
-    }
-
     pub(crate) fn set_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         // Also when it is shown already, so a folder dropped again opens the
         // sidebar folders above it if they were closed since.
@@ -200,8 +215,7 @@ impl Rosier {
         }
         if self.browser.scope != scope {
             if self.browser.scope == Scope::Boards {
-                self.drop_faces(cx);
-                self.boards.at = None;
+                self.boards.leave_board_list(cx);
             }
             self.browser.list(scope);
             self.browser.list_subfolders(Subfolders::Included);
@@ -340,12 +354,6 @@ impl Rosier {
         }
     }
 
-    /// Switches thumbnail resolution (after a tile resize or a move to a screen
-    /// with another scale factor) and drops the ones made at the old size.
-    pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Self>) {
-        drop_images(self.pictures.set_side(side), cx);
-    }
-
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
         let (lib, private) = (&self.lib, self.ingest.private_files());
@@ -364,11 +372,6 @@ impl Rosier {
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
         let shown = self.screen == super::Screen::Split;
         drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
-    }
-
-    /// Starts a frame of them.
-    pub(crate) fn begin_viewer_thumbs(&mut self, cx: &mut Context<Self>) {
-        drop_images(self.pictures.begin_viewer_frame(), cx);
     }
 
     /// Has everything that holds memory to be fast hold less of it, or as much

@@ -20,9 +20,6 @@ pub(crate) use tile::tile_badge;
 
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
-/// The least width of the board beside the library, and of the library then.
-const DOCK_MIN: f32 = 400.0;
-const LIBRARY_MIN: f32 = 420.0;
 const SEARCH_ROW_H: f32 = 34.0;
 
 impl Rosier {
@@ -110,66 +107,7 @@ impl Rosier {
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
                 .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar_edge(cx))),
         );
-        div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_row()
-            .child(library)
-            .children(self.boards.dock.clone().map(|board| {
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(self.boards.dock_shown))
-                    .h_full()
-                    .border_l_1()
-                    .border_color(theme::line())
-                    .child(board)
-                    .child(self.dock_edge(cx))
-            }))
-            .into_any_element()
-    }
-
-    /// The left edge of the board beside the library, which is dragged to size it.
-    fn dock_edge(&self, cx: &mut Context<Self>) -> Div {
-        let view = cx.entity().downgrade();
-        let follow = gpui::canvas(
-            |_, _, _| {},
-            move |_, (), window, _| {
-                crate::ui_controls::follow_drag(
-                    window,
-                    view,
-                    |this| this.boards.dock_drag.is_some(),
-                    |this, at, _| {
-                        if let Some((from_x, from_w)) = this.boards.dock_drag {
-                            this.boards.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
-                        }
-                    },
-                    |this, _| {
-                        this.boards.dock_drag = None;
-                        // As wide as it could be drawn.
-                        this.boards.dock_w = this.boards.dock_shown;
-                    },
-                );
-            },
-        );
-        div()
-            .absolute()
-            .top_0()
-            .left(px(-3.0))
-            .w(px(6.0))
-            .h_full()
-            .cursor(gpui::CursorStyle::ResizeColumn)
-            .occlude()
-            .child(follow.absolute().size_full())
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.boards.dock_drag = Some((f32::from(ev.position.x), this.boards.dock_shown));
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
+        div().relative().size_full().flex().flex_row().child(library).children(self.dock(cx)).into_any_element()
     }
 
     /// The buttons that show the sidebar and the board or put them away, at the right of
@@ -182,7 +120,7 @@ impl Rosier {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(icon(ic, 16.0, theme::text_dim()))
         };
-        let (side, board) = (self.browser.sidebar.visible, self.board_open());
+        let (side, board) = (self.browser.sidebar.visible, self.boards.board_open());
         div()
             .flex()
             .flex_row()
@@ -200,7 +138,7 @@ impl Rosier {
                 })),
             )
             // In a window of its own the board is nothing of this one.
-            .when(self.boards.window.is_none(), |d| {
+            .when(!self.boards.has_window(), |d| {
                 d.child(
                     one(
                         "board-open",
@@ -217,18 +155,16 @@ impl Rosier {
         let vp = window.viewport_size();
         // The board beside it leaves the library room for a column or two.
         let all_w = f32::from(vp.width);
-        let asked = if self.boards.dock_w > 0.0 { self.boards.dock_w } else { all_w * 0.45 };
-        self.boards.dock_shown = asked.clamp(DOCK_MIN, (all_w - LIBRARY_MIN).max(DOCK_MIN));
-        let library_w = if self.boards.dock.is_some() { all_w - self.boards.dock_shown } else { all_w };
+        let library_w = all_w - self.boards.lay_out_dock(all_w);
         self.browser.sidebar.shown_width = theme::sidebar_fit(self.browser.sidebar.width, library_w);
         // In a small window the board and the sidebar left no tile in view.
         let left = library_w - self.browser.sidebar.shown_width - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
-        self.browser.sidebar.gives_way = self.boards.dock.is_some() && left < 120.0;
+        self.browser.sidebar.gives_way = self.boards.is_beside_library() && left < 120.0;
         let side_w = if self.browser.sidebar_drawn() { self.browser.sidebar.shown_width + theme::GUTTER } else { 0.0 };
         let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
         let (cols, cell_w) = grid::columns(avail, self.browser.tile_size, theme::TILE_GAP);
-        let dragged = self.browser.sidebar.drag.is_some() || self.boards.dock_drag.is_some();
+        let dragged = self.browser.sidebar.drag.is_some() || self.boards.is_being_sized();
         if dragged && !self.browser.justified && cols != self.browser.cols {
             self.browser.anchor_top_left();
         }
@@ -248,7 +184,7 @@ impl Rosier {
         let side = crate::thumb::side_for(self.browser.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
         let side = if self.browser.justified { side | crate::thumb::WHOLE } else { side };
-        self.set_thumb_side(side, cx);
+        self.pictures.set_thumb_side(side, cx);
         self.ensure_rows();
     }
 

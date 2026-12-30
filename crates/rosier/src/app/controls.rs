@@ -158,6 +158,39 @@ impl Default for Controls {
     }
 }
 
+impl crate::app::Viewer {
+    /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
+    pub(crate) fn set_track(
+        &mut self,
+        ix: usize,
+        kind: rosier_media::mpv::TrackKind,
+        id: Option<i64>,
+        cx: &mut Context<Rosier>,
+    ) {
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.pick_track(kind, id);
+        }
+        cx.notify();
+    }
+
+    /// Mutes pane `ix`, or lets it be heard again (the speaker button or M).
+    pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Rosier>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
+        p.toggle_mute();
+        cx.notify();
+    }
+
+    /// Makes the controls go now, as if the pointer had rested as long as they
+    /// wait.
+    #[cfg(any(test, feature = "devtools"))]
+    pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(t) = Instant::now().checked_sub(controls_idle()) {
+            self.controls.moved_at = t;
+        }
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Takes note that the pointer is at `f` (0 to 1) over pane `ix`'s seek
     /// bar, or left it (None).
@@ -213,27 +246,6 @@ impl Rosier {
         );
     }
 
-    /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
-    pub(crate) fn set_track(
-        &mut self,
-        ix: usize,
-        kind: rosier_media::mpv::TrackKind,
-        id: Option<i64>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(p) = self.viewer.panes.get_mut(ix) {
-            p.pick_track(kind, id);
-        }
-        cx.notify();
-    }
-
-    /// Mutes pane `ix`, or lets it be heard again (the speaker button or M).
-    pub(crate) fn toggle_mute(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        p.toggle_mute();
-        cx.notify();
-    }
-
     /// Goes to the next subtitle (then none) or audio track of the video in
     /// pane `ix` (C or A), and says its name over the pane.
     pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Self>) {
@@ -254,7 +266,7 @@ impl Rosier {
             None => i18n::t("tracks.off").to_string(),
         };
         let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
-        self.set_track(ix, kind, next, cx);
+        self.viewer.set_track(ix, kind, next, cx);
         self.note_key(ix, format!("{what}: {name}"), cx);
     }
 
@@ -320,16 +332,6 @@ impl Rosier {
         } else {
             self.controls_visible(ix)
         }
-    }
-
-    /// Makes the controls go now, as if the pointer had rested as long as they
-    /// wait.
-    #[cfg(any(test, feature = "devtools"))]
-    pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Self>) {
-        if let Some(t) = Instant::now().checked_sub(controls_idle()) {
-            self.viewer.controls.moved_at = t;
-        }
-        cx.notify();
     }
 
     /// Records pointer movement over pane `ix` (None: over no pane).

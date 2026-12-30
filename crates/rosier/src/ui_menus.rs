@@ -15,6 +15,17 @@ use rosier_media::mpv::{Track, TrackKind};
 /// How wide the menu of a page of the filmstrip is.
 pub(crate) const PAGE_MENU_W: f32 = 220.0;
 
+impl crate::app::Viewer {
+    /// The tallest a list over pane `ix`'s player bar gets before it scrolls.
+    /// That is what the pane leaves room for, clear of the top bar in a pane
+    /// along the top.
+    fn list_max_h(&self, ix: usize) -> gpui::Pixels {
+        let (_, y, _, h) = self.panes[ix].rect;
+        let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
+        px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
+    }
+}
+
 impl Rosier {
     /// The fit menu, for how the picture fills the pane, one choice a line.
     pub(crate) fn fit_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -96,15 +107,6 @@ impl Rosier {
             this.shell.close_pane_menu_if(|at, open| (at, open) == (ix, menu));
             cx.notify();
         }))
-    }
-
-    /// The tallest a list over pane `ix`'s player bar gets before it scrolls.
-    /// That is what the pane leaves room for, clear of the top bar in a pane
-    /// along the top.
-    fn list_max_h(&self, ix: usize) -> gpui::Pixels {
-        let (_, y, _, h) = self.viewer.panes[ix].rect;
-        let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
-        px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
 
     /// The "…" menu of a narrow player bar. It has the controls the bar has no
@@ -342,7 +344,7 @@ impl Rosier {
         let list = div()
             .id(("chapters", ix))
             .track_scroll(&self.viewer.contents_scroll)
-            .max_h(self.list_max_h(ix) - px(28.0))
+            .max_h(self.viewer.list_max_h(ix) - px(28.0))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -377,7 +379,7 @@ impl Rosier {
         let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let current = pane.speed;
         self.menu_panel(PaneMenu::Speed, ix, 120.0, cx)
-            .max_h(self.list_max_h(ix))
+            .max_h(self.viewer.list_max_h(ix))
             .overflow_y_scroll()
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
@@ -400,16 +402,16 @@ impl Rosier {
         let row = menu_row;
         let heading =
             |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));
-        let mut menu = self.menu_panel(PaneMenu::Tracks, ix, 240.0, cx).max_h(self.list_max_h(ix)).overflow_y_scroll();
+        let mut menu =
+            self.menu_panel(PaneMenu::Tracks, ix, 240.0, cx).max_h(self.viewer.list_max_h(ix)).overflow_y_scroll();
         let audio: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
         if audio.len() > 1 {
             menu = menu.child(heading("tracks.audio"));
             for t in audio {
                 let id = t.id;
-                menu =
-                    menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Audio, Some(id), cx)),
-                    ));
+                menu = menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
+                    cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Audio, Some(id), cx)),
+                ));
             }
         }
         let subs: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Sub).collect();
@@ -417,14 +419,13 @@ impl Rosier {
             let none_on = !subs.iter().any(|t| t.selected);
             menu = menu.child(heading("tracks.subs")).child(
                 row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Sub, None, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Sub, None, cx))),
             );
             for t in subs {
                 let id = t.id;
-                menu = menu.child(
-                    row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_track(ix, TrackKind::Sub, Some(id), cx))),
-                );
+                menu = menu.child(row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
+                    cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Sub, Some(id), cx)),
+                ));
             }
         }
         menu.into_any_element()

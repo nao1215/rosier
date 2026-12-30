@@ -1090,12 +1090,12 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let sound = tracks.iter().any(|t| t.kind == TrackKind::Audio && t.selected);
     let sub = tracks.iter().find(|t| t.kind == TrackKind::Sub).expect("the subtitles are listed").id;
     let commentary = tracks.iter().find(|t| t.title.as_deref() == Some("Commentary")).unwrap().id;
-    h.update(|r, cx| r.set_track(0, TrackKind::Audio, Some(commentary), cx));
-    h.update(|r, cx| r.set_track(0, TrackKind::Sub, Some(sub), cx));
+    h.update(|r, cx| r.viewer.set_track(0, TrackKind::Audio, Some(commentary), cx));
+    h.update(|r, cx| r.viewer.set_track(0, TrackKind::Sub, Some(sub), cx));
     let picked = h.read(|r| r.viewer.panes[0].tracks.iter().filter(|t| t.selected).map(|t| t.id).collect::<Vec<_>>());
     assert!(picked.contains(&sub), "{picked:?}");
     assert!(!sound || picked.contains(&commentary), "{picked:?}");
-    h.update(|r, cx| r.set_track(0, TrackKind::Sub, None, cx));
+    h.update(|r, cx| r.viewer.set_track(0, TrackKind::Sub, None, cx));
     assert!(h.read(|r| !r.viewer.panes[0].tracks.iter().any(|t| t.kind == TrackKind::Sub && t.selected)));
     h.keys("c");
     assert!(
@@ -1276,7 +1276,7 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
         let shown = |r: &Rosier| r.viewer.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width));
         assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
         r.viewer.panes[0].next_frame.was_drawn();
-        r.show_waiting_frame(generation, cx);
+        r.viewer.show_waiting_frame(generation, cx);
         assert_eq!(shown(r), Some(6), "drawn: the frame that waited goes up");
         assert!(r.viewer.panes[0].next_frame.waiting().is_none());
     });
@@ -1302,7 +1302,7 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
         r.viewer.panes[0].invalidate();
         let now = r.viewer.panes[0].generation;
         r.viewer.panes[0].next_frame.was_drawn();
-        r.show_waiting_frame(now, cx);
+        r.viewer.show_waiting_frame(now, cx);
         assert!(stale.upgrade().is_none(), "nor one for an item no longer shown");
     });
 }
@@ -1319,7 +1319,7 @@ fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContex
         r.viewer.panes[0].invalidate();
         let now = r.viewer.panes[0].generation;
         r.viewer.panes[0].next_frame.was_drawn();
-        r.show_waiting_frame(now, cx);
+        r.viewer.show_waiting_frame(now, cx);
         assert_eq!(r.viewer.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width)), Some(4));
         assert!(r.viewer.panes[0].next_frame.waiting().is_none(), "let go");
     });

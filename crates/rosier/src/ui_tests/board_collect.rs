@@ -22,7 +22,7 @@ fn copy_text(b: &mut Open, text: &str) {
 }
 
 fn wait_items(b: &mut Open, n: usize) {
-    let there = b.h.wait_for(|r| (r.boards.board.items().len() == n && !r.boards.busy()).then_some(())).is_some();
+    let there = b.h.wait_for(|r| (r.boards.board().items().len() == n && !r.boards.busy()).then_some(())).is_some();
     assert!(there, "{} items, not {n}", b.items().len());
     b.settle();
 }
@@ -64,7 +64,7 @@ fn a_copied_picture_is_pasted_under_the_pointer(cx: &mut TestAppContext) {
     assert!(close(f32::from(to.x), 300.0) && close(f32::from(to.y), 350.0), "{to:?}");
     let dir = folder(&mut b);
     assert_eq!(files_of(&dir), ["pasted.png"]);
-    assert!(b.h.read(|r| r.boards.picked.contains(&1)));
+    assert!(b.h.read(|r| r.boards.picked().contains(&1)));
     b.keys("ctrl-v");
     b.settle();
     wait_items(&mut b, 1);
@@ -78,7 +78,7 @@ fn a_copied_picture_is_pasted_under_the_pointer(cx: &mut TestAppContext) {
     b.keys("ctrl-shift-z ctrl-shift-z");
     let mut b = b.restart(cx);
     assert_eq!(b.items().len(), 2);
-    let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 2;
+    let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 2;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some(), "both show after a restart");
     // None of it is in the library.
     assert!(b.h.read(|r| !r.lib.entries().iter().any(|e| e.path.starts_with(&dir))));
@@ -112,7 +112,7 @@ fn files_are_dropped_on_the_board(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&away).unwrap();
     let mut b = b.restart(cx);
     b.h.update(|r, cx| r.look_after_board(cx));
-    let all = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 5;
+    let all = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 5;
     assert!(b.h.wait_for(|r| all(r).then_some(())).is_some());
     // What is no picture says so.
     let text = b.root().join("a.txt");
@@ -169,10 +169,10 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
         r.delete_board(cx);
         r.bring_board_back(cx);
     });
-    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name.clone())), (Some(id), "Owls".into()));
+    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!((b.items().len(), folder(&mut b)), (1, first.clone()));
     let mut b = b.restart(cx);
-    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name.clone())), (Some(id), "Owls".into()));
+    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!(b.items().len(), 1);
     // Deleted for good its files are left where they are.
     b.h.update(|r, cx| r.delete_board(cx));
@@ -215,7 +215,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
         b.settle();
     }
     wait_items(&mut b, 2);
-    let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 2;
+    let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 2;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some());
     b.keys("ctrl-a p");
     let names = |r: &Rosier| {
@@ -248,7 +248,7 @@ fn the_library_pastes_on_the_board_that_is_seen(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_board_apart(false, cx));
     h.settle();
     h.cx.write_to_clipboard(copied(200));
-    let items = |h: &mut Harness| h.read(|r| (r.boards.board.items().len(), r.boards.busy()));
+    let items = |h: &mut Harness| h.read(|r| (r.boards.board().items().len(), r.boards.busy()));
     h.keys("enter");
     assert!(h.read(|r| r.screen == Screen::Split));
     h.keys("ctrl-v");
@@ -256,7 +256,7 @@ fn the_library_pastes_on_the_board_that_is_seen(cx: &mut TestAppContext) {
     assert_eq!(items(&mut h), (1, false));
     h.keys("escape");
     h.keys("ctrl-v");
-    assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     h.keys("g ctrl-v");
     h.settle();
     assert_eq!(items(&mut h), (2, false), "no board is open");
@@ -276,7 +276,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
     assert!(b.h.read(|r| r.screen == Screen::Onboarding));
-    let shown = |r: &Rosier| r.boards.pictures.values().filter(|p| p.image.is_some()).count() == 1;
+    let shown = |r: &Rosier| r.boards.pictures().values().filter(|p| p.image.is_some()).count() == 1;
     assert!(b.h.wait_for(|r| shown(r).then_some(())).is_some());
     copy_picture(&mut b, 200);
     b.keys("ctrl-v");
@@ -351,10 +351,10 @@ fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_hidden(nr(0), cx));
     h.cx.write_to_clipboard(copied(50));
     h.keys("ctrl-v");
-    assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     h.keys("ctrl-z");
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.board.items().len(), r.lib.is_hidden(nr(0)))), (0, true));
+    assert_eq!(h.read(|r| (r.boards.board().items().len(), r.lib.is_hidden(nr(0)))), (0, true));
 }
 
 /// A board that is brought back while the database is busy counts as not saved, and is there
@@ -394,14 +394,14 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     });
     assert!(b.h.wait_for(|r| (r.lib.sources().is_empty() && !r.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert!(b.h.read(|r| r.screen == Screen::Onboarding && r.boards.window.is_some()));
+    assert!(b.h.read(|r| r.screen == Screen::Onboarding && r.boards.window().is_some()));
     b.board.update(|window, _| window.remove_window());
     b.settle();
     let Open { mut h, view, board } = b;
     drop((view, board));
     h.settle();
-    assert!(h.read(|r| !r.board_open()));
+    assert!(h.read(|r| !r.boards.board_open()));
     let mut h = h.restart(cx);
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Onboarding && !r.board_open()));
+    assert!(h.read(|r| r.screen == Screen::Onboarding && !r.boards.board_open()));
 }

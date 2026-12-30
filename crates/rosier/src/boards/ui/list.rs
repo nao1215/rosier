@@ -2,13 +2,13 @@
 
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 
+use super::{note_says, sticky};
 use crate::app::Rosier;
-use crate::app::boards::{At, Face};
 use crate::assets::Icon;
+use crate::boards::{At, Face};
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{icon, identified};
-use crate::ui_board::{note_says, sticky};
 
 /// How wide a board is at least, and how high for its width.
 const WIDE: f32 = 300.0;

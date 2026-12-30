@@ -382,7 +382,7 @@ fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
     assert!(h.read(|r| r.controls_visible(0)), "the pointer just moved");
-    h.update(|r, cx| r.rest_pointer(cx));
+    h.update(|r, cx| r.viewer.rest_pointer(cx));
     h.settle();
     assert!(!h.read(|r| r.controls_visible(0)));
     assert!(!h.read(|r| r.viewer.controls.shown));
@@ -856,9 +856,9 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     // On and off again before the overlay is made: it is not kept.
     h.update(|r, _| r.viewer.panes[0].tones = None);
     h.update(|r, cx| {
-        r.toggle_clipping(cx);
+        r.viewer.toggle_clipping(cx);
         r.refresh_tones(cx);
-        r.toggle_clipping(cx);
+        r.viewer.toggle_clipping(cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
     assert!(
@@ -1090,7 +1090,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         // Fitted: the cut-out is no longer wanted.
         r.update_detail(0, cx);
-        r.end_fades(cx);
+        r.viewer.end_fades(cx);
         (detail.id, faded.id)
     });
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| {

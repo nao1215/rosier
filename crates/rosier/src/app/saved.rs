@@ -42,21 +42,23 @@ impl Keeping {
     }
 }
 
-impl Rosier {
-    fn searches_now(&self, cx: &Context<Self>) -> (String, KindFilter, Orientation) {
-        (self.browser.search.read(cx).text().trim().to_string(), self.browser.kind, self.browser.orientation)
+impl crate::app::Browser {
+    fn searches_now(&self, cx: &Context<Rosier>) -> (String, KindFilter, Orientation) {
+        (self.search.read(cx).text().trim().to_string(), self.kind, self.orientation)
     }
+}
 
+impl Rosier {
     /// The kept search that is run now.
     fn kept_now(&self, cx: &Context<Self>) -> Option<&Search> {
-        let (text, kind, orientation) = self.searches_now(cx);
+        let (text, kind, orientation) = self.browser.searches_now(cx);
         self.lib.searches().iter().find(|s| s.is_as(&text, kind, orientation))
     }
 
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
     /// private mode nothing is.
     fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
-        let (text, kind, orientation) = self.searches_now(cx);
+        let (text, kind, orientation) = self.browser.searches_now(cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
         any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.saver.private())
     }
@@ -183,7 +185,7 @@ impl Rosier {
                 None => return,
             },
             None => {
-                let (text, kind, orientation) = self.searches_now(cx);
+                let (text, kind, orientation) = self.browser.searches_now(cx);
                 Change::New(Search { name, text, kind, orientation, used: super::now_secs() * 1000 })
             }
         };

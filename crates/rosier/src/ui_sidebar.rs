@@ -247,18 +247,18 @@ impl Rosier {
                 .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
                 .on_hover(cx.listener(|this, on: &bool, _, cx| {
                     if *on {
-                        this.hover_folder_menu_color(false, cx);
+                        this.shell.hover_folder_menu_color(false, cx);
                     }
                 }))
-                .on_click(cx.listener(|this, _, _, cx| this.open_folder_in_file_manager(cx)));
+                .on_click(cx.listener(|this, _, _, cx| this.shell.open_folder_in_file_manager(cx)));
             let color = crate::ui_menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
                 .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
                 .on_hover(cx.listener(|this, on: &bool, _, cx| {
                     if *on {
-                        this.hover_folder_menu_color(true, cx);
+                        this.shell.hover_folder_menu_color(true, cx);
                     }
                 }))
-                .on_click(cx.listener(|this, _, _, cx| this.hover_folder_menu_color(true, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.hover_folder_menu_color(true, cx)))
                 .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
             let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).child(color);
             // The colors hang from the "Color ▸" row, one row and the

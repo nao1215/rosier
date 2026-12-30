@@ -73,7 +73,7 @@ impl BoardView {
             // Beside the library it would keep all of rosier above the others.
             "t" if !self.docked => self.pin(window, cx),
             "0" if !looking => self.show_all(window, cx),
-            "n" if m.shift => self.rosier.update(cx, |r, cx| r.toggle_notes(cx)),
+            "n" if m.shift => self.rosier.update(cx, |r, cx| r.boards.toggle_notes(cx)),
             "n" if !looking => self.note(window, cx),
             "delete" | "backspace" if !looking => self.take_off(cx),
             "p" if !looking => self.open_in_panes(cx),

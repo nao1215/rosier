@@ -7,12 +7,12 @@ use gpui::{AnyElement, ClickEvent, Context, Div, HoverListenerMode, Window, div,
 
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::boards::{TileDrag, TileGhost};
 use crate::entries::EntryIx;
 use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
-use crate::ui_board::{TileDrag, TileGhost};
 use rosier_media::media::Kind;
 
 /// A round button at the top of the tile of `file`. Unless it `stays`, it shows
@@ -200,7 +200,7 @@ impl Rosier {
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.lib.is_favorite(i), self.lib.is_hidden(i));
         let view = cx.entity().downgrade();
-        let board = self.board_open().then(|| self.tile_on_board(i));
+        let board = self.boards.board_open().then(|| self.tile_on_board(i));
         let always =
             [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
         let over = crate::ui::under_pointer({
@@ -312,7 +312,7 @@ impl Rosier {
             let dragged = view.update(app, |this, cx| {
                 let all = this.dragged_with(&tile.own);
                 let many = all.len();
-                this.boards.dragged = Some((all, image.clone()));
+                this.boards.drag(all, image.clone());
                 cx.notify();
                 many
             });
@@ -321,7 +321,7 @@ impl Rosier {
             app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id(), rosier })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
-            this.boards.dragged = None;
+            this.boards.let_go();
             cx.notify();
             let by = window.mouse_position() - this.input.tile_pressed_at();
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {

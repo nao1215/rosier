@@ -45,10 +45,22 @@ fn tiny(items: &[Arc<Item>], blur: Option<u32>, hidden: impl Fn(&Source) -> bool
     Some(largest.into_iter().filter_map(one).collect())
 }
 
+impl crate::boards::Boards {
+    /// Lets go of what the list of boards showed, and reads no more for it.
+    pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Rosier>) {
+        if !std::mem::take(&mut self.lists) {
+            return;
+        }
+        self.tinies += 1;
+        let images = self.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
+        drop_images(images, cx);
+    }
+}
+
 impl Rosier {
     /// Has none of the small pictures as sharp, or as blurred, as they were.
     pub(crate) fn blur_boards(&mut self, cx: &mut Context<Self>) {
-        self.drop_faces(cx);
+        self.boards.drop_faces(cx);
         if self.boards.lists {
             self.read_tiny_boards(cx);
         }
@@ -57,7 +69,7 @@ impl Rosier {
     /// Reads what the list of boards shows of each. What was read for it before is let
     /// go of.
     pub(crate) fn read_tiny_boards(&mut self, cx: &mut Context<Self>) {
-        self.drop_tiny_boards(cx);
+        self.boards.drop_tiny_boards(cx);
         if self.boards.private() {
             return;
         }
@@ -74,7 +86,7 @@ impl Rosier {
                 });
                 let Some(read) = read.await else { continue };
                 let goes_on = this.update(cx, |this, cx| {
-                    let wanted = this.boards.tinies == this_time && this.board_open();
+                    let wanted = this.boards.tinies == this_time && this.boards.board_open();
                     if wanted {
                         this.boards.tiny.insert(id, read);
                         cx.notify();
@@ -88,15 +100,5 @@ impl Rosier {
                 }
             }
         });
-    }
-
-    /// Lets go of what the list of boards showed, and reads no more for it.
-    pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.boards.lists) {
-            return;
-        }
-        self.boards.tinies += 1;
-        let images = self.boards.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
-        drop_images(images, cx);
     }
 }
