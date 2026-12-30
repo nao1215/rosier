@@ -59,82 +59,6 @@ impl Rosier {
         self.browser.save_watch(&mut self.base);
     }
 
-    /// Starts the one writer of what the user marks or sets: stars, favorites,
-    /// hidden files, where videos stopped, turns, bookmarks, book views and
-    /// what was opened last.
-    ///
-    /// It saves them one after another in the order they were made, so a quick
-    /// change of mind ends with the last one saved. A save that fails says so
-    /// in the status bar instead of going unnoticed, and is tried again while the
-    /// database is only out of reach (see `Writer`).
-    pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Order> {
-        let (tx, rx) = async_channel::unbounded::<Order>();
-        let (err_tx, err_rx) = async_channel::unbounded::<String>();
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let timer = cx.background_executor().clone();
-        // Not another sender to keep the channel open.
-        let again = tx.downgrade();
-        cx.background_executor()
-            .spawn(async move {
-                let _done = done_tx;
-                let mut writer = crate::saver::Writer::new(db_path);
-                let mut asked = false;
-                while let Ok(given) = rx.recv().await {
-                    let by_itself = matches!(given, Order::Again);
-                    asked &= !by_itself;
-                    writer.give(given);
-                    for wrong in writer.save() {
-                        // Said when something is given, not at every try after.
-                        if !by_itself {
-                            // Also on stderr: a save made while quitting has no
-                            // status bar left to show it.
-                            eprintln!("saving to the library failed: {wrong}");
-                            let _ = err_tx.send(wrong).await;
-                        }
-                    }
-                    if writer.owes() && !asked {
-                        asked = true;
-                        let (again, wait) = (again.clone(), timer.timer(SAVE_AGAIN));
-                        timer
-                            .spawn(async move {
-                                wait.await;
-                                if let Some(tx) = again.upgrade() {
-                                    let _ = tx.try_send(Order::Again);
-                                }
-                            })
-                            .detach();
-                    }
-                }
-                writer.save();
-            })
-            .detach();
-        jobs::listen(cx, err_rx, |this: &mut Self, error, cx| {
-            this.base.save_failed(i18n::tf("status.save_error", &[("error", error)]), cx);
-            true
-        });
-        // Where the videos are now, given before the writer stops: here
-        // while the view lives, or from `Drop` where the window went first
-        // (closed from the system, as on Windows).
-        cx.on_app_quit(|this, cx| {
-            this.save_video_places();
-            this.boards.flush_at_quit(&mut this.base, cx);
-            // The session too: it is written every second, and a change
-            // made just before quitting (the file shown, the split) was lost.
-            this.save_session();
-            this.browser.tagging.forget_private_sources(&mut this.base);
-            this.base.forget_prompts_at_quit();
-            rosier_media::loose_page::forget_ours();
-            async {}
-        })
-        .detach();
-        // Quitting then waits for what was given to be saved (a few seconds
-        // at most, for a database another program keeps busy). Registered
-        // after the one above, so it runs after it; and on the app, not the
-        // view, so it runs even when the view is gone.
-        super::wait_at_quit(tx.clone(), done_rx, cx);
-        tx
-    }
-
     pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.set_favorites(&[i], !self.base.lib.is_favorite(i), cx);
     }
@@ -315,7 +239,7 @@ impl Browser {
     ///
     /// A save that fails says so like theirs. Returns whether the grid lists
     /// them in a new order.
-    pub(crate) fn save_watch(&mut self, base: &mut crate::app::Base) -> bool {
+    pub(crate) fn save_watch(&mut self, base: &mut Base) -> bool {
         let (saved, watched) = base.saver.take_places();
         if saved.is_empty() && watched.is_empty() {
             return false;
@@ -344,20 +268,14 @@ impl Browser {
         listed
     }
 
-    pub(crate) fn set_rating(
-        &mut self,
-        base: &mut crate::app::Base,
-        i: EntryIx,
-        stars: u8,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn set_rating(&mut self, base: &mut Base, i: EntryIx, stars: u8, cx: &mut Context<crate::app::Rosier>) {
         self.set_ratings(base, &[i], stars, cx);
     }
 
     /// Gives all of `files` `stars`, and the list its order once after.
     pub(crate) fn set_ratings(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         files: &[EntryIx],
         stars: u8,
         cx: &mut Context<crate::app::Rosier>,
@@ -383,23 +301,78 @@ impl Browser {
     }
 }
 
-impl crate::viewer::Viewer {
-    /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
-    /// are now. One over the whole video is none. Nothing is kept in private
-    /// mode.
-    pub(crate) fn keep_loop(&mut self, base: &mut crate::app::Base, ix: usize) {
-        let Some(p) = self.panes.get(ix) else { return };
-        let Some(i) =
-            p.current().filter(|&i| !base.saver.private() && !p.opened_private && plays_listed(&base.lib, p, i))
-        else {
-            return;
-        };
-        // Nothing was dragged yet, and any loop looks like the whole of it.
-        if p.play.video_length() <= 0.0 {
-            return;
-        }
-        let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
-        let marked = base.lib.set_loop(i, ab);
-        base.keep(marked);
-    }
+/// Starts the one writer of what the user marks or sets: stars, favorites,
+/// hidden files, where videos stopped, turns, bookmarks, book views and
+/// what was opened last.
+///
+/// It saves them one after another in the order they were made, so a quick
+/// change of mind ends with the last one saved. A save that fails says so
+/// in the status bar instead of going unnoticed, and is tried again while the
+/// database is only out of reach (see `Writer`).
+pub(crate) fn start_marks(db_path: PathBuf, cx: &mut Context<crate::app::Rosier>) -> async_channel::Sender<Order> {
+    let (tx, rx) = async_channel::unbounded::<Order>();
+    let (err_tx, err_rx) = async_channel::unbounded::<String>();
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let timer = cx.background_executor().clone();
+    // Not another sender to keep the channel open.
+    let again = tx.downgrade();
+    cx.background_executor()
+        .spawn(async move {
+            let _done = done_tx;
+            let mut writer = crate::saver::Writer::new(db_path);
+            let mut asked = false;
+            while let Ok(given) = rx.recv().await {
+                let by_itself = matches!(given, Order::Again);
+                asked &= !by_itself;
+                writer.give(given);
+                for wrong in writer.save() {
+                    // Said when something is given, not at every try after.
+                    if !by_itself {
+                        // Also on stderr: a save made while quitting has no
+                        // status bar left to show it.
+                        eprintln!("saving to the library failed: {wrong}");
+                        let _ = err_tx.send(wrong).await;
+                    }
+                }
+                if writer.owes() && !asked {
+                    asked = true;
+                    let (again, wait) = (again.clone(), timer.timer(SAVE_AGAIN));
+                    timer
+                        .spawn(async move {
+                            wait.await;
+                            if let Some(tx) = again.upgrade() {
+                                let _ = tx.try_send(Order::Again);
+                            }
+                        })
+                        .detach();
+                }
+            }
+            writer.save();
+        })
+        .detach();
+    jobs::listen(cx, err_rx, |this: &mut crate::app::Rosier, error, cx| {
+        this.base.save_failed(i18n::tf("status.save_error", &[("error", error)]), cx);
+        true
+    });
+    // Where the videos are now, given before the writer stops: here
+    // while the view lives, or from `Drop` where the window went first
+    // (closed from the system, as on Windows).
+    cx.on_app_quit(|this, cx| {
+        this.save_video_places();
+        this.boards.flush_at_quit(&mut this.base, cx);
+        // The session too: it is written every second, and a change
+        // made just before quitting (the file shown, the split) was lost.
+        this.save_session();
+        this.base.forget_private_sources();
+        this.base.forget_prompts_at_quit();
+        rosier_media::loose_page::forget_ours();
+        async {}
+    })
+    .detach();
+    // Quitting then waits for what was given to be saved (a few seconds
+    // at most, for a database another program keeps busy). Registered
+    // after the one above, so it runs after it; and on the app, not the
+    // view, so it runs even when the view is gone.
+    super::wait_at_quit(tx.clone(), done_rx, cx);
+    tx
 }

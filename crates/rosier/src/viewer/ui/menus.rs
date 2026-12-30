@@ -216,7 +216,7 @@ fn menu_panel(menu: PaneMenu, ix: usize, w: f32, cx: &mut Context<Rosier>) -> gp
         d.right(px(48.0)).bottom(px(theme::PILL_H + 8.0))
     };
     d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-        this.shell.menus.menu_closed_by(ev, menu.id());
+        this.base.input.menu_closed_by(ev, menu.id());
         this.viewer.controls.close_menu_if(|at, open| (at, open) == (ix, menu));
         cx.notify();
     }))
@@ -494,24 +494,24 @@ pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
         menu = menu.child(heading("tracks.audio"));
         for t in audio {
             let id = t.id;
-            menu = menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
-                cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Audio, Some(id), cx)),
-            ));
+            menu = menu.child(row(format!("aid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
+                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Audio, Some(id), cx),
+            )));
         }
     }
     let subs: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Sub).collect();
     if !subs.is_empty() {
         let none_on = !subs.iter().any(|t| t.selected);
         menu = menu.child(heading("tracks.subs")).child(
-            row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on)
-                .on_click(cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Sub, None, cx))),
+            row(format!("sid-{ix}-off").into(), t("tracks.off").to_string(), none_on).on_click(cx.listener(
+                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Sub, None, cx),
+            )),
         );
         for t in subs {
             let id = t.id;
-            menu =
-                menu.child(row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected).on_click(
-                    cx.listener(move |this, _, _, cx| this.viewer.set_track(ix, TrackKind::Sub, Some(id), cx)),
-                ));
+            menu = menu.child(row(format!("sid-{ix}-{id}").into(), track_label(t), t.selected).on_click(cx.listener(
+                move |this, _, _, cx| this.viewer.film_of(&mut this.base, ix).set_track(TrackKind::Sub, Some(id), cx),
+            )));
         }
     }
     menu.into_any_element()

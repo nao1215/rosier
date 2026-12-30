@@ -80,7 +80,7 @@ impl Rosier {
             self.take_dropped(crate::app::Dropped::look(&[path]).compared(compared), Some(ix), true, cx);
         }
         self.boards.before = Some(before);
-        self.set_focus(0);
+        self.viewer.set_focus(&mut self.base, 0);
         self.base.window.to_front(cx);
         cx.notify();
         true

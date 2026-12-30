@@ -5,26 +5,12 @@ use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::bar_toggle;
 use super::slider::{SliderStyle, slider_along};
-use crate::app::{Base, Rosier, WheelOver};
+use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::pane::MAX_VOLUME;
 use crate::ui::DrawnAs as _;
+use crate::viewer::jobs_on_a_pane::Film;
 use crate::viewer::{Slider, Viewer};
-
-impl Viewer {
-    /// Makes the video louder (wheel up) or quieter by 5, for the wheel over
-    /// the speaker or its volume.
-    fn wheel_volume(&mut self, base: &mut Base, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
-        cx.stop_propagation();
-        let n = base.input.notches(WheelOver::Volume(ix), &ev.delta);
-        if n != 0 {
-            let Some(p) = self.panes.get_mut(ix) else { return };
-            let volume = p.play.volume + 5.0 * f64::from(n);
-            p.play_mut().set_volume(volume);
-            cx.notify();
-        }
-    }
-}
 
 /// The volume of video pane `ix`, standing over its speaker button and
 /// touching it, so the pointer goes up onto it without leaving both.
@@ -54,7 +40,7 @@ fn volume_column(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyEle
         .py(px(12.0))
         .flex()
         .justify_center()
-        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
+        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.film_of(&mut this.base, ix).wheel_volume(ev, cx)))
         .child(slider_along(
             Slider::Volume(ix),
             viewer.panes[ix].play.volume / MAX_VOLUME,
@@ -94,7 +80,7 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
                 cx.notify();
             }
         }))
-        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
+        .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.film_of(&mut this.base, ix).wheel_volume(ev, cx)))
         .child(
             bar_toggle(
                 format!("mute-{ix}").into(),
@@ -113,4 +99,19 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
         )
         .children((viewer.controls.volume == Some(ix)).then(|| volume_column(viewer, ix, cx)))
         .into_any_element()
+}
+
+impl Film<'_> {
+    /// Makes the video louder (wheel up) or quieter by 5, for the wheel over
+    /// the speaker or its volume.
+    fn wheel_volume(&mut self, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
+        cx.stop_propagation();
+        let n = self.base.input.notches(WheelOver::Volume(self.ix), &ev.delta);
+        if n != 0 {
+            let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
+            let volume = p.play.volume + 5.0 * f64::from(n);
+            p.play_mut().set_volume(volume);
+            cx.notify();
+        }
+    }
 }

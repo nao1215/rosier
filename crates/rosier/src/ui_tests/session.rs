@@ -212,7 +212,7 @@ fn panes_come_back_when_there_are_more_again(cx: &mut TestAppContext) {
         assert!(h.wait_frame(ix), "pane {ix} shows its picture");
     }
 
-    h.update(|r, _| r.set_focus(2));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 2));
     h.keys("1");
     assert_eq!(on_panes(&mut h), four[2..3]);
     h.keys("right");
@@ -242,7 +242,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
     };
     let last = file(&mut h, 3);
     let dir = file(&mut h, 0).parent().unwrap().to_path_buf();
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.keys("1");
     let first = file(&mut h, 0);
     std::fs::copy(&first, dir.join("a_new.jpg")).unwrap();
@@ -290,7 +290,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.viewer.panes[1].state_mut().list.order = PlayOrder::Shuffle;
         r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     let orders =
         |r: &Rosier| (r.viewer.panes[1].items.clone(), r.viewer.panes[1].unshuffled.clone(), r.viewer.panes[1].pos);
@@ -307,7 +307,7 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.update(|r, cx| {
         r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(2), cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.set_split(1, cx);
     });
     let path = h.read(|r| {

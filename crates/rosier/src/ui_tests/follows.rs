@@ -110,7 +110,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
 #[gpui::test]
 fn a_video_sought_to_its_start_is_not_resumed(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    h.update(|r, _| r.viewer.seek_pane_by(1, 4.0));
+    h.update(|r, _| r.viewer.film_of(&mut r.base, 1).seek_by(4.0));
     let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| at > 12.0)));
     h.update(|r, _| r.viewer.panes[1].seek(0.0));
@@ -128,7 +128,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == size)).is_some());
     let asked = h.read(|r| r.base.test_seek_requests);
-    h.update(|r, cx| r.viewer.hover_seek(&mut r.base, 1, Some(0.8), cx));
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).hover_seek(Some(0.8), cx));
     assert_eq!(h.read(|r| (r.base.test_seek_requests, r.viewer.panes[1].play.seek_preview.at)), (asked, Some(0.8)));
 }
 
@@ -139,16 +139,16 @@ fn undoing_a_hide_tells_no_private_place(cx: &mut TestAppContext) {
     picture(&film.with_file_name("next.jpg"), 40, 40, 5);
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("next.jpg"))).is_some());
-    h.update(|r, _| r.viewer.seek_pane_by(1, 2.0));
+    h.update(|r, _| r.viewer.film_of(&mut r.base, 1).seek_by(2.0));
     let resume = |r: &Rosier| {
         r.base.lib.watch().get(&r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id).map(|w| w.position)
     };
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| (11.0..14.0).contains(&at))));
     let public = h.read(resume);
     h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.toggle_private(cx);
-        r.viewer.seek_pane_by(1, 5.0);
+        r.viewer.film_of(&mut r.base, 1).seek_by(5.0);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 16.0)));
     h.update(|r, cx| r.hide_shown(1, cx));

@@ -2,7 +2,8 @@
 
 use crate::library::Library;
 use crate::prefs::Settings;
-use crate::viewer::jobs_on_a_pane::Sight;
+use crate::viewer::Viewer;
+use crate::viewer::jobs_on_a_pane::{Hand, Sight};
 use gpui::Context;
 
 use crate::app::{Rosier, WheelOver};
@@ -42,70 +43,13 @@ pub(super) fn from_pane_center(
     (f32::from(position.x) - (x + w / 2.0), f32::from(position.y) - titlebar_h - (y + h / 2.0))
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Whether the wheel alone zooms the picture in pane `ix` and steps with
     /// Ctrl, as the settings can have it.
     ///
     /// A video does not zoom, and a column of pages has to scroll.
     pub(crate) fn wheel_zooms(&self, lib: &Library, settings: &Settings, ix: usize) -> bool {
         settings.wheel_zooms && self.panes[ix].play.video.is_none() && !self.panes.in_column(lib, ix)
-    }
-}
-
-impl Rosier {
-    /// Handles the wheel turned over pane `ix`, or over its filmstrip, where it
-    /// steps whatever the settings say.
-    pub(crate) fn wheel_over_pane(
-        &mut self,
-        ix: usize,
-        over_strip: bool,
-        ev: &gpui::ScrollEvent,
-        cx: &mut Context<Self>,
-    ) {
-        // Drawn before the panes were made fewer.
-        if ix >= self.viewer.panes.len() {
-            return;
-        }
-        if self.viewer.loupe_wheel(&mut self.base, &ev.delta, cx) {
-            return;
-        }
-        if self.viewer.panes.focused != ix {
-            self.set_focus(ix);
-            cx.notify();
-        }
-        let swapped = !over_strip && self.viewer.wheel_zooms(&self.base.lib, &self.base.settings, ix);
-        let held = crate::keys::shortcut(&ev.modifiers);
-        if swapped && !held {
-            // By whole notches, as it steps: a light swipe on a touchpad
-            // reports many small moves.
-            let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
-            if n != 0 {
-                self.viewer.sight_of(&mut self.base, ix).zoom_under(1.15_f32.powi(n), ev.position, cx);
-            }
-            return;
-        }
-        if held && !swapped {
-            if let Some(factor) = wheel_factor(1.15, &ev.delta) {
-                self.viewer.sight_of(&mut self.base, ix).zoom_under(factor, ev.position, cx);
-            }
-            return;
-        }
-        // A column of pages scrolls with the wheel.
-        if self.viewer.panes.in_column(&self.base.lib, ix) {
-            let dy = match ev.delta {
-                gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
-                gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
-            };
-            // Scrolled back from the end, a slideshow glides on.
-            self.viewer.panes[ix].reading_mut().column_mut().stopped = false;
-            self.viewer.strip_of(&mut self.base, ix).scroll(dy, cx);
-            return;
-        }
-        let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
-        if n != 0 {
-            // Wheel up (away from the user) goes back.
-            self.viewer.stepper_of(&mut self.base, ix).by_hand(-n as isize, cx);
-        }
     }
 }
 
@@ -123,6 +67,82 @@ impl Sight<'_> {
         } else {
             let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, self.base.window.titlebar_h());
             self.zoom(factor, at, cx);
+        }
+    }
+}
+
+impl Hand<'_> {
+    /// Handles a key pressed in the picture in picture window. Returns whether
+    /// the key did something.
+    ///
+    /// Space plays or pauses the focused pane, Left and Right step it (the
+    /// other way in a book read right to left).
+    pub(crate) fn key(&mut self, key: &str, cx: &mut Context<Rosier>) -> bool {
+        if self.ix >= self.viewer.panes.len() {
+            return false;
+        }
+        match key {
+            // An empty pane plays nothing, nor what is chosen for it next.
+            "space" if self.pane().current().is_none() => return false,
+            "space" => self.pane().play_pause(),
+            "right" => {
+                self.viewer.stepper_of(self.base, self.ix).sideways(true, cx);
+            }
+            "left" => {
+                self.viewer.stepper_of(self.base, self.ix).sideways(false, cx);
+            }
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// Handles the wheel turned over the pane, or over its filmstrip, where it
+    /// steps whatever the settings say.
+    pub(crate) fn wheel(&mut self, over_strip: bool, ev: &gpui::ScrollEvent, cx: &mut Context<Rosier>) {
+        // Drawn before the panes were made fewer.
+        if self.ix >= self.viewer.panes.len() {
+            return;
+        }
+        if self.viewer.loupe_wheel(self.base, &ev.delta, cx) {
+            return;
+        }
+        if self.viewer.panes.focused != self.ix {
+            self.viewer.set_focus(self.base, self.ix);
+            cx.notify();
+        }
+        let swapped = !over_strip && self.viewer.wheel_zooms(&self.base.lib, &self.base.settings, self.ix);
+        let held = crate::keys::shortcut(&ev.modifiers);
+        if swapped && !held {
+            // By whole notches, as it steps: a light swipe on a touchpad
+            // reports many small moves.
+            let n = self.base.input.notches(WheelOver::Picture(self.ix), &ev.delta);
+            if n != 0 {
+                self.viewer.sight_of(self.base, self.ix).zoom_under(1.15_f32.powi(n), ev.position, cx);
+            }
+            return;
+        }
+        if held && !swapped {
+            if let Some(factor) = wheel_factor(1.15, &ev.delta) {
+                self.viewer.sight_of(self.base, self.ix).zoom_under(factor, ev.position, cx);
+            }
+            return;
+        }
+        // A column of pages scrolls with the wheel.
+        if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+            let dy = match ev.delta {
+                gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
+                gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
+            };
+            // Scrolled back from the end, a slideshow glides on.
+            self.pane().reading_mut().column_mut().stopped = false;
+            self.viewer.strip_of(self.base, self.ix).scroll(dy, cx);
+            return;
+        }
+        let n = self.base.input.notches(WheelOver::Picture(self.ix), &ev.delta);
+        if n != 0 {
+            // Wheel up (away from the user) goes back.
+            self.viewer.stepper_of(self.base, self.ix).by_hand(-n as isize, cx);
         }
     }
 }

@@ -145,31 +145,6 @@ impl Base {
     }
 }
 
-impl Rosier {
-    /// Starts the one writer of folder colors. It runs apart from the view,
-    /// so a change given to it is made even when the window closes first,
-    /// and quitting waits for it as for the marks (a few seconds at most).
-    pub(crate) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
-        let (tx, rx) = async_channel::unbounded::<ColorSave>();
-        let (saved_tx, saved_rx) = async_channel::unbounded::<(PathBuf, anyhow::Result<()>)>();
-        let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
-        cx.background_executor()
-            .spawn(async move {
-                let _stopped = stopped_tx;
-                while let Ok((dir, save)) = rx.recv().await {
-                    let _ = saved_tx.send((dir, save())).await;
-                }
-            })
-            .detach();
-        jobs::listen(cx, saved_rx, move |this, (dir, saved), cx| {
-            this.browser.colors_saved(&mut this.base, dir, saved, cx);
-            true
-        });
-        crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);
-        tx
-    }
-}
-
 impl Browser {
     /// Reads the colors of `dir` back after the writer changed them. The status
     /// bar tells of a save that failed.
@@ -185,4 +160,27 @@ impl Browser {
         self.colors.read_again(base, vec![dir], cx);
         cx.notify();
     }
+}
+
+/// Starts the one writer of folder colors. It runs apart from the view,
+/// so a change given to it is made even when the window closes first,
+/// and quitting waits for it as for the marks (a few seconds at most).
+pub(crate) fn start_color_writer(cx: &mut Context<Rosier>) -> async_channel::Sender<ColorSave> {
+    let (tx, rx) = async_channel::unbounded::<ColorSave>();
+    let (saved_tx, saved_rx) = async_channel::unbounded::<(PathBuf, anyhow::Result<()>)>();
+    let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();
+    cx.background_executor()
+        .spawn(async move {
+            let _stopped = stopped_tx;
+            while let Ok((dir, save)) = rx.recv().await {
+                let _ = saved_tx.send((dir, save())).await;
+            }
+        })
+        .detach();
+    jobs::listen(cx, saved_rx, move |this, (dir, saved), cx| {
+        this.browser.colors_saved(&mut this.base, dir, saved, cx);
+        true
+    });
+    crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);
+    tx
 }

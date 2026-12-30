@@ -11,7 +11,7 @@ use crate::turns::{Room, TURN};
 /// The pixels a video is taken to have until it plays.
 const HD: u64 = 1920 * 1080;
 
-/// The clock's step (`Rosier::spawn_clock`).
+/// The clock's step (`spawn_clock`).
 const TICK: Duration = Duration::from_millis(200);
 
 /// Lets the clock go on by `n` ticks.

@@ -81,7 +81,7 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0) && h.wait_frame(1));
     h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.viewer.sight_of(&mut r.base, 1).zoom(2.0, (10.0, 0.0), cx);
     });
     let view = h.read(|r| (r.viewer.panes[1].view.zoom, r.viewer.panes[1].view.pan));
@@ -96,7 +96,7 @@ fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(1, a, cx));
     assert!(h.wait_frame(1));
     let generation = h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         let far = r.viewer.panes[1].items.len() / 2 + 2;
         r.viewer.panes[1].jump(far);
         r.viewer.opener_of(&mut r.base, 1).load(cx);
@@ -121,7 +121,7 @@ fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
     let second = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     let (x, y, w, hgt) = h.read(|r| r.viewer.panes[1].view.rect);
     let at = point(px(x + w / 2.0), px(y + hgt / 2.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -183,7 +183,7 @@ fn pointer_over_a_pane_shows_its_controls(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.controls_visible(0)));
+    assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)));
     // Clicking the media area focuses the pane and keeps it playing.
     h.cx.simulate_click(point(px(200.0), px(200.0)), Modifiers::none());
     h.settle();
@@ -250,7 +250,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
             .filter(|x| !to_board(point(px(*x), px(y))))
             .find(|x| {
                 h.update(|r, cx| {
-                    r.set_focus(ix);
+                    r.viewer.set_focus(&mut r.base, ix);
                     cx.notify();
                 });
                 h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
@@ -331,7 +331,7 @@ fn the_magnifier_goes_with_its_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         let turn = gpui::ScrollDelta::Lines(point(0.0, 1.0));
         assert!(!r.viewer.loupe_wheel(&mut r.base, &turn, cx), "the wheel is the pane's again");
@@ -350,7 +350,7 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
         r.play_in_pane(1, i, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Cover, cx);
     });
     let fits = |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.view.fit).collect::<Vec<_>>());
@@ -377,7 +377,7 @@ fn settings_in_sync_go_to_every_pane(cx: &mut TestAppContext) {
     h.keys("4");
     assert_eq!(fits(&mut h), [Fit::Actual; 4]);
     assert!(h.read(|r| r.session().sync_settings), "kept with the session");
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.keys("e");
     h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).set_fit(Fit::Cover, cx));
     assert_eq!(fits(&mut h)[..2], [Fit::Cover, Fit::Actual], "off again");
@@ -416,7 +416,7 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.viewer.panes[0].current().unwrap();
         r.play_in_pane(1, i, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     h.keys("home");
     let n = h.read(|r| r.viewer.panes[0].items.len());
@@ -442,7 +442,7 @@ fn a_step_in_sync_moves_every_pane(cx: &mut TestAppContext) {
     assert_eq!(at(&mut h), (0, 0));
     // An empty pane has nothing to step.
     h.keys("4");
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.keys("right");
     assert_eq!(at(&mut h), (1, 1));
     h.keys("e right");
@@ -572,9 +572,9 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.keys("escape");
     assert_eq!(h.read(|r| (r.viewer.controls.menu(), r.base.screen)), (None, Screen::Split));
     // The layout menu too.
-    h.update(|r, _| r.shell.menus.open_layouts());
+    h.update(|r, _| r.viewer.controls.layouts = true);
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.shell.menus.layouts_open(), r.base.screen)), (false, Screen::Split));
+    assert_eq!(h.read(|r| (r.viewer.controls.layouts, r.base.screen)), (false, Screen::Split));
     // A speed menu left set from a video that ended (a picture shows now) is
     // not open: the keys still work.
     h.update(|r, _| r.viewer.controls.open_menu(0, PaneMenu::Speed));
@@ -598,7 +598,7 @@ fn input_for_a_pane_just_removed_is_ignored(cx: &mut TestAppContext) {
         r.set_split(4, cx);
         r.set_split(1, cx);
         // What the stale listeners of pane 3 do.
-        r.set_focus(3);
+        r.viewer.set_focus(&mut r.base, 3);
         r.viewer.stepper_of(&mut r.base, 3).advance(Step::by_hand(1), cx);
     });
     assert_eq!(h.read(|r| (r.viewer.panes.len(), r.viewer.panes.focused())), (1, 0));
@@ -617,8 +617,8 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(1)));
         r.set_split(1, cx);
-        r.viewer.seek_pane(1, 0.5);
-        r.viewer.seek_pane_by(1, 5.0);
+        r.viewer.film_of(&mut r.base, 1).seek(0.5);
+        r.viewer.film_of(&mut r.base, 1).seek_by(5.0);
     });
     h.settle();
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());

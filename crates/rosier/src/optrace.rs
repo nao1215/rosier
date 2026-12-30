@@ -310,7 +310,7 @@ fn settled(r: &Rosier) -> bool {
             || p.sharp.making.again
             || p.sharp.loading.is_some()
             || p.screen.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)
-            || r.gliding(ix)
+            || r.viewer.gliding(&r.base, ix)
         {
             return false;
         }

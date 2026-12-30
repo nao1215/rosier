@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::{PaneSource, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
+use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Opener;
 use rosier_media::media::Entry;
 
@@ -204,7 +205,7 @@ fn with_back(p: &Pane, queue: &Queue, files: &[Option<EntryIx>]) -> (Vec<EntryIx
     (items, order)
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// The pane the file hidden last was on screen in.
     pub(crate) fn hidden_from(&self) -> Option<usize> {
         self.panes.with_list(self.just_hidden.as_ref()?.queues.first()?)
@@ -285,7 +286,7 @@ impl Rosier {
             self.viewer.opener_of(&mut self.base, ix).load(cx);
         }
         // Gone while the note shows.
-        self.viewer.let_go_of_strip();
+        self.viewer.strip.let_go();
         let at = Instant::now();
         let files = files.into_iter().map(|k| self.base.lib.entries()[k].path.clone()).collect();
         self.viewer.just_hidden = Some(JustHidden { files, queues, place, at });
@@ -387,10 +388,10 @@ impl crate::viewer::panes::Panes {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Has the panes go past the files hidden in the library, once its list is without them. The
     /// one on screen stays, and a pane that goes through the hidden files keeps them.
-    pub(crate) fn panes_leave_out_hidden(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn panes_leave_out_hidden(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let keeps = |p: &Pane| p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden);
         self.panes_leave_out(base, |lib, _, p, k| !keeps(p) && lib.is_hidden(k), cx);
     }

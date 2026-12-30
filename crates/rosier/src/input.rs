@@ -27,6 +27,12 @@ pub(crate) struct Input {
     tile_pressed_at: Point<Pixels>,
     /// How often something was dropped on the window.
     drops: u64,
+    /// Where the press that last closed a menu from outside went down, and the
+    /// menu's name.
+    ///
+    /// A press on the menu's own button closes it that way first, and its click
+    /// must not open it again.
+    menu_closed_at: Option<(Point<Pixels>, &'static str)>,
 }
 
 impl Input {
@@ -40,6 +46,7 @@ impl Input {
             pressed_on: None,
             tile_pressed_at: Default::default(),
             drops: 0,
+            menu_closed_at: None,
         }
     }
 
@@ -71,6 +78,19 @@ impl Input {
     /// Whether the key going down now repeats.
     pub(crate) fn repeats_now(&self) -> bool {
         self.key_repeats
+    }
+
+    /// Takes note that `ev`, a press outside the menu called `name`, closed it.
+    /// The press may be on the menu's own button (see `click_closed`).
+    pub(crate) fn menu_closed_by(&mut self, ev: &gpui::MouseDownEvent, name: &'static str) {
+        self.menu_closed_at = Some((ev.position, name));
+    }
+
+    /// Whether `ev`, a click on the button of the menu called `name`, is the
+    /// press that just closed that menu. The click then leaves it closed.
+    pub(crate) fn click_closed(&mut self, ev: &gpui::ClickEvent, name: &'static str) -> bool {
+        let closed = self.menu_closed_at.take();
+        matches!(ev, gpui::ClickEvent::Mouse(m) if Some((m.down.position, name)) == closed)
     }
 
     /// Someone uses rosier now.

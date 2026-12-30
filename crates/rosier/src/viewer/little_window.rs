@@ -91,24 +91,8 @@ impl Rosier {
         self.viewer.pip.open(&self.viewer.panes, None, cx);
         // Nothing opens with nothing to show, and the pane that waits goes on waiting.
         if self.viewer.pip.opening {
-            self.aim_pip_at_waiting(cx);
+            self.viewer.aim_pip_at_waiting(&mut self.base, cx);
         }
-    }
-
-    /// The empty pane that waits for a picture is the one picture in picture points at.
-    pub(crate) fn aim_pip_at_waiting(&mut self, cx: &mut Context<Self>) {
-        if let Some(ix) = self.viewer.picking_for() {
-            self.aim_pip(ix, cx);
-        }
-    }
-
-    /// Has the next picture chosen open in pane `ix`, shown by picture in
-    /// picture.
-    pub(crate) fn aim_pip(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.set_focus(ix);
-        // The empty pane that was waiting for one waits no more.
-        self.viewer.stop_picking();
-        cx.notify();
     }
 }
 
@@ -120,6 +104,24 @@ impl Viewer {
         self.controls.leave_bar();
         self.stop_picking();
         base.window.to_front(cx);
+        cx.notify();
+    }
+}
+
+impl Viewer {
+    /// The empty pane that waits for a picture is the one picture in picture points at.
+    pub(crate) fn aim_pip_at_waiting(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+        if let Some(ix) = self.picking_for() {
+            self.aim_pip(base, ix, cx);
+        }
+    }
+
+    /// Has the next picture chosen open in pane `ix`, shown by picture in
+    /// picture.
+    pub(crate) fn aim_pip(&mut self, base: &mut Base, ix: usize, cx: &mut Context<Rosier>) {
+        self.set_focus(base, ix);
+        // The empty pane that was waiting for one waits no more.
+        self.stop_picking();
         cx.notify();
     }
 }

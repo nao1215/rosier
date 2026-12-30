@@ -35,7 +35,7 @@ pub struct ScreenState {
     /// again, to know when zooming in needs a sharper decode.
     pub decoded_long: u32,
     /// Whether `frame` is only the first frame of an animation, whose rest is
-    /// being decoded (see `Rosier::show_ready`).
+    /// being decoded (see `Opener::show_ready`).
     pub partial: bool,
     /// The picture shown before, and since when it fades out.
     pub fade_from: Option<(Arc<RenderImage>, Instant)>,

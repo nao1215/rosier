@@ -87,80 +87,10 @@ impl Viewer {
     }
 }
 
-impl Rosier {
-    /// Reads, in the background, which pages of the book open in pane `ix` are
-    /// wide, all of them.
-    ///
-    /// The first read stopped after 1.5 s (a large RAR or 7z) and took the rest
-    /// as not wide, so a two-page scan late in the book was paired with the
-    /// next page. Once read, the pairs and halves are made again, the page on
-    /// screen staying where it is.
-    pub(super) fn read_wide_pages(
-        &mut self,
-        path: PathBuf,
-        pages: Arc<Vec<String>>,
-        known: Vec<bool>,
-        cx: &mut Context<Self>,
-    ) {
-        // Read while the book is open: once no pane holds its page list,
-        // the rest is not wanted (a large archive read through to the end
-        // for a book left long ago slowed the one being read).
-        let open = Arc::downgrade(&pages);
-        let list = pages.to_vec();
-        drop(pages);
-        let work = (path.clone(), open.clone());
-        let read =
-            async move { rosier_media::book::wide_pages_rest(&work.0, &list, &known, &|| work.1.strong_count() > 0) };
-        jobs::run(cx, read, move |this: &mut Self, wide, cx| {
-            let (Some(wide), Some(pages)) = (wide, open.upgrade()) else { return };
-            // The pane with that book's list: another book, or the same
-            // one read again, has its own.
-            let same = |p: &Pane| p.reading.book.as_ref().is_some_and(|b| Arc::ptr_eq(b.own_pages(), &pages));
-            let Some(ix) = this.viewer.panes.iter().position(same) else { return };
-            let before = this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown();
-            let Some(book) = this.viewer.panes[ix].reading_mut().book_mut().filter(|b| *b.own_wide() != wide) else {
-                return;
-            };
-            book.learn_wide(wide);
-            this.viewer.reader_of(&mut this.base, ix).split();
-            // Drawn again only when what is on screen changed: a wide
-            // page found further on leaves the view, its scroll and zoom
-            // as they are. Kept out of the record if it was opened in
-            // private mode, as reading on would keep it.
-            let showing = this.viewer.panes[ix]
-                .reading
-                .book
-                .as_ref()
-                .is_some_and(|b| this.base.lib.path(b.entry) == Some(path.as_path()));
-            if showing && this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown() != before {
-                this.viewer.opener_of(&mut this.base, ix).reload(cx);
-            }
-            cx.notify();
-        });
-    }
-
-    /// Reads the table of contents of the book at `path`, open with its own
-    /// `pages`, in the background. The first page does not wait for it.
-    pub(super) fn read_contents(&mut self, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
-        jobs::run(cx, async move { rosier_media::book::contents(&path) }, move |this: &mut Self, found, cx| {
-            if found.is_empty() {
-                return;
-            }
-            // Every pane with this very reading of the book open.
-            for p in this.viewer.panes.iter_mut() {
-                if let Some(book) = p.reading_mut().book_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
-                    book.learn_contents(found.clone());
-                }
-            }
-            cx.notify();
-        });
-    }
-}
-
 impl Viewer {
     /// Shows wide pages as their two halves, or whole again, in every pane
     /// ("Split wide pages" in the book menu).
-    pub(crate) fn toggle_split_wide(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn toggle_split_wide(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         self.books.split_wide = !self.books.split_wide;
         for ix in 0..self.panes.len() {
             // Only a book on screen read a page at a time: vertical scroll
@@ -180,14 +110,14 @@ impl Viewer {
 
     /// Crops the margins of the books that have nothing said for them, and of
     /// folders read as books, or keeps them ("Crop margins" in the settings).
-    pub(crate) fn toggle_crop(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn toggle_crop(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         let before: Vec<bool> = (0..self.panes.len()).map(|ix| self.books.crops(&base.lib, &self.panes[ix])).collect();
         self.books.crop_margins = !self.books.crop_margins;
         self.show_cropped(base, &before, cx);
     }
 
     /// Shows again the panes whose margins changed from `before`.
-    fn show_cropped(&mut self, base: &mut crate::app::Base, before: &[bool], cx: &mut Context<Rosier>) {
+    fn show_cropped(&mut self, base: &mut Base, before: &[bool], cx: &mut Context<Rosier>) {
         // Only pages turned one view at a time: a column in vertical scroll
         // keeps its place, a video plays on.
         for ix in 0..self.panes.len() {
@@ -208,7 +138,7 @@ impl Viewer {
     /// goes over to it.
     pub(crate) fn set_first_book(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         first: rosier_media::book::FirstBook,
         cx: &mut Context<Rosier>,
     ) {
@@ -710,4 +640,66 @@ impl Reader<'_> {
         };
         self.set_layout(next, cx);
     }
+}
+
+/// Reads, in the background, which pages of the book open in pane `ix` are
+/// wide, all of them.
+///
+/// The first read stopped after 1.5 s (a large RAR or 7z) and took the rest
+/// as not wide, so a two-page scan late in the book was paired with the
+/// next page. Once read, the pairs and halves are made again, the page on
+/// screen staying where it is.
+pub(super) fn read_wide_pages(path: PathBuf, pages: Arc<Vec<String>>, known: Vec<bool>, cx: &mut Context<Rosier>) {
+    // Read while the book is open: once no pane holds its page list,
+    // the rest is not wanted (a large archive read through to the end
+    // for a book left long ago slowed the one being read).
+    let open = Arc::downgrade(&pages);
+    let list = pages.to_vec();
+    drop(pages);
+    let work = (path.clone(), open.clone());
+    let read =
+        async move { rosier_media::book::wide_pages_rest(&work.0, &list, &known, &|| work.1.strong_count() > 0) };
+    jobs::run(cx, read, move |this: &mut Rosier, wide, cx| {
+        let (Some(wide), Some(pages)) = (wide, open.upgrade()) else { return };
+        // The pane with that book's list: another book, or the same
+        // one read again, has its own.
+        let same = |p: &Pane| p.reading.book.as_ref().is_some_and(|b| Arc::ptr_eq(b.own_pages(), &pages));
+        let Some(ix) = this.viewer.panes.iter().position(same) else { return };
+        let before = this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown();
+        let Some(book) = this.viewer.panes[ix].reading_mut().book_mut().filter(|b| *b.own_wide() != wide) else {
+            return;
+        };
+        book.learn_wide(wide);
+        this.viewer.reader_of(&mut this.base, ix).split();
+        // Drawn again only when what is on screen changed: a wide
+        // page found further on leaves the view, its scroll and zoom
+        // as they are. Kept out of the record if it was opened in
+        // private mode, as reading on would keep it.
+        let showing = this.viewer.panes[ix]
+            .reading
+            .book
+            .as_ref()
+            .is_some_and(|b| this.base.lib.path(b.entry) == Some(path.as_path()));
+        if showing && this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown() != before {
+            this.viewer.opener_of(&mut this.base, ix).reload(cx);
+        }
+        cx.notify();
+    });
+}
+
+/// Reads the table of contents of the book at `path`, open with its own
+/// `pages`, in the background. The first page does not wait for it.
+pub(super) fn read_contents(path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Rosier>) {
+    jobs::run(cx, async move { rosier_media::book::contents(&path) }, move |this: &mut Rosier, found, cx| {
+        if found.is_empty() {
+            return;
+        }
+        // Every pane with this very reading of the book open.
+        for p in this.viewer.panes.iter_mut() {
+            if let Some(book) = p.reading_mut().book_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
+                book.learn_contents(found.clone());
+            }
+        }
+        cx.notify();
+    });
 }

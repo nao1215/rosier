@@ -134,7 +134,7 @@ fn the_seek_bar_and_the_keys_go_to_another_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
-        r.viewer.seek_pane(0, 0.75);
+        r.viewer.film_of(&mut r.base, 0).seek(0.75);
         r.viewer.settle_scenes(&mut r.base, cx);
         assert_eq!(r.viewer.panes[0].play.reel.as_ref().unwrap().reel.at(), 0, "still held");
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6);
@@ -244,19 +244,19 @@ fn a_pane_set_aside_comes_back_to_its_scene(cx: &mut TestAppContext) {
     let Some((mut h, _)) = with_scenes(cx) else { return };
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.open_scenes(0, cx);
         r.viewer.panes[1].play_pause();
     });
     h.wait_for(|r| r.viewer.panes[1].on_screen().then_some(())).unwrap();
     h.update(|r, cx| {
-        r.viewer.seek_pane(1, 0.9);
+        r.viewer.film_of(&mut r.base, 1).seek(0.9);
         r.viewer.settle_scenes(&mut r.base, cx);
     });
     ticked(&mut h, |r| r.viewer.panes[1].play.reel.as_ref()?.from.is_none().then_some(())).unwrap();
     let before = h.read(|r| r.viewer.panes[1].play.bar_time().0);
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.set_split(2, cx);
     });
@@ -322,12 +322,12 @@ fn undoing_a_hide_brings_the_scenes_back(cx: &mut TestAppContext) {
     for list in [0, 1] {
         h.update(|r, cx| {
             r.set_split(2, cx);
-            r.set_focus(0);
+            r.viewer.set_focus(&mut r.base, 0);
             r.open_scenes(list, cx);
             r.viewer.panes[0].play_pause();
             // So that the player stays up without it.
             r.play_in_pane(1, nr(0), cx);
-            r.set_focus(0);
+            r.viewer.set_focus(&mut r.base, 0);
         });
         h.wait_for(|r| playing(r).map(|_| ())).unwrap();
         let before = h.read(reel);
@@ -347,16 +347,16 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
     paused_in_the_first(&mut h);
     h.update(|r, cx| {
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
-        r.viewer.seek_pane(0, 0.9);
+        r.viewer.film_of(&mut r.base, 0).seek(0.9);
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
+        r.viewer.on_video(&mut r.base, playing, rosier_media::video::Msg::Ended, cx);
     });
     let place = |r: &Rosier| r.viewer.panes[0].play.bar_time().0;
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
     h.update(|r, cx| {
-        r.viewer.seek_pane(0, 0.0);
+        r.viewer.film_of(&mut r.base, 0).seek(0.0);
         r.viewer.settle_scenes(&mut r.base, cx);
-        r.viewer.seek_pane(0, 1.0);
+        r.viewer.film_of(&mut r.base, 0).seek(1.0);
         r.viewer.settle_scenes(&mut r.base, cx);
     });
     assert_eq!(h.read(reel), Some((1, 2)));
@@ -400,7 +400,7 @@ fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
     };
     let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     let other = first.iter().find(|t| !t.1).unwrap().0;
-    h.update(|r, cx| r.viewer.set_track(0, rosier_media::mpv::TrackKind::Audio, Some(other), cx));
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 0).set_track(rosier_media::mpv::TrackKind::Audio, Some(other), cx));
     h.keys("pagedown");
     let then = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     assert!(then.contains(&(other, true)), "{then:?}");
@@ -422,9 +422,9 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.base.scenes.scene_count()), 0);
     ticked(&mut h, |r| (r.viewer.panes[0].play.time.1 > 0.0).then_some(())).unwrap();
     h.update(|r, cx| {
-        r.viewer.toggle_ab(0, cx);
-        r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
-        r.viewer.ab_dropped(&mut r.base, 0, cx);
+        r.viewer.film_of(&mut r.base, 0).toggle_ab(cx);
+        r.viewer.film_of(&mut r.base, 0).drag_ab(true, 0.5, cx);
+        r.viewer.film_of(&mut r.base, 0).ab_dropped(cx);
         r.go_browse(None, cx);
     });
     assert_eq!(h.read(|r| r.base.scenes.scene_count()), 1);
@@ -476,7 +476,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         r.base.scenes.put_at(Some(3));
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Seek(0)));
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
-        r.viewer.seek_pane(0, 3.25 / 4.0);
+        r.viewer.film_of(&mut r.base, 0).seek(3.25 / 4.0);
         let i = r.base.lib.find(&first).unwrap();
         r.toggle_tile_hidden(i, cx);
         r.tick(cx);

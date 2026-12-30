@@ -44,7 +44,7 @@ fn full_screen(h: &mut Harness) -> bool {
 /// up. None without libmpv.
 fn beside_a_paused_film(cx: &mut TestAppContext) -> Option<Harness> {
     let (mut h, _) = beside_a_film(cx)?;
-    h.update(|r, _| r.set_focus(1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     over_pane(&mut h, 1);
     Some(h)
 }
@@ -59,7 +59,7 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     std::fs::write(&notes, b"not a picture").unwrap();
     let kept = h.read(|r| r.viewer.panes[0].current());
     let (rect, top) = h.read(|r| (r.viewer.panes[1].view.rect, r.base.window.titlebar_h()));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     // The last thing done in the window was a key. What is no picture is
     // passed over, and the first that is one opens.
     let paths = vec![notes, dropped.clone(), src.join("trip/img_5.jpg")];

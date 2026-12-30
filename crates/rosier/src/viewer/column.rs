@@ -2,6 +2,7 @@
 //! (`strip` has the geometry).
 
 use crate::prefs::Settings;
+use crate::viewer::Viewer;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -9,7 +10,7 @@ use gpui::Context;
 
 use super::cannot_open;
 use super::work::run_for;
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::pane::{Pane, StripPage, strip_base, strip_max};
 use crate::render_images::{drop_images, to_render_image};
 use crate::viewer::jobs_on_a_pane::Strip;
@@ -22,7 +23,7 @@ fn strip_long(width_px: f32, aspect: f32) -> u32 {
     (width_px * aspect).ceil().clamp(256.0, 16384.0) as u32
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Lets go of the pages of pane `ix`'s column that are not in `want`, and
     /// puts the first of `want` under the glass controls.
     fn trim_strip(&mut self, settings: &Settings, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Rosier>) {
@@ -34,74 +35,6 @@ impl crate::viewer::Viewer {
         if glass_changed {
             self.refresh_glass(settings, ix, cx);
         }
-    }
-}
-
-impl Rosier {
-    /// Whether pane `ix` runs a slideshow in vertical scroll that still
-    /// glides (has not reached the end of its column).
-    pub(crate) fn gliding(&self, ix: usize) -> bool {
-        let p = &self.viewer.panes[ix];
-        p.play.slideshow
-            && !p.play.paused
-            && p.play.video.is_none()
-            && !p.reading.column.stopped
-            && self.viewer.magnifier.pane() != Some(ix)
-            // Moved on, the list of tags would close with what is written in it.
-            && !self.browser.tagging.open_for_pane(ix)
-            && self.viewer.panes.in_column(&self.base.lib, ix)
-    }
-
-    /// Has the columns that glide move on with the next frame of `window`, which
-    /// draws the panes.
-    pub(crate) fn glide_with(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        for ix in 0..self.viewer.panes.len() {
-            #[cfg(test)]
-            if self.base.hold_glides {
-                break;
-            }
-            if self.gliding(ix) {
-                window.request_animation_frame();
-                cx.defer_in(window, move |this, _, cx| {
-                    this.glide_strip(ix, cx);
-                });
-            } else {
-                self.viewer.panes[ix].reading_mut().column_mut().glided_at = None;
-            }
-        }
-    }
-
-    /// Moves the column on by one frame of a slideshow in vertical scroll.
-    /// Returns whether it moved.
-    ///
-    /// It moves down steadily, a pane's height per interval, instead of jumping
-    /// a screen each beat. At the end it stops, and the beat after that goes on
-    /// to the next item, as a slideshow does.
-    pub(crate) fn glide_strip(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        if !self.gliding(ix) {
-            self.viewer.panes[ix].reading_mut().column_mut().glided_at = None;
-            return false;
-        }
-        let now = Instant::now();
-        let p = &mut self.viewer.panes[ix];
-        // The first frame only starts the clock; a long gap (the window
-        // hidden) moves no more than a short one.
-        let Some(last) = p.reading_mut().column_mut().glided_at.replace(now) else {
-            p.play_mut().count_slide_from(now);
-            return true;
-        };
-        let dt = now.duration_since(last).as_secs_f32().min(0.1);
-        let dy = p.view.rect.3 * dt / p.play.interval.as_secs_f32().max(1.0);
-        let before = p.cursor();
-        self.viewer.strip_of(&mut self.base, ix).scroll(dy, cx);
-        let p = &mut self.viewer.panes[ix];
-        if p.cursor() == before {
-            // At the end: the beat counts from here.
-            p.reading_mut().column_mut().stopped = true;
-            return false;
-        }
-        p.play_mut().count_slide_from(now);
-        true
     }
 }
 
@@ -330,5 +263,75 @@ impl Strip<'_> {
         }
         self.fill(cx);
         cx.notify();
+    }
+}
+
+impl Viewer {
+    /// Whether pane `ix` runs a slideshow in vertical scroll that still
+    /// glides (has not reached the end of its column).
+    pub(crate) fn gliding(&self, base: &Base, ix: usize) -> bool {
+        let p = &self.panes[ix];
+        p.play.slideshow
+            && !p.play.paused
+            && p.play.video.is_none()
+            && !p.reading.column.stopped
+            && self.magnifier.pane() != Some(ix)
+            // Moved on, the list of tags would close with what is written in it.
+            && !base.tagging.open_for_pane(ix)
+            && self.panes.in_column(&base.lib, ix)
+    }
+
+    /// Has the columns that glide move on with the next frame of `window`, which
+    /// draws the panes.
+    pub(crate) fn glide_with(&mut self, base: &mut Base, window: &mut gpui::Window, cx: &mut Context<Rosier>) {
+        for ix in 0..self.panes.len() {
+            #[cfg(test)]
+            if base.hold_glides {
+                break;
+            }
+            if self.gliding(base, ix) {
+                window.request_animation_frame();
+                cx.defer_in(window, move |this, _, cx| {
+                    this.viewer.strip_of(&mut this.base, ix).glide(cx);
+                });
+            } else {
+                self.panes[ix].reading_mut().column_mut().glided_at = None;
+            }
+        }
+    }
+}
+
+impl Strip<'_> {
+    /// Moves the column on by one frame of a slideshow in vertical scroll.
+    /// Returns whether it moved.
+    ///
+    /// It moves down steadily, a pane's height per interval, instead of jumping
+    /// a screen each beat. At the end it stops, and the beat after that goes on
+    /// to the next item, as a slideshow does.
+    pub(crate) fn glide(&mut self, cx: &mut Context<Rosier>) -> bool {
+        if !self.viewer.gliding(self.base, self.ix) {
+            self.viewer.panes[self.ix].reading_mut().column_mut().glided_at = None;
+            return false;
+        }
+        let now = Instant::now();
+        let p = &mut self.viewer.panes[self.ix];
+        // The first frame only starts the clock; a long gap (the window
+        // hidden) moves no more than a short one.
+        let Some(last) = p.reading_mut().column_mut().glided_at.replace(now) else {
+            p.play_mut().count_slide_from(now);
+            return true;
+        };
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let dy = p.view.rect.3 * dt / p.play.interval.as_secs_f32().max(1.0);
+        let before = p.cursor();
+        self.scroll(dy, cx);
+        let p = &mut self.viewer.panes[self.ix];
+        if p.cursor() == before {
+            // At the end: the beat counts from here.
+            p.reading_mut().column_mut().stopped = true;
+            return false;
+        }
+        p.play_mut().count_slide_from(now);
+        true
     }
 }

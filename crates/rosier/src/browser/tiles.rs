@@ -1,6 +1,7 @@
 //! The grid, with the files it lists, its rows, the tile selected and the place
 //! kept as they change.
 
+use crate::browser::Browser;
 use crate::prefs::Settings;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -369,7 +370,7 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// Rebuilds grid rows when filters, entries or the column count changed.
     pub(crate) fn ensure_rows(&mut self, lib: &Library) {
         // The width counts only for justified rows; square ones follow the
@@ -543,7 +544,7 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
         let (lib, private) = (&self.lib, self.ingest.private_files());
@@ -565,10 +566,10 @@ impl crate::app::Base {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
-    pub(crate) fn toggle_justified(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn toggle_justified(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
         self.grid.packing.anchor = self.grid.anchor_at(theme::GRID_PAD, 0.0).or(self.grid.packing.anchor);
         self.grid.justified = !self.grid.justified;
         self.grid.pack_again();
@@ -577,16 +578,16 @@ impl crate::browser::Browser {
     }
 
     /// Counts the sidebar's files under the orientation filter anew.
-    pub(crate) fn count_narrowed(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn count_narrowed(&mut self, base: &mut Base) {
         self.narrowed = base.lib.narrowed(self.listing.kind, self.listing.orientation);
-        self.count_tags(&base.lib);
+        self.count_tags(base);
         base.list_scenes(self.listing.kind);
         self.counted_at = Some(base.revisions.lists());
     }
 
     fn on_thumb(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         d: thumbpool::Done,
         cx: &mut Context<Rosier>,
     ) -> (bool, Option<Arc<RenderImage>>) {
@@ -613,7 +614,7 @@ impl crate::browser::Browser {
 impl super::Browser {
     /// Recomputes which files the grid shows from scope, kind and sort. The counts, the tiles
     /// that stand for several files and what is chosen follow.
-    pub(crate) fn recompute_shown(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn recompute_shown(&mut self, base: &mut Base) {
         base.revisions.listed_anew();
         #[cfg(test)]
         {
@@ -632,7 +633,7 @@ impl super::Browser {
     ///
     /// For dates taken that were read, a video's place saved, or one dropped
     /// from Continue.
-    pub(crate) fn reshow(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn reshow(&mut self, base: &mut Base) {
         self.grid.anchor_top_left();
         self.recompute_shown(base);
     }
@@ -642,7 +643,7 @@ impl super::Browser {
     ///
     /// The selection goes to the file that took its place, or the one before at
     /// the end, instead of back to the first.
-    pub(crate) fn recompute_keeping_place(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn recompute_keeping_place(&mut self, base: &mut Base) {
         let tiles = &self.tiles;
         let at = tiles.selected.and_then(|i| tiles.shown.iter().position(|&k| k == i));
         self.recompute_shown(base);
@@ -752,14 +753,9 @@ impl crate::app::Browser {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// Handles the search box having changed or let the keys go.
-    pub(crate) fn on_search(
-        &mut self,
-        base: &mut crate::app::Base,
-        ev: &crate::search::SearchEvent,
-        cx: &mut Context<Rosier>,
-    ) {
+    pub(crate) fn on_search(&mut self, base: &mut Base, ev: &crate::search::SearchEvent, cx: &mut Context<Rosier>) {
         use crate::query::Query;
         use crate::search::SearchEvent;
         match ev {

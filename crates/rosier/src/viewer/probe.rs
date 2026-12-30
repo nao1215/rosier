@@ -2,16 +2,17 @@
 
 use super::*;
 use crate::pip;
+use crate::viewer::Viewer;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Instant;
 
-impl crate::viewer::Viewer {
+impl Viewer {
     pub(crate) fn early_page(&self) -> Option<&crate::viewer::EarlyPage> {
         self.early_page.as_ref()
     }
 
-    pub(crate) fn strip(&self) -> &ui::filmstrip::Strip {
+    pub(crate) fn strip(&self) -> &ui::filmstrip::Filmstrip {
         &self.strip
     }
 
@@ -23,7 +24,7 @@ impl crate::viewer::Viewer {
         self.fade
     }
 
-    pub(crate) fn strip_mut(&mut self) -> &mut ui::filmstrip::Strip {
+    pub(crate) fn strip_mut(&mut self) -> &mut ui::filmstrip::Filmstrip {
         &mut self.strip
     }
 

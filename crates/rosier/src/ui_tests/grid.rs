@@ -584,12 +584,12 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     assert_eq!(h.read(was), before);
     // Also with an empty pane beside them, and not once the pane went on by itself.
     h.update(|r, cx| r.set_split(4, cx));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     let before = h.read(was);
     h.keys("escape enter");
     assert_eq!(h.read(was), before);
     h.update(|r, cx| r.set_split(2, cx));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.keys("escape");
     let left = h.read(|r| r.browser.tiles.selected());
     h.update(|r, _| r.viewer.panes[0].jump(0));
@@ -821,21 +821,21 @@ fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.shell.menus.open_more();
+        r.viewer.controls.more = true;
         cx.notify();
     });
     h.settle();
     let y = h.read(|r| r.base.window.titlebar_h()) + 81.0;
     let opened = (0..40).map(|k| 100.0 + 8.0 * k as f32).find(|x| {
         h.update(|r, cx| {
-            r.shell.menus.open_more();
+            r.viewer.controls.more = true;
             cx.notify();
         });
         press(&mut h, point(px(*x), px(y)), 1);
         h.read(|r| r.viewer.controls.menu().is_some_and(|m| m.1 == PaneMenu::Fit))
     });
     assert!(opened.is_some(), "the fit button");
-    assert!(!h.read(|r| r.shell.menus.more_open()));
+    assert!(!h.read(|r| r.viewer.controls.more));
 }
 
 /// With a dialog over the library, the wheel with Ctrl, a pinch and a press
@@ -890,13 +890,13 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
             if open {
                 r.viewer.controls.open_menu(0, PaneMenu::More);
             } else {
-                r.shell.menus.open_more();
+                r.viewer.controls.more = true;
             }
             cx.notify();
         });
         h.settle();
         assert!(h.read(|r| r.menu_open()), "{name}");
-        assert!(h.read(|r| r.controls_visible(0)), "{name}: the controls stay up");
+        assert!(h.read(|r| r.viewer.controls_visible(&r.base, 0)), "{name}: the controls stay up");
         let at = h.read(|r| r.viewer.panes[0].current());
         h.keys("right");
         assert_eq!(h.read(|r| r.viewer.panes[0].current()), at, "{name}: the keys stay with the menu");

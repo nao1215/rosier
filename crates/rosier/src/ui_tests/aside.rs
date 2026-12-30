@@ -32,9 +32,9 @@ pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf
     });
     assert!(h.wait_frame(1));
     assert!(ticked(&mut h, |r| !r.viewer.panes[1].play.tracks.is_empty() && r.viewer.panes[1].play.time.1 > 0.0));
-    h.update(|r, _| r.viewer.seek_pane_by(1, 10.0));
+    h.update(|r, _| r.viewer.film_of(&mut r.base, 1).seek_by(10.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|t| (t - 10.0).abs() < 1.5)));
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     Some((h, film))
 }
 
@@ -76,8 +76,8 @@ fn a_film_comes_back_with_its_loop_and_tracks(cx: &mut TestAppContext) {
     let audio = h.read(|r| ids(r, TrackKind::Audio)).into_iter().find(|id| Some(*id) != before[0]);
     let sub = h.read(|r| ids(r, TrackKind::Sub)).into_iter().find(|id| Some(*id) != before[1]);
     h.update(|r, cx| {
-        r.viewer.set_track(1, TrackKind::Audio, audio, cx);
-        r.viewer.set_track(1, TrackKind::Sub, sub, cx);
+        r.viewer.film_of(&mut r.base, 1).set_track(TrackKind::Audio, audio, cx);
+        r.viewer.film_of(&mut r.base, 1).set_track(TrackKind::Sub, sub, cx);
         r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
         r.viewer.panes[1].play.video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
@@ -102,7 +102,7 @@ fn a_hidden_film_comes_back_where_it_was(cx: &mut TestAppContext) {
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| (8.0..12.0).contains(&at))));
     h.update(|r, _| {
         r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
     });
     let film = h.read(|r| r.viewer.panes[1].current());
     h.keys("delete");
@@ -221,7 +221,7 @@ fn a_next_file_shown_in_private_mode_is_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     four_panes(&mut h);
     let gone = h.read(|r| r.base.lib.path(r.viewer.panes[1].current().unwrap()).unwrap().to_path_buf());
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     h.keys("1");
     h.update(|r, cx| r.toggle_private(cx));
     std::fs::remove_file(&gone).unwrap();
@@ -258,7 +258,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     for page in 0..4 {
         h.update(|r, cx| {
             r.viewer.reader_of(&mut r.base, 1).go_to_page(page, cx);
-            r.set_focus(0);
+            r.viewer.set_focus(&mut r.base, 0);
         });
         h.keys("1 2");
         assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
@@ -284,7 +284,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.panes[1].listed));
     h.update(|r, cx| {
         r.play_in_pane(0, nr(0), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.toggle_favorite(i + 2, cx);
         r.toggle_favorite(i + 1, cx);
@@ -312,7 +312,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
         r.viewer.panes[1].list_mut().step(1, &mut rng);
         assert_eq!(r.viewer.panes[1].shuffle_back, [1]);
         r.play_in_pane(0, nr(0), cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.toggle_favorite(i, cx);
         r.set_split(2, cx);
@@ -344,7 +344,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().filter(|b| b.entry == a).map(|_| ())).is_some());
     h.update(|r, cx| {
         r.viewer.reader_of(&mut r.base, 0).go_to_page(4, cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.set_split(1, cx);
         r.toggle_favorite(a, cx);
         r.set_split(2, cx);
@@ -363,7 +363,7 @@ fn a_file_from_outside_leaves_the_panes_away_alone(cx: &mut TestAppContext) {
     let outside = h._dir.0.join("elsewhere/one.png");
     picture(&outside, 20, 20, 5);
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         // Nothing in the pane that is left.
         r.viewer.panes[0] = crate::pane::Pane::at_place(0);
@@ -411,7 +411,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
         // Neither mpv nor the library has read the length yet.
         r.viewer.panes[0].state_mut().play.video = None;
         r.viewer.panes[0].state_mut().play.time = (0.0, 0.0);
-        r.viewer.ab_dropped(&mut r.base, 0, cx);
+        r.viewer.film_of(&mut r.base, 0).ab_dropped(cx);
         r.base.lib.loop_of(i)
     });
     assert_eq!(kept, Some((0.0, 0.7)));
@@ -435,7 +435,7 @@ fn the_pane_chosen_for_picture_in_picture_takes_the_next_picture(cx: &mut TestAp
     assert_eq!(h.read(|r| r.viewer.picking_for()), Some(1));
     h.update(|r, cx| r.toggle_pip(cx));
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());
-    h.update(|r, cx| r.aim_pip(0, cx));
+    h.update(|r, cx| r.viewer.aim_pip(&mut r.base, 0, cx));
     let j = h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, cx| r.open(j, cx));
     assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.current()).collect::<Vec<_>>()), [Some(j), None]);
@@ -490,7 +490,7 @@ fn a_paused_film_does_not_undo_what_was_watched_elsewhere(cx: &mut TestAppContex
     assert_eq!(saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]), seen);
     // Watched on here, the place is the newer one, and the film was still seen
     // to its end.
-    h.update(|r, _| r.viewer.seek_pane_by(1, 5.0));
+    h.update(|r, _| r.viewer.film_of(&mut r.base, 1).seek_by(5.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > before.position + 2.0)));
     h.update(|r, _| r.save_video_places());
     let now = saved(&mut h, |c| crate::db::watch(c).unwrap()[&id]);
@@ -536,7 +536,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
     });
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));
@@ -545,7 +545,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
         audio.next().map(|t| t.id)
     });
     h.update(|r, cx| {
-        r.viewer.set_track(1, TrackKind::Audio, audio, cx);
+        r.viewer.film_of(&mut r.base, 1).set_track(TrackKind::Audio, audio, cx);
         r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
         r.viewer.panes[1].play.video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
@@ -569,7 +569,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
         r.viewer.panes.set_sync_settings(true);
         r.viewer.share_settings(&mut r.base, cx);
         r.viewer.panes[0].state_mut().list.order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.viewer.share_settings(&mut r.base, cx);
     });
     h.settle();
@@ -602,7 +602,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
     assert!(h.wait_frame(0));
     assert!(h.wait_for(|r| r.viewer.panes[0].play.video_tail.map(|_| ())).is_some());
     assert!(ticked(&mut h, |r| r.viewer.panes[0].play.time.1 > 0.0));
-    h.update(|r, _| r.viewer.seek_pane_by(0, 13.0));
+    h.update(|r, _| r.viewer.film_of(&mut r.base, 0).seek_by(13.0));
     assert!(ticked(&mut h, |r| r.viewer.panes[0].play.video.as_ref().is_some_and(|v| v.status().0 > 11.0)));
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().play.ab_off = Some((5.0, 15.0));
@@ -634,7 +634,7 @@ fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppCont
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         // While it is read.
         r.set_split(1, cx);
     });
@@ -668,7 +668,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         assert!(ticked(&mut h, |r| r.viewer.panes[0].play.time.1 > 0.0));
         h.update(|r, _| {
             r.viewer.panes[0].state_mut().play.ab = Some((5.0, 15.0));
-            r.viewer.keep_loop(&mut r.base, 0);
+            r.viewer.film_of(&mut r.base, 0).keep_loop();
         });
         let mut now = whole.clone();
         if !same {
@@ -679,13 +679,13 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         let read = |r: &Rosier| r.base.lib.find(&film).filter(|&i| r.base.lib.entries()[i].size == whole.len() as u64);
         let i = h.wait_for(read).unwrap();
         h.settle();
-        h.update(|r, _| r.viewer.seek_pane_by(0, 13.0));
+        h.update(|r, _| r.viewer.film_of(&mut r.base, 0).seek_by(13.0));
         let at = |r: &Rosier| r.viewer.panes[0].play.video.as_ref().map(|v| v.status().0);
         assert!(ticked(&mut h, |r| at(r).is_some_and(|t| t > 11.0)));
         h.update(|r, cx| r.tick(cx));
         assert_eq!(h.read(|r| r.base.lib.resume_at(i).is_some()), same, "same: {same}");
         assert_eq!(h.read(|r| r.base.lib.loop_of(i)).is_some(), same, "same: {same}");
-        h.update(|r, _| r.viewer.keep_loop(&mut r.base, 0));
+        h.update(|r, _| r.viewer.film_of(&mut r.base, 0).keep_loop());
         assert_eq!(h.read(|r| r.base.lib.loop_of(i)).is_some(), same, "same: {same}");
     }
 }

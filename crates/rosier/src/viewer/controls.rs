@@ -5,11 +5,13 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
+use super::Viewer;
 use super::work::run_for;
-use crate::app::{Rosier, controls_idle};
+use crate::app::{Base, Rosier, controls_idle};
 use crate::i18n;
 use crate::jobs;
 use crate::render_images::{drop_images, to_render_image};
+use crate::viewer::jobs_on_a_pane::Film;
 
 /// How long after a slider is let go a move still counts as part of its
 /// drag. Windows can hand over the last moves after the button came up.
@@ -90,6 +92,10 @@ impl PaneMenu {
 pub(crate) struct Controls {
     /// The menu of a pane.
     menu: Option<(usize, PaneMenu)>,
+    /// Whether the layouts are open under the top bar's layout button.
+    pub(crate) layouts: bool,
+    /// Whether the "…" of a narrow top bar is.
+    pub(crate) more: bool,
     /// The pane under the pointer. The controls and the cursor hide when
     /// `moved_at` is `CONTROLS_IDLE` ago.
     pub(super) pane: Option<usize>,
@@ -191,6 +197,34 @@ impl Controls {
         self.menu = None;
     }
 
+    /// Opens `menu` for pane `ix` with a click on its button, or closes it. `closed` says that
+    /// the press of the click did that already.
+    pub(crate) fn toggle_menu(&mut self, ix: usize, menu: PaneMenu, closed: bool) {
+        self.more = false;
+        self.menu = Some((ix, menu)).filter(|open| self.menu != Some(*open) && !closed);
+    }
+
+    /// The same for the "…" of a narrow top bar.
+    pub(crate) fn toggle_more(&mut self, closed: bool) {
+        self.close_menu_if(|_, menu| menu.below_top_bar());
+        self.more = !self.more && !closed;
+    }
+
+    /// Whether the layouts of the panes are open.
+    pub(crate) fn lists_layouts(&self) -> bool {
+        self.layouts
+    }
+
+    /// Which menus are open, of a pane, the layouts and the "…".
+    pub(crate) fn open_now(&self) -> [bool; 3] {
+        [self.menu.is_some(), self.layouts, self.more]
+    }
+
+    /// Closes all of them.
+    pub(crate) fn close_menus(&mut self) {
+        (self.menu, self.layouts, self.more) = (None, false, false);
+    }
+
     /// The menu that is open, with the number of its pane.
     pub(crate) fn menu(&self) -> Option<(usize, PaneMenu)> {
         self.menu
@@ -218,6 +252,8 @@ impl Default for Controls {
     fn default() -> Self {
         Self {
             menu: None,
+            layouts: false,
+            more: false,
             pane: None,
             moved_at: Instant::now(),
             shown: false,
@@ -234,22 +270,6 @@ impl Default for Controls {
     }
 }
 
-impl crate::viewer::Viewer {
-    /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
-    pub(crate) fn set_track(
-        &mut self,
-        ix: usize,
-        kind: rosier_media::mpv::TrackKind,
-        id: Option<i64>,
-        cx: &mut Context<Rosier>,
-    ) {
-        if let Some(p) = self.panes.get_mut(ix) {
-            p.pick_track(kind, id);
-        }
-        cx.notify();
-    }
-}
-
 impl Controls {
     /// Makes the controls go now, as if the pointer had rested as long as they
     /// wait.
@@ -259,32 +279,6 @@ impl Controls {
             self.moved_at = t;
         }
         cx.notify();
-    }
-}
-
-impl crate::viewer::Viewer {
-    /// Goes to the next subtitle (then none) or audio track of the video in
-    /// pane `ix` (C or A), and says its name over the pane.
-    pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Rosier>) {
-        use rosier_media::mpv::TrackKind;
-        let Some(p) = self.panes.get(ix) else { return };
-        let mut ids: Vec<Option<i64>> = p.play.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
-        if kind == TrackKind::Sub {
-            ids.push(None);
-        }
-        if ids.len() < 2 {
-            return;
-        }
-        let now = p.play.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
-        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
-        let next = ids[(at + 1) % ids.len()];
-        let name = match next.and_then(|id| p.play.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
-            Some(tr) => crate::viewer::ui::menus::track_label(tr),
-            None => i18n::t("tracks.off").to_string(),
-        };
-        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
-        self.set_track(ix, kind, next, cx);
-        self.note_key(ix, format!("{what}: {name}"), cx);
     }
 }
 
@@ -312,140 +306,67 @@ impl Controls {
     }
 }
 
-impl crate::viewer::Viewer {
-    /// Takes note that the pointer is at `f` (0 to 1) over pane `ix`'s seek
-    /// bar, or left it (None).
+impl Viewer {
+    /// Focuses pane `i`, or the last pane when `i` is past them.
     ///
-    /// Grabs the frame there in the background, one at a time. The latest spot
-    /// is fetched once the one in flight is done.
-    pub(crate) fn hover_seek(
-        &mut self,
-        base: &mut crate::app::Base,
-        ix: usize,
-        f: Option<f32>,
-        cx: &mut Context<Rosier>,
-    ) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
-        p.play_mut().seek_preview_mut().at = f;
-        cx.notify();
-        let (Some(f), Some(i)) = (f, p.current()) else { return };
-        // The frame would be of the file written over the video that plays.
-        if !crate::app::marks::plays_listed(&base.lib, p, i) {
-            return;
-        }
-        let dur = p.play.bar_time().1;
-        if dur <= 0.0 || p.play.seek_preview.making.busy {
-            return;
-        }
-        let (key, secs) = p.play.preview_at(f);
-        if p.play.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
-            return;
-        }
-        p.play_mut().seek_preview_mut().making.begin();
-        // A scene is of a video of its own.
-        let of = base.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
-        let path = base.lib.entries()[of.unwrap_or(i)].path.clone();
-        #[cfg(test)]
-        {
-            base.test_seek_requests += 1;
-        }
-        let gate = base.gate("seek");
-        run_for(
-            &self.panes[ix],
-            cx,
-            gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
-            move |this, ix, grabbed, cx| {
-                let p = &mut this.viewer.panes[ix];
-                p.play_mut().seek_preview_mut().making.end();
-                if let Some(image) = grabbed.ok().and_then(to_render_image)
-                    && let Some((_, old)) = p.play_mut().seek_preview_mut().image.replace((key, image))
-                {
-                    drop_images(vec![old], cx);
-                }
-                // A paused video draws nothing new by itself.
-                cx.notify();
-                // The pointer moved on while this one was grabbed.
-                let now = p.play.seek_preview.at;
-                if now.is_some_and(|f| p.play.preview_at(f).0 != key) {
-                    this.viewer.hover_seek(&mut this.base, ix, now, cx);
-                }
-            },
-        );
-    }
-}
-
-impl Rosier {
-    /// Whether pane `ix` shows its controls.
-    ///
-    /// They show while the pointer is over the pane and has moved recently,
-    /// while it rests on a bar or a row, while a menu is open, and while the
-    /// user drags. They do not show under the magnifier.
-    pub(crate) fn controls_visible(&self, ix: usize) -> bool {
-        // The page alone under the magnifier.
-        if self.viewer.magnifier.loupe.is_some() {
-            return false;
-        }
-        // An open menu keeps its controls up.
-        self.viewer.controls.menu.is_some_and(|(at, _)| at == ix)
-            || self.viewer.controls.stars == Some(ix)
-            || self.browser.tagging.open_for_pane(ix)
-            || self.viewer.controls.volume == Some(ix)
-            || self.shell.menus.more_open()
-            // The pointer resting on the filmstrip (it may be scrolling it).
-            || self.viewer.strip.x.is_some() && self.viewer.controls.pane == Some(ix)
-            // Or on the row of an empty pane, where it chooses.
-            || self.viewer.recent.row.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
-            // Or on the bar: a button's tooltip must not vanish with it.
-            || self.viewer.controls.on_bar == Some(ix) && self.viewer.controls.pane == Some(ix)
-            || self.viewer.controls.pane == Some(ix)
-                && (self.viewer.controls.moved_at.elapsed() < controls_idle()
-                    || self.viewer.panes.get(ix).is_some_and(|p| p.view.drag.is_some()))
+    /// A click or a wheel turn on a pane just removed reaches its old listener,
+    /// as gpui sends mouse events to the frame before.
+    pub(crate) fn set_focus(&mut self, base: &mut Base, i: usize) {
+        self.panes.focus(i);
+        let focused = self.panes.focused();
+        self.close_over_panes(base, |ix| ix != focused);
     }
 
-    /// Whether the player bar of pane `ix` shows. With several panes there
-    /// is one bar, for the chosen pane, up while any pane shows controls.
-    pub(crate) fn bar_visible(&self, ix: usize) -> bool {
-        // Not under the pointer that just opened an item of an empty pane's
-        // row: a second click would land on it.
-        if self.viewer.recent.clicked.is_some_and(|at| self.viewer.controls.moved_at <= at) {
-            return false;
-        }
-        if self.viewer.panes.len() > 1 {
-            self.viewer.controls.shown || self.viewer.controls.menu.is_some_and(|(at, _)| at == ix)
-        } else {
-            self.controls_visible(ix)
+    /// Closes what is open over the panes `goes` picks, which is their menu,
+    /// stars, tags and volume. Left open, they still acted on that pane, or were not
+    /// drawn and kept the keys.
+    pub(crate) fn close_over_panes(&mut self, base: &mut Base, goes: impl Fn(usize) -> bool) {
+        self.controls.close_over_panes(&goes);
+        if base.tagging.pane().is_some_and(goes) {
+            base.drop_tag_list();
         }
     }
 
-    /// Records pointer movement over pane `ix` (None: over no pane).
-    pub(crate) fn pointer_moved(&mut self, ix: Option<usize>, cx: &mut Context<Self>) {
-        let was = ix.is_some_and(|i| self.controls_visible(i));
-        self.viewer.controls.moved_at = Instant::now();
-        // Over a pane, away from the layout button and its menu.
-        // Not while a slider is dragged: the volume stays up when the pointer
-        // strays off it.
-        // Nor by a move of that drag handed over after the button came up.
-        let dragging = self.viewer.controls.slider.is_some()
-            || self.viewer.controls.let_go_at.is_some_and(|at| at.elapsed() < DRAG_TAIL);
-        if !dragging
-            && (self.shell.menus.layouts_open()
-                || self.viewer.controls.stars.is_some()
-                || self.viewer.controls.volume.is_some())
-        {
-            self.shell.menus.close_layouts();
-            self.viewer.controls.close_over_pane();
-            cx.notify();
-        }
-        if ix.is_some() {
-            self.viewer.controls.pane = ix;
-        }
-        // The controls come up: the next frames bring their glass.
-        if let Some(v) = ix.and_then(|i| self.viewer.panes.get(i)).and_then(|p| p.play.video.as_ref()) {
-            v.want_glass(true);
-        }
-        if !was {
-            cx.notify();
-        }
+    /// Whether a menu that has the keys is open, which the layouts are not.
+    pub(crate) fn menu_open(&self, filmstrip: bool) -> bool {
+        // The speed and track menus show only over a video. Left set after it ended, they are
+        // not open.
+        let drawn = |(ix, menu): (usize, PaneMenu)| match (self.panes.get(ix), menu) {
+            (Some(p), PaneMenu::Speed) => p.play.video.is_some() || p.is_animation(),
+            (Some(p), PaneMenu::Tracks) => p.play.video.is_some(),
+            // Nor this one over another book, without a table.
+            (Some(p), PaneMenu::Contents) => p.reading.has_contents(),
+            (Some(p), PaneMenu::Page) => filmstrip && p.reading.book.is_some(),
+            (None, PaneMenu::Speed | PaneMenu::Tracks | PaneMenu::Contents | PaneMenu::Page) => false,
+            _ => true,
+        };
+        self.controls.menu.is_some_and(drawn) || self.controls.more || self.recent.menu_open()
+    }
+
+    /// Closes the menus that are not drawn. All of them go when the panes do not show (`split` is
+    /// false), and the "…" also when the top bar has room for everything (`narrow` is false).
+    pub(crate) fn close_undrawn_menus(&mut self, split: bool, narrow: bool) {
+        let panes = &self.panes;
+        self.controls.close_menu_if(|ix, menu| {
+            let pane = panes.get(ix);
+            !split
+                // What came after a video or an animation may need no "…".
+                || menu == PaneMenu::More && !pane.is_some_and(super::ui::controls::bar_has_more)
+                // Nor does one of a speed or a track come back with the next video.
+                || pane.filter(|p| p.on_screen()).is_some_and(|p| match menu {
+                    PaneMenu::Speed => p.play.video.is_none() && !p.is_animation(),
+                    PaneMenu::Tracks => p.play.video.is_none(),
+                    _ => false,
+                })
+        });
+        self.controls.layouts &= split;
+        self.controls.more &= narrow;
+    }
+
+    /// Closes all menus over the panes.
+    pub(crate) fn close_menus(&mut self) {
+        self.controls.close_menus();
+        self.recent.menu = None;
     }
 }
 
@@ -463,5 +384,164 @@ impl Controls {
             self.let_go_at = Some(Instant::now());
         }
         held
+    }
+}
+
+impl Viewer {
+    /// Whether pane `ix` shows its controls.
+    ///
+    /// They show while the pointer is over the pane and has moved recently,
+    /// while it rests on a bar or a row, while a menu is open, and while the
+    /// user drags. They do not show under the magnifier.
+    pub(crate) fn controls_visible(&self, base: &Base, ix: usize) -> bool {
+        // The page alone under the magnifier.
+        if self.magnifier.loupe.is_some() {
+            return false;
+        }
+        // An open menu keeps its controls up.
+        self.controls.menu.is_some_and(|(at, _)| at == ix)
+            || self.controls.stars == Some(ix)
+            || base.tagging.open_for_pane(ix)
+            || self.controls.volume == Some(ix)
+            || self.controls.more
+            // The pointer resting on the filmstrip (it may be scrolling it).
+            || self.strip.x.is_some() && self.controls.pane == Some(ix)
+            // Or on the row of an empty pane, where it chooses.
+            || self.recent.row.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
+            // Or on the bar: a button's tooltip must not vanish with it.
+            || self.controls.on_bar == Some(ix) && self.controls.pane == Some(ix)
+            || self.controls.pane == Some(ix)
+                && (self.controls.moved_at.elapsed() < controls_idle()
+                    || self.panes.get(ix).is_some_and(|p| p.view.drag.is_some()))
+    }
+
+    /// Whether the player bar of pane `ix` shows. With several panes there
+    /// is one bar, for the chosen pane, up while any pane shows controls.
+    pub(crate) fn bar_visible(&self, base: &Base, ix: usize) -> bool {
+        // Not under the pointer that just opened an item of an empty pane's
+        // row: a second click would land on it.
+        if self.recent.clicked.is_some_and(|at| self.controls.moved_at <= at) {
+            return false;
+        }
+        if self.panes.len() > 1 {
+            self.controls.shown || self.controls.menu.is_some_and(|(at, _)| at == ix)
+        } else {
+            self.controls_visible(base, ix)
+        }
+    }
+
+    /// Records pointer movement over pane `ix` (None: over no pane).
+    pub(crate) fn pointer_moved(&mut self, base: &mut Base, ix: Option<usize>, cx: &mut Context<Rosier>) {
+        let was = ix.is_some_and(|i| self.controls_visible(base, i));
+        self.controls.moved_at = Instant::now();
+        // Over a pane, away from the layout button and its menu.
+        // Not while a slider is dragged: the volume stays up when the pointer
+        // strays off it.
+        // Nor by a move of that drag handed over after the button came up.
+        let dragging =
+            self.controls.slider.is_some() || self.controls.let_go_at.is_some_and(|at| at.elapsed() < DRAG_TAIL);
+        if !dragging && (self.controls.layouts || self.controls.stars.is_some() || self.controls.volume.is_some()) {
+            self.controls.layouts = false;
+            self.controls.close_over_pane();
+            cx.notify();
+        }
+        if ix.is_some() {
+            self.controls.pane = ix;
+        }
+        // The controls come up: the next frames bring their glass.
+        if let Some(v) = ix.and_then(|i| self.panes.get(i)).and_then(|p| p.play.video.as_ref()) {
+            v.want_glass(true);
+        }
+        if !was {
+            cx.notify();
+        }
+    }
+}
+
+impl Film<'_> {
+    /// Picks an audio or subtitle track (None: subtitles off).
+    pub(crate) fn set_track(&mut self, kind: rosier_media::mpv::TrackKind, id: Option<i64>, cx: &mut Context<Rosier>) {
+        if let Some(p) = self.viewer.panes.get_mut(self.ix) {
+            p.pick_track(kind, id);
+        }
+        cx.notify();
+    }
+
+    /// Goes to the next subtitle (then none) or audio track of the video
+    /// (C or A), and says its name over the pane.
+    pub(crate) fn cycle_track(&mut self, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Rosier>) {
+        use rosier_media::mpv::TrackKind;
+        let Some(p) = self.viewer.panes.get(self.ix) else { return };
+        let mut ids: Vec<Option<i64>> = p.play.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        if kind == TrackKind::Sub {
+            ids.push(None);
+        }
+        if ids.len() < 2 {
+            return;
+        }
+        let now = p.play.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
+        let next = ids[(at + 1) % ids.len()];
+        let name = match next.and_then(|id| p.play.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+            Some(tr) => crate::viewer::ui::menus::track_label(tr),
+            None => i18n::t("tracks.off").to_string(),
+        };
+        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
+        self.set_track(kind, next, cx);
+        self.viewer.note_key(self.ix, format!("{what}: {name}"), cx);
+    }
+
+    /// Takes note that the pointer is at `f` (0 to 1) over the seek
+    /// bar, or left it (None).
+    ///
+    /// Grabs the frame there in the background, one at a time. The latest spot
+    /// is fetched once the one in flight is done.
+    pub(crate) fn hover_seek(&mut self, f: Option<f32>, cx: &mut Context<Rosier>) {
+        let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
+        p.play_mut().seek_preview_mut().at = f;
+        cx.notify();
+        let (Some(f), Some(i)) = (f, p.current()) else { return };
+        // The frame would be of the file written over the video that plays.
+        if !crate::app::marks::plays_listed(&self.base.lib, p, i) {
+            return;
+        }
+        let dur = p.play.bar_time().1;
+        if dur <= 0.0 || p.play.seek_preview.making.busy {
+            return;
+        }
+        let (key, secs) = p.play.preview_at(f);
+        if p.play.seek_preview.image.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        p.play_mut().seek_preview_mut().making.begin();
+        // A scene is of a video of its own.
+        let of = self.base.lib.find_id(key.0).filter(|_| p.play.reel.is_some());
+        let path = self.base.lib.entries()[of.unwrap_or(i)].path.clone();
+        #[cfg(test)]
+        {
+            self.base.test_seek_requests += 1;
+        }
+        let gate = self.base.gate("seek");
+        run_for(
+            &self.viewer.panes[self.ix],
+            cx,
+            gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
+            move |this, ix, grabbed, cx| {
+                let p = &mut this.viewer.panes[ix];
+                p.play_mut().seek_preview_mut().making.end();
+                if let Some(image) = grabbed.ok().and_then(to_render_image)
+                    && let Some((_, old)) = p.play_mut().seek_preview_mut().image.replace((key, image))
+                {
+                    drop_images(vec![old], cx);
+                }
+                // A paused video draws nothing new by itself.
+                cx.notify();
+                // The pointer moved on while this one was grabbed.
+                let now = p.play.seek_preview.at;
+                if now.is_some_and(|f| p.play.preview_at(f).0 != key) {
+                    this.viewer.film_of(&mut this.base, ix).hover_seek(now, cx);
+                }
+            },
+        );
     }
 }

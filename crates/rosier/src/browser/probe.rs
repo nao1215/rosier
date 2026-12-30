@@ -15,10 +15,6 @@ impl Browser {
         &self.plays.moving
     }
 
-    pub(crate) fn tagging(&self) -> &tags::Tagging {
-        &self.tagging
-    }
-
     pub(crate) fn rows(&self) -> &crate::grid::Layout {
         &self.grid.rows
     }
@@ -81,10 +77,6 @@ impl Browser {
 
     pub(crate) fn picks_mut(&mut self) -> &mut picks::Picks {
         &mut self.tiles.picks
-    }
-
-    pub(crate) fn tagging_mut(&mut self) -> &mut tags::Tagging {
-        &mut self.tagging
     }
 
     pub(crate) fn packing_mut(&mut self) -> &mut tiles::Packing {

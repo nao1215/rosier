@@ -213,7 +213,7 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
         h.update(|r, cx| r.play_in_pane(ix, i, cx));
         assert!(h.wait_frame(ix));
     }
-    h.update(|r, _| r.set_focus(0));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 0));
     // Pane 0 on the first wide page, pane 1 on 3-4.
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(1), cx));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).advance(Step::by_hand(3), cx));
@@ -1894,7 +1894,7 @@ fn a_book_comes_back_at_the_page_it_was_on(cx: &mut TestAppContext) {
                     true => r.viewer.stepper_of(&mut r.base, 0).go_to_end(true, cx),
                     false => r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(2), cx),
                 }
-                r.set_focus(1);
+                r.viewer.set_focus(&mut r.base, 1);
             });
             let page = h.read(|r| r.viewer.panes[0].reading.page);
             assert!(page > 0);
@@ -1931,7 +1931,7 @@ fn a_column_comes_back_where_it_was_scrolled(cx: &mut TestAppContext) {
         assert!(h.wait_for(|r| (r.viewer.panes[0].reading.column.pages.len() >= 2).then_some(())).is_some());
         h.update(|r, cx| {
             r.viewer.strip_of(&mut r.base, 0).scroll(900.0, cx);
-            r.set_focus(1);
+            r.viewer.set_focus(&mut r.base, 1);
         });
         let at = |r: &Rosier| {
             (r.viewer.panes[0].pos, r.viewer.panes[0].reading.page, r.viewer.panes[0].reading.column.scroll)
@@ -1963,7 +1963,7 @@ fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(1, film, cx);
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
     });
     // Paused: played to its end on a slow computer, it starts over.
     h.keys("space");
@@ -2256,17 +2256,17 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     let (moved, page, due) = h.update(|r, cx| {
         r.viewer.panes[0].state_mut().play.interval = std::time::Duration::from_secs(5);
         r.viewer.panes[0].play_mut().toggle_slideshow();
-        assert!(r.gliding(0));
+        assert!(r.viewer.gliding(&r.base, 0));
         // Not while the tags of the book are open, which would close.
-        r.browser.tagging_mut().open = Some(crate::browser::tags::TagsOf::Pane(0, path.clone()));
-        assert!(!r.gliding(0));
-        r.browser.tagging_mut().open = None;
+        r.base.tagging.open = Some(crate::tagging::TagsOf::Pane(0, path.clone()));
+        assert!(!r.viewer.gliding(&r.base, 0));
+        r.base.tagging.open = None;
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
-        assert!(r.glide_strip(0, cx));
+        assert!(r.viewer.strip_of(&mut r.base, 0).glide(cx));
         r.viewer.panes[0].state_mut().reading.column.glided_at =
             Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-        assert!(r.glide_strip(0, cx));
+        assert!(r.viewer.strip_of(&mut r.base, 0).glide(cx));
         let out =
             (r.viewer.panes[0].reading.column.scroll, r.viewer.panes[0].reading.page, r.viewer.panes[0].slide_due());
         r.viewer.panes[0].play_mut().toggle_slideshow();
@@ -2283,7 +2283,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
             r.viewer.panes[0].state_mut().play.slideshow = true;
             r.viewer.panes[0].state_mut().reading.column.glided_at =
                 Some(std::time::Instant::now() - std::time::Duration::from_millis(100));
-            let m = r.glide_strip(0, cx);
+            let m = r.viewer.strip_of(&mut r.base, 0).glide(cx);
             r.viewer.panes[0].state_mut().play.slideshow = false;
             m
         });
@@ -2295,7 +2295,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(i), "it waits at the end");
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().play.slideshow = true;
-        assert!(!r.gliding(0));
+        assert!(!r.viewer.gliding(&r.base, 0));
         r.viewer.panes[0].state_mut().play.shown_at = std::time::Instant::now() - std::time::Duration::from_secs(6);
         // What the tick does with a slideshow that is due.
         assert!(r.viewer.panes[0].slide_due());
@@ -2369,7 +2369,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                 remove_from_library(r, &path, cx);
             }
             assert_ne!(r.viewer.panes[0].generation, old, "a displaced book must reload");
-            assert!(!r.on_video(old, rosier_media::video::Msg::Ended, cx));
+            assert!(!r.viewer.on_video(&mut r.base, old, rosier_media::video::Msg::Ended, cx));
         });
     }
 }

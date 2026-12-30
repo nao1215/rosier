@@ -202,7 +202,7 @@ fn page_up_to_the_start_is_kept(cx: &mut TestAppContext) {
     let marks =
         h.wait_for(|r| Some(r.viewer.panes[1].play.video.as_ref()?.chapters()).filter(|c| c.len() > 1)).unwrap();
     let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
-    h.update(|r, _| r.set_focus(1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     stand_at(&mut h, 1, marks[1] + 1.5);
     assert!(ticked(&mut h, |r| resume(r).is_some()));
     for _ in 0..3 {
@@ -221,7 +221,7 @@ fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("a.jpg"))).is_some());
     h.update(|r, _| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
         r.viewer.panes[1].play.video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
@@ -244,7 +244,7 @@ fn a_hide_after_private_mode_tells_no_place(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base));
     let public = kept_place(&mut h, &film);
     h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.toggle_private(cx);
     });
     stand_at(&mut h, 1, 16.0);
@@ -271,7 +271,7 @@ fn a_favorite_put_back_is_last_in_a_pane_that_was_away(cx: &mut TestAppContext) 
     h.update(|r, cx| r.play_in_pane(1, a, cx));
     assert_eq!(h.read(|r| r.viewer.panes[1].items.clone()), [a, b, c]);
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.toggle_favorite(b, cx);
         r.toggle_favorite(b, cx);
@@ -389,7 +389,7 @@ fn shuffle_remembers_while_a_pane_is_away(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).advance(Step::by_hand(1), cx));
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     picture(&root.join("pngs/new.png"), 30, 30, 7);
@@ -408,12 +408,12 @@ fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
     stand_at(&mut h, 1, 12.0);
     assert!(ticked(&mut h, |r| resume(r).is_some()));
     h.update(|r, cx| {
-        r.viewer.toggle_ab(1, cx);
-        r.viewer.drag_ab(&mut r.base, 1, true, 0.25, cx);
-        r.viewer.ab_dropped(&mut r.base, 1, cx);
+        r.viewer.film_of(&mut r.base, 1).toggle_ab(cx);
+        r.viewer.film_of(&mut r.base, 1).drag_ab(true, 0.25, cx);
+        r.viewer.film_of(&mut r.base, 1).ab_dropped(cx);
     });
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)), "{:?}", h.read(at));
-    h.update(|r, cx| r.viewer.toggle_ab(1, cx));
+    h.update(|r, cx| r.viewer.film_of(&mut r.base, 1).toggle_ab(cx));
     h.update(|r, _| r.viewer.panes.note_video_places(&mut r.base));
     assert_eq!(h.read(resume), None);
 }
@@ -422,7 +422,7 @@ fn a_loop_back_to_the_start_is_kept(cx: &mut TestAppContext) {
 #[gpui::test]
 fn v_works_on_a_video_after_b(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
-    h.update(|r, _| r.set_focus(1));
+    h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
     h.keys("v");
     let mode = |r: &Rosier| r.viewer.panes[1].around.mode;
     let first = h.read(mode);
@@ -451,7 +451,7 @@ fn a_favorite_put_back_keeps_to_the_sort(cx: &mut TestAppContext) {
         });
     }
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.toggle_favorite(list[1], cx);
         r.toggle_favorite(list[1], cx);
@@ -575,7 +575,7 @@ fn picture_in_picture_points_at_the_pane_that_waits(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
         r.set_split(4, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     h.keys("escape");
     assert_eq!(h.read(|r| (r.viewer.picking_for(), r.viewer.panes.focused())), (Some(1), 0));
@@ -641,7 +641,7 @@ fn picture_in_picture_points_at_a_pane_that_waits_later(cx: &mut TestAppContext)
     h.update(|r, cx| r.open(a, cx));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.toggle_pip(cx);
     });
     assert!(h.wait_for(|r| r.viewer.pip.window().is_some().then_some(())).is_some());

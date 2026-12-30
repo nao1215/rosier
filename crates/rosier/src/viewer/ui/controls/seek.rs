@@ -16,6 +16,7 @@ use crate::assets::Icon;
 use crate::i18n::{clock, t};
 use crate::theme;
 use crate::ui::icon;
+use crate::viewer::jobs_on_a_pane::Film;
 use crate::viewer::{Slider, Viewer};
 
 /// The ridge of `profile` along the bottom of `b`. It is as high over the middle of
@@ -127,22 +128,6 @@ impl Viewer {
     }
 }
 
-impl Viewer {
-    /// Seeks video pane `ix` by `secs` (negative goes back).
-    pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
-        if let Some(p) = self.panes.get_mut(ix) {
-            p.seek_by(secs);
-        }
-    }
-
-    /// Seeks video pane `ix` to the fraction `f` of its length.
-    pub(crate) fn seek_pane(&mut self, ix: usize, f: f64) {
-        if let Some(p) = self.panes.get_mut(ix) {
-            p.seek(f);
-        }
-    }
-}
-
 /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
 /// `b` of the video. Each is a mark in the accent with its letter above, dragged
 /// along the bar to set where the loop starts and ends.
@@ -208,9 +193,9 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                                 f32::from(bb.size.width),
                             ));
                             let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
-                            this.viewer.drag_ab(&mut this.base, ix, end, f, cx);
+                            this.viewer.film_of(&mut this.base, ix).drag_ab(end, f, cx);
                         },
-                        move |this, cx| this.viewer.ab_dropped(&mut this.base, ix, cx),
+                        move |this, cx| this.viewer.film_of(&mut this.base, ix).ab_dropped(cx),
                     );
                 },
             )
@@ -278,7 +263,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             Some(marks),
             false,
             cx,
-            move |this, f| this.viewer.seek_pane(ix, f),
+            move |this, f| this.viewer.film_of(&mut this.base, ix).seek(f),
         ))
         .children(preview)
         .children(match pane.play.ab_marks() {
@@ -289,12 +274,12 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
                 return;
             }
-            this.viewer.hover_seek(&mut this.base, ix, Some(at(ev.position.x)), cx);
+            this.viewer.film_of(&mut this.base, ix).hover_seek(Some(at(ev.position.x)), cx);
         }))
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if !*hovered {
-                this.viewer.hover_seek(&mut this.base, ix, None, cx);
+                this.viewer.film_of(&mut this.base, ix).hover_seek(None, cx);
             }
         }))
         // Wheel over the seek bar: 5 s forward (up) or back (down).
@@ -302,7 +287,7 @@ pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context
             cx.stop_propagation();
             let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
             if n != 0 {
-                this.viewer.seek_pane_by(ix, 5.0 * f64::from(n));
+                this.viewer.film_of(&mut this.base, ix).seek_by(5.0 * f64::from(n));
                 cx.notify();
             }
         }))
@@ -345,6 +330,22 @@ pub(super) fn frame_bar(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) ->
             }
         }))
         .into_any_element()
+}
+
+impl Film<'_> {
+    /// Seeks by `secs` (negative goes back).
+    pub(crate) fn seek_by(&mut self, secs: f64) {
+        if let Some(p) = self.viewer.panes.get_mut(self.ix) {
+            p.seek_by(secs);
+        }
+    }
+
+    /// Seeks to the fraction `f` of its length.
+    pub(crate) fn seek(&mut self, f: f64) {
+        if let Some(p) = self.viewer.panes.get_mut(self.ix) {
+            p.seek(f);
+        }
+    }
 }
 
 #[cfg(test)]

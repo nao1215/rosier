@@ -1158,7 +1158,7 @@ fn the_panes_come_back_whole(cx: &mut TestAppContext) {
     let four: &[&[&str]] = &[&["img_0.jpg"], &["img_1.jpg"], &["img_2.jpg"], &["img_3.jpg"]];
     wait_panes(&mut b, four);
     b.h.update(|r, cx| {
-        r.set_focus(2);
+        r.viewer.set_focus(&mut r.base, 2);
         r.set_split(1, cx);
     });
     wait_panes(&mut b, &[&["img_2.jpg"]]);
@@ -1178,7 +1178,7 @@ fn the_panes_come_back_whole(cx: &mut TestAppContext) {
     // Closed now, rosier starts with what was there before.
     b.h.update(|r, _| r.save_session());
     b.h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.back_from_board(cx);
     });
     wait_panes(&mut b, &[&["img_2.jpg"]]);
@@ -1562,7 +1562,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
             let p = &mut r.viewer.panes[0];
             p.state_mut().list.order = PlayOrder::InOrder;
             if p.play.time.0 < 28.0 {
-                r.viewer.seek_pane(0, 0.95);
+                r.viewer.film_of(&mut r.base, 0).seek(0.95);
             }
             r.tick(cx);
         });
@@ -1631,7 +1631,7 @@ fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
     b.keys("ctrl-a p");
     wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
     b.h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     play(&mut b, 0, "trip/img_7.jpg");
@@ -1665,7 +1665,7 @@ fn a_smaller_split_ends_the_comparison_too(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["img_4.jpg"], &["img_5.jpg"]]);
     play(&mut b, 0, "trip/img_1.jpg");
     b.h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     assert!(b.h.read(|r| r.boards.lent_panes().is_none()));
@@ -1713,7 +1713,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
     b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(15, cx));
     b.h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.set_split(1, cx);
         r.set_split(2, cx);
     });
@@ -1727,7 +1727,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     });
     wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
     b.h.update(|r, cx| {
-        r.set_focus(1);
+        r.viewer.set_focus(&mut r.base, 1);
         r.set_split(1, cx);
         r.set_split(2, cx);
     });

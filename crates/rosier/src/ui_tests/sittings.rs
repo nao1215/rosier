@@ -29,7 +29,7 @@ fn a_place_from_private_mode_is_not_kept_after_the_pane_was_away(cx: &mut TestAp
     stand_at(&mut h, 1, 40.0);
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     h.settle();
@@ -110,7 +110,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.base.lib.continue_entries().contains(&a)));
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
         r.drop_from_continue(a, cx);
         r.set_split(2, cx);
@@ -341,7 +341,7 @@ fn a_pane_put_away_in_private_mode_keeps_the_place_from_before(cx: &mut TestAppC
     h.keys("ctrl-shift-n");
     stand_at(&mut h, 1, 40.0);
     h.update(|r, cx| {
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     h.keys("ctrl-shift-n");
@@ -542,14 +542,14 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.open(r.browser.tiles.shown()[0], cx);
         r.set_split(2, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
     });
     h.settle();
     let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
     h.update(|r, cx| {
         r.go_browse(Some(1), cx);
         r.open(i, cx);
-        r.set_focus(0);
+        r.viewer.set_focus(&mut r.base, 0);
         r.set_split(1, cx);
     });
     h.settle();

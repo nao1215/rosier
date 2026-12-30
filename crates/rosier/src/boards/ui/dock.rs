@@ -3,6 +3,7 @@
 use gpui::{App, Context, Div, Window, div, prelude::*, px};
 
 use crate::app::{Rosier, Screen};
+use crate::boards::Boards;
 use crate::command::{self, Press};
 use crate::theme;
 
@@ -53,62 +54,62 @@ impl Rosier {
             && board.read(cx).has_keys(window, cx)
             && !command::passes_board(press, board.read(cx).writes())
     }
+}
 
-    /// The board, while it is there.
-    pub(crate) fn dock(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let board = self.boards.stand.dock.clone()?;
-        Some(
-            div()
-                .relative()
-                .flex_none()
-                .w(px(self.boards.stand.dock_shown))
-                .h_full()
-                .border_l_1()
-                .border_color(theme::line())
-                .child(board)
-                .child(self.dock_edge(cx)),
-        )
-    }
-
-    /// The left edge of the board beside the library, which is dragged to size it.
-    fn dock_edge(&self, cx: &mut Context<Self>) -> Div {
-        let view = cx.entity().downgrade();
-        let follow = gpui::canvas(
-            |_, _, _| {},
-            move |_, (), window, _| {
-                crate::viewer::ui::controls::follow_drag(
-                    window,
-                    view,
-                    |this| this.boards.stand.dock_drag.is_some(),
-                    |this, at, _| {
-                        if let Some((from_x, from_w)) = this.boards.stand.dock_drag {
-                            this.boards.stand.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
-                        }
-                    },
-                    |this, _| {
-                        this.boards.stand.dock_drag = None;
-                        // As wide as it could be drawn.
-                        this.boards.stand.dock_w = this.boards.stand.dock_shown;
-                    },
-                );
-            },
-        );
+/// The board, while it is there.
+pub(crate) fn dock(boards: &Boards, cx: &mut Context<Rosier>) -> Option<Div> {
+    let board = boards.stand.dock.clone()?;
+    Some(
         div()
-            .absolute()
-            .top_0()
-            .left(px(-3.0))
-            .w(px(6.0))
+            .relative()
+            .flex_none()
+            .w(px(boards.stand.dock_shown))
             .h_full()
-            .cursor(gpui::CursorStyle::ResizeColumn)
-            .occlude()
-            .child(follow.absolute().size_full())
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.boards.stand.dock_drag = Some((f32::from(ev.position.x), this.boards.stand.dock_shown));
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-    }
+            .border_l_1()
+            .border_color(theme::line())
+            .child(board)
+            .child(dock_edge(cx)),
+    )
+}
+
+/// The left edge of the board beside the library, which is dragged to size it.
+fn dock_edge(cx: &mut Context<Rosier>) -> Div {
+    let view = cx.entity().downgrade();
+    let follow = gpui::canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            crate::viewer::ui::controls::follow_drag(
+                window,
+                view,
+                |this| this.boards.stand.dock_drag.is_some(),
+                |this, at, _| {
+                    if let Some((from_x, from_w)) = this.boards.stand.dock_drag {
+                        this.boards.stand.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
+                    }
+                },
+                |this, _| {
+                    this.boards.stand.dock_drag = None;
+                    // As wide as it could be drawn.
+                    this.boards.stand.dock_w = this.boards.stand.dock_shown;
+                },
+            );
+        },
+    );
+    div()
+        .absolute()
+        .top_0()
+        .left(px(-3.0))
+        .w(px(6.0))
+        .h_full()
+        .cursor(gpui::CursorStyle::ResizeColumn)
+        .occlude()
+        .child(follow.absolute().size_full())
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                this.boards.stand.dock_drag = Some((f32::from(ev.position.x), this.boards.stand.dock_shown));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
 }

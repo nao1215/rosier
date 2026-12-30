@@ -129,10 +129,10 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("remove dialog", r.shell.asks_to_remove().to_string());
         put("folder menu", format!("{:?}", r.shell.menus.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
         put("filter menu", r.shell.menus.filter_menu().is_some().to_string());
-        put("tags", format!("{} {}", r.browser.tagging().open.is_some(), r.browser.tagging().menu.is_some()));
+        put("tags", format!("{} {}", r.base.tagging.open.is_some(), r.base.tagging.menu.is_some()));
         put("pane menu", format!("{:?}", r.viewer.controls.menu()));
-        put("layout menu", r.shell.menus.layouts_open().to_string());
-        put("more menu", r.shell.menus.more_open().to_string());
+        put("layout menu", r.viewer.controls.layouts.to_string());
+        put("more menu", r.viewer.controls.more.to_string());
         put("locked", r.shell.lock.is_locked().to_string());
         put("private", r.base.saver.private().to_string());
         put("info", format!("{} clipping {}", r.viewer.details.info_open(), r.viewer.details.show_clipping()));
@@ -269,7 +269,7 @@ fn keys_on_an_empty_pane(cx: &mut TestAppContext) {
     check(cx, "empty", |cx| {
         let mut h = viewer_open(cx);
         h.keys("2");
-        h.update(|r, _| r.set_focus(1));
+        h.update(|r, _| r.viewer.set_focus(&mut r.base, 1));
         h
     });
 }
@@ -298,7 +298,7 @@ fn keys_under_the_tags(cx: &mut TestAppContext) {
     check(cx, "library-tags", |cx| {
         let mut h = library_open(cx);
         h.keys("t");
-        assert!(h.read(|r| r.browser.tagging().open.is_some()));
+        assert!(h.read(|r| r.base.tagging.open.is_some()));
         h
     });
 }
@@ -340,6 +340,6 @@ under! {
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);
     keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit);
     keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.viewer.controls.open_menu(0, PaneMenu::Book);
-    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.menus.open_layouts();
+    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.viewer.controls.layouts = true;
     keys_under_the_lock, "picture-lock", viewer_open, |r, cx| r.lock(cx);
 }

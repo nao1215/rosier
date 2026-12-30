@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 24] = [
+const SCREEN: [&str; 25] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
@@ -41,6 +41,7 @@ const SCREEN: [&str; 24] = [
     "src/scene_lists.rs",
     "src/search.rs",
     "src/shell.rs",
+    "src/tagging.rs",
     "src/theme.rs",
     "src/ui.rs",
     "src/ui_*.rs",
@@ -237,7 +238,19 @@ fn the_main_object_holds_only_the_owners() {
         body.lines().filter(|l| !l.trim_start().starts_with("//")).filter_map(field).collect()
     };
     assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
-    let base = ["screen", "lib", "settings", "scenes", "pictures", "input", "window", "ingest", "saver", "revisions"];
+    let base = [
+        "screen",
+        "lib",
+        "settings",
+        "scenes",
+        "pictures",
+        "input",
+        "window",
+        "ingest",
+        "saver",
+        "revisions",
+        "tagging",
+    ];
     assert_eq!(held("Base"), base);
 }
 
@@ -261,10 +274,10 @@ const CLOSED: [(&str, &str); 12] = [
 /// The parts an owner shows whole, as these keep their own fields to themselves.
 const PARTS_SHOWN: [(&str, &[&str]); 5] = [
     ("boards", &["stand", "desk", "shelf", "gallery", "plays", "carried", "work"]),
-    ("browser", &["tiles", "grid", "search", "sidebar", "colors", "tagging", "plays"]),
+    ("browser", &["tiles", "grid", "search", "sidebar", "colors", "plays"]),
     ("library", &["marks", "kept", "learned", "since"]),
     ("shell", &["menus", "bars", "lock"]),
-    ("viewer", &["panes", "came_back", "details", "books", "magnifier", "controls", "recent", "pip"]),
+    ("viewer", &["panes", "came_back", "details", "books", "magnifier", "strip", "controls", "recent", "pip"]),
 ];
 
 /// Nothing outside the folder of an owner sees its fields. The compiler holds everyone to that as
@@ -289,17 +302,17 @@ fn nobody_outside_reaches_into_a_part() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for path in source_files() {
         let text: String = without_tests(&std::fs::read_to_string(&path).unwrap()).lines().map(str::trim).collect();
-        for (owner, parts) in PARTS_SHOWN {
-            if path.strip_prefix(&src).unwrap().with_extension("").starts_with(owner) {
+        let shown = PARTS_SHOWN.iter().flat_map(|(owner, parts)| parts.iter().map(move |part| (*owner, *owner, *part)));
+        // The list of tags is drawn in the sidebar and in the bar for the chosen tiles.
+        for (folder, owner, part) in shown.chain([("browser", "base", "tagging")]) {
+            if path.strip_prefix(&src).unwrap().with_extension("").starts_with(folder) {
                 continue;
             }
-            for part in parts {
-                let field = text.split(&format!("{owner}.{part}.")).skip(1).find(|rest| {
-                    let rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
-                    !rest.starts_with(['(', ':'])
-                });
-                assert_eq!(field.map(|f| f.get(..40)), None, "{owner}.{part} in {}", path.display());
-            }
+            let field = text.split(&format!("{owner}.{part}.")).skip(1).find(|rest| {
+                let rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+                !rest.starts_with(['(', ':'])
+            });
+            assert_eq!(field.map(|f| f.get(..40)), None, "{owner}.{part} in {}", path.display());
         }
     }
 }
@@ -426,15 +439,7 @@ fn drawing_the_window_settles_nothing_itself() {
         rest[name.len()..].starts_with('(').then_some(name)
     });
     let calls: Vec<&str> = calls.filter(|name| !name.starts_with("render_")).collect();
-    let known = [
-        "before_drawn",
-        "after_body_drawn",
-        "second_press",
-        "side_buttons",
-        "tile_let_go",
-        "loupe_follower",
-        "panel_buttons",
-    ];
+    let known = ["before_drawn", "after_body_drawn", "panel_buttons"];
     assert_eq!(calls, known);
 }
 
@@ -448,10 +453,10 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, and what leaves one struct does not pile up in
 /// another. Under about 20 fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 235),
-    ("viewer.rs", "Viewer", 17, 111),
+    ("app.rs", "Rosier", 5, 198),
+    ("viewer.rs", "Viewer", 17, 108),
     ("pane.rs", "Pane", 18, 101),
-    ("browser.rs", "Browser", 12, 74),
+    ("browser.rs", "Browser", 11, 73),
     ("boards.rs", "Boards", 8, 63),
     ("shell.rs", "Shell", 7, 29),
     ("library.rs", "Library", 5, 78),

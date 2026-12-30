@@ -150,7 +150,7 @@ fn check(r: &Rosier) {
     }
     assert!(r.base.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.base.lib.loops());
     // The keys go to the open list of tags, so it is one that shows.
-    if let Some(crate::browser::tags::TagsOf::Pane(ix, path)) = &r.browser.tagging().open {
+    if let Some(crate::tagging::TagsOf::Pane(ix, path)) = &r.base.tagging.open {
         let now = r.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.base.lib.path(i));
         assert!(
             r.base.screen == Screen::Split && *ix == r.viewer.panes.focused(),
@@ -172,7 +172,7 @@ fn check(r: &Rosier) {
     if !r.browser.counts_are_old(&r.base) {
         assert_eq!(r.base.scenes.lists(), r.base.scene_lists(r.browser.listing().kind), "the scenes in the sidebar");
         assert_eq!(
-            r.browser.tagging().counts,
+            r.base.tagging.counts,
             {
                 let list = r.browser.listing();
                 r.base.lib.count_tags(list.kind, list.orientation)
@@ -747,7 +747,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         98 => {
             // What is written or open may be so as anything else happens.
             h.keys("t");
-            format!("t, the tags open: {}", h.read(|r| r.browser.tagging().open.is_some()))
+            format!("t, the tags open: {}", h.read(|r| r.base.tagging.open.is_some()))
         }
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.
@@ -1003,7 +1003,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // A slide's time is up. A column glides on instead.
             h.update(|r, cx| {
                 for ix in 0..r.viewer.panes.len() {
-                    r.glide_strip(ix, cx);
+                    r.viewer.strip_of(&mut r.base, ix).glide(cx);
                 }
                 for p in r.viewer.panes.iter_mut() {
                     p.state_mut().play.shown_at = Instant::now() - Duration::from_secs(90);
@@ -1079,7 +1079,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         21 => {
             let secs = [-30.0, -1.0, 0.5, 30.0][rng.below(4)];
-            h.update(|r, _| r.viewer.seek_pane_by(r.viewer.panes.focused(), secs));
+            h.update(|r, _| r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).seek_by(secs));
             format!("seek {secs}")
         }
         22 => {
@@ -1171,7 +1171,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             "play order".into()
         }
         33 => {
-            h.update(|r, cx| r.viewer.toggle_ab(r.viewer.panes.focused(), cx));
+            h.update(|r, cx| r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).toggle_ab(cx));
             "a-b".into()
         }
         34 => {
@@ -1250,8 +1250,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         39 | 40 => {
             let (end, at) = (rng.below(2) == 0, rng.below(11) as f64 / 10.0);
             h.update(|r, cx| {
-                r.viewer.drag_ab(&mut r.base, r.viewer.panes.focused(), end, at, cx);
-                r.viewer.ab_dropped(&mut r.base, r.viewer.panes.focused(), cx);
+                r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).drag_ab(end, at, cx);
+                r.viewer.film_of(&mut r.base, r.viewer.panes.focused()).ab_dropped(cx);
             });
             format!("{} to {at}", if end { "B" } else { "A" })
         }

@@ -114,7 +114,7 @@ const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
     ("the details", |r, _| r.viewer.details.set_show_info(true)),
     ("private mode", |r, _| r.base.saver.go_private(&Scope::All)),
-    ("the layouts", |r, _| r.shell.menus.open_layouts()),
+    ("the layouts", |r, _| r.viewer.controls.layouts = true),
     ("the fit menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Fit)),
     ("the book menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Book)),
     ("the more menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::More)),
@@ -135,7 +135,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                         r.close_menus();
                         r.viewer.details.set_show_info(false);
                         r.base.saver.leave_private();
-                        r.set_focus(ix);
+                        r.viewer.set_focus(&mut r.base, ix);
                         cx.notify();
                     });
                     over_pane(h, ix);
@@ -288,7 +288,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     });
     over_pane(&mut h, 0);
     h.update(|r, cx| {
-        r.shell.menus.open_layouts();
+        r.viewer.controls.layouts = true;
         cx.notify();
     });
     h.settle();
@@ -348,18 +348,18 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let before = h.read(|r| r.viewer.panes[0].current());
     h.update(|r, cx| {
-        r.shell.menus.open_layouts();
+        r.viewer.controls.layouts = true;
         cx.notify();
     });
     h.settle();
     h.keys("right");
     assert_ne!(h.read(|r| r.viewer.panes[0].current()), before, "the arrows step");
     h.update(|r, cx| {
-        r.shell.menus.open_layouts();
+        r.viewer.controls.layouts = true;
         r.go_browse(None, cx);
     });
     h.settle();
-    assert!(!h.read(|r| r.shell.menus.layouts_open()));
+    assert!(!h.read(|r| r.viewer.controls.layouts));
     // The key shown in the fit menu works with the menu open.
     h.update(|r, cx| r.go_split(cx));
     h.update(|r, cx| {

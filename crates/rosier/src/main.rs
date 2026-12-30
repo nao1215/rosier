@@ -61,6 +61,7 @@ mod session;
 mod shell;
 mod stacks;
 mod strip;
+mod tagging;
 mod tags;
 mod theme;
 mod thumb;
