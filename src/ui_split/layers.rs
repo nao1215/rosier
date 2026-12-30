@@ -188,7 +188,7 @@ impl Rosier {
         }
         let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
         layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
-        pane.next_frame.drawn.set(true);
+        pane.next_frame.was_drawn();
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
         if let Some((detail, n)) = pane.sharp.cut.as_ref().filter(|_| pane.wants_detail()) {

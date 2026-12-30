@@ -26,17 +26,17 @@ impl Rosier {
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
         let Some(ix) = self.pane_of(generation) else { return };
         let pane = &mut self.panes[ix];
-        if !pane.next_frame.drawn.get() {
+        if !pane.next_frame.may_show() {
             return;
         }
-        let Some((came_for, image)) = pane.next_frame.waiting.take() else { return };
+        let Some((came_for, image)) = pane.next_frame.take() else { return };
         // A waiting frame was never drawn, so the renderer holds nothing
         // of it: dropped here, not queued like an uploaded image.
         if came_for != generation {
             return;
         }
         swap_image(&mut pane.frame, image, cx);
-        pane.next_frame.drawn.set(false);
+        pane.next_frame.shown();
         cx.notify();
     }
 
@@ -88,16 +88,15 @@ impl Rosier {
                 // The frame it replaces was never drawn: dropped at once. Put
                 // in the release queue it was held 5 s, and a minimized
                 // player at 30 frames a second held about 1 GiB at 1080p.
-                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.next_frame.drawn.get() {
+                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.next_frame.may_show() {
                     if let Some(image) = to_render_image(b) {
-                        pane.next_frame.waiting = Some((pane.generation, image));
+                        pane.next_frame.wait(pane.generation, image);
                     }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
-                    pane.next_frame.waiting = None;
                     swap_image(&mut pane.frame, image, cx);
-                    pane.next_frame.drawn.set(false);
+                    pane.next_frame.shown();
                     pane.frame_arrived();
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);

@@ -9,6 +9,7 @@ mod assets;
 #[cfg(feature = "devtools")]
 mod bench;
 mod board;
+mod board_files;
 mod book;
 mod by_path;
 mod bytes;

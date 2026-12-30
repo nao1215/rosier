@@ -42,8 +42,8 @@ pub use places::{
 };
 
 pub use marks::{
-    change_searches, change_tags, favorites, forget_private_tag, hidden_items, marked, private_tags, ratings, searches,
-    set_favorite, set_hidden_item, set_rating, tags,
+    Marked, change_searches, change_tags, favorites, forget_private_tag, hidden_items, marked, private_tags, ratings,
+    searches, set_favorite, set_hidden_item, set_rating, tags,
 };
 #[cfg(test)]
 pub(crate) use scan::sync_source_with;

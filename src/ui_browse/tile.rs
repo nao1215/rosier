@@ -220,9 +220,9 @@ impl Rosier {
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
         let selected = self.selected == Some(i);
-        let picked = self.tiles_picked.contains(&entry.path);
+        let picked = self.picks.files.contains(&entry.path);
         // With some chosen all of those have the frame, and where the keys are has a thin one.
-        let (frame, keys_here) = (picked || selected && self.tiles_picked.is_empty(), selected && !picked);
+        let (frame, keys_here) = (picked || selected && self.picks.files.is_empty(), selected && !picked);
         div()
             .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i))
@@ -331,46 +331,9 @@ impl Rosier {
         }))
     }
 
-    /// What is dragged with the tile of `file`, which is all picked when it is one of
-    /// them. It is the first, which goes where it is let go of, and the others come in the
-    /// order of the library.
-    fn dragged_with(&self, file: &Path) -> Vec<std::path::PathBuf> {
-        let mut all = if self.tiles_picked.contains(file) { self.picked_tiles() } else { Vec::new() };
-        all.retain(|p| p != file);
-        all.insert(0, file.to_path_buf());
-        all
-    }
-
-    /// A tile was clicked. With Ctrl it is picked with others or no more, with Shift
-    /// all from the last one to it are. Else it opens.
+    /// A tile was clicked, which picks it or opens it.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
-        let at = |p: &Path| self.shown.iter().position(|&i| self.lib.path(i) == Some(p));
-        if m.shift {
-            let selected = self.selected.and_then(|i| self.lib.path(i)).map(Path::to_path_buf);
-            let from = self.tiles_from.clone().or(selected);
-            if let (Some(a), Some(b)) = (from.as_deref().and_then(at), at(file)) {
-                let range = self.shown[a.min(b)..=a.max(b)].iter();
-                let new: Vec<_> = range.filter_map(|&i| self.lib.path(i)).map(Path::to_path_buf).collect();
-                self.tiles_picked.extend(new);
-            }
-        } else if crate::keys::shortcut(&m) {
-            if !self.tiles_picked.remove(file) {
-                // The one with the frame before looks chosen, and is. Only the first tile of
-                // a list has it of itself.
-                let framed = self.selected.filter(|_| self.tiles_picked.is_empty() && !self.selected_first);
-                let framed = framed.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.path(i));
-                self.tiles_picked.extend(framed.map(Path::to_path_buf));
-                self.tiles_picked.insert(file.to_path_buf());
-            }
-            self.tiles_from = Some(file.to_path_buf());
-        } else {
-            self.pick_no_tiles();
-            return self.open_tile(file, cx);
-        }
-        self.selected = self.lib.find(file);
-        // The last one taken out again keeps the frame, and is not chosen by it.
-        self.selected_first = self.tiles_picked.is_empty();
-        cx.notify();
+        if self.pick_tile(file, m) { cx.notify() } else { self.open_tile(file, cx) }
     }
 
     /// Plays `file` in the pane being picked for, or else in the focused pane.

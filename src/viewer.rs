@@ -13,6 +13,7 @@ mod early;
 mod loops;
 pub(crate) mod loupe;
 pub(crate) mod pages;
+mod resize;
 mod scenes;
 mod steps;
 mod sync;

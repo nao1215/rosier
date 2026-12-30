@@ -361,7 +361,7 @@ impl Pane {
     /// The generation to put the waiting video frame up for, once the one
     /// before is drawn (see `Rosier::show_waiting_frame`).
     pub fn frame_to_put_up(&self) -> Option<u64> {
-        (self.next_frame.waiting.is_some() && self.next_frame.drawn.get()).then_some(self.generation)
+        self.next_frame.is_due().then_some(self.generation)
     }
 
     /// An empty pane, number `place` of a split.

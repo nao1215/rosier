@@ -399,16 +399,16 @@ fn pip_draws_frames_of_a_pane_never_laid_out(cx: &mut TestAppContext) {
         r.panes[0].rect = (0.0, 0.0, 1.0, 1.0);
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
-        r.panes[0].next_frame.drawn.set(false);
+        r.panes[0].next_frame.shown();
         assert!(r.on_video(generation, video_frame(4), cx));
-        assert!(r.panes[0].next_frame.waiting.is_some());
+        assert!(r.panes[0].next_frame.waiting().is_some());
     });
     for _ in 0..3 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
         h.update(|r, _| r.panes[0].rect = (0.0, 0.0, 1.0, 1.0));
     }
-    assert!(h.read(|r| r.panes[0].next_frame.waiting.is_none()), "the frame that waited went up");
+    assert!(h.read(|r| r.panes[0].next_frame.waiting().is_none()), "the frame that waited went up");
 }
 
 #[gpui::test]
@@ -427,19 +427,19 @@ fn regression_frame_waiting_while_only_pip_draws_goes_up(cx: &mut TestAppContext
     h.update(|r, cx| {
         let generation = r.panes[0].generation;
         r.panes[0].shown_gen = generation;
-        r.panes[0].next_frame.drawn.set(false);
+        r.panes[0].next_frame.shown();
         assert!(r.on_video(generation, video_frame(4), cx));
-        assert!(r.panes[0].next_frame.waiting.is_some(), "the frame before is not drawn: this one waits");
+        assert!(r.panes[0].next_frame.waiting().is_some(), "the frame before is not drawn: this one waits");
     });
     for _ in 0..3 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
     }
     assert!(
-        h.read(|r| r.panes[0].next_frame.drawn.get() || r.panes[0].next_frame.waiting.is_none()),
+        h.read(|r| r.panes[0].next_frame.may_show() || r.panes[0].next_frame.waiting().is_none()),
         "PiP drew the pane"
     );
-    assert!(h.read(|r| r.panes[0].next_frame.waiting.is_none()), "the frame that waited went up");
+    assert!(h.read(|r| r.panes[0].next_frame.waiting().is_none()), "the frame that waited went up");
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width))), Some(4));
 }
 
@@ -459,7 +459,7 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
             }
             let generation = r.panes[0].generation;
             r.panes[0].shown_gen = generation;
-            r.panes[0].next_frame.drawn.set(true);
+            r.panes[0].next_frame.was_drawn();
             assert!(r.on_video(generation, video_frame(4), cx));
             std::sync::Arc::downgrade(r.panes[0].frame.as_ref().unwrap())
         })
@@ -1253,15 +1253,15 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
     h.update(|r, cx| {
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.on_video(generation, video_frame(6), cx));
         let shown = |r: &Rosier| r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width));
         assert_eq!(shown(r), Some(4), "not drawn yet: the first frame stays");
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         r.show_waiting_frame(generation, cx);
         assert_eq!(shown(r), Some(6), "drawn: the frame that waited goes up");
-        assert!(r.panes[0].next_frame.waiting.is_none());
+        assert!(r.panes[0].next_frame.waiting().is_none());
     });
 }
 
@@ -1275,16 +1275,16 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.load_current(0, cx);
         let generation = r.panes[0].generation;
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         assert!(r.on_video(generation, video_frame(4), cx));
         assert!(r.on_video(generation, video_frame(6), cx));
-        let replaced = std::sync::Arc::downgrade(&r.panes[0].next_frame.waiting.as_ref().unwrap().1);
+        let replaced = std::sync::Arc::downgrade(r.panes[0].next_frame.waiting().unwrap());
         assert!(r.on_video(generation, video_frame(8), cx));
         assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
-        let stale = std::sync::Arc::downgrade(&r.panes[0].next_frame.waiting.as_ref().unwrap().1);
+        let stale = std::sync::Arc::downgrade(r.panes[0].next_frame.waiting().unwrap());
         r.panes[0].invalidate();
         let now = r.panes[0].generation;
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         r.show_waiting_frame(now, cx);
         assert!(stale.upgrade().is_none(), "nor one for an item no longer shown");
     });
@@ -1296,15 +1296,15 @@ fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContex
     h.update(|r, cx| {
         r.load_current(0, cx);
         let old = r.panes[0].generation;
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         assert!(r.on_video(old, video_frame(4), cx));
         assert!(r.on_video(old, video_frame(6), cx));
         r.panes[0].invalidate();
         let now = r.panes[0].generation;
-        r.panes[0].next_frame.drawn.set(true);
+        r.panes[0].next_frame.was_drawn();
         r.show_waiting_frame(now, cx);
         assert_eq!(r.panes[0].frame.as_ref().map(|f| i32::from(f.size(0).width)), Some(4));
-        assert!(r.panes[0].next_frame.waiting.is_none(), "let go");
+        assert!(r.panes[0].next_frame.waiting().is_none(), "let go");
     });
 }
 

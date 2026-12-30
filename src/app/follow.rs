@@ -250,9 +250,9 @@ impl Rosier {
             let i = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, p)).ok()?;
             self.lib.path(self.lib.moved(&old, i)?).map(Path::to_path_buf)
         };
-        let picked = self.tiles_picked.iter().filter_map(|p| now(p)).collect();
-        let from = self.tiles_from.as_deref().and_then(now);
-        (self.tiles_picked, self.tiles_from) = (picked, from);
+        let picked = self.picks.files.iter().filter_map(|p| now(p)).collect();
+        let from = self.picks.from.as_deref().and_then(now);
+        (self.picks.files, self.picks.from) = (picked, from);
         let found = self.opening.iter().any(|o| o.found(&self.lib).is_some());
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {

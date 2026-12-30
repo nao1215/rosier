@@ -243,7 +243,7 @@ impl Rosier {
             "4" => self.set_split(4, cx),
             "p" => self.toggle_pip(cx),
             "g" if mods.shift && self.screen == Screen::Split => self.pane_to_board(self.focused, cx),
-            "g" if mods.shift && !self.tiles_picked.is_empty() => {
+            "g" if mods.shift && !self.picks.files.is_empty() => {
                 self.drop_tiles(&self.picked_tiles(), None, cx);
                 if !self.board_open() {
                     self.bring_board(cx);
@@ -386,7 +386,7 @@ impl Rosier {
         let acts_on_selection = (!mods.modified() && matches!(key, "f" | "enter" | "t"))
             || (shortcut(mods) && key.parse::<u8>().is_ok_and(|n| n <= 5));
         // Those picked are meant wherever they are.
-        let of_picked = key != "enter" && !self.tiles_picked.is_empty();
+        let of_picked = key != "enter" && !self.picks.files.is_empty();
         if self.screen == Screen::Browse && acts_on_selection && !of_picked && self.select_in_view() {
             cx.notify();
             return true;
@@ -396,7 +396,7 @@ impl Rosier {
 
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
-        if self.screen != Screen::Split && !self.tiles_picked.is_empty() {
+        if self.screen != Screen::Split && !self.picks.files.is_empty() {
             return self.set_ratings(&self.tiles_to_mark(), stars, cx);
         }
         let target = match self.screen {
@@ -441,7 +441,7 @@ impl Rosier {
                 }
             }
             "f" if !mods.modified() => self.toggle_favorites_picked(cx),
-            "escape" if !self.tiles_picked.is_empty() => self.pick_no_tiles(),
+            "escape" if !self.picks.files.is_empty() => self.pick_no_tiles(),
             _ => return false,
         }
         true

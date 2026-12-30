@@ -1967,7 +1967,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     drag_in(&mut h, at(tiles[2]), to);
     assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
     h.settle();
-    assert!(h.read(|r| r.tiles_picked.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
+    assert!(h.read(|r| r.picks.files.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
     let (one, two) = (middle("board-item-1"), middle("board-item-2"));
     assert!(close(f32::from(one.x), 0.0 + f32::from(to.x)) && one != two);
     h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
@@ -1976,7 +1976,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0]), shortcut_mods());
     h.cx.simulate_click(at(tiles[1]), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.tiles_picked.is_empty() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.picks.files.is_empty() && r.screen == Screen::Split));
 }
 
 /// Text that is still written is kept however the writing ends: by another board, by the
@@ -2101,17 +2101,17 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     });
     assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
     h.cx.simulate_click(at(tiles[0]), shortcut_mods());
-    assert_eq!(h.read(|r| r.tiles_picked.len()), 2, "with the one dragged last, which has the frame");
+    assert_eq!(h.read(|r| r.picks.files.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
         r.kind = crate::library::KindFilter::Videos;
         r.recompute_shown();
-        assert!(r.tiles_picked.is_empty(), "one is picked that is not seen");
+        assert!(r.picks.files.is_empty(), "one is picked that is not seen");
         r.kind = crate::library::KindFilter::All;
         r.recompute_shown();
     });
     h.cx.simulate_click(at(tiles[0]), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));
-    assert!(h.read(|r| r.tiles_picked.is_empty() && r.tiles_from.is_none()));
+    assert!(h.read(|r| r.picks.files.is_empty() && r.picks.from.is_none()));
 }
 
 /// The board's own window is no way to keep all of rosier above the others, and a start
