@@ -30,10 +30,10 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
+    let clip = h.read(|r| r.base.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
         let p = &mut r.viewer.panes_mut()[0];
@@ -61,7 +61,7 @@ fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_split(2, cx));
     // No tick: straight to quitting.
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.ingest.is_loaded().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.base.ingest.is_loaded().then_some(())).is_some());
     assert_eq!(h.read(|r| r.viewer.split()), 2);
 }
 
@@ -79,10 +79,10 @@ fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) 
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     let path = path.canonicalize().unwrap();
     image::RgbImage::new(8, 8).save(dir.join("PXL_20240101_120001.jpg")).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.wait_for(|r| {
-        (r.lib.items_for(&crate::pane::PaneSource::Folder(dir.canonicalize().unwrap())).len() == 2).then_some(())
+        (r.base.lib.items_for(&crate::pane::PaneSource::Folder(dir.canonicalize().unwrap())).len() == 2).then_some(())
     });
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -164,7 +164,7 @@ fn faded_out_pip_buttons_take_no_press(cx: &mut TestAppContext) {
         });
         pip.run_until_parked();
         assert!(h.read(|r| r.viewer.pip().is_some()), "{at:?} closed it");
-        assert_eq!(h.read(|r| (r.viewer.panes()[0].current(), r.screen)), (shown, Screen::Split), "{at:?}");
+        assert_eq!(h.read(|r| (r.viewer.panes()[0].current(), r.base.screen)), (shown, Screen::Split), "{at:?}");
     }
 }
 
@@ -178,14 +178,14 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open(cx, true);
     let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
-    let path = h.read(|r| r.lib.sources()[0].path.join("PXL_live.MP.jpg"));
+    let path = h.read(|r| r.base.lib.sources()[0].path.join("PXL_live.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].motion.has.then_some(())).is_some());
     let (x0, y0, w, _) = h.read(|r| r.viewer.panes()[0].rect);
-    let top = h.read(|r| r.window.titlebar_h());
+    let top = h.read(|r| r.base.window.titlebar_h());
     // Down the right edge, where the chip is, until a press plays it.
     let mut played = false;
     for k in 0..14 {
@@ -218,8 +218,8 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&movie)).unwrap();
     h.update(|r, cx| {
         r.set_split(4, cx);
         r.play_in_pane(0, i, cx);
@@ -231,7 +231,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
         cx.notify();
     });
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
-    let top = h.read(|r| r.window.titlebar_h());
+    let top = h.read(|r| r.base.window.titlebar_h());
     let pill = (w - 24.0).clamp(120.0, 840.0);
     let x = x0 + f32::midpoint(w, pill) - 48.0 - 40.0;
     // The top row, wherever the menu starts, scrolled to its beginning.
@@ -296,7 +296,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
-    let i = h.read(|r| r.lib.entries().named("long.webm")).unwrap();
+    let i = h.read(|r| r.base.lib.entries().named("long.webm")).unwrap();
     h.keys("2");
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     assert!(h.wait_frame(1));
@@ -325,7 +325,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
-    let i = h.read(|r| r.lib.entries().named("long.webm")).unwrap();
+    let i = h.read(|r| r.base.lib.entries().named("long.webm")).unwrap();
     h.keys("2");
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -366,9 +366,9 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.pip().is_some()));
     // With PiP open, the library stays up and picks go to the PiP panes.
     h.update(|r, cx| r.show_library_for_pip(cx));
-    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
     h.keys("right enter");
-    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
     assert_eq!(h.read(|r| r.viewer.panes()[0].current()), h.read(|r| r.browser.selected()));
     h.keys("p");
     assert!(h.read(|r| r.viewer.pip().is_none()));
@@ -385,7 +385,7 @@ fn pip_opened_from_a_restored_library_shows_the_panes(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_browse(None, cx));
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.viewer.panes()[0].source.as_ref().map(|_| ())).is_some(), "the pane is restored");
-    assert_eq!(h.read(|r| r.screen), Screen::Browse);
+    assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
     h.keys("p");
     assert!(h.wait_for(|r| r.viewer.pip().map(|_| ())).is_some(), "picture in picture opens");
     assert!(h.wait_frame(0), "its pane shows its picture");
@@ -519,15 +519,15 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert_eq!(note(&mut h), "Drag A and B on the seek bar to set the loop");
     // A dragged in to a quarter, B to three quarters.
     h.update(|r, cx| {
-        r.drag_ab(0, false, 0.25, cx);
-        r.drag_ab(0, true, 0.75, cx);
+        r.viewer.drag_ab(&mut r.base, 0, false, 0.25, cx);
+        r.viewer.drag_ab(&mut r.base, 0, true, 0.75, cx);
         r.ab_dropped(0, cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes()[0].ab).unwrap();
     assert!((a - dur * 0.25).abs() < 0.01 && (b - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     // B dragged past A stops short of it.
-    h.update(|r, cx| r.drag_ab(0, true, 0.0, cx));
+    h.update(|r, cx| r.viewer.drag_ab(&mut r.base, 0, true, 0.0, cx));
     let (a, b) = h.read(|r| r.viewer.panes()[0].ab).unwrap();
     assert!((b - a - crate::pane::AB_MIN).abs() < 1e-9 || b >= dur);
     h.update(|r, cx| r.viewer.toggle_ab(0, cx));
@@ -536,8 +536,8 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     // video they go once the loop has been on and off.
     assert_eq!(h.read(|r| r.viewer.panes()[0].ab_marks()), Some((a, b)));
     h.update(|r, cx| {
-        r.drag_ab(0, false, 0.0, cx);
-        r.drag_ab(0, true, 1.0, cx);
+        r.viewer.drag_ab(&mut r.base, 0, false, 0.0, cx);
+        r.viewer.drag_ab(&mut r.base, 0, true, 1.0, cx);
         r.ab_dropped(0, cx);
     });
     assert_eq!(h.read(|r| (r.viewer.panes()[0].ab, r.viewer.panes()[0].ab_marks())), (None, h.read(whole)));
@@ -548,8 +548,8 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     // where mpv would play on to the end, ends it.
     h.update(|r, cx| {
         r.viewer.toggle_ab(0, cx);
-        r.drag_ab(0, false, 0.25, cx);
-        r.drag_ab(0, true, 0.5, cx);
+        r.viewer.drag_ab(&mut r.base, 0, false, 0.25, cx);
+        r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
         r.ab_dropped(0, cx);
         r.tick(cx);
     });
@@ -563,8 +563,8 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     assert_eq!(h.read(|r| r.viewer.panes()[0].ab), Some((a, b)));
     assert!(note(&mut h).starts_with("Loop 0:00 to "));
     h.update(|r, cx| {
-        r.drag_ab(0, false, 0.0, cx);
-        r.drag_ab(0, true, 1.0, cx);
+        r.viewer.drag_ab(&mut r.base, 0, false, 0.0, cx);
+        r.viewer.drag_ab(&mut r.base, 0, true, 1.0, cx);
         r.ab_dropped(0, cx);
     });
     h.update(|r, _| r.viewer.seek_pane_by(0, dur));
@@ -589,9 +589,9 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     fn open(h: &mut Harness, clip: &Path) -> f64 {
-        let i = h.wait_for(|r| r.lib.find(clip)).unwrap();
+        let i = h.wait_for(|r| r.base.lib.find(clip)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.wait_for(|r| Some(r.viewer.panes()[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap()
     }
@@ -601,8 +601,8 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
             if r.viewer.panes()[0].ab.is_none() {
                 r.viewer.toggle_ab(0, cx);
             }
-            r.drag_ab(0, false, a, cx);
-            r.drag_ab(0, true, b, cx);
+            r.viewer.drag_ab(&mut r.base, 0, false, a, cx);
+            r.viewer.drag_ab(&mut r.base, 0, true, b, cx);
             r.ab_dropped(0, cx);
         });
     };
@@ -625,8 +625,8 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_private(cx));
     open(&mut h, &clip);
     set(&mut h, 0.0, 0.5);
-    let id = h.read(|r| r.lib.entries()[r.lib.find(&clip).unwrap()].id);
-    assert_eq!(h.read(|r| r.lib.loops().get(&id).copied()), marks);
+    let id = h.read(|r| r.base.lib.entries()[r.base.lib.find(&clip).unwrap()].id);
+    assert_eq!(h.read(|r| r.base.lib.loops().get(&id).copied()), marks);
     h.update(|r, cx| r.toggle_private(cx));
     // Nor is one dragged there in a pane from before, once back in public.
     open(&mut h, &clip);
@@ -634,7 +634,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     set(&mut h, 0.0, 0.6);
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.viewer.toggle_ab(0, cx));
-    assert_eq!(h.read(|r| r.lib.loops().get(&id).copied()), marks);
+    assert_eq!(h.read(|r| r.base.lib.loops().get(&id).copied()), marks);
     // Written over, its marks go from the pane that still plays the old one.
     open(&mut h, &clip);
     assert_eq!(h.read(state), (None, marks));
@@ -642,14 +642,14 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     *other.last_mut().unwrap() ^= 1;
     other.push(0);
     std::fs::write(&clip, other).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.viewer.panes()[0].ab_marks().is_none().then_some(())).is_some());
     open(&mut h, &clip);
     set(&mut h, 0.25, 0.75);
     // Dragged back to the ends of the video, there is none.
     open(&mut h, &clip);
     set(&mut h, 0.0, 1.0);
-    assert!(h.read(|r| r.lib.loops().is_empty()));
+    assert!(h.read(|r| r.base.lib.loops().is_empty()));
     let mut h = h.restart(cx);
     open(&mut h, &clip);
     assert_eq!(h.read(state), (None, None));
@@ -682,7 +682,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     })
     .unwrap();
     h.update(|r, cx| {
-        r.drag_ab(0, true, 0.5, cx);
+        r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
         r.ab_dropped(0, cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes()[0].ab).unwrap();
@@ -731,12 +731,12 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.shown().len()), 2);
     for _ in 0..200 {
         h.settle();
-        if h.read(|r| r.browser.shown().iter().all(|&i| r.pictures.grid().get(i).is_some())) {
+        if h.read(|r| r.browser.shown().iter().all(|&i| r.base.pictures.grid().get(i).is_some())) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(h.read(|r| r.browser.shown().iter().all(|&i| r.pictures.grid().get(i).is_some())));
+    assert!(h.read(|r| r.browser.shown().iter().all(|&i| r.base.pictures.grid().get(i).is_some())));
     // Paused at once: the clip lasts a second, and played to its end it
     // moves on to the next by itself, which Page Down below then undid
     // (under coverage on CI it ended before the key came).
@@ -816,8 +816,8 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_pane_keeps_its_sound_until_muted(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
-    let a = h.read(|r| r.lib.find(&src.join("trip/img_1.jpg")).unwrap());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let a = h.read(|r| r.base.lib.find(&src.join("trip/img_1.jpg")).unwrap());
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(0, a, cx);
@@ -850,12 +850,12 @@ fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
     for m in &movies {
         std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), m).unwrap();
     }
-    h.update(|r, cx| r.rescan(cx));
-    let all = |r: &Rosier| movies.iter().all(|m| r.lib.find(m).is_some_and(|i| r.lib.duration(i).is_some()));
+    h.update(|r, cx| r.base.rescan(cx));
+    let all = |r: &Rosier| movies.iter().all(|m| r.base.lib.find(m).is_some_and(|i| r.base.lib.duration(i).is_some()));
     assert!(h.wait_for(|r| all(r).then_some(())).is_some(), "every length is read");
-    assert!(h.wait_for(|r| (!r.ingest.reads("video lengths")).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.base.ingest.reads("video lengths")).then_some(())).is_some());
     let mut h = h.restart(cx);
-    assert!(h.read(|r| r.lib.without_duration().is_empty()), "kept in the database");
+    assert!(h.read(|r| r.base.lib.without_duration().is_empty()), "kept in the database");
     assert!(h.read(all));
 }
 
@@ -864,34 +864,35 @@ fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources()[0].path.clone());
+    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let clip = root.join("clip.webm");
     let screens = rosier_media::test_dir::from_root("tests/screens");
     std::fs::copy(screens.join("replaced/long.webm"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&clip)).expect("found");
-    let id = h.read(|r| r.lib.entries()[i].id);
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&clip)).expect("found");
+    let id = h.read(|r| r.base.lib.entries()[i].id);
     h.update(|r, _| {
-        r.lib
+        r.base
+            .lib
             .watch_mut()
             .insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
-        r.lib.heat_mut().insert(id, vec![1.0; 100]);
-        r.saver.note_watched(id);
-        r.saver.places_mut().insert(id, r.lib.watch()[&id]);
+        r.base.lib.heat_mut().insert(id, vec![1.0; 100]);
+        r.base.saver.note_watched(id);
+        r.base.saver.places_mut().insert(id, r.base.lib.watch()[&id]);
     });
-    assert_eq!(h.read(|r| r.lib.resume_at(i)), Some(30.0));
+    assert_eq!(h.read(|r| r.base.lib.resume_at(i)), Some(30.0));
     std::fs::copy(screens.join("library/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let gone = |r: &Rosier| r.lib.watch().get(&id).is_none_or(|w| w.position == 0.0 && w.duration != Some(60.0));
+    h.update(|r, cx| r.base.rescan(cx));
+    let gone = |r: &Rosier| r.base.lib.watch().get(&id).is_none_or(|w| w.position == 0.0 && w.duration != Some(60.0));
     assert!(h.wait_for(|r| gone(r).then_some(())).is_some(), "the old length and place are gone");
-    let i = h.read(|r| r.lib.find(&clip).unwrap());
-    assert_eq!(h.read(|r| r.lib.resume_at(i)), None, "it starts from the beginning");
-    assert!(h.read(|r| !r.lib.heat().contains_key(&id)), "its watch profile too");
+    let i = h.read(|r| r.base.lib.find(&clip).unwrap());
+    assert_eq!(h.read(|r| r.base.lib.resume_at(i)), None, "it starts from the beginning");
+    assert!(h.read(|r| !r.base.lib.heat().contains_key(&id)), "its watch profile too");
     assert!(
-        h.read(|r| !r.saver.places().contains_key(&id) && !r.saver.watched().contains(&id)),
+        h.read(|r| !r.base.saver.places().contains_key(&id) && !r.base.saver.watched().contains(&id)),
         "and nothing old is saved"
     );
-    assert!(h.read(|r| r.lib.continue_entries().is_empty()), "nothing to continue");
+    assert!(h.read(|r| r.base.lib.continue_entries().is_empty()), "nothing to continue");
 }
 
 #[gpui::test]
@@ -909,8 +910,8 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&movie).filter(|&i| r.base.lib.duration(i).is_some())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
@@ -959,8 +960,8 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&movie).filter(|&i| r.base.lib.duration(i).is_some())).expect("indexed");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     // To 0:15, asked again until the player has the length and goes there.
@@ -973,18 +974,18 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
         h.update(|r, _| r.viewer.seek_pane(0, 0.5));
         std::thread::sleep(Duration::from_millis(20));
     }
-    h.update(|r, _| r.note_video_places());
+    h.update(|r, _| r.viewer.note_video_places(&mut r.base));
     let pos = at(&mut h);
-    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "at {pos}");
+    assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![i], "at {pos}");
     h.keys("space");
 
     h.update(|r, cx| r.drop_from_continue(i, cx));
-    assert!(h.read(|r| r.lib.continue_entries().is_empty()));
+    assert!(h.read(|r| r.base.lib.continue_entries().is_empty()));
     h.update(|r, cx| r.tick(cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, _| r.note_video_places());
-    assert!(h.read(|r| r.lib.continue_entries().is_empty()), "the paused place is not noted again");
+    h.update(|r, _| r.viewer.note_video_places(&mut r.base));
+    assert!(h.read(|r| r.base.lib.continue_entries().is_empty()), "the paused place is not noted again");
 
     let paused = at(&mut h);
     h.keys("space");
@@ -995,8 +996,8 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    h.update(|r, _| r.note_video_places());
-    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i], "played on, it is back");
+    h.update(|r, _| r.viewer.note_video_places(&mut r.base));
+    assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![i], "played on, it is back");
 }
 
 /// A video seen to its end leaves Not finished. Its mark taken off while it
@@ -1013,8 +1014,8 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&movie).filter(|&i| r.base.lib.duration(i).is_some())).expect("indexed");
     h.update(|r, cx| r.set_scope(Scope::Unfinished, cx));
     assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i], "never opened, and no photo beside it");
     h.update(|r, cx| r.toggle_private(cx));
@@ -1034,7 +1035,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
         panic!("never got to {part}");
     };
     go(&mut h, 0.98);
-    assert!(!h.read(|r| r.lib.is_finished(i)), "private");
+    assert!(!h.read(|r| r.base.lib.is_finished(i)), "private");
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1042,23 +1043,23 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
         h.keys("space");
     }
     go(&mut h, 0.5);
-    assert!(!h.read(|r| r.lib.is_finished(i)), "half way");
-    let listed = h.read(|r| r.test_recomputed);
-    h.update(|r, _| assert!(!r.save_watch() && r.saver.places().is_empty()));
-    assert_eq!(h.read(|r| r.test_recomputed), listed, "a place in it changes nothing in the list");
+    assert!(!h.read(|r| r.base.lib.is_finished(i)), "half way");
+    let listed = h.read(|r| r.base.test_recomputed);
+    h.update(|r, _| assert!(!r.save_watch() && r.base.saver.places().is_empty()));
+    assert_eq!(h.read(|r| r.base.test_recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
-    assert!(h.read(|r| r.lib.is_finished(i)));
+    assert!(h.read(|r| r.base.lib.is_finished(i)));
     h.update(|r, _| r.save_watch());
     assert!(h.read(|r| r.browser.shown().is_empty()), "it left the list");
 
     h.update(|r, cx| r.unfinish(i, cx));
     assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i], "back at once");
     h.update(|r, cx| r.tick(cx));
-    h.update(|r, _| r.note_video_places());
-    assert!(!h.read(|r| r.lib.is_finished(i)), "it stands at its end still");
+    h.update(|r, _| r.viewer.note_video_places(&mut r.base));
+    assert!(!h.read(|r| r.base.lib.is_finished(i)), "it stands at its end still");
     go(&mut h, 0.5);
     go(&mut h, 0.98);
-    assert!(h.read(|r| r.lib.is_finished(i)), "there again");
+    assert!(h.read(|r| r.base.lib.is_finished(i)), "there again");
 }
 
 #[gpui::test]
@@ -1073,12 +1074,12 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let films = films.canonicalize().unwrap();
     let movie = films.join("movie.mkv");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     // The length is read in the background, for the tile.
-    let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
+    let i = h.wait_for(|r| r.base.lib.find(&movie).filter(|&i| r.base.lib.duration(i).is_some()));
     let i = i.expect("the length of the video is read");
-    assert!((h.read(|r| r.lib.duration(i)).unwrap() - 30.0).abs() < 1.0);
-    assert_eq!(h.read(|r| r.lib.continue_entries().len()), 0);
+    assert!((h.read(|r| r.base.lib.duration(i)).unwrap() - 30.0).abs() < 1.0);
+    assert_eq!(h.read(|r| r.base.lib.continue_entries().len()), 0);
 
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1140,7 +1141,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     assert!((9.0..15.0).contains(&pos), "PgDn went to {pos}");
 
     // Over the seek bar, the frame under the pointer shows.
-    h.update(|r, cx| r.hover_seek(0, Some(0.75), cx));
+    h.update(|r, cx| r.viewer.hover_seek(&mut r.base, 0, Some(0.75), cx));
     let mut key = None;
     for _ in 0..200 {
         h.settle();
@@ -1151,7 +1152,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(matches!(key, Some((_, 22 | 23))), "the frame at 0:22 of 0:30, got {key:?}");
-    h.update(|r, cx| r.hover_seek(0, None, cx));
+    h.update(|r, cx| r.viewer.hover_seek(&mut r.base, 0, None, cx));
     assert_eq!(h.read(|r| r.viewer.panes()[0].seek_preview.at), None);
 
     // Stop half way: the video is listed to continue, and starts there.
@@ -1166,8 +1167,8 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(pos > 12.0, "seeked to {pos}");
-    assert_eq!(h.read(|r| r.lib.continue_entries()), vec![i]);
-    assert!(h.read(|r| r.lib.progress(i)).is_some_and(|f| f > 0.3 && f < 0.7));
+    assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![i]);
+    assert!(h.read(|r| r.base.lib.progress(i)).is_some_and(|f| f > 0.3 && f < 0.7));
     // On to 0:18 and straight back to the library, before a tick notes it
     // or the timer (every 5 s) saves it: the place is taken and saved on
     // the way out.
@@ -1180,13 +1181,13 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(mpv_at(&mut h) > 16.5);
-    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p < 16.5), "not noted yet");
+    assert!(h.read(|r| r.base.lib.resume_at(i)).is_some_and(|p| p < 16.5), "not noted yet");
     h.keys("escape");
     h.settle();
 
     let mut h = h.restart(cx);
-    let i = h.read(|r| r.lib.find(&movie)).unwrap();
-    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 16.5), "kept across a restart");
+    let i = h.read(|r| r.base.lib.find(&movie)).unwrap();
+    assert!(h.read(|r| r.base.lib.resume_at(i)).is_some_and(|p| p > 16.5), "kept across a restart");
     h.update(|r, cx| r.set_scope(Scope::Continue, cx));
     assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i]);
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -1204,8 +1205,8 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
         std::thread::sleep(Duration::from_millis(20));
     }
     let mut h = h.restart(cx);
-    let i = h.read(|r| r.lib.find(&movie)).unwrap();
-    assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 11.0 && p < 15.0), "saved as the window closed");
+    let i = h.read(|r| r.base.lib.find(&movie)).unwrap();
+    assert!(h.read(|r| r.base.lib.resume_at(i)).is_some_and(|p| p > 11.0 && p < 15.0), "saved as the window closed");
 }
 
 #[gpui::test]
@@ -1219,11 +1220,11 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&clip));
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&clip));
     let i = i.unwrap();
     // A picture tile does nothing.
-    let pic = h.read(|r| r.lib.entries().iter().position(|e| e.kind == rosier_media::media::Kind::Image)).unwrap();
+    let pic = h.read(|r| r.base.lib.entries().iter().position(|e| e.kind == rosier_media::media::Kind::Image)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(nr(pic)), (96, 96), cx));
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
@@ -1330,19 +1331,20 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
     let mut h = Harness::open(cx, false);
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
-        r.test_gates.insert("seek", rx);
-        r.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
+        r.base.test_gates.insert("seek", rx);
+        r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
         r.viewer.panes_mut()[0].state_mut().queue.items = vec![nr(0)];
         r.viewer.panes_mut()[0].state_mut().time = (0.0, 60.0);
-        r.hover_seek(0, Some(0.5), cx);
+        r.viewer.hover_seek(&mut r.base, 0, Some(0.5), cx);
     });
     tx.try_send(()).unwrap();
     assert!(
-        h.wait_for(|r| (!r.viewer.panes()[0].seek_preview.busy || r.test_seek_requests > 1).then_some(())).is_some()
+        h.wait_for(|r| (!r.viewer.panes()[0].seek_preview.busy || r.base.test_seek_requests > 1).then_some(()))
+            .is_some()
     );
-    assert_eq!(h.read(|r| r.test_seek_requests), 1);
-    h.update(|r, cx| r.hover_seek(0, Some(0.6), cx));
-    assert_eq!(h.read(|r| r.test_seek_requests), 2);
+    assert_eq!(h.read(|r| r.base.test_seek_requests), 1);
+    h.update(|r, cx| r.viewer.hover_seek(&mut r.base, 0, Some(0.6), cx));
+    assert_eq!(h.read(|r| r.base.test_seek_requests), 2);
 }
 
 #[gpui::test]
@@ -1384,8 +1386,8 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
         let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
         h.update(|r, cx| {
             if favorites {
-                r.lib.toggle_favorite(nr(0));
-                r.lib.toggle_favorite(nr(1));
+                r.base.lib.toggle_favorite(nr(0));
+                r.base.lib.toggle_favorite(nr(1));
                 r.browser.list(Scope::Favorites);
             }
             r.play_in_pane(0, nr(0), cx);
@@ -1403,14 +1405,14 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             } else {
                 remove_from_library(r, &src.join("a.webm"), cx);
             }
-            let b = r.lib.find(&src.join("b.webm")).unwrap();
+            let b = r.base.lib.find(&src.join("b.webm")).unwrap();
             assert_eq!(r.viewer.panes()[0].current(), Some(b));
             assert_ne!(r.viewer.panes()[0].generation, old);
             assert!(r.viewer.panes()[0].video.is_some());
-            let position = r.lib.resume_at(b);
+            let position = r.base.lib.resume_at(b);
             let b_time = r.viewer.panes()[0].time;
             assert!(!r.on_video(old, rosier_media::video::Msg::Ended, cx));
-            assert_eq!(r.lib.resume_at(b), position);
+            assert_eq!(r.base.lib.resume_at(b), position);
             assert_eq!(r.viewer.panes()[0].time, b_time);
             assert_eq!(r.viewer.panes()[0].current(), Some(b));
         });
@@ -1470,11 +1472,11 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     // The file on disk is another one now (another size).
     h.update(|r, cx| {
         r.viewer.panes_mut()[0].state_mut().video_tail = None;
-        let mut items = r.lib.entries().to_vec();
+        let mut items = r.base.lib.entries().to_vec();
         items[0].size += 1;
         relist(r, items, cx);
         assert!(r.viewer.panes()[0].video.is_some(), "the old one plays on");
-        r.lib.heat_mut().clear();
+        r.base.lib.heat_mut().clear();
         r.viewer.panes_mut()[0].play_pause();
     });
     // The clip lasts a second: what is played of it counts toward a watch
@@ -1487,14 +1489,14 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(h.read(|r| r.viewer.panes()[0].time.0 > 0.0), "it played");
-    let id = h.read(|r| r.lib.entries()[nr(0)].id);
-    assert!(h.read(|r| !r.lib.heat().contains_key(&id)), "nothing recorded for the new file");
+    let id = h.read(|r| r.base.lib.entries()[nr(0)].id);
+    assert!(h.read(|r| !r.base.lib.heat().contains_key(&id)), "nothing recorded for the new file");
     // Nor where it stopped, as the player is left with the old one on.
     h.update(|r, _| {
-        r.lib.watch_mut().remove(&id);
-        r.note_video_places();
+        r.base.lib.watch_mut().remove(&id);
+        r.viewer.note_video_places(&mut r.base);
     });
-    assert!(h.read(|r| !r.lib.watch().contains_key(&id)), "no place recorded for the new file");
+    assert!(h.read(|r| !r.base.lib.watch().contains_key(&id)), "no place recorded for the new file");
 }
 
 /// A frame step at the end of a video that loops has no frame to stop at, and
@@ -1510,8 +1512,8 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&clip)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     h.wait_for(|r| Some(r.viewer.panes()[0].video.as_ref()?.status().1).filter(|&d| d > 0.0)).unwrap();
     // As mpv is left by such a step.
@@ -1532,7 +1534,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
     for _ in 0..7 {
         h.update(|r, cx| r.tick(cx));
     }
-    assert!(h.read(|r| r.screen == Screen::Browse && paused(r)));
+    assert!(h.read(|r| r.base.screen == Screen::Browse && paused(r)));
 }
 
 /// A minute-long video named `name` in the library, playing in pane 0. None
@@ -1543,10 +1545,10 @@ pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harne
         return None;
     }
     let mut h = Harness::open(cx, true);
-    let film = h.read(|r| r.lib.sources()[0].path.join(name));
+    let film = h.read(|r| r.base.lib.sources()[0].path.join(name));
     std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     Some((h, film))
@@ -1566,7 +1568,7 @@ pub(super) fn stand_at(h: &mut Harness, ix: usize, to: f64) {
 }
 
 pub(super) fn kept_place(h: &mut Harness, film: &Path) -> Option<f64> {
-    h.read(|r| r.lib.watch().get(&r.lib.entries()[r.lib.find(film)?].id).map(|w| w.position))
+    h.read(|r| r.base.lib.watch().get(&r.base.lib.entries()[r.base.lib.find(film)?].id).map(|w| w.position))
 }
 
 /// A video opened before private mode and sought in it keeps the place it had,
@@ -1584,7 +1586,7 @@ fn a_video_sought_in_private_mode_keeps_its_place(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
         r.tick(cx);
-        r.note_video_places();
+        r.viewer.note_video_places(&mut r.base);
     });
     assert_eq!(kept_place(&mut h, &film), Some(before));
     // On from there it counts again.
@@ -1599,18 +1601,19 @@ fn a_video_sought_in_private_mode_keeps_its_place(cx: &mut TestAppContext) {
 fn a_video_written_over_does_not_come_back_at_the_old_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
     h.keys("2");
-    let i = h.read(|r| r.lib.find(&film)).unwrap();
+    let i = h.read(|r| r.base.lib.find(&film)).unwrap();
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     assert!(h.wait_frame(1));
     stand_at(&mut h, 1, 30.0);
-    let was = h.read(|r| r.lib.entries()[i].size);
+    let was = h.read(|r| r.base.lib.entries()[i].size);
     let mut longer = std::fs::read(&film).unwrap();
     *longer.last_mut().unwrap() ^= 1;
     longer.extend([0; 64]);
     std::fs::write(&film, longer).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     assert!(
-        h.wait_for(|r| (!r.ingest.is_reading() && r.lib.entries()[r.lib.find(&film)?].size != was).then_some(()))
+        h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.entries()[r.base.lib.find(&film)?].size != was)
+            .then_some(()))
             .is_some()
     );
     h.update(|r, cx| {
@@ -1632,13 +1635,13 @@ fn a_video_renamed_in_case_has_its_place_kept(cx: &mut TestAppContext) {
     let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
     let renamed = film.with_file_name("Film.webm");
     h.update(|r, cx| {
-        let mut entries = r.lib.entries().to_vec();
+        let mut entries = r.base.lib.entries().to_vec();
         entries.iter_mut().filter(|e| e.path == film).for_each(|e| e.path.clone_from(&renamed));
         entries.sort_by(|a, b| rosier_media::media::natural_cmp(&a.path, &b.path));
         relist(r, entries, cx);
     });
     assert_eq!(
-        h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)),
+        h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)),
         Some(renamed.clone())
     );
     stand_at(&mut h, 0, 20.0);
@@ -1654,10 +1657,10 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let film = h.read(|r| r.lib.sources()[0].path.join("tracks.mkv"));
+    let film = h.read(|r| r.base.lib.sources()[0].path.join("tracks.mkv"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &film).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&film).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| (r.viewer.panes()[0].video.as_ref()?.chapters().len() > 1).then_some(())).is_some());
     let marks = h.read(|r| r.viewer.panes()[0].video.as_ref().unwrap().chapters());
@@ -1674,7 +1677,7 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
 fn a_video_in_two_panes_sought_in_private_mode_keeps_its_place(cx: &mut TestAppContext) {
     let Some((mut h, film)) = a_long_video(cx, "film.webm") else { return };
     h.keys("2");
-    let i = h.read(|r| r.lib.find(&film)).unwrap();
+    let i = h.read(|r| r.base.lib.find(&film)).unwrap();
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     assert!(h.wait_frame(1));
     (0..2).for_each(|ix| stand_at(&mut h, ix, 10.0));

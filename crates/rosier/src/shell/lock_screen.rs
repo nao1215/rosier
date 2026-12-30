@@ -177,6 +177,62 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::app::Base {
+    fn lock_picture(&self) -> Option<Arc<RenderImage>> {
+        let s = &self.settings;
+        lock::screen(self.saver.db_path(), s.own_background, s.background).and_then(to_render_image)
+    }
+}
+
+impl crate::shell::Shell {
+    /// Puts the lock screen up. At a start with a password it is there before
+    /// anything else.
+    pub(crate) fn start_locked(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        // Read here and now, about 0.03 s: the picture comes with the lock and
+        // not after a dark moment that tells there is one.
+        let picture = base.lock_picture();
+        self.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
+        self.give_keys_back();
+        self.check_lock_picture(base, cx);
+        cx.notify();
+    }
+
+    /// Takes the user's picture away once the file it was made from is deleted.
+    pub(crate) fn check_lock_picture(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let (pick, db_path) = (self.lock_pick, base.saver.db_path().clone());
+        jobs::run(cx, async move { lock::origin_gone(&db_path) }, move |this, gone, cx| {
+            // Unless another was picked meanwhile.
+            if gone && this.shell.lock_pick == pick {
+                this.shell.remove_lock_picture(&mut this.base, cx);
+            }
+        });
+    }
+
+    /// Takes the user's picture away. One of rosier's is there again.
+    pub(crate) fn remove_lock_picture(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        lock::forget_picture(base.saver.db_path());
+        let shown = std::mem::take(&mut base.settings.own_background);
+        self.forget_own_preview(cx);
+        if shown && self.is_locked() {
+            let picture = base.lock_picture();
+            let before = self.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
+            drop_images(before.into_iter().collect(), cx);
+        }
+        cx.notify();
+    }
+
+    /// Keeps `password` from now on, or none.
+    pub(crate) fn set_password(
+        &mut self,
+        base: &mut crate::app::Base,
+        password: Option<Password>,
+    ) -> anyhow::Result<()> {
+        lock::write(base.saver.db_path(), password.as_ref())?;
+        self.keep_password(password);
+        Ok(())
+    }
+}
+
 impl Rosier {
     /// Notes the keys of every window, also those a text box takes.
     pub(crate) fn watch_keys(cx: &mut Context<Self>) {
@@ -188,18 +244,18 @@ impl Rosier {
     /// that was over already, and locked it.
     pub(crate) fn used(&mut self, cx: &mut Context<Self>) -> bool {
         let locked = self.lock_when_left(cx);
-        self.input.used();
+        self.base.input.used();
         locked
     }
 
     /// Locks once nobody has used rosier for as long as the settings say.
     /// Returns whether it did.
     pub(crate) fn lock_when_left(&mut self, cx: &mut Context<Self>) -> bool {
-        let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
+        let after = Duration::from_secs(60 * u64::from(self.base.settings.lock_after));
         // None is a clock that was put back.
-        let left = self.input.unused_for();
+        let left = self.base.input.unused_for();
         if after.is_zero() || self.shell.is_locked() || left.is_none() {
-            self.input.used();
+            self.base.input.used();
             return false;
         }
         if left.is_some_and(|left| left < after) {
@@ -214,12 +270,12 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.screen == Screen::Onboarding && !self.viewer.has_pip() && !self.boards.board_open();
+        let bare = self.base.screen == Screen::Onboarding && !self.viewer.has_pip() && !self.boards.board_open();
         if self.shell.is_locked() || bare {
             return;
         }
-        self.shell.read_password_again(self.saver.db_path());
-        self.note_video_places();
+        self.shell.read_password_again(self.base.saver.db_path());
+        self.viewer.note_video_places(&mut self.base);
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
         self.viewer.pause_all();
@@ -233,7 +289,7 @@ impl Rosier {
         // What was typed in it is not kept.
         self.shell.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
-        self.start_locked(cx);
+        self.shell.start_locked(&mut self.base, cx);
         self.hide_board(cx);
         if let Some(pip) = self.viewer.take_pip() {
             let me = cx.entity();
@@ -250,51 +306,10 @@ impl Rosier {
         }
     }
 
-    /// Puts the lock screen up. At a start with a password it is there before
-    /// anything else.
-    pub(crate) fn start_locked(&mut self, cx: &mut Context<Self>) {
-        // Read here and now, about 0.03 s: the picture comes with the lock and
-        // not after a dark moment that tells there is one.
-        let picture = self.lock_picture();
-        self.shell.locked = Some(Locked { picture, ask: None, hint: false, timer: None, pip: None, board: false });
-        self.shell.give_keys_back();
-        self.check_lock_picture(cx);
-        cx.notify();
-    }
-
-    fn lock_picture(&self) -> Option<Arc<RenderImage>> {
-        let s = &self.settings;
-        lock::screen(self.saver.db_path(), s.own_background, s.background).and_then(to_render_image)
-    }
-
-    /// Takes the user's picture away once the file it was made from is deleted.
-    pub(crate) fn check_lock_picture(&mut self, cx: &mut Context<Self>) {
-        let (pick, db_path) = (self.shell.lock_pick, self.saver.db_path().clone());
-        jobs::run(cx, async move { lock::origin_gone(&db_path) }, move |this, gone, cx| {
-            // Unless another was picked meanwhile.
-            if gone && this.shell.lock_pick == pick {
-                this.remove_lock_picture(cx);
-            }
-        });
-    }
-
-    /// Takes the user's picture away. One of rosier's is there again.
-    pub(crate) fn remove_lock_picture(&mut self, cx: &mut Context<Self>) {
-        lock::forget_picture(self.saver.db_path());
-        let shown = std::mem::take(&mut self.settings.own_background);
-        self.shell.forget_own_preview(cx);
-        if shown && self.shell.is_locked() {
-            let picture = self.lock_picture();
-            let before = self.shell.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
-            drop_images(before.into_iter().collect(), cx);
-        }
-        cx.notify();
-    }
-
     fn unlock(&mut self, cx: &mut Context<Self>) {
         let Some(locked) = self.shell.locked.take() else { return };
         drop_images(locked.picture.into_iter().collect(), cx);
-        self.count_slides_anew();
+        self.viewer.count_slides_anew(&mut self.base);
         self.shell.give_keys_back();
         if let Some(at) = locked.pip {
             self.viewer.open_pip(at, cx);
@@ -354,20 +369,13 @@ impl Rosier {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<bool>, &mut Context<Self>) + 'static,
     ) {
-        let db_path = self.saver.db_path().clone();
+        let db_path = self.base.saver.db_path().clone();
         let now = now_secs() as u64;
         jobs::run(cx, async move { lock::answer(&db_path, &given, now) }, |this: &mut Self, (password, right), cx| {
             this.shell.keep_password(password);
             this.shell.count_down(cx);
             then(this, right, cx);
         });
-    }
-
-    /// Keeps `password` from now on, or none.
-    pub(crate) fn set_password(&mut self, password: Option<Password>) -> anyhow::Result<()> {
-        lock::write(self.saver.db_path(), password.as_ref())?;
-        self.shell.keep_password(password);
-        Ok(())
     }
 
     pub(crate) fn render_locked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -409,10 +417,10 @@ impl Rosier {
         });
         div()
             .id("rosier")
-            .track_focus(self.window.focus())
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.input.key_goes_down(ev)))
+            .track_focus(self.base.window.focus())
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.base.input.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
-            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.input.key_went_up()))
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.base.input.key_went_up()))
             .relative()
             .size_full()
             .flex()

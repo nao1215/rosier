@@ -122,8 +122,8 @@ impl crate::viewer::Viewer {
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(i) = this.viewer.mark_target(&this.lib, ix) {
-                        let now = this.lib.rating(i);
+                    if let Some(i) = this.viewer.mark_target(&this.base.lib, ix) {
+                        let now = this.base.lib.rating(i);
                         this.set_rating(i, if now == n { 0 } else { n }, cx);
                     }
                 }))
@@ -165,7 +165,7 @@ impl crate::viewer::Viewer {
             .child(t("motion.live"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
-                    this.start_motion(ix, cx);
+                    this.viewer.start_motion(&mut this.base, ix, cx);
                 }
             }));
         Some(chip.into_any_element())
@@ -311,12 +311,12 @@ impl Rosier {
         let shown = self.bar_visible(ix);
         let playing = self.viewer.panes[ix].playing();
         // Read right to left, the left button goes on and the right one back.
-        let rtl = self.viewer.reads_rtl(&self.lib, ix);
+        let rtl = self.viewer.reads_rtl(&self.base.lib, ix);
         let (left_tip, right_tip) = if rtl { ("tip.next", "tip.prev") } else { ("tip.prev", "tip.next") };
         vec![
             bar_button(shown, format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, false), cx);
+                    this.step_by_hand(ix, this.viewer.screen_step(&this.base.lib, ix, false), cx);
                 }))
                 .into_any_element(),
             bar_button(
@@ -334,7 +334,7 @@ impl Rosier {
             .into_any_element(),
             bar_button(shown, format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.step_by_hand(ix, this.viewer.screen_step(&this.lib, ix, true), cx);
+                    this.step_by_hand(ix, this.viewer.screen_step(&this.base.lib, ix, true), cx);
                 }))
                 .into_any_element(),
         ]
@@ -399,7 +399,7 @@ impl Rosier {
                 .text_xs()
                 .text_color(gpui::rgba(0xffffffd0))
                 .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
-                .child(self.viewer.counter(&self.lib, ix))
+                .child(self.viewer.counter(&self.base.lib, ix))
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                     this.shell.toggle_menu(ev, ix, PaneMenu::Contents, cx);
                     if this.shell.menu_of(ix, PaneMenu::Contents) {
@@ -413,7 +413,7 @@ impl Rosier {
             .min_w(px(48.0))
             .px_2()
             .text_color(gpui::rgba(0xffffffd0))
-            .child(self.viewer.counter(&self.lib, ix))
+            .child(self.viewer.counter(&self.base.lib, ix))
             .into_any_element()
     }
 
@@ -471,7 +471,7 @@ impl Rosier {
     fn mark_buttons(&self, ix: usize, with_list: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
-        let fav = pane.current().is_some_and(|i| self.lib.is_favorite(i));
+        let fav = pane.current().is_some_and(|i| self.base.lib.is_favorite(i));
         let mut marks = vec![
             bar_toggle(
                 shown,
@@ -481,16 +481,16 @@ impl Rosier {
                 Some("help.fav"),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(i) = this.viewer.mark_target(&this.lib, ix) {
+                if let Some(i) = this.viewer.mark_target(&this.base.lib, ix) {
                     this.toggle_favorite(i, cx);
                 }
             }))
             .into_any_element(),
         ];
         if let Some(i) = pane.current() {
-            marks.push(self.viewer.star_row(ix, self.lib.rating(i), cx));
-            if let Some(e) = self.lib.entries().get(i).filter(|e| crate::library::kept(e.id)) {
-                let (open, on) = (self.browser.pane_tags_open(ix), self.lib.tags().any_on(e.id));
+            marks.push(self.viewer.star_row(ix, self.base.lib.rating(i), cx));
+            if let Some(e) = self.base.lib.entries().get(i).filter(|e| crate::library::kept(e.id)) {
+                let (open, on) = (self.browser.pane_tags_open(ix), self.base.lib.tags().any_on(e.id));
                 marks.push(
                     div()
                         .drawn_as(|| format!("tags-{ix}"))

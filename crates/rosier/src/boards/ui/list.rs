@@ -3,7 +3,7 @@
 use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 
 use super::{note_says, sticky};
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::boards::{At, Face};
 use crate::i18n::t;
@@ -41,43 +41,9 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
-    pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        self.look_after_faces(cx);
-        let room = self.browser.tiles_w();
-        let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
-        self.boards.cols = cols;
-        let w = ((room + GAP) / cols as f32 - GAP).floor();
-        let all = self.boards.listed();
-        if std::mem::take(&mut self.boards.at_moved)
-            && let Some(at) = self.boards.at
-        {
-            let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
-            self.boards.scroll.scroll_to_item(at / cols);
-        }
-        let mut tiles: Vec<Div> = all.iter().map(|b| self.listed_tile(b.id, &b.name, w, cx)).collect();
-        tiles.push(self.boards.new_board_tile(w, cx));
-        let mut rows = Vec::new();
-        let mut tiles = tiles.into_iter().peekable();
-        while tiles.peek().is_some() {
-            rows.push(div().flex().flex_row().flex_none().gap(px(GAP)).children(tiles.by_ref().take(cols)));
-        }
-        div()
-            .id("board-list")
-            .flex_grow_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.boards.scroll)
-            .flex()
-            .flex_col()
-            .gap(px(GAP))
-            .p(px(theme::GRID_PAD))
-            .children(rows)
-            .into_any_element()
-    }
-
-    fn listed_tile(&self, id: i64, name: &str, w: f32, cx: &Context<Self>) -> Div {
-        let b = &self.boards;
+impl crate::boards::Boards {
+    fn listed_tile(&self, base: &Base, id: i64, name: &str, w: f32, cx: &Context<Rosier>) -> Div {
+        let b = &self;
         let face = b.faces.get(&id);
         let pictures = face.map_or(0, |f| f.items.iter().filter(|i| i.source.is_some()).count());
         let edge = if b.at == Some(At::Board(id)) {
@@ -96,7 +62,7 @@ impl Rosier {
             .bg(theme::board())
             .border_1()
             .border_color(edge)
-            .children(face.map(|f| self.face((w - 16.0, (w - 14.0) * HIGH - 2.0), f)));
+            .children(face.map(|f| self.face(base, (w - 16.0, (w - 14.0) * HIGH - 2.0), f)));
         let tile = identified(gpui::SharedString::from(format!("board-tile-{id}")))
             .size_full()
             .p(px(7.0))
@@ -123,7 +89,7 @@ impl Rosier {
     }
 
     /// What lies on a board, fitted into `room`.
-    fn face(&self, room: (f32, f32), face: &Face) -> Div {
+    fn face(&self, base: &Base, room: (f32, f32), face: &Face) -> Div {
         let Some((l, t, w, h)) = crate::board::around(&face.items) else { return div() };
         let by = ((room.0 - 2.0 * AROUND) / w).min((room.1 - 2.0 * AROUND) / h).min(LARGER);
         let (x, y) = ((room.0 - w * by) / 2.0, (room.1 - h * by) / 2.0);
@@ -133,7 +99,7 @@ impl Rosier {
             let Some(source) = &i.source else {
                 return sticky(at, i.color, by, note_says(&i.note, i.color, by));
             };
-            let image = face.images.get(&i.id).filter(|_| !self.hidden_on_board(source));
+            let image = face.images.get(&i.id).filter(|_| !self.hidden_on_board(base, source));
             div()
                 .absolute()
                 .left(px(at.0))
@@ -143,5 +109,42 @@ impl Rosier {
                 .bg(theme::raised())
                 .children(image.map(|image| crate::ui::media(image, w, h, true, Some(0), i.gray)))
         }))
+    }
+}
+
+impl Rosier {
+    pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.boards.look_after_faces(&mut self.base, cx);
+        let room = self.browser.tiles_w();
+        let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
+        self.boards.cols = cols;
+        let w = ((room + GAP) / cols as f32 - GAP).floor();
+        let all = self.boards.listed();
+        if std::mem::take(&mut self.boards.at_moved)
+            && let Some(at) = self.boards.at
+        {
+            let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
+            self.boards.scroll.scroll_to_item(at / cols);
+        }
+        let mut tiles: Vec<Div> =
+            all.iter().map(|b| self.boards.listed_tile(&self.base, b.id, &b.name, w, cx)).collect();
+        tiles.push(self.boards.new_board_tile(w, cx));
+        let mut rows = Vec::new();
+        let mut tiles = tiles.into_iter().peekable();
+        while tiles.peek().is_some() {
+            rows.push(div().flex().flex_row().flex_none().gap(px(GAP)).children(tiles.by_ref().take(cols)));
+        }
+        div()
+            .id("board-list")
+            .flex_grow_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.boards.scroll)
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .p(px(theme::GRID_PAD))
+            .children(rows)
+            .into_any_element()
     }
 }

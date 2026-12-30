@@ -115,19 +115,21 @@ impl crate::browser::Browser {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
     /// How many of the tiles chosen have the tag `name`, as all, some or none.
     pub(crate) fn tag_on_chosen(&self, chosen: &[EntryIx], name: &str) -> Option<bool> {
         let on = |i: &EntryIx| self.lib.entries().get(*i).is_some_and(|e| self.lib.tags().is_on(e.id, name));
         let n = chosen.iter().filter(|i| on(i)).count();
         if n == 0 { Some(false) } else { (n == chosen.len()).then_some(true) }
     }
+}
 
+impl Rosier {
     /// Opens the tags for the tiles chosen, or for the selected one, which is chosen by it. With
     /// no tag yet the name of the first can be written at once.
     pub(crate) fn open_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.browser.picks.files.is_empty() {
-            let Some(path) = self.browser.selected.and_then(|i| self.lib.path(i)) else { return };
+            let Some(path) = self.browser.selected.and_then(|i| self.base.lib.path(i)) else { return };
             self.browser.picks.files.insert(path.to_path_buf());
             self.browser.picks.begin_range(path);
         }
@@ -136,8 +138,9 @@ impl Rosier {
 
     /// Opens the tags for the file pane `ix` shows, if the library keeps it.
     pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let kept = |i: &EntryIx| self.lib.entries().get(*i).is_some_and(|e| crate::library::kept(e.id));
-        let Some(path) = self.viewer.mark_target(&self.lib, ix).filter(kept).and_then(|i| self.lib.path(i)) else {
+        let kept = |i: &EntryIx| self.base.lib.entries().get(*i).is_some_and(|e| crate::library::kept(e.id));
+        let Some(path) = self.viewer.mark_target(&self.base.lib, ix).filter(kept).and_then(|i| self.base.lib.path(i))
+        else {
             return;
         };
         self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
@@ -149,7 +152,7 @@ impl Rosier {
         // opened.
         self.viewer.forget_recent_click();
         self.browser.tagging.open = Some(of);
-        if self.lib.tags().is_empty() {
+        if self.base.lib.tags().is_empty() {
             self.write_tag(Writes::ForChosen, window, cx);
         }
         cx.notify();
@@ -161,7 +164,7 @@ impl Rosier {
         if what != Writes::ForChosen {
             self.close_menus();
         }
-        let back = self.window.focus().clone();
+        let back = self.base.window.focus().clone();
         let input = cx.new(|cx| {
             let mut input = SearchInput::new(i18n::t("tag.name").into(), back, cx).in_dialog();
             input.start_with(if let Writes::Rename(name) = &what { name } else { "" });
@@ -191,10 +194,10 @@ impl Rosier {
         cx.notify();
         let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
             // Nothing else is in a list without tags.
-            self.browser.tagging.open.take_if(|_| self.lib.tags().is_empty());
+            self.browser.tagging.open.take_if(|_| self.base.lib.tags().is_empty());
             return;
         };
-        let there = self.lib.tags().like(&name);
+        let there = self.base.lib.tags().like(&name);
         match what {
             Writes::ForChosen => {
                 let name = there.unwrap_or(name);
@@ -222,30 +225,30 @@ impl Rosier {
                 self.change_tag(Change::Rename { from, to: name });
             }
         }
-        self.browser.count_tags(&self.lib);
+        self.browser.count_tags(&self.base.lib);
     }
 
     fn make_tag(&mut self, name: &str) {
-        if self.saver.private() {
+        if self.base.saver.private() {
             self.browser.tagging.private.push(name.into());
         }
-        self.change_tag(Change::New { name: name.into(), private: self.saver.private() });
+        self.change_tag(Change::New { name: name.into(), private: self.base.saver.private() });
     }
 
     pub(crate) fn change_tag(&mut self, change: Change) {
-        if let Some(marked) = self.lib.change_tags(change) {
+        if let Some(marked) = self.base.lib.change_tags(change) {
             self.marked(marked);
         }
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
     pub(crate) fn tag_chosen(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
-        let mut files = self.browser.files_to_tag(&self.lib);
+        let mut files = self.browser.files_to_tag(&self.base.lib);
         let raws: Vec<EntryIx> =
-            files.iter().flat_map(|&i| self.browser.raws_with(&self.lib, &self.settings, i)).collect();
+            files.iter().flat_map(|&i| self.browser.raws_with(&self.base.lib, &self.base.settings, i)).collect();
         files.extend(raws);
         for i in files {
-            let Some(id) = self.lib.entries().get(i).map(|e| e.id) else { continue };
+            let Some(id) = self.base.lib.entries().get(i).map(|e| e.id) else { continue };
             self.change_tag(Change::Put { id, name: name.into(), on });
         }
         self.tags_changed(cx);
@@ -272,20 +275,20 @@ impl Rosier {
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         self.change_tag(Change::Delete(name.into()));
         self.leave_gone_tag();
-        self.browser.count_tags(&self.lib);
+        self.browser.count_tags(&self.base.lib);
         self.tags_changed(cx);
     }
 
     /// Leaves the list of a tag that is no more, here or by another rosier.
     pub(crate) fn leave_gone_tag(&mut self) {
         let gone = |scope: &Scope| match scope {
-            Scope::Tag(Some(name)) => !self.lib.tags().has(name),
-            Scope::Tag(None) => self.lib.tags().is_empty(),
+            Scope::Tag(Some(name)) => !self.base.lib.tags().has(name),
+            Scope::Tag(None) => self.base.lib.tags().is_empty(),
             _ => false,
         };
-        let to = if self.lib.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
+        let to = if self.base.lib.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
         let (list, side) = (
-            self.ingest.is_loaded() && gone(&self.browser.scope),
+            self.base.ingest.is_loaded() && gone(&self.browser.scope),
             self.browser.sidebar.cursor.as_ref().is_some_and(gone),
         );
         if side {
@@ -293,7 +296,7 @@ impl Rosier {
         }
         if list {
             self.browser.list(to);
-            self.lib.settle_hidden();
+            self.base.lib.settle_hidden();
             self.browser.deselect();
             self.recompute_shown();
         }
@@ -323,15 +326,16 @@ impl Rosier {
     /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
     pub(crate) fn pick_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         // Another rosier may have deleted it since the list was drawn.
-        if self.lib.tags().has(name) {
-            let on = self.tag_on_chosen(&self.browser.files_to_tag(&self.lib), name) != Some(true);
+        if self.base.lib.tags().has(name) {
+            let on = self.base.tag_on_chosen(&self.browser.files_to_tag(&self.base.lib), name) != Some(true);
             self.tag_chosen(name, on, cx);
         }
     }
 
     /// Handles a key while the tags or the menu of one are open.
     pub(crate) fn tags_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let last = if self.browser.tagging.menu.is_some() { TagMenu::DELETE } else { self.lib.tags().names().len() };
+        let last =
+            if self.browser.tagging.menu.is_some() { TagMenu::DELETE } else { self.base.lib.tags().names().len() };
         let of_menu = self.browser.tagging.menu.is_some();
         let cursor = match &mut self.browser.tagging.menu {
             Some(menu) => &mut menu.cursor,
@@ -346,7 +350,7 @@ impl Rosier {
                     return self.pick_tag_menu_row(k, window, cx);
                 }
                 // After the last comes the row for a new one.
-                match self.lib.tags().names().get(k) {
+                match self.base.lib.tags().names().get(k) {
                     Some(name) => self.pick_tag(name, cx),
                     None => self.write_tag(Writes::ForChosen, window, cx),
                 }
@@ -372,7 +376,7 @@ impl Rosier {
     /// Closes what of the tags has nothing to be about any more, as a rescan or another
     /// screen can bring.
     pub(crate) fn settle_tagging(&mut self) {
-        let browse = self.screen == Screen::Browse && !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
+        let browse = self.base.screen == Screen::Browse && !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
         let chosen = browse && !self.browser.picks.files.is_empty();
         if !chosen {
             self.browser.tagging.leave_stars();
@@ -381,19 +385,19 @@ impl Rosier {
             Some(TagsOf::Tiles) => chosen,
             // Not once the pane went on to another file.
             Some(TagsOf::Pane(ix, path)) => {
-                let shows = self.viewer.pane(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
-                self.screen == Screen::Split && shows == Some(path.as_path())
+                let shows = self.viewer.pane(*ix).and_then(|p| p.current()).and_then(|i| self.base.lib.path(i));
+                self.base.screen == Screen::Split && shows == Some(path.as_path())
             }
             None => false,
         };
         if !there && self.browser.tagging.open.is_some() {
             self.drop_tag_list();
         }
-        let side = self.screen == Screen::Browse && self.browser.sidebar_drawn();
+        let side = self.base.screen == Screen::Browse && self.browser.sidebar_drawn();
         if !side {
             self.browser.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
         }
-        let tags = &self.lib.tags();
+        let tags = &self.base.lib.tags();
         self.browser.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
     }
 }

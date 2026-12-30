@@ -42,7 +42,7 @@ impl Choice {
 impl Rosier {
     pub(crate) fn filter_buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         // The one for books only in a library that has some, or while it is on.
-        let books = self.lib.has_books() || self.browser.kind == KindFilter::Books;
+        let books = self.base.lib.has_books() || self.browser.kind == KindFilter::Books;
         let kinds = [KindFilter::All, KindFilter::Photos, KindFilter::Videos].into_iter();
         let kinds = kinds.chain(books.then_some(KindFilter::Books)).map(Choice::Kind).collect();
         let orientations = [Orientation::All, Orientation::Tall, Orientation::Wide, Orientation::Square];

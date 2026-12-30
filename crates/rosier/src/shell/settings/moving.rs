@@ -55,7 +55,7 @@ impl Moving {
         let clock = held.is_none().then(|| {
             jobs::clock(cx, FRAME, |this: &mut Rosier, cx| {
                 let moving = this.shell.settings_window.as_mut()?.moving.as_mut()?;
-                if this.window.visible() {
+                if this.base.window.visible() {
                     moving.frame = (moving.frame + 1) % FRAMES;
                     cx.notify();
                 }

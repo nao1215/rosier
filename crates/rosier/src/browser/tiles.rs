@@ -268,17 +268,74 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
+    /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
+    pub(crate) fn flush_wanted(&mut self) {
+        let (lib, private) = (&self.lib, self.ingest.private_files());
+        self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
+    }
+
+    /// Settles for this frame which thumbnails the viewer shows, in the
+    /// filmstrip and in the row of an empty pane, on a screen of this `scale`.
+    ///
+    /// They are the library's, unless those are blurred or smaller than the
+    /// filmstrip draws them. Then the viewer has its own. A file is open there,
+    /// and the next is picked by them.
+    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Rosier>) {
+        // It draws the middle square of each, a little larger than its place.
+        let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
+        let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
+        let shown = self.screen == crate::app::Screen::Split;
+        drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
+    }
+}
+
+impl crate::browser::Browser {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
-    pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
-        self.browser.packing.anchor = self.browser.anchor_at(theme::GRID_PAD, 0.0).or(self.browser.packing.anchor);
-        self.browser.justified = !self.browser.justified;
-        self.browser.pack_again();
-        self.read_shapes(cx);
+    pub(crate) fn toggle_justified(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0).or(self.packing.anchor);
+        self.justified = !self.justified;
+        self.pack_again();
+        self.read_shapes(base, cx);
         cx.notify();
     }
 
+    /// Counts the sidebar's files under the orientation filter anew.
+    pub(crate) fn count_narrowed(&mut self, base: &mut crate::app::Base) {
+        self.narrowed = base.lib.narrowed(self.kind, self.orientation);
+        self.count_tags(&base.lib);
+        self.list_scenes(base);
+        self.narrowed_stale = false;
+    }
+
+    fn on_thumb(
+        &mut self,
+        base: &mut crate::app::Base,
+        d: thumbpool::Done,
+        cx: &mut Context<Rosier>,
+    ) -> (bool, Option<Arc<RenderImage>>) {
+        let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
+        let i = d.i;
+        let (used, old) = base.pictures.take(d);
+        // A whole picture says its shape, for files whose header did not;
+        // only one taken for this list (an older one may be another file's).
+        if used
+            && let Some(wh) = whole
+            && base.lib.learn_shape(i, wh)
+            && self.justified
+        {
+            self.reflow_soon(cx);
+        }
+        // One not used was asked for before the library was replaced, and its number is old.
+        if used {
+            base.window.backdrop_may_be_made(&base.lib, i);
+        }
+        (used, old)
+    }
+}
+
+impl Rosier {
     /// Lists the grid's files again where only their order or a few of them
     /// changed, keeping the tile at the top left in place.
     ///
@@ -289,24 +346,16 @@ impl Rosier {
         self.recompute_shown();
     }
 
-    /// Counts the sidebar's files under the orientation filter anew.
-    pub(crate) fn count_narrowed(&mut self) {
-        self.browser.narrowed = self.lib.narrowed(self.browser.kind, self.browser.orientation);
-        self.browser.count_tags(&self.lib);
-        self.list_scenes();
-        self.browser.narrowed_stale = false;
-    }
-
     /// Recomputes which files the grid shows from scope, kind and sort.
     pub(crate) fn recompute_shown(&mut self) {
         self.boards.library_changed();
         #[cfg(test)]
         {
-            self.test_recomputed += 1;
+            self.base.test_recomputed += 1;
         }
         let (scope, subfolders) = (&self.browser.scope, self.browser.subfolders);
         let filter = (self.browser.kind, self.browser.orientation);
-        self.browser.shown = self.lib.shown_matching(
+        self.browser.shown = self.base.lib.shown_matching(
             scope,
             subfolders,
             filter,
@@ -314,14 +363,14 @@ impl Rosier {
             self.browser.sort_dir,
             &self.browser.query,
         );
-        self.count_narrowed();
-        self.browser.stacks = crate::stacks::fold(&self.lib, &mut self.browser.shown, &self.settings);
+        self.browser.count_narrowed(&mut self.base);
+        self.browser.stacks = crate::stacks::fold(&self.base.lib, &mut self.browser.shown, &self.base.settings);
         // None is picked that is not seen. One that went under another's tile is that one.
         if !self.browser.picks.files.is_empty() || self.browser.picks.from.is_some() {
             let shown: std::collections::HashSet<EntryIx> = self.browser.shown.iter().copied().collect();
             let tile = |p: &Path| {
-                let i = self.lib.find(p).map(|i| self.browser.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
-                self.lib.path(i).map(Path::to_path_buf)
+                let i = self.base.lib.find(p).map(|i| self.browser.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
+                self.base.lib.path(i).map(Path::to_path_buf)
             };
             let picked = self.browser.picks.files.iter().filter_map(|p| tile(p)).collect();
             let from = self.browser.picks.from.as_deref().and_then(tile);
@@ -338,12 +387,12 @@ impl Rosier {
         match ev {
             SearchEvent::Changed => {
                 self.browser.keeping.choose_none();
-                let query = Query::new(&self.browser.search.read(cx).text(), self.settings.search_prompts);
+                let query = Query::new(&self.browser.search.read(cx).text(), self.base.settings.search_prompts);
                 if query == self.browser.query {
                     return;
                 }
                 self.browser.look_for(query);
-                self.read_prompts(cx);
+                self.browser.read_prompts(&mut self.base, cx);
                 self.recompute_shown();
                 self.browser.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.0) });
                 self.browser.deselect();
@@ -352,7 +401,7 @@ impl Rosier {
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
-                let chosen = self.browser.keeping.cursor.and_then(|k| self.lib.searches().get(k));
+                let chosen = self.browser.keeping.cursor.and_then(|k| self.base.lib.searches().get(k));
                 let chosen = chosen.filter(|_| self.browser.keeping.open).map(|s| s.name.clone());
                 self.browser.keeping.close();
                 if let Some(name) = chosen {
@@ -368,7 +417,7 @@ impl Rosier {
                 self.browser.sidebar.give_keys_back();
                 self.browser.keeping.close();
             }
-            SearchEvent::Step(down) => self.browser.step_searches(&self.lib, *down, cx),
+            SearchEvent::Step(down) => self.browser.step_searches(&self.base.lib, *down, cx),
             SearchEvent::Keep => self.browser.keeping.next = Some(super::saved::Next::Keep),
             SearchEvent::Enter => self.browser.sidebar.give_keys_back(),
         }
@@ -379,7 +428,7 @@ impl Rosier {
         // Also when it is shown already, so a folder dropped again opens the
         // sidebar folders above it if they were closed since.
         if let Scope::Folder(dir) = &scope {
-            self.browser.reveal_folder(&self.lib, dir);
+            self.browser.reveal_folder(&self.base.lib, dir);
         }
         // A row clicked while the sidebar has the keys takes the cursor.
         if self.browser.sidebar.cursor.is_some() {
@@ -392,11 +441,11 @@ impl Rosier {
             }
             self.browser.list(scope);
             self.browser.list_subfolders(Subfolders::Included);
-            if !self.saver.private() {
-                self.saver.forget_public_scope();
+            if !self.base.saver.private() {
+                self.base.saver.forget_public_scope();
             }
             // Files hidden or shown again on the last list leave it now.
-            self.lib.settle_hidden();
+            self.base.lib.settle_hidden();
             self.recompute_shown();
             // The month was the last list's.
             self.browser.month_shown = (None, None);
@@ -413,8 +462,8 @@ impl Rosier {
         self.browser.select_only_shown();
         // A list with nothing left in it goes from the sidebar.
         self.settle_side_cursor();
-        self.read_sizes(cx);
-        self.read_shapes(cx);
+        self.browser.read_sizes(&mut self.base, cx);
+        self.browser.read_shapes(&mut self.base, cx);
     }
 
     /// Rebuilds the list shown after a file left it by a change made to it
@@ -433,32 +482,12 @@ impl Rosier {
         }
     }
 
-    /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
-    pub(crate) fn flush_wanted(&mut self) {
-        let (lib, private) = (&self.lib, self.ingest.private_files());
-        self.pictures.ask(lib.entries(), |path| !private.has(path, || lib.holds(path)));
-    }
-
-    /// Settles for this frame which thumbnails the viewer shows, in the
-    /// filmstrip and in the row of an empty pane, on a screen of this `scale`.
-    ///
-    /// They are the library's, unless those are blurred or smaller than the
-    /// filmstrip draws them. Then the viewer has its own. A file is open there,
-    /// and the next is picked by them.
-    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
-        // It draws the middle square of each, a little larger than its place.
-        let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
-        let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
-        let shown = self.screen == crate::app::Screen::Split;
-        drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
-    }
-
     /// Does so once the setting was changed, and writes it down.
     pub(crate) fn apply_memory(&mut self, cx: &mut Context<Self>) {
-        self.pictures.tell_memory(&self.settings);
+        self.base.pictures.tell_memory(&self.base.settings);
         self.take_thumbs(None, cx);
         for ix in 0..self.viewer.split() {
-            self.fill_strip(ix, cx);
+            self.viewer.fill_strip(&mut self.base, ix, cx);
         }
         self.save_session();
         cx.notify();
@@ -472,40 +501,20 @@ impl Rosier {
     /// Down was held, though all were made. Then hundreds at once stopped the
     /// window for up to 0.4 s.
     pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
-        let mut next = first.or_else(|| self.pictures.next_made());
+        let mut next = first.or_else(|| self.base.pictures.next_made());
         let (mut any, mut gone) = (false, Vec::new());
         while let Some(d) = next {
-            let (used, old) = self.on_thumb(d, cx);
+            let (used, old) = self.browser.on_thumb(&mut self.base, d, cx);
             any |= used;
             gone.extend(old);
-            next = self.pictures.next_made();
+            next = self.base.pictures.next_made();
         }
-        gone.extend(self.pictures.evict());
-        if self.settings.save_memory {
+        gone.extend(self.base.pictures.evict());
+        if self.base.settings.save_memory {
             gone.extend(self.viewer.clear_ready());
         }
         drop_images(gone, cx);
         any
-    }
-
-    fn on_thumb(&mut self, d: thumbpool::Done, cx: &mut Context<Self>) -> (bool, Option<Arc<RenderImage>>) {
-        let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
-        let i = d.i;
-        let (used, old) = self.pictures.take(d);
-        // A whole picture says its shape, for files whose header did not;
-        // only one taken for this list (an older one may be another file's).
-        if used
-            && let Some(wh) = whole
-            && self.lib.learn_shape(i, wh)
-            && self.browser.justified
-        {
-            self.browser.reflow_soon(cx);
-        }
-        // One not used was asked for before the library was replaced, and its number is old.
-        if used {
-            self.window.backdrop_may_be_made(&self.lib, i);
-        }
-        (used, old)
     }
 }
 

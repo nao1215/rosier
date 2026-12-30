@@ -11,6 +11,26 @@ use crate::pane::MAX_VOLUME;
 use crate::ui::DrawnAs as _;
 use crate::viewer::Slider;
 
+impl crate::viewer::Viewer {
+    /// Makes the video louder (wheel up) or quieter by 5, for the wheel over
+    /// the speaker or its volume.
+    fn wheel_volume(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        ev: &gpui::ScrollEvent,
+        cx: &mut Context<Rosier>,
+    ) {
+        cx.stop_propagation();
+        let n = base.input.notches(WheelOver::Volume(ix), &ev.delta);
+        if n != 0 {
+            let Some(p) = self.panes.get_mut(ix) else { return };
+            p.set_volume(p.volume + 5.0 * f64::from(n));
+            cx.notify();
+        }
+    }
+}
+
 impl Rosier {
     /// The speaker: a click mutes; resting on it brings up the volume
     /// above it (see volume_column), and the wheel over either turns
@@ -35,7 +55,7 @@ impl Rosier {
                     cx.notify();
                 }
             }))
-            .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+            .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
             .child(
                 bar_toggle(
                     shown,
@@ -80,7 +100,7 @@ impl Rosier {
             .py(px(12.0))
             .flex()
             .justify_center()
-            .on_scroll(cx.listener(move |this, ev, _, cx| this.wheel_volume(ix, ev, cx)))
+            .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
             .child(self.slider_along(
                 Slider::Volume(ix),
                 self.viewer.panes[ix].volume / MAX_VOLUME,
@@ -96,17 +116,5 @@ impl Rosier {
                 },
             ))
             .into_any_element()
-    }
-
-    /// Makes the video louder (wheel up) or quieter by 5, for the wheel over
-    /// the speaker or its volume.
-    fn wheel_volume(&mut self, ix: usize, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        let n = self.input.notches(WheelOver::Volume(ix), &ev.delta);
-        if n != 0 {
-            let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-            p.set_volume(p.volume + 5.0 * f64::from(n));
-            cx.notify();
-        }
     }
 }

@@ -33,6 +33,7 @@ mod split;
 mod steps;
 mod sync;
 pub(crate) mod ui;
+mod work;
 mod zoom;
 
 #[cfg(test)]

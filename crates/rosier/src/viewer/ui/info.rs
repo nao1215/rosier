@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
@@ -183,14 +183,37 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
+    /// The heading of the histogram, which opens and closes it.
+    fn histogram_heading(&self, ix: usize, cx: &Context<Rosier>) -> impl IntoElement {
+        let dim = gpui::rgba(0xffffff90);
+        let turn = gpui::Transformation::rotate(gpui::percentage(if self.settings.histogram { 0.25 } else { 0.0 }));
+        crate::ui::identified(SharedString::from(format!("info-histogram-{ix}")))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .pr_2()
+            .rounded(px(theme::R_BADGE))
+            .cursor_pointer()
+            .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
+            .child(icon(Icon::Chevron, 10.0, dim).with_transformation(turn))
+            .child(div().text_xs().text_color(dim).child(t("info.histogram")))
+            .on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.base.toggle_histogram(cx);
+            }))
+    }
+}
+
+impl crate::viewer::Viewer {
     /// The info panel (I), on glass at the top right of a pane, with the file,
     /// its size and, of a picture, what the camera recorded. In full screen it
     /// is where the name is.
-    pub(super) fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.viewer.panes[ix];
-        let i = pane.current().filter(|_| self.viewer.show_info)?;
-        let e = self.lib.entries().get(i)?;
+    pub(super) fn info_panel(&self, base: &Base, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let pane = &self.panes[ix];
+        let i = pane.current().filter(|_| self.show_info)?;
+        let e = base.lib.entries().get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let folder = e.path.parent().map(rosier_media::media::shown);
@@ -204,13 +227,13 @@ impl Rosier {
         // nothing sits over the picture unasked).
         let source = match &pane.source {
             Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, self.lib.sources()),
+            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, base.lib.sources()),
             None => String::new(),
         };
         let place = if source.is_empty() {
-            self.viewer.counter(&self.lib, ix)
+            self.counter(&base.lib, ix)
         } else {
-            format!("{source}  ·  {}", self.viewer.counter(&self.lib, ix))
+            format!("{source}  ·  {}", self.counter(&base.lib, ix))
         };
         let rows = [
             (t("info.camera"), exif.camera),
@@ -250,7 +273,7 @@ impl Rosier {
                         .flex_row()
                         .items_start()
                         .gap_2()
-                        .child(div().flex_grow_1().min_w_0().child(self.viewer.copied_by_click(
+                        .child(div().flex_grow_1().min_w_0().child(self.copied_by_click(
                             format!("info-name-{ix}"),
                             name.clone(),
                             div().text_sm().text_color(gpui::white()).child(name),
@@ -260,26 +283,21 @@ impl Rosier {
                             crate::ui::round_button(("info-close", ix), 22.0)
                                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                                 .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_info(&this.base.lib, cx))),
                         ),
                 )
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
                 .children(folder.map(|f| {
                     let line = div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f);
-                    self.viewer.copied_by_click(
-                        format!("info-path-{ix}"),
-                        rosier_media::media::shown(&e.path),
-                        line,
-                        cx,
-                    )
+                    self.copied_by_click(format!("info-path-{ix}"), rosier_media::media::shown(&e.path), line, cx)
                 }))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 // The same for every picture down to here, so that nothing moves
                 // from one to the next. What only some have comes under it.
-                .children(self.histogram_rows(ix, cx))
+                .children(self.histogram_rows(base, ix, cx))
                 .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
                 .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
-                .children(exif.generation.map(|g| self.viewer.generation_rows(ix, g, cx)))
+                .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
                 .into_any_element(),
         )
     }
@@ -288,19 +306,19 @@ impl Rosier {
     /// other, with how much of it is clipped and the switch for the clipping
     /// overlay (O). A click on its heading closes it. It has its place before it is
     /// worked out, so what is under it stays where it is.
-    fn histogram_rows(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn histogram_rows(&self, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
-        let pane = &self.viewer.panes[ix];
-        if self.viewer.strip_at(&self.lib, ix).is_some() || pane.error.is_some() {
+        let pane = &self.panes[ix];
+        if self.strip_at(&base.lib, ix).is_some() || pane.error.is_some() {
             return None;
         }
         let frame = pane.frame.as_ref()?;
         if pane.video.is_some() {
             return None;
         }
-        let open = self.settings.histogram;
+        let open = base.settings.histogram;
         let worked_out = pane
             .tones
             .as_ref()
@@ -315,7 +333,7 @@ impl Rosier {
                 )
             },
         );
-        let on = self.viewer.show_clipping;
+        let on = self.show_clipping;
         let chart = gpui::canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -365,7 +383,7 @@ impl Rosier {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .child(self.histogram_heading(ix, cx))
+                        .child(base.histogram_heading(ix, cx))
                         .child(
                             div()
                                 .id(("clipping", ix))
@@ -388,26 +406,5 @@ impl Rosier {
                 })
                 .into_any_element(),
         )
-    }
-
-    /// The heading of the histogram, which opens and closes it.
-    fn histogram_heading(&self, ix: usize, cx: &Context<Self>) -> impl IntoElement {
-        let dim = gpui::rgba(0xffffff90);
-        let turn = gpui::Transformation::rotate(gpui::percentage(if self.settings.histogram { 0.25 } else { 0.0 }));
-        crate::ui::identified(SharedString::from(format!("info-histogram-{ix}")))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .pr_2()
-            .rounded(px(theme::R_BADGE))
-            .cursor_pointer()
-            .hover(|s| s.bg(gpui::rgba(0xffffff1c)))
-            .child(icon(Icon::Chevron, 10.0, dim).with_transformation(turn))
-            .child(div().text_xs().text_color(dim).child(t("info.histogram")))
-            .on_click(cx.listener(|this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_histogram(cx);
-            }))
     }
 }

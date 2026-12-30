@@ -16,9 +16,9 @@ impl crate::ingest::Ingest {
     fn look_for_missed_source(&self, cx: &mut Context<Rosier>) {
         if let Some(check) = self.missed_source() {
             jobs::run(cx, async move { check() }, move |this, back, cx| {
-                if back && this.ingest.watches() {
-                    this.ingest.watch_again(&this.lib, cx);
-                    this.rescan(cx);
+                if back && this.base.ingest.watches() {
+                    this.base.ingest.watch_again(&this.base.lib, cx);
+                    this.base.rescan(cx);
                 }
             });
         }
@@ -37,35 +37,35 @@ impl Rosier {
     }
 
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
-        self.window.tick();
+        self.base.window.tick();
         self.lock_when_left(cx);
         self.viewer.let_go_of_early();
         self.let_boards_go();
         // A page turned or scrolled under the magnifier.
-        self.update_loupe(cx);
-        if self.window.ticks().is_multiple_of(5) {
+        self.viewer.update_loupe(&mut self.base, cx);
+        if self.base.window.ticks().is_multiple_of(5) {
             self.save_session();
             // A book left open keeps its drive from being ejected.
-            let shown = self.books_on_screen();
+            let shown = self.viewer.books_on_screen(&self.base);
             cx.background_executor()
                 .spawn(async move { rosier_media::book::close_unused(Instant::now(), &shown) })
                 .detach();
         }
-        if self.window.ticks().is_multiple_of(150) {
-            self.ingest.look_for_missed_source(cx);
+        if self.base.window.ticks().is_multiple_of(150) {
+            self.base.ingest.look_for_missed_source(cx);
         }
         self.browser.note_scroll();
         self.turn_tiles(cx);
-        let away = self.screen != Screen::Split && !self.viewer.has_pip();
+        let away = self.base.screen != Screen::Split && !self.viewer.has_pip();
         self.viewer.keep_videos_paused(away);
         if self.boards.playing() {
             self.used(cx);
         }
         self.viewer.let_go_of_full_size(away);
-        self.keep_ready_while_seen(away, cx);
-        self.keep_scenes(cx);
+        self.viewer.keep_ready_while_seen(&mut self.base, away, cx);
+        self.viewer.keep_scenes(&mut self.base, cx);
         self.settle_scenes(cx);
-        self.viewer.open_scenes_ahead(&self.lib);
+        self.viewer.open_scenes_ahead(&self.base.lib);
         if away {
             return;
         }
@@ -73,16 +73,16 @@ impl Rosier {
         self.want_glass();
         // A tile preview stops once the library is left.
         let on_row = self.viewer.row_flips();
-        if self.screen != Screen::Browse && self.browser.plays_pointed() && !on_row {
+        if self.base.screen != Screen::Browse && self.browser.plays_pointed() && !on_row {
             self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
-        let (runs, mut changed) = self.follow_videos(now);
+        let (runs, mut changed) = self.viewer.follow_videos(&mut self.base, now);
         if runs {
             self.used(cx);
         }
-        changed |= self.note_book_pages(now);
-        if self.window.ticks().is_multiple_of(25) {
+        changed |= self.viewer.note_book_pages(&mut self.base, now);
+        if self.base.window.ticks().is_multiple_of(25) {
             changed |= self.save_watch();
         }
         // What is looked at through the magnifier stays, and has its whole time again once the

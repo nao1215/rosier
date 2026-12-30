@@ -56,7 +56,7 @@ impl crate::viewer::Viewer {
             })
             .child(
                 drawn_menu_row(format!("gray-row-{ix}").into(), Icon::Gray, "fit.gray", gray)
-                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_gray(&this.lib, ix, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_gray(&this.base.lib, ix, cx))),
             )
             .into_any_element()
     }
@@ -68,7 +68,7 @@ impl crate::viewer::Viewer {
         let pages = self.reads_pages(ix);
         let on = if pages { settings.sharp_books } else { settings.sharp_photos };
         let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
+            .on_click(cx.listener(move |this, _, _, cx| this.base.toggle_sharp(pages, cx)));
         Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
     }
 
@@ -159,8 +159,8 @@ impl Rosier {
                     .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
-            .children(self.viewer.sharp_row(&self.settings, ix, cx))
-            .child(self.viewer.turn_rows(&self.lib, ix, cx))
+            .children(self.viewer.sharp_row(&self.base.settings, ix, cx))
+            .child(self.viewer.turn_rows(&self.base.lib, ix, cx))
             .into_any_element()
     }
 
@@ -204,7 +204,7 @@ impl Rosier {
         use rosier_media::book::Layout;
         let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let cur = pane.layout;
-        let first = Layout { rtl: self.settings.first_book.rtl, ..Layout::default() };
+        let first = Layout { rtl: self.base.settings.first_book.rtl, ..Layout::default() };
         let base = cur.unwrap_or(first);
         let mut rows: Vec<(Icon, &'static str, bool, Option<Layout>)> = Vec::new();
         if pane.book.is_none() {
@@ -239,7 +239,7 @@ impl Rosier {
         // A book's spread: its pairs moved by a page from the view on screen
         // (shown on while any page of it is set alone).
         let shift = (pane.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
-            let on = self.viewer.book_shifted(&self.lib, ix);
+            let on = self.viewer.book_shifted(&self.base.lib, ix);
             drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.shell.close_pane_menu();
@@ -254,7 +254,7 @@ impl Rosier {
                 format!("book.crop-{ix}").into(),
                 Icon::PageCrop,
                 "book.crop",
-                self.viewer.crops(&self.lib, ix),
+                self.viewer.crops(&self.base.lib, ix),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.shell.close_pane_menu();
@@ -282,7 +282,7 @@ impl Rosier {
             .children(crop)
             .children(split)
             .children(shift)
-            .children(self.viewer.bookmark_rows(&self.lib, ix, cx))
+            .children(self.viewer.bookmark_rows(&self.base.lib, ix, cx))
             .into_any_element()
     }
 
@@ -295,7 +295,7 @@ impl Rosier {
         let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else {
             return div().into_any_element();
         };
-        let at = self.viewer.chapter_shown(&self.lib, ix);
+        let at = self.viewer.chapter_shown(&self.base.lib, ix);
         let number = |page: usize| self.viewer.panes[ix].number_of(page);
         let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
             let on = at == Some(k);
@@ -330,7 +330,7 @@ impl Rosier {
                         .bg(theme::raised_hover())
                         .children(
                             self.viewer
-                                .bookmark_thumb(&self.lib, ix, page)
+                                .bookmark_thumb(&self.base.lib, ix, page)
                                 .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
                         ),
                 )
@@ -370,7 +370,7 @@ impl Rosier {
     /// page skipped, or shown again.
     pub(crate) fn page_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let page = self.viewer.menu_page.0;
-        let (label, mark) = if self.viewer.skips(&self.lib, ix, page) {
+        let (label, mark) = if self.viewer.skips(&self.base.lib, ix, page) {
             ("page.unskip", Icon::Eye)
         } else {
             ("page.skip", Icon::EyeOff)

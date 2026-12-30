@@ -5,7 +5,7 @@ use gpui::{Context, Stateful, prelude::*};
 
 use super::Page;
 use super::pages::small_button;
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::i18n::{self, t};
 use crate::prefs::Settings;
 
@@ -64,26 +64,28 @@ impl Kept {
     }
 }
 
-impl Rosier {
-    fn kept(&self) -> Kept {
+impl crate::viewer::Viewer {
+    fn kept(&self, base: &Base) -> Kept {
         Kept {
-            language: (!self.window.lang_system()).then(i18n::current),
-            light: self.window.scheme(),
-            crop_margins: self.viewer.look().crop_margins,
-            split_wide: self.viewer.look().split_wide,
-            settings: self.settings,
+            language: (!base.window.lang_system()).then(i18n::current),
+            light: base.window.scheme(),
+            crop_margins: self.look().crop_margins,
+            split_wide: self.look().split_wide,
+            settings: base.settings,
         }
     }
+}
 
+impl Rosier {
     fn put_back(&mut self, to: Kept, cx: &mut Context<Self>) {
-        let now = self.kept();
+        let now = self.viewer.kept(&self.base);
         if now.language != to.language {
             match to.language {
-                Some(language) => self.set_language(language, cx),
-                None => self.follow_system_language(cx),
+                Some(language) => self.base.set_language(language, cx),
+                None => self.base.follow_system_language(cx),
             }
         }
-        self.window.choose_scheme(to.light);
+        self.base.window.choose_scheme(to.light);
         // A picture for the lock screen that is still read is not to come after this.
         self.shell.pick_lock_picture_anew();
         if now.crop_margins != to.crop_margins {
@@ -92,7 +94,7 @@ impl Rosier {
         if now.split_wide != to.split_wide {
             self.toggle_split_wide(cx);
         }
-        self.settings = to.settings;
+        self.base.settings = to.settings;
         self.apply_memory(cx);
         let stacks = |s: &Settings| (s.raw_with_jpeg, s.stack_bursts);
         if stacks(&now.settings) != stacks(&to.settings) {
@@ -112,7 +114,7 @@ impl Rosier {
     /// comes. Pressed, it takes that back until something else is set.
     pub(super) fn reset_button(&self, cx: &mut Context<Self>) -> Option<Stateful<gpui::Div>> {
         let window = self.shell.settings_window.as_ref()?;
-        let now = self.kept();
+        let now = self.viewer.kept(&self.base);
         let new = now.as_it_comes(window.page)?;
         let (label, to, undo) = match window.undo {
             _ if new != now => (t("settings.reset"), new, Some(now)),

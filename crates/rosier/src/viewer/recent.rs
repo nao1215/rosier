@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use crate::app::{Rosier, Screen};
+use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::render_images::drop_images;
 use crate::viewer::ui::recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
@@ -68,6 +68,21 @@ impl RecentRow {
     }
 }
 
+impl crate::app::Base {
+    /// Forgets what was opened in `dir`, which went from the library.
+    pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
+        self.lib.forget_opened_under(dir, crate::app::now_ms());
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Whether the row has the pointer on the book `i`, for its pages.
+    pub(crate) fn recent_flips(&self, base: &Base, i: EntryIx) -> bool {
+        base.screen == Screen::Split
+            && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
+    }
+}
+
 impl Rosier {
     /// Takes note that the user opened a file in pane `ix` or went on to it.
     /// Its folder, or the book, is then the one opened last.
@@ -75,15 +90,17 @@ impl Rosier {
     /// Not in private mode, nor for a file only looked at or one still showing
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, ix: usize) {
-        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private() && !p.opened_private) else { return };
-        if let Some(marked) = p.current().and_then(|i| self.lib.opened(i, crate::app::now_ms())) {
+        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.base.saver.private() && !p.opened_private) else {
+            return;
+        };
+        if let Some(marked) = p.current().and_then(|i| self.base.lib.opened(i, crate::app::now_ms())) {
             self.marked(marked);
         }
     }
 
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let marked = self.lib.forget_opened(path, crate::app::now_ms());
+        let marked = self.base.lib.forget_opened(path, crate::app::now_ms());
         self.marked(marked);
         if let Some(row) = &mut self.viewer.recent {
             row.opened.retain(|p| p != path);
@@ -92,11 +109,6 @@ impl Rosier {
         }
         self.shell.close_recent_menu();
         cx.notify();
-    }
-
-    /// Forgets what was opened in `dir`, which went from the library.
-    pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.forget_opened_under(dir, crate::app::now_ms());
     }
 
     /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
@@ -110,7 +122,7 @@ impl Rosier {
             let now = Instant::now();
             RecentRow {
                 ix,
-                opened: self.lib.recent().map(Path::to_path_buf).collect(),
+                opened: self.base.lib.recent().map(Path::to_path_buf).collect(),
                 items: Vec::new(),
                 track: Track::default(),
                 scroll: 0.0,
@@ -121,7 +133,7 @@ impl Rosier {
                 fans: HashMap::new(),
             }
         });
-        let there = |p: &&PathBuf| !self.lib.stand_for(p, 1).is_empty();
+        let there = |p: &&PathBuf| !self.base.lib.stand_for(p, 1).is_empty();
         row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
         if row.items.is_empty() {
             drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
@@ -166,8 +178,8 @@ impl Rosier {
     /// Flips the pages of the book under the pointer, and of no other.
     fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
         let Some(row) = &self.viewer.recent else { return };
-        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.lib.find(p)?, p.clone())));
-        let book = book.filter(|&(i, _)| self.lib.entries()[i].kind == Kind::Book);
+        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.base.lib.find(p)?, p.clone())));
+        let book = book.filter(|&(i, _)| self.base.lib.entries()[i].kind == Kind::Book);
         if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
             return;
         }
@@ -176,17 +188,6 @@ impl Rosier {
             row.flips = book.map(|(_, p)| p);
         }
         self.hover_tile(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
-    }
-
-    /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(crate) fn recent_flips(&self, i: EntryIx) -> bool {
-        self.screen == Screen::Split
-            && self
-                .viewer
-                .recent
-                .as_ref()
-                .and_then(|row| row.flips.as_deref())
-                .is_some_and(|p| self.lib.path(i) == Some(p))
     }
 
     /// Slides the row while the pointer rests on one of its ends, as the
@@ -241,7 +242,7 @@ impl Rosier {
     /// book where it was left. The next empty pane becomes the chosen one.
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let ix = self.viewer.recent.as_ref().map_or(self.viewer.focused, |row| row.ix);
-        let Some(&i) = self.lib.stand_for(path, 1).first() else { return };
+        let Some(&i) = self.base.lib.stand_for(path, 1).first() else { return };
         self.close_recent(cx);
         self.play_files(ix, vec![i], false, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {

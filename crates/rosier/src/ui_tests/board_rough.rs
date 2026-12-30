@@ -194,7 +194,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
             cx.notify();
         });
         h.settle();
-        let entries = h.read(|r| r.lib.entries().len());
+        let entries = h.read(|r| r.base.lib.entries().len());
         assert!(!h.cx.update(|w, app| h.view.read(app).boards.dock().cloned().unwrap().read(app).has_keys(w, app)));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
@@ -206,7 +206,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         );
         h.keys("escape");
         h.keys("ctrl-z");
-        assert_eq!(h.read(|r| r.lib.entries().len()), entries);
+        assert_eq!(h.read(|r| r.base.lib.entries().len()), entries);
         h.close();
     }
 }
@@ -298,7 +298,7 @@ fn the_chooser_of_a_file_holds_nothing(cx: &mut TestAppContext) {
     b.put(&TWO);
     let path = b.root().join("Pictures/trip/img_0.jpg");
     std::fs::remove_file(path).unwrap();
-    b.h.update(|r, cx| r.look_after_board(cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
     assert!(
         b.h.wait_for(|r| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(())).is_some()
     );
@@ -312,7 +312,7 @@ fn a_button_is_not_pressed_through_a_picture(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&TWO);
     std::fs::remove_file(b.root().join("Pictures/trip/img_0.jpg")).unwrap();
-    b.h.update(|r, cx| r.look_after_board(cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
     let lost = |r: &Rosier| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(());
     assert!(b.h.wait_for(lost).is_some());
     b.draw();
@@ -365,7 +365,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.keys("p");
     h.settle();
-    assert!(h.read(|r| r.boards.before().is_some() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.boards.before().is_some() && r.base.screen == Screen::Split));
     assert!(h.read(|r| r.viewer.pip().is_none() && !r.viewer.pip_opening()), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
@@ -420,7 +420,7 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
     let (_shut, gate) = async_channel::bounded(1);
     let dir = b.root().join("Pictures/trip");
     b.h.update(|r, cx| {
-        r.test_gates.insert("board", gate);
+        r.base.test_gates.insert("board", gate);
         r.put_on_board((0..4).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect(), cx);
     });
     let read = |r: &Rosier| (r.boards.came_so_far() == 4).then_some(());
@@ -436,7 +436,7 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     b.put(&TWO);
     let first = b.h.read(|r| r.boards.current().unwrap());
     b.h.update(|r, cx| r.new_board(cx));
-    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
     b.h.update(|r, cx| r.show_board(first, cx));
     let mut b = b.restart(cx);
@@ -742,7 +742,7 @@ impl Rough {
                 for (a, b) in [(&from, &away), (&to, &from), (&away, &to)] {
                     _ = std::fs::rename(a, b);
                 }
-                self.h.update(|r, cx| r.look_after_board(cx));
+                self.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
                 format!("files {k} and the next change names")
             }
             3 => {
@@ -801,7 +801,7 @@ impl Rough {
         if self.held.is_empty() {
             self.go(self.at);
         }
-        if self.h.read(|r| r.boards.window().is_none() && r.screen != Screen::Browse) {
+        if self.h.read(|r| r.boards.window().is_none() && r.base.screen != Screen::Browse) {
             return;
         }
         let lost = self.there(|cx| cx.update(|window, app| board.read(app).loses_keys(window)));
@@ -829,7 +829,7 @@ impl Rough {
             let sources: Vec<_> = b.board().items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
             let own = b.folder().unwrap_or_default();
-            for s in sources.iter().filter(|s| !r.lib.holds(&s.path) && !r.boards.private()) {
+            for s in sources.iter().filter(|s| !r.base.lib.holds(&s.path) && !r.boards.private()) {
                 // What the library had may have left it since.
                 let copy = s.path.components().any(|c| c.as_os_str() == "boards" || c.as_os_str() == "away");
                 assert!(!copy || s.path.starts_with(&own), "{:?} is not in {own:?}\n{done}", s.path);
@@ -854,9 +854,9 @@ impl Rough {
             }
         });
         let opens = self.h.wait_for(|r| r.boards.window()).is_some();
-        let state = self
-            .h
-            .read(|r| (r.shell.is_locked(), r.boards.unread(), r.screen, r.lib.sources().len(), r.shell.dialog_open()));
+        let state = self.h.read(|r| {
+            (r.shell.is_locked(), r.boards.unread(), r.base.screen, r.base.lib.sources().len(), r.shell.dialog_open())
+        });
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
     }
@@ -880,9 +880,9 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
         h.keys("g");
-        let dir = h.read(|r| r.lib.sources()[0].path.clone());
+        let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
         let mut b = Rough {
             h,
             dir,
@@ -910,7 +910,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             b.h.update(|r, cx| r.on_board(|b| b.board_mut().redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
-        let private = b.h.read(|r| r.saver.private());
+        let private = b.h.read(|r| r.base.saver.private());
         let (end, view) = (b.items(), b.h.read(|r| r.boards.board().view));
         let b = if private {
             b

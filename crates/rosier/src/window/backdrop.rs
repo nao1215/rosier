@@ -68,22 +68,22 @@ impl crate::window::MainWindow {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// Refreshes the backdrop when the selection moves.
-    pub(crate) fn update_backdrop(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
-        if self.window.backdrop.size != size {
-            self.window.backdrop.size = size;
-            self.window.backdrop.of = None;
+    pub(crate) fn update_backdrop(&mut self, base: &mut crate::app::Base, size: (u32, u32), cx: &mut Context<Rosier>) {
+        if base.window.backdrop.size != size {
+            base.window.backdrop.size = size;
+            base.window.backdrop.of = None;
         }
-        let Some(i) = self.browser.selected() else { return };
-        if self.window.has_backdrop_of(&self.lib, i) || self.window.backdrop.making || no_backdrop() {
+        let Some(i) = self.selected() else { return };
+        if base.window.has_backdrop_of(&base.lib, i) || base.window.backdrop.making || no_backdrop() {
             return;
         }
-        let Some(entry) = self.lib.entries().get(i).cloned() else { return };
-        self.window.backdrop.of = Some((entry.id, entry.version()));
-        self.window.backdrop.making = true;
-        self.window.backdrop.missing = false;
-        let side = self.pictures.grid().side();
+        let Some(entry) = base.lib.entries().get(i).cloned() else { return };
+        base.window.backdrop.of = Some((entry.id, entry.version()));
+        base.window.backdrop.making = true;
+        base.window.backdrop.missing = false;
+        let side = base.pictures.grid().side();
         jobs::run(
             cx,
             async move {
@@ -93,25 +93,25 @@ impl Rosier {
                     .map(|b| glass::ambient(&b, size))
             },
             move |this, res, cx| {
-                this.window.backdrop.making = false;
+                this.base.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
-                if !this.browser.selected().is_some_and(|i| this.window.has_backdrop_of(&this.lib, i))
-                    || this.window.backdrop.size != size
+                if !this.browser.selected().is_some_and(|i| this.base.window.has_backdrop_of(&this.base.lib, i))
+                    || this.base.window.backdrop.size != size
                 {
-                    this.window.backdrop.of = None;
+                    this.base.window.backdrop.of = None;
                     cx.notify();
                     return;
                 }
                 match res.and_then(to_render_image) {
-                    Some(image) => swap_image(&mut this.window.backdrop.image, image, cx),
+                    Some(image) => swap_image(&mut this.base.window.backdrop.image, image, cx),
                     // Made from the tile's cached thumbnail: none yet (a new
                     // library). It is tried again when the tile's thumbnail
                     // arrives; meanwhile no backdrop rather than the last
                     // selection's.
                     None => {
-                        this.window.backdrop.missing = true;
-                        clear_image(this.window.backdrop.image.take(), cx);
+                        this.base.window.backdrop.missing = true;
+                        clear_image(this.base.window.backdrop.image.take(), cx);
                     }
                 }
                 cx.notify();

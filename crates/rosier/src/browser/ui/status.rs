@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{Scope, SortBy, Subfolders};
@@ -121,7 +121,7 @@ impl crate::browser::Browser {
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.browser.justified != justified {
-                                this.toggle_justified(cx);
+                                this.browser.toggle_justified(&mut this.base, cx);
                             }
                         }))
                 }),
@@ -129,11 +129,11 @@ impl crate::browser::Browser {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
     /// A folder above the one shown opens on a click.
-    fn status_crumbs(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.browser.scope {
+    fn status_crumbs(&self, base: &Base, cx: &mut Context<Rosier>) -> gpui::Div {
+        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
             Scope::All => vec![(t("side.all").into(), None)],
             Scope::Favorites => vec![(t("side.favorites").into(), None)],
             Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
@@ -147,10 +147,10 @@ impl Rosier {
             Scope::Folder(p) => {
                 // By number, only those the sidebar numbers: one it leaves out,
                 // as it holds nothing but the next, has none.
-                let crumbs = crate::library::folder_crumbs(p, self.lib.sources()).into_iter();
-                let crumbs =
-                    crumbs.filter(|(_, path)| path == p || !self.settings.hide_folder_names || self.numbered(path));
-                crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()
+                let crumbs = crate::library::folder_crumbs(p, base.lib.sources()).into_iter();
+                let crumbs = crumbs
+                    .filter(|(_, path)| path == p || !base.settings.hide_folder_names || base.names().numbered(path));
+                crumbs.map(|(name, path)| (base.names().folder_alias(&path).unwrap_or(name), Some(path))).collect()
             }
         };
         let last = crumbs.len().saturating_sub(1);
@@ -178,6 +178,45 @@ impl Rosier {
         title
     }
 
+    /// The status bar's words after the list's name, with how many files there
+    /// are, the selected one, and what is still going on.
+    pub(crate) fn status_meta(&self, base: &Base) -> Vec<String> {
+        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        if base.saver.private() {
+            meta.insert(0, t("status.private").into());
+        }
+        // The selected file, so the keys need no pointer to say what is
+        // selected (the tile shows its name only on hover).
+        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| base.lib.entries().get(i)) {
+            let size = human_size(e.size);
+            meta.push(base.names().file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
+        }
+        // Folders being read: added ones show up as they are found.
+        if base.ingest.is_reading() && base.ingest.is_loaded() {
+            meta.push(t("status.scanning").into());
+        }
+        if let Some(n) = base.ingest.prompts_left().filter(|&n| n > 0) {
+            meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
+        }
+        if let Some(n) = base.ingest.sizes_left().filter(|_| self.orientation != crate::library::Orientation::All) {
+            meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
+        }
+        if base.pictures.grid().pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", base.pictures.grid().pending.to_string())]));
+        }
+        if !base.ingest.is_loaded() {
+            meta.push(t("grid.loading").into());
+        }
+        // What the last rescan found (files added or gone while running),
+        // or why reading the library failed.
+        if let Some(note) = base.ingest.note() {
+            meta.push(note.clone());
+        }
+        meta
+    }
+}
+
+impl Rosier {
     /// The slider of the tiles' size.
     fn tile_size_control(&mut self, cx: &mut Context<Self>) -> gpui::Div {
         let range = theme::TILE_MAX - theme::TILE_MIN;
@@ -221,7 +260,8 @@ impl Rosier {
         if let Some(chosen) = self.chosen_row(self.browser.grid_w, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
-            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(self.ingest.note().cloned());
+            let note =
+                div().min_w_0().truncate().text_color(theme::text_faint()).children(self.base.ingest.note().cloned());
             let size = (self.browser.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
@@ -230,8 +270,8 @@ impl Rosier {
                 .into_any_element();
         }
         let files = !matches!(self.browser.scope, Scope::Boards | Scope::Scenes);
-        let meta = if !files { Vec::new() } else { self.status_meta() };
-        bar.child(self.status_crumbs(cx))
+        let meta = if !files { Vec::new() } else { self.browser.status_meta(&self.base) };
+        bar.child(self.browser.status_crumbs(&self.base, cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
@@ -243,51 +283,6 @@ impl Rosier {
                     .child(self.tile_size_control(cx))
             })
             .into_any_element()
-    }
-
-    /// The status bar's words after the list's name, with how many files there
-    /// are, the selected one, and what is still going on.
-    pub(crate) fn status_meta(&self) -> Vec<String> {
-        let mut meta = vec![crate::i18n::tn(
-            "grid.items",
-            self.browser.shown.len(),
-            &[("n", thousands(self.browser.shown.len()))],
-        )];
-        if self.saver.private() {
-            meta.insert(0, t("status.private").into());
-        }
-        // The selected file, so the keys need no pointer to say what is
-        // selected (the tile shows its name only on hover).
-        if let Some(e) =
-            self.browser.selected.filter(|i| self.browser.shown.contains(i)).and_then(|i| self.lib.entries().get(i))
-        {
-            let size = human_size(e.size);
-            meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
-        }
-        // Folders being read: added ones show up as they are found.
-        if self.ingest.is_reading() && self.ingest.is_loaded() {
-            meta.push(t("status.scanning").into());
-        }
-        if let Some(n) = self.ingest.prompts_left().filter(|&n| n > 0) {
-            meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
-        }
-        if let Some(n) =
-            self.ingest.sizes_left().filter(|_| self.browser.orientation != crate::library::Orientation::All)
-        {
-            meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
-        }
-        if self.pictures.grid().pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.pictures.grid().pending.to_string())]));
-        }
-        if !self.ingest.is_loaded() {
-            meta.push(t("grid.loading").into());
-        }
-        // What the last rescan found (files added or gone while running),
-        // or why reading the library failed.
-        if let Some(note) = self.ingest.note() {
-            meta.push(note.clone());
-        }
-        meta
     }
 }
 

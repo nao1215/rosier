@@ -8,6 +8,50 @@ use crate::app::Rosier;
 use crate::i18n;
 use crate::prefs::PlayOrder;
 
+impl crate::viewer::Viewer {
+    /// Turns on or off that zooming or panning one pane does the same in the
+    /// others (Y).
+    pub(crate) fn toggle_sync_view(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.sync_view = !self.sync_view;
+        if self.sync_view {
+            // The focused pane's view, unless it is fitted and another pane
+            // was zoomed: that one is what to compare.
+            let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
+            let from = if self.panes.get(self.focused).is_some_and(zoomed) {
+                self.focused
+            } else {
+                (0..self.panes.len()).find(|&j| zoomed(&self.panes[j])).unwrap_or(self.focused)
+            };
+            self.mirror_view(base, from, cx);
+        }
+        cx.notify();
+    }
+
+    /// With the views in sync, gives every other pane showing a picture
+    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
+    pub(crate) fn mirror_view(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
+        if !self.sync_view || self.split() < 2 {
+            return;
+        }
+        let Some(src) = self.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
+        let (zoom, pan) = (src.zoom, src.pan);
+        for j in 0..self.panes.len() {
+            let p = &mut self.panes[j];
+            if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
+                continue;
+            }
+            p.set_view((zoom, pan));
+            // The same pan, as far as this picture reaches.
+            p.keep_in_view();
+            let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
+            if zoom > 1.0 && p.request_sharper(need) {
+                self.sharpen(&base.lib, j, need, cx);
+            }
+            self.update_detail(base, j, cx);
+        }
+    }
+}
+
 impl Rosier {
     /// Turns "Sync settings" on or off (in the layout menu, or E).
     ///
@@ -66,48 +110,6 @@ impl Rosier {
             }
         }
         cx.notify();
-    }
-
-    /// Turns on or off that zooming or panning one pane does the same in the
-    /// others (Y).
-    pub(crate) fn toggle_sync_view(&mut self, cx: &mut Context<Self>) {
-        self.viewer.sync_view = !self.viewer.sync_view;
-        if self.viewer.sync_view {
-            // The focused pane's view, unless it is fitted and another pane
-            // was zoomed: that one is what to compare.
-            let zoomed = |p: &crate::pane::Pane| p.video.is_none() && p.frame.is_some() && p.zoom != 1.0;
-            let from = if self.viewer.panes.get(self.viewer.focused).is_some_and(zoomed) {
-                self.viewer.focused
-            } else {
-                (0..self.viewer.panes.len()).find(|&j| zoomed(&self.viewer.panes[j])).unwrap_or(self.viewer.focused)
-            };
-            self.mirror_view(from, cx);
-        }
-        cx.notify();
-    }
-
-    /// With the views in sync, gives every other pane showing a picture
-    /// the zoom and pan of pane `ix`, decoding each as sharp as it needs.
-    pub(crate) fn mirror_view(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.viewer.sync_view || self.viewer.split() < 2 {
-            return;
-        }
-        let Some(src) = self.viewer.panes.get(ix).filter(|p| p.video.is_none() && p.frame.is_some()) else { return };
-        let (zoom, pan) = (src.zoom, src.pan);
-        for j in 0..self.viewer.panes.len() {
-            let p = &mut self.viewer.panes[j];
-            if j == ix || p.video.is_some() || p.frame.is_none() || (p.zoom, p.pan) == (zoom, pan) {
-                continue;
-            }
-            p.set_view((zoom, pan));
-            // The same pan, as far as this picture reaches.
-            p.keep_in_view();
-            let need = ((view_long(p) as f32) * zoom).min(crate::pane::WHOLE_MAX as f32) as u32;
-            if zoom > 1.0 && p.request_sharper(need) {
-                self.sharpen(j, need, cx);
-            }
-            self.update_detail(j, cx);
-        }
     }
 
     /// Takes a step of the user in pane `ix`, with a key, the wheel or a

@@ -237,6 +237,13 @@ impl crate::browser::Browser {
     }
 }
 
+impl crate::app::Base {
+    /// Whether the library folder `si` has folders in it to list.
+    pub(crate) fn source_has_folders(&self, si: usize) -> bool {
+        self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
+    }
+}
+
 impl Rosier {
     /// The lists at the top of the sidebar, with the id, icon, label and count
     /// of each.
@@ -246,19 +253,19 @@ impl Rosier {
     /// once there is a video or book to finish, and Continue once there is one
     /// to continue. Each of these also shows while it is the open list.
     pub(crate) fn side_lists(&self) -> Vec<(Scope, &'static str, Icon, &'static str, usize)> {
-        let lib = &self.lib;
+        let lib = &self.base.lib;
         let counted = lib.list_counts(self.browser.kind);
         let n = self.browser.narrowed.as_ref().map_or(&counted, |n| &n.lists);
         let all = lib.count_in_sources(self.browser.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
-        let boards = if self.saver.private() { 0 } else { self.boards.count() };
+        let boards = if self.base.saver.private() { 0 } else { self.boards.count() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
-            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.scenes.scene_count(), false),
+            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.base.scenes.scene_count(), false),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];
@@ -276,12 +283,12 @@ impl Rosier {
             .into_iter()
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
-        for (si, src) in self.lib.sources().iter().enumerate() {
-            let folders = self.browser.tree_rows(&self.lib, si);
+        for (si, src) in self.base.lib.sources().iter().enumerate() {
+            let folders = self.browser.tree_rows(&self.base.lib, si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
-                has_subfolders: self.source_has_folders(si),
+                has_subfolders: self.base.source_has_folders(si),
                 open: self.browser.sidebar.source_open(&src.path),
             });
             rows.extend(folders.into_iter().map(|(_, f)| SideRow {
@@ -292,15 +299,10 @@ impl Rosier {
             }));
         }
         let tags = self.browser.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
-        let hidden = self.browser.side_hidden_files(&self.lib).map(|_| Scope::Hidden);
+        let hidden = self.browser.side_hidden_files(&self.base.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);
         rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
         rows
-    }
-
-    /// Whether the library folder `si` has folders in it to list.
-    pub(crate) fn source_has_folders(&self, si: usize) -> bool {
-        self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
     }
 
     /// Tab in the library gives the keys to the sidebar, starting on the
@@ -322,7 +324,7 @@ impl Rosier {
         if self.browser.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {
-                let at = self.browser.side_cursor_at(&self.lib, &rows);
+                let at = self.browser.side_cursor_at(&self.base.lib, &rows);
                 self.browser.sidebar.put_cursor(rows[at].scope.clone());
             }
         }
@@ -335,7 +337,7 @@ impl Rosier {
         if rows.is_empty() {
             return false;
         }
-        let at = self.browser.side_cursor_at(&self.lib, &rows);
+        let at = self.browser.side_cursor_at(&self.base.lib, &rows);
         let row = &rows[at];
         let to = match key {
             "up" => at.saturating_sub(1),
@@ -344,7 +346,7 @@ impl Rosier {
             "end" => rows.len() - 1,
             "right" if row.has_subfolders && !row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.browser.set_folder_open(&self.lib, &p.clone(), true);
+                    self.browser.set_folder_open(&self.base.lib, &p.clone(), true);
                 }
                 at
             }
@@ -352,7 +354,7 @@ impl Rosier {
             "right" => at,
             "left" if row.has_subfolders && row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.browser.set_folder_open(&self.lib, &p.clone(), false);
+                    self.browser.set_folder_open(&self.base.lib, &p.clone(), false);
                 }
                 at
             }

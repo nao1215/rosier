@@ -57,27 +57,27 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
+impl crate::boards::Boards {
     /// Has none of the small pictures as sharp, or as blurred, as they were.
-    pub(crate) fn blur_boards(&mut self, cx: &mut Context<Self>) {
-        self.boards.drop_faces(cx);
-        if self.boards.lists {
-            self.read_tiny_boards(cx);
+    pub(crate) fn blur_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.drop_faces(cx);
+        if self.lists {
+            self.read_tiny_boards(base, cx);
         }
     }
 
     /// Reads what the list of boards shows of each. What was read for it before is let
     /// go of.
-    pub(crate) fn read_tiny_boards(&mut self, cx: &mut Context<Self>) {
-        self.boards.drop_tiny_boards(cx);
-        if self.boards.private() {
+    pub(crate) fn read_tiny_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.drop_tiny_boards(cx);
+        if self.private() {
             return;
         }
-        let of = |id: i64| self.boards.items_of(id).map(<[_]>::to_vec);
-        let boards: Vec<_> = self.boards.list.iter().map(|b| (b.id, of(b.id))).collect();
-        (self.boards.tinies, self.boards.lists) = (self.boards.tinies + 1, true);
-        let (db_path, this_time) = (self.saver.db_path().clone(), self.boards.tinies);
-        let (hidden, blur) = (self.lib.excluded().to_vec(), self.settings.blur());
+        let of = |id: i64| self.items_of(id).map(<[_]>::to_vec);
+        let boards: Vec<_> = self.list.iter().map(|b| (b.id, of(b.id))).collect();
+        (self.tinies, self.lists) = (self.tinies + 1, true);
+        let (db_path, this_time) = (base.saver.db_path().clone(), self.tinies);
+        let (hidden, blur) = (base.lib.excluded().to_vec(), base.settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
                 let (db_path, hidden) = (db_path.clone(), hidden.clone());

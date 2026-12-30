@@ -224,15 +224,20 @@ fn the_grid_lays_out_files_without_the_database() {
 /// The owners of the window's state. Every new field goes into one of them.
 const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
 
-/// `Rosier` holds the owners and what all of them read, and no state of its own.
+/// `Rosier` holds a base and the parts that stand on it, and no state of its own. A method that is
+/// given the base does not get at the other parts through it.
 #[test]
 fn the_main_object_holds_only_the_owners() {
     let app = std::fs::read_to_string(SHIPPED.join("src/app.rs")).unwrap();
-    let held = app.split_once("pub struct Rosier {\n").unwrap().1.split_once("\n}").unwrap().0;
-    let field = |l: &str| Some(l.trim().rsplit_once(") ").map_or(l.trim(), |(_, f)| f).split_once(": ")?.0.to_string());
-    let held: Vec<String> = held.lines().filter(|l| !l.trim_start().starts_with("//")).filter_map(field).collect();
-    let shared = ["lib", "screen", "settings", "boards", "scenes"];
-    assert_eq!(held, shared.into_iter().chain(OWNERS).collect::<Vec<_>>());
+    let held = |name: &str| -> Vec<String> {
+        let body = app.split_once(&format!("struct {name} {{\n")).unwrap().1.split_once("\n}").unwrap().0;
+        let field =
+            |l: &str| Some(l.trim().rsplit_once(") ").map_or(l.trim(), |(_, f)| f).split_once(": ")?.0.to_string());
+        body.lines().filter(|l| !l.trim_start().starts_with("//")).filter_map(field).collect()
+    };
+    assert_eq!(held("Rosier"), ["base", "boards", "browser", "viewer", "shell"]);
+    let base = ["screen", "lib", "settings", "scenes", "pictures", "input", "window", "ingest", "saver"];
+    assert_eq!(held("Base"), base);
 }
 
 /// What keeps a part of the state, each with its file. A pane shows its `State` to all and lets
@@ -347,14 +352,12 @@ fn drawing_the_window_settles_nothing_itself() {
     let known = [
         "before_drawn",
         "after_body_drawn",
-        "save_alert",
         "hidden_note_at",
         "second_press",
         "side_buttons",
         "tile_let_go",
         "loupe_follower",
         "panel_buttons",
-        "title",
     ];
     assert_eq!(calls, known);
 }
@@ -367,7 +370,7 @@ fn shipped_lines() -> Vec<String> {
 
 /// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
 /// when it falls.
-const METHODS_OF_THE_MAIN_OBJECT: usize = 618;
+const METHODS_OF_THE_MAIN_OBJECT: usize = 416;
 
 #[test]
 fn the_main_object_gets_no_more_methods() {
@@ -419,7 +422,7 @@ fn background_work_comes_back_one_way() {
     assert_eq!(count("cx.spawn"), known);
     // Which pane a result is for is looked up there too. A frame of a video and the panes of a
     // split are looked up by those who know them.
-    let lookups = [("viewer/asked.rs", 1), ("viewer/frames.rs", 2), ("viewer/split.rs", 2)];
+    let lookups = [("viewer/asked.rs", 1), ("viewer/frames.rs", 2), ("viewer/split.rs", 2), ("viewer/work.rs", 2)];
     assert_eq!(count("pane_of("), lookups.map(|(name, n)| (name.to_string(), n)));
 }
 

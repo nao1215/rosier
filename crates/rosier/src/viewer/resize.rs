@@ -1,23 +1,25 @@
 //! Fits what a pane shows to a new size.
 
+use crate::library::Library;
 use gpui::{Context, Window};
 
 use crate::app::Rosier;
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Puts pane `ix` at `rect` in the window. When its size changed, what it shows is made again
     /// for `phys` physical pixels.
     pub(crate) fn place_pane(
         &mut self,
+        lib: &Library,
         ix: usize,
         rect: (f32, f32, f32, f32),
         phys: (u32, u32),
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Rosier>,
     ) {
         // A column's width goes with the pane, and where it is scrolled to with that.
-        let column = self.strip_rows(ix).map(|(.., page_w)| (page_w, self.viewer.panes[ix].at_end_since()));
-        let p = &mut self.viewer.panes[ix];
+        let column = self.strip_rows(lib, ix).map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
+        let p = &mut self.panes[ix];
         // A new pane size (layout or window change) needs a new cut-out
         // for pictures drawn from one.
         let resized = p.lay_out(rect, phys);
@@ -25,26 +27,26 @@ impl Rosier {
             // One that fits now is all in view again.
             p.keep_in_view();
             let end = column.and_then(|(was, end)| {
-                let now = self.strip_rows(ix)?.3;
-                self.viewer.panes[ix].column_mut().scroll *= now / was.max(1.0);
+                let now = self.strip_rows(lib, ix)?.3;
+                self.panes[ix].column_mut().scroll *= now / was.max(1.0);
                 end
             });
             cx.defer_in(window, move |this, _, cx| {
-                this.viewer.refresh_glass(&this.settings, ix, cx);
+                this.viewer.refresh_glass(&this.base.settings, ix, cx);
                 match end {
                     Some(private) => this.strip_to_end(ix, private, cx),
-                    None if this.viewer.strip_at(&this.lib, ix).is_some() => this.keep_strip_within(ix, cx),
+                    None if this.viewer.strip_at(&this.base.lib, ix).is_some() => this.keep_strip_within(ix, cx),
                     None => {}
                 }
-                this.sharpen_for_size(ix, cx);
+                this.viewer.sharpen_for_size(&mut this.base, ix, cx);
             });
         }
-        let p = &mut self.viewer.panes[ix];
+        let p = &mut self.panes[ix];
         if resized && p.wants_detail() {
-            cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
+            cx.defer_in(window, move |this, _, cx| this.viewer.update_detail(&mut this.base, ix, cx));
         }
         if resized && p.around.mode.is_some() {
-            cx.defer_in(window, move |this, _, cx| this.apply_sphere(ix, cx));
+            cx.defer_in(window, move |this, _, cx| this.viewer.apply_sphere(&mut this.base, ix, cx));
         }
         if let Some(v) = &p.video {
             v.set_target(phys.0, phys.1);

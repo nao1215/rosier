@@ -15,19 +15,15 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
-    /// Removes the folder the dialog asked about.
-    pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.shell.confirm_remove.take() {
-            self.remove_source(id, cx);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn render_confirm_remove(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let id = self.shell.confirm_remove?;
-        let src = self.lib.source(id)?;
-        let (name, path) = self.source_words(src);
+impl crate::shell::Shell {
+    pub(crate) fn render_confirm_remove(
+        &mut self,
+        base: &mut crate::app::Base,
+        cx: &mut Context<Rosier>,
+    ) -> Option<AnyElement> {
+        let id = self.confirm_remove?;
+        let src = base.lib.source(id)?;
+        let (name, path) = base.names().source_words(src);
         let title = tf("remove.title", &[("name", name)]);
         Some(
             modal_backdrop("remove-source")
@@ -57,5 +53,15 @@ impl Rosier {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+impl Rosier {
+    /// Removes the folder the dialog asked about.
+    pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.shell.confirm_remove.take() {
+            self.remove_source(id, cx);
+        }
+        cx.notify();
     }
 }

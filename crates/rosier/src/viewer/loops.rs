@@ -47,23 +47,32 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Drags mark B (or A, `b` false) of video pane `ix`'s A-B loop to fraction
     /// `f` of the video. The seek bar's preview shows the frame there.
-    pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
+    pub(crate) fn drag_ab(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        b: bool,
+        f: f64,
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(marks) = p.ab_marks().filter(|_| p.video.is_some()) else { return };
         let dur = p.video_length();
         let Some((a, b_)) = crate::pane::drag_ab(marks, b, f * dur, dur) else { return };
         p.move_ab((a, b_));
         let shown = if b { b_ } else { a } / dur;
-        self.hover_seek(ix, Some(shown as f32), cx);
+        self.hover_seek(base, ix, Some(shown as f32), cx);
     }
+}
 
+impl Rosier {
     /// Ends the drag of an A-B mark of pane `ix`, and keeps the loop with the
     /// video.
     pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.hover_seek(ix, None, cx);
+        self.viewer.hover_seek(&mut self.base, ix, None, cx);
         self.viewer.enter_loop(ix, cx);
         self.keep_loop(ix);
     }

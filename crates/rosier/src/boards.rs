@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, WindowHandle};
 
-use crate::app::{Rosier, Screen, now_ms};
+use crate::app::{Base, Rosier, Screen, now_ms};
 use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::jobs;
@@ -489,68 +489,140 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
+impl crate::boards::Boards {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
-    pub(crate) fn kept_off_board(&self, source: &Source) -> Option<&'static str> {
+    pub(crate) fn kept_off_board(&self, base: &Base, source: &Source) -> Option<&'static str> {
         // What is hidden is not known before the library is.
-        let hidden = !self.ingest.is_loaded()
-            || self.lib.excluded().iter().any(|x| source.path.starts_with(x))
-            || self.lib.find(&source.path).is_some_and(|i| self.lib.is_hidden(i));
+        let hidden = !base.ingest.is_loaded()
+            || base.lib.excluded().iter().any(|x| source.path.starts_with(x))
+            || base.lib.find(&source.path).is_some_and(|i| base.lib.is_hidden(i));
         if hidden {
             return Some("board.hidden");
         }
         // Private mode's board has nothing that is kept, and takes any file.
-        if self.boards.private() || self.boards.owns(&source.path) {
+        if self.private() || self.owns(&source.path) {
             return None;
         }
         // Those that the scan leaves out are not in the library either.
-        (!self.boards.may_go_on_board(&self.lib, &source.path)).then_some("board.outside")
+        (!self.may_go_on_board(&base.lib, &source.path)).then_some("board.outside")
     }
 
-    pub(crate) fn hidden_on_board(&self, source: &Source) -> bool {
-        self.kept_off_board(source).is_some()
+    pub(crate) fn hidden_on_board(&self, base: &Base, source: &Source) -> bool {
+        self.kept_off_board(base, source).is_some()
     }
 
     /// Whether item `id` of the board is a picture that may be shown.
-    pub(crate) fn can_look_at(&self, id: u64) -> bool {
-        self.boards.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(s))
+    pub(crate) fn can_look_at(&self, base: &Base, id: u64) -> bool {
+        self.board.item(id).and_then(|i| i.source.as_ref()).is_some_and(|s| !self.hidden_on_board(base, s))
     }
 
     /// Reads the board shown last, or makes the first one.
-    pub(crate) fn have_board(&mut self) {
-        if self.boards.loaded {
+    pub(crate) fn have_board(&mut self, base: &mut crate::app::Base) {
+        if self.loaded {
             return;
         }
-        if self.saver.private() {
-            self.boards.loaded = true;
-            self.boards.name = i18n::t("board.private").to_string();
+        if base.saver.private() {
+            self.loaded = true;
+            self.name = i18n::t("board.private").to_string();
             return;
         }
-        let Some(mut held) = self.boards.held.take().or_else(|| boards::hold(self.saver.db_path())) else {
-            self.boards.unread = Some(ELSEWHERE);
+        let Some(mut held) = self.held.take().or_else(|| boards::hold(base.saver.db_path())) else {
+            self.unread = Some(ELSEWHERE);
             return;
         };
         // Another rosier may have changed any of them.
         if !held.same {
-            (self.boards.kept, self.boards.gone) = Default::default();
+            (self.kept, self.gone) = Default::default();
         }
         held.same = true;
-        self.boards.held = Some(held);
-        self.find_home();
-        if let Err(e) = self.read_first_board() {
+        self.held = Some(held);
+        self.find_home(base);
+        if let Err(e) = self.read_first_board(base) {
             log::warn!("reading the boards: {e:#}");
-            self.boards.unread = Some("board.unread");
+            self.unread = Some("board.unread");
         }
     }
 
     /// Finds where the boards have their folders.
-    fn find_home(&mut self) {
+    fn find_home(&mut self, base: &mut crate::app::Base) {
         // `ROSIER_DB` may be a name in the current folder.
-        let db = std::path::absolute(self.saver.db_path()).unwrap_or_else(|_| self.saver.db_path().clone());
-        self.boards.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
+        let db = std::path::absolute(base.saver.db_path()).unwrap_or_else(|_| base.saver.db_path().clone());
+        self.home = db.parent().map(|dir| media::canonical_or_original(dir).join("boards"));
     }
 
+    fn read_first_board(&mut self, base: &mut crate::app::Base) -> anyhow::Result<()> {
+        let conn = db::open(base.saver.db_path())?;
+        // One that was just deleted may still be there.
+        self.list = boards::list(&conn)?.into_iter().filter(|b| !self.gone.contains(&b.id)).collect();
+        let Some(first) = self.list.first().map(|b| b.id) else {
+            return self.start_board(&conn);
+        };
+        let put = self.find_board(&conn, first)?;
+        self.show(first, put);
+        Ok(())
+    }
+
+    pub(crate) fn rename_board(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<Rosier>) {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let Some(id) = self.id.filter(|_| !name.is_empty()) else { return };
+        if let Some(b) = self.list.iter_mut().find(|b| b.id == id) {
+            b.name.clone_from(&name);
+        }
+        self.name.clone_from(&name);
+        base.saver.order(Order::BoardName(id, name));
+        cx.notify();
+    }
+
+    /// Has the boards follow files that were renamed. Only private mode's own board takes a
+    /// name given in that mode.
+    pub(crate) fn board_follows(&mut self, base: &mut crate::app::Base, renamed: &[(PathBuf, PathBuf)]) {
+        if renamed.is_empty() {
+            return;
+        }
+        let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
+        let renamed: HashMap<&Path, &Path> = all
+            .iter()
+            .filter(|(_, to)| !base.ingest.in_private_source(&base.lib, to))
+            .map(|(from, to)| (*from, *to))
+            .collect();
+        let shown = if self.private() { &all } else { &renamed };
+        let b = &mut *self;
+        let shows = b.board.renamed(shown);
+        let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
+        others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(&renamed));
+        if shows {
+            self.save_board(base);
+        }
+    }
+
+    fn save_board(&mut self, base: &mut crate::app::Base) {
+        self.view_unsaved = false;
+        if let Some(id) = self.id {
+            self.save_kept(base, id, Boards::to_keep(&self.board));
+        }
+    }
+
+    fn save_kept(&self, base: &Base, id: i64, kept: Board) {
+        self.saving.gave();
+        base.saver.order(Order::Board(id, Arc::new(kept), self.saving.clone()));
+    }
+
+    pub(crate) fn save_board_view(&mut self, base: &mut crate::app::Base) {
+        if !std::mem::take(&mut self.view_unsaved) {
+            return;
+        }
+        let Some(id) = self.id else { return };
+        if self.saving.failed() {
+            return self.save_board(base);
+        }
+        // What lies there is saved already, and a large board is much to save every second.
+        self.saving.gave();
+        base.saver.order(Order::BoardView(id, self.board.view, self.saving.clone()));
+    }
+}
+
+impl Rosier {
     /// Leaves the boards to another rosier once this one shows none and all is saved.
     /// Nothing is lost here by it, should no other want them.
     pub(crate) fn let_boards_go(&mut self) {
@@ -571,18 +643,6 @@ impl Rosier {
         b.held = None;
     }
 
-    fn read_first_board(&mut self) -> anyhow::Result<()> {
-        let conn = db::open(self.saver.db_path())?;
-        // One that was just deleted may still be there.
-        self.boards.list = boards::list(&conn)?.into_iter().filter(|b| !self.boards.gone.contains(&b.id)).collect();
-        let Some(first) = self.boards.list.first().map(|b| b.id) else {
-            return self.boards.start_board(&conn);
-        };
-        let put = self.boards.find_board(&conn, first)?;
-        self.boards.show(first, put);
-        Ok(())
-    }
-
     fn board_error(&mut self, e: &anyhow::Error, cx: &mut Context<Self>) {
         self.flash_note(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
     }
@@ -591,7 +651,7 @@ impl Rosier {
     /// comes or this one goes.
     fn flush_board(&mut self, cx: &mut Context<Self>) {
         self.keep_draft(cx);
-        self.save_board_view();
+        self.boards.save_board_view(&mut self.base);
     }
 
     /// The same as rosier ends, with what was read for the boards so far.
@@ -610,7 +670,7 @@ impl Rosier {
             return self.board_note(why, cx);
         }
         self.flush_board(cx);
-        match db::open(self.saver.db_path()).and_then(|conn| self.boards.find_board(&conn, id)) {
+        match db::open(self.base.saver.db_path()).and_then(|conn| self.boards.find_board(&conn, id)) {
             Ok(put) => {
                 self.boards.put_by();
                 self.boards.show(id, put);
@@ -625,21 +685,10 @@ impl Rosier {
             return;
         }
         self.flush_board(cx);
-        match db::open(self.saver.db_path()).and_then(|conn| self.boards.start_board(&conn)) {
+        match db::open(self.base.saver.db_path()).and_then(|conn| self.boards.start_board(&conn)) {
             Ok(()) => self.boards.board_changed(cx),
             Err(e) => self.board_error(&e, cx),
         }
-    }
-
-    pub(crate) fn rename_board(&mut self, name: &str, cx: &mut Context<Self>) {
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-        let Some(id) = self.boards.id.filter(|_| !name.is_empty()) else { return };
-        if let Some(b) = self.boards.list.iter_mut().find(|b| b.id == id) {
-            b.name.clone_from(&name);
-        }
-        self.boards.name.clone_from(&name);
-        self.saver.order(Order::BoardName(id, name));
-        cx.notify();
     }
 
     /// Deletes the board on screen, and shows the one before it. It can be brought
@@ -649,13 +698,13 @@ impl Rosier {
         self.keep_draft(cx);
         self.boards.put_by();
         let Some(Put { name, board, .. }) = self.boards.kept.remove(&id) else { return };
-        self.saver.order(Order::BoardGone(id));
+        self.base.saver.order(Order::BoardGone(id));
         self.boards.gone.insert(id);
         self.boards.list.retain(|b| b.id != id);
         self.boards.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
-        let shown = db::open(self.saver.db_path()).and_then(|conn| {
+        let shown = db::open(self.base.saver.db_path()).and_then(|conn| {
             match next.into_iter().find_map(|id| Some((id, self.boards.find_board(&conn, id).ok()?))) {
                 Some((id, put)) => {
                     self.boards.show(id, put);
@@ -684,7 +733,7 @@ impl Rosier {
         self.boards.list.insert(0, Listed { id, name: name.clone() });
         self.boards.saving.gave();
         let (kept, saving) = (Arc::new(Boards::to_keep(&board)), self.boards.saving.clone());
-        self.saver.order(Order::BoardBack(id, name.clone(), kept, saving));
+        self.base.saver.order(Order::BoardBack(id, name.clone(), kept, saving));
         self.boards.show(id, Put { name, board });
         self.boards.board_changed(cx);
     }
@@ -695,7 +744,7 @@ impl Rosier {
             return self.board_note(why, cx);
         }
         if change(&mut self.boards) {
-            self.save_board();
+            self.boards.save_board(&mut self.base);
         }
         let Boards { board, picked, pictures, looking, .. } = &mut self.boards;
         let there: HashSet<u64> = board.items().iter().map(|i| i.id).collect();
@@ -724,53 +773,6 @@ impl Rosier {
         );
     }
 
-    /// Has the boards follow files that were renamed. Only private mode's own board takes a
-    /// name given in that mode.
-    pub(crate) fn board_follows(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        if renamed.is_empty() {
-            return;
-        }
-        let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
-        let renamed: HashMap<&Path, &Path> = all
-            .iter()
-            .filter(|(_, to)| !self.ingest.in_private_source(&self.lib, to))
-            .map(|(from, to)| (*from, *to))
-            .collect();
-        let shown = if self.boards.private() { &all } else { &renamed };
-        let b = &mut self.boards;
-        let shows = b.board.renamed(shown);
-        let others = b.kept.values_mut().chain(b.aside.as_mut().map(|(_, put)| put)).map(|put| &mut put.board);
-        others.chain(b.deleted.as_mut().map(|(_, _, board)| board)).for_each(|b| _ = b.renamed(&renamed));
-        if shows {
-            self.save_board();
-        }
-    }
-
-    fn save_board(&mut self) {
-        self.boards.view_unsaved = false;
-        if let Some(id) = self.boards.id {
-            self.save_kept(id, Boards::to_keep(&self.boards.board));
-        }
-    }
-
-    fn save_kept(&self, id: i64, kept: Board) {
-        self.boards.saving.gave();
-        self.saver.order(Order::Board(id, Arc::new(kept), self.boards.saving.clone()));
-    }
-
-    pub(crate) fn save_board_view(&mut self) {
-        if !std::mem::take(&mut self.boards.view_unsaved) {
-            return;
-        }
-        let Some(id) = self.boards.id else { return };
-        if self.boards.saving.failed() {
-            return self.save_board();
-        }
-        // What lies there is saved already, and a large board is much to save every second.
-        self.boards.saving.gave();
-        self.saver.order(Order::BoardView(id, self.boards.board.view, self.boards.saving.clone()));
-    }
-
     /// A note in both windows.
     /// Says why something was not done, also on the board's own window, as the main one may be
     /// behind it or another app.
@@ -785,7 +787,7 @@ impl Rosier {
     /// comes back with the end of the mode.
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.boards.drop_dragged_tiles();
-        if self.saver.private() {
+        if self.base.saver.private() {
             if *self.browser.scope() == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
@@ -805,7 +807,7 @@ impl Rosier {
                 None => {
                     self.boards.loaded = false;
                     if self.boards.board_open() {
-                        self.have_board();
+                        self.boards.have_board(&mut self.base);
                     }
                 }
             }

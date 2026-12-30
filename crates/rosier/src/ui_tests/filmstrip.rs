@@ -121,12 +121,14 @@ fn a_large_filmstrip_does_not_enlarge_small_thumbnails(cx: &mut TestAppContext) 
     let side = |h: &mut Harness, size: u8, blur: bool| {
         h.update(|r, cx| {
             r.viewer.controls_mut().shown = true;
-            (r.settings.filmstrip_size, r.settings.blur_thumbs) = (size, blur);
+            (r.base.settings.filmstrip_size, r.base.settings.blur_thumbs) = (size, blur);
             cx.notify();
         });
         h.settle();
-        assert!(h.wait_for(|r| r.pictures.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
-        h.read(|r| (crate::thumb::px(r.pictures.viewer_thumbs().side()) as i32, r.pictures.has_viewer_apart()))
+        assert!(h.wait_for(|r| r.base.pictures.viewer_thumbs().get(i).map(|_| ())).is_some(), "in the filmstrip");
+        h.read(|r| {
+            (crate::thumb::px(r.base.pictures.viewer_thumbs().side()) as i32, r.base.pictures.has_viewer_apart())
+        })
     };
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = (crate::viewer::ui::filmstrip::LARGEST * 1.7 * scale) as i32;
@@ -147,7 +149,7 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
         picture(&src.join(format!("long/p_{i:02}.jpg")), 32, 24, i.wrapping_mul(4));
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    h.wait_for(|r| (r.lib.entries().len() >= 60).then_some(()));
+    h.wait_for(|r| (r.base.lib.entries().len() >= 60).then_some(()));
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let n = h.read(|r| r.viewer.panes()[0].items.len());
@@ -160,7 +162,7 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
         });
         h.settle();
     }
-    let (visible, wanted) = h.read(|r| (r.pictures.grid().visible.len(), r.pictures.grid().wanted.len()));
+    let (visible, wanted) = h.read(|r| (r.base.pictures.grid().visible.len(), r.base.pictures.grid().wanted.len()));
     assert!(n >= 60);
     assert!(visible <= 17, "{visible} thumbnails held as on screen");
     assert!(wanted <= 17, "{wanted} thumbnails asked for");
@@ -175,8 +177,8 @@ fn the_filmstrip_has_the_size_that_is_set(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let strip = |h: &mut Harness, size: u8, on: bool| {
         h.update(|r, cx| {
-            r.settings.filmstrip_size = size;
-            r.settings.filmstrip = on;
+            r.base.settings.filmstrip_size = size;
+            r.base.settings.filmstrip = on;
             cx.notify();
         });
         // The controls come up with the pointer.
@@ -203,7 +205,7 @@ fn the_filmstrip_has_the_size_that_is_set(cx: &mut TestAppContext) {
     assert!(strip(&mut h, 100, false).is_none());
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert_eq!(h.read(|r| (r.settings.filmstrip, r.settings.filmstrip_size)), (false, 100));
+    assert_eq!(h.read(|r| (r.base.settings.filmstrip, r.base.settings.filmstrip_size)), (false, 100));
 }
 
 /// Over a library of whole pictures in rows, a tall picture's thumbnail is far
@@ -220,7 +222,7 @@ fn a_large_filmstrip_does_not_enlarge_a_tall_thumbnail(cx: &mut TestAppContext) 
     h.update(|r, cx| {
         r.browser.set_tile_size(200.0);
         r.browser.set_justified(true);
-        r.settings.filmstrip_size = 100;
+        r.base.settings.filmstrip_size = 100;
         r.browser.packing_mut().dirty = true;
         cx.notify();
     });
@@ -230,7 +232,7 @@ fn a_large_filmstrip_does_not_enlarge_a_tall_thumbnail(cx: &mut TestAppContext) 
         r.viewer.controls_mut().shown = true;
         cx.notify();
     });
-    let size = h.wait_for(|r| r.pictures.viewer_thumbs().get(i).map(|t| t.size(0))).unwrap();
+    let size = h.wait_for(|r| r.base.pictures.viewer_thumbs().get(i).map(|t| t.size(0))).unwrap();
     let scale = h.cx.update(|window, _| window.scale_factor());
     let need = ((crate::viewer::ui::filmstrip::LARGEST * 1.7 + 4.0) * scale) as i32;
     let short = i32::from(size.width).min(i32::from(size.height));

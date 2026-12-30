@@ -2,6 +2,7 @@
 
 use super::preview::{kept, largest, small};
 use super::*;
+use crate::app::Rosier;
 use crate::board::{Item, Rect, around};
 use crate::jobs;
 
@@ -87,23 +88,23 @@ impl Boards {
     }
 }
 
-impl Rosier {
+impl crate::boards::Boards {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
-    pub(crate) fn list_boards(&mut self) {
-        if self.boards.loaded || self.boards.counted || self.saver.private() {
+    pub(crate) fn list_boards(&mut self, base: &mut crate::app::Base) {
+        if self.loaded || self.counted || base.saver.private() {
             return;
         }
-        self.find_home();
-        match db::open(self.saver.db_path()).and_then(|conn| boards::list(&conn)) {
-            Ok(list) => (self.boards.list, self.boards.counted) = (list, true),
+        self.find_home(base);
+        match db::open(base.saver.db_path()).and_then(|conn| boards::list(&conn)) {
+            Ok(list) => (self.list, self.counted) = (list, true),
             Err(e) => log::warn!("listing the boards: {e:#}"),
         }
     }
 
     /// Reads the pictures of the next board in the list that has none, or that changed.
-    pub(crate) fn look_after_faces(&mut self, cx: &mut Context<Self>) {
-        let b = &mut self.boards;
+    pub(crate) fn look_after_faces(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let b = &mut *self;
         let known: HashSet<i64> = b.list.iter().map(|b| b.id).collect();
         let gone: Vec<_> = b.faces.extract_if(|id, _| !known.contains(id)).flat_map(|(_, f)| f.images).collect();
         if b.face_reading {
@@ -119,14 +120,14 @@ impl Rosier {
         let next = b.listed().into_iter().map(|b| b.id).find(stale);
         drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
         let Some(id) = next else { return };
-        let b = &mut self.boards;
+        let b = &mut *self;
         b.face_reading = true;
         let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.faces.remove(&id).unwrap_or_default());
         let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
         // It goes on showing what it did.
         b.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
-        let (db_path, known, this_time) = (self.saver.db_path().clone(), self.known(), self.boards.face_time);
-        let (library, blur) = (self.boards.library, self.settings.blur());
+        let (db_path, known, this_time) = (base.saver.db_path().clone(), self.known(base), self.face_time);
+        let (library, blur) = (self.library, base.settings.blur());
         jobs::run(
             cx,
             async move {
@@ -159,12 +160,14 @@ impl Rosier {
             },
         );
     }
+}
 
+impl Rosier {
     /// Opens board `id` of the list, where the board is.
     pub(crate) fn open_listed(&mut self, id: i64, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
         self.browser.give_keys_to_tiles();
-        self.have_board();
+        self.boards.have_board(&mut self.base);
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }
@@ -179,7 +182,7 @@ impl Rosier {
         self.browser.give_keys_to_tiles();
         // The first one is made as a board is looked for.
         let first = self.boards.list.is_empty();
-        self.have_board();
+        self.boards.have_board(&mut self.base);
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
         }

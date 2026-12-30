@@ -330,7 +330,7 @@ impl Rosier {
     /// In the library they are the library's. In the viewer they are those of what the
     /// focused pane shows, a picture, an animation or a video. The first screen has two keys.
     pub(crate) fn help_groups(&self) -> Vec<(Option<&'static str>, Rows)> {
-        match self.screen {
+        match self.base.screen {
             Screen::Onboarding => vec![(None, ONBOARDING.to_vec())],
             Screen::Browse => {
                 let mut groups = named(BROWSE);
@@ -356,8 +356,10 @@ impl Rosier {
                     .collect();
                 let mut groups = named(&groups);
                 for (_, rows) in &mut groups {
-                    *rows =
-                        rows.iter().filter_map(|&row| self.viewer.help_row(&self.lib, &self.settings, row)).collect();
+                    *rows = rows
+                        .iter()
+                        .filter_map(|&row| self.viewer.help_row(&self.base.lib, &self.base.settings, row))
+                        .collect();
                 }
                 groups.retain(|(_, rows)| !rows.is_empty());
                 groups

@@ -99,7 +99,7 @@ impl crate::viewer::Viewer {
                 .child(t("fit.gray-on"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.viewer.toggle_gray(&this.lib, ix, cx);
+                    this.viewer.toggle_gray(&this.base.lib, ix, cx);
                 }))
                 .into_any_element(),
         )
@@ -118,48 +118,19 @@ impl crate::window::MainWindow {
     }
 }
 
-impl Rosier {
-    /// Listens to the whole window for a pan drag in pane `ix`. Element
-    /// listeners hear the pointer only while it is over the element, not over
-    /// the filmstrip or the controls on top of it.
-    fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        let view = cx.entity().downgrade();
-        crate::ui::on_window(move |window| {
-            let moved = view.clone();
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Bubble {
-                    return;
-                }
-                let size = window.viewport_size();
-                let size = (f32::from(size.width), f32::from(size.height));
-                let _ = moved.update(app, |this, cx| this.pan_drag_moved(ix, ev, size, cx));
-            });
-            let released = view.clone();
-            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
-                    return;
-                }
-                let size = window.viewport_size();
-                let size = (f32::from(size.width), f32::from(size.height));
-                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
-                let _ = released.update(app, |this, cx| {
-                    // The last moves may not have come before the
-                    // release (two of five on the Windows runner): the
-                    // drag goes on to where the button was let go.
-                    this.drag_to(ix, at, size, cx);
-                    if let Some(p) = this.viewer.panes.get_mut(ix) {
-                        p.end_drag();
-                    }
-                });
-            });
-        })
-    }
-
+impl crate::viewer::Viewer {
     /// Takes pane `ix`'s drag on to `(x, y)` in a window `window` in size. The
     /// picture, or a 360° or 180° view, follows the pointer from where the drag
     /// last was. Nothing without a drag.
-    fn drag_to(&mut self, ix: usize, (x, y): (f32, f32), window: (f32, f32), cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
+    fn drag_to(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        (x, y): (f32, f32),
+        window: (f32, f32),
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
         let Some((lx, ly)) = p.drag else { return };
         if (x, y) == (lx, ly) {
             return;
@@ -176,24 +147,31 @@ impl Rosier {
         }
         p.drag_from((x, y));
         if p.around.mode.is_some() {
-            self.turn_sphere(ix, x - lx, y - ly, cx);
+            self.turn_sphere(base, ix, x - lx, y - ly, cx);
             cx.notify();
             return;
         }
         p.pan_by(x - lx, y - ly);
-        self.update_detail(ix, cx);
-        self.mirror_view(ix, cx);
+        self.update_detail(base, ix, cx);
+        self.mirror_view(base, ix, cx);
         cx.notify();
     }
 
     /// Makes the picture follow the pointer that moved during a pan drag in
     /// pane `ix`. A move with the button up (let go outside the window) ends
     /// the drag.
-    fn pan_drag_moved(&mut self, ix: usize, ev: &MouseMoveEvent, window: (f32, f32), cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
+    fn pan_drag_moved(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        ev: &MouseMoveEvent,
+        window: (f32, f32),
+        cx: &mut Context<Rosier>,
+    ) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
         match (p.drag, ev.pressed_button) {
             (Some(_), Some(MouseButton::Left)) => {
-                self.drag_to(ix, (f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
+                self.drag_to(base, ix, (f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
             }
             (Some((lx, ly)), button) => {
                 // A move without the button ends the drag. Logged so a drag
@@ -217,6 +195,78 @@ impl Rosier {
         }
     }
 
+    /// Tells the panes not laid out yet how large they will be. What they show first is
+    /// decoded before the viewer is drawn, and picture in picture can show them without it.
+    pub(crate) fn foresee_panes(&mut self, base: &mut crate::app::Base, window: &Window) {
+        if self.panes.iter().any(|p| !p.laid_out) {
+            let (w, h, phys) = base.window.pane_size(pane::layout(self.split(), self.split_side), window);
+            for p in self.panes.iter_mut().filter(|p| !p.laid_out) {
+                p.foresee((w, h), phys);
+            }
+        }
+    }
+
+    /// Gives each pane its place in the window. Returns the columns and rows.
+    fn lay_panes_out(
+        &mut self,
+        base: &mut crate::app::Base,
+        window: &mut Window,
+        cx: &mut Context<Rosier>,
+    ) -> (usize, usize) {
+        let (cols, rows) = pane::layout(self.split(), self.split_side);
+        let (pane_w, pane_h, phys) = base.window.pane_size((cols, rows), window);
+        for ix in 0..self.panes.len() {
+            let (col, row) = (ix % cols, ix / cols);
+            self.place_pane(
+                &base.lib,
+                ix,
+                (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h),
+                phys,
+                window,
+                cx,
+            );
+        }
+        (cols, rows)
+    }
+}
+
+impl Rosier {
+    /// Listens to the whole window for a pan drag in pane `ix`. Element
+    /// listeners hear the pointer only while it is over the element, not over
+    /// the filmstrip or the controls on top of it.
+    fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        crate::ui::on_window(move |window| {
+            let moved = view.clone();
+            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
+                if phase != gpui::DispatchPhase::Bubble {
+                    return;
+                }
+                let size = window.viewport_size();
+                let size = (f32::from(size.width), f32::from(size.height));
+                let _ = moved.update(app, |this, cx| this.viewer.pan_drag_moved(&mut this.base, ix, ev, size, cx));
+            });
+            let released = view.clone();
+            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
+                if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                    return;
+                }
+                let size = window.viewport_size();
+                let size = (f32::from(size.width), f32::from(size.height));
+                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                let _ = released.update(app, |this, cx| {
+                    // The last moves may not have come before the
+                    // release (two of five on the Windows runner): the
+                    // drag goes on to where the button was let go.
+                    this.viewer.drag_to(&mut this.base, ix, at, size, cx);
+                    if let Some(p) = this.viewer.panes.get_mut(ix) {
+                        p.end_drag();
+                    }
+                });
+            });
+        })
+    }
+
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.viewer.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE))
@@ -227,7 +277,7 @@ impl Rosier {
         if self.viewer.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.share_settings(cx));
         }
-        let (cols, rows) = self.lay_panes_out(window, cx);
+        let (cols, rows) = self.viewer.lay_panes_out(&mut self.base, window, cx);
         // A slideshow in vertical scroll glides a little every frame.
         self.glide_with(window, cx);
         self.viewer.controls.shown = (0..self.viewer.panes.len()).any(|i| self.controls_visible(i));
@@ -259,28 +309,6 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// Tells the panes not laid out yet how large they will be. What they show first is
-    /// decoded before the viewer is drawn, and picture in picture can show them without it.
-    pub(crate) fn foresee_panes(&mut self, window: &Window) {
-        if self.viewer.panes.iter().any(|p| !p.laid_out) {
-            let (w, h, phys) = self.window.pane_size(pane::layout(self.viewer.split(), self.viewer.split_side), window);
-            for p in self.viewer.panes.iter_mut().filter(|p| !p.laid_out) {
-                p.foresee((w, h), phys);
-            }
-        }
-    }
-
-    /// Gives each pane its place in the window. Returns the columns and rows.
-    fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
-        let (cols, rows) = pane::layout(self.viewer.split(), self.viewer.split_side);
-        let (pane_w, pane_h, phys) = self.window.pane_size((cols, rows), window);
-        for ix in 0..self.viewer.panes.len() {
-            let (col, row) = (ix % cols, ix / cols);
-            self.place_pane(ix, (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h), phys, window, cx);
-        }
-        (cols, rows)
-    }
-
     /// What floats over the chosen pane `tix`, in the order it is drawn.
     ///
     /// That is the player bar and the filmstrip along its bottom while it shows
@@ -294,15 +322,15 @@ impl Rosier {
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
         if self.viewer.panes[tix].book.is_none() {
-            self.pictures.forget_page_thumbs(cx);
+            self.base.pictures.forget_page_thumbs(cx);
         }
         // The menu of one of its pages goes with it, as with the chosen pane.
         let gone = strip.is_none();
         self.shell.close_pane_menu_if(|ix, menu| menu == PaneMenu::Page && (gone || ix != tix));
         if strip.is_none() {
-            self.pictures.page_thumbs_mut().rest();
+            self.base.pictures.page_thumbs_mut().rest();
             self.viewer.let_go_of_strip();
-        } else if self.viewer.tick_strip(&self.lib, tix) {
+        } else if self.viewer.tick_strip(&self.base.lib, tix) {
             window.request_animation_frame();
         }
         let recent = if self.viewer.panes[tix].source.is_none() {
@@ -354,7 +382,7 @@ impl Rosier {
         }
 
         // Media, fitted and centered; a column of pages for vertical scroll.
-        let (layers, column) = self.pane_layers(ix, w, h);
+        let (layers, column) = self.viewer.pane_layers(&self.base, ix, w, h);
         // A video frame that waited for this one to be drawn goes up next.
         if let Some(generation) = pane.frame_to_put_up() {
             Self::show_waiting_frame_later(cx.entity().downgrade(), generation, cx);
@@ -370,7 +398,7 @@ impl Rosier {
             // Can't open it: why, and which file (or, still loading, that).
             root = root.child(
                 div().absolute().size_full().flex().items_center().justify_center().child(self.viewer.why_empty(
-                    &self.settings,
+                    &self.base.settings,
                     ix,
                     w,
                 )),
@@ -388,7 +416,7 @@ impl Rosier {
         } else if let Some(note) = self.viewer.note_over(ix) {
             root = root.child(note_label(note, w));
         }
-        if let Some(panel) = self.info_panel(ix, w, cx) {
+        if let Some(panel) = self.viewer.info_panel(&self.base, ix, w, cx) {
             root = root.child(panel);
         }
         if self.viewer.panes.len() == 1 && self.bar_visible(ix) {
@@ -406,9 +434,9 @@ impl Rosier {
             .id(("pane", ix))
             .group(group)
             // A file dropped on a pane plays there.
-            .on_drop(
-                cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), Some(ix), cx)),
-            )
+            .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
+                this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
+            }))
             .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
             .relative()
             .flex_none()
@@ -462,7 +490,7 @@ impl Rosier {
                 }
                 // What the fingers scrolled on the way into the pinch is not
                 // the start of a step to the next picture.
-                this.input.forget_scrolled();
+                this.base.input.forget_scrolled();
                 this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
             }))
             .on_mouse_down(
@@ -507,10 +535,10 @@ impl Rosier {
         if pane.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
             return None;
         }
-        let marked = self.viewer.view_bookmarked(&self.lib, ix);
+        let marked = self.viewer.view_bookmarked(&self.base.lib, ix);
         let rtl = pane.layout.is_some_and(|l| l.rtl);
         // In vertical scroll, the column's top corner.
-        let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
+        let (left, right, top) = match self.viewer.strip_visible(&self.base.lib, ix).filter(|_| column) {
             Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
             None => (
                 layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),

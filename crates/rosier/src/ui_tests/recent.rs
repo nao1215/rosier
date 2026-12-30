@@ -16,9 +16,10 @@ fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
     comic(&src.join("vol.cbz"), (0..4).map(|k| png(20, 30, k * 60)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let first = h.read(|r| {
-        let named =
-            |i: &EntryIx| r.lib.path(*i).unwrap().ends_with("p0.png") || r.lib.path(*i).unwrap().ends_with("vol.cbz");
-        r.lib.entries().numbers().filter(named).collect::<Vec<_>>()
+        let named = |i: &EntryIx| {
+            r.base.lib.path(*i).unwrap().ends_with("p0.png") || r.base.lib.path(*i).unwrap().ends_with("vol.cbz")
+        };
+        r.base.lib.entries().numbers().filter(named).collect::<Vec<_>>()
     });
     assert_eq!(first.len(), 11);
     for i in first {
@@ -93,7 +94,7 @@ fn the_row_is_clear_when_the_library_is_blurred(cx: &mut TestAppContext) {
     let fan = |r: &Rosier| r.viewer.recent().as_ref()?.fans.values().next().map(|f| f.image.clone());
     let clear = h.wait_for(fan).unwrap();
     h.update(|r, cx| {
-        r.settings.blur_thumbs = true;
+        r.base.settings.blur_thumbs = true;
         cx.notify();
     });
     let now = h.wait_for(|r| fan(r).filter(|f| f.id != clear.id)).expect("drawn from the others");
@@ -107,9 +108,9 @@ fn the_row_is_clear_when_the_library_is_blurred(cx: &mut TestAppContext) {
 #[gpui::test]
 fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-sweep");
-    h.update(|r, _| r.settings.blur_thumbs = true);
+    h.update(|r, _| r.base.settings.blur_thumbs = true);
     let files = h.read(|r| {
-        let at = |end: &str| r.lib.entries().named(end).unwrap();
+        let at = |end: &str| r.base.lib.entries().named(end).unwrap();
         [at("f3/p1.png"), at("vol.cbz")]
     });
     let (mut strips, mut rows) = (0, 0);
@@ -120,7 +121,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     r.set_split(1, cx);
                     r.open(file, cx);
                     r.set_split(panes, cx);
-                    r.settings.filmstrip_size = size;
+                    r.base.settings.filmstrip_size = size;
                     r.viewer.controls_mut().shown = true;
                     cx.notify();
                 });
@@ -131,11 +132,12 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     h.settle();
                 }
                 h.update(|r, cx| {
-                    r.pictures.grid().blurred_drawn.set(0);
+                    r.base.pictures.grid().blurred_drawn.set(0);
                     cx.notify();
                 });
                 h.settle();
-                let (blurred, row) = h.read(|r| (r.pictures.grid().blurred_drawn.get(), r.viewer.recent().is_some()));
+                let (blurred, row) =
+                    h.read(|r| (r.base.pictures.grid().blurred_drawn.get(), r.viewer.recent().is_some()));
                 assert_eq!(blurred, 0, "{file} in {panes} panes, filmstrip {size}");
                 strips += usize::from(h.read(|r| r.viewer.strip().slots > 0));
                 rows += usize::from(row);
@@ -238,7 +240,7 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
     }
     assert!(h.read(|r| r.menu_open() && r.viewer.loupe().is_none()));
     h.keys("escape");
-    assert!(h.read(|r| !r.menu_open() && r.screen == Screen::Split), "Esc closes the menu alone");
+    assert!(h.read(|r| !r.menu_open() && r.base.screen == Screen::Split), "Esc closes the menu alone");
     h.cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
     h.settle();
@@ -259,12 +261,12 @@ fn one_taken_off_stays_off(cx: &mut TestAppContext) {
 fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-counts");
     let newest = |h: &mut Harness| {
-        h.read(|r| r.lib.recent().next().unwrap().file_name().unwrap().to_string_lossy().into_owned())
+        h.read(|r| r.base.lib.recent().next().unwrap().file_name().unwrap().to_string_lossy().into_owned())
     };
     h.keys("1 escape");
     let last_of = |h: &mut Harness, folder: &str| {
         let end = Path::new(folder).join("p2.png");
-        h.read(|r| r.lib.entries().numbers().find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
+        h.read(|r| r.base.lib.entries().numbers().find(|&i| r.base.lib.path(i).unwrap().ends_with(&end)).unwrap())
     };
     let i = last_of(&mut h, "f3");
     h.update(|r, cx| r.open(i, cx));
@@ -280,7 +282,7 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
         r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert!(h.read(|r| r.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
+    assert!(h.read(|r| r.base.lib.path(r.viewer.panes()[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
     assert_eq!(newest(&mut h), "f6", "the slideshow went on by itself");
     h.keys("ctrl-shift-n escape");
     let i = last_of(&mut h, "f1");
@@ -295,16 +297,16 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
 fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-away");
     let before = row(&mut h);
-    let dir = h.read(|r| r.lib.sources()[0].path.join("f8"));
+    let dir = h.read(|r| r.base.lib.sources()[0].path.join("f8"));
     let away = h._dir.0.join("away");
-    let count = h.read(|r| r.lib.entries().len());
+    let count = h.read(|r| r.base.lib.entries().len());
     std::fs::rename(&dir, &away).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() < count).then_some(())).is_some());
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() < count).then_some(())).is_some());
     assert!(!row(&mut h).contains(&"f8".to_string()));
     std::fs::rename(&away, &dir).unwrap();
-    h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries().len() == count).then_some(())).is_some());
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == count).then_some(())).is_some());
     assert_eq!(row(&mut h), before);
 }
 
@@ -314,7 +316,7 @@ fn one_that_was_away_comes_back_to_its_place(cx: &mut TestAppContext) {
 fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-flip");
     // Clear in the viewer, with the library's thumbnails blurred too.
-    h.update(|r, _| r.settings.blur_thumbs = true);
+    h.update(|r, _| r.base.settings.blur_thumbs = true);
     hover(&mut h, item(1));
     assert!(h.read(|r| r.browser.pointed().play.is_none()));
     hover(&mut h, item(0));
@@ -323,7 +325,9 @@ fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     assert!(h.wait_for(flips).is_some());
     h.update(|r, cx| r.tick(cx));
     assert!(h.read(|r| r.browser.pointed().play.is_some()), "the clock leaves it on");
-    let page = h.read(|r| r.tile_frame(r.browser.pointed().play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
+    let page = h.read(|r| {
+        r.browser.tile_frame(&r.base, r.browser.pointed().play.as_ref().unwrap().entry).map(|p| p.size(0).height.0)
+    });
     assert!(page.is_some_and(|p| p >= 78), "{page:?} pixels high");
     hover(&mut h, item(1));
     assert!(h.read(|r| r.browser.pointed().play.is_none()));
@@ -341,10 +345,10 @@ fn no_row_without_room_or_history(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(1280.0), px(800.0)));
     h.settle();
     assert!(h.read(|r| r.viewer.recent().is_some()));
-    let id = h.read(|r| r.lib.sources()[0].id);
+    let id = h.read(|r| r.base.lib.sources()[0].id);
     h.update(|r, cx| r.remove_source(id, cx));
-    assert!(h.wait_for(|r| r.lib.entries().is_empty().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.lib.recent().count(), r.viewer.recent().is_none())), (0, true));
+    assert!(h.wait_for(|r| r.base.lib.entries().is_empty().then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.base.lib.recent().count(), r.viewer.recent().is_none())), (0, true));
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
     assert!(crate::db::recent(&conn).unwrap().is_empty());
 }

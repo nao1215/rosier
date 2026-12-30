@@ -5,13 +5,14 @@
 //! ready. The one before stays, so turned off nothing has changed. Those decoded
 //! ahead are made next, so that a page turned to is sharp from the start.
 
+use crate::library::Library;
 use crate::prefs::Settings;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use gpui::{Context, ImageId, RenderImage};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::jobs;
 use crate::render_images::{drop_images, to_render_image};
 use rosier_media::media::Entry;
@@ -103,21 +104,11 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
-    /// The sharp picture for `image` in pane `ix`, or `image` itself.
-    pub(crate) fn crisp<'a>(&'a self, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
-        let p = &self.viewer.panes[ix];
-        // Enlarged by hand, the pixels show as they are.
-        if p.enlarged() || !self.viewer.sharp_on(&self.settings, ix) {
-            return image;
-        }
-        p.crisps.iter().find(|c| c.of == image.id).and_then(|c| c.image.as_ref()).unwrap_or(image)
-    }
-
+impl crate::viewer::Viewer {
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
-    fn crisp_wants(&self, ix: usize) -> Vec<Want> {
-        let p = &self.viewer.panes[ix];
-        let (lines, on) = (self.viewer.reads_pages(ix), self.viewer.sharp_on(&self.settings, ix));
+    fn crisp_wants(&self, lib: &Library, settings: &Settings, ix: usize) -> Vec<Want> {
+        let p = &self.panes[ix];
+        let (lines, on) = (self.reads_pages(ix), self.sharp_on(settings, ix));
         let (_, _, pane_w, _) = p.rect;
         if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
             return Vec::new();
@@ -141,21 +132,21 @@ impl Rosier {
                 again: again.filter(|_| roomy),
             })
         };
-        if let Some((_, visible)) = self.strip_pages(ix) {
+        if let Some((_, visible)) = self.strip_pages(lib, ix) {
             // As wide as they are drawn now, and as many again further down.
             let visible: Vec<(usize, bool)> = visible.into_iter().map(|(_, k)| (k, false)).collect();
             let below = visible.last().map_or(0, |v| v.0 + 1);
             let further = (below..below + visible.len().max(2)).map(|k| (k, true));
-            let Some((_, _, _, pw)) = self.strip_rows(ix) else { return Vec::new() };
+            let Some((_, _, _, pw)) = self.strip_rows(lib, ix) else { return Vec::new() };
             return visible
                 .iter()
                 .copied()
                 .chain(further)
                 .filter_map(|(k, ahead)| {
-                    let entry = self.viewer.strip_entry(&self.lib, ix, k)?;
+                    let entry = self.strip_entry(lib, ix, k)?;
                     let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
-                    let w = self.viewer.strip_width(ix, k, pw);
-                    let size = (w * px, self.viewer.strip_height(&self.lib, ix, k, w) * px);
+                    let w = self.strip_width(ix, k, pw);
+                    let size = (w * px, self.strip_height(lib, ix, k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
                 })
                 .collect();
@@ -169,32 +160,62 @@ impl Rosier {
         if let Some(frame) = p.frame.as_ref().filter(|_| !p.partial) {
             // The picture before stays while the next is read, whose file is
             // another one.
-            let again = match self.viewer.book_view(&self.lib, ix) {
+            let again = match self.book_view(lib, ix) {
                 _ if p.shown_gen != p.generation => None,
-                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.viewer.crops(&self.lib, ix) }),
-                None => p.current().and_then(|i| self.lib.entries().get(i)).cloned().map(Again::Picture),
+                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crops(lib, ix) }),
+                None => p.current().and_then(|i| lib.entries().get(i)).cloned().map(Again::Picture),
             };
             wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
         }
         // Those decoded ahead come fitted. In a view that is kept, or at their
         // own size, how large each will be is not known yet.
         if !p.lock_view && p.fit != crate::pane::Fit::Actual {
-            let again = |r: &crate::pane::Ready| self.lib.entries().get(r.entry?).cloned().map(Again::Picture);
+            let again = |r: &crate::pane::Ready| lib.entries().get(r.entry?).cloned().map(Again::Picture);
             let views = p.book_ready.iter().map(|(_, r)| (r, None));
             let ahead = views.chain(p.ready.iter().rev().map(|r| (r, again(r)))).filter(|(r, _)| !r.partial);
             wants.extend(ahead.filter_map(|(r, again)| want(&r.image, r.full, drawn(&r.image, 1.0), true, again)));
         }
         wants
     }
+}
+
+impl crate::app::Base {
+    /// Turns the sharp enlarging of photos, or of the pages of books, on or off.
+    pub(crate) fn toggle_sharp(&mut self, pages: bool, cx: &mut Context<Rosier>) {
+        let on = if pages { &mut self.settings.sharp_books } else { &mut self.settings.sharp_photos };
+        *on ^= true;
+        cx.notify();
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Whether pane `ix` shows the pages of a book, or a folder in book view.
+    /// Any other picture counts as a photo.
+    pub(crate) fn reads_pages(&self, ix: usize) -> bool {
+        self.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// The sharp picture for `image` in pane `ix`, or `image` itself.
+    pub(crate) fn crisp<'a>(&'a self, base: &Base, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
+        let p = &self.panes[ix];
+        // Enlarged by hand, the pixels show as they are.
+        if p.enlarged() || !self.sharp_on(&base.settings, ix) {
+            return image;
+        }
+        p.crisps.iter().find(|c| c.of == image.id).and_then(|c| c.image.as_ref()).unwrap_or(image)
+    }
 
     /// Makes the next picture that is to be sharp, one at a time, and lets go of
     /// those no longer shown.
-    pub(crate) fn refresh_crisps(&mut self, cx: &mut Context<Self>) {
-        let focused = self.viewer.focused;
-        let order = std::iter::once(focused).chain((0..self.viewer.panes.len()).filter(|&k| k != focused));
-        let order = order.filter(|&ix| ix < self.viewer.panes.len());
-        let mut wants: Vec<(usize, Want)> =
-            order.flat_map(|ix| self.crisp_wants(ix).into_iter().map(move |w| (ix, w))).collect();
+    pub(crate) fn refresh_crisps(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let focused = self.focused;
+        let order = std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused));
+        let order = order.filter(|&ix| ix < self.panes.len());
+        let mut wants: Vec<(usize, Want)> = order
+            .flat_map(|ix| self.crisp_wants(&base.lib, &base.settings, ix).into_iter().map(move |w| (ix, w)))
+            .collect();
         // What is on screen in any pane before what is ahead in another.
         wants.sort_by_key(|(_, w)| w.ahead);
         let pixels_of = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1);
@@ -209,20 +230,20 @@ impl Rosier {
                 || p.fade_from.as_ref().is_some_and(|f| f.0.id == of);
             shown && !wanted.contains(&of)
         };
-        let kept = self.viewer.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
+        let kept = self.panes.iter().flat_map(|p| p.crisps.iter().filter(|c| leaving(p, c.of)));
         let mut pixels: u64 = kept.map(|c| pixels_of(c.size)).sum();
         wants.retain(|(_, w)| {
             // The one there, until another takes its place.
-            let there = self.viewer.panes.iter().flat_map(|p| &p.crisps).filter(|c| c.of == w.of.id);
+            let there = self.panes.iter().flat_map(|p| &p.crisps).filter(|c| c.of == w.of.id);
             let more = there.map(|c| pixels_of(c.size)).fold(pixels_of(w.size), u64::max);
             let fits = pixels + more <= MOST;
             pixels += if fits { more } else { 0 };
             fits
         });
         let mut again = false;
-        for ix in 0..self.viewer.panes.len() {
-            let on = self.viewer.sharp_on(&self.settings, ix);
-            let p = &mut self.viewer.panes[ix];
+        for ix in 0..self.panes.len() {
+            let on = self.sharp_on(&base.settings, ix);
+            let p = &mut self.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();
             let gone = p.drop_crisps(|c| {
@@ -237,7 +258,7 @@ impl Rosier {
             let view = cx.entity();
             cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
         }
-        if let Some(making) = &self.viewer.crisping {
+        if let Some(making) = &self.crisping {
             // At another size it is made anew, not first at the one before.
             if !wants.iter().any(|(_, w)| does_for((making.of, making.size, making.lines), w)) {
                 making.stop.store(true, Relaxed);
@@ -246,11 +267,11 @@ impl Rosier {
         }
         let next = wants
             .into_iter()
-            .find(|(ix, w)| !self.viewer.panes[*ix].crisps.iter().any(|c| does_for((c.of, c.size, c.lines), w)));
+            .find(|(ix, w)| !self.panes[*ix].crisps.iter().any(|c| does_for((c.of, c.size, c.lines), w)));
         let Some((_, want)) = next else { return };
         let stop = Arc::new(AtomicBool::new(false));
-        self.viewer.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
-        let gate = self.gate_once("crisp");
+        self.crisping = Some(Making { of: want.of.id, size: want.size, lines: want.lines, stop: stop.clone() });
+        let gate = base.gate_once("crisp");
         jobs::run(
             cx,
             gate.hold(async move {
@@ -282,20 +303,5 @@ impl Rosier {
                 cx.notify();
             },
         );
-    }
-
-    /// Turns the sharp enlarging of photos, or of the pages of books, on or off.
-    pub(crate) fn toggle_sharp(&mut self, pages: bool, cx: &mut Context<Self>) {
-        let on = if pages { &mut self.settings.sharp_books } else { &mut self.settings.sharp_photos };
-        *on ^= true;
-        cx.notify();
-    }
-}
-
-impl crate::viewer::Viewer {
-    /// Whether pane `ix` shows the pages of a book, or a folder in book view.
-    /// Any other picture counts as a photo.
-    pub(crate) fn reads_pages(&self, ix: usize) -> bool {
-        self.panes.get(ix).is_some_and(|p| p.book.is_some() || p.layout.is_some())
     }
 }

@@ -16,7 +16,7 @@ pub(super) struct Open {
 
 pub(super) fn open(cx: &mut TestAppContext) -> Open {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.set_board_apart(true, cx));
     of(h, cx)
 }
@@ -28,7 +28,8 @@ pub(super) fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
 
 pub(super) fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
     let Some(window) = h.wait_for(|r| r.boards.window()) else {
-        let state = |r: &Rosier| (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.is_locked(), r.screen);
+        let state =
+            |r: &Rosier| (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.is_locked(), r.base.screen);
         panic!("the board does not open: {:?}", h.read(state));
     };
     let view = window.root(cx).unwrap();
@@ -54,7 +55,7 @@ impl Open {
     }
 
     pub(super) fn put(&mut self, names: &[&str]) {
-        let dir = self.h.read(|r| r.lib.sources()[0].path.clone());
+        let dir = self.h.read(|r| r.base.lib.sources()[0].path.clone());
         let sources: Vec<Source> = names.iter().map(|n| Source { path: dir.join(n), page: None }).collect();
         let n = self.items().len() + names.len();
         self.h.update(|r, cx| r.put_on_board(sources, cx));
@@ -300,14 +301,14 @@ fn a_sticky_note_grows_and_hides(cx: &mut TestAppContext) {
 fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     put_pages(&mut b, "long.cbz", &[0, 2]);
-    assert!(b.h.wait_for(|r| r.boards.board_book(&r.lib, &r.settings, 1)).is_some());
+    assert!(b.h.wait_for(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1)).is_some());
     let page = |b: &mut Open| b.items()[0].source.as_ref().unwrap().page.unwrap();
     let at = b.at(1);
     b.board.simulate_mouse_move(at, None, Modifiers::none());
     b.settle();
     b.draw();
     // It is read to the left, as comics are at first.
-    let (n, pages, rtl) = b.h.read(|r| r.boards.board_book(&r.lib, &r.settings, 1).unwrap());
+    let (n, pages, rtl) = b.h.read(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1).unwrap());
     assert_eq!((n, pages), (0, 30));
     let on = if rtl { "board-page-left-1" } else { "board-page-right-1" };
     let press = |b: &mut Open, name: &str| {
@@ -333,8 +334,8 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
     );
     b.keys("ctrl-z");
     assert_eq!(page(&mut b), 0);
-    let tile = b.h.read(|r| r.lib.find(&r.boards.board().item(1).unwrap().source.as_ref().unwrap().path).unwrap());
-    assert!(b.h.wait_for(|r| r.boards.board_book(&r.lib, &r.settings, 1)).is_some());
+    let tile = b.h.read(|r| r.base.lib.find(&r.boards.board().item(1).unwrap().source.as_ref().unwrap().path).unwrap());
+    assert!(b.h.wait_for(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1)).is_some());
     b.h.update(|r, cx| r.turn_on_board(1, true, cx));
     assert_eq!(page(&mut b), 1);
     assert!(b.h.read(|r| r.tile_on_board(tile)), "it is there at another page");
@@ -343,7 +344,7 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
 /// The library with the board beside it.
 pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
     h.keys("g");
     h.settle();
     assert!(h.read(|r| r.boards.dock().is_some() && r.boards.window().is_none()));
@@ -353,7 +354,7 @@ pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
 /// Tiles that show pictures, which not all of the library do.
 pub(super) fn pictures_shown(h: &mut Harness) -> Vec<EntryIx> {
     h.read(|r| {
-        let of = |n: &str| r.lib.find(&r.lib.sources()[0].path.join(n)).unwrap();
+        let of = |n: &str| r.base.lib.find(&r.base.lib.sources()[0].path.join(n)).unwrap();
         ["pngs/shot_0.png", "pngs/shot_1.png", "pngs/shot_2.png"].map(of).to_vec()
     })
 }
@@ -387,7 +388,7 @@ fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
     h.settle();
     let at = middle("board-item-1");
     assert!(close(f32::from(at.x), f32::from(to.x)) && close(f32::from(at.y), f32::from(to.y)), "{at:?} {to:?}");
-    assert!(h.read(|r| r.tile_on_board(tiles[0]) && r.screen == Screen::Browse));
+    assert!(h.read(|r| r.tile_on_board(tiles[0]) && r.base.screen == Screen::Browse));
     // The next one leaves it where it is.
     let from = middle(&format!("tile-{}", tiles[1]));
     drag_in(&mut h, from, on_plane(260.0, 300.0));
@@ -397,13 +398,13 @@ fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
     // On another tile it is let go of for nothing.
     let (one, other) = (middle(&format!("tile-{}", tiles[2])), middle(&format!("tile-{}", tiles[0])));
     drag_in(&mut h, one, other);
-    assert!(h.read(|r| r.boards.board().items().len() == 2 && r.screen == Screen::Browse));
+    assert!(h.read(|r| r.boards.board().items().len() == 2 && r.base.screen == Screen::Browse));
     drag_in(&mut h, one, one + point(px(5.0), px(2.0)));
-    assert!(h.read(|r| r.screen == Screen::Split), "it slipped, and is opened");
+    assert!(h.read(|r| r.base.screen == Screen::Split), "it slipped, and is opened");
     // The board waits in the library.
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Browse && r.boards.dock().is_some()));
+    assert!(h.read(|r| r.base.screen == Screen::Browse && r.boards.dock().is_some()));
     assert_eq!(middle("board-item-1"), at);
 }
 
@@ -427,7 +428,7 @@ fn the_board_beside_the_library_has_its_own_keys(cx: &mut TestAppContext) {
     let state =
         |r: &Rosier| (r.boards.board().items()[1].note.clone(), r.boards.dock().is_some(), r.viewer.pip().is_some());
     assert_eq!(h.read(state), ("f p g 1".to_string(), true, false));
-    let favorites = |r: &Rosier| r.lib.favorite_entries().len();
+    let favorites = |r: &Rosier| r.base.lib.favorite_entries().len();
     h.keys("f z z delete");
     assert_eq!((h.read(favorites), h.read(|r| r.boards.board().items().len())), (0, 1));
     h.keys("ctrl-z");
@@ -464,14 +465,14 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
     assert_eq!(b.h.read(kept), was);
     // A tile let go of over that window goes there.
     let (path, place) =
-        b.h.read(|r| (vec![r.lib.sources()[0].path.join("pngs/shot_1.png")], r.boards.place().unwrap()));
+        b.h.read(|r| (vec![r.base.lib.sources()[0].path.join("pngs/shot_1.png")], r.boards.place().unwrap()));
     let main = gpui::Bounds { origin: place.origin - point(px(2000.0), px(0.0)), size: place.size };
     b.h.update(|r, cx| {
         // The windows of the tests have twice the scale, which counts on Windows alone.
         r.boards.put_window(Some(place), None);
         r.boards.drag(path, None);
         assert!(!r.tile_let_go_of(point(px(-900.0), px(0.0)), main, cx));
-        r.tile_dragged(point(px(2200.0), px(242.0)), main, cx);
+        r.boards.tile_dragged(&mut r.base, point(px(2200.0), px(242.0)), main, cx);
         assert_eq!(r.boards.over(), Some((200.0, 242.0)));
         assert!(r.tile_let_go_of(point(px(2200.0), px(242.0)), main, cx));
         assert!(r.boards.over().is_none() && r.boards.dragged().is_none());
@@ -485,19 +486,24 @@ fn the_board_moves_apart_and_back(cx: &mut TestAppContext) {
         let was = (r.boards.place(), r.boards.desk_scale());
         r.boards.put_window(Some(two), Some(2.0));
         r.boards.drag(Vec::new(), None);
-        r.tile_dragged(point(px(4400.0), px(484.0)), gpui::Bounds { origin: main.origin, size: place.size }, cx);
+        r.boards.tile_dragged(
+            &mut r.base,
+            point(px(4400.0), px(484.0)),
+            gpui::Bounds { origin: main.origin, size: place.size },
+            cx,
+        );
         assert_eq!(r.boards.over(), Some((200.0, 242.0)));
         r.boards.put_window(was.0, was.1);
         r.boards.drop_dragged_tiles();
     });
     // Behind the main window the board gets nothing that is let go of over both.
     b.h.update(|r, cx| {
-        let path = r.lib.sources()[0].path.join("pngs/shot_2.png");
+        let path = r.base.lib.sources()[0].path.join("pngs/shot_2.png");
         r.boards.put_window(r.boards.place(), None);
         r.boards.pin(false);
         r.boards.drag(vec![path], None);
         assert!(!r.tile_let_go_of(point(px(200.0), px(242.0)), place, cx));
-        r.tile_dragged(point(px(200.0), px(242.0)), place, cx);
+        r.boards.tile_dragged(&mut r.base, point(px(200.0), px(242.0)), place, cx);
         assert!(r.boards.over().is_none());
         r.boards.pin(true);
         r.boards.let_go();
@@ -624,30 +630,30 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
     assert!(kept.starts_with(b.h.read(|r| r.boards.folder().unwrap())), "{kept:?}");
     b.keys("ctrl-z");
     // The same from a pane that only looks at it.
-    b.h.update(|r, cx| r.dropped(&[outside.join("a.png")], None, cx));
+    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, &[outside.join("a.png")], None, cx));
     assert!(b.h.wait_frame(0));
     b.h.keys("shift-g");
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, kept);
     b.h.update(|r, cx| r.on_board(|b| b.board_mut().empty(), cx));
     // Its folder is in the library now.
-    b.h.update(|r, cx| r.dropped(std::slice::from_ref(&outside), None, cx));
-    assert!(b.h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
+    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&outside), None, cx));
+    assert!(b.h.wait_for(|r| (r.base.lib.sources().len() == 2 && !r.base.ingest.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: outside.join("a.png"), page: None }], cx));
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     let was = b.items();
     let gone = b.h.update(|r, cx| {
-        let at = r.lib.sources().iter().position(|s| s.path == outside).unwrap();
-        let gone = r.lib.sources_mut().remove(at);
+        let at = r.base.lib.sources().iter().position(|s| s.path == outside).unwrap();
+        let gone = r.base.lib.sources_mut().remove(at);
         cx.notify();
         gone
     });
     b.settle();
-    let off = |r: &Rosier| r.kept_off_board(&Source { path: outside.join("a.png"), page: None });
+    let off = |r: &Rosier| r.boards.kept_off_board(&r.base, &Source { path: outside.join("a.png"), page: None });
     assert_eq!(b.h.read(off), Some("board.outside"));
     assert!(b.h.read(|r| r.boards.pictures().is_empty()));
     b.h.update(|r, cx| {
-        r.lib.sources_mut().push(gone);
+        r.base.lib.sources_mut().push(gone);
         cx.notify();
     });
     b.settle();
@@ -660,7 +666,7 @@ fn a_picture_from_elsewhere_is_copied(cx: &mut TestAppContext) {
 fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let names = ["trip/img_0.jpg", "trip/img_1.jpg", "trip/img_2.jpg"];
-    let last = b.h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_4.jpg")).unwrap());
+    let last = b.h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_4.jpg")).unwrap());
     b.h.update(|r, cx| r.play_in_pane(0, last, cx));
     assert!(b.h.wait_frame(0));
     b.put(&names);
@@ -668,7 +674,8 @@ fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
     let (items, view) = (b.items(), b.h.read(|r| r.boards.board().view));
     b.click("board-panes");
     let shown = |r: &Rosier| {
-        let name = |p: &crate::pane::Pane| Some(r.lib.path(p.current()?)?.file_name()?.to_string_lossy().into_owned());
+        let name =
+            |p: &crate::pane::Pane| Some(r.base.lib.path(p.current()?)?.file_name()?.to_string_lossy().into_owned());
         r.viewer.panes().iter().map(name).collect::<Vec<_>>()
     };
     let want = [Some("img_0.jpg"), Some("img_1.jpg"), Some("img_2.jpg"), None].map(|n| n.map(str::to_string));
@@ -676,7 +683,7 @@ fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.back_from_board(cx));
     b.settle();
     assert_eq!(b.h.read(shown), [Some("img_4.jpg".to_string())]);
-    assert!(b.h.read(|r| r.screen == Screen::Split && r.boards.before().is_none()));
+    assert!(b.h.read(|r| r.base.screen == Screen::Split && r.boards.before().is_none()));
     assert_eq!((b.items(), b.h.read(|r| (r.boards.board().view, r.boards.picked().len()))), (items, (view, 3)));
 }
 
@@ -685,11 +692,11 @@ fn picked_pictures_open_in_the_panes_and_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     let mut b = open(cx);
-    let book = b.h.read(|r| r.lib.sources()[0].path.join("pages.cbz"));
+    let book = b.h.read(|r| r.base.lib.sources()[0].path.join("pages.cbz"));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
-    b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&book).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     let page = |page| Source { path: book.clone(), page: Some(page) };
     b.h.update(|r, cx| r.put_on_board([12, 13, 27].map(page).to_vec(), cx));
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 3).then_some(())).is_some());
@@ -699,7 +706,7 @@ fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     b.h.update(|r, _| r.boards.pick(HashSet::from([3])));
     b.keys("p");
     let shown = |b: &mut Open| {
-        b.h.read(|r| r.viewer.sources_of_pane(&r.lib, 0)).iter().filter_map(|s| s.page).collect::<Vec<_>>()
+        b.h.read(|r| r.viewer.sources_of_pane(&r.base.lib, 0)).iter().filter_map(|s| s.page).collect::<Vec<_>>()
     };
     for _ in 0..200 {
         b.h.update(|r, cx| r.tick(cx));
@@ -737,7 +744,7 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     assert!(b.items().is_empty());
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
     b.h.settle();
-    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     let kept = || conn.query_row("SELECT COUNT(*) FROM board_item", [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(kept(), 1);
     b.h.keys("ctrl-shift-n");
@@ -748,8 +755,8 @@ fn private_mode_has_a_board_of_its_own(cx: &mut TestAppContext) {
     picture(&secret.join("s.png"), 20, 20, 1);
     let secret = secret.canonicalize().unwrap();
     b.h.keys("ctrl-shift-n");
-    b.h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&secret.join("s.png")).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&secret), None, cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&secret.join("s.png")).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.keys("ctrl-shift-n");
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: secret.join("s.png"), page: None }], cx));
     b.settle();
@@ -766,7 +773,7 @@ fn boards_are_switched_deleted_and_brought_back(cx: &mut TestAppContext) {
     b.click("board-new");
     assert!(b.items().is_empty());
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
-    b.h.update(|r, cx| r.rename_board("  Owls ", cx));
+    b.h.update(|r, cx| r.boards.rename_board(&mut r.base, "  Owls ", cx));
     b.h.update(|r, cx| r.show_board(first, cx));
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
     let names = |r: &Rosier| r.boards.list().iter().map(|b| b.name.clone()).collect::<Vec<_>>();
@@ -797,7 +804,7 @@ fn a_missing_file_leaves_its_place(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Missing)).then_some(())).is_some());
     assert_eq!(b.items(), items);
     picture(&file, 41, 30, 9);
-    b.h.update(|r, cx| r.look_after_board(cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Another)).then_some(())).is_some());
     std::fs::remove_file(&file).unwrap();
     b.h.update(|r, cx| {
@@ -821,7 +828,7 @@ fn a_file_is_chosen_while_the_board_moves(cx: &mut TestAppContext) {
     let shows = |r: &Rosier| r.boards.pictures().get(&1).map(|p| p.shows);
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Picture)).then_some(())).is_some());
     std::fs::rename(&file, &away).unwrap();
-    b.h.update(|r, cx| r.look_after_board(cx));
+    b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
     assert!(b.h.wait_for(|r| (shows(r) == Some(Shows::Missing)).then_some(())).is_some());
     b.click("board-find-1");
     let Open { mut h, view, board } = b;
@@ -849,7 +856,7 @@ fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::bounded::<()>(1);
     b.h.update(|r, cx| {
         let turn = r.boards.turn();
-        r.test_gates.insert("board file", gate);
+        r.base.test_gates.insert("board file", gate);
         r.board_file_found((1, turn), &first, cx);
         r.board_file_found((1, turn), &last, cx);
     });
@@ -860,7 +867,7 @@ fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     b.h.update(|r, cx| {
         let turn = r.boards.turn();
         r.board_file_found((1, turn), &first, cx);
-        r.test_gates.insert("board file", gate);
+        r.base.test_gates.insert("board file", gate);
         r.board_file_found((1, turn), &file, cx);
     });
     drop(open);
@@ -880,23 +887,23 @@ fn a_name_given_in_private_mode_is_on_no_board(cx: &mut TestAppContext) {
     let (old, new) = (out.join("a.png"), out.join("secret.png"));
     picture(&old, 40, 30, 1);
     b.h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: old.clone(), page: None }], cx));
     let of = |r: &Rosier| r.boards.board().item(1).and_then(|i| i.source.as_ref()).map(|s| s.path.clone());
     assert_eq!(b.h.wait_for(of), Some(old.clone()));
     b.h.update(|r, cx| {
-        let id = r.lib.sources().iter().find(|s| s.path == out).unwrap().id;
+        let id = r.base.lib.sources().iter().find(|s| s.path == out).unwrap().id;
         r.remove_source(id, cx);
     });
-    assert!(b.h.wait_for(|r| (!r.ingest.is_reading() && r.lib.find(&old).is_none()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading() && r.base.lib.find(&old).is_none()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.toggle_private(cx);
-        r.dropped(std::slice::from_ref(&out), None, cx);
+        r.viewer.dropped(&mut r.base, std::slice::from_ref(&out), None, cx);
     });
-    assert!(b.h.wait_for(|r| r.lib.find(&old).filter(|_| !r.ingest.is_reading())).is_some());
+    assert!(b.h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     std::fs::rename(&old, &new).unwrap();
-    b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&new).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&new).filter(|_| !r.base.ingest.is_reading())).is_some());
     b.h.update(|r, cx| r.toggle_private(cx));
     assert_eq!(b.h.wait_for(of), Some(old));
 }
@@ -980,7 +987,7 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
                 5 => {
                     let k = next(8);
                     done.push(format!("put {k}"));
-                    let path = b.h.read(|r| r.lib.sources()[0].path.join(format!("trip/img_{k}.jpg")));
+                    let path = b.h.read(|r| r.base.lib.sources()[0].path.join(format!("trip/img_{k}.jpg")));
                     b.h.update(|r, cx| r.put_on_board(vec![Source { path, page: None }], cx));
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -1003,13 +1010,13 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
         b.keys("escape");
         b.keys("escape");
         // As the file says it now.
-        let saved = b.h.read(|r| r.saver.saved());
+        let saved = b.h.read(|r| r.base.saver.saved());
         let deadline = Instant::now() + Duration::from_secs(20);
         while saved.try_recv().is_err() {
             assert!(Instant::now() < deadline, "it is never saved");
             b.settle();
         }
-        let conn = crate::db::open(&b.h.read(|r| r.saver.db_path().clone())).unwrap();
+        let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
         let id = b.h.read(|r| r.boards.current().unwrap());
         let kept = crate::db::boards::load(&conn, id).unwrap().unwrap();
         assert_eq!(kept.items(), b.items(), "{done:?}");
@@ -1021,21 +1028,23 @@ fn any_run_of_presses_leaves_the_board_sound(cx: &mut TestAppContext) {
 
 /// Puts more pictures in the library, `trip/img_6.jpg` to `img_9.jpg` and `other.png`.
 pub(super) fn more(b: &mut Open) {
-    let dir = b.h.read(|r| r.lib.sources()[0].path.clone());
+    let dir = b.h.read(|r| r.base.lib.sources()[0].path.clone());
     for k in 6..10u8 {
         picture(&dir.join(format!("trip/img_{k}.jpg")), 60, 48, k * 20);
     }
     picture(&dir.join("other.png"), 50, 40, 7);
-    b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&dir.join("other.png")).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(
+        b.h.wait_for(|r| r.base.lib.find(&dir.join("other.png")).filter(|_| !r.base.ingest.is_reading())).is_some()
+    );
 }
 
 pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
-    let book = b.h.read(|r| r.lib.sources()[0].path.join(name));
+    let book = b.h.read(|r| r.base.lib.sources()[0].path.join(name));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
     rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
-    b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&book).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     let sources: Vec<Source> = pages.iter().map(|&p| Source { path: book.clone(), page: Some(p) }).collect();
     let n = b.items().len() + pages.len();
     b.h.update(|r, cx| r.put_on_board(sources, cx));
@@ -1050,7 +1059,7 @@ fn in_panes(r: &Rosier) -> Vec<Vec<String>> {
         let name = s.path.file_name().unwrap().to_string_lossy();
         s.page.map_or(name.to_string(), |p| format!("{name}#{p}"))
     };
-    (0..r.viewer.panes().len()).map(|ix| r.viewer.sources_of_pane(&r.lib, ix).iter().map(name).collect()).collect()
+    (0..r.viewer.panes().len()).map(|ix| r.viewer.sources_of_pane(&r.base.lib, ix).iter().map(name).collect()).collect()
 }
 
 fn wait_panes(b: &mut Open, want: &[&[&str]]) {
@@ -1066,7 +1075,7 @@ fn wait_panes(b: &mut Open, want: &[&[&str]]) {
 }
 
 fn play(b: &mut Open, ix: usize, name: &str) {
-    let i = b.h.read(|r| r.lib.find(&r.lib.sources()[0].path.join(name)).unwrap());
+    let i = b.h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join(name)).unwrap());
     b.h.update(|r, cx| r.play_in_pane(ix, i, cx));
     b.settle();
 }
@@ -1083,10 +1092,10 @@ fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.go_to_page(0, 11, cx));
     wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
     b.h.update(|r, cx| {
-        r.note_book_pages(super::super::app::now_secs());
+        r.viewer.note_book_pages(&mut r.base, super::super::app::now_secs());
         r.toggle_skip(0, 20, cx);
     });
-    let place = |r: &Rosier| r.lib.resume_page(r.lib.find(&book).unwrap());
+    let place = |r: &Rosier| r.base.lib.resume_page(r.base.lib.find(&book).unwrap());
     let was = b.h.read(place);
     assert!(was.is_some());
     for picks in [[1, 2, 3], [3, 1, 2]] {
@@ -1094,7 +1103,7 @@ fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
         b.click("board-panes");
         wait_panes(&mut b, &[&["long.cbz#7"], &["long.cbz#8"], &["long.cbz#20"], &[]]);
         b.h.update(|r, cx| {
-            r.note_book_pages(super::super::app::now_secs());
+            r.viewer.note_book_pages(&mut r.base, super::super::app::now_secs());
             r.tick(cx);
         });
         assert_eq!(b.h.read(place), was, "comparing is not reading");
@@ -1189,7 +1198,7 @@ fn a_private_comparison_leaves_nothing(cx: &mut TestAppContext) {
     b.settle();
     wait_panes(&mut b, &[&["img_3.jpg"]]);
     b.h.update(|r, _| r.save_session());
-    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.saver.db_path())).unwrap());
+    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
     assert!(!file.contains("img_4") && !file.contains("img_5"), "{file}");
 }
 
@@ -1253,7 +1262,7 @@ fn a_drop_stays_with_its_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     let first = b.h.read(|r| r.boards.current().unwrap());
-    let dir = b.h.read(|r| r.lib.sources()[0].path.clone());
+    let dir = b.h.read(|r| r.base.lib.sources()[0].path.clone());
     let new = (1..6).map(|k| Source { path: dir.join(format!("trip/img_{k}.jpg")), page: None }).collect();
     b.h.update(|r, cx| {
         r.put_on_board(new, cx);
@@ -1278,28 +1287,28 @@ fn a_database_out_of_reach_loses_no_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     let was = b.items();
-    let (db, away) = b.h.read(|r| (r.saver.db_path().clone(), r.saver.db_path().with_extension("away")));
+    let (db, away) = b.h.read(|r| (r.base.saver.db_path().clone(), r.base.saver.db_path().with_extension("away")));
     b.h.update(|r, cx| r.delete_board(cx));
     b.h.settle();
     b.h.update(|r, cx| {
-        r.saver.save_at(away.join("no").join("r.db"));
+        r.base.saver.save_at(away.join("no").join("r.db"));
         std::fs::write(&away, "").unwrap();
         r.bring_board_back(cx);
-        r.saver.save_at(db.clone());
+        r.base.saver.save_at(db.clone());
     });
     b.settle();
     assert_eq!(b.items(), was);
     b.h.update(|r, cx| {
         r.board_goes_private(cx);
         r.boards = Default::default();
-        r.saver.save_at(away.join("no").join("r.db"));
-        r.have_board();
+        r.base.saver.save_at(away.join("no").join("r.db"));
+        r.boards.have_board(&mut r.base);
         assert!(r.boards.unread().is_some());
         r.put_on_board(vec![Source { path: "/x.png".into(), page: None }], cx);
         r.on_board(|b| b.board_mut().add_note("lost", (0.0, 0.0, 9.0, 9.0), 0).is_some(), cx);
         assert!(r.boards.board().items().is_empty());
-        r.saver.save_at(db);
-        r.look_after_board(cx);
+        r.base.saver.save_at(db);
+        r.boards.look_after_board(&mut r.base, cx);
         assert!(r.boards.unread().is_none());
     });
     assert_eq!(b.items(), was);
@@ -1312,9 +1321,9 @@ fn a_hidden_picture_shows_nowhere(cx: &mut TestAppContext) {
     let mut b = open(cx);
     more(&mut b);
     b.put(&["trip/img_0.jpg", "other.png"]);
-    let dir = b.h.read(|r| r.lib.sources()[0].path.join("trip"));
+    let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     b.h.update(|r, cx| {
-        r.lib.excluded_mut().push(dir);
+        r.base.lib.excluded_mut().push(dir);
         cx.notify();
     });
     b.settle();
@@ -1354,7 +1363,7 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
     picture(&file, 40, 30, 1);
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: file.clone(), page: None }], cx));
     let wait = |b: &mut Open, want: Shows| {
-        b.h.update(|r, cx| r.look_after_board(cx));
+        b.h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
         let shows = |r: &Rosier| r.boards.pictures().get(&1).filter(|p| p.shows == want).map(|_| ());
         for _ in 0..100 {
             b.settle();
@@ -1400,11 +1409,11 @@ fn the_board_follows_its_files(cx: &mut TestAppContext) {
 #[gpui::test]
 fn one_rosier_at_a_time_has_the_boards(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
-    let db = h.read(|r| r.saver.db_path().clone());
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+    let db = h.read(|r| r.base.saver.db_path().clone());
     let other = crate::db::boards::hold(&db).unwrap();
     h.update(|r, cx| r.set_board_apart(true, cx));
-    let picture = h.read(|r| Source { path: r.lib.sources()[0].path.join("trip/img_0.jpg"), page: None });
+    let picture = h.read(|r| Source { path: r.base.lib.sources()[0].path.join("trip/img_0.jpg"), page: None });
     h.update(|r, cx| r.put_on_board(vec![picture], cx));
     h.settle();
     assert!(h.read(|r| r.boards.window().is_none() && r.boards.board().items().is_empty() && !r.boards.private()));
@@ -1463,7 +1472,7 @@ fn a_dragged_picture_stays_under_the_pointer(cx: &mut TestAppContext) {
 fn show_in_library_clears_the_search(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
-    let i = b.h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
+    let i = b.h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
     let search = b.h.read(|r| r.browser.search().clone());
     b.h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("shot", cx)));
     b.settle();
@@ -1502,13 +1511,15 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
     }
     let mut b = open(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv");
-    let movie = b.h.read(|r| r.lib.sources()[0].path.join("movie.mkv"));
+    let movie = b.h.read(|r| r.base.lib.sources()[0].path.join("movie.mkv"));
     std::fs::copy(fixture, &movie).unwrap();
-    b.h.update(|r, cx| r.rescan(cx));
+    b.h.update(|r, cx| r.base.rescan(cx));
     let i =
-        b.h.wait_for(|r| r.lib.find(&movie).filter(|&i| !r.ingest.is_reading() && r.lib.duration(i).is_some()))
-            .unwrap();
-    b.h.update(|r, _| r.lib.record(i, 12.0, 30.0, false, 1));
+        b.h.wait_for(|r| {
+            r.base.lib.find(&movie).filter(|&i| !r.base.ingest.is_reading() && r.base.lib.duration(i).is_some())
+        })
+        .unwrap();
+    b.h.update(|r, _| r.base.lib.record(i, 12.0, 30.0, false, 1));
     b.put(&["movie.mkv", "trip/img_0.jpg"]);
     b.h.update(|r, _| r.boards.pick(HashSet::from([1, 2])));
     b.click("board-panes");
@@ -1528,7 +1539,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
         b.h.read(|r| r.viewer.panes()[0].paused)
     });
     assert!(ended, "{:?}", b.h.read(|r| r.viewer.panes()[0].time));
-    assert_eq!(b.h.read(|r| (r.lib.resume_at(i), r.lib.is_finished(i))), (Some(12.0), false));
+    assert_eq!(b.h.read(|r| (r.base.lib.resume_at(i), r.base.lib.is_finished(i))), (Some(12.0), false));
 }
 
 /// A video that plays on the board beside the library puts the lock off, and no longer once
@@ -1540,24 +1551,24 @@ fn a_video_on_the_board_puts_the_lock_off(cx: &mut TestAppContext) {
     }
     let mut b = open(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
-    let clip = b.h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
+    let clip = b.h.read(|r| r.base.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.put(&["clip.webm"]);
-    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_some());
     let four = Duration::from_secs(240);
     let left = |b: &mut Open| {
         b.h.update(|r, cx| {
-            r.settings.lock_after = 5;
-            r.input.used_last_at(std::time::SystemTime::now() - four);
+            r.base.settings.lock_after = 5;
+            r.base.input.used_last_at(std::time::SystemTime::now() - four);
             r.tick(cx);
-            r.input.last_used().elapsed().unwrap()
+            r.base.input.last_used().elapsed().unwrap()
         })
     };
     assert!(left(&mut b) >= four, "it does not play yet");
     b.click("board-play-1");
     assert!(b.h.wait_for(|r| r.boards.board_play(1).filter(|p| p.frame.is_some()).map(|_| ())).is_some());
     assert!(left(&mut b) < four / 2);
-    b.h.update(|r, cx| r.play_on_board(1, cx));
+    b.h.update(|r, cx| r.boards.play_on_board(&mut r.base, 1, cx));
     assert!(left(&mut b) >= four, "it is paused");
 }
 
@@ -1593,7 +1604,7 @@ fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
     });
     play(&mut b, 0, "trip/img_7.jpg");
     // One the library has not heard of yet.
-    let new = b.h.read(|r| r.lib.sources()[0].path.join("trip/unheard.jpg"));
+    let new = b.h.read(|r| r.base.lib.sources()[0].path.join("trip/unheard.jpg"));
     picture(&new, 50, 40, 3);
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: new, page: None }], cx));
     b.settle();
@@ -1603,11 +1614,11 @@ fn no_private_comparison_outlives_the_mode(cx: &mut TestAppContext) {
         r.toggle_private(cx);
     });
     b.settle();
-    assert!(b.h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     b.h.update(|r, cx| r.set_split(4, cx));
     wait_panes(&mut b, &[&["img_3.jpg"], &[], &[], &[]]);
     b.h.update(|r, _| r.save_session());
-    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.saver.db_path())).unwrap());
+    let file = b.h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());
     assert!(["img_4", "img_5", "img_7", "unheard"].iter().all(|n| !file.contains(n)), "{file}");
 }
 
@@ -1646,7 +1657,7 @@ fn a_drag_that_is_given_up_is_nowhere(cx: &mut TestAppContext) {
     b.put(&["trip/img_1.jpg"]);
     b.keys("escape");
     b.h.settle();
-    let conn = crate::db::open(&b.h.read(|r| r.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     let kept = || crate::db::boards::load(&conn, 1).unwrap().unwrap();
     assert_eq!((kept().item(1), kept().items().len()), (was.first().map(|i| &**i), 2));
     let from = b.at(1);
@@ -1697,9 +1708,9 @@ fn looking_goes_on_from_a_hidden_picture(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg", "pngs/shot_0.png", "pngs/shot_1.png"]);
     b.keys("tab enter");
-    let dir = b.h.read(|r| r.lib.sources()[0].path.join("trip"));
+    let dir = b.h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     b.h.update(|r, cx| {
-        r.lib.excluded_mut().push(dir);
+        r.base.lib.excluded_mut().push(dir);
         cx.notify();
     });
     b.settle();
@@ -1734,7 +1745,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     b.h.update(|r, _| r.save_session());
-    let (id, db) = b.h.read(|r| (r.boards.current().unwrap(), r.saver.db_path().clone()));
+    let (id, db) = b.h.read(|r| (r.boards.current().unwrap(), r.base.saver.db_path().clone()));
     let board_line = |db: &Path| {
         let session = std::fs::read_to_string(crate::session::file(db)).unwrap();
         session.lines().find(|l| l.starts_with("board ")).map(str::to_string)
@@ -1746,7 +1757,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     let dir = h.close();
     let other = crate::db::boards::hold(&db).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    assert!(h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && !r.base.ingest.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.boards.window().is_none()));
     h.update(|r, _| {
         r.browser.sidebar_mut().width += 5.0;
@@ -1767,12 +1778,12 @@ fn a_spread_of_a_folder_goes_on_whole(cx: &mut TestAppContext) {
     b.h.keys("b");
     for _ in 0..200 {
         b.settle();
-        if b.h.read(|r| r.viewer.book_view(&r.lib, 0).is_some() && r.viewer.panes()[0].frame.is_some()) {
+        if b.h.read(|r| r.viewer.book_view(&r.base.lib, 0).is_some() && r.viewer.panes()[0].frame.is_some()) {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let two = b.h.read(|r| r.viewer.book_view(&r.lib, 0).map_or(0, |(two, _)| two.len()));
+    let two = b.h.read(|r| r.viewer.book_view(&r.base.lib, 0).map_or(0, |(two, _)| two.len()));
     b.h.keys("shift-g");
     assert!(b.h.wait_for(|r| (r.boards.board().items().len() == two).then_some(())).is_some());
     assert!(two > 0);
@@ -1846,10 +1857,10 @@ fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
     }
     let mut b = open(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
-    let clip = b.h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
+    let clip = b.h.read(|r| r.base.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
-    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_some());
     b.click("board-play-1");
     let plays = |r: &Rosier| r.boards.board_play(1).filter(|p| p.frame.is_some()).map(|p| (p.paused, p.muted));
     assert_eq!(b.h.wait_for(plays), Some((false, true)));
@@ -1865,7 +1876,7 @@ fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
     b.draw();
     assert!(b.h.read(|r| r.boards.plays().is_empty()));
     b.keys("ctrl-z");
-    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_some());
     b.keys("tab space");
     assert!(b.h.wait_for(plays).is_some());
     b.keys("q");
@@ -1912,7 +1923,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     // In the viewer, reached from the board, the keys are the viewer's.
     h.keys("ctrl-a p");
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Split && r.boards.before().is_some()));
+    assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.before().is_some()));
     h.keys("delete 1");
     assert_eq!(h.read(|r| (r.viewer.panes().len(), r.boards.board().items().len())), (1, 2));
     // A press on the board does nothing to the library under or beside it.
@@ -1921,7 +1932,7 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     let selected = h.read(|r| r.browser.selected());
     h.cx.simulate_click(on_plane(20.0, 400.0), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.selected(), r.screen == Screen::Browse)), (selected, true));
+    assert_eq!(h.read(|r| (r.browser.selected(), r.base.screen == Screen::Browse)), (selected, true));
 }
 
 /// How long a frame takes with a full library beside the board (by hand, with
@@ -1932,13 +1943,13 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     let dir = TempDir::new("frames");
     if let Some(many) = std::env::var_os("ROSIER_MANY") {
         let mut h = Harness::open_in(cx, dir, vec![many.into()]);
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
         for (what, board) in [("alone", false), ("with the board", true)] {
             if board {
                 h.keys("g");
                 h.settle();
                 let paths: Vec<_> =
-                    h.read(|r| r.browser.shown()[..3].iter().map(|&i| r.lib.entries()[i].path.clone()).collect());
+                    h.read(|r| r.browser.shown()[..3].iter().map(|&i| r.base.lib.entries()[i].path.clone()).collect());
                 h.update(|r, cx| r.drop_tiles(&paths, Some((0.0, 0.0)), cx));
                 assert!(h.wait_for(|r| (r.boards.board().items().len() == 3).then_some(())).is_some());
             }
@@ -1956,7 +1967,7 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
         picture(&src.join(format!("many/{k:03}.png")), 60 + k % 7 * 9, 48, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
     h.update(|r, _| r.browser.set_tile_size(90.0));
     let timed = |h: &mut Harness, what: &str, each: &dyn Fn(&mut Harness, usize)| {
         let began = Instant::now();
@@ -1971,7 +1982,7 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     timed(&mut h, "library, redrawn", &(|h, _| h.update(|_, cx| cx.notify())));
     h.keys("g");
     h.settle();
-    let root = h.read(|r| r.lib.sources()[0].path.clone());
+    let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let of = |k| Source { path: root.join(format!("many/{k:03}.png")), page: None };
     h.update(|r, cx| r.put_on_board((0..many).map(of).collect(), cx));
     assert!(h.wait_for(|r| (r.boards.board().items().len() == many as usize).then_some(())).is_some());
@@ -2000,10 +2011,10 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[2].row()), Modifiers::shift());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.lib).len(), r.screen == Screen::Browse)), (3, true));
+    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.base.lib).len(), r.base.screen == Screen::Browse)), (3, true));
     h.cx.simulate_click(at(tiles[1].row()), shortcut_mods());
     h.settle();
-    assert_eq!(h.read(|r| r.browser.picked_tiles(&r.lib).len()), 2);
+    assert_eq!(h.read(|r| r.browser.picked_tiles(&r.base.lib).len()), 2);
     let to = on_plane(220.0, 260.0);
     drag_in(&mut h, at(tiles[2].row()), to);
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
@@ -2017,7 +2028,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[1].row()), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.base.screen == Screen::Split));
 }
 
 /// Text that is still written is kept however the writing ends: by another board, by the
@@ -2132,10 +2143,10 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_up(from + point(px(5.0), px(1.0)), gpui::MouseButton::Left, shortcut_mods());
     h.cx.simulate_modifiers_change(Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.lib).len(), r.screen == Screen::Browse)), (2, true));
+    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.base.lib).len(), r.base.screen == Screen::Browse)), (2, true));
     drag_in(&mut h, from, on_plane(200.0, 220.0));
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
-    let held = h.read(|r| r.lib.path(tiles[2]).unwrap().to_path_buf());
+    let held = h.read(|r| r.base.lib.path(tiles[2]).unwrap().to_path_buf());
     let (id, i) = h.read(|r| {
         let i = r.boards.board().items().iter().find(|i| i.source.as_ref().unwrap().path == held).unwrap();
         (i.id, r.boards.board().view.on_screen((i.x, i.y, i.w, i.h)))
@@ -2164,13 +2175,14 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
     drop((view, board));
     let place = h.read(|r| r.boards.place());
     h.update(|r, _| r.save_session());
-    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let file = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let mut h = {
         let dir = h.close();
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(|r| (r.screen == Screen::Split && r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(()))
+        h.wait_for(|r| (r.base.screen == Screen::Split && r.base.ingest.is_loaded() && !r.base.ingest.is_reading())
+            .then_some(()))
             .is_some()
     );
     h.settle();
@@ -2181,14 +2193,15 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
     drop((view, board));
     assert_eq!(h.read(|r| r.boards.place()), place);
     // Opened beside the library in between, that is how it is left.
-    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let file = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     h.update(|r, _| r.save_session());
     let mut h = {
         let dir = h.close();
         Harness::open_in(cx, dir, vec![file])
     };
     assert!(
-        h.wait_for(|r| (r.screen == Screen::Split && r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(()))
+        h.wait_for(|r| (r.base.screen == Screen::Split && r.base.ingest.is_loaded() && !r.base.ingest.is_reading())
+            .then_some(()))
             .is_some()
     );
     h.keys("escape g");
@@ -2211,11 +2224,11 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
     }
     let mut h = docked(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
-    let clip = h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
+    let clip = h.read(|r| r.base.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     h.update(|r, cx| r.put_on_board(vec![Source { path: clip.clone(), page: None }], cx));
-    assert!(h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
-    h.update(|r, cx| r.play_on_board(1, cx));
+    assert!(h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_some());
+    h.update(|r, cx| r.boards.play_on_board(&mut r.base, 1, cx));
     assert!(h.wait_for(|r| r.boards.board_play(1).filter(|p| p.frame.is_some()).map(|_| ())).is_some());
     let rests =
         |r: &Rosier| r.boards.board_play(1).and_then(|p| p.video.as_ref()).map(rosier_media::video::Video::is_paused);
@@ -2223,13 +2236,13 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
     let tile = pictures_shown(&mut h)[0];
     h.cx.simulate_click(middle(&format!("tile-{tile}")), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Split));
+    assert!(h.read(|r| r.base.screen == Screen::Split));
     assert_eq!(h.read(rests), Some(true));
     h.keys("escape");
     h.settle();
     assert_eq!(h.read(rests), Some(false));
     std::fs::remove_file(&clip).unwrap();
-    h.update(|r, cx| r.look_after_board(cx));
+    h.update(|r, cx| r.boards.look_after_board(&mut r.base, cx));
     assert!(h.wait_for(|r| r.boards.plays().is_empty().then_some(())).is_some());
     h.settle();
     assert!(!crate::ui::floating().iter().any(|(n, _)| n.starts_with("board-play")));
@@ -2240,10 +2253,10 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
 fn a_button_under_a_picture_is_not_there(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
-    let clip = b.h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
+    let clip = b.h.read(|r| r.base.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
-    if b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_none() {
+    if b.h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_none() {
         return;
     }
     b.settle();
@@ -2418,10 +2431,10 @@ fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
     }
     let mut b = open(cx);
     let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
-    let clip = b.h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
+    let clip = b.h.read(|r| r.base.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
-    assert!(b.h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| r.boards.plays_on_board(&r.base, 1).then_some(())).is_some());
     b.click("board-play-1");
     let shape = |r: &Rosier| {
         let (p, i) = (r.boards.board_play(1)?, r.boards.board().item(1)?);
@@ -2442,11 +2455,11 @@ fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_viewers_turn_and_the_boards_are_two(cx: &mut TestAppContext) {
     let mut b = open(cx);
-    let file = b.h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
+    let file = b.h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let view = |b: &mut Open, by: u8| {
         let file = file.clone();
         b.h.update(|r, cx| {
-            let i = r.lib.find(&file).unwrap();
+            let i = r.base.lib.find(&file).unwrap();
             r.play_in_pane(0, i, cx);
         });
         assert!(b.h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
@@ -2651,9 +2664,9 @@ fn a_comic_renamed_while_compared_is_not_read(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["long.cbz#7"]]);
     let now = book.with_file_name("other.cbz");
     std::fs::rename(&book, &now).unwrap();
-    b.h.update(|r, cx| r.rescan(cx));
-    assert!(b.h.wait_for(|r| r.lib.find(&now).filter(|_| !r.ingest.is_reading())).is_some());
+    b.h.update(|r, cx| r.base.rescan(cx));
+    assert!(b.h.wait_for(|r| r.base.lib.find(&now).filter(|_| !r.base.ingest.is_reading())).is_some());
     wait_panes(&mut b, &[&["other.cbz#7"]]);
-    b.h.update(|r, _| r.note_book_pages(super::super::app::now_secs()));
-    assert_eq!(b.h.read(|r| r.lib.resume_page(r.lib.find(&now).unwrap())), None);
+    b.h.update(|r, _| r.viewer.note_book_pages(&mut r.base, super::super::app::now_secs()));
+    assert_eq!(b.h.read(|r| r.base.lib.resume_page(r.base.lib.find(&now).unwrap())), None);
 }

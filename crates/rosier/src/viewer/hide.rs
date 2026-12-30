@@ -229,45 +229,46 @@ impl Rosier {
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(i) = self.viewer.mark_target(&self.lib, ix).filter(|_| self.viewer.panes[ix].book.is_none()) else {
+        let Some(i) = self.viewer.mark_target(&self.base.lib, ix).filter(|_| self.viewer.panes[ix].book.is_none())
+        else {
             return;
         };
-        if self.lib.is_hidden(i) || !self.lib.entries().get(i).is_some_and(|e| crate::library::kept(e.id)) {
+        if self.base.lib.is_hidden(i) || !self.base.lib.entries().get(i).is_some_and(|e| crate::library::kept(e.id)) {
             return;
         }
         // Where a video stopped is kept with it.
-        self.note_video_places();
-        let file = self.lib.entries()[i].clone();
+        self.viewer.note_video_places(&mut self.base);
+        let file = self.base.lib.entries()[i].clone();
         // An old video that plays on after its file was written over has its own place.
-        let of_it = crate::app::marks::plays_listed(&self.lib, &self.viewer.panes[ix], i);
+        let of_it = crate::app::marks::plays_listed(&self.base.lib, &self.viewer.panes[ix], i);
         let place =
             self.viewer.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
         let mut files: Vec<EntryIx> =
-            self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
+            self.base.lib.raws_beside(i).into_iter().filter(|&raw| !self.base.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
-        files.retain(|&raw| self.lib.is_hidden(raw));
+        files.retain(|&raw| self.base.lib.is_hidden(raw));
         files.insert(0, i);
         // They leave the library's lists at once. A tile hidden there stays
         // until another list is chosen, but this one is not on show.
         for &k in &files {
-            self.lib.leaves_now(k);
+            self.base.lib.leaves_now(k);
         }
         self.reshow();
         let mut queues = Vec::new();
         // The other panes go past them too, but for one that has one on screen.
         let others = (0..self.viewer.panes.len()).filter(|&k| k != ix);
         for k in std::iter::once(ix).chain(others) {
-            let pair = self.viewer.pair_shown(&self.lib, k);
+            let pair = self.viewer.pair_shown(&self.base.lib, k);
             let here = self.viewer.panes[k].current();
             if k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
             }
             let Some(mut queue) = take_out(&mut self.viewer.panes[k], &files) else { continue };
             if k != ix && self.pair_again(k, pair, cx) {
-                let path = |i: Option<EntryIx>| Some(self.lib.path(i?)?.to_path_buf());
+                let path = |i: Option<EntryIx>| Some(self.base.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.viewer.panes[k].current()));
             }
-            if k == ix && self.saver.private() {
+            if k == ix && self.base.saver.private() {
                 queue.quiet_at = place.as_ref().map(|(_, place)| place.at);
             }
             queues.push(queue);
@@ -293,7 +294,7 @@ impl Rosier {
         // Gone while the note shows.
         self.viewer.let_go_of_strip();
         let at = Instant::now();
-        let files = files.into_iter().map(|k| self.lib.entries()[k].path.clone()).collect();
+        let files = files.into_iter().map(|k| self.base.lib.entries()[k].path.clone()).collect();
         self.viewer.just_hidden = Some(JustHidden { files, queues, place, at });
         jobs::later(cx, undo_time(), move |this, cx| {
             if this.viewer.just_hidden.as_ref().is_some_and(|h| h.at == at) {
@@ -301,7 +302,7 @@ impl Rosier {
                 cx.notify();
             }
         });
-        if self.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
+        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
         cx.notify();
@@ -312,12 +313,12 @@ impl Rosier {
     /// beside what. Returns whether they are others. A column gets the pages it
     /// lacks.
     pub(crate) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
-        let others = before.is_some() && self.viewer.pair_shown(&self.lib, ix) != before;
+        let others = before.is_some() && self.viewer.pair_shown(&self.base.lib, ix) != before;
         if others {
             self.reload_current(ix, cx);
-        } else if self.viewer.strip_at(&self.lib, ix).is_some() {
+        } else if self.viewer.strip_at(&self.base.lib, ix).is_some() {
             // Pages that moved up in a column.
-            self.fill_strip(ix, cx);
+            self.viewer.fill_strip(&mut self.base, ix, cx);
         }
         others
     }
@@ -328,18 +329,18 @@ impl Rosier {
         let Some(last) = self.viewer.just_hidden.take() else { return };
         // One shown again by other means meanwhile is left as it is.
         let files: Vec<Option<EntryIx>> =
-            last.files.iter().map(|f| self.lib.find(f).filter(|&i| self.lib.is_hidden(i))).collect();
+            last.files.iter().map(|f| self.base.lib.find(f).filter(|&i| self.base.lib.is_hidden(i))).collect();
         for &i in files.iter().flatten() {
             self.show_again(i);
         }
         self.reshow();
         let tile = files[0].and_then(|i| self.browser.listed_tile_of(i));
-        if let Some(i) = tile.filter(|_| self.screen == Screen::Browse) {
+        if let Some(i) = tile.filter(|_| self.base.screen == Screen::Browse) {
             self.browser.select(i);
         }
         for (k, queue) in last.queues.iter().enumerate() {
             // One taken out of the favorites meanwhile is in their list no more.
-            let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
+            let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.base.lib.is_favorite(*i);
             let files: Vec<Option<EntryIx>> = files.iter().map(|f| f.filter(of_it)).collect();
             let Some(ix) = self.viewer.pane_with(queue) else {
                 // Set aside since, it has the list it comes back with.
@@ -353,18 +354,18 @@ impl Rosier {
             };
             // Behind the library the lists get it back, and what each shows
             // stays. A pane it left empty stays that.
-            let back = k == 0 && self.screen == Screen::Split;
+            let back = k == 0 && self.base.screen == Screen::Split;
             if queue.emptied && !back {
                 continue;
             }
-            let pair = self.viewer.pair_shown(&self.lib, ix);
+            let pair = self.viewer.pair_shown(&self.base.lib, ix);
             let p = &mut self.viewer.panes[ix];
             let mut here = p.current();
             // Still where the pairing took it, it goes back to what it showed.
             if let Some((showed, went)) = &queue.paired
-                && here.and_then(|i| self.lib.path(i)) == Some(went.as_path())
+                && here.and_then(|i| self.base.lib.path(i)) == Some(went.as_path())
             {
-                here = self.lib.find(showed).or(here);
+                here = self.base.lib.find(showed).or(here);
             }
             let (items, order) = with_back(p, queue, &files);
             // The pane it was on screen in shows it again.
@@ -379,7 +380,7 @@ impl Rosier {
             }
             if back && files[0].is_some() {
                 p.forget_shown();
-                let now = files[0].and_then(|i| self.lib.entries().get(i));
+                let now = files[0].and_then(|i| self.base.lib.entries().get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
                 p.come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
                 now.into_iter().for_each(|now| p.meet_in_reel(now.id));

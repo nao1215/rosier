@@ -11,7 +11,7 @@ use gpui::{Context, RenderImage};
 use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
 use super::scenes;
-use crate::app::{FADE, PaneMenu, Rosier, Screen};
+use crate::app::{Base, FADE, PaneMenu, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
@@ -178,18 +178,18 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Looks for the motion of pane `ix`'s picture in the background and,
     /// for a motion photo, plays it once over the still (muted).
-    pub(crate) fn start_motion(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get(ix) else { return };
+    pub(crate) fn start_motion(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
+        let Some(p) = self.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
-        let entry = &self.lib.entries()[i];
+        let entry = &base.lib.entries()[i];
         if entry.kind != Kind::Image || p.layout.is_some() {
             return;
         }
         let path = entry.path.clone();
-        let keep = !self.saver.private() && !p.opened_private && !self.ingest.in_private_source(&self.lib, &path);
+        let keep = !base.saver.private() && !p.opened_private && !base.ingest.in_private_source(&base.lib, &path);
         self.run_for_pane(
             ix,
             cx,
@@ -205,7 +205,7 @@ impl Rosier {
                 video.set_target(p.px_size.0, p.px_size.1);
                 p.motion_mut().play(video);
                 cx.notify();
-                this.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
+                this.viewer.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
                     let p = &mut this.viewer.panes[ix];
                     match msg {
                         rosier_media::video::Msg::Frame { image: b, .. } => {
@@ -227,91 +227,26 @@ impl Rosier {
         );
     }
 
-    /// Shows pane `ix`'s item again, by itself (written over, or its book's
-    /// pages grouped anew). It counts as opened in private mode or not as it
-    /// was before, whatever the mode is now.
-    pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let (private, item) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].current());
-        self.viewer.panes[ix].forget_shown();
-        self.load_current(ix, cx);
-        // Another item now (a folder's spread starting elsewhere) is one
-        // shown in the mode it is now.
-        if self.viewer.panes[ix].current() == item {
-            self.viewer.panes[ix].seen_in(private);
-        }
-    }
-
-    /// Shows `panes[ix].items[pos]`, by decoding an image, listing a book's
-    /// pages or starting a video.
-    pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
-        #[cfg(test)]
-        {
-            self.test_loads += 1;
-        }
-        // A note is of the item it came up over.
-        if let Some(p) = self.viewer.panes.get_mut(ix) {
-            p.drop_note_of_another();
-        }
-        let view = self.viewer.synced_view(ix);
-        let pane = &mut self.viewer.panes[ix];
-        scenes::meet_scene(pane, &self.lib);
-        pane.come_to(pane.current().and_then(|i| self.lib.path(i)), self.saver.private());
-        let video_next = pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
-        self.viewer.let_go_of_seek_bar(ix);
-        let pane = &mut self.viewer.panes[ix];
-        pane.begin_with(pane.current().and_then(|i| self.lib.entries().get(i)).cloned().as_ref());
-        let images = pane.begin_item(video_next);
-        drop_images(images, cx);
-        // In sync, it keeps the view it has with the others: when all of
-        // them step, none is left to take it from once its picture comes.
-        let pane = &mut self.viewer.panes[ix];
-        // Back from being set aside, in a column of pictures: scrolled as it
-        // was. A place in another file is not this one's.
-        let path = pane.current().and_then(|i| self.lib.path(i));
-        pane.keep_place_in(path);
-        if pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
-            && let Some(back) = pane.take_place()
-        {
-            pane.column_mut().scroll_to(back.scroll);
-        }
-        if let Some(view) = view.filter(|_| !video_next) {
-            pane.set_view(view);
-        }
-        let pane = &mut self.viewer.panes[ix];
-        let Some(entry_ix) = pane.current() else { return };
-        let entry = self.lib.entries()[entry_ix].clone();
-        if self.viewer.show_info {
-            self.read_info(ix, cx);
-        }
-        if !self.open_book(ix, entry_ix) {
-            self.read_book(ix, entry_ix, entry, cx);
-            cx.notify();
-            return;
-        }
-        if self.show_book(ix, cx) {
-            return;
-        }
-        match entry.kind {
-            Kind::Book => self.viewer.panes[ix].fail(cannot_open(&entry.path)),
-            Kind::Image => self.read_picture(ix, entry_ix, entry, cx),
-            Kind::Video => self.start_video(ix, entry_ix, entry, cx),
-        }
-        cx.notify();
-    }
-
     /// Lists the pages of the book `entry`, the `entry_ix`th file, and shows
     /// it in pane `ix`.
-    fn read_book(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
+    fn read_book(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        entry_ix: EntryIx,
+        entry: Entry,
+        cx: &mut Context<Rosier>,
+    ) {
         let path = entry.path.clone();
-        let upto = self.sizes_to_open(ix, entry_ix);
-        let early = match self.viewer.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
+        let upto = self.sizes_to_open(base, ix, entry_ix);
+        let early = match self.early.take_if(|e| e.is_of(&entry)).map(|e| e.what) {
             Some(EarlyFile::Book(book)) => {
-                self.viewer.early_page = Some(book.first);
+                self.early_page = Some(book.first);
                 Some(book.pages)
             }
             _ => None,
         };
-        let gate = self.gate("book");
+        let gate = base.gate("book");
         let work_path = path.clone();
         // The sizes that decide which pages show first, too: pairs
         // made again once they came would move the page on screen.
@@ -335,7 +270,8 @@ impl Rosier {
                 // Written over, it has other pages now. Under its old name it may not have been
                 // read.
                 let Some(res) = res else {
-                    return this.read_book(ix, entry_ix, this.lib.entries()[entry_ix].clone(), cx);
+                    let entry = this.base.lib.entries()[entry_ix].clone();
+                    return this.viewer.read_book(&mut this.base, ix, entry_ix, entry, cx);
                 };
                 let p = &mut this.viewer.panes[ix];
                 match res {
@@ -348,7 +284,7 @@ impl Rosier {
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
-                        this.split_book(ix);
+                        this.viewer.split_book(&mut this.base, ix);
                         // Same item: keep the generation, show it now.
                         this.open_book(ix, entry_ix);
                         this.show_book(ix, cx);
@@ -364,6 +300,98 @@ impl Rosier {
         );
     }
 
+    /// What the title bar says in the viewer, which is the name of the file in
+    /// the chosen pane, and its place when there is more than one. With file names
+    /// hidden it is the place alone.
+    pub(crate) fn title(&self, base: &Base) -> Option<(String, Option<String>)> {
+        if base.screen != Screen::Split {
+            return None;
+        }
+        let p = self.panes.get(self.focused)?;
+        let path = base.lib.path(p.current()?)?;
+        let n = p.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
+        let place = (n > 1).then(|| self.counter(&base.lib, self.focused));
+        match base.names().file_name_of(path) {
+            Some(name) => Some((name, place)),
+            None => Some((place?, None)),
+        }
+    }
+}
+
+impl Rosier {
+    /// Shows pane `ix`'s item again, by itself (written over, or its book's
+    /// pages grouped anew). It counts as opened in private mode or not as it
+    /// was before, whatever the mode is now.
+    pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let (private, item) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].current());
+        self.viewer.panes[ix].forget_shown();
+        self.load_current(ix, cx);
+        // Another item now (a folder's spread starting elsewhere) is one
+        // shown in the mode it is now.
+        if self.viewer.panes[ix].current() == item {
+            self.viewer.panes[ix].seen_in(private);
+        }
+    }
+
+    /// Shows `panes[ix].items[pos]`, by decoding an image, listing a book's
+    /// pages or starting a video.
+    pub(crate) fn load_current(&mut self, ix: usize, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        {
+            self.base.test_loads += 1;
+        }
+        // A note is of the item it came up over.
+        if let Some(p) = self.viewer.panes.get_mut(ix) {
+            p.drop_note_of_another();
+        }
+        let view = self.viewer.synced_view(ix);
+        let pane = &mut self.viewer.panes[ix];
+        scenes::meet_scene(pane, &self.base.lib);
+        pane.come_to(pane.current().and_then(|i| self.base.lib.path(i)), self.base.saver.private());
+        let video_next =
+            pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
+        self.viewer.let_go_of_seek_bar(ix);
+        let pane = &mut self.viewer.panes[ix];
+        pane.begin_with(pane.current().and_then(|i| self.base.lib.entries().get(i)).cloned().as_ref());
+        let images = pane.begin_item(video_next);
+        drop_images(images, cx);
+        // In sync, it keeps the view it has with the others: when all of
+        // them step, none is left to take it from once its picture comes.
+        let pane = &mut self.viewer.panes[ix];
+        // Back from being set aside, in a column of pictures: scrolled as it
+        // was. A place in another file is not this one's.
+        let path = pane.current().and_then(|i| self.base.lib.path(i));
+        pane.keep_place_in(path);
+        if pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
+            && let Some(back) = pane.take_place()
+        {
+            pane.column_mut().scroll_to(back.scroll);
+        }
+        if let Some(view) = view.filter(|_| !video_next) {
+            pane.set_view(view);
+        }
+        let pane = &mut self.viewer.panes[ix];
+        let Some(entry_ix) = pane.current() else { return };
+        let entry = self.base.lib.entries()[entry_ix].clone();
+        if self.viewer.show_info {
+            self.viewer.read_info(&self.base.lib, ix, cx);
+        }
+        if !self.open_book(ix, entry_ix) {
+            self.viewer.read_book(&mut self.base, ix, entry_ix, entry, cx);
+            cx.notify();
+            return;
+        }
+        if self.show_book(ix, cx) {
+            return;
+        }
+        match entry.kind {
+            Kind::Book => self.viewer.panes[ix].fail(cannot_open(&entry.path)),
+            Kind::Image => self.read_picture(ix, entry_ix, entry, cx),
+            Kind::Video => self.start_video(ix, entry_ix, entry, cx),
+        }
+        cx.notify();
+    }
+
     /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`. One
     /// decoded ahead shows at once, another once it is decoded.
     fn read_picture(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
@@ -375,10 +403,10 @@ impl Rosier {
         };
         if let Some(r) = pane.take_ready(entry_ix, long) {
             self.show_ready(ix, r, cx);
-            self.prefetch(ix, cx);
+            self.viewer.prefetch(&mut self.base, ix, cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
-            let gate = self.gate_once("picture");
+            let gate = self.base.gate_once("picture");
             let background = cx.background_executor().clone();
             let decoded = async move {
                 let decoded = gate.hold(async {
@@ -394,7 +422,7 @@ impl Rosier {
                     Err(_) => Err(background.spawn(async move { Failure::of(&read) }).await),
                 }
             };
-            self.wait_for_file(ix, read_from, cx, decoded, move |this, (ix, entry), res, cx| {
+            self.viewer.wait_for_file(ix, read_from, cx, decoded, move |this, (ix, entry), res, cx| {
                 // Written over while it was read, it is read again as it is now.
                 let Some(res) = res else { return this.reload_current(ix, cx) };
                 match res {
@@ -406,7 +434,7 @@ impl Rosier {
                         this.show_ready(ix, r, cx);
                         if short && this.viewer.panes[ix].decoded_long < long {
                             this.viewer.panes[ix].expect_long(long);
-                            this.sharpen(ix, long, cx);
+                            this.viewer.sharpen(&this.base.lib, ix, long, cx);
                         }
                     }
                     Err(failure) => {
@@ -415,7 +443,7 @@ impl Rosier {
                         }
                     }
                 }
-                this.prefetch(ix, cx);
+                this.viewer.prefetch(&mut this.base, ix, cx);
                 cx.notify();
             });
         }
@@ -426,12 +454,12 @@ impl Rosier {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
-        let hidden = self.screen != Screen::Split && self.viewer.pip.is_none();
+        let hidden = self.base.screen != Screen::Split && self.viewer.pip.is_none();
         let pane = &mut self.viewer.panes[ix];
         let (generation, muted) = (pane.generation, pane.muted);
         let looping = pane.repeats_video();
         let back = pane.back_at.as_ref().map(|b| b.at);
-        let start = back.or_else(|| self.lib.resume_at(entry_ix)).unwrap_or(0.0);
+        let start = back.or_else(|| self.base.lib.resume_at(entry_ix)).unwrap_or(0.0);
         let (volume, speed, px_size) = (pane.volume, pane.speed, pane.px_size);
         let started = match pane.reel_mut() {
             Some(playing) => playing.open(&entry, (muted, volume, speed), px_size),
@@ -440,10 +468,10 @@ impl Rosier {
         match started {
             Ok((video, rx)) => {
                 let of = entry.clone();
-                pane.start_video(video, entry, hidden, self.lib.loop_of(entry_ix));
+                pane.start_video(video, entry, hidden, self.base.lib.loop_of(entry_ix));
                 clear_image(pane.seek_preview_mut().image.take().map(|v| v.1), cx);
                 jobs::listen(cx, rx, move |this, msg, cx| this.on_video(generation, msg, cx));
-                self.know_a_growing_file(ix, of, cx);
+                self.viewer.know_a_growing_file(ix, of, cx);
             }
             Err(_) => {
                 let path = entry.path;
@@ -466,12 +494,12 @@ impl Rosier {
             self.viewer.panes[ix].fail(error);
             return false;
         }
-        let lib = &self.lib;
+        let lib = &self.base.lib;
         let pane = &mut self.viewer.panes[ix];
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
         let kept_before = pane.queue_mut().retain(keep);
         // The library catches up in the background.
-        self.rescan(cx);
+        self.base.rescan(cx);
         if self.viewer.panes[ix].items.is_empty() {
             self.viewer.panes[ix].fail(error);
             if self.viewer.panes.iter().all(|p| p.items.is_empty()) {
@@ -491,8 +519,8 @@ impl Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::decoded(self, ix, &r);
         // For packaging/macos/check-open.sh.
-        if let Some(path) = r.entry.and_then(|i| self.lib.path(i)) {
-            log::info!("shows {}", self.name_in_log(path));
+        if let Some(path) = r.entry.and_then(|i| self.base.lib.path(i)) {
+            log::info!("shows {}", self.base.name_in_log(path));
         }
         let pane = &mut self.viewer.panes[ix];
         // A picture new on screen that says it is a 360° one (a sharper
@@ -522,7 +550,7 @@ impl Rosier {
         }
         gone.retain(|o| !pane.retains_image(o));
         drop_images(gone, cx);
-        self.viewer.refresh_glass(&self.settings, ix, cx);
+        self.viewer.refresh_glass(&self.base.settings, ix, cx);
         // Zoom and pan in sync (Y): the new picture takes the view the other
         // panes show, instead of the fitted view a step starts from.
         if let Some(view) = self.viewer.synced_view(ix) {
@@ -535,23 +563,23 @@ impl Rosier {
         // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
         // while it was read: decode the new picture as sharp as it is drawn, and cut its
         // full-size part past 8K.
-        let sharpening = self.sharpen_for_size(ix, cx);
+        let sharpening = self.viewer.sharpen_for_size(&mut self.base, ix, cx);
         if self.viewer.panes[ix].zoom > 1.0 || self.viewer.panes[ix].wants_detail() {
-            self.update_detail(ix, cx);
+            self.viewer.update_detail(&mut self.base, ix, cx);
         }
         // An animation shows its first frame at once; every frame follows.
         if partial && !sharpening {
             let long = self.viewer.panes[ix].decoded_long;
-            self.sharpen(ix, long, cx);
+            self.viewer.sharpen(&self.base.lib, ix, long, cx);
         }
         if let Some(mode) = sphere.filter(|_| detect) {
             self.viewer.panes[ix].around_mut().look_in(mode);
-            self.apply_sphere(ix, cx);
+            self.viewer.apply_sphere(&mut self.base, ix, cx);
         } else if self.viewer.panes[ix].around.mode.is_some() {
-            self.update_sphere(ix, cx);
+            self.viewer.update_sphere(&mut self.base, ix, cx);
         }
         if !self.viewer.panes[ix].motion.has && self.viewer.panes[ix].around.mode.is_none() {
-            self.start_motion(ix, cx);
+            self.viewer.start_motion(&mut self.base, ix, cx);
         }
         cx.notify();
     }
@@ -564,9 +592,9 @@ impl Rosier {
         self.shell.close_pane_menu_if(|_, menu| menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
-        self.sharpen_for_size(ix, cx);
-        self.update_detail(ix, cx);
-        self.mirror_view(ix, cx);
+        self.viewer.sharpen_for_size(&mut self.base, ix, cx);
+        self.viewer.update_detail(&mut self.base, ix, cx);
+        self.viewer.mirror_view(&mut self.base, ix, cx);
         cx.notify();
     }
 
@@ -578,7 +606,7 @@ impl Rosier {
     pub(crate) fn turn_picture(&mut self, ix: usize, by: u8, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
-        let Some(entry) = self.lib.entries().get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
+        let Some(entry) = self.base.lib.entries().get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
         // Only the picture on screen: right after a step, the one before
         // still shows while the next loads. The picture being turned is on
         // screen though it loads again: a quick second press turns it on.
@@ -587,7 +615,7 @@ impl Rosier {
             return;
         }
         self.viewer.panes[ix].turned(entry.path.clone());
-        let marked = self.lib.turn(i, by);
+        let marked = self.base.lib.turn(i, by);
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
         marked.into_iter().for_each(|m| self.marked(m));
@@ -598,7 +626,7 @@ impl Rosier {
         if self.browser.sifts_shapes() {
             self.reshow();
         }
-        drop_images(self.pictures.make_again(i), cx);
+        drop_images(self.base.pictures.make_again(i), cx);
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.viewer.panes.len() {
@@ -612,10 +640,10 @@ impl Rosier {
                 p.column_mut().pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
             pages.retain(|image| !p.retains_image(image));
             drop_images(pages, cx);
-            let beside = self.viewer.strip_at(&self.lib, j).is_none()
+            let beside = self.viewer.strip_at(&self.base.lib, j).is_none()
                 && self
                     .viewer
-                    .pair_versions(&self.lib, j)
+                    .pair_versions(&self.base.lib, j)
                     .is_some_and(|pair| pair.iter().any(|e| e.path == entry.path));
             // Shown again as it was opened, in private mode or not.
             if self.viewer.panes[j].current() == Some(i) || beside {
@@ -624,28 +652,11 @@ impl Rosier {
                     self.viewer.panes[j].turned(entry.path.clone());
                 }
                 self.reload_current(j, cx);
-            } else if self.viewer.strip_at(&self.lib, j).is_some() {
-                self.fill_strip(j, cx);
+            } else if self.viewer.strip_at(&self.base.lib, j).is_some() {
+                self.viewer.fill_strip(&mut self.base, j, cx);
             }
         }
         cx.notify();
-    }
-
-    /// What the title bar says in the viewer, which is the name of the file in
-    /// the chosen pane, and its place when there is more than one. With file names
-    /// hidden it is the place alone.
-    pub(crate) fn title(&self) -> Option<(String, Option<String>)> {
-        if self.screen != Screen::Split {
-            return None;
-        }
-        let p = self.viewer.panes.get(self.viewer.focused)?;
-        let path = self.lib.path(p.current()?)?;
-        let n = p.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
-        let place = (n > 1).then(|| self.viewer.counter(&self.lib, self.viewer.focused));
-        match self.file_name_of(path) {
-            Some(name) => Some((name, place)),
-            None => Some((place?, None)),
-        }
     }
 }
 

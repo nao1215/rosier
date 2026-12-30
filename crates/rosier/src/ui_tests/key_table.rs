@@ -90,10 +90,10 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         let mut s = BTreeMap::new();
         let mut put = |k: &str, v: String| _ = s.insert(k.to_string(), v);
         let name = |i: Option<EntryIx>| {
-            let path = i.and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
+            let path = i.and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
             path.map_or_else(|| "-".into(), |n| n.to_string_lossy().into_owned())
         };
-        put("screen", format!("{:?}", r.screen));
+        put("screen", format!("{:?}", r.base.screen));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
         put("lists", r.browser.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
@@ -128,16 +128,16 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("layout menu", r.shell.layouts_open().to_string());
         put("more menu", r.shell.more_open().to_string());
         put("locked", r.shell.is_locked().to_string());
-        put("private", r.saver.private().to_string());
+        put("private", r.base.saver.private().to_string());
         put("info", format!("{} clipping {}", r.viewer.show_info(), r.viewer.show_clipping()));
         put("in sync", format!("{} settings {}", r.viewer.sync_view(), r.viewer.sync_settings()));
         put("magnifier", r.viewer.loupe().is_some().to_string());
         put("board", r.boards.board_open().to_string());
         put("on the board", r.boards.board().items().len().to_string());
         put("little window", (r.viewer.pip().is_some() || r.viewer.pip_opening()).to_string());
-        put("ratings", r.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
-        put("favorites", r.lib.favorites().len().to_string());
-        put("hidden", r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
+        put("ratings", r.base.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
+        put("favorites", r.base.lib.favorites().len().to_string());
+        put("hidden", r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count().to_string());
         put("turned", format!("{:?}", r.viewer.panes().iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
         for (k, p) in r.viewer.panes().iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
@@ -245,7 +245,8 @@ fn keys_with_tiles_picked(cx: &mut TestAppContext) {
     check(cx, "picked", |cx| {
         let mut h = library_open(cx);
         h.update(|r, _| {
-            let two: Vec<_> = r.browser.shown()[1..3].iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect();
+            let two: Vec<_> =
+                r.browser.shown()[1..3].iter().map(|&i| r.base.lib.path(i).unwrap().to_path_buf()).collect();
             r.browser.picks_mut().files.extend(two);
         });
         h
@@ -271,10 +272,10 @@ fn keys_on_an_empty_pane(cx: &mut TestAppContext) {
 fn keys_on_a_book(cx: &mut TestAppContext) {
     check(cx, "book", |cx| {
         let mut h = library_open(cx);
-        let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
+        let path = h.read(|r| r.base.lib.sources()[0].path.join("comics/vol.cbz"));
         comic(&path, (0..9).map(|k| png(60, 90, k * 20)));
-        h.update(|r, cx| r.rescan(cx));
-        let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
+        h.update(|r, cx| r.base.rescan(cx));
+        let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(
             h.wait_for(|r| (r.viewer.panes()[0].on_screen() && r.viewer.panes()[0].resumed).then_some(())).is_some()
@@ -321,9 +322,9 @@ macro_rules! under {
 
 under! {
     keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.lib.sources()[0].id);
+    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.base.lib.sources()[0].id);
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
-        let dir = r.lib.sources()[0].path.clone();
+        let dir = r.base.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
     keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::shell::Filter::Kind);

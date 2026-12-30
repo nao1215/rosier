@@ -57,14 +57,14 @@ impl Rosier {
     pub(super) fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         if self.viewer.panes[ix].around.mode.is_some() {
             // A sphere's camera sees narrower (closer) or wider.
-            self.zoom_sphere(ix, Some(1.0 / factor), cx);
+            self.viewer.zoom_sphere(&mut self.base, ix, Some(1.0 / factor), cx);
         } else if self.viewer.panes[ix].video.is_some() {
-        } else if self.viewer.strip_at(&self.lib, ix).is_some() {
+        } else if self.viewer.strip_at(&self.base.lib, ix).is_some() {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
-            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.window.titlebar_h());
-            self.zoom_pane(ix, factor, at, cx);
+            let at = from_pane_center(at, self.viewer.panes[ix].rect, self.base.window.titlebar_h());
+            self.viewer.zoom_pane(&mut self.base, ix, factor, at, cx);
         }
     }
 
@@ -81,19 +81,19 @@ impl Rosier {
         if ix >= self.viewer.panes.len() {
             return;
         }
-        if self.loupe_wheel(&ev.delta, cx) {
+        if self.viewer.loupe_wheel(&mut self.base, &ev.delta, cx) {
             return;
         }
         if self.viewer.focused != ix {
             self.set_focus(ix);
             cx.notify();
         }
-        let swapped = !over_strip && self.viewer.wheel_zooms(&self.lib, &self.settings, ix);
+        let swapped = !over_strip && self.viewer.wheel_zooms(&self.base.lib, &self.base.settings, ix);
         let held = crate::keys::shortcut(&ev.modifiers);
         if swapped && !held {
             // By whole notches, as it steps: a light swipe on a touchpad
             // reports many small moves.
-            let n = self.input.notches(WheelOver::Picture(ix), &ev.delta);
+            let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
             if n != 0 {
                 self.zoom_under(ix, 1.15_f32.powi(n), ev.position, cx);
             }
@@ -106,7 +106,7 @@ impl Rosier {
             return;
         }
         // A column of pages scrolls with the wheel.
-        if self.viewer.strip_at(&self.lib, ix).is_some() {
+        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
             let dy = match ev.delta {
                 gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),
@@ -116,7 +116,7 @@ impl Rosier {
             self.scroll_strip(ix, dy, cx);
             return;
         }
-        let n = self.input.notches(WheelOver::Picture(ix), &ev.delta);
+        let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
             // Wheel up (away from the user) goes back.
             self.step_by_hand(ix, -n as isize, cx);

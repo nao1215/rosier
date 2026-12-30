@@ -218,8 +218,10 @@ impl Pictures {
 
     /// Blurs the library's, while the slider of the blur is `dragged` or not. Returns those let go.
     pub(crate) fn set_blur(&mut self, blur: Option<u32>, dragged: bool) -> Vec<Arc<RenderImage>> {
+        let gone = self.thumbs.set_blur(blur);
+        // From when it is done, or a slow one would leave the next no wait.
         self.blurred_at = dragged.then(Instant::now);
-        self.thumbs.set_blur(blur)
+        gone
     }
 
     /// Whether some are being made.

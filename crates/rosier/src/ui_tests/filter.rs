@@ -21,20 +21,20 @@ fn shapes(cx: &mut TestAppContext) -> Harness {
     }
     comic(&src.join("b/book.cbz"), (0..2).map(|k| png(60, 90, k * 60)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries().len() == 7).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.entries().len() == 7).then_some(())).is_some());
     h
 }
 
 fn names(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let name = |&i: &EntryIx| r.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.base.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into_owned();
         r.browser.shown().iter().map(name).collect()
     })
 }
 
 /// Waits until `want` is listed, as shapes come in.
 fn lists(h: &mut Harness, want: &[&str]) {
-    h.wait_for(|r| (r.browser.shown().len() == want.len() && r.ingest.sizes_left().is_none()).then_some(()));
+    h.wait_for(|r| (r.browser.shown().len() == want.len() && r.base.ingest.sizes_left().is_none()).then_some(()));
     assert_eq!(names(h), want);
 }
 
@@ -51,7 +51,7 @@ fn the_filters_narrow_the_library(cx: &mut TestAppContext) {
     let counts = |h: &mut Harness| {
         h.read(|r| {
             let n = r.browser.narrowed().unwrap();
-            let folders = r.lib.side_folders()[0].iter().map(|f| n.folder(&f.path)).collect::<Vec<_>>();
+            let folders = r.base.lib.side_folders()[0].iter().map(|f| n.folder(&f.path)).collect::<Vec<_>>();
             (n.all, n.source(0), folders, r.side_lists()[0].4)
         })
     };
@@ -98,7 +98,7 @@ fn a_filter_menu_closes(cx: &mut TestAppContext) {
             }
         }
         assert!(!open(), "{close}");
-        assert_eq!(h.read(|r| r.screen), Screen::Browse, "{close}");
+        assert_eq!(h.read(|r| r.base.screen), Screen::Browse, "{close}");
         h.keys("escape");
     }
 }
@@ -110,7 +110,7 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-2");
     lists(&mut h, &["wide.png", "wide.jpg"]);
-    let i = h.read(|r| r.lib.entries().named("a/wide.png")).unwrap();
+    let i = h.read(|r| r.base.lib.entries().named("a/wide.png")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
@@ -144,6 +144,33 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     assert_eq!(counts(&mut h), Some((1, 1, 1)));
 }
 
+/// The list changes at once with a mark that takes a file from it. The counts of the sidebar are
+/// taken as that is drawn, with what was watched until then.
+#[gpui::test]
+fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
+    let mut h = shapes(cx);
+    h.click("filter-orientation");
+    h.click("filter-orientation-1");
+    lists(&mut h, &["tall.png", "tall.webp", "book.cbz"]);
+    let i = h.read(|r| r.browser.shown()[0]);
+    h.update(|r, cx| {
+        r.set_rating(i, 3, cx);
+        r.toggle_favorite(i, cx);
+    });
+    for scope in [Scope::Rated, Scope::Favorites] {
+        h.update(|r, cx| r.set_scope(scope.clone(), cx));
+        h.update(|r, cx| {
+            assert!(!r.browser.narrowed_stale(), "drawn since");
+            if scope == Scope::Rated {
+                r.set_rating(i, 4, cx);
+            } else {
+                r.toggle_favorite(i, cx);
+            }
+            assert!(r.browser.narrowed_stale(), "{scope:?}");
+        });
+    }
+}
+
 /// The files come in as their shapes are read, in any order. The first one
 /// listed is selected all the while, unless the user went to another.
 #[gpui::test]
@@ -155,8 +182,8 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
     for moved in [false, true] {
         let first = h.read(|r| r.browser.shown()[0]);
         let shape = h.update(|r, _| {
-            let id = r.lib.entries()[first].id;
-            let shape = r.lib.shapes_mut().remove(&id).unwrap();
+            let id = r.base.lib.entries()[first].id;
+            let shape = r.base.lib.shapes_mut().remove(&id).unwrap();
             r.browser.deselect();
             r.recompute_shown();
             shape
@@ -168,8 +195,8 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
         }
         let at = h.read(|r| r.browser.selected());
         h.update(|r, cx| {
-            let id = r.lib.entries()[first].id;
-            r.lib.shapes_mut().insert(id, shape);
+            let id = r.base.lib.entries()[first].id;
+            r.base.lib.shapes_mut().insert(id, shape);
             r.browser.set_selected_first(false);
             r.list_sizes(true, cx);
         });
@@ -190,10 +217,10 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     assert_eq!(begun(&mut h), 0);
     h.update(|r, cx| {
         let book = r.browser.shown()[2];
-        let id = r.lib.entries()[book].id;
+        let id = r.base.lib.entries()[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
-        r.lib.watch_mut().insert(id, place);
-        r.saver.places_mut().insert(id, place);
+        r.base.lib.watch_mut().insert(id, place);
+        r.base.saver.places_mut().insert(id, place);
         r.save_watch();
         cx.notify();
     });
@@ -203,10 +230,10 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     assert_eq!(begun(&mut h), 0, "taken off the list");
     let unfinished = |h: &mut Harness| h.read(|r| r.browser.narrowed().unwrap().lists.unfinished);
     h.update(|r, cx| {
-        let id = r.lib.entries()[r.browser.shown()[2]].id;
+        let id = r.base.lib.entries()[r.browser.shown()[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
-        r.lib.watch_mut().insert(id, read);
-        r.saver.places_mut().insert(id, read);
+        r.base.lib.watch_mut().insert(id, read);
+        r.base.saver.places_mut().insert(id, read);
         r.save_watch();
         cx.notify();
     });

@@ -14,11 +14,11 @@ fn click(h: &mut Harness, n: usize, with: Modifiers) {
 }
 
 fn stars(h: &mut Harness) -> Vec<u8> {
-    h.read(|r| r.browser.shown().iter().map(|&i| r.lib.rating(i)).collect())
+    h.read(|r| r.browser.shown().iter().map(|&i| r.base.lib.rating(i)).collect())
 }
 
 fn favorites(h: &mut Harness) -> Vec<bool> {
-    h.read(|r| r.browser.shown().iter().map(|&i| r.lib.is_favorite(i)).collect())
+    h.read(|r| r.browser.shown().iter().map(|&i| r.base.lib.is_favorite(i)).collect())
 }
 
 /// Stars and the favorite go to all chosen and to no other. Some of them favorites already,
@@ -60,7 +60,8 @@ fn files_that_leave_the_list_are_not_chosen_any_more(cx: &mut TestAppContext) {
     h.keys("f");
     assert_eq!(h.read(|r| (r.browser.shown().len(), r.browser.picks().files.len())), (1, 0));
     h.keys("ctrl-5");
-    let stars: Vec<u8> = h.read(|r| r.lib.entries().numbers().map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
+    let stars: Vec<u8> =
+        h.read(|r| r.base.lib.entries().numbers().map(|i| r.base.lib.rating(i)).filter(|s| *s > 0).collect());
     assert_eq!(stars.iter().filter(|s| **s == 3).count(), 2, "{stars:?}");
 }
 
@@ -71,14 +72,19 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     click(&mut h, 0, shortcut_mods());
     click(&mut h, 3, Modifiers::shift());
     h.keys("ctrl-4 f");
-    h.update(|r, cx| r.set_tiles_hidden(&r.browser.tiles_to_mark(&r.lib), true, cx));
-    let hidden = |r: &Rosier| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count();
+    h.update(|r, cx| r.set_tiles_hidden(&r.browser.tiles_to_mark(&r.base.lib), true, cx));
+    let hidden = |r: &Rosier| r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count();
     assert_eq!(h.read(hidden), 4);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    let all = |r: &Rosier, f: &dyn Fn(EntryIx) -> bool| r.lib.entries().numbers().filter(|&i| f(nr(i.row()))).count();
+    let all =
+        |r: &Rosier, f: &dyn Fn(EntryIx) -> bool| r.base.lib.entries().numbers().filter(|&i| f(nr(i.row()))).count();
     let marked = h.read(|r| {
-        (all(r, &|i| r.lib.rating(i) == 4), all(r, &|i| r.lib.is_favorite(i)), all(r, &|i| r.lib.is_hidden(i)))
+        (
+            all(r, &|i| r.base.lib.rating(i) == 4),
+            all(r, &|i| r.base.lib.is_favorite(i)),
+            all(r, &|i| r.base.lib.is_hidden(i)),
+        )
     });
     assert_eq!(marked, (4, 4, 4));
 }
@@ -126,7 +132,7 @@ fn the_row_marks_the_tiles_chosen(cx: &mut TestAppContext) {
     press(&mut h, "chosen-star-4", left);
     press(&mut h, "chosen-favorite", left);
     assert!(stars(&mut h).iter().all(|s| *s == 0) && favorites(&mut h).iter().all(|on| !on));
-    let hidden = |r: &Rosier| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count();
+    let hidden = |r: &Rosier| r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count();
     press(&mut h, "chosen-hide", left);
     assert_eq!(h.read(|r| (hidden(r), r.browser.picks().files.len())), (3, 3), "they stay to be shown again");
     press(&mut h, "chosen-hide", left);
@@ -172,14 +178,14 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     h.keys("escape");
     click(&mut h, 1, shortcut_mods());
     h.keys("t");
-    let some = h.read(|r| r.tag_on_chosen(&r.browser.tiles_to_mark(&r.lib), "fig 1"));
+    let some = h.read(|r| r.base.tag_on_chosen(&r.browser.tiles_to_mark(&r.base.lib), "fig 1"));
     assert_eq!(some, None);
     h.keys("down down enter escape escape");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
     // All of it is there after a restart.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.lib.tags().names().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.tags().names().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.set_scope(Scope::Tag(Some("fig 1".into())), cx));
     assert_eq!(h.read(|r| r.browser.shown().len()), 2);
 }
@@ -266,7 +272,7 @@ fn the_bar_for_the_tiles_chosen_is_in_the_middle_of_the_library(cx: &mut TestApp
 #[gpui::test]
 fn the_tile_with_the_frame_is_chosen_with_the_next(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let picked = |h: &mut Harness| h.read(|r| r.browser.picked_shown_at(&r.lib));
+    let picked = |h: &mut Harness| h.read(|r| r.browser.picked_shown_at(&r.base.lib));
     click(&mut h, 2, shortcut_mods());
     assert_eq!(picked(&mut h), [2], "not the first tile of itself");
     h.keys("escape right");
@@ -299,17 +305,17 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let left = gpui::MouseButton::Left;
     open_named(&mut h, "img_1.jpg");
-    let id = h.read(|r| r.lib.entries()[r.viewer.panes()[0].current().unwrap()].id);
+    let id = h.read(|r| r.base.lib.entries()[r.viewer.panes()[0].current().unwrap()].id);
     h.keys("t");
     write(&mut h, "owl");
-    assert_eq!(h.read(|r| (r.lib.tags().of(id), r.browser.picks().files.len())), (vec!["owl".to_string()], 0));
+    assert_eq!(h.read(|r| (r.base.lib.tags().of(id), r.browser.picks().files.len())), (vec!["owl".to_string()], 0));
     h.keys("escape");
-    assert!(h.read(|r| r.browser.tagging().open.is_none() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.browser.tagging().open.is_none() && r.base.screen == Screen::Split));
     // The bar comes up under the pointer.
     h.cx.simulate_mouse_move(point(px(600.0), px(400.0)), None, Modifiers::none());
     press(&mut h, "tags-0", left);
     press(&mut h, "tag-pick-0", left);
-    assert!(h.read(|r| r.lib.tags().of(id).is_empty() && r.browser.tagging().open.is_some()));
+    assert!(h.read(|r| r.base.lib.tags().of(id).is_empty() && r.browser.tagging().open.is_some()));
     // The next file is another, and the list goes.
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
@@ -321,7 +327,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    h.update(|r, _| r.lib.tags_mut().change(&crate::tags::Change::New { name: "owl".into(), private: false }));
+    h.update(|r, _| r.base.lib.tags_mut().change(&crate::tags::Change::New { name: "owl".into(), private: false }));
     open_named(&mut h, "img_1.jpg");
     h.keys("2");
     h.update(|r, _| r.set_focus(0));
@@ -393,7 +399,7 @@ fn a_frame_that_moved_by_itself_is_not_chosen(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         for i in [1, 2, 3] {
-            let _ = r.lib.toggle_favorite(nr(i));
+            let _ = r.base.lib.toggle_favorite(nr(i));
         }
         r.set_scope(Scope::Favorites, cx);
     });
@@ -401,7 +407,7 @@ fn a_frame_that_moved_by_itself_is_not_chosen(cx: &mut TestAppContext) {
     h.keys("right left f");
     assert_eq!(h.read(|r| r.browser.shown().len()), 2);
     click(&mut h, 1, shortcut_mods());
-    assert_eq!(h.read(|r| r.browser.picked_shown_at(&r.lib)), [1]);
+    assert_eq!(h.read(|r| r.browser.picked_shown_at(&r.base.lib)), [1]);
 }
 
 /// The × at the end of a tag's row deletes it at the second click, in the list and in the
@@ -417,19 +423,19 @@ fn a_tag_is_deleted_with_its_cross(cx: &mut TestAppContext) {
     click(&mut h, 0, shortcut_mods());
     press(&mut h, "chosen-tags", left);
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| r.lib.tags().has("bear") && r.browser.tagging().sure.is_some()));
+    assert!(h.read(|r| r.base.lib.tags().has("bear") && r.browser.tagging().sure.is_some()));
     press(&mut h, "tag-drop-0", left);
-    assert!(h.read(|r| !r.lib.tags().has("bear") && r.browser.tagging().open.is_some()));
+    assert!(h.read(|r| !r.base.lib.tags().has("bear") && r.browser.tagging().open.is_some()));
     h.keys("escape escape");
     let k = h.read(|r| r.browser.tagging().counts.iter().position(|(name, _)| name.as_deref() == Some("owl")).unwrap());
     let cross = format!("side-tag-x-{k}");
     press(&mut h, &cross, left);
     h.cx.simulate_mouse_move(point(px(900.0), px(400.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.lib.tags().has("owl") && r.browser.tagging().sure.is_none()));
+    assert!(h.read(|r| r.base.lib.tags().has("owl") && r.browser.tagging().sure.is_none()));
     press(&mut h, &cross, left);
     press(&mut h, &cross, left);
-    assert!(h.read(|r| r.lib.tags().is_empty() && *r.browser.scope() == Scope::All), "the click is not the row's");
+    assert!(h.read(|r| r.base.lib.tags().is_empty() && *r.browser.scope() == Scope::All), "the click is not the row's");
 }
 
 /// A tag made in private mode that no file of the library has is gone after rosier quits, also
@@ -447,12 +453,12 @@ fn a_tag_of_private_mode_is_gone_after_a_quit(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.tag_chosen("used", true, cx);
         r.toggle_private(cx);
-        r.forget_private_sources();
+        r.browser.forget_private_sources(&mut r.base);
     });
-    let saved = h.read(|r| r.saver.saved());
+    let saved = h.read(|r| r.base.saver.saved());
     h.cx.executor().allow_parking();
     h.cx.foreground_executor().block_on(async move { _ = saved.recv().await });
-    let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
     assert_eq!(crate::db::tags(&conn).unwrap().into_keys().collect::<Vec<_>>(), ["used"]);
 }
 
@@ -471,24 +477,24 @@ fn the_keys_go_through_many_tags(cx: &mut TestAppContext) {
     let (last, new) = (crate::ui::drawn_bounds("tag-pick-59").unwrap(), crate::ui::drawn_bounds("tag-new").unwrap());
     assert!(last.bottom() <= new.top(), "{last:?} over {new:?}");
     h.keys("enter");
-    assert_eq!(h.read(|r| r.lib.tags().files(Some("tag 69")).len()), 1);
+    assert_eq!(h.read(|r| r.base.lib.tags().files(Some("tag 69")).len()), 1);
 }
 
 /// Files moved to another folder stay chosen, and so does the one that Shift goes from.
 #[gpui::test]
 fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources()[0].path.clone());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
     for name in ["trip/img_1.jpg", "trip/img_3.jpg"] {
-        let i = h.read(|r| r.lib.find(&src.join(name)).unwrap());
+        let i = h.read(|r| r.base.lib.find(&src.join(name)).unwrap());
         let n = h.read(|r| r.browser.shown().iter().position(|&k| k == i).unwrap());
         click(&mut h, n, shortcut_mods());
     }
     std::fs::create_dir_all(src.join("best")).unwrap();
     std::fs::rename(src.join("trip/img_3.jpg"), src.join("best/img_3.jpg")).unwrap();
-    h.update(|r, cx| r.rescan(cx));
+    h.update(|r, cx| r.base.rescan(cx));
     let there = src.join("best/img_3.jpg");
-    h.wait_for(|r| r.lib.find(&there).filter(|_| !r.ingest.is_reading())).unwrap();
+    h.wait_for(|r| r.base.lib.find(&there).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert_eq!(h.read(|r| r.browser.picks().files.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
     assert_eq!(h.read(|r| r.browser.picks().from.clone()), Some(there));
 }
@@ -501,14 +507,14 @@ fn a_file_just_hidden_is_not_counted(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let i = r.browser.shown()[1];
         r.change_tag(crate::tags::Change::New { name: "print".into(), private: false });
-        let id = r.lib.entries()[i].id;
+        let id = r.base.lib.entries()[i].id;
         r.change_tag(crate::tags::Change::Put { id, name: "print".into(), on: true });
         r.set_favorites(&[i], true, cx);
-        r.count_narrowed();
+        r.browser.count_narrowed(&mut r.base);
         r.toggle_tile_hidden(i, cx);
-        r.count_narrowed();
+        r.browser.count_narrowed(&mut r.base);
         assert!(r.browser.shown().contains(&i), "it is in the grid still");
-        let n = r.lib.list_counts(r.browser.kind());
+        let n = r.base.lib.list_counts(r.browser.kind());
         assert_eq!((n.favorites, r.browser.tagging().counts.iter().map(|c| c.1).collect::<Vec<_>>()), (0, vec![0, 0]));
         r.set_scope(Scope::Tag(Some("print".into())), cx);
         assert_eq!(r.browser.shown().len(), 0);

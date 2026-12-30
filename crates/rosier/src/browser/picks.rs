@@ -97,8 +97,8 @@ impl crate::browser::Browser {
 impl Rosier {
     /// Makes the tiles picked favorites, or takes them out once all are.
     pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Self>) {
-        let tiles = self.browser.tiles_to_mark(&self.lib);
-        let on = !tiles.iter().all(|&i| self.lib.is_favorite(i));
+        let tiles = self.browser.tiles_to_mark(&self.base.lib);
+        let on = !tiles.iter().all(|&i| self.base.lib.is_favorite(i));
         self.set_favorites(&tiles, on, cx);
     }
 }

@@ -231,10 +231,10 @@ impl BoardView {
             }
             // Where it is looked at from is kept soon after it moved.
             if k.is_multiple_of(2) && this.drag.is_none() {
-                this.rosier.update(cx, |r, _| r.save_board_view());
+                this.rosier.update(cx, |r, _| r.boards.save_board_view(&mut r.base));
             }
             if k.is_multiple_of(10) {
-                this.rosier.update(cx, |r, cx| r.look_after_board(cx));
+                this.rosier.update(cx, |r, cx| r.boards.look_after_board(&mut r.base, cx));
             }
             Some(EVERY)
         });
@@ -305,7 +305,7 @@ impl BoardView {
     fn window_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.held_at.filter(|_| cx.compositor_name() != "Wayland") else { return };
         let at = (window.bounds().origin + held) * crate::ui::desk_scale(window);
-        self.rosier.update(cx, |r, cx| r.window.board_held_at(at, cx));
+        self.rosier.update(cx, |r, cx| r.base.window.board_held_at(at, cx));
     }
 
     /// The size of the plane.
@@ -395,7 +395,7 @@ impl BoardView {
     /// Fills the window with picture `id`, or goes back to the board.
     fn look_at(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         self.rosier.update(cx, |r, cx| {
-            r.boards.looking = id.filter(|id| r.can_look_at(*id));
+            r.boards.looking = id.filter(|id| r.boards.can_look_at(&r.base, *id));
             if let Some(id) = r.boards.looking {
                 r.boards.picked = HashSet::from([id]);
             }
@@ -411,7 +411,9 @@ impl BoardView {
         let Some(at) = b.looking.and_then(|id| all.iter().position(|&k| k == id)) else { return };
         let n = all.len();
         // The next that may be shown, also from one that was hidden meanwhile.
-        let next = (1..=n).map(|k| all[if forward { at + k } else { at + n - k } % n]).find(|id| r.can_look_at(*id));
+        let next = (1..=n)
+            .map(|k| all[if forward { at + k } else { at + n - k } % n])
+            .find(|id| r.boards.can_look_at(&r.base, *id));
         self.look_at(next, cx);
     }
 
@@ -517,7 +519,7 @@ impl BoardView {
         }
         let scale = window.scale_factor();
         self.revealed = self.rosier.update(cx, |r, cx| {
-            theme::set_light(r.window.light_scheme(window));
+            theme::set_light(r.base.window.light_scheme(window));
             let b = &mut r.boards;
             // What was just put there is in view, with all the rest if it was not.
             let show = b.show.take();
@@ -527,7 +529,7 @@ impl BoardView {
                 b.board.view.reveal(around, plane);
                 b.view_unsaved = true;
             }
-            r.read_board_pictures(plane, scale, cx);
+            r.boards.read_board_pictures(&mut r.base, plane, scale, cx);
             if !self.docked {
                 r.boards.place = Some(window.bounds());
                 r.boards.desk_scale = Some(crate::ui::desk_scale(window));
@@ -563,7 +565,7 @@ impl BoardView {
             .map(|(key, _)| key)
             .or(stays)
             .map(|key| t(key).to_string())
-            .or_else(|| r.saver.save_error().cloned());
+            .or_else(|| r.base.saver.save_error().cloned());
         let deleted = b.deleted.as_ref().map(|(_, name, _)| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")
@@ -641,13 +643,13 @@ impl Render for BoardView {
             // Beside the library, its window has heard it.
             .when(!self.docked, |d| {
                 d.capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                    this.rosier.update(cx, |r, _| r.input.key_goes_down(ev));
+                    this.rosier.update(cx, |r, _| r.base.input.key_goes_down(ev));
                 }))
             })
             .on_key_down(cx.listener(Self::on_key))
-            .on_key_up(
-                cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| this.rosier.update(cx, |r, _| r.input.key_went_up())),
-            )
+            .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, cx| {
+                this.rosier.update(cx, |r, _| r.base.input.key_went_up());
+            }))
             .capture_any_mouse_down(self.takes_keys(cx))
             .relative()
             .size_full()

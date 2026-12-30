@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
@@ -158,13 +158,38 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
+impl crate::app::Base {
+    /// The name of the item `k` of `row`, which starts at x `left` in a pane
+    /// `rw` wide.
+    fn recent_name(&self, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
+        let path = &row.items[k];
+        let book = self.lib.find(path).is_some();
+        let name =
+            if book { self.names().file_name_of(path).unwrap_or_default() } else { self.names().folder_title(path) };
+        let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
+        // Below its item, as wide as the nearer edge of the pane allows.
+        let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
+        div()
+            .absolute()
+            .left(px(middle - w / 2.0))
+            .bottom(px(6.0))
+            .w(px(w))
+            .text_xs()
+            .text_center()
+            .truncate()
+            .text_color(theme::text_dim())
+            .child(name)
+    }
+}
+
+impl crate::browser::Browser {
     /// The items of `row` in sight, and a little past its ends.
     fn recent_items(
         &mut self,
+        base: &mut crate::app::Base,
         row: &mut RecentRow,
         scale: f32,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Rosier>,
     ) -> Vec<gpui::Stateful<gpui::Div>> {
         let (track, marked) = (row.track, row.marked());
         let near = |k: usize| {
@@ -172,20 +197,20 @@ impl Rosier {
             left + PITCH > -PITCH && left < track.w + PITCH
         };
         // As the filmstrip does: only what the row shows is asked for.
-        self.pictures.begin_viewer_thumbs(cx);
+        base.pictures.begin_viewer_thumbs(cx);
         let mut items = Vec::new();
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
-            let files = self.lib.stand_for(path, 3);
+            let files = base.lib.stand_for(path, 3);
             for &i in &files {
-                self.pictures.viewer_saw(i);
+                base.pictures.viewer_saw(i);
             }
             let on = marked == Some(k);
-            let book = files.first().copied().filter(|&i| self.lib.path(i) == Some(path));
+            let book = files.first().copied().filter(|&i| base.lib.path(i) == Some(path));
             let picture = match book {
-                Some(i) if self.tile_frame(i).is_some() => self.recent_flipping(i),
+                Some(i) if self.tile_frame(base, i).is_some() => self.recent_flipping(base, i),
                 // A cover is a fan of one, as high as the row.
-                Some(_) => self.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
-                None => self.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
+                Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
+                None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
             };
             let in_sight = track.in_sight(k, row.scroll);
             let (opens, menu) = (path.clone(), path.clone());
@@ -221,31 +246,34 @@ impl Rosier {
                     ),
             );
         }
-        self.flush_wanted();
+        base.flush_wanted();
         items
     }
 
-    /// The name of the item `k` of `row`, which starts at x `left` in a pane
-    /// `rw` wide.
-    fn recent_name(&self, row: &RecentRow, k: usize, left: f32, rw: f32) -> gpui::Div {
-        let path = &row.items[k];
-        let book = self.lib.find(path).is_some();
-        let name = if book { self.file_name_of(path).unwrap_or_default() } else { self.folder_title(path) };
-        let middle = left + k as f32 * PITCH - row.scroll + SIDE / 2.0;
-        // Below its item, as wide as the nearer edge of the pane allows.
-        let w = NAME_W.min(2.0 * (middle.min(rw - middle) - 8.0)).max(PITCH);
+    /// The book `i` while it flips, each page whole in the cover's place. It
+    /// has the white edge, as the pointer is on it.
+    fn recent_flipping(&self, base: &Base, i: EntryIx) -> AnyElement {
         div()
-            .absolute()
-            .left(px(middle - w / 2.0))
-            .bottom(px(6.0))
-            .w(px(w))
-            .text_xs()
-            .text_center()
-            .truncate()
-            .text_color(theme::text_dim())
-            .child(name)
+            .w(px(COVER_W))
+            .h(px(SIDE))
+            .rounded(px(SIDE * fan::ROUND))
+            .overflow_hidden()
+            .bg(gpui::rgba(0xffffff18))
+            .border_2()
+            .border_color(gpui::white())
+            .flex()
+            .items_center()
+            .justify_center()
+            .children(self.tile_frame(base, i).map(|page| {
+                let (w, h) = crate::render_images::size_of(page);
+                let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
+                img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
+            }))
+            .into_any_element()
     }
+}
 
+impl Rosier {
     /// The row for the empty pane `ix`, with the name of the item chosen and
     /// its menu, placed over the pane at `rect`.
     pub(crate) fn recent_row(
@@ -266,9 +294,9 @@ impl Rosier {
         }
         let mut row = self.viewer.recent.take()?;
         let track = row.track;
-        let items = self.recent_items(&mut row, scale, cx);
+        let items = self.browser.recent_items(&mut self.base, &mut row, scale, cx);
         let left = (rw - track.w) / 2.0;
-        let name = row.marked().map(|k| self.recent_name(&row, k, left, rw));
+        let name = row.marked().map(|k| self.base.recent_name(&row, k, left, rw));
         self.viewer.show_recent(row);
         let origin = rx + left;
         let view = div()
@@ -282,7 +310,7 @@ impl Rosier {
             .overflow_hidden()
             .occlude()
             .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                this.dropped(paths.paths(), Some(ix), cx);
+                this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
             }))
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
                 this.pointer_moved(Some(ix), cx);
@@ -326,28 +354,6 @@ impl Rosier {
                 .children(self.shell.recent_menu_el(cx))
                 .into_any_element(),
         )
-    }
-
-    /// The book `i` while it flips, each page whole in the cover's place. It
-    /// has the white edge, as the pointer is on it.
-    fn recent_flipping(&self, i: EntryIx) -> AnyElement {
-        div()
-            .w(px(COVER_W))
-            .h(px(SIDE))
-            .rounded(px(SIDE * fan::ROUND))
-            .overflow_hidden()
-            .bg(gpui::rgba(0xffffff18))
-            .border_2()
-            .border_color(gpui::white())
-            .flex()
-            .items_center()
-            .justify_center()
-            .children(self.tile_frame(i).map(|page| {
-                let (w, h) = crate::render_images::size_of(page);
-                let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
-                img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
-            }))
-            .into_any_element()
     }
 }
 

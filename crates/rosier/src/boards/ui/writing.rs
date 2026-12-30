@@ -108,7 +108,7 @@ impl BoardView {
         match (what, field) {
             (_, Field::Name(input)) => {
                 let name = input.read(cx).written();
-                self.rosier.update(cx, |r, cx| r.rename_board(&name, cx));
+                self.rosier.update(cx, |r, cx| r.boards.rename_board(&mut r.base, &name, cx));
             }
             (what, Field::Note(input)) => {
                 // Kept already when the board or its window went away.

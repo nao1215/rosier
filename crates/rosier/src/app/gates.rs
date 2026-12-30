@@ -1,7 +1,7 @@
 //! Where the tests hold a background read back before its result is taken in, and
 //! count those taken in. The app itself has nothing of it.
 
-use super::Rosier;
+use super::Base;
 
 /// How many reads of each kind waited at a gate that was closed, and how many went on.
 #[cfg(test)]
@@ -39,7 +39,7 @@ impl Gate {
 }
 
 #[cfg_attr(not(test), allow(clippy::unused_self, reason = "the tests look a gate up in it"))]
-impl Rosier {
+impl Base {
     /// The gate a test closed for the next read of the kind `name`, or else for every such read.
     pub(crate) fn gate_once(&mut self, name: &'static str) -> Gate {
         #[cfg(not(test))]

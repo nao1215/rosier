@@ -3,7 +3,7 @@
 use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::{drawing, drawn_row, group, heading, moving, row};
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::prefs::{ScenesOf, TileMotion};
@@ -241,10 +241,36 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// The language in use, with the list of them.
+    fn language_choice(&self, base: &Base, cx: &mut Context<Rosier>) -> Div {
+        let current = i18n::current();
+        let name = if base.window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
+        self.choice_list("settings-language", name, cx, |cx| {
+            // First: follow the system.
+            let system = menu_row("lang-system".into(), t("lang.system").into(), base.window.lang_system()).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.base.follow_system_language(cx);
+                    this.shell.close_list(cx);
+                }),
+            );
+            let line = div().my_1().h(px(1.0)).bg(theme::line());
+            let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
+                let on = i == current && !base.window.lang_system();
+                menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
+                    this.base.set_language(i, cx);
+                    this.shell.close_list(cx);
+                }))
+            });
+            div().child(system).child(line).children(languages)
+        })
+    }
+}
+
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let scheme = self.cards(
-            ("settings-scheme", self.window.scheme()),
+            ("settings-scheme", self.base.window.scheme()),
             &[
                 (None, t("settings.scheme-system")),
                 (Some(true), t("settings.scheme-light")),
@@ -253,30 +279,35 @@ impl Rosier {
             false,
             cx,
             |light, _| self.shell.scheme_drawing(light),
-            |this, choice, _| this.window.choose_scheme(choice),
+            |this, choice, _| this.base.window.choose_scheme(choice),
         );
         let light = theme::is_light();
         let start = self.cards(
-            ("settings-start", self.settings.start_in_library),
+            ("settings-start", self.base.settings.start_in_library),
             &[(false, t("settings.start-last")), (true, t("side.library"))],
             false,
             cx,
             |library, _| if library { self.shell.library_drawing(light) } else { self.shell.viewer_drawing() },
-            |this, library, _| this.settings.start_in_library = library,
+            |this, library, _| this.base.settings.start_in_library = library,
         );
         let memory = self.cards(
-            ("settings-memory", self.settings.save_memory),
+            ("settings-memory", self.base.settings.save_memory),
             &[(false, t("settings.memory-fast")), (true, t("settings.memory-small"))],
             false,
             cx,
             |small, _| self.shell.memory_drawing(!small),
             |this, small, cx| {
-                this.settings.save_memory = small;
+                this.base.settings.save_memory = small;
                 this.apply_memory(cx);
             },
         );
         div()
-            .child(group(vec![row("settings-row-language", t("settings.language"), None, self.language_choice(cx))]))
+            .child(group(vec![row(
+                "settings-row-language",
+                t("settings.language"),
+                None,
+                self.shell.language_choice(&self.base, cx),
+            )]))
             .child(heading(t("settings.scheme")))
             .child(scheme)
             .child(heading(t("settings.start")))
@@ -287,15 +318,15 @@ impl Rosier {
 
     pub(super) fn viewer_page(&self, cx: &mut Context<Self>) -> Div {
         // What one does not do the other does, so setting either moves both.
-        let zooms = self.settings.wheel_zooms;
+        let zooms = self.base.settings.wheel_zooms;
         let what = [(false, t("settings.wheel-step")), (true, t("settings.wheel-zoom"))];
         let at = self.shell.settings_window.as_ref().and_then(|w| w.moving.as_ref()).map_or(0.0, moving::Moving::there);
         let drawing = |zoom: bool, _: bool| self.shell.wheel_drawing(zoom, at);
         let wheel = self.cards(("settings-wheel", zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.settings.wheel_zooms = zooms;
+            this.base.settings.wheel_zooms = zooms;
         });
         let with_ctrl = self.cards(("settings-ctrl-wheel", !zooms), &what, false, cx, drawing, |this, zooms, _| {
-            this.settings.wheel_zooms = !zooms;
+            this.base.settings.wheel_zooms = !zooms;
         });
         div()
             .child(heading(t("settings.wheel-alone")).pt_0())
@@ -308,8 +339,8 @@ impl Rosier {
 
     /// Whether there is a filmstrip, and its size.
     fn filmstrip_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let on = self.settings.filmstrip;
-        let side = 7.5 * self.settings.filmstrip_scale();
+        let on = self.base.settings.filmstrip;
+        let side = 7.5 * self.base.settings.filmstrip_scale();
         let strip = on.then(|| {
             let colors = [0xf4c06a, 0x5aa9ff, 0xff7fa8, 0x3ecf8e, 0xc9a7ff];
             let pictures = colors.map(|c| div().size(px(side)).rounded(px(1.0)).bg(gpui::rgb(c)));
@@ -318,12 +349,12 @@ impl Rosier {
             div().absolute().left_0().bottom(px(5.0)).w_full().flex().justify_center().child(glass)
         });
         let sample = self.shell.sample(div().absolute().size_full().children(strip));
-        let at = f64::from(self.settings.filmstrip_size) / 100.0;
-        let set = |this: &mut Self, f: f64| this.settings.filmstrip_size = (f * 100.0).round() as u8;
+        let at = f64::from(self.base.settings.filmstrip_size) / 100.0;
+        let set = |this: &mut Self, f: f64| this.base.settings.filmstrip_size = (f * 100.0).round() as u8;
         let slider = self.slider(Slider::FilmstripSize, at, cx, set);
         // Its place stays while it is off.
         let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
-        let switch = self.switch("settings-filmstrip", on, cx, |this, _| this.settings.filmstrip ^= true);
+        let switch = self.switch("settings-filmstrip", on, cx, |this, _| this.base.settings.filmstrip ^= true);
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
         let control = control.child(sample).child(slider).child(switch);
         row("settings-row-filmstrip", t("settings.filmstrip"), None, control)
@@ -331,7 +362,7 @@ impl Rosier {
 
     /// The size of the magnifier, with a picture and how much of it that covers.
     fn magnifier_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let wide = SAMPLE.0 * crate::viewer::loupe::SHARE * self.settings.magnifier_scale();
+        let wide = SAMPLE.0 * crate::viewer::loupe::SHARE * self.base.settings.magnifier_scale();
         let tall = wide * crate::viewer::loupe::TALL;
         let glass = div()
             .drawn_as(|| "magnifier-drawing".into())
@@ -344,8 +375,8 @@ impl Rosier {
             .children(self.shell.sample_picture(2.0, (wide, tall)))
             .child(div().absolute().top_0().left_0().size_full().border_1().border_color(gpui::white()));
         let sample = self.shell.sample(glass);
-        let at = f64::from(self.settings.magnifier) / 100.0;
-        let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
+        let at = f64::from(self.base.settings.magnifier) / 100.0;
+        let set = |this: &mut Self, f: f64| this.base.settings.magnifier = (f * 100.0).round() as u8;
         let slider = self.slider(Slider::MagnifierSize, at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
         // Under those of the filmstrip, which has a switch after them.
@@ -363,40 +394,16 @@ impl Rosier {
         let left = div().absolute().top_0().left_0().w(px(half)).h_full().overflow_hidden().children(soft);
         let line = div().absolute().top_0().left(px(half - 0.5)).w(px(1.0)).h_full().bg(gpui::white());
         let sample = self.shell.sample(div().absolute().size_full().child(left).child(line));
-        let on = self.settings.sharp_photos;
-        let switch = self.switch("settings-sharp-photos", on, cx, |this, cx| this.toggle_sharp(false, cx));
+        let on = self.base.settings.sharp_photos;
+        let switch = self.switch("settings-sharp-photos", on, cx, |this, cx| this.base.toggle_sharp(false, cx));
         // In line with those above.
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
         let control = control.child(sample).child(div().w(px(SIZE_W))).child(switch);
         row("settings-row-sharp-photos", t("fit.sharp"), None, control)
     }
 
-    /// The language in use, with the list of them.
-    fn language_choice(&self, cx: &mut Context<Self>) -> Div {
-        let current = i18n::current();
-        let name = if self.window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
-        self.shell.choice_list("settings-language", name, cx, |cx| {
-            // First: follow the system.
-            let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system()).on_click(
-                cx.listener(|this, _, _, cx| {
-                    this.follow_system_language(cx);
-                    this.shell.close_list(cx);
-                }),
-            );
-            let line = div().my_1().h(px(1.0)).bg(theme::line());
-            let languages = i18n::LANGS.iter().enumerate().map(|(i, (_, name, _))| {
-                let on = i == current && !self.window.lang_system();
-                menu_row(format!("lang-{i}").into(), (*name).into(), on).on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_language(i, cx);
-                    this.shell.close_list(cx);
-                }))
-            });
-            div().child(system).child(line).children(languages)
-        })
-    }
-
     pub(super) fn books_page(&self, cx: &mut Context<Self>) -> Div {
-        let first = self.settings.first_book;
+        let first = self.base.settings.first_book;
         let direction = self.cards(
             ("settings-direction", first.rtl),
             &[(true, t("settings.rtl")), (false, t("settings.ltr"))],
@@ -426,8 +433,8 @@ impl Rosier {
         );
         let crop = self.switch("settings-crop", self.viewer.look().crop_margins, cx, Self::toggle_crop);
         let split = self.switch("settings-split", self.viewer.look().split_wide, cx, Self::toggle_split_wide);
-        let on = self.settings.sharp_books;
-        let sharp = self.switch("settings-sharp-books", on, cx, |this, cx| this.toggle_sharp(true, cx));
+        let on = self.base.settings.sharp_books;
+        let sharp = self.switch("settings-sharp-books", on, cx, |this, cx| this.base.toggle_sharp(true, cx));
         div()
             .child(heading(t("settings.direction")).pt_0())
             .child(direction)
@@ -451,29 +458,29 @@ impl Rosier {
         ];
         let stacked = (w - 20.0) / 3.0 < CARD_MIN;
         let videos = self.cards(
-            ("settings-video-tiles", self.settings.video_tiles),
+            ("settings-video-tiles", self.base.settings.video_tiles),
             &choices,
             stacked,
             cx,
             |motion, _| moving::drawing(Kind::Video, motion, frame),
             |this, motion, cx| {
-                this.settings.video_tiles = motion;
+                this.base.settings.video_tiles = motion;
                 this.hover_tile(None, (0, 0), cx);
             },
         );
         let books = self.cards(
-            ("settings-book-tiles", self.settings.book_tiles),
+            ("settings-book-tiles", self.base.settings.book_tiles),
             &choices,
             stacked,
             cx,
             |motion, _| moving::drawing(Kind::Book, motion, frame),
             |this, motion, cx| {
-                this.settings.book_tiles = motion;
+                this.base.settings.book_tiles = motion;
                 this.hover_tile(None, (0, 0), cx);
             },
         );
         let scenes = self.cards(
-            ("settings-scenes", self.settings.scenes),
+            ("settings-scenes", self.base.settings.scenes),
             &[
                 (ScenesOf::None, t("settings.scenes-none")),
                 (ScenesOf::Loops, t("settings.scenes-loops")),
@@ -484,16 +491,16 @@ impl Rosier {
             cx,
             |of, _| moving::scenes_drawing(of, frame),
             |this, of, cx| {
-                this.settings.scenes = of;
+                this.base.settings.scenes = of;
                 this.scenes_switched(cx);
             },
         );
-        let pairs = self.switch("settings-raw-jpeg", self.settings.raw_with_jpeg, cx, |this, _| {
-            this.settings.raw_with_jpeg ^= true;
+        let pairs = self.switch("settings-raw-jpeg", self.base.settings.raw_with_jpeg, cx, |this, _| {
+            this.base.settings.raw_with_jpeg ^= true;
             this.reshow();
         });
-        let bursts = self.switch("settings-bursts", self.settings.stack_bursts, cx, |this, _| {
-            this.settings.stack_bursts ^= true;
+        let bursts = self.switch("settings-bursts", self.base.settings.stack_bursts, cx, |this, _| {
+            this.base.settings.stack_bursts ^= true;
             this.reshow();
         });
         div()
@@ -511,27 +518,28 @@ impl Rosier {
     }
 
     pub(super) fn search_page(&self, cx: &mut Context<Self>) -> Div {
-        let prompts = self.switch("settings-prompts", self.settings.search_prompts, cx, Self::toggle_search_prompts);
+        let prompts =
+            self.switch("settings-prompts", self.base.settings.search_prompts, cx, Self::toggle_search_prompts);
         let name = t("settings.search-prompts");
         div().child(group(vec![drawn_row("settings-row-prompts", Icon::PromptSearch, name, prompts)]))
     }
 
     /// How much the thumbnails are blurred, from the lightest on the left.
     fn blur_slider(&self, cx: &mut Context<Self>) -> Div {
-        let at = f64::from(self.settings.blur_strength) / 100.0;
-        let set = |this: &mut Self, f: f64| this.settings.blur_strength = (f * 100.0).round() as u8;
+        let at = f64::from(self.base.settings.blur_strength) / 100.0;
+        let set = |this: &mut Self, f: f64| this.base.settings.blur_strength = (f * 100.0).round() as u8;
         let slider = self.slider(Slider::Blur, at, cx, set);
         div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
     }
 
     pub(super) fn privacy_page(&self, cx: &mut Context<Self>) -> Div {
-        let private = self.switch("settings-private", self.saver.private(), cx, Self::toggle_private);
-        let switch = self.switch("settings-blur", self.settings.blur_thumbs, cx, |this, cx| {
-            this.settings.blur_thumbs ^= true;
+        let private = self.switch("settings-private", self.base.saver.private(), cx, Self::toggle_private);
+        let switch = self.switch("settings-blur", self.base.settings.blur_thumbs, cx, |this, cx| {
+            this.base.settings.blur_thumbs ^= true;
             this.hover_tile(None, (0, 0), cx);
         });
         // Beside its switch, so that the rows below stay where they are.
-        let level = self.settings.blur_thumbs.then(|| self.blur_slider(cx));
+        let level = self.base.settings.blur_thumbs.then(|| self.blur_slider(cx));
         let sample = self.shell.settings_window.as_ref().and_then(|w| w.blurred.as_ref()).map(|(_, p)| {
             let picture = img(p.clone()).size_full().object_fit(gpui::ObjectFit::Cover);
             div()
@@ -546,24 +554,24 @@ impl Rosier {
         let blur = blur.children(sample).children(level).child(switch);
         let shown = [(false, t("names.show")), (true, t("names.hide"))];
         let files = self.cards(
-            ("settings-file-names", self.settings.hide_file_names),
+            ("settings-file-names", self.base.settings.hide_file_names),
             &shown,
             false,
             cx,
             |hidden, _| self.shell.file_name_drawing(hidden),
             |this, hidden, _| {
-                this.settings.hide_file_names = hidden;
+                this.base.settings.hide_file_names = hidden;
                 // The status bar may still say what was done to a file by name.
-                this.ingest.close_note();
+                this.base.ingest.close_note();
             },
         );
         let folders = self.cards(
-            ("settings-folder-names", self.settings.hide_folder_names),
+            ("settings-folder-names", self.base.settings.hide_folder_names),
             &shown,
             false,
             cx,
             |hidden, _| folder_names_drawing(hidden),
-            |this, hidden, _| this.settings.hide_folder_names = hidden,
+            |this, hidden, _| this.base.settings.hide_folder_names = hidden,
         );
         let about = tf("settings.private-about", &[("ctrl", shortcut_key())]);
         div()

@@ -118,7 +118,7 @@ impl Viewer {
     /// Forgets the A and B marks of the videos whose file was written over, as `changed` says.
     /// One still being written may be the same video (see `follow_a_growing_file`).
     pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(EntryIx) -> bool) {
-        for p in self.panes.iter_mut().filter(|p| p.video_tail.is_none()) {
+        for p in self.panes.iter_mut().filter(|p| p.ab_off.is_some() && p.video_tail.is_none()) {
             let written_over = p.current().is_some_and(&changed);
             if written_over {
                 p.forget_loop();

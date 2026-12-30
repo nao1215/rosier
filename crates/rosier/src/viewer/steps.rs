@@ -62,6 +62,46 @@ impl crate::viewer::Viewer {
     }
 }
 
+impl crate::viewer::Viewer {
+    /// Decodes the picture pane `ix` shows next, so another step the same way
+    /// (by key, button or slideshow) shows it at once.
+    pub(crate) fn prefetch(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
+        #[cfg(feature = "devtools")]
+        if crate::optrace::no_prefetch() {
+            return;
+        }
+        if base.settings.save_memory {
+            return;
+        }
+        let pane = &mut self.panes[ix];
+        let Some(next) = pane.peek(&mut self.rng).and_then(|p| pane.items.get(p).copied()) else { return };
+        let long = view_long(pane);
+        let entry = &base.lib.entries()[next];
+        if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
+            return;
+        }
+        let current = pane.current().and_then(|i| base.lib.path(i)).map(std::path::Path::to_path_buf);
+        let entry = entry.clone();
+        let read = entry.clone();
+        let turn = rosier_media::turn::of(&entry.path);
+        let gate = base.gate_once("prefetch");
+        let work = gate.hold(async move { decode_ready(&read, long) });
+        self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
+            if let Ok(mut r) = res
+                    && !this.base.settings.save_memory
+                    && rosier_media::turn::of(&entry.path) == turn
+                    && this.viewer.panes[ix].current().and_then(|i| this.base.lib.path(i)) == current.as_deref()
+                    // Written over meanwhile, it is not what the file holds.
+                    && let Some(next) = this.base.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
+            {
+                r.entry = Some(next);
+                let evicted = this.viewer.panes[ix].keep(r);
+                drop_images(evicted, cx);
+            }
+        });
+    }
+}
+
 impl Rosier {
     /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
     /// step by hand that lands on another item says where it landed, and
@@ -80,8 +120,8 @@ impl Rosier {
             (self.viewer.panes[ix].pos, self.viewer.panes[ix].page, self.viewer.panes[ix].column.scroll);
         let item = self.viewer.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
-        let read = self.viewer.strip_at(&self.lib, ix).is_some() || self.viewer.panes[ix].book.is_some();
-        let back = self.viewer.place_shown(&self.lib, ix).filter(|_| read);
+        let read = self.viewer.strip_at(&self.base.lib, ix).is_some() || self.viewer.panes[ix].book.is_some();
+        let back = self.viewer.place_shown(&self.base.lib, ix).filter(|_| read);
         let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
@@ -138,7 +178,7 @@ impl Rosier {
     fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         // The page a book is left at is noted before the step, which can
         // take the pane on to another item before the next tick would.
-        self.note_book_pages(crate::app::now_secs());
+        self.viewer.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.begin_step_by(delta);
@@ -154,7 +194,7 @@ impl Rosier {
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
-        if let Some((_, n)) = self.viewer.strip_at(&self.lib, ix) {
+        if let Some((_, n)) = self.viewer.strip_at(&self.base.lib, ix) {
             let h = self.viewer.panes[ix].rect.3;
             let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
             let before = at(&self.viewer.panes[ix]);
@@ -163,7 +203,7 @@ impl Rosier {
             if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.viewer.panes[ix]) != before {
                 // On to a book of the same folder, maybe.
                 let to = self.viewer.panes[ix].pos;
-                self.viewer.pass_series_behind(&self.lib, ix, before.1);
+                self.viewer.pass_series_behind(&self.base.lib, ix, before.1);
                 if self.viewer.panes[ix].pos != to {
                     self.viewer.panes[ix].turn_to(entered_at);
                     self.load_current(ix, cx);
@@ -176,12 +216,12 @@ impl Rosier {
             let p = &mut self.viewer.panes[ix];
             let from = p.pos;
             match (p.book.is_some(), delta > 0) {
-                (true, _) => self.viewer.step_book(&self.lib, ix, delta),
+                (true, _) => self.viewer.step_book(&self.base.lib, ix, delta),
                 (false, true) => p.go_to(0),
                 (false, false) => p.go_to(n - 1),
             }
             self.viewer.panes[ix].turn_to(entered_at);
-            self.viewer.pass_series_behind(&self.lib, ix, from);
+            self.viewer.pass_series_behind(&self.base.lib, ix, from);
             self.load_current(ix, cx);
             return;
         }
@@ -197,7 +237,7 @@ impl Rosier {
             let in_book = p.book.is_some();
             let (start, n) = p.place();
             let (to, last) = {
-                let alone = self.viewer.alone(&self.lib, ix);
+                let alone = self.viewer.alone(&self.base.lib, ix);
                 (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
             };
             let p = &mut self.viewer.panes[ix];
@@ -209,7 +249,7 @@ impl Rosier {
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
-                    self.viewer.step_book(&self.lib, ix, delta);
+                    self.viewer.step_book(&self.base.lib, ix, delta);
                     self.viewer.panes[ix].turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
@@ -222,7 +262,7 @@ impl Rosier {
             p.step(delta, &mut self.viewer.rng);
             p.turn_to(entered_at);
         }
-        self.viewer.pass_series_behind(&self.lib, ix, from);
+        self.viewer.pass_series_behind(&self.base.lib, ix, from);
         self.load_current(ix, cx);
     }
 
@@ -230,12 +270,12 @@ impl Rosier {
     /// last page of its book (Home and End). In vertical scroll it goes to the
     /// top or the end of the column.
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
-        self.note_book_pages(crate::app::now_secs());
+        self.viewer.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         p.begin_step();
-        if self.viewer.strip_at(&self.lib, ix).is_some() {
+        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
             if end {
-                self.strip_to_end(ix, self.saver.private(), cx);
+                self.strip_to_end(ix, self.base.saver.private(), cx);
             } else {
                 self.scroll_strip(ix, f32::MIN, cx);
             }
@@ -248,7 +288,7 @@ impl Rosier {
         }
         // A skipped page looked at goes first, as the pages pair without it.
         let peeked = p.book.as_ref().is_some_and(|b| b.peeked().is_some());
-        self.peek_at(ix, None);
+        self.viewer.peek_at(&mut self.base, ix, None);
         let p = &self.viewer.panes[ix];
         let (_, n) = p.place();
         if n == 0 {
@@ -257,7 +297,7 @@ impl Rosier {
         // Book view shows the last page with the one beside it.
         let to = match (end, p.layout) {
             (false, _) => 0,
-            (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.alone(&self.lib, ix)),
+            (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.alone(&self.base.lib, ix)),
             (true, None) => n - 1,
         };
         let p = &mut self.viewer.panes[ix];
@@ -280,7 +320,7 @@ impl Rosier {
     pub(crate) fn cycle_play_order(&mut self, ix: usize, cx: &mut Context<Self>) {
         let video = self.viewer.panes[ix]
             .current()
-            .and_then(|i| self.lib.entries().get(i))
+            .and_then(|i| self.base.lib.entries().get(i))
             .is_some_and(|e| e.kind == Kind::Video);
         let p = &mut self.viewer.panes[ix];
         let was = p.shuffled();
@@ -305,43 +345,5 @@ impl Rosier {
         } else {
             self.reload_current(ix, cx);
         }
-    }
-
-    /// Decodes the picture pane `ix` shows next, so another step the same way
-    /// (by key, button or slideshow) shows it at once.
-    pub(crate) fn prefetch(&mut self, ix: usize, cx: &mut Context<Self>) {
-        #[cfg(feature = "devtools")]
-        if crate::optrace::no_prefetch() {
-            return;
-        }
-        if self.settings.save_memory {
-            return;
-        }
-        let pane = &mut self.viewer.panes[ix];
-        let Some(next) = pane.peek(&mut self.viewer.rng).and_then(|p| pane.items.get(p).copied()) else { return };
-        let long = view_long(pane);
-        let entry = &self.lib.entries()[next];
-        if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
-            return;
-        }
-        let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
-        let entry = entry.clone();
-        let read = entry.clone();
-        let turn = rosier_media::turn::of(&entry.path);
-        let gate = self.gate_once("prefetch");
-        let work = gate.hold(async move { decode_ready(&read, long) });
-        self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
-            if let Ok(mut r) = res
-                    && !this.settings.save_memory
-                    && rosier_media::turn::of(&entry.path) == turn
-                    && this.viewer.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
-                    // Written over meanwhile, it is not what the file holds.
-                    && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
-            {
-                r.entry = Some(next);
-                let evicted = this.viewer.panes[ix].keep(r);
-                drop_images(evicted, cx);
-            }
-        });
     }
 }
