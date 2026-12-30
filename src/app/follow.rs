@@ -146,7 +146,7 @@ impl Rosier {
             in_panes.chain(in_aside).flat_map(|p| &p.items).filter_map(|&k| Some((k, gives_way(k)?))).collect();
         for place in following.aside {
             if let Some(aside) = self.set_aside.get_mut(&place) {
-                aside.pane.swap_items(|k| swaps.get(&k).copied());
+                aside.pane.queue.swap(|k| swaps.get(&k).copied());
                 let before = order_of(&aside.pane);
                 aside.take_in(&list);
                 if let Some(hidden) = &mut self.just_hidden {
@@ -161,7 +161,7 @@ impl Rosier {
             }
             let swapped = p.current().is_some_and(|i| swaps.contains_key(&i));
             let pair = self.pair_shown(ix);
-            self.panes[ix].swap_items(|k| swaps.get(&k).copied());
+            self.panes[ix].queue.swap(|k| swaps.get(&k).copied());
             if swapped {
                 self.reload_current(ix, cx);
             } else {
@@ -171,7 +171,7 @@ impl Rosier {
             let (pair, files) = (self.pair_shown(ix), p.items.len());
             let before = self.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.panes[ix];
-            p.take_in(&list);
+            p.queue.take_in(&list);
             if let (Some(hidden), Some(before)) = (&mut self.just_hidden, before) {
                 hidden.took_in(p.place, &before, &order_of(p));
             }
@@ -382,10 +382,10 @@ impl Rosier {
         if let Some(order) = &random {
             // The order made stays, the files new to the folder at its
             // end; shuffle off goes back to the folder's order now.
-            self.panes[ix].keep_order(order);
+            self.panes[ix].queue.keep_order(order);
         }
         if let Some(order) = unshuffled {
-            self.panes[ix].set_unshuffled(order);
+            self.panes[ix].queue.set_unshuffled(order);
         }
         let p = &mut self.panes[ix];
         // Its last file went (the other panes may still show theirs):

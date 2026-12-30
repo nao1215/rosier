@@ -294,7 +294,7 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.panes[ix];
-            pane.open_list(items, pos);
+            pane.queue.open(items, pos);
             pane.listed = listed;
             if listed {
                 (pane.only.kind, pane.only.orientation) = (self.kind, self.orientation);

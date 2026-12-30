@@ -11,7 +11,7 @@ use crate::{db, desktop, i18n};
 
 impl Rosier {
     /// Whether the library holds the file at `path`, or the book it is a page of.
-    pub(super) fn held(&self, path: &std::path::Path) -> bool {
+    pub(crate) fn held(&self, path: &std::path::Path) -> bool {
         crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
     }
 

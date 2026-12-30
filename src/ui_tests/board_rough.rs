@@ -824,7 +824,7 @@ impl Rough {
             let sources: Vec<_> = b.board.items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
             let own = b.folder().unwrap_or_default();
-            for s in sources.iter().filter(|s| !r.of_library(&s.path) && !r.boards.private()) {
+            for s in sources.iter().filter(|s| !r.held(&s.path) && !r.boards.private()) {
                 // What the library had may have left it since.
                 let copy = s.path.components().any(|c| c.as_os_str() == "boards" || c.as_os_str() == "away");
                 assert!(!copy || s.path.starts_with(&own), "{:?} is not in {own:?}\n{done}", s.path);

@@ -17,12 +17,7 @@ impl Rosier {
     /// Whether the file at `path` may go on a board, which has pictures of the library
     /// alone. One that is only looked at would be forgotten by all but the board.
     pub(super) fn may_go_on_board(&self, path: &Path) -> bool {
-        self.boards.private() || self.boards.owns(path) || self.of_library(path)
-    }
-
-    /// Whether the file at `path` is in a folder of the library.
-    pub(crate) fn of_library(&self, path: &Path) -> bool {
-        crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
+        self.boards.private() || self.boards.owns(path) || self.held(path)
     }
 
     /// Puts `sources` on the board, where it is seen, as one step to undo.
