@@ -449,7 +449,7 @@ fn shipped_lines() -> Vec<String> {
 /// another. Under about 20 fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
     ("app.rs", "Rosier", 5, 235),
-    ("viewer.rs", "Viewer", 17, 107),
+    ("viewer.rs", "Viewer", 17, 111),
     ("pane.rs", "Pane", 18, 101),
     ("browser.rs", "Browser", 12, 74),
     ("boards.rs", "Boards", 8, 63),
@@ -467,9 +467,11 @@ fn fields_of(file: &str, name: &str) -> usize {
     body.filter(field).filter(|line| line[4..].starts_with(|c: char| c.is_ascii_lowercase())).count()
 }
 
-/// How many methods `name` has.
+/// How many methods `name` has, with the one each `job!` gives the viewer.
 fn methods_of(name: &str) -> usize {
-    let (mut inside, mut methods) = (None, 0);
+    let jobs = shipped_lines().iter().filter(|line| name == "Viewer" && line.trim() == "job!(").count();
+    // The loop below counts the one in the macro.
+    let (mut inside, mut methods) = (None, jobs - usize::from(jobs > 0));
     let of_it = |line: &str| {
         let whose = line.trim_start().strip_prefix("impl ").and_then(|line| line.strip_suffix(" {"));
         whose.is_some_and(|whose| !whose.contains(' ') && whose.rsplit("::").next() == Some(name))
