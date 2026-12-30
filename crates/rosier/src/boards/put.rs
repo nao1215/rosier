@@ -54,6 +54,44 @@ impl crate::boards::Boards {
     }
 }
 
+impl crate::viewer::Viewer {
+    /// What pane `ix` has on screen. While the next file loads, that is still the one
+    /// before.
+    pub(crate) fn sources_of_pane(&self, lib: &Library, ix: usize) -> Vec<Source> {
+        let Some(p) = self.pane(ix) else { return Vec::new() };
+        let Some(now) = p.current() else { return Vec::new() };
+        let path = |i: EntryIx| lib.path(i).map(Path::to_path_buf);
+        let picture = lib.entries()[now].kind == Kind::Image;
+        let single = p.book.is_none() && p.layout.is_none();
+        if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
+            let before = p.shown.filter(|&i| lib.entries()[i].kind != Kind::Book).and_then(path);
+            return before.map(|path| Source { path, page: None }).into_iter().collect();
+        }
+        let Some(path) = path(now) else { return Vec::new() };
+        if let (Some(book), Some(l)) = (&p.book, p.layout) {
+            let shown = l.shown_pages(p.page, book.len(), &self.alone(lib, ix));
+            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
+            pages.dedup();
+            return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
+        }
+        // Its pages are not read yet, so there is none to put there.
+        if lib.entries()[now].kind == Kind::Book {
+            return Vec::new();
+        }
+        // The row at the top of a column of a folder.
+        if let Some(l) = p.layout.filter(|l| l.vertical && picture) {
+            let row = l.shown_pages(p.pos, p.items.len(), &self.alone(lib, ix));
+            let paths = row.into_iter().filter_map(|k| lib.path(p.items[k]));
+            return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
+        }
+        // Pictures of a folder side by side.
+        if let Some((two, _)) = self.book_view(lib, ix) {
+            return two.iter().map(|e| Source { path: e.path.clone(), page: None }).collect();
+        }
+        vec![Source { path, page: None }]
+    }
+}
+
 impl Rosier {
     /// Puts `sources` on the board, where it is seen, as one step to undo.
     ///
@@ -307,7 +345,7 @@ impl Rosier {
 
     /// Puts what pane `ix` shows on the board (Shift+G), a spread as both its pages.
     pub(crate) fn pane_to_board(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let sources = self.sources_of_pane(ix);
+        let sources = self.viewer.sources_of_pane(&self.lib, ix);
         if sources.is_empty() {
             return;
         }
@@ -317,45 +355,10 @@ impl Rosier {
         }
     }
 
-    /// What pane `ix` has on screen. While the next file loads, that is still the one
-    /// before.
-    pub(crate) fn sources_of_pane(&self, ix: usize) -> Vec<Source> {
-        let Some(p) = self.viewer.panes.get(ix) else { return Vec::new() };
-        let Some(now) = p.current() else { return Vec::new() };
-        let path = |i: EntryIx| self.lib.path(i).map(Path::to_path_buf);
-        let picture = self.lib.entries()[now].kind == Kind::Image;
-        let single = p.book.is_none() && p.layout.is_none();
-        if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
-            let before = p.shown.filter(|&i| self.lib.entries()[i].kind != Kind::Book).and_then(path);
-            return before.map(|path| Source { path, page: None }).into_iter().collect();
-        }
-        let Some(path) = path(now) else { return Vec::new() };
-        if let (Some(book), Some(l)) = (&p.book, p.layout) {
-            let shown = l.shown_pages(p.page, book.len(), &self.alone(ix));
-            let mut pages: Vec<usize> = shown.into_iter().map(|k| p.orig_page(k)).collect();
-            pages.dedup();
-            return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
-        }
-        // Its pages are not read yet, so there is none to put there.
-        if self.lib.entries()[now].kind == Kind::Book {
-            return Vec::new();
-        }
-        // The row at the top of a column of a folder.
-        if let Some(l) = p.layout.filter(|l| l.vertical && picture) {
-            let row = l.shown_pages(p.pos, p.items.len(), &self.alone(ix));
-            let paths = row.into_iter().filter_map(|k| self.lib.path(p.items[k]));
-            return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
-        }
-        // Pictures of a folder side by side.
-        if let Some((two, _)) = self.book_view(ix) {
-            return two.iter().map(|e| Source { path: e.path.clone(), page: None }).collect();
-        }
-        vec![Source { path, page: None }]
-    }
-
     /// Puts what every pane shows on the board.
     pub(crate) fn panes_to_board(&mut self, cx: &mut Context<Self>) {
-        let all: Vec<Source> = (0..self.viewer.panes.len()).flat_map(|ix| self.sources_of_pane(ix)).collect();
+        let all: Vec<Source> =
+            (0..self.viewer.split()).flat_map(|ix| self.viewer.sources_of_pane(&self.lib, ix)).collect();
         if !all.is_empty() {
             self.put_on_board(all, cx);
         }

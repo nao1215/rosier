@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{Pixels, Point};
 
-use super::{Filter, Shell, settings};
+use super::{Shell, settings};
 
 /// A menu that belongs to one pane. Only one is open at a time, and a press
 /// outside it closes it.
@@ -43,6 +43,13 @@ impl PaneMenu {
     pub(crate) fn below_top_bar(self) -> bool {
         matches!(self, PaneMenu::Fit | PaneMenu::Book)
     }
+}
+
+/// A button of the library that has a menu of filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Filter {
+    Kind,
+    Orientation,
 }
 
 /// What lies over the screen, from the top down.

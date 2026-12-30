@@ -222,7 +222,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
         let of = |p: &crate::pane::Pane| {
             p.frame.as_ref().and(p.current()).and_then(|i| r.lib.path(i)).map(Path::to_path_buf)
         };
-        r.viewer.panes.iter().filter_map(of).collect::<Vec<_>>()
+        r.viewer.panes().iter().filter_map(of).collect::<Vec<_>>()
     };
     assert!(b.h.wait_for(|r| (names(r).len() == 2).then_some(())).is_some(), "{:?}", b.h.read(names));
     let dir = folder(&mut b);

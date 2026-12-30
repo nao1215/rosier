@@ -204,7 +204,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Moves the animations of the panes on, and has `window`, which shows them,
     /// drawn again while one plays. They rest while no window with them is in
     /// use. One that is not leaves their time to the one that is.

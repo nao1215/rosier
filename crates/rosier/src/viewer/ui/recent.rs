@@ -5,13 +5,14 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
-use crate::app::{Fan, RecentRow, Rosier};
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
 use crate::render_images::{clear_image, to_render_image};
 use crate::theme;
 use crate::ui::DrawnAs as _;
+use crate::viewer::{Fan, RecentRow};
 
 /// The height of an item, the width of a book's cover, and from one item to
 /// the next.
@@ -134,6 +135,26 @@ impl crate::pictures::Pictures {
                 .bg(gpui::rgba(0xffffff18))
                 .into_any_element(),
         }
+    }
+}
+
+impl crate::shell::Shell {
+    /// The menu of an item, where it was right-clicked.
+    fn recent_menu_el(&self, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let (path, at) = self.recent_menu()?;
+        let path = path.to_path_buf();
+        let forget = crate::viewer::ui::menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
+            .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
+        let menu =
+            crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
+                cx.listener(|this, ev, _, cx| {
+                    this.shell.menu_closed_by(ev, "recent-menu");
+                    this.shell.close_recent_menu();
+                    cx.notify();
+                }),
+            );
+        let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).position(at).child(menu);
+        Some(gpui::deferred(placed).into_any_element())
     }
 }
 
@@ -302,7 +323,7 @@ impl Rosier {
                 .h(px(rh))
                 .child(view)
                 .children(name)
-                .children(self.recent_menu_el(cx))
+                .children(self.shell.recent_menu_el(cx))
                 .into_any_element(),
         )
     }
@@ -327,24 +348,6 @@ impl Rosier {
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
             }))
             .into_any_element()
-    }
-
-    /// The menu of an item, where it was right-clicked.
-    fn recent_menu_el(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (path, at) = self.shell.recent_menu()?;
-        let path = path.to_path_buf();
-        let forget = crate::ui_menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
-            .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
-        let menu =
-            crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
-                cx.listener(|this, ev, _, cx| {
-                    this.shell.menu_closed_by(ev, "recent-menu");
-                    this.shell.close_recent_menu();
-                    cx.notify();
-                }),
-            );
-        let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).position(at).child(menu);
-        Some(gpui::deferred(placed).into_any_element())
     }
 }
 

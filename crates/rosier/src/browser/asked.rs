@@ -158,7 +158,7 @@ impl Browser {
     }
 
     /// Whether the rows are to be built again, which the next frame does.
-    #[cfg(any(test, feature = "devtools"))]
+    #[cfg(feature = "devtools")]
     pub(crate) fn is_to_pack(&self) -> bool {
         self.packing.dirty
     }
@@ -174,7 +174,7 @@ impl Browser {
     }
 
     /// The tile under the pointer, once that has moved.
-    #[cfg(any(test, feature = "devtools"))]
+    #[cfg(feature = "devtools")]
     pub(crate) fn pointed_tile(&self) -> Option<EntryIx> {
         self.pointed.tile.filter(|_| self.pointed.moved)
     }
@@ -274,14 +274,14 @@ impl Browser {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// Packs the justified rows again for the shapes that came in, at most twice a second. A shape
     /// that comes sooner waits for the next turn.
     ///
     /// Thumbnails arriving one per frame each packed 200,000 tiles on the UI thread.
-    pub(crate) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reflow_soon(&mut self, cx: &mut Context<Rosier>) {
         const EVERY: Duration = Duration::from_millis(500);
-        let packing = &mut self.browser.packing;
+        let packing = &mut self.packing;
         let since = packing.last.map_or(EVERY, |t: Instant| t.elapsed());
         if since >= EVERY {
             packing.pack_again();

@@ -10,10 +10,10 @@ use std::path::Path;
 use gpui::Context;
 
 use crate::app::Rosier;
-use crate::app::Slider;
 use crate::library::Library;
 use crate::pane::{BackAt, Pane};
 use crate::prefs::PlayOrder;
+use crate::viewer::Slider;
 use rosier_media::video::INTO_CHAPTER;
 
 /// How long before a scene ends the next one is opened, in seconds.
@@ -49,6 +49,31 @@ pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
         let item = playing.reel.scene().item;
         if let Some(pos) = place_of(pane, lib, item) {
             pane.go_to(pos);
+        }
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Opens the scene that comes next in each pane, a little before it does.
+    pub(crate) fn open_scenes_ahead(&mut self, lib: &Library) {
+        for pane in &mut self.panes {
+            let Some(playing) = &pane.reel else { continue };
+            let round = pane.order != PlayOrder::InOrder;
+            let left = (playing.reel.scene().to - pane.time.0) / pane.speed.max(0.1);
+            let waits = playing.from.is_some() || playing.sought.is_some();
+            if pane.video.is_none() || pane.paused || waits || left > AHEAD {
+                continue;
+            }
+            let Some(scene) = playing.reel.next(round) else { continue };
+            if playing.ahead.as_ref().is_some_and(|a| a.scene == scene) {
+                continue;
+            }
+            let Some(at) = place_of(pane, lib, scene.item) else { continue };
+            let entry = &lib.entries()[pane.items[at]];
+            let (sound, size) = ((pane.muted, pane.volume, pane.speed), pane.px_size);
+            if let Some(playing) = &mut pane.reel {
+                playing.open_ahead(scene, entry, sound, size);
+            }
         }
     }
 }
@@ -125,7 +150,7 @@ impl Rosier {
         }
         self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
         if round && by_hand && n > 1 {
-            self.note(ix, Some(delta > 0), cx);
+            self.viewer.note(ix, Some(delta > 0), cx);
         }
     }
 
@@ -144,29 +169,6 @@ impl Rosier {
                 self.go_scene(ix, k, Some(pos), cx);
             } else if playing.from.is_none() {
                 pane.seek_to(secs);
-            }
-        }
-    }
-
-    /// Opens the scene that comes next in each pane, a little before it does.
-    pub(crate) fn open_scenes_ahead(&mut self) {
-        for pane in &mut self.viewer.panes {
-            let Some(playing) = &pane.reel else { continue };
-            let round = pane.order != PlayOrder::InOrder;
-            let left = (playing.reel.scene().to - pane.time.0) / pane.speed.max(0.1);
-            let waits = playing.from.is_some() || playing.sought.is_some();
-            if pane.video.is_none() || pane.paused || waits || left > AHEAD {
-                continue;
-            }
-            let Some(scene) = playing.reel.next(round) else { continue };
-            if playing.ahead.as_ref().is_some_and(|a| a.scene == scene) {
-                continue;
-            }
-            let Some(at) = place_of(pane, &self.lib, scene.item) else { continue };
-            let entry = &self.lib.entries()[pane.items[at]];
-            let (sound, size) = ((pane.muted, pane.volume, pane.speed), pane.px_size);
-            if let Some(playing) = &mut pane.reel {
-                playing.open_ahead(scene, entry, sound, size);
             }
         }
     }

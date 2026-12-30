@@ -1,6 +1,7 @@
 //! The grid, with the files it lists, its rows, the tile selected and the place
 //! kept as they change.
 
+use crate::prefs::Settings;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,7 +10,7 @@ use gpui::{Context, ListOffset, RenderImage, Window, px};
 
 use crate::app::Rosier;
 use crate::entries::EntryIx;
-use crate::library::{Scope, Subfolders};
+use crate::library::{Library, Scope, Subfolders};
 use crate::render_images::drop_images;
 use crate::{grid, theme, thumb, thumbpool};
 
@@ -95,6 +96,179 @@ impl crate::pictures::Pictures {
     }
 }
 
+impl crate::browser::Browser {
+    /// Opens the sidebar folders between `dir` and its source, so `dir` is
+    /// listed.
+    pub(crate) fn reveal_folder(&mut self, lib: &Library, dir: &Path) {
+        let Some(si) = lib.source_of(dir) else { return };
+        self.sidebar.reveal(dir, &lib.sources()[si].path);
+    }
+
+    /// Rebuilds grid rows when filters, entries or the column count changed.
+    pub(crate) fn ensure_rows(&mut self, lib: &Library) {
+        // The width counts only for justified rows; square ones follow the
+        // column count.
+        let key = (self.cols, if self.justified { self.grid_w.round() as u32 } else { 0 }, self.justified);
+        let h = self.cell_w.max(1.0);
+        if !self.packing.dirty && self.packing.of == key {
+            // The same columns at a new width: the tiles are wider, and
+            // where each lies (for the pointer) follows without packing the
+            // rows again or moving the list.
+            if !self.justified {
+                self.rows.set_pitch(h);
+            }
+            return;
+        }
+        // Justified rows packed again for shapes read or a new width keep
+        // the tile at the screen's top left where it was.
+        let reflow = self.justified && self.packing.of.2 && (self.packing.reflow || self.packing.of.1 != key.1);
+        self.packing.reflow = false;
+        if reflow {
+            self.packing.last = Some(Instant::now());
+        }
+        if reflow && self.packing.anchor.is_none() && self.packing.scroll_keep.is_none() && !self.rows.rows.is_empty() {
+            // The same tile across a run of reflows while the screen stays
+            // on its row: the one now at the top left may be an earlier one
+            // that the last packing moved up, and anchoring it would walk
+            // the screen back a row at a time.
+            let now = self.anchor_at(theme::GRID_PAD, 0.0);
+            let kept = self.packing.flow_anchor.filter(|a| {
+                now.is_some_and(|n| self.rows.row_of(n.0).is_some() && self.rows.row_of(n.0) == self.rows.row_of(a.0))
+            });
+            // That tile, at where the screen is on its row now: the user may
+            // have scrolled a little since the last reflow.
+            self.packing.anchor = kept.zip(now).map(|(k, n)| (k.0, n.1, n.2)).or(now);
+            self.packing.flow_anchor = self.packing.anchor;
+        }
+        self.rows = if self.justified {
+            let lib = lib;
+            grid::justify(lib.entries().len(), &self.shown, |i| lib.shape(i), self.grid_w, h, theme::TILE_GAP)
+        } else {
+            grid::build(lib.entries().len(), &self.shown, self.cols, h)
+        };
+        self.packing.of = key;
+        self.packing.dirty = false;
+        self.packing.of_old_list = false;
+        self.list.reset(self.rows.rows.len());
+        match self.selected {
+            Some(i) if self.rows.contains(i) => self.reveal(i),
+            _ => {
+                self.start_on(self.rows.order.first().copied());
+            }
+        }
+        let keep = self.packing.scroll_keep.take();
+        if let Some((entry, frac, py)) = self.packing.anchor.take()
+            && let Some(row) = self.rows.row_of(entry)
+        {
+            let (item_ix, offset) = grid::row_offset(row as f32 * h + frac * h - py, h);
+            self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        } else if let Some(top) = keep {
+            let (item_ix, offset) = grid::row_offset(top, h);
+            self.list.scroll_to(ListOffset {
+                item_ix: item_ix.min(self.rows.rows.len().saturating_sub(1)),
+                offset_in_item: px(offset),
+            });
+        }
+    }
+
+    /// Selects the first tile on screen when the selection is off it (the grid
+    /// was scrolled away with the wheel), and returns true.
+    ///
+    /// The keys then go on from what is in view and do not jump back to where
+    /// the selection was left.
+    pub(crate) fn select_in_view(&mut self, lib: &Library) -> bool {
+        self.rows_of_new_list(lib);
+        let shown = self.rows_on_screen();
+        // Of the rows on screen the first at least half shown (or the first,
+        // when none is).
+        let Some(&(top, _)) = shown.first() else { return false };
+        let on = |row: usize| shown.iter().any(|&(r, part)| r == row && part > 0.0);
+        if self.selected.and_then(|i| self.rows.row_of(i)).is_some_and(on) {
+            return false;
+        }
+        let first = shown.iter().find(|(_, part)| *part >= 0.5).map_or(top, |&(r, _)| r);
+        let Some(&i) = self.rows.rows[first].first() else { return false };
+        self.choose(i);
+        true
+    }
+
+    /// Builds the rows now if they are of the old list, for a key pressed before the next frame.
+    fn rows_of_new_list(&mut self, lib: &Library) {
+        if self.packing.of_old_list {
+            self.ensure_rows(lib);
+        }
+    }
+
+    pub(crate) fn step_selection(&mut self, lib: &Library, delta: isize) {
+        self.rows_of_new_list(lib);
+        let n = self.rows.order.len();
+        if n == 0 || self.select_in_view(lib) {
+            return;
+        }
+        let pos = self.selected.and_then(|i| self.rows.position(i)).unwrap_or(0);
+        let next = (pos as isize + delta).clamp(0, n as isize - 1) as usize;
+        self.select(self.rows.order[next]);
+    }
+
+    /// Moves the selection by `rows` rows (Up and Down). The first press brings
+    /// an off-screen selection into view instead.
+    pub(crate) fn vertical_selection(&mut self, lib: &Library, rows: isize) {
+        if self.select_in_view(lib) {
+            return;
+        }
+        self.move_rows(rows);
+    }
+
+    /// Moves the selection by a screen of rows (Page Up and Down), from the
+    /// tiles in view when it is off screen.
+    ///
+    /// The view moves by as many rows as the selection did, so the selection
+    /// keeps its height on screen (as far as the list's ends allow). The arrows
+    /// still scroll only to reveal.
+    pub(crate) fn page_selection(&mut self, lib: &Library, rows: isize) {
+        self.select_in_view(lib);
+        let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
+        let next = self.rows.vertical_clamped(cur, rows);
+        let (Some(from), Some(to)) = (self.rows.row_of(cur), self.rows.row_of(next)) else {
+            self.select(next);
+            return;
+        };
+        let h = self.cell_w.max(1.0);
+        let view = match f32::from(self.list.viewport_bounds().size.height) {
+            v if v > 0.0 => v,
+            _ => self.grid_h,
+        };
+        let max_top = (self.rows.rows.len() as f32 * h - view).max(0.0);
+        let top = (self.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
+        let (item_ix, offset) = grid::row_offset(top, h);
+        self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
+        self.select(next);
+    }
+
+    /// Selects the first (`last` false) or last tile.
+    pub(crate) fn select_end(&mut self, lib: &Library, last: bool) {
+        self.rows_of_new_list(lib);
+        let end = if last { self.rows.order.last() } else { self.rows.order.first() };
+        if let Some(&i) = end {
+            self.select(i);
+        }
+    }
+}
+
+impl crate::pictures::Pictures {
+    /// Has everything that holds memory to be fast hold less of it, or as much
+    /// as it likes, by the setting.
+    ///
+    /// Pictures and pages are then decoded when they are gone to and not
+    /// before, fewer thumbnails are kept and made at once, and the helper that
+    /// decodes videos and HEIC ends when it has nothing to do.
+    pub(crate) fn tell_memory(&mut self, settings: &Settings) {
+        let small = settings.save_memory;
+        self.hold_few(small);
+        rosier_media::mpv::keep_none(small);
+    }
+}
+
 impl Rosier {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
@@ -119,7 +293,7 @@ impl Rosier {
     /// Counts the sidebar's files under the orientation filter anew.
     pub(crate) fn count_narrowed(&mut self) {
         self.browser.narrowed = self.lib.narrowed(self.browser.kind, self.browser.orientation);
-        self.count_tags();
+        self.browser.count_tags(&self.lib);
         self.list_scenes();
         self.browser.narrowed_stale = false;
     }
@@ -195,7 +369,7 @@ impl Rosier {
                 self.browser.sidebar.give_keys_back();
                 self.browser.keeping.close();
             }
-            SearchEvent::Step(down) => self.step_searches(*down, cx),
+            SearchEvent::Step(down) => self.browser.step_searches(&self.lib, *down, cx),
             SearchEvent::Keep => self.browser.keeping.next = Some(super::saved::Next::Keep),
             SearchEvent::Enter => self.browser.sidebar.give_keys_back(),
         }
@@ -206,7 +380,7 @@ impl Rosier {
         // Also when it is shown already, so a folder dropped again opens the
         // sidebar folders above it if they were closed since.
         if let Scope::Folder(dir) = &scope {
-            self.reveal_folder(dir);
+            self.browser.reveal_folder(&self.lib, dir);
         }
         // A row clicked while the sidebar has the keys takes the cursor.
         if self.browser.sidebar.cursor.is_some() {
@@ -234,13 +408,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Opens the sidebar folders between `dir` and its source, so `dir` is
-    /// listed.
-    pub(crate) fn reveal_folder(&mut self, dir: &Path) {
-        let Some(si) = self.lib.source_of(dir) else { return };
-        self.browser.sidebar.reveal(dir, &self.lib.sources()[si].path);
-    }
-
     /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
         self.recompute_shown();
@@ -249,93 +416,6 @@ impl Rosier {
         self.settle_side_cursor();
         self.read_sizes(cx);
         self.read_shapes(cx);
-    }
-
-    /// Rebuilds grid rows when filters, entries or the column count changed.
-    pub(crate) fn ensure_rows(&mut self) {
-        // The width counts only for justified rows; square ones follow the
-        // column count.
-        let key = (
-            self.browser.cols,
-            if self.browser.justified { self.browser.grid_w.round() as u32 } else { 0 },
-            self.browser.justified,
-        );
-        let h = self.browser.cell_w.max(1.0);
-        if !self.browser.packing.dirty && self.browser.packing.of == key {
-            // The same columns at a new width: the tiles are wider, and
-            // where each lies (for the pointer) follows without packing the
-            // rows again or moving the list.
-            if !self.browser.justified {
-                self.browser.rows.set_pitch(h);
-            }
-            return;
-        }
-        // Justified rows packed again for shapes read or a new width keep
-        // the tile at the screen's top left where it was.
-        let reflow = self.browser.justified
-            && self.browser.packing.of.2
-            && (self.browser.packing.reflow || self.browser.packing.of.1 != key.1);
-        self.browser.packing.reflow = false;
-        if reflow {
-            self.browser.packing.last = Some(Instant::now());
-        }
-        if reflow
-            && self.browser.packing.anchor.is_none()
-            && self.browser.packing.scroll_keep.is_none()
-            && !self.browser.rows.rows.is_empty()
-        {
-            // The same tile across a run of reflows while the screen stays
-            // on its row: the one now at the top left may be an earlier one
-            // that the last packing moved up, and anchoring it would walk
-            // the screen back a row at a time.
-            let now = self.browser.anchor_at(theme::GRID_PAD, 0.0);
-            let kept = self.browser.packing.flow_anchor.filter(|a| {
-                now.is_some_and(|n| {
-                    self.browser.rows.row_of(n.0).is_some()
-                        && self.browser.rows.row_of(n.0) == self.browser.rows.row_of(a.0)
-                })
-            });
-            // That tile, at where the screen is on its row now: the user may
-            // have scrolled a little since the last reflow.
-            self.browser.packing.anchor = kept.zip(now).map(|(k, n)| (k.0, n.1, n.2)).or(now);
-            self.browser.packing.flow_anchor = self.browser.packing.anchor;
-        }
-        self.browser.rows = if self.browser.justified {
-            let lib = &self.lib;
-            grid::justify(
-                lib.entries().len(),
-                &self.browser.shown,
-                |i| lib.shape(i),
-                self.browser.grid_w,
-                h,
-                theme::TILE_GAP,
-            )
-        } else {
-            grid::build(self.lib.entries().len(), &self.browser.shown, self.browser.cols, h)
-        };
-        self.browser.packing.of = key;
-        self.browser.packing.dirty = false;
-        self.browser.packing.of_old_list = false;
-        self.browser.list.reset(self.browser.rows.rows.len());
-        match self.browser.selected {
-            Some(i) if self.browser.rows.contains(i) => self.browser.reveal(i),
-            _ => {
-                self.browser.start_on(self.browser.rows.order.first().copied());
-            }
-        }
-        let keep = self.browser.packing.scroll_keep.take();
-        if let Some((entry, frac, py)) = self.browser.packing.anchor.take()
-            && let Some(row) = self.browser.rows.row_of(entry)
-        {
-            let (item_ix, offset) = grid::row_offset(row as f32 * h + frac * h - py, h);
-            self.browser.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
-        } else if let Some(top) = keep {
-            let (item_ix, offset) = grid::row_offset(top, h);
-            self.browser.list.scroll_to(ListOffset {
-                item_ix: item_ix.min(self.browser.rows.rows.len().saturating_sub(1)),
-                offset_in_item: px(offset),
-            });
-        }
     }
 
     /// Rebuilds the list shown after a file left it by a change made to it
@@ -368,29 +448,17 @@ impl Rosier {
     /// and the next is picked by them.
     pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
         // It draws the middle square of each, a little larger than its place.
-        let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
+        let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
         let shown = self.screen == crate::app::Screen::Split;
         drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
     }
 
-    /// Has everything that holds memory to be fast hold less of it, or as much
-    /// as it likes, by the setting.
-    ///
-    /// Pictures and pages are then decoded when they are gone to and not
-    /// before, fewer thumbnails are kept and made at once, and the helper that
-    /// decodes videos and HEIC ends when it has nothing to do.
-    pub(crate) fn tell_memory(&mut self) {
-        let small = self.settings.save_memory;
-        self.pictures.hold_few(small);
-        rosier_media::mpv::keep_none(small);
-    }
-
     /// Does so once the setting was changed, and writes it down.
     pub(crate) fn apply_memory(&mut self, cx: &mut Context<Self>) {
-        self.tell_memory();
+        self.pictures.tell_memory(&self.settings);
         self.take_thumbs(None, cx);
-        for ix in 0..self.viewer.panes.len() {
+        for ix in 0..self.viewer.split() {
             self.fill_strip(ix, cx);
         }
         self.save_session();
@@ -415,7 +483,7 @@ impl Rosier {
         }
         gone.extend(self.pictures.evict());
         if self.settings.save_memory {
-            gone.extend(self.viewer.panes.iter_mut().flat_map(crate::pane::Pane::clear_ready));
+            gone.extend(self.viewer.clear_ready());
         }
         drop_images(gone, cx);
         any
@@ -432,96 +500,13 @@ impl Rosier {
             && self.lib.learn_shape(i, wh)
             && self.browser.justified
         {
-            self.reflow_soon(cx);
+            self.browser.reflow_soon(cx);
         }
         // One not used was asked for before the library was replaced, and its number is old.
         if used {
-            self.backdrop_may_be_made(i);
+            self.window.backdrop_may_be_made(&self.lib, i);
         }
         (used, old)
-    }
-
-    /// Selects the first tile on screen when the selection is off it (the grid
-    /// was scrolled away with the wheel), and returns true.
-    ///
-    /// The keys then go on from what is in view and do not jump back to where
-    /// the selection was left.
-    pub(crate) fn select_in_view(&mut self) -> bool {
-        self.rows_of_new_list();
-        let shown = self.browser.rows_on_screen();
-        // Of the rows on screen the first at least half shown (or the first,
-        // when none is).
-        let Some(&(top, _)) = shown.first() else { return false };
-        let on = |row: usize| shown.iter().any(|&(r, part)| r == row && part > 0.0);
-        if self.browser.selected.and_then(|i| self.browser.rows.row_of(i)).is_some_and(on) {
-            return false;
-        }
-        let first = shown.iter().find(|(_, part)| *part >= 0.5).map_or(top, |&(r, _)| r);
-        let Some(&i) = self.browser.rows.rows[first].first() else { return false };
-        self.browser.choose(i);
-        true
-    }
-
-    /// Builds the rows now if they are of the old list, for a key pressed before the next frame.
-    fn rows_of_new_list(&mut self) {
-        if self.browser.packing.of_old_list {
-            self.ensure_rows();
-        }
-    }
-
-    pub(crate) fn step_selection(&mut self, delta: isize) {
-        self.rows_of_new_list();
-        let n = self.browser.rows.order.len();
-        if n == 0 || self.select_in_view() {
-            return;
-        }
-        let pos = self.browser.selected.and_then(|i| self.browser.rows.position(i)).unwrap_or(0);
-        let next = (pos as isize + delta).clamp(0, n as isize - 1) as usize;
-        self.browser.select(self.browser.rows.order[next]);
-    }
-
-    /// Moves the selection by `rows` rows (Up and Down). The first press brings
-    /// an off-screen selection into view instead.
-    pub(crate) fn vertical_selection(&mut self, rows: isize) {
-        if self.select_in_view() {
-            return;
-        }
-        self.browser.move_rows(rows);
-    }
-
-    /// Moves the selection by a screen of rows (Page Up and Down), from the
-    /// tiles in view when it is off screen.
-    ///
-    /// The view moves by as many rows as the selection did, so the selection
-    /// keeps its height on screen (as far as the list's ends allow). The arrows
-    /// still scroll only to reveal.
-    pub(crate) fn page_selection(&mut self, rows: isize) {
-        self.select_in_view();
-        let Some(cur) = self.browser.selected.or_else(|| self.browser.rows.order.first().copied()) else { return };
-        let next = self.browser.rows.vertical_clamped(cur, rows);
-        let (Some(from), Some(to)) = (self.browser.rows.row_of(cur), self.browser.rows.row_of(next)) else {
-            self.browser.select(next);
-            return;
-        };
-        let h = self.browser.cell_w.max(1.0);
-        let view = match f32::from(self.browser.list.viewport_bounds().size.height) {
-            v if v > 0.0 => v,
-            _ => self.browser.grid_h,
-        };
-        let max_top = (self.browser.rows.rows.len() as f32 * h - view).max(0.0);
-        let top = (self.browser.scroll_top() + (to as f32 - from as f32) * h).clamp(0.0, max_top);
-        let (item_ix, offset) = grid::row_offset(top, h);
-        self.browser.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
-        self.browser.select(next);
-    }
-
-    /// Selects the first (`last` false) or last tile.
-    pub(crate) fn select_end(&mut self, last: bool) {
-        self.rows_of_new_list();
-        let end = if last { self.browser.rows.order.last() } else { self.browser.rows.order.first() };
-        if let Some(&i) = end {
-            self.browser.select(i);
-        }
     }
 }
 

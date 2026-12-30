@@ -7,24 +7,26 @@ use gpui::{Context, PathPromptOptions};
 
 use crate::app::{Order, Rosier, Screen};
 use crate::jobs;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::{db, desktop, i18n};
+
+impl crate::ingest::Ingest {
+    /// Whether the file at `path` is in a folder added in private mode. What is
+    /// made of it stays off the disk after the mode too, as the folder is
+    /// forgotten on quit.
+    pub(crate) fn in_private_source(&self, lib: &Library, path: &std::path::Path) -> bool {
+        self.private_files.has(path, || lib.holds(path))
+    }
+}
 
 impl Rosier {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
-        if self.saver.private() || self.in_private_source(path) {
+        if self.saver.private() || self.ingest.in_private_source(&self.lib, path) {
             "a private file".into()
         } else {
             path.display().to_string()
         }
-    }
-
-    /// Whether the file at `path` is in a folder added in private mode. What is
-    /// made of it stays off the disk after the mode too, as the folder is
-    /// forgotten on quit.
-    pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
-        self.ingest.private_files.has(path, || self.lib.holds(path))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as
@@ -91,7 +93,7 @@ impl Rosier {
         }
         // Reading is quick; the library fills in as it goes.
         self.screen = Screen::Browse;
-        self.viewer.controls.leave_bar();
+        self.viewer.leave_bar();
         self.load_library(add, cx);
         cx.notify();
     }

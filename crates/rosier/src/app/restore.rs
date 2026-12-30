@@ -7,40 +7,33 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{Rosier, Screen};
-use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::pane::{Pane, PaneSource};
 use crate::prefs::ScenesOf;
-use crate::session::{PaneState, Session};
+use crate::session::Session;
+
+impl crate::ingest::Ingest {
+    /// Whether pane `p` shows a folder only looked at (see `looked`), or files given
+    /// together, which the next start does not know of either.
+    pub(crate) fn looking_at(&self, lib: &Library, p: &Pane) -> bool {
+        let file = p.current().and_then(|i| lib.entries().get(i));
+        p.given
+            || file.is_some_and(|e| !crate::library::kept(e.id))
+            // One of the library's own files is not, though another there is.
+            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.looks_at(d) && !lib.holds(d))
+    }
+}
 
 impl Rosier {
     /// What to remember of this run (see `session`).
     pub(crate) fn session(&self) -> Session {
-        let panes = self
-            .viewer
-            .panes
-            .iter()
-            .map(|p| {
-                // Nor a file only looked at, so the next start has no trace of it.
-                if p.opened_private || self.looking_at(p) {
-                    return None;
-                }
-                // Nor a folder a private drop added, which is forgotten on quit.
-                let file = self.current_path(p);
-                if matches!(&p.source, Some(PaneSource::Folder(d)) if self.in_private_source(d))
-                    || file.as_ref().is_some_and(|f| self.in_private_source(f))
-                {
-                    return None;
-                }
-                Some(PaneState { source: p.source.clone()?, file, listed: p.listed, preferences: p.preferences() })
-            })
-            .collect();
         let scope = self.saver.public_scope().unwrap_or(self.browser.scope());
-        let private = matches!(scope, Scope::Folder(d) if self.in_private_source(d));
+        let private = matches!(scope, Scope::Folder(d) if self.ingest.in_private_source(&self.lib, d));
         let (sidebar, sidebar_w) = self.browser.sidebar_look();
         let (board, board_side) = self.board_places();
+        let look = self.viewer.look();
         Session {
             scope: if private { Scope::All } else { scope.clone() },
             kind: self.browser.kind(),
@@ -52,19 +45,19 @@ impl Rosier {
             sidebar,
             light: self.window.scheme(),
             sidebar_w,
-            fade: self.viewer.fade,
-            sync_view: self.viewer.sync_view,
-            sync_settings: self.viewer.sync_settings,
-            crop_margins: self.viewer.crop_margins,
-            split_wide: self.viewer.split_wide,
+            fade: look.fade,
+            sync_view: look.sync_view,
+            sync_settings: look.sync_settings,
+            crop_margins: look.crop_margins,
+            split_wide: look.split_wide,
             settings: self.settings,
-            split: self.viewer.panes.len(),
-            split_side: self.viewer.split_side,
+            split: self.viewer.split(),
+            split_side: look.side_by_side,
             in_player: self.screen == Screen::Split,
             board,
             board_side,
-            focused: self.viewer.focused,
-            panes,
+            focused: self.viewer.focused(),
+            panes: self.panes_to_keep(),
         }
     }
 
@@ -81,9 +74,7 @@ impl Rosier {
         }
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
-        for p in &mut self.viewer.panes {
-            p.noted.quiet(p.video.as_ref().filter(|_| self.saver.private()).map(|video| video.status().0));
-        }
+        self.viewer.quiet_places(self.saver.private());
         if self.saver.private() {
             self.saver.leave_private();
         } else {
@@ -103,20 +94,10 @@ impl Rosier {
         self.board_goes_private(cx);
         let text = i18n::t(if self.saver.private() { "note.private_on" } else { "note.private_off" }).to_string();
         match self.screen {
-            Screen::Split => self.note_key(self.viewer.focused, text, cx),
+            Screen::Split => self.viewer.note_key(self.viewer.focused(), text, cx),
             _ => self.flash_note(text, cx),
         }
         cx.notify();
-    }
-
-    /// Whether pane `p` shows a folder only looked at (see `looked`), or files given
-    /// together, which the next start does not know of either.
-    pub(crate) fn looking_at(&self, p: &Pane) -> bool {
-        let file = p.current().and_then(|i| self.lib.entries().get(i));
-        p.given
-            || file.is_some_and(|e| !crate::library::kept(e.id))
-            // One of the library's own files is not, though another there is.
-            || matches!(&p.source, Some(PaneSource::Folder(d)) if self.ingest.looks_at(d) && !self.lib.holds(d))
     }
 
     /// Writes the session when it changed since the last write.
@@ -159,43 +140,7 @@ impl Rosier {
             (now.focused, now.in_player) = (was.focused, was.in_player);
             return self.saver.write_session(now.to_text());
         }
-        let looked: Vec<bool> = self.viewer.panes.iter().map(|p| self.looking_at(p)).collect();
-        let before = looked.contains(&true).then(|| self.saver.last_session(self.session()));
-        match before {
-            // Started with a file from outside, with fewer panes than before.
-            Some(before) if !self.viewer.split_chosen && before.split != self.viewer.panes.len() => {
-                now.in_player = before.in_player;
-                now.split = before.split;
-                now.split_side = before.split_side;
-                now.focused = before.focused;
-                now.panes = before.panes;
-            }
-            before => {
-                self.viewer
-                    .not_back
-                    .retain(|place| !self.viewer.panes.iter().any(|p| p.place == *place && p.source.is_some()));
-                let kept: Vec<bool> = self
-                    .viewer
-                    .panes
-                    .iter()
-                    .zip(&looked)
-                    .map(|(p, l)| *l || self.viewer.not_back.contains(&p.place))
-                    .collect();
-                for (ix, p) in self.viewer.panes.iter().enumerate() {
-                    if kept[ix] {
-                        now.panes[ix] = self.viewer.panes_before.get(&p.place).cloned();
-                    } else if let Some(state) = now.panes[ix].clone() {
-                        self.viewer.panes_before.insert(p.place, state);
-                    } else {
-                        self.viewer.panes_before.remove(&p.place);
-                    }
-                }
-                if let Some(before) = before {
-                    let others = now.panes.iter().zip(&kept).any(|(state, kept)| state.is_some() && !kept);
-                    now.in_player = if others { now.in_player } else { before.in_player };
-                }
-            }
-        }
+        self.keep_panes_before(&mut now);
         self.saver.write_session(now.to_text());
     }
 
@@ -210,86 +155,8 @@ impl Rosier {
         if *self.browser.scope() == Scope::Scenes && self.settings.scenes == ScenesOf::None {
             self.browser.list(Scope::All);
         }
-        self.tell_memory();
+        self.pictures.tell_memory(&self.settings);
         self.boards.restore(&s.board_side);
-    }
-
-    /// Puts the last session's panes back once the library is read, each on the
-    /// file it showed if that file is still there.
-    pub(crate) fn restore_panes(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.ingest.take_last_session() else { return };
-        if let Scope::Folder(p) = self.browser.scope()
-            && !self.lib.sources().iter().any(|src| p.starts_with(&src.path))
-        {
-            self.browser.list(Scope::All);
-            self.recompute_shown();
-        }
-        if let Scope::Folder(dir) = self.browser.scope().clone() {
-            self.reveal_folder(&dir);
-        }
-        // Back in the viewer only if a file it showed is still there: one
-        // moved or deleted meanwhile (often a picture opened from a file
-        // manager) opens the library instead. The index can still list it
-        // until the rescan, which left the viewer on "Loading" for good.
-        let still_there = !self.ingest.session_files_gone();
-        for (ix, state) in s.panes.into_iter().enumerate() {
-            let Some(state) = state else { continue };
-            if ix >= self.viewer.panes.len() {
-                continue;
-            }
-            // A pane opened from the library goes on through what the
-            // library lists (restored above with its filter and order), as
-            // long as its file is still in it; else through its source.
-            // A RAW file that went under its JPEG since is the JPEG there.
-            let file = state.file.as_ref().and_then(|f| self.lib.find(f));
-            let place = |items: &[EntryIx], i: EntryIx| items.iter().position(|&k| k == i);
-            let pairs = self.settings.raw_with_jpeg;
-            let at = |items: &[EntryIx]| {
-                file.and_then(|i| {
-                    let jpeg = || self.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
-                    place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tile_of(i)))
-                })
-            };
-            let opened = self.browser.files_listed();
-            // The favorites, with the library on something else since, are their own
-            // list again.
-            let of_it = (state.source == PaneSource::Favorites) == (*self.browser.scope() == Scope::Favorites);
-            let listed = state.listed && of_it && at(&opened).is_some();
-            let mut source = state.source;
-            let mut items = if listed { opened } else { self.lib.items_for(&source) };
-            // Without that list, a file it reached in another folder than the
-            // one it began in is in its own folder.
-            if !listed
-                && at(&items).is_none()
-                && let Some(folder) = file.and_then(|i| self.lib.path(i)?.parent())
-            {
-                let own = PaneSource::Folder(folder.to_path_buf());
-                let there = self.lib.items_for(&own);
-                if at(&there).is_some() {
-                    (source, items) = (own, there);
-                }
-            }
-            if items.is_empty() {
-                continue;
-            }
-            let pos = at(&items).unwrap_or(0);
-            let pane = &mut self.viewer.panes[ix];
-            let (kind, orientation) = (self.browser.kind(), self.browser.orientation());
-            pane.open_again(
-                source,
-                items,
-                pos,
-                listed.then(|| crate::library::Only { kind, orientation, ..Default::default() }),
-            );
-            pane.restore_preferences(state.preferences);
-            // What was playing comes back paused: a video starting by itself
-            // on launch is a surprise.
-            pane.open_paused(true);
-        }
-        if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
-            self.screen = Screen::Split;
-            self.load_waiting_panes(cx);
-        }
     }
 
     /// Checks, off the main thread, whether any file the last session showed is
@@ -309,28 +176,10 @@ impl Rosier {
             this.ingest.miss_session_files();
             // Only while the viewer still shows what was restored: not
             // once the user has opened something else.
-            let restored = this.viewer.panes.iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
+            let restored = this.viewer.panes().iter().all(|p| this.current_path(p).is_none_or(|f| files.contains(&f)));
             if !this.ingest.holds_last_session() && this.screen == Screen::Split && restored {
                 this.go_browse(None, cx);
             }
         });
-    }
-
-    /// Loads what panes restored from the last session show, the first time
-    /// the player is on screen.
-    pub(crate) fn load_waiting_panes(&mut self, cx: &mut Context<Self>) {
-        self.load_waiting_beside(None, cx);
-    }
-
-    /// `load_waiting_panes`, but for pane `loading`, whose file is being read.
-    pub(crate) fn load_waiting_beside(&mut self, loading: Option<usize>, cx: &mut Context<Self>) {
-        for ix in (0..self.viewer.panes.len()).filter(|&ix| Some(ix) != loading) {
-            let p = &self.viewer.panes[ix];
-            if p.frame.is_none() && p.video.is_none() && p.error.is_none() && p.current().is_some() {
-                // Opened in private mode or not as it was: one still loading,
-                // back from the last session or from being set aside.
-                self.reload_current(ix, cx);
-            }
-        }
     }
 }

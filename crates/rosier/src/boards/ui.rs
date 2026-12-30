@@ -305,7 +305,7 @@ impl BoardView {
     fn window_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(held) = self.held_at.filter(|_| cx.compositor_name() != "Wayland") else { return };
         let at = (window.bounds().origin + held) * crate::ui::desk_scale(window);
-        self.rosier.update(cx, |r, cx| r.board_held_at(at, cx));
+        self.rosier.update(cx, |r, cx| r.window.board_held_at(at, cx));
     }
 
     /// The size of the plane.

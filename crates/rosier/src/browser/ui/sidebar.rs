@@ -12,7 +12,7 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
-use crate::library::{Scope, SideFolder};
+use crate::library::{Library, Scope, SideFolder};
 use crate::shell::FolderMenu;
 use crate::theme;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
@@ -165,15 +165,44 @@ fn section(label: &'static str) -> Div {
         .child(label)
 }
 
-impl Rosier {
+impl crate::browser::Browser {
+    /// Scrolls to the folder that the keys moved to, if it is one of `folders` of library
+    /// folder `si`, whose rows begin at `top` and are `step` high.
+    fn reveal_side_folder(
+        &mut self,
+        lib: &Library,
+        si: usize,
+        folders: &[usize],
+        (top, step): (Pixels, Pixels),
+        cx: &mut Context<Rosier>,
+    ) {
+        let (true, Some(Scope::Folder(dir))) = (self.sidebar.cursor_moved, &self.sidebar.cursor) else {
+            return;
+        };
+        let all = lib.side_folders().get(si);
+        let Some(k) = folders.iter().position(|&fi| all.and_then(|all| all.get(fi)).is_some_and(|f| f.path == *dir))
+        else {
+            return;
+        };
+        self.sidebar.cursor_is_seen();
+        let (seen, from) = (self.sidebar.scroll.bounds(), top + step * k as f32);
+        let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
+        if by != px(0.0) {
+            self.sidebar.scroll.set_offset(self.sidebar.scroll.offset() + point(px(0.0), by));
+            cx.notify();
+        }
+    }
+}
+
+impl crate::browser::Browser {
     /// The strip between the sidebar and the grid. Dragging it sets the
     /// sidebar's width.
-    pub(crate) fn render_sidebar_edge(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_sidebar_edge(&self, cx: &mut Context<Rosier>) -> AnyElement {
         let view = cx.entity().downgrade();
         let follow = gpui::canvas(
             |_, _, _| {},
             move |_, _, window, _| {
-                crate::ui_controls::follow_drag(
+                crate::viewer::ui::controls::follow_drag(
                     window,
                     view,
                     |this| this.browser.sidebar.drag.is_some(),
@@ -188,7 +217,7 @@ impl Rosier {
             .absolute()
             .top(px(theme::GUTTER))
             .bottom(px(theme::GUTTER))
-            .left(px(theme::GUTTER + self.browser.sidebar.shown_width))
+            .left(px(theme::GUTTER + self.sidebar.shown_width))
             .w(px(theme::GUTTER))
             .flex()
             .justify_center()
@@ -200,9 +229,7 @@ impl Rosier {
                     .h_full()
                     .rounded_full()
                     .bg(theme::text_faint())
-                    .when(self.browser.sidebar.drag.is_none(), |d| {
-                        d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))
-                    }),
+                    .when(self.sidebar.drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -215,18 +242,123 @@ impl Rosier {
             .into_any_element()
     }
 
+    /// The arrow that closes the library folder `dir` (the `si`th), in the
+    /// margin left of its icon.
+    ///
+    /// It shows while the pointer is on the row, and always while the folder is
+    /// closed, so the rows of an open library look as they did before it could
+    /// close.
+    fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Rosier>) -> Stateful<Div> {
+        let open = self.sidebar.source_open(dir);
+        let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
+        let chevron =
+            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
+        let toggled = dir.to_path_buf();
+        div()
+            .drawn_as(move || format!("side-src-open-{si}"))
+            .id(("side-src-open", si))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(-7.0))
+            .w(px(12.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(theme::R_BADGE))
+            .when(open, |d| d.opacity(0.0).group_hover("side-src", |s| s.opacity(1.0)))
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(chevron)
+            .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.browser.toggle_open_folder(&this.lib, &toggled);
+                cx.notify();
+            }))
+    }
+
+    /// The rows of the folders listed under library folder `si`. Those in view alone are
+    /// made. With 2,000 folders all of them took a tenth of a second at every frame.
+    fn folder_rows(&self, lib: &Library, si: usize, cx: &Context<Rosier>) -> Option<AnyElement> {
+        let folders: Vec<usize> = self.tree_rows(lib, si).into_iter().map(|(fi, _)| fi).collect();
+        if folders.is_empty() {
+            return None;
+        }
+        let (view, step) = (cx.entity(), px(theme::ROW_H + ROW_GAP));
+        // The room under the last one is a margin, as under the other rows.
+        let height = step * folders.len() as f32 - px(ROW_GAP);
+        let rows = gpui::canvas(
+            move |bounds, window, app| {
+                let seen = window.content_mask().bounds;
+                let row_at = |y: Pixels| ((y - bounds.top()) / step).max(0.0);
+                let first = row_at(seen.top()).floor() as usize;
+                let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
+                let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
+                    this.browser.reveal_side_folder(&this.lib, si, &folders, (bounds.top(), step), cx);
+                    (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
+                });
+                let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
+                for (k, row) in &mut rows {
+                    row.layout_as_root(room, window, app);
+                    row.prepaint_at(bounds.origin + point(px(0.0), step * *k as f32), window, app);
+                }
+                rows
+            },
+            |_, rows, window, app| rows.into_iter().for_each(|(_, mut row)| row.paint(window, app)),
+        );
+        Some(rows.w_full().h(height).mb(px(ROW_GAP)).into_any_element())
+    }
+
+    /// The arrow that shows or hides the folders in `f`.
+    fn folder_arrow(
+        &self,
+        si: usize,
+        fi: usize,
+        f: &SideFolder,
+        indent: f32,
+        cx: &mut Context<Rosier>,
+    ) -> Stateful<Div> {
+        let open = self.sidebar.open.contains(&f.path);
+        let open_path = f.path.clone();
+        let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
+        let chevron =
+            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
+        let chevron_tip = if open { "tip.hide-subfolders" } else { "tip.show-subfolders" };
+        div()
+            .id(SharedString::from(format!("side-open-{si}-{fi}")))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(indent - 8.0))
+            .w(px(14.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(theme::R_BADGE))
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(chevron)
+            .tooltip(crate::ui::tip(t(chevron_tip)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.browser.toggle_open_folder(&this.lib, &open_path);
+                cx.notify();
+            }))
+    }
+}
+
+impl crate::shell::Shell {
     /// The menu of the sidebar folder `dir`, if it is open.
     ///
     /// A right-click opens "Open in" and "Color ▸" where it was, and the colors
     /// show to the right of "Color ▸" while the pointer is on it. C opens the
     /// colors alone, below the folder's row, which is the menu's parent.
-    fn render_folder_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
-        let menu = self.shell.folder_menu().filter(|menu| menu.dir == dir)?;
+    fn render_folder_menu(&self, lib: &Library, dir: &Path, cx: &Context<Rosier>) -> Option<Div> {
+        let menu = self.folder_menu().filter(|menu| menu.dir == dir)?;
         let column = |panel: Stateful<Div>| panel.occlude().p_1().flex().flex_col();
         let colors_panel = menu.colors.then(|| {
-            let colors = self.lib.colors_of(dir);
+            let colors = lib.colors_of(dir);
             let row = |k: usize, label: &'static str, on: bool| {
-                crate::ui_menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
+                crate::viewer::ui::menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
                     .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_color_menu_row(k, cx)))
             };
@@ -243,23 +375,25 @@ impl Rosier {
         });
         let panel = if menu.top {
             let keyed = |k: usize| menu.cursor == Some(k) && !menu.colors;
-            let open = crate::ui_menus::menu_row("folder-menu-open".into(), t(open_in_label()).to_string(), false)
-                .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
-                .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                    if *on {
-                        this.shell.hover_folder_menu_color(false, cx);
-                    }
-                }))
-                .on_click(cx.listener(|this, _, _, cx| this.shell.open_folder_in_file_manager(cx)));
-            let color = crate::ui_menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
-                .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
-                .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                    if *on {
-                        this.shell.hover_folder_menu_color(true, cx);
-                    }
-                }))
-                .on_click(cx.listener(|this, _, _, cx| this.shell.hover_folder_menu_color(true, cx)))
-                .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
+            let open =
+                crate::viewer::ui::menus::menu_row("folder-menu-open".into(), t(open_in_label()).to_string(), false)
+                    .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
+                    .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                        if *on {
+                            this.shell.hover_folder_menu_color(false, cx);
+                        }
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.shell.open_folder_in_file_manager(cx)));
+            let color =
+                crate::viewer::ui::menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
+                    .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
+                    .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                        if *on {
+                            this.shell.hover_folder_menu_color(true, cx);
+                        }
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.shell.hover_folder_menu_color(true, cx)))
+                    .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
             let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).child(color);
             // The colors hang from the "Color ▸" row, one row and the
             // panel's padding down.
@@ -286,44 +420,9 @@ impl Rosier {
         Some(div().absolute().left(px(24.0)).top(px(theme::ROW_H)).child(gpui::deferred(placed.child(panel))))
     }
 
-    /// The arrow that closes the library folder `dir` (the `si`th), in the
-    /// margin left of its icon.
-    ///
-    /// It shows while the pointer is on the row, and always while the folder is
-    /// closed, so the rows of an open library look as they did before it could
-    /// close.
-    fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Self>) -> Stateful<Div> {
-        let open = self.browser.sidebar.source_open(dir);
-        let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
-        let chevron =
-            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
-        let toggled = dir.to_path_buf();
-        div()
-            .drawn_as(move || format!("side-src-open-{si}"))
-            .id(("side-src-open", si))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(-7.0))
-            .w(px(12.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(theme::R_BADGE))
-            .when(open, |d| d.opacity(0.0).group_hover("side-src", |s| s.opacity(1.0)))
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(chevron)
-            .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_open_folder(&toggled);
-                cx.notify();
-            }))
-    }
-
     /// Gives `row`, that of the sidebar folder `dir`, its menu, which a
     /// right-click opens there.
-    fn with_folder_menu(&self, row: Stateful<Div>, dir: &Path, cx: &Context<Self>) -> Stateful<Div> {
+    fn with_folder_menu(&self, lib: &Library, row: Stateful<Div>, dir: &Path, cx: &Context<Rosier>) -> Stateful<Div> {
         let clicked = dir.to_path_buf();
         row.on_mouse_down(
             MouseButton::Right,
@@ -331,9 +430,59 @@ impl Rosier {
                 this.open_folder_menu(clicked.clone(), ev.position, cx);
             }),
         )
-        .children(self.render_folder_menu(dir, cx))
+        .children(self.render_folder_menu(lib, dir, cx))
     }
 
+    /// "Add folder" and the settings at the foot of the sidebar.
+    fn sidebar_foot(&self, cx: &mut Context<Rosier>) -> Div {
+        div()
+            .p_2()
+            .border_t_1()
+            .border_color(theme::line())
+            .flex()
+            .flex_row()
+            .gap_1()
+            .child(
+                // It gives up its width first in a narrow sidebar (its
+                // label shortens), so the buttons after it stay inside.
+                button("side-add")
+                    .flex_grow_1()
+                    .flex_shrink_1()
+                    .min_w_0()
+                    .justify_start()
+                    .child(icon(Icon::Plus, 16.0, theme::text_dim()))
+                    .child(div().min_w_0().truncate().child(t("side.add")))
+                    .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
+            )
+            .child(
+                // rosier's own icon in a gear: what opens is about
+                // rosier too.
+                button("side-settings")
+                    // Not while the settings are open: a tooltip already up
+                    // when the button was clicked would stay over them
+                    // until something repaints, as gpui checks a tooltip
+                    // only when it paints the window.
+                    .when(!self.settings_open(), |b| b.tooltip(crate::ui::tip(t("settings.title"))))
+                    .flex_none()
+                    .w(px(theme::CONTROL_H))
+                    .px_0()
+                    .child(
+                        div()
+                            .relative()
+                            .size(px(26.0))
+                            .flex_none()
+                            .child(icon(Icon::Gear, 26.0, theme::text_dim()))
+                            .children(
+                                crate::ui::app_icon(32)
+                                    .map(|i| gpui::img(i).absolute().top(px(5.0)).left(px(5.0)).size(px(16.0))),
+                            ),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
+            )
+    }
+}
+
+impl Rosier {
     /// "Library" over the lists, with the filters beside it.
     fn sidebar_header(&self, cx: &mut Context<Self>) -> Div {
         div()
@@ -379,8 +528,8 @@ impl Rosier {
             tips: self.shell.folder_menu().is_none(),
         }
         .draw()
-        .when(self.source_has_folders(si), |row| row.child(self.source_chevron(si, &src.path, cx)))
-        .map(|row| self.with_folder_menu(row, &src.path, cx))
+        .when(self.source_has_folders(si), |row| row.child(self.browser.source_chevron(si, &src.path, cx)))
+        .map(|row| self.shell.with_folder_menu(&self.lib, row, &src.path, cx))
         .child(
             row_button(("side-remove", si), "side-src", Icon::Close)
                 // Not while its dialog is open: the pointer is still
@@ -416,64 +565,6 @@ impl Rosier {
                 .child(div().flex_none().pt(px(1.0)).child(icon(Icon::Info, 12.0, theme::danger())))
                 .child(div().flex_grow_1().min_w_0().child(issue.text())),
         )
-    }
-
-    /// The rows of the folders listed under library folder `si`. Those in view alone are
-    /// made. With 2,000 folders all of them took a tenth of a second at every frame.
-    fn folder_rows(&self, si: usize, cx: &Context<Self>) -> Option<AnyElement> {
-        let folders: Vec<usize> = self.browser.tree_rows(&self.lib, si).into_iter().map(|(fi, _)| fi).collect();
-        if folders.is_empty() {
-            return None;
-        }
-        let (view, step) = (cx.entity(), px(theme::ROW_H + ROW_GAP));
-        // The room under the last one is a margin, as under the other rows.
-        let height = step * folders.len() as f32 - px(ROW_GAP);
-        let rows = gpui::canvas(
-            move |bounds, window, app| {
-                let seen = window.content_mask().bounds;
-                let row_at = |y: Pixels| ((y - bounds.top()) / step).max(0.0);
-                let first = row_at(seen.top()).floor() as usize;
-                let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
-                let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
-                    this.reveal_side_folder(si, &folders, (bounds.top(), step), cx);
-                    (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
-                });
-                let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
-                for (k, row) in &mut rows {
-                    row.layout_as_root(room, window, app);
-                    row.prepaint_at(bounds.origin + point(px(0.0), step * *k as f32), window, app);
-                }
-                rows
-            },
-            |_, rows, window, app| rows.into_iter().for_each(|(_, mut row)| row.paint(window, app)),
-        );
-        Some(rows.w_full().h(height).mb(px(ROW_GAP)).into_any_element())
-    }
-
-    /// Scrolls to the folder that the keys moved to, if it is one of `folders` of library
-    /// folder `si`, whose rows begin at `top` and are `step` high.
-    fn reveal_side_folder(
-        &mut self,
-        si: usize,
-        folders: &[usize],
-        (top, step): (Pixels, Pixels),
-        cx: &mut Context<Self>,
-    ) {
-        let (true, Some(Scope::Folder(dir))) = (self.browser.sidebar.cursor_moved, &self.browser.sidebar.cursor) else {
-            return;
-        };
-        let all = self.lib.side_folders().get(si);
-        let Some(k) = folders.iter().position(|&fi| all.and_then(|all| all.get(fi)).is_some_and(|f| f.path == *dir))
-        else {
-            return;
-        };
-        self.browser.sidebar.cursor_is_seen();
-        let (seen, from) = (self.browser.sidebar.scroll.bounds(), top + step * k as f32);
-        let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
-        if by != px(0.0) {
-            self.browser.sidebar.scroll.set_offset(self.browser.sidebar.scroll.offset() + point(px(0.0), by));
-            cx.notify();
-        }
     }
 
     fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -514,8 +605,8 @@ impl Rosier {
                 .into_iter()
                 .map(|x| div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())),
         )
-        .when(f.has_subfolders, |row| row.child(self.folder_arrow(si, fi, f, indent, cx)))
-        .map(|row| self.with_folder_menu(row, &f.path, cx))
+        .when(f.has_subfolders, |row| row.child(self.browser.folder_arrow(si, fi, f, indent, cx)))
+        .map(|row| self.shell.with_folder_menu(&self.lib, row, &f.path, cx))
         .child(
             row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)
                 // An eye, as on a tile: open while the folder
@@ -530,35 +621,6 @@ impl Rosier {
                 })),
         )
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
-    }
-
-    /// The arrow that shows or hides the folders in `f`.
-    fn folder_arrow(&self, si: usize, fi: usize, f: &SideFolder, indent: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let open = self.browser.sidebar.open.contains(&f.path);
-        let open_path = f.path.clone();
-        let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
-        let chevron =
-            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
-        let chevron_tip = if open { "tip.hide-subfolders" } else { "tip.show-subfolders" };
-        div()
-            .id(SharedString::from(format!("side-open-{si}-{fi}")))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(indent - 8.0))
-            .w(px(14.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(theme::R_BADGE))
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(chevron)
-            .tooltip(crate::ui::tip(t(chevron_tip)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_open_folder(&open_path);
-                cx.notify();
-            }))
     }
 
     /// The row of the hidden folder `x`, the `k`th.
@@ -595,54 +657,6 @@ impl Rosier {
             )
     }
 
-    /// "Add folder" and the settings at the foot of the sidebar.
-    fn sidebar_foot(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .p_2()
-            .border_t_1()
-            .border_color(theme::line())
-            .flex()
-            .flex_row()
-            .gap_1()
-            .child(
-                // It gives up its width first in a narrow sidebar (its
-                // label shortens), so the buttons after it stay inside.
-                button("side-add")
-                    .flex_grow_1()
-                    .flex_shrink_1()
-                    .min_w_0()
-                    .justify_start()
-                    .child(icon(Icon::Plus, 16.0, theme::text_dim()))
-                    .child(div().min_w_0().truncate().child(t("side.add")))
-                    .on_click(cx.listener(|this, _, _, cx| this.add_folders(cx))),
-            )
-            .child(
-                // rosier's own icon in a gear: what opens is about
-                // rosier too.
-                button("side-settings")
-                    // Not while the settings are open: a tooltip already up
-                    // when the button was clicked would stay over them
-                    // until something repaints, as gpui checks a tooltip
-                    // only when it paints the window.
-                    .when(!self.shell.settings_open(), |b| b.tooltip(crate::ui::tip(t("settings.title"))))
-                    .flex_none()
-                    .w(px(theme::CONTROL_H))
-                    .px_0()
-                    .child(
-                        div()
-                            .relative()
-                            .size(px(26.0))
-                            .flex_none()
-                            .child(icon(Icon::Gear, 26.0, theme::text_dim()))
-                            .children(
-                                crate::ui::app_icon(32)
-                                    .map(|i| gpui::img(i).absolute().top(px(5.0)).left(px(5.0)).size(px(16.0))),
-                            ),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx))),
-            )
-    }
-
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
         if let Some(menu) = self.shell.folder_menu()
@@ -673,7 +687,7 @@ impl Rosier {
         for (si, src) in self.lib.sources().iter().enumerate() {
             push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
-            rows.extend(self.folder_rows(si, cx));
+            rows.extend(self.browser.folder_rows(&self.lib, si, cx));
         }
         rows.push(section(t("side.tags")).into_any_element());
         for (row, cursor) in self.side_tags(cx) {
@@ -718,7 +732,7 @@ impl Rosier {
                     .pb_2()
                     .children(rows),
             )
-            .child(self.sidebar_foot(cx))
+            .child(self.shell.sidebar_foot(cx))
             .into_any_element()
     }
 }

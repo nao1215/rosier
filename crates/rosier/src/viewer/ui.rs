@@ -4,6 +4,7 @@
 //! filmstrip along its bottom. The top bar holds the layout and how the chosen
 //! pane shows pictures.
 
+use crate::prefs::Settings;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
     prelude::*, px,
@@ -16,8 +17,12 @@ use crate::pane;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon, primary_button};
 
+pub(crate) mod controls;
+pub(crate) mod filmstrip;
 mod info;
 mod layers;
+pub(crate) mod menus;
+pub(crate) mod recent;
 mod top;
 mod wheel;
 
@@ -40,6 +45,77 @@ fn note_label(note: impl IntoElement, w: f32) -> gpui::Div {
             .truncate()
             .child(note),
     )
+}
+
+impl crate::viewer::Viewer {
+    /// Why pane `ix` shows nothing, and which file that is, or that it is loading.
+    fn why_empty(&self, settings: &Settings, ix: usize, w: f32) -> gpui::Div {
+        let pane = &self.panes[ix];
+        match &pane.error {
+            Some(error) => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_1()
+                .max_w(px((w - 32.0).max(120.0)))
+                .child(div().text_color(theme::danger()).child(t("pane.error")))
+                .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
+                .children(
+                    error
+                        .name
+                        .clone()
+                        .filter(|_| !settings.hide_file_names)
+                        .map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
+                ),
+            None => div().text_color(theme::text_faint()).child(t("pane.loading")),
+        }
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
+    /// gray, and ends that with a press. It is clear of the button to the library.
+    fn gray_chip(&self, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let pane = self.panes.get(ix).filter(|p| p.gray.is_some())?;
+        let top = if pane.rect.0 == 0.0 && pane.rect.1 == 0.0 { 58.0 } else { 12.0 };
+        Some(
+            crate::ui::menu_surface()
+                .id(SharedString::from(format!("gray-{ix}")))
+                .floats_as(|| "gray-chip".into())
+                .absolute()
+                .left(px(12.0))
+                .top(px(top))
+                .h(px(28.0))
+                .px_2()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .cursor_pointer()
+                .keeps_presses()
+                .text_xs()
+                .text_color(theme::text())
+                .child(icon(Icon::Gray, 13.0, theme::text()))
+                .child(t("fit.gray-on"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.viewer.toggle_gray(&this.lib, ix, cx);
+                }))
+                .into_any_element(),
+        )
+    }
+}
+
+impl crate::window::MainWindow {
+    /// The width and height of each of `cols` x `rows` panes, and that in pixels.
+    fn pane_size(&self, (cols, rows): (usize, usize), window: &Window) -> (f32, f32, (u32, u32)) {
+        let (vp, scale) = (window.viewport_size(), window.scale_factor());
+        // Panes fill the window below rosier's own title bar (if any); the
+        // toolbar floats over them.
+        let w = f32::from(vp.width) / cols as f32;
+        let h = (f32::from(vp.height) - self.titlebar_h()) / rows as f32;
+        (w, h, ((w * scale) as u32, (h * scale) as u32))
+    }
 }
 
 impl Rosier {
@@ -183,21 +259,11 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The width and height of each of `cols` x `rows` panes, and that in pixels.
-    fn pane_size(&self, (cols, rows): (usize, usize), window: &Window) -> (f32, f32, (u32, u32)) {
-        let (vp, scale) = (window.viewport_size(), window.scale_factor());
-        // Panes fill the window below rosier's own title bar (if any); the
-        // toolbar floats over them.
-        let w = f32::from(vp.width) / cols as f32;
-        let h = (f32::from(vp.height) - self.window.titlebar_h()) / rows as f32;
-        (w, h, ((w * scale) as u32, (h * scale) as u32))
-    }
-
     /// Tells the panes not laid out yet how large they will be. What they show first is
     /// decoded before the viewer is drawn, and picture in picture can show them without it.
     pub(crate) fn foresee_panes(&mut self, window: &Window) {
         if self.viewer.panes.iter().any(|p| !p.laid_out) {
-            let (w, h, phys) = self.pane_size(pane::layout(self.viewer.split(), self.viewer.split_side), window);
+            let (w, h, phys) = self.window.pane_size(pane::layout(self.viewer.split(), self.viewer.split_side), window);
             for p in self.viewer.panes.iter_mut().filter(|p| !p.laid_out) {
                 p.foresee((w, h), phys);
             }
@@ -207,7 +273,7 @@ impl Rosier {
     /// Gives each pane its place in the window. Returns the columns and rows.
     fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
         let (cols, rows) = pane::layout(self.viewer.split(), self.viewer.split_side);
-        let (pane_w, pane_h, phys) = self.pane_size((cols, rows), window);
+        let (pane_w, pane_h, phys) = self.window.pane_size((cols, rows), window);
         for ix in 0..self.viewer.panes.len() {
             let (col, row) = (ix % cols, ix / cols);
             self.place_pane(ix, (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h), phys, window, cx);
@@ -236,7 +302,7 @@ impl Rosier {
         if strip.is_none() {
             self.pictures.page_thumbs_mut().rest();
             self.viewer.let_go_of_strip();
-        } else if self.tick_strip(tix) {
+        } else if self.viewer.tick_strip(&self.lib, tix) {
             window.request_animation_frame();
         }
         let recent = if self.viewer.panes[tix].source.is_none() {
@@ -296,14 +362,18 @@ impl Rosier {
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
             if !column && pane.motion.has {
-                root = root.children(self.live_chip(ix, cx));
+                root = root.children(self.viewer.live_chip(ix, cx));
             }
             root = root.children(self.ribbon(ix, w, &layers, column, cx));
-            root = root.children(self.gray_chip(ix, cx));
+            root = root.children(self.viewer.gray_chip(ix, cx));
         } else {
             // Can't open it: why, and which file (or, still loading, that).
             root = root.child(
-                div().absolute().size_full().flex().items_center().justify_center().child(self.why_empty(ix, w)),
+                div().absolute().size_full().flex().items_center().justify_center().child(self.viewer.why_empty(
+                    &self.settings,
+                    ix,
+                    w,
+                )),
             );
         }
 
@@ -426,38 +496,6 @@ impl Rosier {
             .child(self.pan_drag_follower(ix, cx))
     }
 
-    /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
-    /// gray, and ends that with a press. It is clear of the button to the library.
-    fn gray_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = self.viewer.panes.get(ix).filter(|p| p.gray.is_some())?;
-        let top = if pane.rect.0 == 0.0 && pane.rect.1 == 0.0 { 58.0 } else { 12.0 };
-        Some(
-            crate::ui::menu_surface()
-                .id(SharedString::from(format!("gray-{ix}")))
-                .floats_as(|| "gray-chip".into())
-                .absolute()
-                .left(px(12.0))
-                .top(px(top))
-                .h(px(28.0))
-                .px_2()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1p5()
-                .cursor_pointer()
-                .keeps_presses()
-                .text_xs()
-                .text_color(theme::text())
-                .child(icon(Icon::Gray, 13.0, theme::text()))
-                .child(t("fit.gray-on"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.toggle_gray(ix, cx);
-                }))
-                .into_any_element(),
-        )
-    }
-
     /// A book's bookmark, as in Kindle: a ribbon hanging from the
     /// top edge of the pages, at the corner the book opens from (the
     /// left reading right to left). It shows with the bars only, so
@@ -469,7 +507,7 @@ impl Rosier {
         if pane.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
             return None;
         }
-        let marked = self.view_bookmarked(ix);
+        let marked = self.viewer.view_bookmarked(&self.lib, ix);
         let rtl = pane.layout.is_some_and(|l| l.rtl);
         // In vertical scroll, the column's top corner.
         let (left, right, top) = match self.strip_visible(ix).filter(|_| column) {
@@ -514,29 +552,6 @@ impl Rosier {
                 .into_any_element(),
         )
     }
-
-    /// Why pane `ix` shows nothing, and which file that is, or that it is loading.
-    fn why_empty(&self, ix: usize, w: f32) -> gpui::Div {
-        let pane = &self.viewer.panes[ix];
-        match &pane.error {
-            Some(error) => div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_1()
-                .max_w(px((w - 32.0).max(120.0)))
-                .child(div().text_color(theme::danger()).child(t("pane.error")))
-                .child(div().text_sm().text_color(theme::text_dim()).child(t(error.reason)))
-                .children(
-                    error
-                        .name
-                        .clone()
-                        .filter(|_| !self.settings.hide_file_names)
-                        .map(|n| div().text_xs().text_color(theme::text_faint()).truncate().child(n)),
-                ),
-            None => div().text_color(theme::text_faint()).child(t("pane.loading")),
-        }
-    }
 }
 
 impl Rosier {
@@ -546,7 +561,7 @@ impl Rosier {
     /// does not move away from a pointer on its way to it. The filmstrip stays
     /// away meanwhile (see `filmstrip`).
     fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (self.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
+        (self.viewer.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
     }
 
     /// The note that Delete hid a file, with the button and the key that bring

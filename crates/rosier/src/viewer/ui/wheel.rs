@@ -1,5 +1,7 @@
 //! The wheel and the touchpad over the panes.
 
+use crate::library::Library;
+use crate::prefs::Settings;
 use gpui::Context;
 
 use crate::app::{Rosier, WheelOver};
@@ -39,6 +41,16 @@ pub(super) fn from_pane_center(
     (f32::from(position.x) - (x + w / 2.0), f32::from(position.y) - titlebar_h - (y + h / 2.0))
 }
 
+impl crate::viewer::Viewer {
+    /// Whether the wheel alone zooms the picture in pane `ix` and steps with
+    /// Ctrl, as the settings can have it.
+    ///
+    /// A video does not zoom, and a column of pages has to scroll.
+    pub(crate) fn wheel_zooms(&self, lib: &Library, settings: &Settings, ix: usize) -> bool {
+        settings.wheel_zooms && self.panes[ix].video.is_none() && self.strip_at(lib, ix).is_none()
+    }
+}
+
 impl Rosier {
     /// Makes pane `ix`'s picture `factor` times as large around `at` in the
     /// window, for Ctrl + wheel or a pinch. A video stays as it is.
@@ -47,21 +59,13 @@ impl Rosier {
             // A sphere's camera sees narrower (closer) or wider.
             self.zoom_sphere(ix, Some(1.0 / factor), cx);
         } else if self.viewer.panes[ix].video.is_some() {
-        } else if self.strip_at(ix).is_some() {
+        } else if self.viewer.strip_at(&self.lib, ix).is_some() {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
             let at = from_pane_center(at, self.viewer.panes[ix].rect, self.window.titlebar_h());
             self.zoom_pane(ix, factor, at, cx);
         }
-    }
-
-    /// Whether the wheel alone zooms the picture in pane `ix` and steps with
-    /// Ctrl, as the settings can have it.
-    ///
-    /// A video does not zoom, and a column of pages has to scroll.
-    pub(crate) fn wheel_zooms(&self, ix: usize) -> bool {
-        self.settings.wheel_zooms && self.viewer.panes[ix].video.is_none() && self.strip_at(ix).is_none()
     }
 
     /// Handles the wheel turned over pane `ix`, or over its filmstrip, where it
@@ -84,7 +88,7 @@ impl Rosier {
             self.set_focus(ix);
             cx.notify();
         }
-        let swapped = !over_strip && self.wheel_zooms(ix);
+        let swapped = !over_strip && self.viewer.wheel_zooms(&self.lib, &self.settings, ix);
         let held = crate::keys::shortcut(&ev.modifiers);
         if swapped && !held {
             // By whole notches, as it steps: a light swipe on a touchpad
@@ -102,7 +106,7 @@ impl Rosier {
             return;
         }
         // A column of pages scrolls with the wheel.
-        if self.strip_at(ix).is_some() {
+        if self.viewer.strip_at(&self.lib, ix).is_some() {
             let dy = match ev.delta {
                 gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),

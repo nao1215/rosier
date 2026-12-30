@@ -17,7 +17,7 @@ impl Rosier {
         }
         p.around.next_mode();
         let text = crate::i18n::t(p.around.mode.map_or("sphere.flat", |m| m.label_key())).to_string();
-        self.note_key(ix, text, cx);
+        self.viewer.note_key(ix, text, cx);
         self.apply_sphere(ix, cx);
     }
 

@@ -79,7 +79,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let state = |h: &mut Harness| {
         h.read(|r| {
-            let pane = &r.viewer.panes[0];
+            let pane = &r.viewer.panes()[0];
             let shown = (pane.current(), pane.zoom, pane.slideshow, pane.layout, pane.lock_view);
             let library = (
                 r.browser.selected(),
@@ -88,7 +88,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.lib.ratings().len(),
                 r.saver.private(),
             );
-            (r.screen, r.viewer.panes.len(), shown, library, r.viewer.loupe.is_some(), r.shell.help_open())
+            (r.screen, r.viewer.panes().len(), shown, library, r.viewer.loupe().is_some(), r.shell.help_open())
         })
     };
     for player in [false, true] {
@@ -205,7 +205,7 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
-    assert!(h.read(|r| r.viewer.panes[0].source.is_some()), "Esc still goes back to it");
+    assert!(h.read(|r| r.viewer.panes()[0].source.is_some()), "Esc still goes back to it");
 }
 
 /// With memory before speed no picture is decoded ahead and none that was left
@@ -214,16 +214,16 @@ fn rosier_can_start_in_the_library(cx: &mut TestAppContext) {
 fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
-    assert!(h.wait_for(|r| (!r.viewer.panes[0].ready.is_empty()).then_some(())).is_some(), "the next one is ready");
+    assert!(h.wait_for(|r| (!r.viewer.panes()[0].ready.is_empty()).then_some(())).is_some(), "the next one is ready");
     let ahead = h.read(|r| at_gate(r, "prefetch").1);
     h.keys("ctrl-,");
     h.click("settings-memory-1");
-    assert!(h.read(|r| r.settings.save_memory && r.viewer.panes[0].ready.is_empty()));
+    assert!(h.read(|r| r.settings.save_memory && r.viewer.panes()[0].ready.is_empty()));
     h.keys("escape right");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].shown == r.viewer.panes[0].current()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].shown == r.viewer.panes()[0].current()).then_some(())).is_some());
     h.keys("right");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].shown == r.viewer.panes[0].current()).then_some(())).is_some());
-    assert_eq!(h.read(|r| (at_gate(r, "prefetch").1, r.viewer.panes[0].ready.len())), (ahead, 0));
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].shown == r.viewer.panes()[0].current()).then_some(())).is_some());
+    assert_eq!(h.read(|r| (at_gate(r, "prefetch").1, r.viewer.panes()[0].ready.len())), (ahead, 0));
     session_text(&mut h);
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.ingest.is_loaded() && r.ingest.last_session().is_none()).then_some(())).is_some());
@@ -231,7 +231,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
     h.keys("ctrl-,");
     h.click("settings-memory-0");
     h.keys("escape left");
-    assert!(h.wait_for(|r| (!r.viewer.panes[0].ready.is_empty()).then_some(())).is_some(), "ready again");
+    assert!(h.wait_for(|r| (!r.viewer.panes()[0].ready.is_empty()).then_some(())).is_some(), "ready again");
 }
 
 /// In vertical scroll the rows behind are let go and one ahead is kept.
@@ -243,9 +243,9 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = |h: &mut Harness| {
         let idle =
-            |r: &Rosier| (r.test_strip_requests > 0 && r.viewer.panes[0].column.loading.is_empty()).then_some(());
+            |r: &Rosier| (r.test_strip_requests > 0 && r.viewer.panes()[0].column.loading.is_empty()).then_some(());
         assert!(h.wait_for(idle).is_some());
-        h.read(|r| r.viewer.panes[0].column.pages.len())
+        h.read(|r| r.viewer.panes()[0].column.pages.len())
     };
     let before = rows(&mut h);
     h.keys("ctrl-,");
@@ -260,9 +260,9 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
 fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
     let at = point(px(x + w / 2.0), px(y + ph / 3.0 + h.read(|r| r.window.titlebar_h())));
-    let state = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].zoom > 1.0));
+    let state = |h: &mut Harness| h.read(|r| (r.viewer.panes()[0].pos, r.viewer.panes()[0].zoom > 1.0));
     let wheel_help = |h: &mut Harness| {
         h.read(|r| {
             let rows = r.help_groups().into_iter().flat_map(|(_, rows)| rows);
@@ -299,7 +299,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     assert_eq!(state(&mut h), (first + 1, false), "over the filmstrip");
     // A column of pages scrolls.
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    assert!(!h.read(|r| r.wheel_zooms(0)));
+    assert!(!h.read(|r| r.viewer.wheel_zooms(&r.lib, &r.settings, 0)));
     session_text(&mut h);
     let mut h = h.restart(cx);
     assert!(h.read(|r| r.settings.wheel_zooms));
@@ -416,7 +416,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("ComicInfo.xml", info)];
     rosier_media::book::tests::zip_of(&src.join("books/says.cbz"), &files);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let layout = |h: &mut Harness| h.read(|r| r.viewer.panes[0].layout.map(|l| (l.spread, l.rtl, l.vertical)));
+    let layout = |h: &mut Harness| h.read(|r| r.viewer.panes()[0].layout.map(|l| (l.spread, l.rtl, l.vertical)));
 
     open_named(&mut h, "chosen.cbz");
     assert_eq!(layout(&mut h), Some((true, true, false)), "two pages, right to left, without the setting");
@@ -434,7 +434,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     assert_eq!(layout(&mut h), Some((true, false, false)));
     h.click("settings-crop");
     h.click("settings-split");
-    assert!(h.read(|r| r.viewer.crop_margins && r.viewer.split_wide));
+    assert!(h.read(|r| r.viewer.crop_margins() && r.viewer.split_wide()));
     h.keys("escape");
     assert_eq!(h.read(|r| r.lib.layouts().len()), 1, "it is chosen for no book");
     open_named(&mut h, "chosen.cbz");
@@ -723,7 +723,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
     // Gone after another page, as it is all as it comes.
     h.click("settings-Books");
     h.click("settings-reset");
-    assert!(h.read(|r| !r.viewer.crop_margins && r.settings.first_book == usual.first_book));
+    assert!(h.read(|r| !r.viewer.crop_margins() && r.settings.first_book == usual.first_book));
     h.click("settings-Viewer");
     assert!(!button());
     for page in ["General", "Library", "Privacy"] {
@@ -768,7 +768,7 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.source_words(&r.lib.sources()[0])), (first, None));
     open_named(&mut h, "img_2.jpg");
     let title = h.read(|r| r.title()).unwrap();
-    assert_eq!(title, (h.read(|r| r.counter(0)), None), "the place alone");
+    assert_eq!(title, (h.read(|r| r.viewer.counter(&r.lib, 0)), None), "the place alone");
     let text = session_text(&mut h);
     assert!(text.contains("hide-file-names 1") && text.contains("hide-folder-names 1"));
     open_page(&mut h, Page::Privacy);

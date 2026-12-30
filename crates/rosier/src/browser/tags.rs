@@ -108,12 +108,14 @@ impl crate::browser::Browser {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// Counts the files of every tag anew, under the filters.
-    pub(crate) fn count_tags(&mut self) {
-        self.browser.tagging.counts = self.browser.tag_counts(&self.lib);
+    pub(crate) fn count_tags(&mut self, lib: &Library) {
+        self.tagging.counts = self.tag_counts(lib);
     }
+}
 
+impl Rosier {
     /// How many of the tiles chosen have the tag `name`, as all, some or none.
     pub(crate) fn tag_on_chosen(&self, chosen: &[EntryIx], name: &str) -> Option<bool> {
         let on = |i: &EntryIx| self.lib.entries().get(*i).is_some_and(|e| self.lib.tags().is_on(e.id, name));
@@ -135,7 +137,9 @@ impl Rosier {
     /// Opens the tags for the file pane `ix` shows, if the library keeps it.
     pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let kept = |i: &EntryIx| self.lib.entries().get(*i).is_some_and(|e| crate::library::kept(e.id));
-        let Some(path) = self.mark_target(ix).filter(kept).and_then(|i| self.lib.path(i)) else { return };
+        let Some(path) = self.viewer.mark_target(&self.lib, ix).filter(kept).and_then(|i| self.lib.path(i)) else {
+            return;
+        };
         self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
     }
 
@@ -218,7 +222,7 @@ impl Rosier {
                 self.change_tag(Change::Rename { from, to: name });
             }
         }
-        self.count_tags();
+        self.browser.count_tags(&self.lib);
     }
 
     fn make_tag(&mut self, name: &str) {
@@ -268,7 +272,7 @@ impl Rosier {
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         self.change_tag(Change::Delete(name.into()));
         self.leave_gone_tag();
-        self.count_tags();
+        self.browser.count_tags(&self.lib);
         self.tags_changed(cx);
     }
 
@@ -377,7 +381,7 @@ impl Rosier {
             Some(TagsOf::Tiles) => chosen,
             // Not once the pane went on to another file.
             Some(TagsOf::Pane(ix, path)) => {
-                let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
+                let shows = self.viewer.pane(*ix).and_then(|p| p.current()).and_then(|i| self.lib.path(i));
                 self.screen == Screen::Split && shows == Some(path.as_path())
             }
             None => false,

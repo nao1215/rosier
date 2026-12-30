@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use gpui::{Bounds, Pixels, Point};
 
-use crate::browser::Filter;
 use crate::lock::{self, Password};
 use crate::ui_scrollbar::Bar;
 
@@ -20,7 +19,7 @@ mod remove;
 pub(crate) mod settings;
 
 pub(crate) use folder_menu::FolderMenu;
-pub(crate) use menus::{Open, Over, PaneMenu};
+pub(crate) use menus::{Filter, Open, Over, PaneMenu};
 
 pub(crate) struct Shell {
     /// Whether the shortcut sheet (?) is open.

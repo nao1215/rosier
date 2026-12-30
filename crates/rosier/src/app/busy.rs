@@ -17,7 +17,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     // not as it may or may not still show. (Only here: the latency trace must
     // not wait for it.)
     let busy = |r: &Rosier| {
-        let note = r.browser.shows_month() || r.viewer.panes.iter().any(|p| p.note.is_some());
+        let note = r.browser.shows_month() || r.viewer.panes().iter().any(|p| p.note.is_some());
         r.busy_reason().or(note.then_some("note"))
     };
     let last = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -86,15 +86,17 @@ impl Rosier {
         // Only in the player: a pane restored with the library on screen
         // loads its picture when the player opens.
         let waiting_pane = self.screen == Screen::Split
-            && self.viewer.panes.iter().enumerate().any(|(ix, p)| {
-                p.current().is_some() && !p.on_screen() && (p.frame.is_none() || self.strip_at(ix).is_none())
+            && self.viewer.panes().iter().enumerate().any(|(ix, p)| {
+                p.current().is_some()
+                    && !p.on_screen()
+                    && (p.frame.is_none() || self.viewer.strip_at(&self.lib, ix).is_none())
             });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
         let backdrop = !no_backdrop()
             && self.browser.selected().is_some_and(|i| {
                 self.screen == Screen::Browse
-                    && !self.has_backdrop_of(i)
+                    && !self.window.has_backdrop_of(&self.lib, i)
                     && !self.pictures.grid().failed(i)
                     && self.browser.shows(i)
             });
@@ -113,13 +115,13 @@ impl Rosier {
             (self.pictures.page_thumbs().busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
-            (self.viewer.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
+            (self.viewer.panes().iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
             // A picture decoded again at a larger size swaps in over the one
             // on screen. A shot taken before it lands has the first decode,
             // whose edges resample differently.
-            (self.viewer.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
-            (self.viewer.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
-            (self.viewer.crisping.is_some(), "sharp enlarging"),
+            (self.viewer.panes().iter().any(crate::optrace::sharpening), "sharper picture"),
+            (self.viewer.panes().iter().any(|p| p.around.busy || p.around.again), "sphere view"),
+            (self.viewer.is_enlarging(), "sharp enlarging"),
             (self.viewer.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
             (self.shell.settings_loading(), "settings"),

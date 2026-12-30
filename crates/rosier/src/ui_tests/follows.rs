@@ -9,7 +9,7 @@ fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
     let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
     comic(&path, widths.iter().map(|&w| png(w, 90, 90)));
     h.update(|r, cx| {
-        r.viewer.split_wide = halves;
+        r.viewer.set_split_wide(halves);
         r.rescan(cx);
     });
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -25,9 +25,9 @@ fn spread() -> Layout {
 
 /// The book's own pages on screen in pane 0, each with a half more for a second half.
 fn pages_shown(r: &Rosier) -> Vec<f64> {
-    let p = &r.viewer.panes[0];
+    let p = &r.viewer.panes()[0];
     let book = p.book.as_ref().unwrap();
-    let shown = p.layout.unwrap().shown_pages(p.page, book.len(), &r.alone(0));
+    let shown = p.layout.unwrap().shown_pages(p.page, book.len(), &r.viewer.alone(&r.lib, 0));
     let half = |k: usize| k > 0 && book.own_page(k - 1) == book.own_page(k);
     shown.into_iter().map(|k| book.own_page(k) as f64 + if half(k) { 0.5 } else { 0.0 }).collect()
 }
@@ -69,13 +69,13 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
     open_named(&mut h, "2.jpg");
     h.update(|r, cx| r.set_layout(0, Some(Layout { vertical: true, cover: false, ..spread() }), cx));
-    assert!(h.wait_for(|r| (!r.viewer.panes[0].column.pages.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.viewer.panes()[0].column.pages.is_empty()).then_some(())).is_some());
     h.read(|r| {
-        let p = &r.viewer.panes[0];
-        let row = p.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.alone(0));
+        let p = &r.viewer.panes()[0];
+        let row = p.layout.unwrap().shown_pages(p.pos, p.items.len(), &r.viewer.alone(&r.lib, 0));
         let paths: Vec<_> = row.iter().map(|&k| r.lib.path(p.items[k]).unwrap()).collect();
         assert_eq!(row.len(), 2);
-        let sources = r.sources_of_pane(0);
+        let sources = r.viewer.sources_of_pane(&r.lib, 0);
         assert_eq!(sources.iter().map(|s| s.path.as_path()).collect::<Vec<_>>(), paths);
     });
 }
@@ -95,7 +95,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
     let i = h.read(|r| r.lib.find(&trip.join("img_1.jpg"))).unwrap();
     h.update(|r, cx| r.open(i, cx));
     h.update(|r, cx| r.advance(0, 1, cx));
-    let now = h.read(|r| r.viewer.panes[0].current());
+    let now = h.read(|r| r.viewer.panes()[0].current());
     assert_eq!(h.name(now), "img_3.jpg");
 }
 
@@ -106,7 +106,7 @@ fn a_video_sought_to_its_start_is_not_resumed(cx: &mut TestAppContext) {
     h.update(|r, _| r.viewer.seek_pane_by(1, 4.0));
     let resume = |r: &Rosier| r.lib.resume_at(r.lib.find(&film).unwrap());
     assert!(ticked(&mut h, |r| resume(r).is_some_and(|at| at > 12.0)));
-    h.update(|r, _| r.viewer.panes[1].seek(0.0));
+    h.update(|r, _| r.viewer.panes_mut()[1].seek(0.0));
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at < 0.5)));
     h.update(|r, _| r.note_video_places());
     assert_eq!(h.read(resume), None);
@@ -122,7 +122,7 @@ fn a_video_written_over_shows_no_frame_of_the_other(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.lib.find(&film).filter(|&i| r.lib.entries()[i].size == size)).is_some());
     let asked = h.read(|r| r.test_seek_requests);
     h.update(|r, cx| r.hover_seek(1, Some(0.8), cx));
-    assert_eq!(h.read(|r| (r.test_seek_requests, r.viewer.panes[1].seek_preview.at)), (asked, Some(0.8)));
+    assert_eq!(h.read(|r| (r.test_seek_requests, r.viewer.panes()[1].seek_preview.at)), (asked, Some(0.8)));
 }
 
 /// Where a video was left in private mode is not noted once a hide of it is undone.

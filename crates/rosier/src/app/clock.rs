@@ -1,20 +1,28 @@
 //! The clock that moves slideshows on and follows what plays.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::marks::plays_listed;
-use super::recent::RecentRow;
-use super::{FULL_KEPT, Rosier, Screen, controls_idle, now_secs};
+use super::{Rosier, Screen, now_secs};
 use crate::jobs;
-use crate::pane::Pane;
 
-/// Whether a video's place, length or volume moved since the last tick,
-/// so the window has something new to draw.
-pub(crate) fn video_moved(was: (f64, f64), now: (f64, f64), was_volume: f64, volume: f64) -> bool {
-    was != now || was_volume != volume
+impl crate::ingest::Ingest {
+    /// A source that is not watched (a drive not plugged in at start, or
+    /// taken out since) and is there now is watched from now on, and
+    /// read. In the library too, where the user waits for its files.
+    /// This looks at each source off this thread, so a network drive
+    /// that does not answer does not hold up the window.
+    fn look_for_missed_source(&self, cx: &mut Context<Rosier>) {
+        if let Some(check) = self.missed_source() {
+            jobs::run(cx, async move { check() }, move |this, back, cx| {
+                if back && this.ingest.watches() {
+                    this.ingest.watch_again(&this.lib, cx);
+                    this.rescan(cx);
+                }
+            });
+        }
+    }
 }
 
 impl Rosier {
@@ -28,88 +36,10 @@ impl Rosier {
         });
     }
 
-    /// The books the viewer shows.
-    fn books_on_screen(&self) -> Vec<PathBuf> {
-        if self.screen != Screen::Split {
-            return Vec::new();
-        }
-        self.viewer
-            .panes
-            .iter()
-            .filter_map(|p| p.book.as_ref())
-            .filter_map(|b| self.lib.entries().get(b.entry))
-            .map(|e| e.path.clone())
-            .collect()
-    }
-
-    /// A source that is not watched (a drive not plugged in at start, or
-    /// taken out since) and is there now is watched from now on, and
-    /// read. In the library too, where the user waits for its files.
-    /// This looks at each source off this thread, so a network drive
-    /// that does not answer does not hold up the window.
-    fn look_for_missed_source(&self, cx: &mut Context<Self>) {
-        if let Some(check) = self.ingest.missed_source() {
-            jobs::run(cx, async move { check() }, move |this, back, cx| {
-                if back && this.ingest.watches() {
-                    this.watch_again(cx);
-                    this.rescan(cx);
-                }
-            });
-        }
-    }
-
-    /// Takes over where the panes' videos are, and what has been watched of them.
-    /// Tells whether something plays, and whether something shown changed.
-    fn follow_videos(&mut self, now: i64) -> (bool, bool) {
-        let mut changed = false;
-        // Not one whose last file went.
-        let mut runs = self.viewer.panes.iter().any(|p| p.slideshow && !p.paused && p.current().is_some());
-        for p in &mut self.viewer.panes {
-            // The file the video was opened from is still the one listed
-            // (not written over by a new export since).
-            let plays_listed = p.current().is_some_and(|i| plays_listed(&self.lib, p, i));
-            if let Some(v) = &p.video {
-                if !p.paused {
-                    v.keep_playing();
-                }
-                let (pos, dur, vol) = v.status();
-                // Playback since the last tick counts toward the profile;
-                // a jump (a seek) does not.
-                let last = p.time.0;
-                // Not one that waits for its file.
-                runs |= !p.paused && pos != last;
-                if !self.saver.private()
-                    && !p.opened_private
-                    && plays_listed
-                    // The scenes are what is watched most as it is.
-                    && p.reel.is_none()
-                    && (0.0..2.0).contains(&(pos - last))
-                    && pos > last
-                    && let Some(i) = p.current()
-                    && let Some(id) = self.lib.add_watched(i, last, dur, pos - last)
-                {
-                    self.saver.note_watched(id);
-                }
-                // Redrawn only when something shown changed: a paused video
-                // redrew the whole window five times a second.
-                if video_moved(p.time, (pos, dur), p.volume, vol) {
-                    changed = true;
-                }
-                changed |= p.is_at((pos, dur, vol));
-                if self.saver.private() {
-                    p.video_finished(pos, dur);
-                } else {
-                    self.saver.note_video(&mut self.lib, p, (pos, dur), now);
-                }
-            }
-        }
-        (runs, changed)
-    }
-
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
         self.window.tick();
         self.lock_when_left(cx);
-        self.viewer.early.take_if(|e| e.left());
+        self.viewer.let_go_of_early();
         self.let_boards_go();
         // A page turned or scrolled under the magnifier.
         self.update_loupe(cx);
@@ -122,40 +52,27 @@ impl Rosier {
                 .detach();
         }
         if self.window.ticks().is_multiple_of(150) {
-            self.look_for_missed_source(cx);
+            self.ingest.look_for_missed_source(cx);
         }
         self.browser.note_scroll();
         self.turn_tiles(cx);
-        let away = self.screen != Screen::Split && self.viewer.pip.is_none();
-        for p in self.viewer.panes.iter().filter(|p| p.paused || away) {
-            if let Some(v) = &p.video {
-                v.keep_paused();
-            }
-        }
+        let away = self.screen != Screen::Split && !self.viewer.has_pip();
+        self.viewer.keep_videos_paused(away);
         if self.boards.playing() {
             self.used(cx);
         }
-        for p in self.viewer.panes.iter_mut().filter(|p| p.sharp.whole.is_some()) {
-            let wanted = !away && (p.wants_detail() || p.around.mode.is_some());
-            p.sharp.age(wanted, FULL_KEPT);
-        }
+        self.viewer.let_go_of_full_size(away);
         self.keep_ready_while_seen(away, cx);
         self.keep_scenes(cx);
         self.settle_scenes(cx);
-        self.open_scenes_ahead();
+        self.viewer.open_scenes_ahead(&self.lib);
         if away {
             return;
         }
         self.viewer.end_fades(cx);
-        // Videos blur the strip under the controls only while they show.
-        let shown: Vec<bool> = (0..self.viewer.panes.len()).map(|ix| self.controls_visible(ix)).collect();
-        for (p, on) in self.viewer.panes.iter().zip(shown) {
-            if let Some(v) = &p.video {
-                v.want_glass(on);
-            }
-        }
+        self.want_glass();
         // A tile preview stops once the library is left.
-        let on_row = self.viewer.recent.as_ref().is_some_and(RecentRow::flipping);
+        let on_row = self.viewer.row_flips();
         if self.screen != Screen::Browse && self.browser.plays_pointed() && !on_row {
             self.hover_tile(None, (0, 0), cx);
         }
@@ -168,58 +85,20 @@ impl Rosier {
         if self.window.ticks().is_multiple_of(25) {
             changed |= self.save_watch();
         }
-        // What is looked at through the magnifier stays, and has its whole
-        // time again once the magnifier is gone.
-        if let Some(p) = self.viewer.loupe.as_ref().and_then(|l| self.viewer.panes.get_mut(l.pane)) {
-            p.count_slide_anew();
-        }
-        // So does the one whose tags are open, which would close with it.
-        if let Some(ix) = self.browser.pane_with_tags()
-            && let Some(p) = self.viewer.panes.get_mut(ix)
-        {
-            p.count_slide_anew();
+        // What is looked at through the magnifier stays, and has its whole time again once the
+        // magnifier is gone. So does the one whose tags are open, which would close with it.
+        for ix in self.viewer.pane_under_loupe().into_iter().chain(self.browser.pane_with_tags()) {
+            self.viewer.count_slide_anew(ix);
         }
         if let Some(generation) = self.browser.take_ended() {
             self.on_video(generation, rosier_media::video::Msg::Ended, cx);
         }
-        // A picture still loading is not skipped: its time starts when it shows.
-        let due: Vec<usize> =
-            (0..self.viewer.panes.len()).filter(|&i| self.viewer.panes[i].slide_due() && self.mark_ready(i)).collect();
-        for i in due {
-            self.viewer.panes[i].next_step_is_auto(true);
-            self.advance(i, 1, cx);
-        }
-        if self.viewer.controls.shown && self.viewer.controls.moved_at.elapsed() >= controls_idle() {
+        self.move_slides_on(cx);
+        if self.viewer.controls_are_over() {
             changed = true;
         }
         if changed {
             cx.notify();
-        }
-    }
-
-    /// Lets go of the pictures the panes have ready to step to once the library has been on
-    /// screen for a while, and reads them again back in the viewer. Three photos of 24
-    /// megapixels take 288 MB.
-    fn keep_ready_while_seen(&mut self, away: bool, cx: &mut Context<Self>) {
-        match self.viewer.away_since {
-            None if away => self.viewer.away_since = Some(Instant::now()),
-            Some(since) if away && since.elapsed() >= FULL_KEPT => {
-                let ready = self.viewer.panes.iter_mut().flat_map(Pane::clear_ready).collect();
-                crate::render_images::drop_images(ready, cx);
-            }
-            Some(since) if !away => {
-                self.viewer.away_since = None;
-                if since.elapsed() >= FULL_KEPT {
-                    for ix in 0..self.viewer.panes.len() {
-                        if self.viewer.reads_pages(ix) {
-                            self.prefetch_spread(ix, cx);
-                        } else {
-                            self.prefetch(ix, cx);
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
     }
 }

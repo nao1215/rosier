@@ -4,12 +4,12 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
 use crate::app::Rosier;
-use crate::app::Slider;
 use crate::assets::Icon;
 use crate::i18n::{human_size, t, tf, thousands};
 use crate::library::{Scope, SortBy, Subfolders};
 use crate::theme;
 use crate::ui::{icon, segment, segmented};
+use crate::viewer::Slider;
 
 /// The message key naming a list's own order, the first of the sort buttons. It
 /// is by path for folders, when added for favorites, stars for rated, and most
@@ -49,6 +49,83 @@ impl crate::library::SourceIssue {
             Self::Missing => tf("status.source_missing", &[("name", name)]),
             Self::Unreadable(n) => tf("status.source_unreadable", &[("name", name), ("n", n.to_string())]),
         }
+    }
+}
+
+impl crate::browser::Browser {
+    /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
+    fn sort_control(&self, cx: &mut Context<Rosier>) -> gpui::Div {
+        let sorts = [
+            (SortBy::Name, t(own_order(&self.scope))),
+            (SortBy::Taken, t("tool.sort.taken")),
+            (SortBy::Date, t("tool.sort.date")),
+            (SortBy::Size, t("tool.sort.size")),
+        ];
+        segmented().children(sorts.into_iter().map(|(s, label)| {
+            let arrow = match self.sort_dir.filter(|_| self.sort == s) {
+                Some(crate::library::Dir::Desc) => " ↓",
+                Some(crate::library::Dir::Asc) => " ↑",
+                None => "",
+            };
+            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s)
+                .h(px(20.0))
+                .child(format!("{label}{arrow}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    (this.browser.sort, this.browser.sort_dir) =
+                        crate::library::next_sort((this.browser.sort, this.browser.sort_dir), s);
+                    this.recompute_shown();
+                    cx.notify();
+                }))
+        }))
+    }
+
+    /// In a folder, whether its own files show alone or with its subfolders'.
+    fn subfolders_control(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+        matches!(self.scope, Scope::Folder(_)).then(|| {
+            segmented().children(
+                [
+                    (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
+                    (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
+                ]
+                .into_iter()
+                .map(|(choice, ic, tip)| {
+                    let on = self.subfolders == choice;
+                    segment(SharedString::from(format!("subfolders-{choice:?}")), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.browser.subfolders != choice {
+                                this.browser.list_subfolders(choice);
+                                this.recompute_shown();
+                                cx.notify();
+                            }
+                        }))
+                }),
+            )
+        })
+    }
+
+    /// Square tiles, or pictures in shape packed into rows.
+    fn layout_control(&self, cx: &mut Context<Rosier>) -> gpui::Div {
+        segmented().children(
+            [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
+                .into_iter()
+                .map(|(justified, ic, tip)| {
+                    let on = self.justified == justified;
+                    segment(SharedString::from(if justified { "layout-justified" } else { "layout-square" }), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.browser.justified != justified {
+                                this.toggle_justified(cx);
+                            }
+                        }))
+                }),
+        )
     }
 }
 
@@ -99,81 +176,6 @@ impl Rosier {
             );
         }
         title
-    }
-
-    /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
-    fn sort_control(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let sorts = [
-            (SortBy::Name, t(own_order(&self.browser.scope))),
-            (SortBy::Taken, t("tool.sort.taken")),
-            (SortBy::Date, t("tool.sort.date")),
-            (SortBy::Size, t("tool.sort.size")),
-        ];
-        segmented().children(sorts.into_iter().map(|(s, label)| {
-            let arrow = match self.browser.sort_dir.filter(|_| self.browser.sort == s) {
-                Some(crate::library::Dir::Desc) => " ↓",
-                Some(crate::library::Dir::Asc) => " ↑",
-                None => "",
-            };
-            segment(SharedString::from(format!("sort-{s:?}")), self.browser.sort == s)
-                .h(px(20.0))
-                .child(format!("{label}{arrow}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    (this.browser.sort, this.browser.sort_dir) =
-                        crate::library::next_sort((this.browser.sort, this.browser.sort_dir), s);
-                    this.recompute_shown();
-                    cx.notify();
-                }))
-        }))
-    }
-
-    /// In a folder, whether its own files show alone or with its subfolders'.
-    fn subfolders_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        matches!(self.browser.scope, Scope::Folder(_)).then(|| {
-            segmented().children(
-                [
-                    (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
-                    (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
-                ]
-                .into_iter()
-                .map(|(choice, ic, tip)| {
-                    let on = self.browser.subfolders == choice;
-                    segment(SharedString::from(format!("subfolders-{choice:?}")), on)
-                        .h(px(20.0))
-                        .px_2()
-                        .tooltip(crate::ui::tip(t(tip)))
-                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.browser.subfolders != choice {
-                                this.browser.list_subfolders(choice);
-                                this.recompute_shown();
-                                cx.notify();
-                            }
-                        }))
-                }),
-            )
-        })
-    }
-
-    /// Square tiles, or pictures in shape packed into rows.
-    fn layout_control(&self, cx: &mut Context<Self>) -> gpui::Div {
-        segmented().children(
-            [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
-                .into_iter()
-                .map(|(justified, ic, tip)| {
-                    let on = self.browser.justified == justified;
-                    segment(SharedString::from(if justified { "layout-justified" } else { "layout-square" }), on)
-                        .h(px(20.0))
-                        .px_2()
-                        .tooltip(crate::ui::tip(t(tip)))
-                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.browser.justified != justified {
-                                this.toggle_justified(cx);
-                            }
-                        }))
-                }),
-        )
     }
 
     /// The slider of the tiles' size.
@@ -235,9 +237,9 @@ impl Rosier {
             .child(div().flex_grow_1())
             // They are for files.
             .when(files, |d| {
-                d.children(self.subfolders_control(cx))
-                    .child(self.layout_control(cx))
-                    .child(self.sort_control(cx))
+                d.children(self.browser.subfolders_control(cx))
+                    .child(self.browser.layout_control(cx))
+                    .child(self.browser.sort_control(cx))
                     .child(self.tile_size_control(cx))
             })
             .into_any_element()

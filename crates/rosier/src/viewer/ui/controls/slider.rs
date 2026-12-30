@@ -7,9 +7,9 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, canvas, div, px};
 
 use crate::app::Rosier;
-use crate::app::Slider;
 use crate::theme;
 use crate::ui::DrawnAs as _;
+use crate::viewer::Slider;
 
 /// Colors for `slider`.
 #[derive(Clone, Copy)]

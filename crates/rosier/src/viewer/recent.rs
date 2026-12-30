@@ -8,10 +8,10 @@ use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::render_images::drop_images;
-use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
+use crate::viewer::ui::recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
 use rosier_media::media::Kind;
 
 /// The row an empty pane shows while it is the chosen one.
@@ -76,14 +76,14 @@ impl Rosier {
     /// that was opened in private mode.
     pub(crate) fn note_opened(&mut self, ix: usize) {
         let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.saver.private() && !p.opened_private) else { return };
-        if let Some(marked) = p.current().and_then(|i| self.lib.opened(i, super::now_ms())) {
+        if let Some(marked) = p.current().and_then(|i| self.lib.opened(i, crate::app::now_ms())) {
             self.marked(marked);
         }
     }
 
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let marked = self.lib.forget_opened(path, super::now_ms());
+        let marked = self.lib.forget_opened(path, crate::app::now_ms());
         self.marked(marked);
         if let Some(row) = &mut self.viewer.recent {
             row.opened.retain(|p| p != path);
@@ -96,7 +96,7 @@ impl Rosier {
 
     /// Forgets what was opened in `dir`, which went from the library.
     pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.forget_opened_under(dir, super::now_ms());
+        self.lib.forget_opened_under(dir, crate::app::now_ms());
     }
 
     /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one

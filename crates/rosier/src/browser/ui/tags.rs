@@ -2,6 +2,7 @@
 //! that opens there and in the viewer, and the tags in the sidebar.
 
 use crate::entries::EntryIx;
+use crate::library::Library;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
 
 use crate::app::Rosier;
@@ -18,6 +19,91 @@ const WITH_STARS: f32 = 270.0;
 /// The rows of tags in the list, and in the sidebar, for what shows under the pointer.
 const TAG_ROW: &str = "tag-row";
 const SIDE_TAG: &str = "side-tag";
+
+impl crate::browser::Browser {
+    /// Five stars, lit as those chosen have them in common. A click gives all of them so many,
+    /// or takes them away.
+    fn chosen_stars(&self, lib: &Library, chosen: &[EntryIx], cx: &mut Context<Rosier>) -> Div {
+        let first = chosen.first().map_or(0, |&i| lib.rating(i));
+        let same = if chosen.iter().all(|&i| lib.rating(i) == first) { first } else { 0 };
+        let lit = self.tagging.star_over.unwrap_or(same);
+        div().flex_none().flex().flex_row().children((1..=5u8).map(|n| {
+            let on = n <= lit;
+            crate::ui::round_button(SharedString::from(format!("chosen-star-{n}")), 21.0)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(icon(
+                    if on { Icon::StarFill } else { Icon::Star },
+                    15.0,
+                    if on { theme::star() } else { theme::text_dim() },
+                ))
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    this.browser.tagging.over_star(n, *over);
+                    cx.notify();
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.browser.tagging.leave_stars();
+                    let stars = if same == n { 0 } else { n };
+                    let tiles = this.browser.tiles_to_mark(&this.lib);
+                    this.set_ratings(&tiles, stars, cx);
+                }))
+        }))
+    }
+
+    /// The × at the end of the row of the tag `name`, under the pointer. Clicked once it asks
+    /// whether to delete it.
+    fn tag_delete(&self, id: String, name: &str, group: &'static str, cx: &mut Context<Rosier>) -> Stateful<Div> {
+        let sure = self.tagging.sure.as_deref() == Some(name);
+        let name = name.to_string();
+        let end = identified(SharedString::from(id)).flex_none().rounded(px(theme::R_BADGE)).cursor_pointer();
+        let end = if sure {
+            let says = div().text_xs().text_color(theme::danger()).whitespace_nowrap().child(t("tag.delete-sure"));
+            end.px_1p5().py_0p5().child(says)
+        } else {
+            end.p_1()
+                .opacity(0.0)
+                .group_hover(group, |s| s.opacity(1.0))
+                .tooltip(crate::ui::tip(t("tag.delete")))
+                .child(icon(Icon::Close, 12.0, theme::text_dim()))
+        };
+        end.hover(|s| s.bg(theme::raised_active()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.delete_tag_if_sure(&name, cx);
+            }))
+    }
+
+    /// The menu of the tag `name`, if it is open.
+    fn tag_menu(&self, name: &str, cx: &mut Context<Rosier>) -> Option<Div> {
+        let menu = self.tagging.menu.as_ref().filter(|menu| menu.name == name)?;
+        let row = |id: &'static str, k: usize, label: &'static str| {
+            crate::ui::menu_item(id)
+                .when(menu.cursor == Some(k), |d| d.bg(theme::raised_hover()))
+                .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
+                .on_click(cx.listener(move |this, _, window, cx| this.pick_tag_menu_row(k, window, cx)))
+        };
+        let delete = if menu.sure { "tag.delete-sure" } else { "tag.delete" };
+        let panel = crate::ui::menu_surface()
+            .id("tag-menu")
+            .floats_as(|| "tag-menu".into())
+            .occlude()
+            .min_w(px(168.0))
+            .p_1()
+            .flex()
+            .flex_col()
+            .text_color(theme::text_dim())
+            .child(row("tag-rename", TagMenu::RENAME, "board.rename"))
+            .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
+            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                this.shell.menu_closed_by(ev, "tag-menu");
+                this.browser.tagging.close_menu();
+                this.keep_from_tiles(ev, cx);
+                cx.notify();
+            }));
+        let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).position(menu.at).child(panel);
+        Some(div().absolute().left_0().top_0().child(gpui::deferred(placed)))
+    }
+}
 
 impl Rosier {
     /// What is done to the tiles chosen, for the bar under the library, `w` wide. None with no
@@ -86,7 +172,7 @@ impl Rosier {
                     })),
             )
             .child(line())
-            .when(stars, |d| d.child(self.chosen_stars(&chosen, cx)).child(line()))
+            .when(stars, |d| d.child(self.browser.chosen_stars(&self.lib, &chosen, cx)).child(line()))
             .child(
                 action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_favorites_picked(cx))),
@@ -120,34 +206,6 @@ impl Rosier {
         Some(row.into_any_element())
     }
 
-    /// Five stars, lit as those chosen have them in common. A click gives all of them so many,
-    /// or takes them away.
-    fn chosen_stars(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> Div {
-        let first = chosen.first().map_or(0, |&i| self.lib.rating(i));
-        let same = if chosen.iter().all(|&i| self.lib.rating(i) == first) { first } else { 0 };
-        let lit = self.browser.tagging.star_over.unwrap_or(same);
-        div().flex_none().flex().flex_row().children((1..=5u8).map(|n| {
-            let on = n <= lit;
-            crate::ui::round_button(SharedString::from(format!("chosen-star-{n}")), 21.0)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(icon(
-                    if on { Icon::StarFill } else { Icon::Star },
-                    15.0,
-                    if on { theme::star() } else { theme::text_dim() },
-                ))
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    this.browser.tagging.over_star(n, *over);
-                    cx.notify();
-                }))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browser.tagging.leave_stars();
-                    let stars = if same == n { 0 } else { n };
-                    let tiles = this.browser.tiles_to_mark(&this.lib);
-                    this.set_ratings(&tiles, stars, cx);
-                }))
-        }))
-    }
-
     /// The tags to put on the files `chosen`, each with a box that is checked when all have it
     /// and has a line when some do.
     pub(crate) fn tag_list(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> AnyElement {
@@ -159,7 +217,7 @@ impl Rosier {
             .enumerate()
             .map(|(k, name)| {
                 let (on, picked) = (self.tag_on_chosen(chosen, &name), name.clone());
-                let delete = self.tag_delete(format!("tag-drop-{k}"), &name, TAG_ROW, cx);
+                let delete = self.browser.tag_delete(format!("tag-drop-{k}"), &name, TAG_ROW, cx);
                 let left = self.unsure_when_left(&name, cx);
                 crate::ui::menu_item(SharedString::from(format!("tag-pick-{k}")))
                     .group(TAG_ROW)
@@ -215,30 +273,6 @@ impl Rosier {
         // It opens upward, as the bar it belongs to is at the bottom.
         let placed = gpui::anchored().anchor(gpui::Anchor::BottomLeft).snap_to_window_with_margin(px(8.0)).child(panel);
         div().absolute().left_0().top(px(-8.0)).child(gpui::deferred(placed)).into_any_element()
-    }
-
-    /// The × at the end of the row of the tag `name`, under the pointer. Clicked once it asks
-    /// whether to delete it.
-    fn tag_delete(&self, id: String, name: &str, group: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let sure = self.browser.tagging.sure.as_deref() == Some(name);
-        let name = name.to_string();
-        let end = identified(SharedString::from(id)).flex_none().rounded(px(theme::R_BADGE)).cursor_pointer();
-        let end = if sure {
-            let says = div().text_xs().text_color(theme::danger()).whitespace_nowrap().child(t("tag.delete-sure"));
-            end.px_1p5().py_0p5().child(says)
-        } else {
-            end.p_1()
-                .opacity(0.0)
-                .group_hover(group, |s| s.opacity(1.0))
-                .tooltip(crate::ui::tip(t("tag.delete")))
-                .child(icon(Icon::Close, 12.0, theme::text_dim()))
-        };
-        end.hover(|s| s.bg(theme::raised_active()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.delete_tag_if_sure(&name, cx);
-            }))
     }
 
     /// Has the × of the tag `name` ask no more once the pointer left its row.
@@ -301,13 +335,13 @@ impl Rosier {
                         }),
                     )
                     .on_hover(self.unsure_when_left(name, cx))
-                    .child(div().absolute().right(px(6.0)).child(self.tag_delete(
+                    .child(div().absolute().right(px(6.0)).child(self.browser.tag_delete(
                         format!("side-tag-x-{k}"),
                         name,
                         SIDE_TAG,
                         cx,
                     )))
-                    .children(self.tag_menu(name, cx))
+                    .children(self.browser.tag_menu(name, cx))
                 }
                 None => row,
             };
@@ -343,37 +377,6 @@ impl Rosier {
             // What was written is kept, as with the name of a board.
             this.finish_tag(true, cx);
         }))
-    }
-
-    /// The menu of the tag `name`, if it is open.
-    fn tag_menu(&self, name: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let menu = self.browser.tagging.menu.as_ref().filter(|menu| menu.name == name)?;
-        let row = |id: &'static str, k: usize, label: &'static str| {
-            crate::ui::menu_item(id)
-                .when(menu.cursor == Some(k), |d| d.bg(theme::raised_hover()))
-                .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
-                .on_click(cx.listener(move |this, _, window, cx| this.pick_tag_menu_row(k, window, cx)))
-        };
-        let delete = if menu.sure { "tag.delete-sure" } else { "tag.delete" };
-        let panel = crate::ui::menu_surface()
-            .id("tag-menu")
-            .floats_as(|| "tag-menu".into())
-            .occlude()
-            .min_w(px(168.0))
-            .p_1()
-            .flex()
-            .flex_col()
-            .text_color(theme::text_dim())
-            .child(row("tag-rename", TagMenu::RENAME, "board.rename"))
-            .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
-            .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.shell.menu_closed_by(ev, "tag-menu");
-                this.browser.tagging.close_menu();
-                this.keep_from_tiles(ev, cx);
-                cx.notify();
-            }));
-        let placed = gpui::anchored().snap_to_window_with_margin(px(8.0)).position(menu.at).child(panel);
-        Some(div().absolute().left_0().top_0().child(gpui::deferred(placed)))
     }
 }
 

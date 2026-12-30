@@ -30,10 +30,10 @@ impl Rosier {
                 end
             });
             cx.defer_in(window, move |this, _, cx| {
-                this.refresh_glass(ix, cx);
+                this.viewer.refresh_glass(&this.settings, ix, cx);
                 match end {
                     Some(private) => this.strip_to_end(ix, private, cx),
-                    None if this.strip_at(ix).is_some() => this.keep_strip_within(ix, cx),
+                    None if this.viewer.strip_at(&this.lib, ix).is_some() => this.keep_strip_within(ix, cx),
                     None => {}
                 }
                 this.sharpen_for_size(ix, cx);

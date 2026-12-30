@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::PaneSource;
+use crate::library::{Library, PaneSource};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
 use crate::render_images::drop_images;
@@ -200,12 +200,38 @@ fn with_back(p: &Pane, queue: &Queue, files: &[Option<EntryIx>]) -> (Vec<EntryIx
     (items, order)
 }
 
+impl crate::viewer::Viewer {
+    /// The pictures of a folder read as pages on screen in pane `ix`, two side by side
+    /// or one. None when it shows
+    /// something else.
+    pub(crate) fn pair_shown(&self, lib: &Library, ix: usize) -> Option<Vec<PathBuf>> {
+        Some(self.pair_versions(lib, ix)?.into_iter().map(|e| e.path).collect())
+    }
+
+    /// The same, as the files are now.
+    pub(crate) fn pair_versions(&self, lib: &Library, ix: usize) -> Option<Vec<rosier_media::media::Entry>> {
+        let p = &self.panes[ix];
+        let kind = |i: EntryIx| lib.entries().get(i).map(|e| e.kind);
+        let picture = p.current().and_then(kind) == Some(rosier_media::media::Kind::Image);
+        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
+        let (pages, _) = self.book_view(lib, ix).filter(|_| pairs)?;
+        Some(pages)
+    }
+
+    /// The pane the file hidden last was on screen in.
+    pub(crate) fn hidden_from(&self) -> Option<usize> {
+        self.pane_with(self.just_hidden.as_ref()?.queues.first()?)
+    }
+}
+
 impl Rosier {
     /// Hides the picture or video on screen in pane `ix`, which goes on to the
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(i) = self.mark_target(ix).filter(|_| self.viewer.panes[ix].book.is_none()) else { return };
+        let Some(i) = self.viewer.mark_target(&self.lib, ix).filter(|_| self.viewer.panes[ix].book.is_none()) else {
+            return;
+        };
         if self.lib.is_hidden(i) || !self.lib.entries().get(i).is_some_and(|e| crate::library::kept(e.id)) {
             return;
         }
@@ -213,7 +239,7 @@ impl Rosier {
         self.note_video_places();
         let file = self.lib.entries()[i].clone();
         // An old video that plays on after its file was written over has its own place.
-        let of_it = super::marks::plays_listed(&self.lib, &self.viewer.panes[ix], i);
+        let of_it = crate::app::marks::plays_listed(&self.lib, &self.viewer.panes[ix], i);
         let place =
             self.viewer.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
         let mut files: Vec<EntryIx> =
@@ -231,7 +257,7 @@ impl Rosier {
         // The other panes go past them too, but for one that has one on screen.
         let others = (0..self.viewer.panes.len()).filter(|&k| k != ix);
         for k in std::iter::once(ix).chain(others) {
-            let pair = self.pair_shown(k);
+            let pair = self.viewer.pair_shown(&self.lib, k);
             let here = self.viewer.panes[k].current();
             if k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
@@ -281,41 +307,19 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The pictures of a folder read as pages on screen in pane `ix`, two side by side
-    /// or one. None when it shows
-    /// something else.
-    pub(crate) fn pair_shown(&self, ix: usize) -> Option<Vec<PathBuf>> {
-        Some(self.pair_versions(ix)?.into_iter().map(|e| e.path).collect())
-    }
-
-    /// The same, as the files are now.
-    pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<rosier_media::media::Entry>> {
-        let p = &self.viewer.panes[ix];
-        let kind = |i: EntryIx| self.lib.entries().get(i).map(|e| e.kind);
-        let picture = p.current().and_then(kind) == Some(rosier_media::media::Kind::Image);
-        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
-        let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
-        Some(pages)
-    }
-
     /// Reads the two pages side by side in pane `ix` again when they are no
     /// longer those of `before`, as its list changed and with it what goes
     /// beside what. Returns whether they are others. A column gets the pages it
     /// lacks.
     pub(crate) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
-        let others = before.is_some() && self.pair_shown(ix) != before;
+        let others = before.is_some() && self.viewer.pair_shown(&self.lib, ix) != before;
         if others {
             self.reload_current(ix, cx);
-        } else if self.strip_at(ix).is_some() {
+        } else if self.viewer.strip_at(&self.lib, ix).is_some() {
             // Pages that moved up in a column.
             self.fill_strip(ix, cx);
         }
         others
-    }
-
-    /// The pane the file hidden last was on screen in.
-    pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.viewer.pane_with(self.viewer.just_hidden.as_ref()?.queues.first()?)
     }
 
     /// Shows what was hidden last again, in the lists and places it had. In the
@@ -353,7 +357,7 @@ impl Rosier {
             if queue.emptied && !back {
                 continue;
             }
-            let pair = self.pair_shown(ix);
+            let pair = self.viewer.pair_shown(&self.lib, ix);
             let p = &mut self.viewer.panes[ix];
             let mut here = p.current();
             // Still where the pairing took it, it goes back to what it showed.
@@ -392,7 +396,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// The pane that still has the list `queue` is about.
     fn pane_with(&self, queue: &Queue) -> Option<usize> {
         self.panes.iter().position(|p| queue.is_of(p))

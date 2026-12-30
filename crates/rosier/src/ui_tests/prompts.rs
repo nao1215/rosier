@@ -190,9 +190,9 @@ fn the_info_panel_reads_a_generated_video(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
-    assert!(h.read(|r| r.viewer.panes[0].info.is_none()), "read only for the panel");
+    assert!(h.read(|r| r.viewer.panes()[0].info.is_none()), "read only for the panel");
     let info = |h: &mut Harness, i: EntryIx| {
-        h.wait_for(|r| r.viewer.panes[0].info.clone().filter(|(at, _)| *at == i).map(|(_, info)| info.generation))
+        h.wait_for(|r| r.viewer.panes()[0].info.clone().filter(|(at, _)| *at == i).map(|(_, info)| info.generation))
     };
     h.keys("i");
     let made = info(&mut h, nr(0)).unwrap().unwrap();

@@ -20,7 +20,7 @@ impl Rosier {
         let on = self.viewer.sync_settings;
         if self.viewer.panes.get(self.viewer.focused).is_some_and(|p| p.source.is_some()) {
             let text = i18n::t(if on { "note.syncsettings" } else { "note.syncsettings-off" });
-            self.note_key(self.viewer.focused, text.to_string(), cx);
+            self.viewer.note_key(self.viewer.focused, text.to_string(), cx);
         }
         if on {
             self.share_settings(cx);
@@ -131,7 +131,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Whether a pane was set apart from the others since the settings were
     /// last shared. Empty panes alone have nothing to share.
     pub(crate) fn settings_differ(&self) -> bool {

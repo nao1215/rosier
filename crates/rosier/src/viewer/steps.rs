@@ -1,5 +1,6 @@
 //! Steps from one file to the next.
 
+use crate::library::Library;
 use std::path::Path;
 
 use gpui::Context;
@@ -11,6 +12,55 @@ use crate::pane::Pane;
 use crate::prefs::PlayOrder;
 use crate::render_images::drop_images;
 use rosier_media::media::Kind;
+
+impl crate::viewer::Viewer {
+    /// Where pane `ix` is in its folder ("5 / 15"), or in book view which pages
+    /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
+    pub(crate) fn counter(&self, lib: &Library, ix: usize) -> String {
+        let pane = &self.panes[ix];
+        if let Some(playing) = &pane.reel {
+            return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
+        }
+        let (start, n) = pane.place();
+        let alone = self.alone(lib, ix);
+        let shown = pane.layout.map(|l| {
+            let mut v = l.shown_pages(start, n, &alone);
+            v.sort_unstable();
+            v
+        });
+        // Skipped pages keep their numbers.
+        let number = |k: usize| pane.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
+        let n = pane.book.as_ref().map_or(n, |b| b.all_pages().len());
+        match shown {
+            Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
+            _ => format!("{} / {n}", number(start)),
+        }
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Has pane `ix`, played in order and just gone on from `from`, pass over the
+    /// books that lead back (see `pane::past_series_behind`).
+    fn pass_series_behind(&mut self, lib: &Library, ix: usize, from: usize) {
+        let p = &self.panes[ix];
+        if !p.auto_step || p.order != PlayOrder::InOrder || p.went_back || p.pos == from || p.went_round == Some(true) {
+            return;
+        }
+        // Went round already.
+        if p.went_round.is_none() && p.pos < from {
+            return;
+        }
+        let paths: Option<Vec<&Path>> = p.items.iter().map(|&i| lib.path(i)).collect();
+        let Some(paths) = paths else { return };
+        let to = crate::pane::past_series_behind(from, p.pos, &paths);
+        let p = &mut self.panes[ix];
+        match to {
+            Some(to) if to == p.pos => {}
+            Some(to) => p.go_to(to),
+            None => p.go_round_to(0, true),
+        }
+    }
+}
 
 impl Rosier {
     /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
@@ -30,8 +80,8 @@ impl Rosier {
             (self.viewer.panes[ix].pos, self.viewer.panes[ix].page, self.viewer.panes[ix].column.scroll);
         let item = self.viewer.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
-        let read = self.strip_at(ix).is_some() || self.viewer.panes[ix].book.is_some();
-        let back = self.place_shown(ix).filter(|_| read);
+        let read = self.viewer.strip_at(&self.lib, ix).is_some() || self.viewer.panes[ix].book.is_some();
+        let back = self.viewer.place_shown(&self.lib, ix).filter(|_| read);
         let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
@@ -79,7 +129,7 @@ impl Rosier {
                         || (delta < 0 && (pos > before || (pos == before && page > before_page))))
             });
             if round {
-                self.note(ix, Some(delta > 0), cx);
+                self.viewer.note(ix, Some(delta > 0), cx);
             }
             self.note_opened(ix);
         }
@@ -104,7 +154,7 @@ impl Rosier {
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
-        if let Some((_, n)) = self.strip_at(ix) {
+        if let Some((_, n)) = self.viewer.strip_at(&self.lib, ix) {
             let h = self.viewer.panes[ix].rect.3;
             let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
             let before = at(&self.viewer.panes[ix]);
@@ -113,7 +163,7 @@ impl Rosier {
             if !self.scroll_strip(ix, delta as f32 * h * 0.85, cx) || at(&self.viewer.panes[ix]) != before {
                 // On to a book of the same folder, maybe.
                 let to = self.viewer.panes[ix].pos;
-                self.pass_series_behind(ix, before.1);
+                self.viewer.pass_series_behind(&self.lib, ix, before.1);
                 if self.viewer.panes[ix].pos != to {
                     self.viewer.panes[ix].turn_to(entered_at);
                     self.load_current(ix, cx);
@@ -126,12 +176,12 @@ impl Rosier {
             let p = &mut self.viewer.panes[ix];
             let from = p.pos;
             match (p.book.is_some(), delta > 0) {
-                (true, _) => self.step_book(ix, delta),
+                (true, _) => self.viewer.step_book(&self.lib, ix, delta),
                 (false, true) => p.go_to(0),
                 (false, false) => p.go_to(n - 1),
             }
             self.viewer.panes[ix].turn_to(entered_at);
-            self.pass_series_behind(ix, from);
+            self.viewer.pass_series_behind(&self.lib, ix, from);
             self.load_current(ix, cx);
             return;
         }
@@ -147,7 +197,7 @@ impl Rosier {
             let in_book = p.book.is_some();
             let (start, n) = p.place();
             let (to, last) = {
-                let alone = self.alone(ix);
+                let alone = self.viewer.alone(&self.lib, ix);
                 (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
             };
             let p = &mut self.viewer.panes[ix];
@@ -159,7 +209,7 @@ impl Rosier {
                 }
                 // Past either end of a book: the next or previous item.
                 None if in_book => {
-                    self.step_book(ix, delta);
+                    self.viewer.step_book(&self.lib, ix, delta);
                     self.viewer.panes[ix].turn_to(entered_at);
                 }
                 // Past either end of a folder: around to the other end.
@@ -172,30 +222,8 @@ impl Rosier {
             p.step(delta, &mut self.viewer.rng);
             p.turn_to(entered_at);
         }
-        self.pass_series_behind(ix, from);
+        self.viewer.pass_series_behind(&self.lib, ix, from);
         self.load_current(ix, cx);
-    }
-
-    /// Has pane `ix`, played in order and just gone on from `from`, pass over the
-    /// books that lead back (see `pane::past_series_behind`).
-    fn pass_series_behind(&mut self, ix: usize, from: usize) {
-        let p = &self.viewer.panes[ix];
-        if !p.auto_step || p.order != PlayOrder::InOrder || p.went_back || p.pos == from || p.went_round == Some(true) {
-            return;
-        }
-        // Went round already.
-        if p.went_round.is_none() && p.pos < from {
-            return;
-        }
-        let paths: Option<Vec<&Path>> = p.items.iter().map(|&i| self.lib.path(i)).collect();
-        let Some(paths) = paths else { return };
-        let to = crate::pane::past_series_behind(from, p.pos, &paths);
-        let p = &mut self.viewer.panes[ix];
-        match to {
-            Some(to) if to == p.pos => {}
-            Some(to) => p.go_to(to),
-            None => p.go_round_to(0, true),
-        }
     }
 
     /// Goes to the first or last item of pane `ix`'s folder, or the first or
@@ -205,7 +233,7 @@ impl Rosier {
         self.note_book_pages(crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         p.begin_step();
-        if self.strip_at(ix).is_some() {
+        if self.viewer.strip_at(&self.lib, ix).is_some() {
             if end {
                 self.strip_to_end(ix, self.saver.private(), cx);
             } else {
@@ -229,7 +257,7 @@ impl Rosier {
         // Book view shows the last page with the one beside it.
         let to = match (end, p.layout) {
             (false, _) => 0,
-            (true, Some(layout)) => layout.view_start_in(n - 1, &self.alone(ix)),
+            (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.alone(&self.lib, ix)),
             (true, None) => n - 1,
         };
         let p = &mut self.viewer.panes[ix];
@@ -240,29 +268,6 @@ impl Rosier {
             self.load_current(ix, cx);
         }
         self.note_opened(ix);
-    }
-
-    /// Where pane `ix` is in its folder ("5 / 15"), or in book view which pages
-    /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
-    pub(crate) fn counter(&self, ix: usize) -> String {
-        let pane = &self.viewer.panes[ix];
-        if let Some(playing) = &pane.reel {
-            return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
-        }
-        let (start, n) = pane.place();
-        let alone = self.alone(ix);
-        let shown = pane.layout.map(|l| {
-            let mut v = l.shown_pages(start, n, &alone);
-            v.sort_unstable();
-            v
-        });
-        // Skipped pages keep their numbers.
-        let number = |k: usize| pane.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
-        let n = pane.book.as_ref().map_or(n, |b| b.all_pages().len());
-        match shown {
-            Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
-            _ => format!("{} / {n}", number(start)),
-        }
     }
 
     /// Goes to the next play order for pane `ix` (R), see `Pane::next_mode`.

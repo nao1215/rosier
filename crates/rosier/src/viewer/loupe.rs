@@ -200,7 +200,7 @@ fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bg
     out
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Takes the magnifier away, if `held_by` holds it up.
     pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Rosier>) {
         if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
@@ -278,7 +278,7 @@ impl Rosier {
         if n != 0 {
             self.viewer.loupe_zoom = (self.viewer.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
             let text = crate::i18n::times(f64::from((self.viewer.loupe_zoom * 10.0).round()) / 10.0);
-            self.note_key(ix, text, cx);
+            self.viewer.note_key(ix, text, cx);
             self.update_loupe(cx);
             cx.notify();
         }
@@ -295,7 +295,7 @@ impl Rosier {
         }
         if let Some((_, pages)) = self.strip_pages(ix) {
             let images = pages.into_iter().filter_map(|(rect, k)| {
-                let e = self.strip_entry(ix, k)?;
+                let e = self.viewer.strip_entry(&self.lib, ix, k)?;
                 let page = p.column.pages.iter().find(|s| s.path == e.path);
                 // Not an animation, nor a page not known yet to be none.
                 let page = page.filter(|s| !s.animated)?;
@@ -307,8 +307,8 @@ impl Rosier {
         if frame.frame_count() > 1 {
             return None;
         }
-        let from = match self.book_view(ix) {
-            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crops(ix) },
+        let from = match self.viewer.book_view(&self.lib, ix) {
+            Some((pages, rtl)) => From::View { pages, rtl, crop: self.viewer.crops(&self.lib, ix) },
             None => {
                 let e = p.current().and_then(|i| self.lib.entries().get(i))?;
                 From::File(Box::new(e.clone()))
@@ -417,7 +417,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Whether the magnifier is up over pane `ix`. Its slideshow waits.
     pub(super) fn magnified(&self, ix: usize) -> bool {
         self.loupe.as_ref().is_some_and(|l| l.pane == ix)

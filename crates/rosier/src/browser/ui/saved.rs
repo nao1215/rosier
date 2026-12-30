@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
-use crate::library::{KindFilter, Orientation};
+use crate::library::{KindFilter, Library, Orientation};
 use crate::saved::Search;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon, identified};
@@ -33,11 +33,11 @@ fn says(s: &Search) -> String {
     parts.collect::<Vec<_>>().join("  ·  ")
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// The list, or the box a name is written in. None while there is nothing to show.
-    pub(crate) fn searches_kept(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let offered = if self.browser.keeping.open { self.browser.searches_offered(&self.lib, cx) } else { Vec::new() };
-        let inside = match &self.browser.keeping.writing {
+    pub(crate) fn searches_kept(&self, lib: &Library, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let offered = if self.keeping.open { self.searches_offered(lib, cx) } else { Vec::new() };
+        let inside = match &self.keeping.writing {
             // The name of one in the list is written in its place.
             Some((from, input)) if !offered.iter().any(|s| Some(&s.name) == from.as_ref()) => {
                 div().child(input.clone()).into_any_element()
@@ -52,7 +52,7 @@ impl Rosier {
                     .id("kept-rows")
                     .max_h(px(ROWS * ROW_H + ROW_H / 2.0))
                     .overflow_y_scroll()
-                    .track_scroll(&self.browser.keeping.scroll)
+                    .track_scroll(&self.keeping.scroll)
                     .flex()
                     .flex_col()
                     .children(rows)
@@ -80,14 +80,11 @@ impl Rosier {
         Some(div().absolute().left_0().top(px(31.0)).child(gpui::deferred(placed)).into_any_element())
     }
 
-    fn search_row(&self, k: usize, s: &Search, cx: &mut Context<Self>) -> AnyElement {
-        if let Some((_, input)) =
-            self.browser.keeping.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name))
-        {
+    fn search_row(&self, k: usize, s: &Search, cx: &mut Context<Rosier>) -> AnyElement {
+        if let Some((_, input)) = self.keeping.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name)) {
             return div().flex_none().p_1().child(input.clone()).into_any_element();
         }
-        let (keyed, sure) =
-            (self.browser.keeping.cursor == Some(k), self.browser.keeping.sure.as_ref() == Some(&s.name));
+        let (keyed, sure) = (self.keeping.cursor == Some(k), self.keeping.sure.as_ref() == Some(&s.name));
         let [run, rename, delete] = [s.name.clone(), s.name.clone(), s.name.clone()];
         let end = if sure {
             identified(SharedString::from(format!("kept-sure-{k}")))

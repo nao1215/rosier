@@ -158,6 +158,42 @@ fn tile_scale(tile_w: f32, side: f32, w: f32, h: f32, whole: bool) -> f32 {
     if whole { (tile_w / w).min(side / h) } else { ((tile_w + 4.0) / w).max((side + 4.0) / h) }
 }
 
+impl crate::pictures::Pictures {
+    /// Has tile `d` of `file` be dragged to the board. Let go of where it was taken, it
+    /// was a click all the same, as a pen slips a little.
+    fn tile_drag(
+        &self,
+        d: gpui::Stateful<Div>,
+        i: EntryIx,
+        file: &std::rc::Rc<Path>,
+        cx: &mut Context<Rosier>,
+    ) -> gpui::Stateful<Div> {
+        const SLIP: f32 = 10.0;
+        let (image, view) = (self.grid().get(i).cloned(), cx.entity().downgrade());
+        let own = file.clone();
+        d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
+            let dragged = view.update(app, |this, cx| {
+                let all = this.browser.dragged_with(&this.lib, &tile.own);
+                let many = all.len();
+                this.boards.drag(all, image.clone());
+                cx.notify();
+                many
+            });
+            let many = dragged.unwrap_or(1);
+            let rosier = view.clone();
+            app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id(), rosier })
+        })
+        .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
+            this.boards.let_go();
+            cx.notify();
+            let by = window.mouse_position() - this.input.tile_pressed_at();
+            if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
+                this.tile_clicked(&own, window.modifiers(), cx);
+            }
+        }))
+    }
+}
+
 impl Rosier {
     /// The check in the badge of tile `i`, the file at `file`, once it was
     /// watched or read to its end. A click takes it off.
@@ -288,51 +324,17 @@ impl Rosier {
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.input.tile_pressed(ev.position);
-                    this.press_picture(i, cx);
+                    this.viewer.press_picture(&this.lib, i, cx);
                 }),
             )
-            .when(board.is_some(), |d| self.tile_drag(d, i, &file, cx))
+            .when(board.is_some(), |d| self.pictures.tile_drag(d, i, &file, cx))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.tile_clicked(&file, ev.modifiers(), cx)))
             .into_any_element()
     }
 
-    /// Has tile `d` of `file` be dragged to the board. Let go of where it was taken, it
-    /// was a click all the same, as a pen slips a little.
-    fn tile_drag(
-        &self,
-        d: gpui::Stateful<Div>,
-        i: EntryIx,
-        file: &std::rc::Rc<Path>,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<Div> {
-        const SLIP: f32 = 10.0;
-        let (image, view) = (self.pictures.grid().get(i).cloned(), cx.entity().downgrade());
-        let own = file.clone();
-        d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
-            let dragged = view.update(app, |this, cx| {
-                let all = this.browser.dragged_with(&this.lib, &tile.own);
-                let many = all.len();
-                this.boards.drag(all, image.clone());
-                cx.notify();
-                many
-            });
-            let many = dragged.unwrap_or(1);
-            let rosier = view.clone();
-            app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id(), rosier })
-        })
-        .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
-            this.boards.let_go();
-            cx.notify();
-            let by = window.mouse_position() - this.input.tile_pressed_at();
-            if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
-                this.tile_clicked(&own, window.modifiers(), cx);
-            }
-        }))
-    }
-
     /// Picks or opens the tile that was clicked.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
-        if self.pick_tile(file, m) { cx.notify() } else { self.open_tile(file, cx) }
+        if self.browser.pick_tile(&self.lib, file, m) { cx.notify() } else { self.open_tile(file, cx) }
     }
 
     /// Plays `file` in the pane being picked for, or else in the focused pane.

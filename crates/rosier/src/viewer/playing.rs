@@ -4,36 +4,34 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::pane::{Pane, PaneSource};
 
-impl Rosier {
-    pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
-        p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
-    }
-
+impl crate::viewer::Viewer {
     /// Whether pane `ix` shows its current item, so stars and favorites given
     /// there go to what is seen.
     ///
     /// A column in vertical scroll draws its pages as they come. Otherwise the
     /// item's own picture must have arrived.
-    pub(crate) fn mark_ready(&self, ix: usize) -> bool {
-        let Some(p) = self.viewer.panes.get(ix) else { return false };
-        if self.strip_at(ix).is_none() {
+    pub(crate) fn mark_ready(&self, lib: &Library, ix: usize) -> bool {
+        let Some(p) = self.panes.get(ix) else { return false };
+        if self.strip_at(lib, ix).is_none() {
             return p.on_screen();
         }
         if p.book.is_some() {
             return true;
         }
         // In a column of pictures it is the topmost, which may still be read.
-        let path = p.current().and_then(|i| self.lib.path(i));
+        let path = p.current().and_then(|i| lib.path(i));
         path.is_some_and(|path| {
             p.column.pages.iter().any(|s| s.path == path) || p.column.failed.iter().any(|f| f == path)
         })
     }
+}
 
+impl crate::viewer::Viewer {
     /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
     /// pane now shows another file.
     ///
@@ -43,19 +41,20 @@ impl Rosier {
     /// there, or to what took its place.
     pub(crate) fn refresh_pane_items(
         &mut self,
+        lib: &Library,
         ix: usize,
         current: Option<PathBuf>,
         next: Option<EntryIx>,
         kept: Option<Vec<EntryIx>>,
         moved: &std::collections::HashMap<EntryIx, EntryIx>,
     ) -> bool {
-        let Some(source) = self.viewer.panes[ix].source.clone() else { return false };
+        let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
-            Some(items) if self.viewer.panes[ix].listed => items,
+            Some(items) if self.panes[ix].listed => items,
             _ => {
-                let mut items = self.lib.items_for(&source);
+                let mut items = lib.items_for(&source);
                 // A hidden file opened from outside, which the folder leaves out.
-                if let Some(i) = self.viewer.panes[ix].asked.as_ref().and_then(|f| self.lib.find(f))
+                if let Some(i) = self.panes[ix].asked.as_ref().and_then(|f| lib.find(f))
                     && let Err(at) = items.binary_search(&i)
                 {
                     items.insert(at, i);
@@ -63,11 +62,17 @@ impl Rosier {
                 items
             }
         };
-        let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries()[k].path == *p));
+        let found = current.as_ref().and_then(|p| items.iter().position(|&k| lib.entries()[k].path == *p));
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
-            self.viewer.panes[ix].go_to(at);
+            self.panes[ix].go_to(at);
         }
-        self.viewer.panes[ix].replace_items(items, None, found, current.is_some(), |i| moved.get(&i).copied())
+        self.panes[ix].replace_items(items, None, found, current.is_some(), |i| moved.get(&i).copied())
+    }
+}
+
+impl Rosier {
+    pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
+        p.current().and_then(|i| self.lib.path(i)).map(PathBuf::from)
     }
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
@@ -232,12 +237,5 @@ impl Rosier {
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
-    }
-}
-
-impl crate::app::Viewer {
-    /// The pane loading or showing `generation`'s item, wherever it is now.
-    pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
-        self.panes.iter().position(|p| p.generation == generation)
     }
 }

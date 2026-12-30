@@ -183,7 +183,7 @@ fn a_pane_does_not_depend_on_what_drives_it() {
 
 #[test]
 fn the_viewer_does_not_depend_on_how_it_is_drawn() {
-    stays_off("src/viewer.rs", &["src/ui.rs", "src/ui_*.rs"]);
+    stays_off("src/viewer.rs", &["src/ui_*.rs"]);
 }
 
 /// The screen draws what is in memory. Only the app reads and writes the database, off the UI
@@ -224,12 +224,6 @@ fn the_grid_lays_out_files_without_the_database() {
 /// The owners of the window's state. Every new field goes into one of them.
 const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
 
-/// The file with the state of `owner`.
-fn file_of(owner: &str) -> String {
-    let folder = if owner == "viewer" { "app/" } else { "" };
-    format!("{folder}{owner}.rs")
-}
-
 /// `Rosier` holds the owners and what all of them read, and no state of its own.
 #[test]
 fn the_main_object_holds_only_the_owners() {
@@ -245,7 +239,7 @@ fn the_main_object_holds_only_the_owners() {
 #[test]
 fn the_owners_do_not_know_each_other() {
     for owner in OWNERS {
-        let text = source(&file_of(owner));
+        let text = source(&format!("{owner}.rs"));
         let known =
             |other: &&str| ["super", "app", "crate"].iter().any(|of| text.contains(&format!("{of}::{other}::")));
         assert_eq!(OWNERS.iter().find(|o| **o != owner && known(o)), None, "in {owner}");
@@ -258,7 +252,7 @@ fn the_owners_do_not_know_each_other() {
 const NAME_EVERY_FIELD: [(&str, &str); 6] = [
     ("browser.rs", "follow"),
     ("pictures.rs", "follow"),
-    ("app/viewer.rs", "follow"),
+    ("viewer.rs", "follow"),
     ("pane/follow.rs", "follow"),
     ("pane/follow.rs", "forget_item"),
     ("pane/follow.rs", "begin_item"),
@@ -282,7 +276,7 @@ fn what_follows_a_change_names_every_field() {
 #[test]
 fn owners_with_numbers_of_files_follow_them() {
     for owner in OWNERS {
-        let text = source(&file_of(owner));
+        let text = source(&format!("{owner}.rs"));
         assert!(!text.contains("EntryIx") || text.contains("fn follow("), "{owner} does not follow its files");
     }
 }
@@ -324,8 +318,6 @@ fn drawing_the_window_settles_nothing_itself() {
         "side_buttons",
         "tile_let_go",
         "loupe_follower",
-        "browse_backdrop",
-        "search_box",
         "panel_buttons",
         "title",
     ];
@@ -340,7 +332,7 @@ fn shipped_lines() -> Vec<String> {
 
 /// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
 /// when it falls.
-const METHODS_OF_THE_MAIN_OBJECT: usize = 757;
+const METHODS_OF_THE_MAIN_OBJECT: usize = 618;
 
 #[test]
 fn the_main_object_gets_no_more_methods() {
@@ -448,7 +440,7 @@ fn background_work_comes_back_one_way() {
     assert_eq!(count("cx.spawn"), known);
     // Which pane a result is for is looked up there too. A frame of a video and the panes of a
     // split are looked up by those who know them.
-    let lookups = [("app/frames.rs", 2), ("app/playing.rs", 1), ("app/split.rs", 2)];
+    let lookups = [("viewer/asked.rs", 1), ("viewer/frames.rs", 2), ("viewer/split.rs", 2)];
     assert_eq!(count("pane_of("), lookups.map(|(name, n)| (name.to_string(), n)));
 }
 

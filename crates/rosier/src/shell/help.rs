@@ -1,6 +1,8 @@
 //! The shortcut sheet (?), with keycaps next to what they do, and only the keys
 //! that work on the screen it opens over.
 
+use crate::library::Library;
+use crate::prefs::Settings;
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use crate::app::{Rosier, Screen};
@@ -282,6 +284,46 @@ pub(crate) fn named(groups: &[Group]) -> Vec<(Option<&'static str>, Rows)> {
     groups.iter().map(|&(title, rows)| (Some(title), rows.to_vec())).collect()
 }
 
+impl crate::viewer::Viewer {
+    /// `row` as it is for what the focused pane shows, or nothing when the key does
+    /// nothing there.
+    fn help_row(&self, lib: &Library, settings: &Settings, (keys, label): Row) -> Option<Row> {
+        let f = self.focused();
+        let pane = self.pane(f);
+        let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
+        let layout = pane.and_then(|p| p.layout);
+        let animation = pane.is_some_and(crate::pane::Pane::is_animation);
+        let round = pane.is_some_and(|p| p.around.mode.is_some());
+        let column = self.strip_at(lib, f).is_some();
+        // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
+        let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(lib, settings, f);
+        let label = match label {
+            "help.turn" | "fit.mirror" if !self.turns_here(lib, f) => return None,
+            "help.bookmark" if !book => return None,
+            "help.shift" if !(book && layout.is_some_and(|l| l.spread && !l.vertical)) => return None,
+            "help.hide" | "help.unhide" if book => return None,
+            "help.sphere" if book || layout.is_some() => return None,
+            "help.magnify" if animation || round => return None,
+            "help.clipping" if animation || column => return None,
+            "help.scroll" | "help.zoomreset" if column != (label == "help.scroll") => return None,
+            "help.scene-video" if !scenes => return None,
+            // Scenes are stepped through as chapters are.
+            "help.chapter" | "help.prevnextfile" | "help.prevnext" if scenes => "help.scene",
+            "help.prevnext" if zooms && keys == ["Wheel"] => "help.zoom",
+            "help.zoom" if zooms => "help.prevnext",
+            // In vertical scroll they move by a screen, and Ctrl + wheel makes the column
+            // wider.
+            "help.prevnext" if column && keys == ["Wheel"] => "help.scroll",
+            "help.prevnext" if column => "help.page",
+            "help.zoom" if column => "help.colwidth",
+            // Read right to left, Left is the next page.
+            "help.prevnext" if keys == ["←", "→"] && self.reads_rtl(lib, f) => "help.rtlturn",
+            label => label,
+        };
+        Some((keys, label))
+    }
+}
+
 impl Rosier {
     /// The groups of keys that work on the current screen.
     ///
@@ -305,7 +347,7 @@ impl Rosier {
                 groups
             }
             Screen::Split => {
-                let pane = self.viewer.panes.get(self.viewer.focused);
+                let pane = self.viewer.pane(self.viewer.focused());
                 let video = pane.is_some_and(|p| p.video.is_some());
                 let animation = pane.is_some_and(crate::pane::Pane::is_animation);
                 let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
@@ -314,50 +356,13 @@ impl Rosier {
                     .collect();
                 let mut groups = named(&groups);
                 for (_, rows) in &mut groups {
-                    *rows = rows.iter().filter_map(|&row| self.help_row(row)).collect();
+                    *rows =
+                        rows.iter().filter_map(|&row| self.viewer.help_row(&self.lib, &self.settings, row)).collect();
                 }
                 groups.retain(|(_, rows)| !rows.is_empty());
                 groups
             }
         }
-    }
-
-    /// `row` as it is for what the focused pane shows, or nothing when the key does
-    /// nothing there.
-    fn help_row(&self, (keys, label): Row) -> Option<Row> {
-        let f = self.viewer.focused;
-        let pane = self.viewer.panes.get(f);
-        let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
-        let layout = pane.and_then(|p| p.layout);
-        let animation = pane.is_some_and(crate::pane::Pane::is_animation);
-        let round = pane.is_some_and(|p| p.around.mode.is_some());
-        let column = self.strip_at(f).is_some();
-        // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
-        let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(f);
-        let label = match label {
-            "help.turn" | "fit.mirror" if !self.turns_here(f) => return None,
-            "help.bookmark" if !book => return None,
-            "help.shift" if !(book && layout.is_some_and(|l| l.spread && !l.vertical)) => return None,
-            "help.hide" | "help.unhide" if book => return None,
-            "help.sphere" if book || layout.is_some() => return None,
-            "help.magnify" if animation || round => return None,
-            "help.clipping" if animation || column => return None,
-            "help.scroll" | "help.zoomreset" if column != (label == "help.scroll") => return None,
-            "help.scene-video" if !scenes => return None,
-            // Scenes are stepped through as chapters are.
-            "help.chapter" | "help.prevnextfile" | "help.prevnext" if scenes => "help.scene",
-            "help.prevnext" if zooms && keys == ["Wheel"] => "help.zoom",
-            "help.zoom" if zooms => "help.prevnext",
-            // In vertical scroll they move by a screen, and Ctrl + wheel makes the column
-            // wider.
-            "help.prevnext" if column && keys == ["Wheel"] => "help.scroll",
-            "help.prevnext" if column => "help.page",
-            "help.zoom" if column => "help.colwidth",
-            // Read right to left, Left is the next page.
-            "help.prevnext" if keys == ["←", "→"] && self.reads_rtl(f) => "help.rtlturn",
-            label => label,
-        };
-        Some((keys, label))
     }
 
     /// Opens the shortcut sheet at its top, or closes it.

@@ -3,13 +3,10 @@
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 
 use crate::app::{Over, Rosier, Screen};
-use crate::command::{self, Command, Press, Viewing};
+use crate::command::{self, Command, Press};
 use crate::i18n;
 use crate::viewer::loupe::HeldBy;
 use rosier_media::mpv::TrackKind;
-
-/// How far Up and Down move a vertical scroll, as a part of the pane's height.
-const ARROW_SCROLL: f32 = 0.15;
 
 /// Whether the key rosier's shortcuts use is held, which is Command on macOS,
 /// as in Mac apps, and Control elsewhere. The help sheet names it
@@ -39,9 +36,9 @@ impl Rosier {
     pub(crate) fn nav_button(&mut self, forward: bool, cx: &mut Context<Self>) {
         if self.screen == Screen::Split
             && !self.shell.dialog_open()
-            && self.viewer.panes.get(self.viewer.focused).is_some()
+            && self.viewer.pane(self.viewer.focused()).is_some()
         {
-            self.step_by_hand(self.viewer.focused, if forward { 1 } else { -1 }, cx);
+            self.step_by_hand(self.viewer.focused(), if forward { 1 } else { -1 }, cx);
         }
     }
 
@@ -155,7 +152,7 @@ impl Rosier {
             return;
         }
         let viewing = self.screen == Screen::Split;
-        if viewing && command::is_for_playing(press) && self.viewer.panes[self.viewer.focused].current().is_none() {
+        if viewing && command::is_for_playing(press) && self.viewer.focused_pane().current().is_none() {
             return;
         }
         if viewing && press.plain && self.recent_key(press.key, cx) {
@@ -164,7 +161,7 @@ impl Rosier {
         if let Some(asked) = command::of_both(press) {
             self.run(asked, window, cx);
         } else if viewing {
-            let Some(asked) = command::of_viewer(press, self.viewing()) else { return };
+            let Some(asked) = command::of_viewer(press, self.viewer.viewing(&self.lib)) else { return };
             self.run(asked, window, cx);
         } else if !self.key_on_list(press, window, cx) {
             return;
@@ -260,7 +257,7 @@ impl Rosier {
         // Those picked are meant wherever they are.
         let opens = command::of_library(press, false) == Some(Command::Open);
         let of_picked = !opens && self.browser.picked_any();
-        if command::acts_on_selected(press) && !of_picked && self.select_in_view() {
+        if command::acts_on_selected(press) && !of_picked && self.browser.select_in_view(&self.lib) {
             cx.notify();
             return true;
         }
@@ -273,7 +270,7 @@ impl Rosier {
             return self.set_ratings(&self.browser.tiles_to_mark(&self.lib), stars, cx);
         }
         let target = match self.screen {
-            Screen::Split => self.mark_target(self.viewer.focused),
+            Screen::Split => self.viewer.mark_target(&self.lib, self.viewer.focused()),
             _ => self.browser.selected(),
         };
         if let Some(i) = target {
@@ -286,7 +283,7 @@ impl Rosier {
                     None => i18n::t("note.unrated-unnamed").to_string(),
                 };
                 match self.screen {
-                    Screen::Split => self.note_key(self.viewer.focused, text, cx),
+                    Screen::Split => self.viewer.note_key(self.viewer.focused(), text, cx),
                     _ => self.flash_note(text, cx),
                 }
             }
@@ -296,7 +293,7 @@ impl Rosier {
     /// The keys of the library's list. Whether `press` is one.
     fn key_on_list(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Only a pane that asked for a file has something to take back.
-        let picking = self.viewer.picking_for.is_some() && self.viewer.pick_asked;
+        let picking = self.viewer.picking_for().is_some() && self.viewer.pick_asked();
         if picking && command::over_all(press) == Some(Command::Close) {
             self.go_split(cx);
             return true;
@@ -311,19 +308,9 @@ impl Rosier {
         true
     }
 
-    /// What the chosen pane has that keys go by.
-    fn viewing(&self) -> Viewing {
-        let p = &self.viewer.panes[self.viewer.focused];
-        Viewing {
-            video: p.video.is_some(),
-            scenes: p.reel.is_some(),
-            column: self.strip_at(self.viewer.focused).is_some(),
-        }
-    }
-
     /// Does what a key asked for. In the viewer it is for the chosen pane.
     fn run(&mut self, asked: Command, window: &mut Window, cx: &mut Context<Self>) {
-        let f = self.viewer.focused;
+        let f = self.viewer.focused();
         let viewing = self.screen == Screen::Split;
         match asked {
             Command::Fullscreen => {
@@ -352,7 +339,7 @@ impl Rosier {
             Command::Split(n) => {
                 // Pressing 2 again flips stacked / side by side.
                 if n == 2 && self.viewer.split() == 2 && viewing {
-                    self.viewer.put_side_by_side(!self.viewer.split_side);
+                    self.viewer.put_side_by_side(!self.viewer.look().side_by_side);
                 }
                 self.set_split(n, cx);
             }
@@ -372,10 +359,10 @@ impl Rosier {
             Command::Board => self.toggle_board(cx),
             Command::Tags if viewing => self.open_pane_tags(f, window, cx),
             Command::Tags => self.open_tags(window, cx),
-            Command::Move(by) => self.step_selection(by),
-            Command::MoveRow(by) => self.vertical_selection(by),
-            Command::MovePage(by) => self.page_selection(by * self.browser.page_rows() as isize),
-            Command::MoveEnd(last) => self.select_end(last),
+            Command::Move(by) => self.browser.step_selection(&self.lib, by),
+            Command::MoveRow(by) => self.browser.vertical_selection(&self.lib, by),
+            Command::MovePage(by) => self.browser.page_selection(&self.lib, by * self.browser.page_rows() as isize),
+            Command::MoveEnd(last) => self.browser.select_end(&self.lib, last),
             Command::Open => {
                 if let Some(i) = self.browser.selected() {
                     self.open(i, cx);
@@ -392,16 +379,16 @@ impl Rosier {
             Command::Sphere => self.cycle_sphere(f, cx),
             Command::Library => self.go_browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
-            Command::NextPane => self.set_focus((f + 1) % self.viewer.panes.len()),
+            Command::NextPane => self.set_focus((f + 1) % self.viewer.split()),
             // A book read right to left turns its pages the other way.
-            Command::Step { right } => self.step_by_hand(f, self.screen_step(f, right), cx),
+            Command::Step { right } => self.step_by_hand(f, self.viewer.screen_step(&self.lib, f, right), cx),
             Command::Mirror => self.turn_picture(f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
             Command::Turn { back } => self.turn_picture(f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
-            Command::PlayPause => self.viewer.panes[f].play_pause(),
+            Command::PlayPause => self.viewer.focused_pane_mut().play_pause(),
             Command::ActualSize => self.toggle_actual_size(f, cx),
-            Command::Slideshow => self.viewer.panes[f].toggle_slideshow(),
+            Command::Slideshow => self.viewer.focused_pane_mut().toggle_slideshow(),
             Command::Order => self.cycle_play_order(f, cx),
             Command::Hide => self.hide_shown(f, cx),
             Command::LockView => self.viewer.toggle_lock_view(f, cx),
@@ -410,12 +397,12 @@ impl Rosier {
             Command::Bookmark => self.toggle_bookmark(f, cx),
             Command::Mute => {
                 self.viewer.toggle_mute(f, cx);
-                if self.viewer.panes[f].video.is_some() {
-                    self.note_volume(f, cx);
+                if self.viewer.focused_pane().video.is_some() {
+                    self.viewer.note_volume(f, cx);
                 }
             }
             Command::Favorite => {
-                if let Some(i) = self.mark_target(f) {
+                if let Some(i) = self.viewer.mark_target(&self.lib, f) {
                     self.toggle_favorite(i, cx);
                 }
             }
@@ -423,98 +410,27 @@ impl Rosier {
             Command::Page(by) => self.step_by_hand(f, by, cx),
             Command::End(last) => self.end_by_hand(f, last, cx),
             Command::Volume { up } => {
-                let p = &mut self.viewer.panes[f];
+                let p = self.viewer.focused_pane_mut();
                 p.set_volume(p.volume + if up { 5.0 } else { -5.0 });
-                self.note_volume(f, cx);
+                self.viewer.note_volume(f, cx);
             }
             Command::ColumnWidth { wider } => {
-                if self.strip_at(f).is_some() {
+                if self.viewer.strip_at(&self.lib, f).is_some() {
                     self.zoom_strip(f, if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
-            Command::Interval(by) => self.viewer.panes[f].step_interval(by),
+            Command::Interval(by) => self.viewer.focused_pane_mut().step_interval(by),
             Command::Speed(by) => {
-                self.viewer.panes[f].step_speed(by);
-                self.note_speed(f, cx);
+                self.viewer.focused_pane_mut().step_speed(by);
+                self.viewer.note_speed(f, cx);
             }
-            Command::Frame { forward } => self.viewer.panes[f].frame_step(forward),
+            Command::Frame { forward } => self.viewer.focused_pane_mut().frame_step(forward),
             Command::Chapter(by) => self.step_chapter(f, by, cx),
             Command::NextTrack { audio } => {
-                self.cycle_track(f, if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
+                self.viewer.cycle_track(f, if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }
-            Command::Seek(by) => self.viewer.panes[f].seek_by(by),
+            Command::Seek(by) => self.viewer.focused_pane_mut().seek_by(by),
         }
-    }
-
-    /// Moves the column of pane `f` a little.
-    fn scroll_by_key(&mut self, f: usize, down: bool, cx: &mut Context<Self>) {
-        let step = self.viewer.panes[f].rect.3 * ARROW_SCROLL;
-        let at = |p: &crate::pane::Pane| (p.page, p.pos, p.column.scroll);
-        let before = at(&self.viewer.panes[f]);
-        self.scroll_strip(f, if down { step } else { -step }, cx);
-        // Scrolled back from the end, a slideshow glides on, as with
-        // the wheel. Still at the end, its wait goes on.
-        if at(&self.viewer.panes[f]) != before {
-            self.viewer.panes[f].column.go_on();
-        }
-    }
-
-    /// Goes `delta` chapters on in the video of pane `f`.
-    ///
-    /// Without chapters it is the next or previous file, as over a picture. Until
-    /// mpv has read the file (no duration yet), whether it has chapters is
-    /// unknown, and the key does nothing. A lone video stays (see `advance`), and
-    /// only the panes in sync with it go on.
-    fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
-        let p = &self.viewer.panes[f];
-        if p.reel.is_some() {
-            return self.step_by_hand(f, delta, cx);
-        }
-        let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
-        match &p.video {
-            Some(v) if !chapters.is_empty() => {
-                // The chapter it goes to: from the one mpv plays now.
-                // Guessed from the time shown, a step just before a
-                // chapter was taken for one a chapter further.
-                let now = v.chapter().unwrap_or(0) as isize;
-                // Back from well into a chapter is to its start.
-                let into = |start: &f64| v.status().0 - start > rosier_media::video::INTO_CHAPTER;
-                let to_start = delta < 0 && usize::try_from(now).is_ok_and(|k| chapters.get(k).is_some_and(into));
-                let to = if to_start { now } else { now + delta };
-                v.step_chapter(delta as i32);
-                if (0..chapters.len() as isize).contains(&to) {
-                    let text =
-                        i18n::tf("note.chapter", &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())]);
-                    // A chapter past B leaves the A-B loop, as any
-                    // seek past it does.
-                    self.viewer.panes[f].leave_ab_past(chapters[to as usize]);
-                    self.note_key(f, text, cx);
-                }
-            }
-            Some(_) if p.time.1 <= 0.0 => {}
-            _ => self.step_by_hand(f, delta, cx),
-        }
-    }
-}
-
-impl Rosier {
-    /// Says the speed of a video or animation over its pane: "1.5×".
-    fn note_speed(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.viewer.panes[ix].video.is_some() || self.viewer.panes[ix].is_animation() {
-            let text = i18n::times(self.viewer.panes[ix].speed);
-            self.note_key(ix, text, cx);
-        }
-    }
-
-    /// Says a video's volume over its pane, or that it is muted.
-    fn note_volume(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let p = &self.viewer.panes[ix];
-        let text = if p.muted {
-            i18n::t("note.muted").to_string()
-        } else {
-            i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
-        };
-        self.note_key(ix, text, cx);
     }
 }
 

@@ -2,6 +2,8 @@
 //! fills the pane, the book layout, a video's speed, and the audio and subtitle
 //! tracks.
 
+use crate::library::Library;
+use crate::prefs::Settings;
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 
 use crate::app::{PaneMenu, Rosier};
@@ -15,7 +17,7 @@ use rosier_media::mpv::{Track, TrackKind};
 /// How wide the menu of a page of the filmstrip is.
 pub(crate) const PAGE_MENU_W: f32 = 220.0;
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// The tallest a list over pane `ix`'s player bar gets before it scrolls.
     /// That is what the pane leaves room for, clear of the top bar in a pane
     /// along the top.
@@ -23,6 +25,119 @@ impl crate::app::Viewer {
         let (_, y, _, h) = self.panes[ix].rect;
         let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
+    /// open, as one may turn on.
+    fn turn_rows(&self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+        let gray = self.panes.get(ix).is_some_and(|p| p.gray.is_some());
+        div()
+            .mt_1()
+            .pt_1()
+            .border_t_1()
+            .border_color(theme::line())
+            .when(self.turns_here(lib, ix), |d| {
+                d.child(
+                    drawn_menu_row(format!("turn-{ix}").into(), Icon::Turn, "fit.turn", false)
+                        .child(crate::ui::keycap("Ctrl"))
+                        .child(crate::ui::keycap("R"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.turn_picture(ix, 1, cx))),
+                )
+                .child(
+                    drawn_menu_row(format!("mirror-{ix}").into(), Icon::Mirror, "fit.mirror", false)
+                        .child(crate::ui::keycap("Shift"))
+                        .child(crate::ui::keycap("H"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.turn_picture(ix, rosier_media::turn::MIRROR, cx)),
+                        ),
+                )
+            })
+            .child(
+                drawn_menu_row(format!("gray-row-{ix}").into(), Icon::Gray, "fit.gray", gray)
+                    .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_gray(&this.lib, ix, cx))),
+            )
+            .into_any_element()
+    }
+
+    /// Whether small pictures are enlarged sharply, under the fit. The menu stays
+    /// open, so one can go back and forth and look.
+    fn sharp_row(&self, settings: &Settings, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        self.panes.get(ix).filter(|p| p.video.is_none())?;
+        let pages = self.reads_pages(ix);
+        let on = if pages { settings.sharp_books } else { settings.sharp_photos };
+        let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
+        Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
+    }
+
+    /// The bookmarks of pane `ix`'s book, at the foot of the book menu.
+    ///
+    /// Each has its page's picture and number, a click to go there and × to
+    /// take the bookmark away. Nothing while the book has none.
+    fn bookmark_rows(&self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
+        // Pages past the book's end (a shorter file under the same name)
+        // are left out.
+        let n = self.panes.get(ix).map_or(0, |p| p.orig_count());
+        let marks: Vec<usize> =
+            self.book_bookmarks(lib, ix).map_or_default(|m| m.iter().copied().filter(|&k| k < n).collect());
+        if marks.is_empty() {
+            return Vec::new();
+        }
+        let heading = div()
+            .mt_1()
+            .pt_1()
+            .px_2()
+            .pb_0p5()
+            .border_t_1()
+            .border_color(theme::line())
+            .text_xs()
+            .text_color(theme::text_faint())
+            .child(t("tip.bookmarks"))
+            .into_any_element();
+        let number = |page: usize| self.panes[ix].number_of(page);
+        let rows = marks.into_iter().map(|page| {
+            let thumb = self.bookmark_thumb(lib, ix, page);
+            crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
+                .h(px(40.0))
+                .text_color(theme::text_dim())
+                .child(
+                    div()
+                        .size(px(32.0))
+                        .flex_none()
+                        .rounded(px(theme::R_SMALL))
+                        .overflow_hidden()
+                        .bg(theme::raised_hover())
+                        .children(thumb.map(|img| gpui::img(img).size_full())),
+                )
+                .child(div().flex_grow_1().child(tf("bookmarks.page", &[("n", number(page).to_string())])))
+                .child(
+                    crate::ui::button(SharedString::from(format!("bookmark-remove-{ix}-{page}")))
+                        .tooltip(crate::ui::tip(t("bookmarks.remove")))
+                        .child(icon(Icon::Close, 14.0, theme::text_dim()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_bookmark(ix, page, cx);
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shell.close_pane_menu();
+                    this.go_to_orig_page(ix, page, cx);
+                }))
+                .into_any_element()
+        });
+        // Many bookmarks scroll within the menu instead of running off the
+        // window.
+        let list = div()
+            .id(SharedString::from(format!("bookmark-list-{ix}")))
+            .max_h(px(5.0 * 40.0))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .children(rows)
+            .into_any_element();
+        vec![heading, list]
     }
 }
 
@@ -44,52 +159,9 @@ impl Rosier {
                     .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
             }))
-            .children(self.sharp_row(ix, cx))
-            .child(self.turn_rows(ix, cx))
+            .children(self.viewer.sharp_row(&self.settings, ix, cx))
+            .child(self.viewer.turn_rows(&self.lib, ix, cx))
             .into_any_element()
-    }
-
-    /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
-    /// open, as one may turn on.
-    fn turn_rows(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let gray = self.viewer.panes.get(ix).is_some_and(|p| p.gray.is_some());
-        div()
-            .mt_1()
-            .pt_1()
-            .border_t_1()
-            .border_color(theme::line())
-            .when(self.turns_here(ix), |d| {
-                d.child(
-                    drawn_menu_row(format!("turn-{ix}").into(), Icon::Turn, "fit.turn", false)
-                        .child(crate::ui::keycap("Ctrl"))
-                        .child(crate::ui::keycap("R"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.turn_picture(ix, 1, cx))),
-                )
-                .child(
-                    drawn_menu_row(format!("mirror-{ix}").into(), Icon::Mirror, "fit.mirror", false)
-                        .child(crate::ui::keycap("Shift"))
-                        .child(crate::ui::keycap("H"))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.turn_picture(ix, rosier_media::turn::MIRROR, cx)),
-                        ),
-                )
-            })
-            .child(
-                drawn_menu_row(format!("gray-row-{ix}").into(), Icon::Gray, "fit.gray", gray)
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_gray(ix, cx))),
-            )
-            .into_any_element()
-    }
-
-    /// Whether small pictures are enlarged sharply, under the fit. The menu stays
-    /// open, so one can go back and forth and look.
-    fn sharp_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.viewer.panes.get(ix).filter(|p| p.video.is_none())?;
-        let pages = self.viewer.reads_pages(ix);
-        let on = if pages { self.settings.sharp_books } else { self.settings.sharp_photos };
-        let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_sharp(pages, cx)));
-        Some(div().mt_1().pt_1().border_t_1().border_color(theme::line()).child(row).into_any_element())
     }
 
     /// A menu by the bar it opens from, `w` wide. It closes when a press lands
@@ -167,7 +239,7 @@ impl Rosier {
         // A book's spread: its pairs moved by a page from the view on screen
         // (shown on while any page of it is set alone).
         let shift = (pane.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
-            let on = self.book_shifted(ix);
+            let on = self.viewer.book_shifted(&self.lib, ix);
             drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.shell.close_pane_menu();
@@ -178,12 +250,16 @@ impl Rosier {
         // Pages without their margins, in this book: not in vertical scroll,
         // where the pages keep their own shape.
         let crop = cur.is_some_and(|l| !l.vertical).then(|| {
-            drawn_menu_row(format!("book.crop-{ix}").into(), Icon::PageCrop, "book.crop", self.crops(ix)).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
-                    this.crop_book(ix, cx);
-                }),
+            drawn_menu_row(
+                format!("book.crop-{ix}").into(),
+                Icon::PageCrop,
+                "book.crop",
+                self.viewer.crops(&self.lib, ix),
             )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.shell.close_pane_menu();
+                this.crop_book(ix, cx);
+            }))
         });
         // A book's wide pages as their two halves, in every book: not in
         // vertical scroll, where a wide page takes the column's width.
@@ -206,76 +282,8 @@ impl Rosier {
             .children(crop)
             .children(split)
             .children(shift)
-            .children(self.bookmark_rows(ix, cx))
+            .children(self.viewer.bookmark_rows(&self.lib, ix, cx))
             .into_any_element()
-    }
-
-    /// The bookmarks of pane `ix`'s book, at the foot of the book menu.
-    ///
-    /// Each has its page's picture and number, a click to go there and × to
-    /// take the bookmark away. Nothing while the book has none.
-    fn bookmark_rows(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        // Pages past the book's end (a shorter file under the same name)
-        // are left out.
-        let n = self.viewer.panes.get(ix).map_or(0, |p| p.orig_count());
-        let marks: Vec<usize> =
-            self.book_bookmarks(ix).map_or_default(|m| m.iter().copied().filter(|&k| k < n).collect());
-        if marks.is_empty() {
-            return Vec::new();
-        }
-        let heading = div()
-            .mt_1()
-            .pt_1()
-            .px_2()
-            .pb_0p5()
-            .border_t_1()
-            .border_color(theme::line())
-            .text_xs()
-            .text_color(theme::text_faint())
-            .child(t("tip.bookmarks"))
-            .into_any_element();
-        let number = |page: usize| self.viewer.panes[ix].number_of(page);
-        let rows = marks.into_iter().map(|page| {
-            let thumb = self.bookmark_thumb(ix, page);
-            crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
-                .h(px(40.0))
-                .text_color(theme::text_dim())
-                .child(
-                    div()
-                        .size(px(32.0))
-                        .flex_none()
-                        .rounded(px(theme::R_SMALL))
-                        .overflow_hidden()
-                        .bg(theme::raised_hover())
-                        .children(thumb.map(|img| gpui::img(img).size_full())),
-                )
-                .child(div().flex_grow_1().child(tf("bookmarks.page", &[("n", number(page).to_string())])))
-                .child(
-                    crate::ui::button(SharedString::from(format!("bookmark-remove-{ix}-{page}")))
-                        .tooltip(crate::ui::tip(t("bookmarks.remove")))
-                        .child(icon(Icon::Close, 14.0, theme::text_dim()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.remove_bookmark(ix, page, cx);
-                        })),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
-                    this.go_to_orig_page(ix, page, cx);
-                }))
-                .into_any_element()
-        });
-        // Many bookmarks scroll within the menu instead of running off the
-        // window.
-        let list = div()
-            .id(SharedString::from(format!("bookmark-list-{ix}")))
-            .max_h(px(5.0 * 40.0))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .children(rows)
-            .into_any_element();
-        vec![heading, list]
     }
 
     /// The table of contents of pane `ix`'s book, above the page number that opens
@@ -287,7 +295,7 @@ impl Rosier {
         let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else {
             return div().into_any_element();
         };
-        let at = self.chapter_shown(ix);
+        let at = self.viewer.chapter_shown(&self.lib, ix);
         let number = |page: usize| self.viewer.panes[ix].number_of(page);
         let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
             let on = at == Some(k);
@@ -321,7 +329,8 @@ impl Rosier {
                         .overflow_hidden()
                         .bg(theme::raised_hover())
                         .children(
-                            self.bookmark_thumb(ix, page)
+                            self.viewer
+                                .bookmark_thumb(&self.lib, ix, page)
                                 .map(|img| gpui::img(img).size_full().object_fit(gpui::ObjectFit::Cover)),
                         ),
                 )
@@ -361,7 +370,11 @@ impl Rosier {
     /// page skipped, or shown again.
     pub(crate) fn page_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let page = self.viewer.menu_page.0;
-        let (label, mark) = if self.skips(ix, page) { ("page.unskip", Icon::Eye) } else { ("page.skip", Icon::EyeOff) };
+        let (label, mark) = if self.viewer.skips(&self.lib, ix, page) {
+            ("page.unskip", Icon::Eye)
+        } else {
+            ("page.skip", Icon::EyeOff)
+        };
         let row = crate::ui::menu_item("page-skip")
             .drawn_as(|| "page-skip".into())
             .text_color(theme::text())

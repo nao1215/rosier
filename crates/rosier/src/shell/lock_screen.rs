@@ -119,6 +119,64 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// Answers a key or a press that does not unlock.
+    fn locked_pressed(&mut self, cx: &mut Context<Rosier>) {
+        let asks = self.has_password();
+        let Some(locked) = &mut self.locked else { return };
+        if !asks {
+            locked.hint = true;
+            return self.locked_until(HINT, cx);
+        }
+        match &locked.ask {
+            Some(ask) => ask.input.update(cx, |input, cx| {
+                input.wants_keys = true;
+                cx.notify();
+            }),
+            None => {
+                let input = cx.new(|cx| SecretInput::new("lock-input", cx).with_go("lock-go"));
+                input.update(cx, |input, _| input.wants_keys = true);
+                let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
+                    SecretEvent::Enter => this.try_password(cx),
+                    SecretEvent::Leave => this.shell.stop_asking(cx),
+                    SecretEvent::Changed => {
+                        if let Some(ask) = this.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) {
+                            ask.wrong = false;
+                        }
+                        this.shell.locked_until(ASK, cx);
+                    }
+                    SecretEvent::Next(_) => {}
+                });
+                locked.ask = Some(Ask { input, wrong: false, checking: false, _events: events });
+            }
+        }
+        self.locked_until(ASK, cx);
+    }
+
+    /// Takes the line and the box away after `time`, unless this is called
+    /// again before.
+    fn locked_until(&mut self, time: Duration, cx: &mut Context<Rosier>) {
+        let Some(locked) = &mut self.locked else { return };
+        locked.timer = Some(jobs::clock(cx, time, |this: &mut crate::app::Rosier, cx| {
+            this.shell.stop_asking(cx);
+            None
+        }));
+        cx.notify();
+    }
+
+    /// Draws anew each second while the next password has to wait.
+    fn count_down(&mut self, cx: &mut Context<Rosier>) {
+        if self.lock_wait() == 0 {
+            return;
+        }
+        const EVERY: Duration = Duration::from_secs(1);
+        jobs::repeat(cx, EVERY, |this: &mut crate::app::Rosier, cx| {
+            cx.notify();
+            (this.shell.lock_wait() > 0).then_some(EVERY)
+        });
+    }
+}
+
 impl Rosier {
     /// Notes the keys of every window, also those a text box takes.
     pub(crate) fn watch_keys(cx: &mut Context<Self>) {
@@ -156,7 +214,7 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.screen == Screen::Onboarding && self.viewer.pip.is_none() && !self.boards.board_open();
+        let bare = self.screen == Screen::Onboarding && !self.viewer.has_pip() && !self.boards.board_open();
         if self.shell.is_locked() || bare {
             return;
         }
@@ -164,25 +222,20 @@ impl Rosier {
         self.note_video_places();
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
-        for p in &mut self.viewer.panes {
-            p.pause();
-        }
-        for aside in self.viewer.set_aside.values_mut() {
-            aside.pause();
-        }
+        self.viewer.pause_all();
         self.close_menus();
         self.viewer.close_loupe(cx);
         self.boards.drop_dragged_tiles();
         // The button let go over the lock screen is not heard.
         self.viewer.let_go_of_slider();
-        self.viewer.controls.let_go_of_interval();
+        self.viewer.let_go_of_interval();
         self.shell.let_go_of_bar();
         // What was typed in it is not kept.
         self.shell.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
         self.start_locked(cx);
         self.hide_board(cx);
-        if let Some(pip) = self.viewer.pip.take() {
+        if let Some(pip) = self.viewer.take_pip() {
             let me = cx.entity();
             cx.defer(move |app| {
                 let at = pip.update(app, |_, window, _| {
@@ -244,7 +297,7 @@ impl Rosier {
         self.count_slides_anew();
         self.shell.give_keys_back();
         if let Some(at) = locked.pip {
-            self.open_pip(at, cx);
+            self.viewer.open_pip(at, cx);
         }
         if locked.board {
             self.open_board(cx);
@@ -262,52 +315,8 @@ impl Rosier {
         } else if !self.shell.has_password() && is_lock_key(&ev.keystroke) {
             self.unlock(cx);
         } else {
-            self.locked_pressed(cx);
+            self.shell.locked_pressed(cx);
         }
-    }
-
-    /// Answers a key or a press that does not unlock.
-    fn locked_pressed(&mut self, cx: &mut Context<Self>) {
-        let asks = self.shell.has_password();
-        let Some(locked) = &mut self.shell.locked else { return };
-        if !asks {
-            locked.hint = true;
-            return self.locked_until(HINT, cx);
-        }
-        match &locked.ask {
-            Some(ask) => ask.input.update(cx, |input, cx| {
-                input.wants_keys = true;
-                cx.notify();
-            }),
-            None => {
-                let input = cx.new(|cx| SecretInput::new("lock-input", cx).with_go("lock-go"));
-                input.update(cx, |input, _| input.wants_keys = true);
-                let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
-                    SecretEvent::Enter => this.try_password(cx),
-                    SecretEvent::Leave => this.shell.stop_asking(cx),
-                    SecretEvent::Changed => {
-                        if let Some(ask) = this.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) {
-                            ask.wrong = false;
-                        }
-                        this.locked_until(ASK, cx);
-                    }
-                    SecretEvent::Next(_) => {}
-                });
-                locked.ask = Some(Ask { input, wrong: false, checking: false, _events: events });
-            }
-        }
-        self.locked_until(ASK, cx);
-    }
-
-    /// Takes the line and the box away after `time`, unless this is called
-    /// again before.
-    fn locked_until(&mut self, time: Duration, cx: &mut Context<Self>) {
-        let Some(locked) = &mut self.shell.locked else { return };
-        locked.timer = Some(jobs::clock(cx, time, |this: &mut Self, cx| {
-            this.shell.stop_asking(cx);
-            None
-        }));
-        cx.notify();
     }
 
     fn try_password(&mut self, cx: &mut Context<Self>) {
@@ -318,7 +327,7 @@ impl Rosier {
         }
         if given.is_empty() {
             ask.input.update(cx, |input, cx| input.refuse(cx));
-            return self.locked_until(ASK, cx);
+            return self.shell.locked_until(ASK, cx);
         }
         ask.checking = true;
         self.check_password(given, cx, |this, right, cx| {
@@ -333,7 +342,7 @@ impl Rosier {
                     input.refuse(cx);
                 });
             }
-            this.locked_until(ASK, cx);
+            this.shell.locked_until(ASK, cx);
         });
     }
 
@@ -349,20 +358,8 @@ impl Rosier {
         let now = now_secs() as u64;
         jobs::run(cx, async move { lock::answer(&db_path, &given, now) }, |this: &mut Self, (password, right), cx| {
             this.shell.keep_password(password);
-            this.count_down(cx);
+            this.shell.count_down(cx);
             then(this, right, cx);
-        });
-    }
-
-    /// Draws anew each second while the next password has to wait.
-    fn count_down(&mut self, cx: &mut Context<Self>) {
-        if self.shell.lock_wait() == 0 {
-            return;
-        }
-        const EVERY: Duration = Duration::from_secs(1);
-        jobs::repeat(cx, EVERY, |this: &mut Self, cx| {
-            cx.notify();
-            (this.shell.lock_wait() > 0).then_some(EVERY)
         });
     }
 
@@ -429,8 +426,8 @@ impl Rosier {
                     .flex_grow_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.locked_pressed(cx)))
-                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| this.locked_pressed(cx)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.shell.locked_pressed(cx)))
+                    .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| this.shell.locked_pressed(cx)))
                     .children(
                         locked.picture.clone().map(|p| img(p).absolute().size_full().object_fit(ObjectFit::Cover)),
                     )

@@ -1,5 +1,6 @@
 //! The backdrop of the library, a wash of the selection's colors.
 
+use crate::library::Library;
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
@@ -50,13 +51,24 @@ impl crate::app::MainWindow {
     }
 }
 
-impl Rosier {
+impl crate::window::MainWindow {
     /// Whether the backdrop is of the file at `i` as it is now, made or being made.
-    pub(crate) fn has_backdrop_of(&self, i: EntryIx) -> bool {
-        let of = self.window.backdrop.of.zip(self.lib.entries().get(i));
+    pub(crate) fn has_backdrop_of(&self, lib: &Library, i: EntryIx) -> bool {
+        let of = self.backdrop.of.zip(lib.entries().get(i));
         of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
     }
 
+    /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
+    /// lookup under way may have missed it, so that one is done again too.
+    pub(crate) fn backdrop_may_be_made(&mut self, lib: &Library, i: EntryIx) {
+        if (self.backdrop.missing || self.backdrop.making) && self.has_backdrop_of(lib, i) {
+            self.backdrop.missing = false;
+            self.backdrop.of = None;
+        }
+    }
+}
+
+impl Rosier {
     /// Refreshes the backdrop when the selection moves.
     pub(crate) fn update_backdrop(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
         if self.window.backdrop.size != size {
@@ -64,7 +76,7 @@ impl Rosier {
             self.window.backdrop.of = None;
         }
         let Some(i) = self.browser.selected() else { return };
-        if self.has_backdrop_of(i) || self.window.backdrop.making || no_backdrop() {
+        if self.window.has_backdrop_of(&self.lib, i) || self.window.backdrop.making || no_backdrop() {
             return;
         }
         let Some(entry) = self.lib.entries().get(i).cloned() else { return };
@@ -84,7 +96,7 @@ impl Rosier {
                 this.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
-                if !this.browser.selected().is_some_and(|i| this.has_backdrop_of(i))
+                if !this.browser.selected().is_some_and(|i| this.window.has_backdrop_of(&this.lib, i))
                     || this.window.backdrop.size != size
                 {
                     this.window.backdrop.of = None;
@@ -105,14 +117,5 @@ impl Rosier {
                 cx.notify();
             },
         );
-    }
-
-    /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
-    /// lookup under way may have missed it, so that one is done again too.
-    pub(crate) fn backdrop_may_be_made(&mut self, i: EntryIx) {
-        if (self.window.backdrop.missing || self.window.backdrop.making) && self.has_backdrop_of(i) {
-            self.window.backdrop.missing = false;
-            self.window.backdrop.of = None;
-        }
     }
 }

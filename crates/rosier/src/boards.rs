@@ -474,6 +474,21 @@ impl Boards {
     }
 }
 
+impl crate::boards::Boards {
+    fn keep_deleted(&mut self, gone: (i64, String, Board), cx: &mut Context<Rosier>) {
+        self.deleted = Some(gone);
+        self.deletions += 1;
+        let this_one = self.deletions;
+        jobs::later(cx, REGRET, move |this, cx| {
+            // Unless another was deleted since.
+            if this.boards.deletions == this_one {
+                this.boards.deleted = None;
+                cx.notify();
+            }
+        });
+    }
+}
+
 impl Rosier {
     /// Why `source` leaves its place on the board blank, if it does. It is hidden, or no
     /// folder of the library has it any more.
@@ -637,7 +652,7 @@ impl Rosier {
         self.saver.order(Order::BoardGone(id));
         self.boards.gone.insert(id);
         self.boards.list.retain(|b| b.id != id);
-        self.keep_deleted((id, name, board), cx);
+        self.boards.keep_deleted((id, name, board), cx);
         // The next one that can be read. A new one when there is none.
         let next: Vec<i64> = self.boards.list.iter().map(|b| b.id).collect();
         let shown = db::open(self.saver.db_path()).and_then(|conn| {
@@ -654,19 +669,6 @@ impl Rosier {
             self.board_error(&e, cx);
         }
         self.boards.board_changed(cx);
-    }
-
-    fn keep_deleted(&mut self, gone: (i64, String, Board), cx: &mut Context<Self>) {
-        self.boards.deleted = Some(gone);
-        self.boards.deletions += 1;
-        let this_one = self.boards.deletions;
-        jobs::later(cx, REGRET, move |this, cx| {
-            // Unless another was deleted since.
-            if this.boards.deletions == this_one {
-                this.boards.deleted = None;
-                cx.notify();
-            }
-        });
     }
 
     pub(crate) fn bring_board_back(&mut self, cx: &mut Context<Self>) {
@@ -729,8 +731,11 @@ impl Rosier {
             return;
         }
         let all: HashMap<&Path, &Path> = renamed.iter().map(|(from, to)| (from.as_path(), to.as_path())).collect();
-        let renamed: HashMap<&Path, &Path> =
-            all.iter().filter(|(_, to)| !self.in_private_source(to)).map(|(from, to)| (*from, *to)).collect();
+        let renamed: HashMap<&Path, &Path> = all
+            .iter()
+            .filter(|(_, to)| !self.ingest.in_private_source(&self.lib, to))
+            .map(|(from, to)| (*from, *to))
+            .collect();
         let shown = if self.boards.private() { &all } else { &renamed };
         let b = &mut self.boards;
         let shows = b.board.renamed(shown);

@@ -1,5 +1,6 @@
 //! The filmstrip over a picture: geometry, rendering and pointer-driven scrolling.
 
+use crate::library::Library;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -10,7 +11,7 @@ use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
-use crate::ui_menus::PAGE_MENU_W;
+use crate::viewer::ui::menus::PAGE_MENU_W;
 
 const STRIP_GAP: f32 = 6.0;
 /// Sizes by distance from the pointer. The first is of the one under it, the
@@ -271,11 +272,11 @@ impl Default for Strip {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// What pane `ix`'s filmstrip shows. None when it has none, as for a video,
     /// a book still opening or a single picture.
-    pub(crate) fn reel(&self, ix: usize) -> Option<Reel> {
-        let p = self.viewer.panes.get(ix)?;
+    pub(crate) fn reel(&self, lib: &Library, ix: usize) -> Option<Reel> {
+        let p = self.panes.get(ix)?;
         if p.video.is_some() {
             return None;
         }
@@ -293,20 +294,22 @@ impl Rosier {
             n,
             at: place(at),
             on_screen: Vec::new(),
-            rtl: self.reads_rtl(ix),
+            rtl: self.reads_rtl(lib, ix),
             book: p.book.as_ref().map(|b| (b.entry, b.all_pages().clone())),
         };
-        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.alone(ix)));
+        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.alone(lib, ix)));
         reel.on_screen = on_screen.into_iter().map(|k| reel.flip(place(k))).collect();
         reel.at = reel.flip(reel.at);
         Some(reel)
     }
+}
 
+impl crate::viewer::Viewer {
     /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
     /// picture stays, and 0 otherwise.
-    fn strip_shift(&self, ix: usize) -> f32 {
-        let (pane, pos, shift) = self.viewer.strip.shift;
-        if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
+    fn strip_shift(&self, lib: &Library, ix: usize) -> f32 {
+        let (pane, pos, shift) = self.strip.shift;
+        if pane == ix && self.reel(lib, ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
     /// Moves pane `ix`'s filmstrip on while the pointer rests on one of its
@@ -314,24 +317,26 @@ impl Rosier {
     ///
     /// It goes smoothly, a frame at a time, slow at first and faster the longer
     /// it rests, up to the ends of the folder.
-    pub(crate) fn tick_strip(&mut self, ix: usize) -> bool {
-        let (edge, since, last) = self.viewer.strip.edge;
-        if edge == 0 || self.viewer.strip.x.is_none() {
+    pub(crate) fn tick_strip(&mut self, lib: &Library, ix: usize) -> bool {
+        let (edge, since, last) = self.strip.edge;
+        if edge == 0 || self.strip.x.is_none() {
             return false;
         }
-        let Some(reel) = self.reel(ix) else { return false };
+        let Some(reel) = self.reel(lib, ix) else { return false };
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let held = now.duration_since(since).as_secs_f32();
-        let speed = crate::ui_recent::slide_speed(held);
+        let speed = crate::viewer::ui::recent::slide_speed(held);
         // Kept where the strip can show it, so going back moves at once.
-        let shift = self.strip_shift(ix) + f32::from(edge) * speed * dt;
-        let (centre, _, _) = strip_window(reel.at, reel.n, self.viewer.strip.slots, shift);
-        self.viewer.strip.shift = (ix, reel.at, centre - reel.at as f32);
-        self.viewer.strip.edge.2 = now;
+        let shift = self.strip_shift(lib, ix) + f32::from(edge) * speed * dt;
+        let (centre, _, _) = strip_window(reel.at, reel.n, self.strip.slots, shift);
+        self.strip.shift = (ix, reel.at, centre - reel.at as f32);
+        self.strip.edge.2 = now;
         true
     }
+}
 
+impl Rosier {
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
     /// wide starting at window x `origin_x`.
     ///
@@ -343,7 +348,7 @@ impl Rosier {
             return None;
         }
         let pane = self.viewer.panes.get(ix)?;
-        let reel = self.reel(ix)?;
+        let reel = self.viewer.reel(&self.lib, ix)?;
         // Not in a small pane: it would cover most of the picture.
         let zoom = self.settings.filmstrip_scale();
         if pane.rect.2 < STRIP_MIN_W * zoom.max(1.0) || pane.rect.3 < STRIP_MIN_H * zoom.max(1.0) {
@@ -355,7 +360,7 @@ impl Rosier {
         let pitch = theme::STRIP_SIDE + STRIP_GAP;
         let n = reel.n;
         let slots = strip_slots(w, n);
-        let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
+        let (centre, first, last) = strip_window(reel.at, n, slots, self.viewer.strip_shift(&self.lib, ix));
         let density = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
         let blur = pane.blur_under_bars();
         self.viewer.strip.slots = slots;
@@ -394,7 +399,7 @@ impl Rosier {
                 let mut nearest = order.clone();
                 nearest.sort_by(|&a, &b| near(a).total_cmp(&near(b)));
                 let names: Vec<&str> = nearest.iter().map(|&k| pages[reel.flip(k)].as_str()).collect();
-                self.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * zoom * density).ceil() as u32, cx);
+                self.pictures.want_page_thumbs(&book, &names, (STRIP_STEPS[0] * zoom * density).ceil() as u32, cx);
             }
         } else {
             // The strip is what shows thumbnails now: only its own are kept
@@ -502,7 +507,7 @@ impl Rosier {
         let own = self.viewer.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
         // As the counter says it, where the halves of a wide page are two.
         let number = k + 1;
-        let skipped = self.skips(ix, own);
+        let skipped = self.viewer.skips(&self.lib, ix, own);
         let pages = pages.clone();
         place
             .items_end()
@@ -558,7 +563,7 @@ impl Rosier {
             .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                 // Another book may have opened between the drawing
                 // and the click.
-                let Some(reel) = this.reel(ix) else { return };
+                let Some(reel) = this.viewer.reel(&this.lib, ix) else { return };
                 let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                 if same && !reel.on_screen.contains(&reel.flip(k)) {
                     this.go_to_strip_page(ix, k, cx);
@@ -617,7 +622,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
     /// or 1), or on neither (0).
     fn rest_on_strip_edge(&mut self, edge: i8) {

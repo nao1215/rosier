@@ -4,13 +4,13 @@ use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::{drawing, drawn_row, group, heading, moving, row};
 use crate::app::Rosier;
-use crate::app::Slider;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
-use crate::ui_menus::menu_row;
+use crate::viewer::Slider;
+use crate::viewer::ui::menus::menu_row;
 use rosier_media::book::{FirstBook, FirstView};
 use rosier_media::media::Kind;
 
@@ -195,6 +195,52 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// A button with what is chosen now, and the list to choose from under it
+    /// while that is open.
+    pub(super) fn choice_list(
+        &self,
+        id: &'static str,
+        now: impl Into<gpui::SharedString>,
+        cx: &mut Context<Rosier>,
+        rows: impl FnOnce(&mut Context<Rosier>) -> Div,
+    ) -> Div {
+        let open = self.settings_window.as_ref().is_some_and(|w| w.list == Some(id));
+        let list = open.then(|| {
+            let list = crate::ui::menu_surface()
+                .id("settings-list")
+                .drawn_as(|| "settings-list".into())
+                .occlude()
+                .w(px(208.0))
+                .p_1()
+                .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
+                    // Its button too: that press only closes it.
+                    this.keep_from_tiles(ev, cx);
+                    this.shell.close_list(cx);
+                }))
+                .child(rows(cx).flex().flex_col());
+            gpui::anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(list)
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(
+                small_button(id, now)
+                    .child(
+                        icon(Icon::Chevron, 14.0, theme::text_dim())
+                            .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(window) = &mut this.shell.settings_window {
+                            window.list = Some(id);
+                        }
+                        cx.notify();
+                    })),
+            )
+            .children(list.map(|list| div().absolute().right_0().top(px(34.0)).child(gpui::deferred(list))))
+    }
+}
+
 impl Rosier {
     pub(super) fn general_page(&self, cx: &mut Context<Self>) -> Div {
         let scheme = self.cards(
@@ -329,7 +375,7 @@ impl Rosier {
     fn language_choice(&self, cx: &mut Context<Self>) -> Div {
         let current = i18n::current();
         let name = if self.window.lang_system() { t("lang.system") } else { i18n::LANGS[current].1 };
-        self.choice_list("settings-language", name, cx, |cx| {
+        self.shell.choice_list("settings-language", name, cx, |cx| {
             // First: follow the system.
             let system = menu_row("lang-system".into(), t("lang.system").into(), self.window.lang_system()).on_click(
                 cx.listener(|this, _, _, cx| {
@@ -347,50 +393,6 @@ impl Rosier {
             });
             div().child(system).child(line).children(languages)
         })
-    }
-
-    /// A button with what is chosen now, and the list to choose from under it
-    /// while that is open.
-    pub(super) fn choice_list(
-        &self,
-        id: &'static str,
-        now: impl Into<gpui::SharedString>,
-        cx: &mut Context<Self>,
-        rows: impl FnOnce(&mut Context<Self>) -> Div,
-    ) -> Div {
-        let open = self.shell.settings_window.as_ref().is_some_and(|w| w.list == Some(id));
-        let list = open.then(|| {
-            let list = crate::ui::menu_surface()
-                .id("settings-list")
-                .drawn_as(|| "settings-list".into())
-                .occlude()
-                .w(px(208.0))
-                .p_1()
-                .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                    // Its button too: that press only closes it.
-                    this.keep_from_tiles(ev, cx);
-                    this.shell.close_list(cx);
-                }))
-                .child(rows(cx).flex().flex_col());
-            gpui::anchored().anchor(gpui::Anchor::TopRight).snap_to_window_with_margin(px(8.0)).child(list)
-        });
-        div()
-            .relative()
-            .flex_none()
-            .child(
-                small_button(id, now)
-                    .child(
-                        icon(Icon::Chevron, 14.0, theme::text_dim())
-                            .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(window) = &mut this.shell.settings_window {
-                            window.list = Some(id);
-                        }
-                        cx.notify();
-                    })),
-            )
-            .children(list.map(|list| div().absolute().right_0().top(px(34.0)).child(gpui::deferred(list))))
     }
 
     pub(super) fn books_page(&self, cx: &mut Context<Self>) -> Div {
@@ -422,8 +424,8 @@ impl Rosier {
             },
             move |this, view, cx| this.set_first_book(FirstBook { view, ..first }, cx),
         );
-        let crop = self.switch("settings-crop", self.viewer.crop_margins, cx, Self::toggle_crop);
-        let split = self.switch("settings-split", self.viewer.split_wide, cx, Self::toggle_split_wide);
+        let crop = self.switch("settings-crop", self.viewer.look().crop_margins, cx, Self::toggle_crop);
+        let split = self.switch("settings-split", self.viewer.look().split_wide, cx, Self::toggle_split_wide);
         let on = self.settings.sharp_books;
         let sharp = self.switch("settings-sharp-books", on, cx, |this, cx| this.toggle_sharp(true, cx));
         div()

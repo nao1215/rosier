@@ -4,6 +4,7 @@
 //! What a page sets is how something is at first. The menus over a picture or
 //! a book still set it for the one on screen.
 
+use crate::prefs::Settings;
 use gpui::{AnyElement, Context, Div, ScrollHandle, SharedString, Stateful, Window, div, prelude::*, px};
 
 mod about;
@@ -174,6 +175,42 @@ impl crate::shell::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
+    /// are.
+    pub(crate) fn blur_sample(&mut self, settings: &Settings, cx: &mut Context<Rosier>) {
+        let blur = settings.blur();
+        let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
+        if window.blurred.as_ref().is_some_and(|b| b.0 == blur) {
+            return;
+        }
+        let picture = crate::lock::builtin_small(crate::prefs::Background::Mist).map(|p| match blur {
+            Some(side) => rosier_media::glass::blurred(&p, side, (p.width, p.height)),
+            None => p,
+        });
+        let new = picture.and_then(crate::render_images::to_render_image).map(|p| (blur, p));
+        let old = std::mem::replace(&mut window.blurred, new);
+        crate::render_images::drop_images(old.into_iter().map(|b| b.1).collect(), cx);
+    }
+}
+
+impl crate::shell::Shell {
+    /// `body` with room around it, and a scrollbar once it is too tall.
+    fn settings_scrolled(&self, body: Div, cx: &mut Context<Rosier>) -> Div {
+        let area = self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
+        let bar = self.settings_window.as_ref().map(|window| {
+            let (at, to) = (window.scroll.clone(), window.scroll.clone());
+            let measure = move || {
+                let seen = f32::from(at.bounds().size.height);
+                (seen, seen + f32::from(at.max_offset().y), -f32::from(at.offset().y))
+            };
+            let scroll_to = move |top: f32| to.set_offset(gpui::point(px(0.0), px(-top)));
+            self.scrollbar_for(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0))
+        });
+        div().relative().flex_1().min_h_0().flex().flex_col().child(area).children(bar)
+    }
+}
+
 impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
@@ -205,7 +242,7 @@ impl Rosier {
         window.moving = matches!(page, Page::Library | Page::Viewer).then(|| moving::Moving::start(cx));
         window.scroll.set_offset(gpui::Point::default());
         match page {
-            Page::Support => self.load_support(cx),
+            Page::Support => self.shell.load_support(cx),
             Page::Privacy => {
                 self.shell.read_password_again(self.saver.db_path());
                 self.load_lock_previews(cx);
@@ -304,7 +341,7 @@ impl Rosier {
                     .flex()
                     .flex_col()
                     .child(self.settings_header(page.name().into(), None, cx))
-                    .child(self.settings_scrolled(body, cx))
+                    .child(self.shell.settings_scrolled(body, cx))
                     .into_any_element()
             }
         };
@@ -358,7 +395,7 @@ impl Rosier {
                         .child(glass_sheen(theme::R_PANEL))
                         .child(nav)
                         .child(div().relative().flex_1().min_w_0().h_full().child(content))
-                        .children(self.render_password_dialog(window, cx)),
+                        .children(self.shell.render_password_dialog(window, cx)),
                 )
                 .into_any_element(),
         )
@@ -401,43 +438,11 @@ impl Rosier {
             .child(self.settings_close(theme::text_dim(), cx))
     }
 
-    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
-    /// are.
-    pub(crate) fn blur_sample(&mut self, cx: &mut Context<Self>) {
-        let blur = self.settings.blur();
-        let Some(window) = self.shell.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
-        if window.blurred.as_ref().is_some_and(|b| b.0 == blur) {
-            return;
-        }
-        let picture = crate::lock::builtin_small(crate::prefs::Background::Mist).map(|p| match blur {
-            Some(side) => rosier_media::glass::blurred(&p, side, (p.width, p.height)),
-            None => p,
-        });
-        let new = picture.and_then(crate::render_images::to_render_image).map(|p| (blur, p));
-        let old = std::mem::replace(&mut window.blurred, new);
-        crate::render_images::drop_images(old.into_iter().map(|b| b.1).collect(), cx);
-    }
-
     fn settings_close(&self, color: gpui::Rgba, cx: &mut Context<Self>) -> Stateful<Div> {
         round_button("settings-close", 28.0)
             .hover(|s| s.bg(theme::raised_hover()))
             .child(icon(Icon::Close, 18.0, color))
             .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(cx)))
-    }
-
-    /// `body` with room around it, and a scrollbar once it is too tall.
-    fn settings_scrolled(&self, body: Div, cx: &mut Context<Self>) -> Div {
-        let area = self.shell.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
-        let bar = self.shell.settings_window.as_ref().map(|window| {
-            let (at, to) = (window.scroll.clone(), window.scroll.clone());
-            let measure = move || {
-                let seen = f32::from(at.bounds().size.height);
-                (seen, seen + f32::from(at.max_offset().y), -f32::from(at.offset().y))
-            };
-            let scroll_to = move |top: f32| to.set_offset(gpui::point(px(0.0), px(-top)));
-            self.scrollbar_for(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0))
-        });
-        div().relative().flex_1().min_h_0().flex().flex_col().child(area).children(bar)
     }
 
     /// The choices of one setting as cards side by side, each with a drawing of

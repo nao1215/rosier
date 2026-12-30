@@ -2,35 +2,16 @@
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::pip;
 
-impl Rosier {
-    /// Opens picture in picture (the split view in a small, chrome-less window
-    /// kept above others), or closes it.
-    pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        if self.viewer.pip_opening || self.shell.is_locked() {
-            return;
-        }
-        // Opening or closing a window from inside this update would make the
-        // PiP view read Rosier while it is still borrowed (gpui panics), so
-        // both happen after the current update finishes.
-        if let Some(handle) = self.viewer.pip.take() {
-            cx.defer(move |app| {
-                let _ = handle.update(app, |_, window, _| window.remove_window());
-            });
-            cx.notify();
-            return;
-        }
-        self.open_pip(None, cx);
-    }
-
+impl crate::viewer::Viewer {
     /// Opens picture in picture, at `at` when it was open there before.
-    pub(crate) fn open_pip(&mut self, at: Option<gpui::Bounds<gpui::Pixels>>, cx: &mut Context<Self>) {
-        if self.viewer.pip_opening || self.viewer.panes.iter().all(|p| p.source.is_none()) {
+    pub(crate) fn open_pip(&mut self, at: Option<gpui::Bounds<gpui::Pixels>>, cx: &mut Context<Rosier>) {
+        if self.pip_opening || self.panes.iter().all(|p| p.source.is_none()) {
             return;
         }
-        self.viewer.pip_opening = true;
+        self.pip_opening = true;
         let me = cx.entity();
         cx.defer(move |app| {
             let opening = pip::open(me.clone(), at, app);
@@ -59,6 +40,27 @@ impl Rosier {
             })
             .detach();
         });
+    }
+}
+
+impl Rosier {
+    /// Opens picture in picture (the split view in a small, chrome-less window
+    /// kept above others), or closes it.
+    pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
+        if self.viewer.pip_opening || self.shell.is_locked() {
+            return;
+        }
+        // Opening or closing a window from inside this update would make the
+        // PiP view read Rosier while it is still borrowed (gpui panics), so
+        // both happen after the current update finishes.
+        if let Some(handle) = self.viewer.pip.take() {
+            cx.defer(move |app| {
+                let _ = handle.update(app, |_, window, _| window.remove_window());
+            });
+            cx.notify();
+            return;
+        }
+        self.viewer.open_pip(None, cx);
     }
 
     /// Has the next picture chosen open in pane `ix`, shown by picture in

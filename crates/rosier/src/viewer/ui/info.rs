@@ -69,104 +69,13 @@ const INFO_LABEL_W: f32 = 76.0;
 /// The most lines of a comic's summary the info panel shows.
 const SUMMARY_LINES: usize = 3;
 
-impl Rosier {
-    /// The info panel (I), on glass at the top right of a pane, with the file,
-    /// its size and, of a picture, what the camera recorded. In full screen it
-    /// is where the name is.
-    pub(super) fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.viewer.panes[ix];
-        let i = pane.current().filter(|_| self.viewer.show_info)?;
-        let e = self.lib.entries().get(i)?;
-        let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
-        let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
-        let folder = e.path.parent().map(rosier_media::media::shown);
-        let (fw, fh) = pane.full;
-        let size = if fw > 0 {
-            format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
-        } else {
-            crate::i18n::human_size(e.size)
-        };
-        // Where the pane plays from and how far along (shown only here, so
-        // nothing sits over the picture unasked).
-        let source = match &pane.source {
-            Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, self.lib.sources()),
-            None => String::new(),
-        };
-        let place = if source.is_empty() { self.counter(ix) } else { format!("{source}  ·  {}", self.counter(ix)) };
-        let rows = [
-            (t("info.camera"), exif.camera),
-            (t("info.lens"), exif.lens),
-            (t("info.exposure"), exif.exposure),
-            (t("info.taken"), exif.taken),
-            (t("info.canvas"), exif.canvas.map(|(w, h)| tf("info.reduced", &[("size", format!("{w} × {h}"))]))),
-        ];
-        // Panes along the top keep clear of the top bar.
-        let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
-        Some(
-            crate::ui::glass(theme::R_PANEL)
-                .id(("info-panel", ix))
-                .floats_as(|| "info-panel".into())
-                .absolute()
-                .top(px(top))
-                .right(px(theme::GUTTER))
-                .w(px(theme::INFO_W.min(w - 2.0 * theme::GUTTER).max(120.0)))
-                // In a short pane (four on a laptop) the prompts and the
-                // histogram run past the bottom: the panel scrolls, and the
-                // wheel over it scrolls the panel, not to the next picture.
-                .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
-                .overflow_y_scroll()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_pinch(|_, _, cx| cx.stop_propagation())
-                .keeps_presses()
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(crate::ui::glass_sheen(theme::R_PANEL))
-                // The whole name, wrapped, and the folder it is in; × closes
-                // the panel (as I and the button at the top right do).
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap_2()
-                        .child(div().flex_grow_1().min_w_0().child(self.copied_by_click(
-                            format!("info-name-{ix}"),
-                            name.clone(),
-                            div().text_sm().text_color(gpui::white()).child(name),
-                            cx,
-                        )))
-                        .child(
-                            crate::ui::round_button(("info-close", ix), 22.0)
-                                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-                                .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
-                        ),
-                )
-                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
-                .children(folder.map(|f| {
-                    let line = div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f);
-                    self.copied_by_click(format!("info-path-{ix}"), rosier_media::media::shown(&e.path), line, cx)
-                }))
-                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
-                // The same for every picture down to here, so that nothing moves
-                // from one to the next. What only some have comes under it.
-                .children(self.histogram_rows(ix, cx))
-                .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
-                .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
-                .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
-                .into_any_element(),
-        )
-    }
-
+impl crate::viewer::Viewer {
     /// `line` of the info panel, which a click copies as `text`. It lights up
     /// under the pointer, and says that it was copied for a moment. A prompt has
     /// the mark for it all the time, beside its heading.
-    fn copied_by_click(&self, id: String, text: String, line: gpui::Div, cx: &Context<Self>) -> AnyElement {
+    fn copied_by_click(&self, id: String, text: String, line: gpui::Div, cx: &Context<Rosier>) -> AnyElement {
         let marked = id.starts_with("info.");
-        let copied = self.viewer.copied.as_ref().is_some_and(|(at, what, _)| *at == id && *what == text);
+        let copied = self.copied.as_ref().is_some_and(|(at, what, _)| *at == id && *what == text);
         let mark = |d: gpui::Div| d.absolute().top(px(2.0)).right(px(4.0)).rounded_full();
         let tag = copied.then(|| {
             let ink = gpui::rgba(0x1a1a1cff);
@@ -207,22 +116,172 @@ impl Rosier {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                this.say_copied(id.clone(), text.clone(), cx);
+                this.viewer.say_copied(id.clone(), text.clone(), cx);
             }))
             .into_any_element()
     }
 
     /// Has the line `id` of the info panel say that it was copied, for a moment
     /// and while it still reads `text`.
-    fn say_copied(&mut self, id: String, text: String, cx: &mut Context<Self>) {
+    fn say_copied(&mut self, id: String, text: String, cx: &mut Context<Rosier>) {
         let at = std::time::Instant::now();
-        self.viewer.copied = Some((id, text, at));
+        self.copied = Some((id, text, at));
         cx.notify();
         jobs::later(cx, crate::viewer::NOTE_TIME, move |this, cx| {
             if this.viewer.copied.take_if(|(_, _, last)| *last == at).is_some() {
                 cx.notify();
             }
         });
+    }
+
+    /// The prompt an AI image generator wrote into the picture.
+    ///
+    /// It says the prompt and the negative prompt (a few lines of each, while a
+    /// click copies all of it), the settings a line each, and which generator.
+    fn generation_rows(&self, ix: usize, g: rosier_media::ai_meta::Generation, cx: &mut Context<Rosier>) -> AnyElement {
+        let dim = gpui::rgba(0xffffff90);
+        let text_block = |key: &'static str, text: String, lines: usize| {
+            let shown = rosier_media::ai_meta::shown(&text);
+            let block = div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(div().text_xs().text_color(dim).child(t(key)))
+                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(shown));
+            self.copied_by_click(format!("{key}-{ix}"), text, block, cx)
+        };
+        let (lines, rest) = g.lines();
+        let line = |(label, value): (&'static str, String)| {
+            // A LoRA has a line of its own.
+            let shown = div().flex().flex_col().children(value.lines().map(str::to_string));
+            self.copied_by_click(format!("{}-{ix}", label.replace('.', "-")), value, info_row(t(label), shown), cx)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(gpui::rgba(0xffffff1f))
+            .children((!g.prompt.is_empty()).then(|| text_block("info.prompt", g.prompt, 6)))
+            .children(g.negative.map(|n| text_block("info.negative", n, 3)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(lines.into_iter().map(line))
+                    .child(info_row(t("info.tool"), g.tool)),
+            )
+            // The others, a few lines of them. A click copies all the settings as
+            // they are written.
+            .children(rest.zip(g.settings).map(|(rest, all)| {
+                let line = div().text_xs().text_color(dim).line_clamp(2).child(rosier_media::ai_meta::shown(&rest));
+                self.copied_by_click(format!("info-settings-{ix}"), all, line, cx)
+            }))
+            .into_any_element()
+    }
+}
+
+impl Rosier {
+    /// The info panel (I), on glass at the top right of a pane, with the file,
+    /// its size and, of a picture, what the camera recorded. In full screen it
+    /// is where the name is.
+    pub(super) fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pane = &self.viewer.panes[ix];
+        let i = pane.current().filter(|_| self.viewer.show_info)?;
+        let e = self.lib.entries().get(i)?;
+        let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
+        let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        let folder = e.path.parent().map(rosier_media::media::shown);
+        let (fw, fh) = pane.full;
+        let size = if fw > 0 {
+            format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
+        } else {
+            crate::i18n::human_size(e.size)
+        };
+        // Where the pane plays from and how far along (shown only here, so
+        // nothing sits over the picture unasked).
+        let source = match &pane.source {
+            Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
+            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, self.lib.sources()),
+            None => String::new(),
+        };
+        let place = if source.is_empty() {
+            self.viewer.counter(&self.lib, ix)
+        } else {
+            format!("{source}  ·  {}", self.viewer.counter(&self.lib, ix))
+        };
+        let rows = [
+            (t("info.camera"), exif.camera),
+            (t("info.lens"), exif.lens),
+            (t("info.exposure"), exif.exposure),
+            (t("info.taken"), exif.taken),
+            (t("info.canvas"), exif.canvas.map(|(w, h)| tf("info.reduced", &[("size", format!("{w} × {h}"))]))),
+        ];
+        // Panes along the top keep clear of the top bar.
+        let top = if pane.rect.1 == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
+        Some(
+            crate::ui::glass(theme::R_PANEL)
+                .id(("info-panel", ix))
+                .floats_as(|| "info-panel".into())
+                .absolute()
+                .top(px(top))
+                .right(px(theme::GUTTER))
+                .w(px(theme::INFO_W.min(w - 2.0 * theme::GUTTER).max(120.0)))
+                // In a short pane (four on a laptop) the prompts and the
+                // histogram run past the bottom: the panel scrolls, and the
+                // wheel over it scrolls the panel, not to the next picture.
+                .max_h(px((pane.rect.3 - top - theme::GUTTER).max(80.0)))
+                .overflow_y_scroll()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .on_pinch(|_, _, cx| cx.stop_propagation())
+                .keeps_presses()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(crate::ui::glass_sheen(theme::R_PANEL))
+                // The whole name, wrapped, and the folder it is in; × closes
+                // the panel (as I and the button at the top right do).
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_grow_1().min_w_0().child(self.viewer.copied_by_click(
+                            format!("info-name-{ix}"),
+                            name.clone(),
+                            div().text_sm().text_color(gpui::white()).child(name),
+                            cx,
+                        )))
+                        .child(
+                            crate::ui::round_button(("info-close", ix), 22.0)
+                                .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+                                .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_info(cx))),
+                        ),
+                )
+                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
+                .children(folder.map(|f| {
+                    let line = div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f);
+                    self.viewer.copied_by_click(
+                        format!("info-path-{ix}"),
+                        rosier_media::media::shown(&e.path),
+                        line,
+                        cx,
+                    )
+                }))
+                .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
+                // The same for every picture down to here, so that nothing moves
+                // from one to the next. What only some have comes under it.
+                .children(self.histogram_rows(ix, cx))
+                .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
+                .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
+                .children(exif.generation.map(|g| self.viewer.generation_rows(ix, g, cx)))
+                .into_any_element(),
+        )
     }
 
     /// The histogram of the picture on screen, red, green and blue over each
@@ -234,7 +293,7 @@ impl Rosier {
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
         let pane = &self.viewer.panes[ix];
-        if self.strip_at(ix).is_some() || pane.error.is_some() {
+        if self.viewer.strip_at(&self.lib, ix).is_some() || pane.error.is_some() {
             return None;
         }
         let frame = pane.frame.as_ref()?;
@@ -350,53 +409,5 @@ impl Rosier {
                 cx.stop_propagation();
                 this.toggle_histogram(cx);
             }))
-    }
-
-    /// The prompt an AI image generator wrote into the picture.
-    ///
-    /// It says the prompt and the negative prompt (a few lines of each, while a
-    /// click copies all of it), the settings a line each, and which generator.
-    fn generation_rows(&self, ix: usize, g: rosier_media::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
-        let dim = gpui::rgba(0xffffff90);
-        let text_block = |key: &'static str, text: String, lines: usize| {
-            let shown = rosier_media::ai_meta::shown(&text);
-            let block = div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(div().text_xs().text_color(dim).child(t(key)))
-                .child(div().text_xs().text_color(gpui::white()).line_clamp(lines).child(shown));
-            self.copied_by_click(format!("{key}-{ix}"), text, block, cx)
-        };
-        let (lines, rest) = g.lines();
-        let line = |(label, value): (&'static str, String)| {
-            // A LoRA has a line of its own.
-            let shown = div().flex().flex_col().children(value.lines().map(str::to_string));
-            self.copied_by_click(format!("{}-{ix}", label.replace('.', "-")), value, info_row(t(label), shown), cx)
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .pt_2()
-            .border_t_1()
-            .border_color(gpui::rgba(0xffffff1f))
-            .children((!g.prompt.is_empty()).then(|| text_block("info.prompt", g.prompt, 6)))
-            .children(g.negative.map(|n| text_block("info.negative", n, 3)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(lines.into_iter().map(line))
-                    .child(info_row(t("info.tool"), g.tool)),
-            )
-            // The others, a few lines of them. A click copies all the settings as
-            // they are written.
-            .children(rest.zip(g.settings).map(|(rest, all)| {
-                let line = div().text_xs().text_color(dim).line_clamp(2).child(rosier_media::ai_meta::shown(&rest));
-                self.copied_by_click(format!("info-settings-{ix}"), all, line, cx)
-            }))
-            .into_any_element()
     }
 }

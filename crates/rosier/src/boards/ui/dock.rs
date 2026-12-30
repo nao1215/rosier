@@ -77,7 +77,7 @@ impl Rosier {
         let follow = gpui::canvas(
             |_, _, _| {},
             move |_, (), window, _| {
-                crate::ui_controls::follow_drag(
+                crate::viewer::ui::controls::follow_drag(
                     window,
                     view,
                     |this| this.boards.dock_drag.is_some(),
