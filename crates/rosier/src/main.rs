@@ -149,6 +149,7 @@ fn parse_args(args: Vec<std::ffi::OsString>) -> anyhow::Result<Command> {
 /// own, which stayed open next to the viewer window. When rosier is the only
 /// process on the console, the console is its own and is let go. Started from a
 /// shell, the shell is on it too, and log output keeps going there.
+#[cfg_attr(windows, expect(unsafe_code, reason = "calls of kernel32"))]
 fn close_own_console() {
     #[cfg(windows)]
     {
@@ -321,6 +322,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
             let opened = opening.await;
             #[cfg(target_os = "linux")]
             hidden_gl.show_again(opened.is_ok());
+            #[expect(clippy::expect_used, reason = "without a window there is nothing to go on with")]
             opened.expect("open window");
         })
         .detach();

@@ -441,6 +441,7 @@ fn above(window: &Window, on: bool) {
 }
 
 #[cfg(all(windows, not(test)))]
+#[expect(unsafe_code, reason = "a call of user32")]
 mod native {
     const HWND_TOPMOST: isize = -1;
     const HWND_NOTOPMOST: isize = -2;
@@ -473,6 +474,7 @@ mod native {
 }
 
 #[cfg(all(target_os = "macos", not(test)))]
+#[expect(unsafe_code, reason = "a call of AppKit")]
 mod native {
     use std::ffi::{c_char, c_void};
 

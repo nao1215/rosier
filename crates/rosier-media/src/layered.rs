@@ -107,10 +107,10 @@ fn clip_database(path: &Path) -> Result<ClipDatabase> {
     file.read_exact(&mut head)?;
     ensure!(head.starts_with(b"CSFCHUNK"), "not a CLIP STUDIO PAINT file");
     let size = loop {
-        let mut chunk = [0; 16];
-        file.read_exact(&mut chunk).context("no database in it")?;
-        let size = u64::from_be_bytes(chunk[8..].try_into().expect("8 bytes"));
-        match &chunk[..8] {
+        let (mut kind, mut size) = ([0; 8], [0; 8]);
+        file.read_exact(&mut kind).and_then(|()| file.read_exact(&mut size)).context("no database in it")?;
+        let size = u64::from_be_bytes(size);
+        match &kind {
             b"CHNKSQLi" => break size,
             kind => ensure!(kind.starts_with(b"CHNK"), "broken: no chunk where one should be"),
         }

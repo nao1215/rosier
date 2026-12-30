@@ -2,9 +2,9 @@
 # repository root because octocov resolves coverage.paths against it. The README
 # badge is drawn by nao1215/octocovs-central-repo from the report this stores:
 # https://raw.githubusercontent.com/nao1215/octocovs-central-repo/main/badges/nao1215/rosier/coverage.svg
-# Much of rosier is gpui views that only a running window reaches, so no
-# acceptable threshold is set yet; the number is tracked, not enforced.
 coverage:
+  # It was 96.6% in December 2026.
+  acceptable: 95%
   paths:
     - lcov.info
 testExecutionTime:

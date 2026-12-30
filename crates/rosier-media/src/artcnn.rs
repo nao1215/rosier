@@ -48,8 +48,9 @@ fn read(mut bytes: &[u8]) -> Option<Vec<Conv>> {
     bytes.is_empty().then_some(all)
 }
 
+#[expect(clippy::expect_used, reason = "the network is part of rosier, and the tests read it")]
 static NET: LazyLock<Vec<Conv>> =
-    LazyLock::new(|| read(include_bytes!("../assets/artcnn-c4f16.bin")).expect("the tests read it"));
+    LazyLock::new(|| read(include_bytes!("../assets/artcnn-c4f16.bin")).expect("the network in rosier"));
 
 /// Half the cores, so that what plays and what is decoded next to it keep on.
 static WORKERS: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
@@ -109,6 +110,7 @@ fn run_avx2(square: &[f32]) -> Channels {
     run::<true>(square)
 }
 
+#[cfg_attr(target_arch = "x86_64", expect(unsafe_code, reason = "a call of a function for AVX2"))]
 fn run_best(square: &[f32]) -> Channels {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma") {

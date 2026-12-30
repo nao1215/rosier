@@ -13,6 +13,8 @@
 //! That took 30 ms of the 135 ms from launch to a photo. GL is hidden while the
 //! window opens when Vulkan has a GPU to draw with.
 
+#![expect(unsafe_code, reason = "calls of the graphics libraries, and the environment they read")]
+
 use std::ffi::{c_char, c_void};
 use std::path::Path;
 

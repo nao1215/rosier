@@ -224,6 +224,7 @@ fn disk_of(folder: &Path) -> Option<String> {
 /// not answer counts as one where it does if it is on USB, where most hard
 /// disks do not. An SSD there is let read side by side by how fast it is.
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "calls of kernel32")]
 fn spins(disk: &str) -> bool {
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt as _;

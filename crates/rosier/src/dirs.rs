@@ -48,6 +48,7 @@ pub fn motion_clips() -> PathBuf {
 /// decoders. Statics are not dropped at exit, so its cleanup is registered
 /// explicitly instead of left to a static guard.
 #[cfg(test)]
+#[expect(unsafe_code, reason = "a call of the C library")]
 fn test_cache_root() -> &'static Path {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     extern "C" fn cleanup() {

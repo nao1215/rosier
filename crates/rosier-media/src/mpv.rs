@@ -5,6 +5,8 @@
 //! a window. The same path makes video thumbnails, so users do not need the
 //! ffmpeg command.
 
+#![expect(unsafe_code, reason = "the binding to libmpv")]
+
 use std::ffi::{CStr, CString, c_char, c_double, c_int, c_void};
 use std::path::Path;
 use std::ptr;

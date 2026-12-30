@@ -12,6 +12,7 @@
 //! Tests may use anything, so the rules look at a copy of `src` without them.
 
 #![cfg(target_os = "linux")]
+#![expect(clippy::unwrap_used, reason = "a test may panic")]
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -481,4 +482,24 @@ fn every_file(dir: PathBuf) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+/// The compiler `cargo install` asks for is the one that CI builds with. An older one stops in
+/// gpui with an error that does not say so.
+#[test]
+fn the_crate_asks_for_the_compiler_it_is_built_with() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let channel = std::fs::read_to_string(root.join("../../rust-toolchain.toml")).unwrap();
+    let channel = channel.lines().find_map(|line| line.strip_prefix("channel = \"")?.strip_suffix('"')).unwrap();
+    assert_eq!(channel.rsplit_once('.').unwrap().0, env!("CARGO_PKG_RUST_VERSION"));
+}
+
+/// A new crate takes the lints of the workspace only if it says so.
+#[test]
+fn every_crate_takes_the_lints_of_the_workspace() {
+    for of in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("..")).unwrap() {
+        let manifest = of.unwrap().path().join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        assert!(text.contains("\n[lints]\nworkspace = true\n"), "{}", manifest.display());
+    }
 }

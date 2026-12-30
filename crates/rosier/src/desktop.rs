@@ -29,6 +29,7 @@ pub fn from_store() -> bool {
 
 // The MSIX manifest owns the Start entry and Open with associations.
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "a call of kernel32")]
 fn packaged() -> bool {
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -512,6 +513,7 @@ mod imp {
     }
 
     /// The few registry calls this needs, straight from advapi32 and shell32.
+    #[expect(unsafe_code, reason = "the binding to the registry")]
     mod reg {
         use std::ffi::c_void;
         use std::ptr::{null, null_mut};

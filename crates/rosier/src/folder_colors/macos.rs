@@ -4,6 +4,8 @@
 //! the folder's label in its Finder info. A folder labeled before macOS had
 //! tags has only the label, which macOS reads as the tag of that color.
 
+#![expect(unsafe_code, reason = "calls of the libraries of macOS")]
+
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::io;

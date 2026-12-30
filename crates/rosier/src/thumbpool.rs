@@ -194,6 +194,7 @@ impl Drop for Pool {
 const IDLE_COLLECT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The next job for worker `k`, once there is one. None when the pool is gone.
+#[expect(unsafe_code, reason = "a call of the allocator")]
 fn next(shared: &Shared, heavy: bool, k: usize) -> Option<Job> {
     let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     let mut collected = false;

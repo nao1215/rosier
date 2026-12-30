@@ -190,6 +190,22 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 
+      # All features bring in code that only the tests of rosier use, which may
+      # panic. This is what ships.
+      - name: Run clippy on the program alone
+        run: cargo clippy --workspace --locked --lib --bins -- -D warnings
+
+      - name: Run clippy with the measuring commands alone
+        if: runner.os == 'Linux'
+        run: cargo clippy --workspace --locked --lib --bins --features rosier/devtools -- -D warnings
+
+      # docs.rs has those of rosier-media.
+      - name: Build the docs
+        if: runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked
+
       # It takes in some of rosier's source files one by one, so a new module
       # they use can break it. ClusterFuzzLite builds it once a week only. Its
       # lock file is not in the repository.

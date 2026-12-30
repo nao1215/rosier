@@ -1,5 +1,7 @@
 //! Settings of this process that keep freed memory from staying in use.
 
+#![expect(unsafe_code, reason = "settings of the allocators and the system")]
+
 /// Keeps memory that is not in use from staying resident.
 ///
 /// The C libraries (Mesa, libmpv) allocate through glibc, which gives each

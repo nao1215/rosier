@@ -107,10 +107,10 @@ impl Writer {
     }
 
     fn save_one(&mut self, order: &Order) -> anyhow::Result<()> {
-        if self.conn.is_none() {
-            self.conn = Some(db::open(&self.db_path)?);
-        }
-        let c = self.conn.as_ref().expect("opened above");
+        let c = match &mut self.conn {
+            Some(c) => c,
+            none => none.insert(db::open(&self.db_path)?),
+        };
         match order {
             Order::Mark(marked) => save_mark(c, marked),
             Order::ForgetPrivate(dirs, tags) => {

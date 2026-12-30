@@ -12,6 +12,15 @@
         reason = "the tests of rosier use some of what those here have"
     )
 )]
+#![cfg_attr(
+    any(test, feature = "testing"),
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        reason = "with that feature, what makes files for the tests of rosier is here too. CI checks without it"
+    )
+)]
 
 pub mod ai_meta;
 pub mod anim;

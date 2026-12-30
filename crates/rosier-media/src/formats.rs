@@ -84,6 +84,7 @@ pub(crate) fn is_webp(data: &[u8]) -> bool {
 /// A lossless one decodes its whole picture before it scales, a lossy one only
 /// the rows it scales. 0 for an animated one or one libwebp cannot read (left
 /// to the decode after).
+#[expect(unsafe_code, reason = "a call of libwebp")]
 pub(crate) fn webp_cost(data: &[u8], min_long: u32) -> u64 {
     use libwebp_sys as w;
     // SAFETY: libwebp reads `data` within its length into the zeroed
@@ -111,6 +112,7 @@ pub(crate) fn webp_cost(data: &[u8], min_long: u32) -> u64 {
 /// It uses threads and scales down while decoding, so the longer side is at
 /// least `min_long` (never enlarged). This was 2.8 times the speed of the
 /// pure-Rust decoder on an 8K picture.
+#[expect(unsafe_code, reason = "calls of libwebp")]
 pub(crate) fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u32, u32))>> {
     use libwebp_sys as w;
     // SAFETY: libwebp reads `data` within its length; the config is
@@ -161,7 +163,7 @@ pub(crate) fn decode_webp(data: &[u8], min_long: u32) -> Option<Result<(Bgra, (u
 pub fn decode_psd(d: &[u8]) -> Result<Bgra> {
     let be16 = |o: usize| d.get(o..o + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize);
     let be32 = |o: usize| d.get(o..o + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
-    let be64 = |o: usize| d.get(o..o + 8).map(|b| u64::from_be_bytes(b.try_into().unwrap()) as usize);
+    let be64 = |o: usize| d.get(o..)?.first_chunk().map(|&b| u64::from_be_bytes(b) as usize);
     if !d.starts_with(b"8BPS") {
         bail!("not a Photoshop file");
     }

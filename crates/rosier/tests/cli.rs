@@ -1,4 +1,7 @@
 //! Run the public CLI without a display server or a user's library.
+
+#![expect(clippy::unwrap_used, reason = "a test may panic")]
+
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -68,6 +71,7 @@ impl Drop for Sandbox {
 }
 
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "a call of the C library")]
 fn is_root() -> bool {
     // SAFETY: geteuid takes nothing and cannot fail.
     unsafe { libc::geteuid() == 0 }

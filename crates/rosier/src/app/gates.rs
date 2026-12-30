@@ -38,7 +38,7 @@ impl Gate {
     }
 }
 
-#[cfg_attr(not(test), allow(clippy::unused_self, reason = "the tests look a gate up in it"))]
+#[cfg_attr(not(test), expect(clippy::unused_self, reason = "the tests look a gate up in it"))]
 impl Base {
     /// The gate a test closed for the next read of the kind `name`, or else for every such read.
     pub(crate) fn gate_once(&mut self, name: &'static str) -> Gate {
