@@ -289,7 +289,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
         r.viewer.panes[1].state_mut().list.order = PlayOrder::Shuffle;
-        r.set_layout(1, Some(spread), cx);
+        r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
         r.set_focus(0);
     });
     let orders =
@@ -306,7 +306,7 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
 fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     let mut h = a_comic_and_a_picture(cx);
     h.update(|r, cx| {
-        r.advance(0, Step::by_hand(2), cx);
+        r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(2), cx);
         r.set_focus(1);
         r.set_split(1, cx);
     });
@@ -498,7 +498,7 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
         if h.read(|r| folder(r, nr(r.viewer.panes[0].current().unwrap().row())) != folder(r, nr(first.row()))) {
             break;
         }
-        h.update(|r, cx| r.step_by_hand(0, 1, cx));
+        h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     }
     let on = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf);
     let (file, began) = h.read(|r| (on(r).unwrap(), folder(r, nr(first.row()))));
@@ -533,7 +533,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
             break;
         }
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-        h.update(|r, cx| r.step_by_hand(0, 1, cx));
+        h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     }
     assert!(h.read(|r| r.viewer.panes[0].listed));
     h.update(|r, cx| {

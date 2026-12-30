@@ -251,12 +251,7 @@ impl crate::boards::Boards {
     ///
     /// Only pictures of the library go there. Outside private mode a file that only
     /// that mode knows is left out, as the board is kept.
-    pub(crate) fn put(
-        &mut self,
-        base: &mut crate::app::Base,
-        sources: Vec<Source>,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn put(&mut self, base: &mut crate::app::Base, sources: Vec<Source>, cx: &mut Context<Rosier>) {
         self.put_there(base, sources.into_iter().map(Incoming::There).collect(), None, cx);
         // The viewer does not show the board that is beside the library.
         if base.screen == Screen::Split && !self.stand.apart && self.shelf.unread.is_none() {
@@ -269,7 +264,7 @@ impl crate::boards::Boards {
         base: &mut crate::app::Base,
         all: Vec<Incoming>,
         at: Option<(f32, f32)>,
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) {
         self.have_board(base);
         if let Some(why) = self.shelf.unread {
@@ -346,7 +341,7 @@ impl crate::boards::Boards {
 
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
     /// not take the others with it.
-    pub(crate) fn keep_what_came(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn keep_what_came(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         // More of them may come until all of rosier is gone, and this is asked again then.
         for coming in self.work.coming.clone() {
             self.came(base, &coming, cx);
@@ -355,7 +350,7 @@ impl crate::boards::Boards {
 
     /// Puts what was read on the board it was for, also when another shows now. Returns how
     /// many there were.
-    fn came(&mut self, base: &mut crate::app::Base, coming: &Coming, cx: &mut Context<crate::app::Rosier>) -> usize {
+    fn came(&mut self, base: &mut crate::app::Base, coming: &Coming, cx: &mut Context<Rosier>) -> usize {
         let Coming { on: (id, turn), at, there: (there, picked), read, .. } = coming;
         let (id, turn, at) = (*id, *turn, *at);
         let mut new = std::mem::take(&mut *read.lock().unwrap_or_else(|e| e.into_inner()));
@@ -375,7 +370,7 @@ impl crate::boards::Boards {
         new: Vec<New>,
         at: Option<(f32, f32)>,
         (mut added, picked): (HashSet<u64>, &HashSet<u64>),
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) {
         if self.desk.id == id && (id.is_some() || self.desk.turn == turn) {
             return self.change(

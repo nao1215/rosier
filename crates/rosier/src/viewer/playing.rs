@@ -171,13 +171,13 @@ impl Rosier {
         }
         self.set_focus(ix);
         self.viewer.resume_videos(self.shell.lock.is_locked());
-        self.load_current(ix, cx);
+        self.viewer.opener_of(&mut self.base, ix).load(cx);
         // The others too, not shown since rosier started in the library.
         if self.base.screen == Screen::Split {
-            self.load_waiting_beside(Some(ix), cx);
+            self.viewer.load_waiting_beside(&mut self.base, Some(ix), cx);
         }
         if !compared_or_scenes {
-            self.note_opened(ix);
+            self.viewer.note_opened(&mut self.base, ix);
             self.keep_what_opened();
         }
         cx.notify();

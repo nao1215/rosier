@@ -679,7 +679,7 @@ impl Rosier {
             }
             // Files hidden or shown again on the last list leave it now.
             self.base.lib.marks.settle_hidden();
-            self.panes_leave_out_hidden(cx);
+            self.viewer.panes_leave_out_hidden(&mut self.base, cx);
             self.browser.recompute_shown(&mut self.base);
             // The month was the last list's.
             self.browser.grid.month_shown = (None, None);
@@ -707,7 +707,7 @@ impl Rosier {
         self.base.pictures.tell_memory(&self.base.settings);
         self.take_thumbs(None, cx);
         for ix in 0..self.viewer.panes.len() {
-            self.viewer.fill_strip(&mut self.base, ix, cx);
+            self.viewer.strip_of(&mut self.base, ix).fill(cx);
         }
         self.save_session();
         cx.notify();
@@ -758,7 +758,7 @@ impl crate::browser::Browser {
         &mut self,
         base: &mut crate::app::Base,
         ev: &crate::search::SearchEvent,
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) {
         use crate::query::Query;
         use crate::search::SearchEvent;

@@ -307,7 +307,7 @@ impl Rosier {
         if list {
             self.browser.list(to);
             self.base.lib.marks.settle_hidden();
-            self.panes_leave_out_hidden(cx);
+            self.viewer.panes_leave_out_hidden(&mut self.base, cx);
             self.browser.tiles.deselect();
             self.browser.recompute_shown(&mut self.base);
         }
@@ -413,13 +413,7 @@ impl Browser {
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
-    pub(crate) fn tag_chosen(
-        &mut self,
-        base: &mut crate::app::Base,
-        name: &str,
-        on: bool,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn tag_chosen(&mut self, base: &mut crate::app::Base, name: &str, on: bool, cx: &mut Context<Rosier>) {
         let mut files = self.files_to_tag(&base.lib);
         let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(&base.lib, &base.settings, i)).collect();
         files.extend(raws);
@@ -431,7 +425,7 @@ impl Browser {
         self.tags_changed(base, cx);
     }
 
-    fn tags_changed(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    fn tags_changed(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         if matches!(self.listing.scope, Scope::Tag(_)) {
             self.recompute_keeping_place(base);
         }
@@ -439,7 +433,7 @@ impl Browser {
     }
 
     /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
-    pub(crate) fn pick_tag(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn pick_tag(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<Rosier>) {
         // Another rosier may have deleted it since the list was drawn.
         if base.lib.marks.tags().has(name) {
             let on = base.tag_on_chosen(&self.files_to_tag(&base.lib), name) != Some(true);

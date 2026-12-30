@@ -226,7 +226,7 @@ impl Browser {
 
 impl Browser {
     /// The slider of the tiles' size.
-    fn tile_size_control(&mut self, cx: &mut Context<crate::app::Rosier>) -> gpui::Div {
+    fn tile_size_control(&mut self, cx: &mut Context<Rosier>) -> gpui::Div {
         let range = theme::TILE_MAX - theme::TILE_MIN;
         div()
             .flex()
@@ -249,11 +249,7 @@ impl Browser {
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
     /// and the sort order and tile size on the right. While tiles are chosen it has what is
     /// done to them instead, so nothing above it moves.
-    pub(super) fn render_status(
-        &mut self,
-        base: &mut crate::app::Base,
-        cx: &mut Context<crate::app::Rosier>,
-    ) -> AnyElement {
+    pub(super) fn render_status(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) -> AnyElement {
         let bar = div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()

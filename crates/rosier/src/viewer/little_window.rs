@@ -47,7 +47,7 @@ impl Pip {
                         this.viewer.pip.window = Some(handle);
                         // Panes restored from the session and not shown yet
                         // load now, for picture in picture to show.
-                        this.load_waiting_panes(cx);
+                        this.viewer.load_waiting_panes(&mut this.base, cx);
                         this.viewer.resume_videos(this.shell.lock.is_locked());
                         cx.notify();
                     }

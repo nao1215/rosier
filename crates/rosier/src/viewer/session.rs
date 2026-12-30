@@ -206,24 +206,31 @@ impl Rosier {
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
             self.base.screen = Screen::Split;
-            self.load_waiting_panes(cx);
+            self.viewer.load_waiting_panes(&mut self.base, cx);
         }
     }
+}
 
+impl crate::viewer::Viewer {
     /// Loads what panes restored from the last session show, the first time
     /// the player is on screen.
-    pub(crate) fn load_waiting_panes(&mut self, cx: &mut Context<Self>) {
-        self.load_waiting_beside(None, cx);
+    pub(crate) fn load_waiting_panes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        self.load_waiting_beside(base, None, cx);
     }
 
     /// `load_waiting_panes`, but for pane `loading`, whose file is being read.
-    pub(crate) fn load_waiting_beside(&mut self, loading: Option<usize>, cx: &mut Context<Self>) {
-        for ix in (0..self.viewer.panes.len()).filter(|&ix| Some(ix) != loading) {
-            let p = &self.viewer.panes[ix];
+    pub(crate) fn load_waiting_beside(
+        &mut self,
+        base: &mut crate::app::Base,
+        loading: Option<usize>,
+        cx: &mut Context<Rosier>,
+    ) {
+        for ix in (0..self.panes.len()).filter(|&ix| Some(ix) != loading) {
+            let p = &self.panes[ix];
             if p.screen.frame.is_none() && p.play.video.is_none() && p.notes.error.is_none() && p.current().is_some() {
                 // Opened in private mode or not as it was: one still loading,
                 // back from the last session or from being set aside.
-                self.reload_current(ix, cx);
+                self.opener_of(base, ix).reload(cx);
             }
         }
     }

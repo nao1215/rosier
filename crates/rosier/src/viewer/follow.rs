@@ -230,7 +230,7 @@ impl Viewer {
                 p.video_grew(now);
                 // The scan let go of the loop and the place noted before. In the
                 // library nothing notes them again.
-                this.keep_loop(ix);
+                this.viewer.keep_loop(&mut this.base, ix);
                 this.viewer.panes.note_video_place(&mut this.base, ix, crate::app::now_secs());
             },
         );
@@ -284,34 +284,6 @@ impl Rosier {
         Following { seats, in_order }
     }
 
-    /// Has the panes `following` leave out the files that the search and the filters of their
-    /// lists let through only until more was known of them. The one on screen stays.
-    pub(crate) fn leave_out_unfit(&mut self, following: &Following, cx: &mut Context<Self>) {
-        let unfit = |lib: &Library, p: &Pane, k| p.list().is_some_and(|list| !lib.fits(k, list));
-        self.panes_leave_out(|lib, seat, p, k| following.seats.contains(&seat) && unfit(lib, p, k), cx);
-    }
-
-    /// Takes the files that `goes` picks out of the lists of the panes. The file each is on stays.
-    pub(crate) fn panes_leave_out(
-        &mut self,
-        goes: impl Fn(&Library, Seat, &Pane, EntryIx) -> bool,
-        cx: &mut Context<Self>,
-    ) {
-        let lib = &self.base.lib;
-        let left = self.viewer.relist(lib, |seat, p| {
-            let gone = |&k: &EntryIx| p.current() != Some(k) && goes(lib, seat, p, k);
-            let gone: HashSet<EntryIx> = p.items.iter().copied().filter(gone).collect();
-            if !gone.is_empty() {
-                let before = p.list_mut().queue_mut().retain(|i| !gone.contains(&i));
-                p.list_mut().go_to(before);
-            }
-            !gone.is_empty()
-        });
-        for (ix, pair) in left {
-            self.pair_again(ix, pair, cx);
-        }
-    }
-
     /// Has the panes that went through their lists take in the files new to them. What each
     /// shows stays.
     pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
@@ -335,8 +307,8 @@ impl Rosier {
                 p.list_mut().queue_mut().swap(|k| to.get(&k).copied());
             }
             match seat {
-                Seat::Shown(ix) if swapped => self.reload_current(ix, cx),
-                Seat::Shown(ix) => _ = self.pair_again(ix, pair, cx),
+                Seat::Shown(ix) if swapped => self.viewer.opener_of(&mut self.base, ix).reload(cx),
+                Seat::Shown(ix) => _ = self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx),
                 Seat::Aside(_) => {}
             }
         }
@@ -350,17 +322,17 @@ impl Rosier {
             moved || p.items.len() != files
         });
         for (ix, pair) in grown {
-            if self.pair_again(ix, pair, cx) {
+            if self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx) {
                 continue;
             }
             if !self.viewer.panes[ix].pages(&self.base.lib).starts_a_view() {
-                self.reload_current(ix, cx);
+                self.viewer.opener_of(&mut self.base, ix).reload(cx);
                 continue;
             }
             if self.viewer.panes.in_column(&self.base.lib, ix) {
-                self.viewer.fill_strip(&mut self.base, ix, cx);
+                self.viewer.strip_of(&mut self.base, ix).fill(cx);
             } else if self.viewer.panes[ix].screen.shown.is_some() {
-                self.viewer.prefetch(&mut self.base, ix, cx);
+                self.viewer.stepper_of(&mut self.base, ix).prefetch(cx);
             }
         }
     }
@@ -382,8 +354,8 @@ impl Rosier {
             p.list_mut().queue_mut().order_as(&list)
         });
         for (ix, pair) in moved {
-            if !self.pair_again(ix, pair, cx) {
-                self.viewer.prefetch(&mut self.base, ix, cx);
+            if !self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx) {
+                self.viewer.stepper_of(&mut self.base, ix).prefetch(cx);
             }
         }
     }
@@ -428,7 +400,7 @@ impl Rosier {
         let found = self.base.ingest.some_ready(&self.base.lib);
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
-            self.follow_in_pane(ix, &old, was, cx);
+            self.viewer.follow_in_pane(&mut self.base, ix, &old, was, cx);
         }
         self.browser.leave_gone_folder(&mut self.base);
         self.leave_gone_tag(cx);
@@ -459,31 +431,74 @@ impl Rosier {
         self.open_ready(cx);
         cx.notify();
     }
+}
+
+impl Viewer {
+    /// Has the panes `following` leave out the files that the search and the filters of their
+    /// lists let through only until more was known of them. The one on screen stays.
+    pub(crate) fn leave_out_unfit(
+        &mut self,
+        base: &mut crate::app::Base,
+        following: &Following,
+        cx: &mut Context<Rosier>,
+    ) {
+        let unfit = |lib: &Library, p: &Pane, k| p.list().is_some_and(|list| !lib.fits(k, list));
+        self.panes_leave_out(base, |lib, seat, p, k| following.seats.contains(&seat) && unfit(lib, p, k), cx);
+    }
+
+    /// Takes the files that `goes` picks out of the lists of the panes. The file each is on stays.
+    pub(crate) fn panes_leave_out(
+        &mut self,
+        base: &mut crate::app::Base,
+        goes: impl Fn(&Library, Seat, &Pane, EntryIx) -> bool,
+        cx: &mut Context<Rosier>,
+    ) {
+        let lib = &base.lib;
+        let left = self.relist(lib, |seat, p| {
+            let gone = |&k: &EntryIx| p.current() != Some(k) && goes(lib, seat, p, k);
+            let gone: HashSet<EntryIx> = p.items.iter().copied().filter(gone).collect();
+            if !gone.is_empty() {
+                let before = p.list_mut().queue_mut().retain(|i| !gone.contains(&i));
+                p.list_mut().go_to(before);
+            }
+            !gone.is_empty()
+        });
+        for (ix, pair) in left {
+            self.opener_of(base, ix).pair_again(pair, cx);
+        }
+    }
 
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
-    fn follow_in_pane(&mut self, ix: usize, old: &Before, was: PaneBefore, cx: &mut Context<Self>) {
+    fn follow_in_pane(
+        &mut self,
+        base: &mut crate::app::Base,
+        ix: usize,
+        old: &Before,
+        was: PaneBefore,
+        cx: &mut Context<Rosier>,
+    ) {
         let PaneBefore { wanted, current, kept, next, random, unshuffled, pair } = was;
-        let shown = self.viewer.panes[ix].screen.shown.and_then(|i| old.get(i)).cloned();
+        let shown = self.panes[ix].screen.shown.and_then(|i| old.get(i)).cloned();
         // Given at the start, it was shown before anything was known of its folder.
         let given = wanted.as_ref().is_some_and(|e| !crate::library::kept(e.id));
-        self.viewer.panes[ix].clear_ready(cx);
+        self.panes[ix].clear_ready(cx);
         // The files shuffle went through, by their new places.
-        let p = &self.viewer.panes[ix];
+        let p = &self.panes[ix];
         let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
-        let ways = ways.filter_map(|i| Some((i, self.base.lib.moved(old, i)?))).collect();
+        let ways = ways.filter_map(|i| Some((i, base.lib.moved(old, i)?))).collect();
         let book_was = p.reading.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
-        self.viewer.panes[ix].follow(&old.replaced(&self.base.lib));
-        let moved = self.viewer.refresh_pane_items(&self.base.lib, ix, current, next, kept, &ways);
+        self.panes[ix].follow(&old.replaced(&base.lib));
+        let moved = self.refresh_pane_items(&base.lib, ix, current, next, kept, &ways);
         if let Some(order) = &random {
             // The order made stays, the files new to the folder at its
             // end; shuffle off goes back to the folder's order now.
-            self.viewer.panes[ix].list_mut().queue_mut().keep_order(order);
+            self.panes[ix].list_mut().queue_mut().keep_order(order);
         }
         if let Some(order) = unshuffled {
-            self.viewer.panes[ix].list_mut().queue_mut().set_unshuffled(order);
+            self.panes[ix].list_mut().queue_mut().set_unshuffled(order);
         }
-        let p = &mut self.viewer.panes[ix];
+        let p = &mut self.panes[ix];
         // Its last file went (the other panes may still show theirs):
         // the pane is empty, not left on that file's picture.
         if p.source.is_some() && p.items.is_empty() {
@@ -493,30 +508,30 @@ impl Rosier {
         // Replaced since the last session, the video plays from where the old one was left.
         let of =
             |e: &Entry, path: &Path| e.path == path && p.play.video_of.as_ref().is_some_and(|was| !was.same_version(e));
-        let now = p.current().and_then(|i| self.base.lib.entries().get(i));
-        if let Some(file) = self.viewer.came_back.files.get(&p.place)
+        let now = p.current().and_then(|i| base.lib.entries().get(i));
+        if let Some(file) = self.came_back.files.get(&p.place)
             && now.is_some_and(|e| of(e, file))
         {
-            let p = &mut self.viewer.panes[ix];
+            let p = &mut self.panes[ix];
             p.reading_mut().forget_place();
             p.screen_mut().forget_shown();
-            self.load_current(ix, cx);
+            self.opener_of(base, ix).load(cx);
             return;
         }
-        let p = &mut self.viewer.panes[ix];
+        let p = &mut self.panes[ix];
         // Renamed, the file that plays has its place kept under its
         // new name.
-        if let Some(now) = p.current().and_then(|i| self.base.lib.entries().get(i)) {
+        if let Some(now) = p.current().and_then(|i| base.lib.entries().get(i)) {
             p.play_mut().video_is_of(now);
         }
-        self.viewer.follow_a_growing_file(&self.base.lib, ix, cx);
-        self.viewer.drop_rewritten_pages(&self.base.lib, ix, old, cx);
-        let p = &mut self.viewer.panes[ix];
+        self.follow_a_growing_file(&base.lib, ix, cx);
+        self.drop_rewritten_pages(&base.lib, ix, old, cx);
+        let p = &mut self.panes[ix];
         // The picture shown was written over (another size or time): the
         // new one shows. Not a video, which a recorder may still be
         // writing to: it would start over at every rescan.
         let rewritten = shown.zip(p.screen.shown).is_some_and(|(was, i)| {
-            let now = &self.base.lib.entries()[i];
+            let now = &base.lib.entries()[i];
             now.kind != Kind::Video && !now.same_version(&was)
         });
         // The file shown went: show what took its place. Otherwise the
@@ -527,39 +542,38 @@ impl Rosier {
         // One renamed as it was opened, too.
         let repaired = p.notes.error.is_some()
             && wanted.zip(p.current()).is_some_and(|(was, i)| {
-                let now = &self.base.lib.entries()[i];
+                let now = &base.lib.entries()[i];
                 if now.path == was.path { !now.same_version(&was) } else { now.id == was.id }
             });
         // The open book was written over: its pages are listed anew, and it
         // stays at the page it was on if there still is one.
         let book_again = p.reading.book.as_ref().zip(book_was).is_some_and(|(b, was)| {
-            let now = &self.base.lib.entries()[b.entry];
+            let now = &base.lib.entries()[b.entry];
             now.path == was.path && !now.same_version(&was)
         });
         if book_again {
-            self.viewer.open_book_again(&self.base.lib, ix, cx);
+            self.open_book_again(&base.lib, ix, cx);
         }
         // The second of two side by side went, moved or was written over.
-        let pair_changed = pair.is_some() && self.viewer.panes[ix].pages(&self.base.lib).pair_versions() != pair;
-        let as_pages = given && self.viewer.panes[ix].pages(&self.base.lib).reads_as_pages_after_all();
-        let p = &mut self.viewer.panes[ix];
+        let pair_changed = pair.is_some() && self.panes[ix].pages(&base.lib).pair_versions() != pair;
+        let as_pages = given && self.panes[ix].pages(&base.lib).reads_as_pages_after_all();
+        let p = &mut self.panes[ix];
         if moved {
             // One the user is shown now, in the mode it is now.
             p.screen_mut().forget_shown();
-            self.load_current(ix, cx);
+            self.opener_of(base, ix).load(cx);
         } else if book_again || repaired || pair_changed || as_pages || (rewritten && p.screen.shown == p.current()) {
-            self.reload_current(ix, cx);
-        } else if self.viewer.panes[ix].screen.shown.is_some() {
-            self.viewer.prefetch(&mut self.base, ix, cx);
+            self.opener_of(base, ix).reload(cx);
+        } else if self.panes[ix].screen.shown.is_some() {
+            self.stepper_of(base, ix).prefetch(cx);
         }
         // Pages skipped, or shown again, in another rosier.
-        if self.viewer.panes[ix].reading.book.is_some() && !self.viewer.panes[ix].pages(&self.base.lib).is_cut_as_set()
-        {
-            self.cut_again_in_place(ix, cx);
+        if self.panes[ix].reading.book.is_some() && !self.panes[ix].pages(&base.lib).is_cut_as_set() {
+            self.reader_of(base, ix).cut_again_in_place(cx);
         }
         // Those that could not be read are tried again too.
-        if self.viewer.panes.in_column(&self.base.lib, ix) {
-            self.viewer.fill_strip(&mut self.base, ix, cx);
+        if self.panes.in_column(&base.lib, ix) {
+            self.strip_of(base, ix).fill(cx);
         }
     }
 }

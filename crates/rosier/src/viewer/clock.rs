@@ -57,9 +57,9 @@ impl crate::viewer::Viewer {
                 if since.elapsed() >= FULL_KEPT {
                     for ix in 0..self.panes.len() {
                         if self.panes.get(ix).is_some_and(|p| p.reading.reads_pages()) {
-                            self.prefetch_spread(base, ix, cx);
+                            self.reader_of(base, ix).prefetch_spread(cx);
                         } else {
-                            self.prefetch(base, ix, cx);
+                            self.stepper_of(base, ix).prefetch(cx);
                         }
                     }
                 }
@@ -141,18 +141,17 @@ impl Rosier {
             }
         }
     }
+}
 
+impl crate::viewer::Viewer {
     /// Goes on in the slideshows whose picture had its time. That of a picture still loading
     /// starts when it shows.
-    pub(crate) fn move_slides_on(&mut self, cx: &mut Context<Self>) {
-        let due: Vec<usize> = (0..self.viewer.panes.len())
-            .filter(|&i| {
-                self.viewer.panes[i].slide_due()
-                    && self.viewer.panes.pages(&self.base.lib, i).is_some_and(|p| p.mark_ready())
-            })
+    pub(crate) fn move_slides_on(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let due: Vec<usize> = (0..self.panes.len())
+            .filter(|&i| self.panes[i].slide_due() && self.panes.pages(&base.lib, i).is_some_and(|p| p.mark_ready()))
             .collect();
         for i in due {
-            self.advance(i, Step::AUTO, cx);
+            self.stepper_of(base, i).advance(Step::AUTO, cx);
         }
     }
 }

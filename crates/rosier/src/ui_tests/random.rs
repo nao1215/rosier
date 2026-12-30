@@ -730,12 +730,12 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     match rng.below(105) {
         96 | 97 => tag_step(h, rng),
         99 | 100 => {
-            h.update(|r, cx| r.toggle_bookmark(r.viewer.panes.focused(), cx));
+            h.update(|r, cx| r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_bookmark(cx));
             "bookmark".into()
         }
         101 | 102 => {
             let page = rng.below(5);
-            h.update(|r, cx| r.toggle_skip(r.viewer.panes.focused(), page, cx));
+            h.update(|r, cx| r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_skip(page, cx));
             format!("page {page} skipped or not")
         }
         103 | 104 => {
@@ -985,7 +985,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let layout = rosier_media::book::Layout { spread: layout.0, vertical: layout.1, ..Default::default() };
             h.update(|r, cx| {
                 if r.viewer.panes[r.viewer.panes.focused()].current().is_some() {
-                    r.set_layout(r.viewer.panes.focused(), Some(layout), cx);
+                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).set_layout(Some(layout), cx);
                 }
             });
             format!("{layout:?}")
@@ -1055,18 +1055,24 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         62 | 63 => {
             // The margins of one book, or of all.
             let one = rng.below(2) == 0;
-            h.update(|r, cx| if one { r.crop_book(r.viewer.panes.focused(), cx) } else { r.toggle_crop(cx) });
+            h.update(|r, cx| {
+                if one {
+                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).crop(cx);
+                } else {
+                    r.viewer.toggle_crop(&mut r.base, cx);
+                }
+            });
             format!("margins of {}", if one { "one" } else { "all" })
         }
         19 => {
-            h.update(|r, cx| r.toggle_split_wide(cx));
+            h.update(|r, cx| r.viewer.toggle_split_wide(&mut r.base, cx));
             "split wide".into()
         }
         20 => {
             let page = rng.below(5);
             h.update(|r, cx| {
                 if r.base.screen == Screen::Split && r.viewer.panes[r.viewer.panes.focused()].reading.book.is_some() {
-                    r.go_to_page(r.viewer.panes.focused(), page, cx);
+                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_page(page, cx);
                 }
             });
             format!("page {page}")
@@ -1161,7 +1167,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             format!("magnifier on {pane}{}", if kept_up { ", kept up" } else { "" })
         }
         32 => {
-            h.update(|r, cx| r.cycle_play_order(r.viewer.panes.focused(), cx));
+            h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).cycle_play_order(cx));
             "play order".into()
         }
         33 => {
@@ -1169,7 +1175,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             "a-b".into()
         }
         34 => {
-            h.update(|r, cx| r.viewer.cycle_sphere(&mut r.base, r.viewer.panes.focused(), cx));
+            h.update(|r, cx| r.viewer.sight_of(&mut r.base, r.viewer.panes.focused()).cycle_sphere(cx));
             "around".into()
         }
         35 | 36 => {
@@ -1245,7 +1251,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (end, at) = (rng.below(2) == 0, rng.below(11) as f64 / 10.0);
             h.update(|r, cx| {
                 r.viewer.drag_ab(&mut r.base, r.viewer.panes.focused(), end, at, cx);
-                r.ab_dropped(r.viewer.panes.focused(), cx);
+                r.viewer.ab_dropped(&mut r.base, r.viewer.panes.focused(), cx);
             });
             format!("{} to {at}", if end { "B" } else { "A" })
         }
@@ -1300,7 +1306,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let own =
                     r.viewer.panes[r.viewer.panes.focused()].reading.book.as_ref().map_or(0, |b| b.own_pages().len());
                 if page < own {
-                    r.toggle_skip(r.viewer.panes.focused(), page, cx);
+                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).toggle_skip(page, cx);
                 }
             });
             format!("skip page {page}")
@@ -1367,7 +1373,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             for _ in 0..n {
                 let before = h.read(at);
                 let of_a_series = h.read(|r| in_a_series(r, r.viewer.panes.focused()));
-                h.update(|r, cx| r.step_by_hand(r.viewer.panes.focused(), 1, cx));
+                h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).by_hand(1, cx));
                 hold(h);
                 wait(h, fast);
                 if !h.read(fit) {
@@ -1395,7 +1401,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             }
             way.push((None, 0));
             for _ in 0..went {
-                h.update(|r, cx| r.step_by_hand(r.viewer.panes.focused(), -1, cx));
+                h.update(|r, cx| r.viewer.stepper_of(&mut r.base, r.viewer.panes.focused()).by_hand(-1, cx));
                 hold(h);
                 wait(h, fast);
                 way.push(h.read(at));
@@ -1413,7 +1419,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                     .as_ref()
                     .is_some_and(|b| page < b.own_pages().len());
                 if r.base.screen == Screen::Split && there {
-                    r.go_to_strip_page(r.viewer.panes.focused(), page, cx);
+                    r.viewer.reader_of(&mut r.base, r.viewer.panes.focused()).go_to_place(page, cx);
                 }
             });
             format!("page {page} in the filmstrip")

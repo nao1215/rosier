@@ -253,11 +253,11 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
-    h.update(|r, cx| r.set_layout(1, Some(single), cx));
-    h.update(|r, cx| r.toggle_split_wide(cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 1).set_layout(Some(single), cx));
+    h.update(|r, cx| r.viewer.toggle_split_wide(&mut r.base, cx));
     for page in 0..4 {
         h.update(|r, cx| {
-            r.go_to_page(1, page, cx);
+            r.viewer.reader_of(&mut r.base, 1).go_to_page(page, cx);
             r.set_focus(0);
         });
         h.keys("1 2");
@@ -343,7 +343,7 @@ fn the_next_favorite_opens_at_its_own_page(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().filter(|b| b.entry == a).map(|_| ())).is_some());
     h.update(|r, cx| {
-        r.go_to_page(0, 4, cx);
+        r.viewer.reader_of(&mut r.base, 0).go_to_page(4, cx);
         r.set_focus(1);
         r.set_split(1, cx);
         r.toggle_favorite(a, cx);
@@ -411,7 +411,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
         // Neither mpv nor the library has read the length yet.
         r.viewer.panes[0].state_mut().play.video = None;
         r.viewer.panes[0].state_mut().play.time = (0.0, 0.0);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
         r.base.lib.loop_of(i)
     });
     assert_eq!(kept, Some((0.0, 0.7)));
@@ -516,16 +516,16 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
     let skipped = |c: &rusqlite::Connection| {
         crate::db::shifts(c).unwrap().get(&book).map_or_default(|s| s.skipped.iter().copied().collect::<Vec<_>>())
     };
-    h.update(|r, cx| r.toggle_skip(0, 1, cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_skip(1, cx));
     assert_eq!(saved(&mut h, skipped), [1]);
     saved(&mut h, |c| {
         let mut other = crate::db::shifts(c).unwrap()[&book].clone();
         other.skipped.insert(4);
         crate::db::set_shift(c, &book, &other).unwrap();
     });
-    h.update(|r, cx| r.toggle_skip(0, 2, cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_skip(2, cx));
     assert_eq!(saved(&mut h, skipped), [1, 2, 4]);
-    h.update(|r, cx| r.toggle_skip(0, 1, cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_skip(1, cx));
     assert_eq!(saved(&mut h, skipped), [2, 4], "one back here stays back");
 }
 
@@ -537,7 +537,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| {
         r.set_focus(1);
-        r.set_layout(1, Some(spread), cx);
+        r.viewer.reader_of(&mut r.base, 1).set_layout(Some(spread), cx);
     });
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));
     let audio = h.read(|r| {
@@ -556,7 +556,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     let mut orders = 0;
     while orders < 2 {
         let before = h.read(|r| r.viewer.panes[1].shuffled());
-        h.update(|r, cx| r.cycle_play_order(1, cx));
+        h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 1).cycle_play_order(cx));
         orders += usize::from(h.read(|r| r.viewer.panes[1].shuffled()) != before);
         h.settle();
         assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));
@@ -567,10 +567,10 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     // Set in the pane beside it with the settings in sync too.
     h.update(|r, cx| {
         r.viewer.panes.set_sync_settings(true);
-        r.share_settings(cx);
+        r.viewer.share_settings(&mut r.base, cx);
         r.viewer.panes[0].state_mut().list.order = if !was { PlayOrder::Shuffle } else { PlayOrder::Loop };
         r.set_focus(0);
-        r.share_settings(cx);
+        r.viewer.share_settings(&mut r.base, cx);
     });
     h.settle();
     assert!(ticked(&mut h, |r| at(r).is_some() && !r.viewer.panes[1].play.tracks.is_empty()));
@@ -668,7 +668,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         assert!(ticked(&mut h, |r| r.viewer.panes[0].play.time.1 > 0.0));
         h.update(|r, _| {
             r.viewer.panes[0].state_mut().play.ab = Some((5.0, 15.0));
-            r.keep_loop(0);
+            r.viewer.keep_loop(&mut r.base, 0);
         });
         let mut now = whole.clone();
         if !same {
@@ -685,7 +685,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
         h.update(|r, cx| r.tick(cx));
         assert_eq!(h.read(|r| r.base.lib.resume_at(i).is_some()), same, "same: {same}");
         assert_eq!(h.read(|r| r.base.lib.loop_of(i)).is_some(), same, "same: {same}");
-        h.update(|r, _| r.keep_loop(0));
+        h.update(|r, _| r.viewer.keep_loop(&mut r.base, 0));
         assert_eq!(h.read(|r| r.base.lib.loop_of(i)).is_some(), same, "same: {same}");
     }
 }
@@ -725,7 +725,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let pages = |r: &Rosier| r.viewer.panes[0].reading.book.as_ref().map(|b| b.len());
     assert!(h.wait_for(|r| pages(r)).is_some());
-    h.update(|r, cx| r.toggle_skip(0, 2, cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).toggle_skip(2, cx));
     assert_eq!(h.read(pages), Some(3));
     let book = h.read(|r| r.base.lib.entries()[i].path.clone());
     saved(&mut h, |c| {

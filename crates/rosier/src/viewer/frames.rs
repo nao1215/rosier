@@ -78,7 +78,7 @@ impl Rosier {
                 // Named like a VR video, and in the shape of one: this frame
                 // is flat still, and the next comes looked around in.
                 if pane.look_around_as_named() {
-                    self.viewer.apply_sphere(&mut self.base, ix, cx);
+                    self.viewer.sight_of(&mut self.base, ix).apply_sphere(cx);
                     return true;
                 }
                 // The frame before not drawn yet (no window drawing these
@@ -130,13 +130,23 @@ impl Rosier {
                     self.base.saver.note((id, w));
                 }
                 // Not a step by hand: in order, the last one stays at its end.
-                self.advance(ix, Step::AUTO, cx);
+                self.viewer.stepper_of(&mut self.base, ix).advance(Step::AUTO, cx);
                 false
             }
             Msg::Failed => {
                 match pane.current().and_then(|i| self.base.lib.path(i)).map(PathBuf::from) {
-                    Some(path) if self.load_failed(ix, &path, crate::viewer::Failure::of(&path), cx) => return false,
-                    Some(_) if nothing_shown && self.leave_scene_out(ix, cx) => return false,
+                    Some(path)
+                        if self.viewer.opener_of(&mut self.base, ix).failed(
+                            &path,
+                            crate::viewer::Failure::of(&path),
+                            cx,
+                        ) =>
+                    {
+                        return false;
+                    }
+                    Some(_) if nothing_shown && self.viewer.stepper_of(&mut self.base, ix).leave_scene_out(cx) => {
+                        return false;
+                    }
                     // It says why.
                     Some(_) => {}
                     None => {

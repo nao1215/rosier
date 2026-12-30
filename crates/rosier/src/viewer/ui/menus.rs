@@ -121,12 +121,12 @@ impl crate::viewer::books::Books {
                         .child(icon(Icon::Close, 14.0, theme::text_dim()))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.remove_bookmark(ix, page, cx);
+                            this.viewer.reader_of(&mut this.base, ix).remove_bookmark(page, cx);
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.viewer.controls.close_menu();
-                    this.go_to_orig_page(ix, page, cx);
+                    this.viewer.reader_of(&mut this.base, ix).go_to_orig_page(page, cx);
                 }))
                 .into_any_element()
         });
@@ -253,7 +253,7 @@ pub(crate) fn fit_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Cont
             drawn_menu_row(format!("fit-{ix}-{}", f.key()).into(), ic, label, f == current)
                 // 0 goes to actual size and back.
                 .when(f == pane::Fit::Actual, |d| d.child(crate::ui::keycap("0")))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_fit(ix, f, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.viewer.sight_of(&mut this.base, ix).set_fit(f, cx)))
         }))
         .children(viewer.sharp_row(&base.settings, ix, cx))
         .child(viewer.turn_rows(&base.lib, ix, cx))
@@ -306,7 +306,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
             move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.shift_pages(ix, cx);
+                this.viewer.reader_of(&mut this.base, ix).shift_pages(cx);
             },
         ))
     });
@@ -321,7 +321,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.crop_book(ix, cx);
+            this.viewer.reader_of(&mut this.base, ix).crop(cx);
         }))
     });
     // A book's wide pages as their two halves, in every book: not in
@@ -330,14 +330,14 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
         drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", viewer.books.split_wide)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.toggle_split_wide(cx);
+                this.viewer.toggle_split_wide(&mut this.base, cx);
             }))
     });
     menu_panel(PaneMenu::Book, ix, 220.0, cx)
         .children(rows.into_iter().map(|(ic, key, on, layout)| {
             drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.set_layout(ix, layout, cx);
+                this.viewer.reader_of(&mut this.base, ix).set_layout(layout, cx);
             }))
         }))
         .children(crop)
@@ -415,7 +415,7 @@ pub(crate) fn contents_menu_el(
             .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.viewer.controls.close_menu();
-                this.go_to_orig_page(ix, page, cx);
+                this.viewer.reader_of(&mut this.base, ix).go_to_orig_page(page, cx);
             }))
     });
     let list = div()
@@ -455,7 +455,7 @@ pub(crate) fn page_menu_el(
         .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.viewer.controls.close_menu();
-            this.toggle_skip(ix, page, cx);
+            this.viewer.reader_of(&mut this.base, ix).toggle_skip(page, cx);
         }));
     menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
 }

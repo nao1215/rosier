@@ -257,7 +257,7 @@ fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
     let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
-    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(column), cx));
     let rows = |h: &mut Harness| {
         let idle = |r: &Rosier| {
             (r.base.test_strip_requests > 0 && r.viewer.panes[0].reading.column.loading.is_empty()).then_some(())
@@ -316,7 +316,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
     wheel(&mut h, strip, -1.0, Modifiers::none());
     assert_eq!(state(&mut h), (first + 1, false), "over the filmstrip");
     // A column of pages scrolls.
-    h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(COLUMN), cx));
     assert!(!h.read(|r| r.viewer.wheel_zooms(&r.base.lib, &r.base.settings, 0)));
     session_text(&mut h);
     let mut h = h.restart(cx);
@@ -722,7 +722,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         (s.video_tiles, s.background) = (crate::prefs::TileMotion::All, crate::prefs::Background::Mist);
         s.first_book.rtl ^= true;
         r.base.window.choose_scheme(Some(true));
-        r.toggle_crop(cx);
+        r.viewer.toggle_crop(&mut r.base, cx);
         r.base.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();

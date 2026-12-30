@@ -205,7 +205,7 @@ impl crate::app::Base {
             }
             again.read()
         };
-        jobs::run(cx, gate.hold(read), move |this: &mut crate::app::Rosier, read, cx| {
+        jobs::run(cx, gate.hold(read), move |this: &mut Rosier, read, cx| {
             this.base.ingest.end_read();
             match read {
                 Ok(mut back) => {

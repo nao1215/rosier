@@ -247,7 +247,7 @@ impl Base {
     }
 }
 
-impl Viewer {
+impl crate::viewer::Viewer {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
@@ -459,9 +459,9 @@ impl Rosier {
     pub(crate) fn show_panes(&mut self, cx: &mut Context<Self>) {
         self.viewer.count_slides_anew(&mut self.base);
         self.base.screen = Screen::Split;
-        self.load_waiting_panes(cx);
+        self.viewer.load_waiting_panes(&mut self.base, cx);
         // One zoomed in may have let go of its full size.
-        (0..self.viewer.panes.len()).for_each(|ix| self.viewer.update_detail(&mut self.base, ix, cx));
+        (0..self.viewer.panes.len()).for_each(|ix| self.viewer.sight_of(&mut self.base, ix).update_detail(cx));
         self.viewer.resume_videos(self.shell.lock.is_locked());
         cx.notify();
     }

@@ -61,7 +61,7 @@ pub(crate) fn follow_drag(
                 moved(this, ev.position, cx);
             } else {
                 this.viewer.controls.let_go_of_slider();
-                this.settle_scenes(cx);
+                this.viewer.settle_scenes(&mut this.base, cx);
                 release(this, cx);
             }
             cx.notify();
@@ -76,7 +76,7 @@ pub(crate) fn follow_drag(
                         on_move(this, ev.position, cx);
                     }
                     this.viewer.controls.let_go_of_slider();
-                    this.settle_scenes(cx);
+                    this.viewer.settle_scenes(&mut this.base, cx);
                     on_release(this, cx);
                     cx.notify();
                 }

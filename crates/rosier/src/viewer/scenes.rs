@@ -4,6 +4,7 @@
 //! scene plays.
 
 use crate::entries::EntryIx;
+use crate::viewer::jobs_on_a_pane::Stepper;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -97,87 +98,6 @@ impl crate::viewer::Viewer {
 }
 
 impl Rosier {
-    /// Goes to scene `k` of pane `ix`, `pos` into its video or to its start.
-    pub(super) fn go_scene(&mut self, ix: usize, k: usize, pos: Option<f64>, cx: &mut Context<Self>) {
-        let pane = &mut self.viewer.panes[ix];
-        let Some(playing) = pane.play_mut().reel_mut() else { return };
-        playing.go(k, pos);
-        let item = playing.reel.scene().item;
-        if let Some(pos) = place_of(pane, &self.base.lib, item) {
-            pane.list_mut().go_to(pos);
-        }
-        pane.screen_mut().forget_shown();
-        self.load_current(ix, cx);
-    }
-
-    /// Leaves out the scene of pane `ix`, of which nothing showed, and plays the next.
-    /// Returns false when it was the last.
-    pub(crate) fn leave_scene_out(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(mut playing) = self.viewer.panes[ix].play_mut().take_reel() else { return false };
-        if !playing.reel.leave_out() {
-            // Its list is not what was asked for. The slideshow would play it.
-            self.viewer.panes[ix].play_mut().stop_slideshow();
-            return false;
-        }
-        let k = playing.reel.at();
-        self.viewer.panes[ix].play_mut().play_scenes(Some(playing));
-        self.go_scene(ix, k, None, cx);
-        true
-    }
-
-    /// Goes `delta` scenes on in pane `ix`. Back from well into one is to its start.
-    ///
-    /// Past either end it goes round. By itself, it stops after the last if the
-    /// pane plays in order.
-    pub(super) fn step_scene(&mut self, ix: usize, step: Step, cx: &mut Context<Self>) {
-        let Step { delta, auto } = step;
-        let pane = &mut self.viewer.panes[ix];
-        keep_scenes(pane, &self.base.lib, true);
-        let Some(playing) = &pane.play.reel else { return };
-        // Over while the seek bar was held in another one, or before that was opened.
-        if let Some(secs) = playing.sought.filter(|_| auto) {
-            let (k, pos) = playing.reel.find(secs);
-            return self.go_scene(ix, k, Some(pos), cx);
-        }
-        let (at, n) = (playing.reel.at() as isize, playing.reel.len() as isize);
-        let into = pane.play.time.0 - playing.reel.scene().from;
-        if !auto && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
-            return self.go_scene(ix, at as usize, None, cx);
-        }
-        let round = !(0..n).contains(&(at + delta));
-        if round && auto && pane.order == PlayOrder::InOrder && !playing.over {
-            if let Some(playing) = pane.play_mut().reel_mut() {
-                playing.end();
-            }
-            pane.play_mut().open_paused(true);
-            pane.screen_mut().forget_shown();
-            return self.load_current(ix, cx);
-        }
-        self.go_scene(ix, (at + delta).rem_euclid(n) as usize, None, cx);
-        if round && !auto && n > 1 {
-            self.viewer.note(ix, Some(delta > 0), cx);
-        }
-    }
-
-    /// Goes where the seek bar was left in another scene. While it is held only the
-    /// frame there shows, as each scene passed over would be opened.
-    pub(crate) fn settle_scenes(&mut self, cx: &mut Context<Self>) {
-        for ix in 0..self.viewer.panes.len() {
-            if self.viewer.controls.slider == Some(Slider::Seek(ix)) {
-                continue;
-            }
-            let pane = &mut self.viewer.panes[ix];
-            let Some(playing) = pane.play_mut().reel_mut() else { continue };
-            let Some(secs) = playing.sought else { continue };
-            let (k, pos) = playing.reel.find(secs);
-            if k != playing.reel.at() {
-                self.go_scene(ix, k, Some(pos), cx);
-            } else if playing.from.is_none() {
-                pane.seek_to(secs);
-            }
-        }
-    }
-
     /// Leaves the scenes of pane `ix` for the video of the one that plays, which goes
     /// on from there with the rest of its folder.
     pub(crate) fn leave_scenes(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -193,5 +113,90 @@ impl Rosier {
         let place = BackAt { path, at, ab, ab_off, tracks, scroll: 0.0, end_seen: false, sent_back: false };
         pane.reading_mut().come_back_to(of_it.then_some(place));
         self.play_with_folder(ix, i, cx);
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Goes where the seek bar was left in another scene. While it is held only the
+    /// frame there shows, as each scene passed over would be opened.
+    pub(crate) fn settle_scenes(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        for ix in 0..self.panes.len() {
+            if self.controls.slider == Some(Slider::Seek(ix)) {
+                continue;
+            }
+            let pane = &mut self.panes[ix];
+            let Some(playing) = pane.play_mut().reel_mut() else { continue };
+            let Some(secs) = playing.sought else { continue };
+            let (k, pos) = playing.reel.find(secs);
+            if k != playing.reel.at() {
+                self.stepper_of(base, ix).go_scene(k, Some(pos), cx);
+            } else if playing.from.is_none() {
+                pane.seek_to(secs);
+            }
+        }
+    }
+}
+
+impl Stepper<'_> {
+    /// Goes to scene `k` of the pane, `pos` into its video or to its start.
+    pub(super) fn go_scene(&mut self, k: usize, pos: Option<f64>, cx: &mut Context<Rosier>) {
+        let pane = &mut self.viewer.panes[self.ix];
+        let Some(playing) = pane.play_mut().reel_mut() else { return };
+        playing.go(k, pos);
+        let item = playing.reel.scene().item;
+        if let Some(pos) = place_of(pane, &self.base.lib, item) {
+            pane.list_mut().go_to(pos);
+        }
+        pane.screen_mut().forget_shown();
+        self.viewer.opener_of(self.base, self.ix).load(cx);
+    }
+
+    /// Leaves out the scene of the pane, of which nothing showed, and plays the next.
+    /// Returns false when it was the last.
+    pub(crate) fn leave_scene_out(&mut self, cx: &mut Context<Rosier>) -> bool {
+        let Some(mut playing) = self.viewer.panes[self.ix].play_mut().take_reel() else { return false };
+        if !playing.reel.leave_out() {
+            // Its list is not what was asked for. The slideshow would play it.
+            self.pane().play_mut().stop_slideshow();
+            return false;
+        }
+        let k = playing.reel.at();
+        self.pane().play_mut().play_scenes(Some(playing));
+        self.go_scene(k, None, cx);
+        true
+    }
+
+    /// Goes `delta` scenes on in the pane. Back from well into one is to its start.
+    ///
+    /// Past either end it goes round. By itself, it stops after the last if the
+    /// pane plays in order.
+    pub(super) fn step_scene(&mut self, step: Step, cx: &mut Context<Rosier>) {
+        let Step { delta, auto } = step;
+        let pane = &mut self.viewer.panes[self.ix];
+        keep_scenes(pane, &self.base.lib, true);
+        let Some(playing) = &pane.play.reel else { return };
+        // Over while the seek bar was held in another one, or before that was opened.
+        if let Some(secs) = playing.sought.filter(|_| auto) {
+            let (k, pos) = playing.reel.find(secs);
+            return self.go_scene(k, Some(pos), cx);
+        }
+        let (at, n) = (playing.reel.at() as isize, playing.reel.len() as isize);
+        let into = pane.play.time.0 - playing.reel.scene().from;
+        if !auto && delta < 0 && playing.from.is_none() && into > INTO_CHAPTER {
+            return self.go_scene(at as usize, None, cx);
+        }
+        let round = !(0..n).contains(&(at + delta));
+        if round && auto && pane.order == PlayOrder::InOrder && !playing.over {
+            if let Some(playing) = pane.play_mut().reel_mut() {
+                playing.end();
+            }
+            pane.play_mut().open_paused(true);
+            pane.screen_mut().forget_shown();
+            return self.viewer.opener_of(self.base, self.ix).load(cx);
+        }
+        self.go_scene((at + delta).rem_euclid(n) as usize, None, cx);
+        if round && !auto && n > 1 {
+            self.viewer.note(self.ix, Some(delta > 0), cx);
+        }
     }
 }

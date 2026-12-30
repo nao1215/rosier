@@ -59,26 +59,6 @@ impl Rosier {
         self.browser.save_watch(&mut self.base);
     }
 
-    /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
-    /// are now. One over the whole video is none. Nothing is kept in private
-    /// mode.
-    pub(crate) fn keep_loop(&mut self, ix: usize) {
-        let Some(p) = self.viewer.panes.get(ix) else { return };
-        let Some(i) = p
-            .current()
-            .filter(|&i| !self.base.saver.private() && !p.opened_private && plays_listed(&self.base.lib, p, i))
-        else {
-            return;
-        };
-        // Nothing was dragged yet, and any loop looks like the whole of it.
-        if p.play.video_length() <= 0.0 {
-            return;
-        }
-        let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
-        let marked = self.base.lib.set_loop(i, ab);
-        self.base.keep(marked);
-    }
-
     /// Starts the one writer of what the user marks or sets: stars, favorites,
     /// hidden files, where videos stopped, turns, bookmarks, book views and
     /// what was opened last.
@@ -400,5 +380,26 @@ impl Browser {
             self.count_again();
         }
         cx.notify();
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
+    /// are now. One over the whole video is none. Nothing is kept in private
+    /// mode.
+    pub(crate) fn keep_loop(&mut self, base: &mut crate::app::Base, ix: usize) {
+        let Some(p) = self.panes.get(ix) else { return };
+        let Some(i) =
+            p.current().filter(|&i| !base.saver.private() && !p.opened_private && plays_listed(&base.lib, p, i))
+        else {
+            return;
+        };
+        // Nothing was dragged yet, and any loop looks like the whole of it.
+        if p.play.video_length() <= 0.0 {
+            return;
+        }
+        let ab = p.play.ab_marks().filter(|&ab| !p.play.is_whole(ab));
+        let marked = base.lib.set_loop(i, ab);
+        base.keep(marked);
     }
 }

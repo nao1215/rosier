@@ -165,7 +165,7 @@ fn a_new_favorite_comes_between_two_side_by_side(cx: &mut TestAppContext) {
     sort(&mut h, SortBy::Size);
     open(&mut h, 1, Scope::Favorites, a);
     let two = Layout { spread: true, rtl: false, vertical: false, cover: false };
-    h.update(|r, cx| r.set_layout(1, Some(two), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 1).set_layout(Some(two), cx));
     assert!(h.wait_frame(1));
     let loads = h.read(|r| r.base.test_loads);
     favor(&mut h, &[b]);
@@ -372,7 +372,7 @@ fn a_search_of_private_mode_is_not_kept(cx: &mut TestAppContext) {
     look_for(&mut h, ".jpg");
     open(&mut h, 0, Scope::All, a);
     h.update(|r, cx| r.toggle_private(cx));
-    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     h.settle();
     h.update(|r, _| r.save_session());
     let session = h.read(|r| std::fs::read_to_string(crate::session::file(r.base.saver.db_path())).unwrap());

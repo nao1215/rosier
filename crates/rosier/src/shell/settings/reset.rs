@@ -90,10 +90,10 @@ impl Rosier {
         // A picture for the lock screen that is still read is not to come after this.
         self.shell.lock.pick_anew();
         if now.crop_margins != to.crop_margins {
-            self.toggle_crop(cx);
+            self.viewer.toggle_crop(&mut self.base, cx);
         }
         if now.split_wide != to.split_wide {
-            self.toggle_split_wide(cx);
+            self.viewer.toggle_split_wide(&mut self.base, cx);
         }
         self.base.settings = to.settings;
         self.apply_memory(cx);
@@ -105,7 +105,7 @@ impl Rosier {
             self.scenes_switched(cx);
         }
         if now.settings.first_book != to.settings.first_book {
-            self.set_first_book(to.settings.first_book, cx);
+            self.viewer.set_first_book(&mut self.base, to.settings.first_book, cx);
         }
         self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
         cx.notify();

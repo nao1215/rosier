@@ -300,7 +300,7 @@ impl Rosier {
 
 impl crate::boards::Boards {
     /// Ends what is under way on the board, saves it and lets go of its pictures.
-    pub(crate) fn leave_the_screen(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn leave_the_screen(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         self.desk.board.drag_dropped();
         self.flush(base, cx);
         self.drop_board_pictures(cx);
@@ -308,7 +308,7 @@ impl crate::boards::Boards {
     }
 
     /// Takes the board from beside the library. What is on it stays.
-    pub(crate) fn close_dock(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn close_dock(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         if self.stand.dock.take().is_none() {
             return;
         }
@@ -323,7 +323,7 @@ impl crate::boards::Boards {
     pub(crate) fn ends(
         &mut self,
         base: &mut crate::app::Base,
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) -> Option<WindowHandle<BoardView>> {
         self.flush_at_quit(base, cx);
         // It holds on to rosier, which would never end with it there.

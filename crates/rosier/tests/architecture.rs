@@ -448,8 +448,8 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, and what leaves one struct does not pile up in
 /// another. Under about 20 fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 292),
-    ("viewer.rs", "Viewer", 17, 113),
+    ("app.rs", "Rosier", 5, 235),
+    ("viewer.rs", "Viewer", 17, 107),
     ("pane.rs", "Pane", 18, 101),
     ("browser.rs", "Browser", 12, 74),
     ("boards.rs", "Boards", 8, 63),

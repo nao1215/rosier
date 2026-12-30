@@ -547,7 +547,7 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     // Zoom in and back to fit.
-    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 2.0, (10.0, 10.0), cx));
+    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(2.0, (10.0, 10.0), cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 2.0);
     h.keys("0");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);

@@ -124,7 +124,7 @@ impl crate::boards::Boards {
             // libmpv takes a while to start, which would hold up the window.
             let start = move || rosier_media::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
             let started = cx.background_executor().spawn(async move { start() }).await;
-            let of = |this: &mut crate::app::Rosier| this.boards.plays.all.iter().position(|p| p.number == number);
+            let of = |this: &mut Rosier| this.boards.plays.all.iter().position(|p| p.number == number);
             let Ok((video, rx)) = started else {
                 let _ = this.update(cx, |this, cx| this.boards.plays.end(|p| p.number == number, cx));
                 return;
@@ -196,13 +196,7 @@ impl crate::boards::Boards {
 impl crate::boards::Boards {
     /// Turns the book that is item `id` to the next page or the one before, past those that
     /// lie on the board already.
-    pub(crate) fn turn_page(
-        &mut self,
-        base: &mut crate::app::Base,
-        id: u64,
-        on: bool,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn turn_page(&mut self, base: &mut crate::app::Base, id: u64, on: bool, cx: &mut Context<Rosier>) {
         let Some((page, pages, _)) = self.board_book(&base.lib, &base.settings, id) else { return };
         let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
         self.change(base, |b| after.into_iter().any(|page| b.desk.board.turn_to(id, page)), cx);

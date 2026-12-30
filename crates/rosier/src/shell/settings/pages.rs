@@ -574,7 +574,7 @@ pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosie
         false,
         cx,
         |rtl, on| choice_drawing(if rtl { Icon::BookRtl } else { Icon::BookLtr }, on),
-        move |this, rtl, cx| this.set_first_book(FirstBook { rtl, ..first }, cx),
+        move |this, rtl, cx| this.viewer.set_first_book(&mut this.base, FirstBook { rtl, ..first }, cx),
     );
     let view = cards(
         ("settings-first-view", first.view),
@@ -593,10 +593,11 @@ pub(super) fn books_page(settings: &Settings, look: Look, cx: &mut Context<Rosie
             };
             choice_drawing(ic, on)
         },
-        move |this, view, cx| this.set_first_book(FirstBook { view, ..first }, cx),
+        move |this, view, cx| this.viewer.set_first_book(&mut this.base, FirstBook { view, ..first }, cx),
     );
-    let crop = switch("settings-crop", look.crop_margins, cx, Rosier::toggle_crop);
-    let split = switch("settings-split", look.split_wide, cx, Rosier::toggle_split_wide);
+    let crop = switch("settings-crop", look.crop_margins, cx, |this, cx| this.viewer.toggle_crop(&mut this.base, cx));
+    let split =
+        switch("settings-split", look.split_wide, cx, |this, cx| this.viewer.toggle_split_wide(&mut this.base, cx));
     let on = settings.sharp_books;
     let sharp = switch("settings-sharp-books", on, cx, |this, cx| this.base.toggle_sharp(true, cx));
     div()

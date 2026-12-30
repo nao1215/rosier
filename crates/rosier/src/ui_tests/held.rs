@@ -251,9 +251,9 @@ fn the_only_page_of_the_only_comic_keeps_its_zoom(cx: &mut TestAppContext) {
             .is_some()
     );
     let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
-    h.update(|r, cx| r.set_layout(0, Some(single), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(single), cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(3.0, (0.0, 0.0), cx));
     h.keys("pagedown");
     assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 3.0);
 }

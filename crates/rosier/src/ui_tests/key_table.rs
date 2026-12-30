@@ -287,7 +287,7 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
             h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].reading.resumed).then_some(()))
                 .is_some()
         );
-        h.update(|r, cx| r.go_to_page(0, 3, cx));
+        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h
     });

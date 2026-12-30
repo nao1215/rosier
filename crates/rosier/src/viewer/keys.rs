@@ -43,16 +43,22 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Moves the column of pane `f` a little.
-    pub(crate) fn scroll_by_key(&mut self, f: usize, down: bool, cx: &mut Context<Self>) {
-        let step = self.viewer.panes[f].view.rect.3 * ARROW_SCROLL;
-        let before = self.viewer.panes[f].cursor();
-        self.scroll_strip(f, if down { step } else { -step }, cx);
+    pub(crate) fn scroll_by_key(
+        &mut self,
+        base: &mut crate::app::Base,
+        f: usize,
+        down: bool,
+        cx: &mut Context<Rosier>,
+    ) {
+        let step = self.panes[f].view.rect.3 * ARROW_SCROLL;
+        let before = self.panes[f].cursor();
+        self.strip_of(base, f).scroll(if down { step } else { -step }, cx);
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
-        if self.viewer.panes[f].cursor() != before {
-            self.viewer.panes[f].reading_mut().column_mut().stopped = false;
+        if self.panes[f].cursor() != before {
+            self.panes[f].reading_mut().column_mut().stopped = false;
         }
     }
 
@@ -62,10 +68,16 @@ impl Rosier {
     /// mpv has read the file (no duration yet), whether it has chapters is
     /// unknown, and the key does nothing. A lone video stays (see `advance`), and
     /// only the panes in sync with it go on.
-    pub(crate) fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
-        let p = &self.viewer.panes[f];
+    pub(crate) fn step_chapter(
+        &mut self,
+        base: &mut crate::app::Base,
+        f: usize,
+        delta: isize,
+        cx: &mut Context<Rosier>,
+    ) {
+        let p = &self.panes[f];
         if p.play.reel.is_some() {
-            return self.step_by_hand(f, delta, cx);
+            return self.stepper_of(base, f).by_hand(delta, cx);
         }
         let chapters = p.play.video.as_ref().map_or_default(|v| v.chapters());
         match &p.play.video {
@@ -82,12 +94,12 @@ impl Rosier {
                 if (0..chapters.len() as isize).contains(&to) {
                     let text =
                         i18n::tf("note.chapter", &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())]);
-                    self.viewer.panes[f].went_to_chapter(chapters[to as usize]);
-                    self.viewer.note_key(f, text, cx);
+                    self.panes[f].went_to_chapter(chapters[to as usize]);
+                    self.note_key(f, text, cx);
                 }
             }
             Some(_) if p.play.time.1 <= 0.0 => {}
-            _ => self.step_by_hand(f, delta, cx),
+            _ => self.stepper_of(base, f).by_hand(delta, cx),
         }
     }
 }
