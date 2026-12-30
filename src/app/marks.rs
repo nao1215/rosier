@@ -512,13 +512,13 @@ impl Rosier {
                 }
                 // Read as pages in a random order, it keeps that and the way back.
                 if let Some(order) = random {
-                    self.panes[ix].keep_order(&order);
+                    self.panes[ix].queue.keep_order(&order);
                 }
                 if let Some(mut order) = way_back {
                     order.extend(
                         self.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );
-                    self.panes[ix].set_unshuffled(order);
+                    self.panes[ix].queue.set_unshuffled(order);
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.

@@ -165,7 +165,7 @@ impl Rosier {
             pane.folder_layout = remembered;
         }
         pane.source = Some(source);
-        pane.open_list(items, pos);
+        pane.queue.open(items, pos);
         pane.listed = own_list;
         pane.given = is_given;
         pane.asked = asked;

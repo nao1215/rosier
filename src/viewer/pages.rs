@@ -252,7 +252,7 @@ impl Rosier {
         let p = &mut self.panes[ix];
         match step {
             Some((pos, round)) => {
-                p.forget_shuffle_history();
+                p.queue.forget_history();
                 p.go_to(pos);
                 p.went_round = Some(round);
             }
@@ -824,7 +824,7 @@ impl Rosier {
             let p = &mut self.panes[ix];
             // Shuffled and read as pages: in a random order made once.
             let random = p.shuffled() && p.layout.is_some();
-            p.arrange(random, &mut self.rng);
+            p.queue.arrange(random, &mut self.rng);
             let p = &self.panes[ix];
             if let Some(l) = p.layout {
                 let pos = p.pos;

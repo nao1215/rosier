@@ -25,7 +25,7 @@ pub(crate) struct Backdrop {
 
 impl Backdrop {
     /// Whether one is being made.
-    #[cfg(any(test, feature = "devtools"))]
+    #[cfg(feature = "devtools")]
     pub(super) fn making(&self) -> bool {
         self.making
     }

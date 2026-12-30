@@ -551,7 +551,7 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
         r.set_scope(Scope::Folder(path.parent().unwrap().to_path_buf()), cx);
         r.test_gates.insert("full_res", rx);
         r.play_in_pane(1, i, cx);
-        r.panes[1].queue_for_test().items = vec![i];
+        r.panes[1].queue.items = vec![i];
     });
     assert!(h.wait_frame(1));
     h.update(|r, cx| r.toggle_actual_size(1, cx));
@@ -607,8 +607,8 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let p = &mut r.panes[0];
         p.order = PlayOrder::Shuffle;
-        p.queue_for_test().unshuffled = Some(p.items.clone());
-        p.queue_for_test().items = shuffled.clone();
+        p.queue.unshuffled = Some(p.items.clone());
+        p.queue.items = shuffled.clone();
     });
     // Something changes elsewhere in the library.
     h.update(|r, cx| {
@@ -640,12 +640,12 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     let shuffled = h.update(|r, _| {
         let folder = r.lib.items_for(r.panes[0].source.as_ref().unwrap());
         let p = &mut r.panes[0];
-        p.queue_for_test().items = folder;
-        p.queue_for_test().pos = p.items.iter().position(|&k| k == img).unwrap();
+        p.queue.items = folder;
+        p.queue.pos = p.items.iter().position(|&k| k == img).unwrap();
         p.listed = false;
         p.order = PlayOrder::Shuffle;
-        p.queue_for_test().unshuffled = Some(p.items.clone());
-        p.queue_for_test().items.reverse();
+        p.queue.unshuffled = Some(p.items.clone());
+        p.queue.items.reverse();
         p.items.iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>()
     });
     let added = src.join("trip/img_9.jpg");
@@ -683,9 +683,9 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
         entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
         r.lib.set_index(crate::library::Index::build(&r.lib.sources, entries.clone()));
         let p = &mut r.panes[0];
-        p.queue_for_test().items = (0..entries.len()).rev().collect();
+        p.queue.items = (0..entries.len()).rev().collect();
         p.listed = true;
-        p.queue_for_test().pos = p.items.iter().position(|&i| entries[i].path == img).unwrap();
+        p.queue.pos = p.items.iter().position(|&i| entries[i].path == img).unwrap();
         // One file at the front goes: every place moves up.
         let index = crate::library::Index::build(&r.lib.sources, entries[1..].to_vec());
         crate::media::COMPARES.set(0);
@@ -1314,7 +1314,7 @@ fn a_new_file_comes_last_in_a_shuffled_list(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let p = &mut r.panes[0];
         p.order = PlayOrder::Shuffle;
-        let q = p.queue_for_test();
+        let q = &mut p.queue;
         q.unshuffled = Some(q.items.clone());
         q.items.reverse();
     });

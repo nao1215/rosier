@@ -1559,13 +1559,13 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
     let list = ids.unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, list[0], cx);
-        r.panes[0].open_list(list.clone(), 0);
+        r.panes[0].queue.open(list.clone(), 0);
         r.panes[0].order = PlayOrder::InOrder;
     });
     for vertical in [false, true] {
         h.update(|r, cx| {
             r.set_layout(0, Some(crate::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
-            r.panes[0].open_list(list.clone(), 0);
+            r.panes[0].queue.open(list.clone(), 0);
             (r.panes[0].paused, r.panes[0].order) = (false, PlayOrder::InOrder);
             r.load_current(0, cx);
         });

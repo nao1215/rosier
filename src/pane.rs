@@ -94,9 +94,9 @@ pub struct Pane {
     #[cfg(feature = "devtools")]
     pub trace: crate::optrace::PaneTrace,
     pub source: Option<PaneSource>,
-    /// What it goes through and where it is, for the methods here to change.
-    /// Others read it through the pane (`items`, `pos` and so on).
-    queue: Queue,
+    /// What it goes through and where it is. It is read through the pane too
+    /// (`items`, `pos` and so on).
+    pub queue: Queue,
     /// Whether `items` is the library's list it was opened from (across
     /// folders) rather than that of `source`. It takes in what is new to that
     /// list for as long as the library lists the same.
@@ -612,61 +612,9 @@ impl Pane {
         (self.page, self.column.scroll, self.resumed, self.end_seen) = (0, 0.0, false, false);
     }
 
-    /// To set up a list no user's steps lead to.
-    #[cfg(test)]
-    pub fn queue_for_test(&mut self) -> &mut Queue {
-        &mut self.queue
-    }
-
-    /// See `Queue::keep_order`.
-    pub fn keep_order(&mut self, order: &[usize]) {
-        self.queue.keep_order(order);
-    }
-
-    /// See `Queue::list_again`.
-    pub fn list_again(&mut self, items: Vec<usize>) {
-        self.queue.list_again(items);
-    }
-
-    /// See `Queue::set_unshuffled`.
-    pub fn set_unshuffled(&mut self, order: Vec<usize>) {
-        self.queue.set_unshuffled(order);
-    }
-
-    /// See `Queue::retain`.
-    pub fn retain_items(&mut self, keep: impl Fn(usize) -> bool) -> usize {
-        self.queue.retain(keep)
-    }
-
     /// Whether it goes through `list`, which it was opened from.
     pub fn goes_through(&self, list: &[usize]) -> bool {
         self.listed && !self.given && self.source.is_some() && self.queue.is_of(list)
-    }
-
-    /// See `Queue::swap`.
-    pub fn swap_items(&mut self, to: impl Fn(usize) -> Option<usize>) {
-        self.queue.swap(to);
-    }
-
-    /// See `Queue::take_in`.
-    pub fn take_in(&mut self, list: &[usize]) {
-        self.queue.take_in(list);
-    }
-
-    /// See `Queue::add`.
-    pub fn add_item(&mut self, item: usize) {
-        self.queue.add(item);
-    }
-
-    /// See `Queue::follow`.
-    pub fn follow_items(&mut self, moved: impl Fn(usize) -> Option<usize>) {
-        self.queue.follow(moved);
-    }
-
-    /// Takes another list, at `pos`. What the pane shows stays until it is
-    /// loaded.
-    pub fn open_list(&mut self, items: Vec<usize>, pos: usize) {
-        self.queue.open(items, pos);
     }
 
     /// Goes to `pos`, a place in the list that follows from the one before (a
@@ -834,19 +782,9 @@ impl Pane {
         self.queue.at_random(self.shuffled())
     }
 
-    /// See `Queue::arrange`.
-    pub fn arrange(&mut self, random: bool, rng: &mut Rng) {
-        self.queue.arrange(random, rng);
-    }
-
     /// See `Queue::step`.
     pub fn step(&mut self, delta: isize, rng: &mut Rng) {
         self.queue.step(delta, self.shuffled(), rng);
-    }
-
-    /// Forgets where shuffle went, as the list it went through changed.
-    pub fn forget_shuffle_history(&mut self) {
-        self.queue.forget_history();
     }
 
     /// Shows item `pos` (a book from its first page), as a jump by the user.

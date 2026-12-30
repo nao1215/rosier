@@ -72,7 +72,7 @@ impl SetAside {
         let on = was.and_then(|i| lib.moved(old, i));
         let to: std::collections::HashMap<usize, usize> =
             p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
-        p.follow_items(|i| to.get(&i).copied());
+        p.queue.follow(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
         let on = on.filter(|&k| was.is_some_and(|i| lib.entries[k].same_version(&old[i])));
@@ -97,14 +97,14 @@ impl SetAside {
         let on = p.current();
         let favorites = p.source == Some(PaneSource::Favorites);
         if p.listed && favorites {
-            p.retain_items(|i| lib.is_favorite(i));
+            p.queue.retain(|i| lib.is_favorite(i));
         } else if !p.listed
             && let Some(source) = &p.source
         {
             let now = lib.items_for(source);
             // A folder's list leaves out a hidden file opened from outside.
             if favorites || on.is_none_or(|on| now.contains(&on)) {
-                p.list_again(now);
+                p.queue.list_again(now);
             }
         }
         if p.items.is_empty() {
@@ -139,7 +139,7 @@ impl SetAside {
 
     /// See `Queue::take_in`.
     pub(super) fn take_in(&mut self, list: &[usize]) {
-        self.pane.take_in(list);
+        self.pane.queue.take_in(list);
     }
 
     /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
@@ -147,7 +147,7 @@ impl SetAside {
     pub(super) fn made_favorite(&mut self, i: usize) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.add_item(i);
+            p.queue.add(i);
         }
     }
 }

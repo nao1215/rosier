@@ -507,7 +507,7 @@ impl Rosier {
         let lib = &self.lib;
         let pane = &mut self.panes[ix];
         let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
-        let kept_before = pane.retain_items(keep);
+        let kept_before = pane.queue.retain(keep);
         // The library catches up in the background.
         self.rescan(cx);
         if self.panes[ix].items.is_empty() {

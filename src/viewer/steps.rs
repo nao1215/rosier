@@ -305,7 +305,7 @@ impl Rosier {
         if p.video.is_some() {
             // It plays on as it is: started again it lost its tracks and
             // its A-B loop.
-            p.arrange(p.shuffled(), &mut self.rng);
+            p.queue.arrange(p.shuffled(), &mut self.rng);
         } else {
             self.reload_current(ix, cx);
         }

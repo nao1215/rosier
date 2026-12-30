@@ -333,9 +333,9 @@ fn a_random_order_starts_at_the_picture_shown_and_goes_back() {
     let list: Vec<usize> = (10..40).collect();
     let mut p = Pane { queue: Queue { items: list.clone(), pos: 12, ..Queue::default() }, ..Pane::empty() };
     let shown = p.current();
-    p.arrange(false, &mut rng);
+    p.queue.arrange(false, &mut rng);
     assert_eq!((p.items.clone(), p.pos), (list.clone(), 12), "in order already");
-    p.arrange(true, &mut rng);
+    p.queue.arrange(true, &mut rng);
     assert_eq!((p.current(), p.pos), (shown, 0));
     assert_ne!(p.items, list);
     let mut sorted = p.items.clone();
@@ -344,12 +344,12 @@ fn a_random_order_starts_at_the_picture_shown_and_goes_back() {
     assert_eq!(p.unshuffled.as_ref(), Some(&list));
     // Asked again, the order made stays.
     let order = p.items.clone();
-    p.arrange(true, &mut rng);
+    p.queue.arrange(true, &mut rng);
     assert_eq!(p.items, order);
     // Back from further on, still on the picture shown.
     p.queue.pos = 5;
     let shown = p.current();
-    p.arrange(false, &mut rng);
+    p.queue.arrange(false, &mut rng);
     assert_eq!((p.current(), p.items.clone(), p.unshuffled.clone()), (shown, list, None));
 }
 

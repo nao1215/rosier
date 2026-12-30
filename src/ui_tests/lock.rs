@@ -701,7 +701,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     // To its end, where it stays.
     h.update(|r, _| {
         let p = &mut r.panes[0];
-        p.open_list(vec![video], 0);
+        p.queue.open(vec![video], 0);
         p.next_mode(true);
         assert!(p.order == PlayOrder::InOrder);
         p.play_pause();
