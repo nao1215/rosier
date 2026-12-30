@@ -256,9 +256,8 @@ impl Rosier {
         let mut read = false;
         // What a folder only looked at holds leaves nothing on the disk, if that was
         // in private mode.
-        let held = |f: &std::path::Path| crate::library::held_by(&self.lib.sources, &self.lib.excluded, f);
         let folders: Vec<PathBuf> =
-            files.iter().filter(|f| !held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
+            files.iter().filter(|f| !self.held(f)).filter_map(|f| f.parent()).map(PathBuf::from).collect();
         if self.private {
             self.private_files.give(folders, &files);
         } else {

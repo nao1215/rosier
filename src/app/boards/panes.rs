@@ -61,7 +61,7 @@ impl Rosier {
         true
     }
 
-    pub(super) fn show_main(&self, cx: &mut Context<Self>) {
+    pub(in crate::app) fn show_main(&self, cx: &mut Context<Self>) {
         if let Some(main) = self.main_window {
             cx.defer(move |app| {
                 let _ = main.update(app, |_, window, _| window.activate_window());

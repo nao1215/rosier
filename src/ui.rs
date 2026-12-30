@@ -265,12 +265,12 @@ impl<E: InteractiveElement> FloatsOver for E {}
 
 /// A `glass` bar that floats over the panes. A press, the wheel or a pinch
 /// on it stays on it.
-pub fn floating_bar(radius: f32) -> Div {
-    glass(radius)
+pub fn floating_bar() -> Div {
+    glass(theme::R_PANEL)
         .keeps_presses()
         .on_scroll(|_, _, cx| cx.stop_propagation())
         .on_pinch(|_, _, cx| cx.stop_propagation())
-        .child(glass_sheen(radius))
+        .child(glass_sheen(theme::R_PANEL))
 }
 
 /// The dimmed layer over the whole window behind a dialog. Nothing under it

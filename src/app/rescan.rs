@@ -305,10 +305,7 @@ impl Rosier {
             let grows = p.video_tail.is_some();
             p.ab_off.take_if(|_| !grows && id.is_some_and(|id| total.changed_ids.contains(&id)));
         }
-        for id in total.replaced_ids.iter().chain(&total.changed_ids) {
-            self.unsaved.watch.remove(id);
-            self.unsaved.heat.remove(id);
-        }
+        self.unsaved.forget(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
         let new_issue = self.lib.sources.iter().find_map(|s| {

@@ -114,12 +114,10 @@ impl Rosier {
         &self,
         id: SharedString,
         value: f64,
-        style: SliderStyle,
-        under: Option<AnyElement>,
         cx: &mut Context<Self>,
         on_set: impl Fn(&mut Self, f64) + Clone + 'static,
     ) -> AnyElement {
-        self.slider_along(id, value, 0.0, style, under, false, cx, on_set)
+        self.slider_along(id, value, 0.0, SliderStyle::on_chrome(), None, false, cx, on_set)
     }
 
     /// A slider, `vertical` (0 at the bottom) or horizontal (0 at the left),

@@ -209,13 +209,11 @@ impl Rosier {
         self.change_tag(Change::New { name: name.into(), private: self.private });
     }
 
-    pub(crate) fn change_tag(&mut self, change: Change) -> bool {
-        let changed = self.lib.tags.change(&change);
-        if changed {
+    pub(crate) fn change_tag(&mut self, change: Change) {
+        if self.lib.tags.change(&change) {
             self.save(Mark::Tag(change));
             self.narrowed_stale = true;
         }
-        changed
     }
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.

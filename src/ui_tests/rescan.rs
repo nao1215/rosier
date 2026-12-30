@@ -1013,7 +1013,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
     let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.indexing && r.lib.find(&book).is_some())).unwrap();
     h.update(|r, _| {
         r.lib.bookmarks.set(&book, Some(std::collections::BTreeSet::from([1])));
-        r.lib.record_page(i, 1, 9, 8, false, 1).unwrap();
+        r.lib.record_page(i, 1, 9, false, false, 1).unwrap();
         r.hold_rescans = true;
     });
     let (db, source) = h.read(|r| (r.db_path.clone(), r.lib.sources[0].clone()));

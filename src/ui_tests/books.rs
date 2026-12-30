@@ -1634,7 +1634,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
         r.play_in_pane(1, a, cx);
     });
     assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
-    h.update(|r, _| r.lib.record_page(a, 2, 3, 2, true, 1));
+    h.update(|r, _| r.lib.record_page(a, 2, 3, true, true, 1));
     h.update(|r, cx| r.unfinish(a, cx));
     for _ in 0..2 {
         h.update(|r, _| r.note_book_pages(1));

@@ -90,7 +90,12 @@ fn deadline(probe: bool) -> Duration {
     (if probe { crate::mpv::PROBE_WAIT } else { crate::mpv::GRAB_WAIT }) + Duration::from_secs(5)
 }
 
-pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+/// `grab_frame`, with the full size of the picture as mpv shows it (turned
+/// upright by its rotation tag).
+///
+/// For the viewer (`viewer`), the decoder uses every core. Thumbnails, made
+/// many at a time, use one each.
+pub fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     let request = Request::Grab { path: path.into(), start: start.into(), max_long, viewer };
     start_reaper();
     match POOL.call(request, deadline(false))? {
@@ -102,7 +107,8 @@ pub(super) fn grab(path: &Path, start: &str, max_long: u32, viewer: bool) -> Res
     }
 }
 
-pub(super) fn probe_duration(path: &Path) -> Result<f64> {
+/// The length of the video at `path` in seconds, read without decoding.
+pub fn probe_duration(path: &Path) -> Result<f64> {
     start_reaper();
     match POOL.call(Request::Probe(path.into()), deadline(true))? {
         Some(reply) => match reply.result()? {
@@ -113,7 +119,8 @@ pub(super) fn probe_duration(path: &Path) -> Result<f64> {
     }
 }
 
-pub(super) fn probe_size(path: &Path) -> Result<(u32, u32)> {
+/// The size of the video at `path` the right way up, read without decoding.
+pub fn probe_size(path: &Path) -> Result<(u32, u32)> {
     start_reaper();
     match POOL.call(Request::Size(path.into()), deadline(true))? {
         Some(reply) => match reply.result()? {

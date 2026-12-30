@@ -17,9 +17,10 @@ use crate::pixels::Bgra;
 mod grab;
 pub(crate) mod helper;
 
+pub use grab::grab_frame;
 pub(crate) use grab::{Kept, head_of};
-pub use grab::{grab, grab_frame, probe_duration, probe_size};
 use grab::{grab_alone, grab_inner, probe_duration_inner, probe_size_inner};
+pub use helper::{grab, probe_duration, probe_size};
 pub(crate) use helper::{keep_none, thumbnail_helpers};
 
 #[repr(C)]

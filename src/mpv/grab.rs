@@ -80,16 +80,7 @@ pub(super) fn grab_alone(path: &Path, start: &str, max_long: u32, viewer: bool) 
 /// Grabs one frame from `path` (at `start`, an mpv time spec such as "10%")
 /// scaled so its longer side is at most `max_long`, for a thumbnail.
 pub fn grab_frame(path: &std::path::Path, start: &str, max_long: u32) -> Result<Bgra> {
-    grab(path, start, max_long, false).map(|(b, _)| b)
-}
-
-/// `grab_frame`, with the full size of the picture as mpv shows it (turned
-/// upright by its rotation tag).
-///
-/// For the viewer (`viewer`), the decoder uses every core. Thumbnails, made
-/// many at a time, use one each.
-pub fn grab(path: &std::path::Path, start: &str, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
-    helper::grab(path, start, max_long, viewer)
+    helper::grab(path, start, max_long, false).map(|(b, _)| b)
 }
 
 pub(super) fn grab_inner(
@@ -336,11 +327,6 @@ pub(super) fn ffmpeg_major(version: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// The length of the video at `path` in seconds, read without decoding.
-pub fn probe_duration(path: &std::path::Path) -> Result<f64> {
-    helper::probe_duration(path)
-}
-
 pub(super) fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> Result<f64> {
     probe(kept, path, |p| p.get_f64("duration").filter(|d| *d > 0.0))
 }
@@ -363,11 +349,6 @@ fn probe<T>(kept: &mut Kept, path: &std::path::Path, read: impl Fn(&Player) -> O
         }
     }
     bail!("timed out reading the file")
-}
-
-/// The size of the video at `path` the right way up, read without decoding.
-pub fn probe_size(path: &std::path::Path) -> Result<(u32, u32)> {
-    helper::probe_size(path)
 }
 
 pub(super) fn probe_size_inner(kept: &mut Kept, path: &std::path::Path) -> Result<(u32, u32)> {

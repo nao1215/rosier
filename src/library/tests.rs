@@ -373,7 +373,7 @@ fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
     let counted = Watch { duration: Some(8.0), ..Default::default() };
     let read = Snapshot { watch: HashMap::from([(1, done), (3, counted)]), ..snapshot(&sources, items()) };
     lib.unfinish(0).unwrap();
-    lib.record_page(1, 19, 20, 19, true, 2).unwrap();
+    lib.record_page(1, 19, 20, true, true, 2).unwrap();
     lib.apply(read);
     assert!(!lib.is_finished(0), "the mark taken off");
     assert!(lib.is_finished(1), "the mark put on");
@@ -408,13 +408,13 @@ fn a_change_outlasts_every_read_taken_before_it() {
     lib.apply(read());
     assert_eq!(lib.rating(0), 3);
     // Finished here, then taken off elsewhere: the end reached again is saved.
-    lib.record_page(0, 19, 20, 19, true, 2).unwrap();
+    lib.record_page(0, 19, 20, true, true, 2).unwrap();
     for _ in 0..2 {
         lib.read_started();
         lib.apply(Snapshot { watch: HashMap::new(), ..read() });
     }
     assert!(!lib.is_finished(0));
-    assert!(lib.record_page(0, 19, 20, 19, true, 3).is_some_and(|(_, w)| w.finished));
+    assert!(lib.record_page(0, 19, 20, true, true, 3).is_some_and(|(_, w)| w.finished));
 }
 
 /// Stars, a favorite and a file hidden while the library was being read
@@ -612,20 +612,20 @@ fn books_open_where_reading_stopped_unless_at_either_end() {
     let mut lib = Library::default();
     lib.replace(sources, index, Vec::new(), Vec::new());
     let book = lib.find(Path::new("/b/vol1.cbz")).unwrap();
-    assert_eq!(lib.record_page(book, 0, 20, 19, false, 1), None, "the cover is not kept");
+    assert_eq!(lib.record_page(book, 0, 20, false, false, 1), None, "the cover is not kept");
     assert_eq!(lib.resume_page(book), None);
-    let (id, w) = lib.record_page(book, 7, 20, 19, false, 2).unwrap();
+    let (id, w) = lib.record_page(book, 7, 20, false, false, 2).unwrap();
     assert_eq!((id, w.position, w.duration, w.at), (6, 7.0, Some(20.0), 2));
     assert_eq!(lib.resume_page(book), Some(7));
     assert_eq!(lib.progress(book), Some(0.35), "the tile's bar runs as far as the page");
-    assert_eq!(lib.record_page(book, 7, 20, 19, false, 3), None, "the same page again: nothing new to save");
+    assert_eq!(lib.record_page(book, 7, 20, false, false, 3), None, "the same page again: nothing new to save");
     assert_eq!(ids(&lib, &lib.continue_entries()), vec![6], "a book read part way is listed to go on with");
     // The last view (a spread starting at 19, or 18 and 19): read to the end.
-    let (_, w) = lib.record_page(book, 19, 20, 19, true, 4).unwrap();
+    let (_, w) = lib.record_page(book, 19, 20, true, true, 4).unwrap();
     assert_eq!(w.position, 0.0);
     assert_eq!(lib.resume_page(book), None);
     assert!(lib.continue_entries().is_empty());
-    assert_eq!(lib.record_page(book, 3, 0, 0, false, 5), None, "a book with no pages is not kept");
+    assert_eq!(lib.record_page(book, 3, 0, true, false, 5), None, "a book with no pages is not kept");
 }
 
 /// The list of unfinished files holds the videos and books not marked
@@ -671,20 +671,20 @@ fn a_book_read_to_its_end_is_marked_until_the_mark_is_taken_off() {
     let mut lib = Library::default();
     lib.replace(sources, index, Vec::new(), Vec::new());
     let (one, two) = (0, 1);
-    lib.record_page(one, 7, 20, 19, false, 1).unwrap();
+    lib.record_page(one, 7, 20, false, false, 1).unwrap();
     assert!(!lib.is_finished(one), "part way");
     assert_eq!(lib.unfinish(one), None);
-    let (_, w) = lib.record_page(one, 19, 20, 19, true, 2).unwrap();
+    let (_, w) = lib.record_page(one, 19, 20, true, true, 2).unwrap();
     assert!(w.finished && lib.is_finished(one) && !lib.is_finished(two));
-    assert_eq!(lib.record_page(one, 19, 20, 19, true, 3), None, "the last page again: nothing new to save");
-    let (_, w) = lib.record_page(one, 4, 20, 19, false, 4).unwrap();
+    assert_eq!(lib.record_page(one, 19, 20, true, true, 3), None, "the last page again: nothing new to save");
+    let (_, w) = lib.record_page(one, 4, 20, false, false, 4).unwrap();
     assert!(lib.is_finished(one) && !w.finished, "read again, not to its end");
     assert_eq!(lib.progress(one), Some(0.2));
     let (id, w) = lib.unfinish(one).unwrap();
     assert_eq!((id, w.finished, w.position), (6, false, 4.0), "the place stays");
     assert!(!lib.is_finished(one));
     // Two pages side by side are the first view and the last.
-    let (_, w) = lib.record_page(two, 0, 2, 0, true, 5).unwrap();
+    let (_, w) = lib.record_page(two, 0, 2, true, true, 5).unwrap();
     assert!(w.finished, "a book of one view");
 }
 

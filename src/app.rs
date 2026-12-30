@@ -151,6 +151,10 @@ fn wait_at_quit<T: 'static>(
     let _ = (given, done, cx);
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
 pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -898,8 +902,7 @@ impl Rosier {
                 self.left_at = Some((self.lib.entries[i].id, self.list_shown()));
                 // Where the grid was when a rescan came is not where to go
                 // back to: the rebuild reveals the file chosen here.
-                self.packing.anchor = None;
-                self.packing.scroll_keep = None;
+                self.packing.let_go();
             }
         }
         // Back from a file looked at with nothing in the library yet, the
