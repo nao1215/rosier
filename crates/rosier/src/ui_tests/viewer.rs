@@ -1147,7 +1147,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
 #[gpui::test]
 fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    let (fading, unused) = h.update(|r, cx| {
+    let (fading, unused) = h.update(|r, _| {
         let fading = ready_color(0, 10);
         let unused = ready_color(1, 20);
         let ids = (fading.image.id, unused.image.id);
@@ -1156,7 +1156,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         p.state_mut().ahead.ready.push(fading);
         p.state_mut().ahead.book_ready.push(((vec![], false, 1280, false), unused));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
-        p.clear_ready(cx);
+        p.ahead_mut().clear();
         ids
     });
     assert!(h.read(|r| r.viewer.panes[0].ahead.ready.is_empty() && r.viewer.panes[0].ahead.book_ready.is_empty()));
@@ -1936,7 +1936,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     let was = h.read(shape).unwrap();
     assert_ne!(was.width, was.height);
     h.update(|r, cx| {
-        r.viewer.panes[0].clear_ready(cx);
+        r.viewer.panes[0].ahead_mut().clear();
         r.viewer.press_picture(&r.base.lib, i, cx);
     });
     h.settle();

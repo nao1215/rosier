@@ -8,16 +8,15 @@
 use crate::browser::{Browser, Grid};
 use crate::library::{Library, Replaced};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Context, RenderImage, Window};
+use gpui::{Context, Window};
 
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::prefs::TileMotion;
-use crate::render_images::{drop_images, swap_image, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::thumb;
 use crate::turns::{self, Moving, Room, Waiting};
 use rosier_media::media::Kind;
@@ -63,7 +62,7 @@ pub(crate) struct TilePlay {
     pub video: Option<Video>,
     /// The size its video's frames are made to fill.
     frames: (u32, u32),
-    pub frame: Option<Arc<RenderImage>>,
+    pub frame: Option<Drawable>,
     /// The pages decoded so far, by their place among those it flips through.
     pages: Vec<Option<Bgra>>,
 }
@@ -123,11 +122,11 @@ impl Plays {
         Self { pointed: PointedTile::new(), moving: MovingTiles::default() }
     }
 
-    /// Points at the same files after the library was replaced. Returns the pictures let go.
-    pub(super) fn follow(&mut self, to: &Replaced) -> Vec<Arc<RenderImage>> {
+    /// Points at the same files after the library was replaced.
+    pub(super) fn follow(&mut self, to: &Replaced) {
         // The tile pointed at was let go of.
         let Self { pointed: _, moving } = self;
-        moving.remap(|i| to.unchanged(i))
+        moving.remap(|i| to.unchanged(i));
     }
 
     /// Flips the play `id`'s book through its pages (see `flip_pages`), each
@@ -255,7 +254,7 @@ impl Plays {
     }
 
     /// The picture tile `i` shows now while it plays or flips.
-    pub(crate) fn frame(&self, base: &Base, i: EntryIx) -> Option<&Arc<RenderImage>> {
+    pub(crate) fn frame(&self, base: &Base, i: EntryIx) -> Option<&Drawable> {
         // One started before the thumbnails were blurred shows what they hide.
         let blur = base.tile_blur();
         self.all().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
@@ -291,7 +290,7 @@ impl Plays {
             if first {
                 p.since = now;
             }
-            swap_image(&mut p.frame, image, cx);
+            p.frame = Some(image);
         }
         // What the video takes of the room is known now.
         let (i, pixels) = (p.entry, p.video.as_ref().filter(|_| first).and_then(Video::decoded_pixels));
@@ -399,20 +398,18 @@ impl MovingTiles {
     }
 
     /// Moves everything to the tiles' new places after the file list changed.
-    /// Returns the pictures of those gone.
-    pub(crate) fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> Vec<Arc<RenderImage>> {
+    pub(crate) fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) {
         self.ended = self.ended.iter().filter_map(|(&i, &at)| Some((to(i)?, at))).collect();
         self.takes = self.takes.iter().filter_map(|(&i, &takes)| Some((to(i)?, takes))).collect();
         self.still = self.still.iter().filter_map(|&i| to(i)).collect();
         self.pointed = None;
-        let gone = self.plays.extract_if(.., |p| match to(p.entry) {
+        self.plays.retain_mut(|p| match to(p.entry) {
             Some(i) => {
                 p.entry = i;
-                false
+                true
             }
-            None => true,
+            None => false,
         });
-        gone.filter_map(|p| p.frame).collect()
     }
 }
 
@@ -644,10 +641,7 @@ impl TilePlayer<'_> {
     /// unless the library's tiles move by themselves.
     pub(crate) fn hover(&mut self, i: Option<EntryIx>, px: (u32, u32), cx: &mut Context<Rosier>) {
         self.plays.pointed.seq += 1;
-        if let Some(old) = self.plays.pointed.play.take()
-            && let Some(f) = old.frame
-        {
-            drop_images(vec![f], cx);
+        if self.plays.pointed.play.take().is_some_and(|old| old.frame.is_some()) {
             cx.notify();
         }
         let by_itself = |base: &Base, i: EntryIx| {
@@ -708,11 +702,11 @@ impl TilePlayer<'_> {
     /// Stops the tiles that move without the pointer, all but those `wanted`,
     /// and lets go of what they hold.
     fn keep(&mut self, wanted: impl Fn(&Self, &TilePlay) -> bool, cx: &mut Context<Rosier>) {
-        let plays = std::mem::take(&mut self.plays.moving.plays);
-        let (kept, gone): (Vec<_>, Vec<_>) = plays.into_iter().partition(|p| wanted(self, p));
-        self.plays.moving.plays = kept;
-        if !gone.is_empty() {
-            drop_images(gone.into_iter().filter_map(|p| p.frame).collect(), cx);
+        let mut plays = std::mem::take(&mut self.plays.moving.plays);
+        let had = plays.len();
+        plays.retain(|p| wanted(self, p));
+        self.plays.moving.plays = plays;
+        if self.plays.moving.plays.len() != had {
             cx.notify();
         }
     }

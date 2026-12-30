@@ -326,8 +326,7 @@ fn settled(r: &Rosier) -> bool {
                     let Some(image) = image else {
                         return false;
                     };
-                    let Some(source) = p.reading.column.pages.iter().find(|s| std::sync::Arc::ptr_eq(&s.image, image))
-                    else {
+                    let Some(source) = p.reading.column.pages.iter().find(|s| s.image.id == image.id) else {
                         return false;
                     };
                     let scale = p.view.px_size.0 as f32 / p.view.rect.2.max(1.0);

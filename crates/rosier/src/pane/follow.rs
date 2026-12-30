@@ -1,9 +1,19 @@
 //! A pane whose file went to another number, or that goes on to another file.
 
-use gpui::App;
-
-use super::{Ahead, AheadState, Making, Pane, Ready, Sharp, State};
+use super::{Ahead, AheadState, Around, Making, Motion, Pane, Ready, Sharp, State};
 use crate::library::Replaced;
+use rosier_media::media::{Entry, Kind};
+
+/// What a pane is to load next.
+#[derive(Default)]
+pub struct Starting<'a> {
+    /// None in an empty pane.
+    pub item: Option<&'a Entry>,
+    /// Whether it is opened in private mode.
+    pub private: bool,
+    /// The zoom and pan of the panes in sync with this one.
+    pub synced: Option<(f32, (f32, f32))>,
+}
 
 impl Pane {
     /// Points what is known of the file on screen at the same file after the library was
@@ -89,10 +99,12 @@ impl Pane {
         *turning = None;
     }
 
-    /// Begins loading the selected item without changing the queue or book page.
-    pub fn begin_item(&mut self, video_next: bool, cx: &mut App) {
-        let mut gone = Vec::new();
-        self.keep_leaving(cx);
+    /// Begins loading the selected item, which is `next`, without changing the queue or book page.
+    pub fn begin_item(&mut self, next: Starting) {
+        let video_next = next.item.is_some_and(|e| e.kind == Kind::Video);
+        self.come_to(next.item.map(|e| e.path.as_path()), next.private);
+        self.state.reading.begin_with(next.item);
+        self.keep_leaving();
         self.invalidate();
         #[cfg(feature = "devtools")]
         crate::optrace::reset(self);
@@ -121,19 +133,23 @@ impl Pane {
         screen.begin_item();
         view.begin_item(video_next);
         // The full-size picture and its cut-outs belong to the one leaving.
-        gone.extend(std::mem::take(sharp).cut.map(|v| v.0));
+        *sharp = Sharp::default();
         // Each item says for itself whether it is a sphere.
-        gone.extend(std::mem::take(around).image);
+        *around = Around::default();
         play.begin_item();
-        gone.extend(std::mem::take(motion).frame);
-        gone.extend(tones.take().and_then(|t| t.mask));
+        *motion = Motion::default();
+        *tones = None;
         notes.begin_item();
-        reading.begin_item();
-        self.let_go(gone, cx);
+        reading.begin_item(next.item);
+        // In sync, it keeps the view it has with the others: when all of
+        // them step, none is left to take it from once its picture comes.
+        if let Some(synced) = next.synced.filter(|_| !video_next) {
+            view.set(synced);
+        }
     }
 
     /// Keeps the picture leaving the screen, for stepping back to it.
-    fn keep_leaving(&mut self, cx: &mut App) {
+    fn keep_leaving(&mut self) {
         let (Some(entry), Some(image), Some(strip)) = (self.screen.shown, &self.screen.frame, &self.screen.glass_src)
         else {
             return;
@@ -154,6 +170,6 @@ impl Pane {
             full: self.view.full,
             partial: self.screen.partial,
         };
-        self.keep(r, cx);
+        self.state.ahead.keep(r);
     }
 }

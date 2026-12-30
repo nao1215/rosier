@@ -580,7 +580,7 @@ impl Viewer {
             // from eviction and asked for (the grid starts its frames the same
             // way). Without it, every thumbnail slid past stayed "on screen"
             // for good.
-            base.pictures.begin_viewer_thumbs(cx);
+            base.pictures.begin_viewer_frame();
             for k in first..=last {
                 let i = self.panes[ix].items[reel.flip(k)];
                 base.pictures.viewer_saw(i);

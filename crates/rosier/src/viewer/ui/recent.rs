@@ -10,7 +10,7 @@ use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
-use crate::render_images::{clear_image, to_render_image};
+use crate::render_images::to_render_image;
 use crate::theme;
 use crate::ui::DrawnAs as _;
 use crate::viewer::{Fan, RecentRow};
@@ -106,7 +106,6 @@ impl crate::pictures::Pictures {
         on: bool,
         scale: f32,
         fans: &mut std::collections::HashMap<std::path::PathBuf, Fan>,
-        cx: &mut Context<Rosier>,
     ) -> AnyElement {
         let thumbs = self.viewer_thumbs();
         let waits = files.iter().any(|&i| thumbs.get(i).is_none() && !thumbs.failed(i));
@@ -122,8 +121,7 @@ impl crate::pictures::Pictures {
                 })
                 .collect();
             if let Some(image) = fan::draw(&cards, card, on).ok().and_then(to_render_image) {
-                let old = fans.insert(path.to_path_buf(), Fan { of, image });
-                clear_image(old.map(|f| f.image), cx);
+                fans.insert(path.to_path_buf(), Fan { of, image });
             }
         }
         let (w, h) = fan::size(card_h);
@@ -197,10 +195,10 @@ impl Browser {
             left + PITCH > -PITCH && left < track.w + PITCH
         };
         // As the filmstrip does: only what the row shows is asked for.
-        base.pictures.begin_viewer_thumbs(cx);
+        base.pictures.begin_viewer_frame();
         let mut items = Vec::new();
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
-            let files = base.lib.stand_for(path, 3);
+            let files = base.lib.stand_for(path).take(3).collect::<Vec<_>>();
             for &i in &files {
                 base.pictures.viewer_saw(i);
             }
@@ -209,8 +207,8 @@ impl Browser {
             let picture = match book {
                 Some(i) if self.plays.frame(base, i).is_some() => self.recent_flipping(base, i),
                 // A cover is a fan of one, as high as the row.
-                Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
-                None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
+                Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans),
+                None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans),
             };
             let in_sight = track.in_sight(k, row.scroll);
             let (opens, menu) = (path.clone(), path.clone());
@@ -293,12 +291,11 @@ impl Rosier {
         if self.offers().tick(scale, cx) {
             window.request_animation_frame();
         }
-        let mut row = self.viewer.recent.row.take()?;
+        let row = self.viewer.recent.row.as_mut()?;
         let track = row.track;
-        let items = self.browser.recent_items(&mut self.base, &mut row, scale, cx);
+        let items = self.browser.recent_items(&mut self.base, row, scale, cx);
         let left = (rw - track.w) / 2.0;
-        let name = row.marked().map(|k| self.base.recent_name(&row, k, left, rw));
-        self.viewer.recent.show(row);
+        let name = row.marked().map(|k| self.base.recent_name(row, k, left, rw));
         let origin = rx + left;
         let view = div()
             .drawn_as(|| "recent-row".to_string())

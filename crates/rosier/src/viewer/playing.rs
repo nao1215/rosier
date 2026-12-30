@@ -68,12 +68,6 @@ pub(crate) enum Asked {
 }
 
 impl Rosier {
-    /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
-    /// favorites, when picked from there) queued around it.
-    pub(crate) fn play_in_pane(&mut self, ix: usize, i: EntryIx, cx: &mut Context<Self>) {
-        self.play(ix, Asked::File(i), cx);
-    }
-
     /// Plays entry `i` in pane `ix` with the rest of its folder.
     ///
     /// What the library happens to list has nothing to do with it.
@@ -219,7 +213,7 @@ impl Rosier {
             return;
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.panes.focused).min(self.viewer.panes.len() - 1);
-        self.play_in_pane(ix, i, cx);
+        self.play(ix, Asked::File(i), cx);
         self.queues().go_on_as_listed(cx);
     }
 }

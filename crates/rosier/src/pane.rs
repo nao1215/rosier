@@ -1,11 +1,11 @@
 //! One cell of the split view: a folder (or the favorites) shown one item at
 //! a time, as a slideshow or with video playback.
 
+use crate::render_images::Drawable;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::RenderImage;
+use gpui::ImageId;
 
 use crate::entries::EntryIx;
 use crate::prefs::PlayOrder;
@@ -32,6 +32,7 @@ pub use ahead::Ahead;
 use ahead::AheadState;
 pub(crate) use column_view::{ColumnView, strip_base, strip_max};
 pub use fit::{WHOLE_MAX, fit_rect, full_res_long, visible_part, zoomed};
+pub use follow::Starting;
 pub use item::Opened;
 pub use list::List;
 pub use notes::Notes;
@@ -74,7 +75,7 @@ pub struct Ready {
     pub entry: Option<EntryIx>,
     /// Long side it was decoded at.
     pub long: u32,
-    pub image: Arc<RenderImage>,
+    pub image: Drawable,
     /// Its blurred strip for the glass controls.
     pub strip: rosier_media::pixels::Bgra,
     /// The picture's full upright size.
@@ -125,9 +126,9 @@ pub use rosier_media::video::MAX_VOLUME;
 /// and its clipping overlay once asked for (`None` inside when nothing is
 /// clipped). Both stay `None` while the work runs.
 pub struct Tones {
-    pub of: std::sync::Weak<RenderImage>,
+    pub of: ImageId,
     pub histogram: Option<rosier_media::tones::Histogram>,
-    pub mask: Option<Arc<RenderImage>>,
+    pub mask: Option<Drawable>,
     /// Whether `mask` was worked out (an empty one is `None` too).
     pub masked: bool,
     /// Whether the work for `of` is under way.
@@ -421,8 +422,8 @@ impl Pane {
     }
 
     /// Empties the pane. How it shows and plays stays.
-    pub fn clear(&mut self, cx: &mut gpui::App) {
-        self.drop_every_image(cx);
+    pub fn clear(&mut self) {
+        self.drop_every_image();
         self.forget_item();
         self.state.list.s.source = None;
         self.state.reading.s.compared = None;

@@ -1,7 +1,6 @@
 //! A tile of the library that is dragged to the board.
 
-use std::sync::Arc;
-
+use crate::render_images::Drawable;
 use gpui::{Context, Div, Window, div, prelude::*, px};
 
 use crate::app::Rosier;
@@ -15,7 +14,7 @@ pub struct TileDrag {
 
 /// The picture of the tile under the pointer as it is dragged.
 pub struct TileGhost {
-    pub image: Option<Arc<gpui::RenderImage>>,
+    pub image: Option<Drawable>,
     /// How many are dragged with it.
     pub many: usize,
     /// The window it is dragged in. gpui draws it in every one.
@@ -24,7 +23,7 @@ pub struct TileGhost {
 }
 
 /// `image`, as large as it is under the pointer, with how `many` it stands for.
-pub(super) fn ghost(image: Option<&Arc<gpui::RenderImage>>, many: usize) -> Div {
+pub(super) fn ghost(image: Option<&Drawable>, many: usize) -> Div {
     const LONG: f32 = 132.0;
     let (w, h) = image.map_or((LONG, LONG), |i| crate::render_images::size_of(i));
     let by = LONG / w.max(h).max(1.0);

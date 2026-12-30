@@ -416,13 +416,12 @@ impl Library {
     }
 
     /// The files that stand for `path`, a folder or book opened before. They
-    /// are the first `n` directly in the folder, or the book. Empty when it is
+    /// are those directly in the folder, or the book. None when it is
     /// not in the library now (hidden, or on a drive that is out).
-    pub fn stand_for(&self, path: &Path, n: usize) -> Vec<EntryIx> {
-        if let Some(files) = self.files.dirs.get(path) {
-            return files.iter().copied().filter(|&i| self.listed(i)).take(n).collect();
-        }
-        self.files.find(path).filter(|&i| self.listed(i)).into_iter().collect()
+    pub fn stand_for(&self, path: &Path) -> impl Iterator<Item = EntryIx> {
+        let folder = self.files.dirs.get(path);
+        let book = folder.is_none().then(|| self.files.find(path)).flatten();
+        folder.into_iter().flatten().copied().chain(book).filter(|&i| self.listed(i))
     }
 
     /// Files directly in `dir`, not in its subfolders, in natural order. One no

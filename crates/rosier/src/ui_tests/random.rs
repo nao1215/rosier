@@ -1145,7 +1145,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         29 => {
             let side = [120, 200, 320][rng.below(3)];
-            h.update(|r, cx| r.base.pictures.set_thumb_side(side, cx));
+            h.update(|r, _| r.base.pictures.set_side(side));
             format!("tiles of {side}")
         }
         30 | 31 => {

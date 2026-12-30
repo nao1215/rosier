@@ -461,7 +461,7 @@ fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             // Nothing decoded ahead, as on quick steps.
             for p in r.viewer.panes.iter_mut() {
-                p.clear_ready(cx);
+                p.ahead_mut().clear();
             }
             match key {
                 "right" => r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx),

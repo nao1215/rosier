@@ -1,19 +1,16 @@
 //! The pages of a pane in vertical scroll, one under another, and where each
 //! of them is (`strip` has the geometry).
 
-use std::sync::Arc;
-
-use gpui::RenderImage;
-
 use super::Pages;
 use crate::prefs::Settings;
+use crate::render_images::Drawable;
 use crate::strip::Pos;
 use rosier_media::book::{Layout, Rows};
 use rosier_media::media::Entry;
 
 /// A page of a column on screen, as its left, top, width and height, and its
 /// picture once decoded.
-pub(crate) type StripShown = (f32, f32, f32, f32, Option<Arc<RenderImage>>);
+pub(crate) type StripShown = (f32, f32, f32, f32, Option<Drawable>);
 
 /// The place of a page of the column (x, y, width, height) and its number.
 pub(crate) type PlacedPage = ((f32, f32, f32, f32), usize);

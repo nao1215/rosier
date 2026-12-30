@@ -1,5 +1,6 @@
 //! The book or the pages a pane reads, and where it is in them.
 
+use rosier_media::media::{Entry, Kind};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -79,15 +80,6 @@ impl Default for Reading {
 }
 
 impl Reading {
-    /// Forgets the place to come back to unless it is one in `file`.
-    pub fn keep_place_in(&mut self, file: Option<&Path>) {
-        self.s.back_at.take_if(|b| file != Some(b.path.as_path()));
-    }
-
-    pub fn take_place(&mut self) -> Option<BackAt> {
-        self.s.back_at.take()
-    }
-
     /// Follows the file the pane comes back to, which has the name `path` now.
     pub fn place_is_in(&mut self, path: &Path) {
         if let Some(back) = &mut self.s.back_at {
@@ -246,7 +238,7 @@ impl Reading {
     /// Takes note that `item` loads now. Where the one before stood is no longer
     /// known then, but is as the same one loads again (cropped, back from being set
     /// aside).
-    pub fn begin_with(&mut self, item: Option<&rosier_media::media::Entry>) {
+    pub(super) fn begin_with(&mut self, item: Option<&Entry>) {
         let same = self.begun.as_ref().zip(item).is_some_and(|(a, b)| {
             // Renamed in case only it is the same file.
             (a.path == b.path || (a.id == b.id && crate::library::kept(a.id))) && a.same_version(b)
@@ -351,7 +343,7 @@ impl Reading {
     }
 
     /// Begins with the item that loads now.
-    pub(super) fn begin_item(&mut self) {
+    pub(super) fn begin_item(&mut self, item: Option<&Entry>) {
         let ReadingState {
             book: _,
             page: _,
@@ -359,7 +351,7 @@ impl Reading {
             folder_layout: _,
             column,
             compared: _,
-            back_at: _,
+            back_at,
             resumed: _,
             end_seen: _,
             noted,
@@ -368,5 +360,13 @@ impl Reading {
         } = &mut self.s;
         noted.sought_start = false;
         column.begin();
+        // Back from being set aside, in a column of pictures: scrolled as it
+        // was. A place in another file is not this one's.
+        back_at.take_if(|back| item.is_none_or(|e| e.path != back.path));
+        if item.is_some_and(|e| e.kind == Kind::Image)
+            && let Some(back) = back_at.take()
+        {
+            column.scroll = back.scroll;
+        }
     }
 }

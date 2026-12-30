@@ -6,13 +6,14 @@ use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::Library;
+use crate::render_images::Drawable;
 
 /// The tiles of the library that are dragged, to be put on the board where they are let go of.
 #[derive(Default)]
 pub(crate) struct Carried {
     /// The tiles that are dragged and the picture of the one held, to be put on the board
     /// where they are let go of. `over` is where it is in the board's own window.
-    pub(in crate::boards) dragged: Option<(Vec<PathBuf>, Option<Arc<RenderImage>>)>,
+    pub(in crate::boards) dragged: Option<(Vec<PathBuf>, Option<Drawable>)>,
     pub(in crate::boards) over: Option<(f32, f32)>,
     /// It is past the edge of the main window, where the system does not tell what it is
     /// over. It may be the board.
@@ -31,7 +32,7 @@ fn clear((w, h): (f32, f32)) -> (f32, f32) {
 
 impl crate::boards::put::Carried {
     /// The tiles of `files` are dragged from now on, `image` the one held.
-    pub(crate) fn drag(&mut self, files: Vec<PathBuf>, image: Option<Arc<RenderImage>>) {
+    pub(crate) fn drag(&mut self, files: Vec<PathBuf>, image: Option<Drawable>) {
         self.dragged = Some((files, image));
     }
 

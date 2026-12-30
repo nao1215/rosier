@@ -1,5 +1,6 @@
 //! What is drawn of one pane, the picture and what lies over it.
 
+use crate::render_images::Drawable;
 use gpui::prelude::*;
 use gpui::{AnyElement, Window, div, img, px};
 
@@ -12,7 +13,7 @@ use crate::{pane, theme};
 /// column not decoded yet (None), or the full-detail part of a zoomed picture
 /// (`detail`, drawn as it is).
 pub(crate) struct Layer {
-    image: Option<std::sync::Arc<gpui::RenderImage>>,
+    image: Option<Drawable>,
     pub(super) rect: (f32, f32, f32, f32),
     stretch: bool,
     detail: bool,
@@ -24,11 +25,7 @@ pub(crate) struct Layer {
 }
 
 /// The magnifier, `image` in a frame with a shadow on the page under it.
-pub(super) fn magnifier(
-    image: &std::sync::Arc<gpui::RenderImage>,
-    (x, y, w, h): (f32, f32, f32, f32),
-    gray: bool,
-) -> gpui::Div {
+pub(super) fn magnifier(image: &Drawable, (x, y, w, h): (f32, f32, f32, f32), gray: bool) -> gpui::Div {
     let round = px(theme::R_PANEL);
     div()
         .absolute()
@@ -60,8 +57,8 @@ pub(super) fn magnifier(
 impl Layer {
     /// Whether the layer draws `image`.
     #[cfg(test)]
-    pub(crate) fn shows(&self, image: &std::sync::Arc<gpui::RenderImage>) -> bool {
-        self.image.as_ref().is_some_and(|i| std::sync::Arc::ptr_eq(i, image))
+    pub(crate) fn shows(&self, image: &Drawable) -> bool {
+        self.image.as_ref().is_some_and(|i| i.id == image.id)
     }
 
     /// The layer scaled by `s` and moved by `at`. They are 1 and the origin in
@@ -122,7 +119,7 @@ impl crate::viewer::Viewer {
         // Stretch draws the picture over the whole rectangle, out of shape.
         let stretch = pane.view.fit == crate::pane::Fit::Stretch;
         let gray = pane.screen.draws_gray();
-        let layer = |image: Option<&std::sync::Arc<gpui::RenderImage>>, rect, opacity| Layer {
+        let layer = |image: Option<&Drawable>, rect, opacity| Layer {
             image: image.cloned(),
             rect,
             stretch,
@@ -214,11 +211,8 @@ impl crate::viewer::Viewer {
             });
         }
         // The clipping overlay (O), over the picture it was made from.
-        if let Some(mask) = pane
-            .tones
-            .as_ref()
-            .filter(|t| self.details.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
-            .and_then(|t| t.mask.as_ref())
+        if let Some(mask) =
+            pane.tones.as_ref().filter(|t| self.details.show_clipping && t.of == frame.id).and_then(|t| t.mask.as_ref())
         {
             // Its marks are told apart by color.
             layers.push(Layer { gray: false, ..layer(Some(mask), (ox, oy, dw, dh), opacity) });

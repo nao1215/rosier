@@ -2,7 +2,7 @@
 
 use crate::library::Library;
 use crate::prefs::Settings;
-use std::sync::Arc;
+
 use std::time::Instant;
 
 use gpui::Context;
@@ -34,8 +34,7 @@ impl Details {
             for p in panes {
                 if let Some(t) = p.tones_mut() {
                     t.masked = false;
-                    let mask = t.mask.take();
-                    crate::render_images::clear_image(mask, cx);
+                    t.mask = None;
                 }
             }
         }
@@ -82,7 +81,7 @@ impl Details {
             else {
                 continue;
             };
-            let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
+            let same = p.tones.as_ref().is_some_and(|t| t.of == frame.id);
             // No overlay on an animation: it would stay on its first frame
             // while the picture moves on.
             let still = frame.frame_count() <= 1;
@@ -93,21 +92,21 @@ impl Details {
             let size = frame.size(0);
             let (w, h) = (i32::from(size.width) as u32, i32::from(size.height) as u32);
             let tones = crate::pane::Tones {
-                of: Arc::downgrade(&frame),
+                of: frame.id,
                 histogram: p.tones.as_ref().filter(|_| same).and_then(|t| t.histogram.clone()),
                 mask: None,
                 masked: false,
                 busy: true,
             };
-            p.take_tones(tones, cx);
-            let picture = frame.clone();
+            p.take_tones(tones);
+            let of = frame.id;
             run_for(
                 p,
                 cx,
                 async move {
                     // Read where it lies: a copy on the UI thread cost a
                     // frame's time on a large picture.
-                    let bytes = picture.as_bytes(0).unwrap_or_default();
+                    let bytes = frame.as_bytes(0).unwrap_or_default();
                     let histogram = rosier_media::tones::histogram(bytes);
                     let mask = need_mask.then(|| rosier_media::tones::clip_mask(bytes)).flatten().and_then(|m| {
                         crate::render_images::to_render_image(rosier_media::pixels::Bgra {
@@ -120,20 +119,9 @@ impl Details {
                 },
                 move |this, ix, (histogram, mask), cx| {
                     // Turned off while it was made: the overlay is not kept.
-                    let (mask, need_mask) = if this.viewer.details.show_clipping {
-                        (mask, need_mask)
-                    } else {
-                        crate::render_images::clear_image(mask, cx);
-                        (None, false)
-                    };
-                    let Some(t) = this.viewer.panes[ix].tones_mut().filter(|t| t.of.upgrade().is_some()) else {
-                        crate::render_images::clear_image(mask, cx);
-                        return;
-                    };
-                    if !std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)) {
-                        crate::render_images::clear_image(mask, cx);
-                        return;
-                    }
+                    let (mask, need_mask) =
+                        if this.viewer.details.show_clipping { (mask, need_mask) } else { (None, false) };
+                    let Some(t) = this.viewer.panes[ix].tones_mut().filter(|t| t.of == of) else { return };
                     t.histogram = Some(histogram);
                     t.mask = mask;
                     t.masked = need_mask;

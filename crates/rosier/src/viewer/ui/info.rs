@@ -328,11 +328,7 @@ impl crate::viewer::details::Details {
             return None;
         }
         let open = base.settings.histogram;
-        let worked_out = pane
-            .tones
-            .as_ref()
-            .filter(|t| std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
-            .and_then(|t| t.histogram.clone());
+        let worked_out = pane.tones.as_ref().filter(|t| t.of == frame.id).and_then(|t| t.histogram.clone());
         let clipped = worked_out.as_ref().map_or_else(
             || "\u{a0}".to_string(),
             |h| {

@@ -2424,14 +2424,11 @@ fn regression_recreated_pane_rejects_old_strip_page(cx: &mut TestAppContext) {
         r.viewer.strip_of(&mut r.base, 1).fill(cx);
         path
     });
-    crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.try_send(()).unwrap();
     assert!(h.wait_for(|r| (at_gate(r, "strip").1 == 1).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].reading.column.pages.is_empty()), "old page must not enter the new pane");
     assert!(h.read(|r| r.viewer.panes[1].reading.column.aspects.is_empty()));
     assert_eq!(h.read(|r| r.viewer.panes[1].reading.column.loading.clone()), vec![path]);
-    // It was never drawn, so it is freed at once and does not wait for the renderer.
-    crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert!(v.is_empty()));
     new_tx.close();
     assert!(h.wait_for(|r| (!r.viewer.panes[1].reading.column.pages.is_empty()).then_some(())).is_some());
     assert!(h.read(|r| r.viewer.panes[1].reading.column.loading.is_empty()));

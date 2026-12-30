@@ -192,7 +192,7 @@ impl Marker<'_> {
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.
                 if self.viewer.panes[ix].items.is_empty() {
-                    self.viewer.panes[ix].clear(cx);
+                    self.viewer.panes[ix].clear();
                 }
             }
         }

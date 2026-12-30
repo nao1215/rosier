@@ -189,7 +189,7 @@ fn the_appearance_chosen_stays(cx: &mut TestAppContext) {
     h.click("settings-scheme-1");
     assert_eq!((h.read(|r| r.base.window.scheme()), line(&mut h)), (Some(true), Some("scheme light".into())));
     let mut h = h.restart(cx);
-    h.update(|r, cx| r.system_scheme_changed(cx));
+    h.update(|_, cx| cx.notify());
     assert_eq!(h.read(|r| r.base.window.scheme()), Some(true));
     h.keys("ctrl-,");
     h.click("settings-scheme-2");
@@ -501,6 +501,7 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
     let shown = h.wait_for(pictures).expect("the pictures are read");
     let bottom = shown[0].as_bytes(0).unwrap().last().copied();
     assert_eq!(bottom, Some(0), "the picture ends in the card");
+    let shown = shown.map(|image| image.id);
     assert_eq!(h.cx.opened_url(), None, "nothing opens until asked");
     for (row, url) in [
         ("support-sponsor", "https://github.com/sponsors/nao1215"),
@@ -523,7 +524,7 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
     h.keys("down");
     assert!(h.read(|r| pictures(r).is_none()));
     let dropped = crate::render_images::DROPPED_IMAGES.with_borrow(|d| d.clone());
-    assert!(shown.iter().all(|i| dropped.contains(&i.id)));
+    assert!(shown.iter().all(|id| dropped.contains(id)));
 }
 
 /// The scrollbar of the licenses goes to the end and back, and leaves the

@@ -344,7 +344,7 @@ fn the_rows_past_the_screen_are_asked_for_ahead(cx: &mut TestAppContext) {
     h.settle();
     let wanted = h.update(|r, _| {
         // Nothing made yet, nothing drawn: only what lies ahead is asked for.
-        drop(r.base.pictures.grid_mut().clear());
+        r.base.pictures.grid_mut().clear();
         r.base.pictures.grid_mut().begin_frame();
         r.browser.grid.want_rows_ahead(&mut r.base);
         r.base.pictures.grid().wanted.iter().copied().collect::<Vec<_>>()
@@ -376,7 +376,7 @@ fn the_rows_ahead_wait_for_the_screen(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 10, offset_in_item: px(0.0) }));
     h.settle();
     let (on_screen, wanted) = h.update(|r, _| {
-        drop(r.base.pictures.grid_mut().clear());
+        r.base.pictures.grid_mut().clear();
         r.base.pictures.grid_mut().begin_frame();
         let first =
             r.browser.rows().rows[(r.browser.grid.scroll_top() / r.browser.cell_w().max(1.0)).floor() as usize][0];
@@ -399,7 +399,7 @@ fn a_moving_grid_asks_for_the_rows_on_its_way(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     let mut asked = |from: usize, to: usize| {
         h.update(|r, _| {
-            drop(r.base.pictures.grid_mut().clear());
+            r.base.pictures.grid_mut().clear();
             for row in [from.midpoint(from * 2 - to), from] {
                 r.browser.grid().scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.0) });
                 r.browser.grid.want_rows_ahead(&mut r.base);
@@ -437,7 +437,7 @@ fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     h.settle();
     let sent = h.update(|r, _| {
-        drop(r.base.pictures.grid_mut().clear());
+        r.base.pictures.grid_mut().clear();
         let (side, epoch) = (r.base.pictures.grid().side(), r.base.pictures.grid().ask().epoch);
         // In place of the pool's, which something else takes from too.
         let (tx, rx) = async_channel::unbounded();

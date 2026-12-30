@@ -1,9 +1,7 @@
 //! Plays the video, animation or slideshow of a pane.
 
-use std::sync::Arc;
+use crate::render_images::Drawable;
 use std::time::{Duration, Instant};
-
-use gpui::RenderImage;
 
 use super::{Pane, PlayOrder};
 use rosier_media::media::Entry;
@@ -34,13 +32,13 @@ impl Pane {
     }
 
     /// The animation on screen, once all of its frames are there.
-    pub fn animation(&self) -> Option<&Arc<RenderImage>> {
+    pub fn animation(&self) -> Option<&Drawable> {
         self.screen.frame.as_ref().filter(|f| f.frame_count() > 1 && self.shows_one_picture())
     }
 
     /// The blurred picture for the bars over it. An animation has none, as it
     /// would be of the first frame, whose colors stayed there over the others.
-    pub fn blur_under_bars(&self) -> Option<Arc<RenderImage>> {
+    pub fn blur_under_bars(&self) -> Option<Drawable> {
         self.screen.glass.clone().filter(|_| !self.is_animation())
     }
 

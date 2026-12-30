@@ -194,7 +194,7 @@ impl crate::browser::tiles::Grid {
 
 impl Rosier {
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        self.lay_out_grid(window, cx);
+        self.lay_out_grid(window);
         self.load_after_drawing(window, cx);
         // Rows drawn this frame say which tiles are on screen.
         self.base.pictures.begin_grid_frame();
@@ -306,7 +306,7 @@ impl Rosier {
     }
 
     /// Fits the columns, or the rows, and the thumbnails' size to the window.
-    fn lay_out_grid(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn lay_out_grid(&mut self, window: &Window) {
         let vp = window.viewport_size();
         // The board beside it leaves the library room for a column or two.
         let all_w = f32::from(vp.width);
@@ -344,7 +344,7 @@ impl Rosier {
         let side = crate::thumb::side_for(self.browser.grid.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
         let side = if self.browser.grid.justified { side | crate::thumb::WHOLE } else { side };
-        self.base.pictures.set_thumb_side(side, cx);
+        self.base.pictures.set_side(side);
         self.browser.ensure_rows(&self.base.lib);
     }
 
@@ -445,11 +445,11 @@ impl Rosier {
     /// calls this for rows on screen and, on its first frame, in the
     /// overdraw band.
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(items) = self.browser.grid.rows.rows.get(ix).cloned() else { return div().into_any_element() };
-        for &i in &items {
+        let Some(items) = self.browser.grid.rows.rows.get(ix) else { return div().into_any_element() };
+        for &i in items {
             self.base.pictures.saw(i);
         }
-        let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
+        let tiles = items.iter().map(|&i| self.tile(i, cx));
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
     }
 }

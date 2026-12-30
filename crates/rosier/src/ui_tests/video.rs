@@ -469,14 +469,15 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
     let pip = h.read(|r| r.viewer.pip.window().unwrap());
     let put_up = |h: &mut Harness, asleep: bool| {
         h.update(|r, cx| {
-            if asleep {
-                crate::render_images::MAIN_DRAWN.set(None);
-            }
+            crate::render_images::MINIMIZED.set(asleep);
             let generation = r.viewer.panes[0].generation;
             r.viewer.panes[0].state_mut().screen.shown_gen = generation;
             r.viewer.panes[0].screen.next_frame.was_drawn();
             assert!(r.viewer.on_video(&mut r.base, generation, video_frame(4), cx));
-            std::sync::Arc::downgrade(r.viewer.panes[0].screen.frame.as_ref().unwrap())
+            let frame = r.viewer.panes[0].screen.frame.as_ref().unwrap();
+            // As a window does with it.
+            drop(frame.draw());
+            frame.watch()
         })
     };
     let first = put_up(&mut h, false);
@@ -492,8 +493,8 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
     let second = put_up(&mut h, true);
     put_up(&mut h, true);
     h.settle();
-    crate::render_images::MAIN_DRAWN.set(None);
     frames(&mut h);
+    crate::render_images::MINIMIZED.set(false);
     assert!(second.upgrade().is_none(), "kept for a window that is not drawn");
 }
 
@@ -1305,10 +1306,10 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
         r.viewer.panes[0].screen.next_frame.was_drawn();
         assert!(r.viewer.on_video(&mut r.base, generation, video_frame(4), cx));
         assert!(r.viewer.on_video(&mut r.base, generation, video_frame(6), cx));
-        let replaced = std::sync::Arc::downgrade(r.viewer.panes[0].screen.next_frame.waiting().unwrap());
+        let replaced = r.viewer.panes[0].screen.next_frame.waiting().unwrap().watch();
         assert!(r.viewer.on_video(&mut r.base, generation, video_frame(8), cx));
         assert!(replaced.upgrade().is_none(), "a frame that only waited is not kept");
-        let stale = std::sync::Arc::downgrade(r.viewer.panes[0].screen.next_frame.waiting().unwrap());
+        let stale = r.viewer.panes[0].screen.next_frame.waiting().unwrap().watch();
         r.viewer.panes[0].invalidate();
         let now = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();

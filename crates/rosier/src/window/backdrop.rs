@@ -1,14 +1,13 @@
 //! The backdrop of the library, a wash of the selection's colors.
 
 use crate::library::Library;
-use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use crate::app::{Rosier, no_backdrop};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::render_images::{clear_image, swap_image, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::thumb;
 use rosier_media::glass;
 
@@ -16,7 +15,7 @@ use rosier_media::glass;
 #[derive(Default)]
 pub(crate) struct Backdrop {
     /// Drawn behind the glass panels.
-    image: Option<Arc<RenderImage>>,
+    image: Option<Drawable>,
     /// The id and version of that file.
     of: Option<(i64, rosier_media::media::Version)>,
     size: (u32, u32),
@@ -28,7 +27,7 @@ pub(crate) struct Backdrop {
 
 impl Backdrop {
     /// The one drawn behind the glass panels, once there is one.
-    pub(super) fn image(&self) -> Option<&Arc<RenderImage>> {
+    pub(super) fn image(&self) -> Option<&Drawable> {
         self.image.as_ref()
     }
 
@@ -41,7 +40,7 @@ impl Backdrop {
 
 impl crate::app::MainWindow {
     /// What is drawn behind the glass panels of the library, once there is something.
-    pub(crate) fn backdrop_image(&self) -> Option<&Arc<RenderImage>> {
+    pub(crate) fn backdrop_image(&self) -> Option<&Drawable> {
         self.backdrop.image()
     }
 
@@ -104,14 +103,14 @@ impl crate::browser::Browser {
                     return;
                 }
                 match res.and_then(to_render_image) {
-                    Some(image) => swap_image(&mut this.base.window.backdrop.image, image, cx),
+                    Some(image) => this.base.window.backdrop.image = Some(image),
                     // Made from the tile's cached thumbnail: none yet (a new
                     // library). It is tried again when the tile's thumbnail
                     // arrives; meanwhile no backdrop rather than the last
                     // selection's.
                     None => {
                         this.base.window.backdrop.missing = true;
-                        clear_image(this.base.window.backdrop.image.take(), cx);
+                        this.base.window.backdrop.image = None;
                     }
                 }
                 cx.notify();

@@ -1,6 +1,7 @@
 //! What the tests look at behind the methods of `Boards`, and what they set up.
 
 use super::*;
+use crate::render_images::Drawable;
 
 impl Boards {
     pub(crate) fn board(&self) -> &Board {
@@ -51,7 +52,7 @@ impl Boards {
         self.stand.place
     }
 
-    pub(crate) fn dragged(&self) -> Option<&(Vec<PathBuf>, Option<Arc<RenderImage>>)> {
+    pub(crate) fn dragged(&self) -> Option<&(Vec<PathBuf>, Option<Drawable>)> {
         self.carried.dragged.as_ref()
     }
 

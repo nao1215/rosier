@@ -152,16 +152,9 @@ impl SettingsWindow {
 }
 
 impl SettingsWindow {
-    /// Frees the pictures it shows.
-    fn close(mut self, cx: &mut Context<Rosier>) {
-        self.support.leave(cx);
-        self.lock.leave(cx);
-        self.samples.leave(cx);
-    }
-
     fn show_page(&mut self, page: Page, base: &mut Base, lock: &mut Lock, cx: &mut Context<Rosier>) {
-        self.support.leave(cx);
-        self.lock.leave(cx);
+        self.support.leave();
+        self.lock.leave();
         base.window.give_keys_back();
         self.page = page;
         self.list = None;
@@ -281,8 +274,7 @@ impl SettingsWindow {
 
 impl super::Shell {
     pub(crate) fn close_settings(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
-        if let Some(window) = self.settings_window.take() {
-            window.close(cx);
+        if self.settings_window.take().is_some() {
             // The search box of the licenses may have had the keys.
             base.window.give_keys_back();
         }
@@ -317,9 +309,9 @@ impl super::Shell {
 
     /// Keeps the picture beside the blur on the Privacy page as the thumbnails
     /// are.
-    pub(crate) fn blur_sample(&mut self, settings: &Settings, cx: &mut Context<Rosier>) {
+    pub(crate) fn blur_sample(&mut self, settings: &Settings) {
         if let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) {
-            window.samples.blur(settings.blur(), cx);
+            window.samples.blur(settings.blur());
         }
     }
 

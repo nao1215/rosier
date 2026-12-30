@@ -1,12 +1,13 @@
 //! The parts of a pane's state that change together.
 
+use crate::render_images::Drawable;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{ImageId, RenderImage};
+use gpui::ImageId;
 
 use crate::entries::EntryIx;
 use rosier_media::pixels::Bgra;
@@ -73,7 +74,7 @@ pub struct Around {
     pub named: Option<(sphere::Mode, u32)>,
     /// What the camera sees of a picture, made from its full size. For a video,
     /// mpv projects the frames.
-    pub image: Option<Arc<RenderImage>>,
+    pub image: Option<Drawable>,
     /// Whether a view of it is being made.
     pub making: Making,
 }
@@ -93,7 +94,7 @@ pub struct StripPage {
     pub path: PathBuf,
     /// Requested long side. Memory limits may make the decoded image smaller.
     pub long: u32,
-    pub image: Arc<RenderImage>,
+    pub image: Drawable,
     /// Its blurred strip for the glass controls.
     pub glass: rosier_media::pixels::Bgra,
     pub full: (u32, u32),
@@ -152,7 +153,7 @@ pub struct Sharp {
     pub loading: Option<EntryIx>,
     /// The visible part cut out at screen resolution, and where it lies ([x0, y0, x1, y1] as
     /// fractions of the picture).
-    pub cut: Option<(Arc<RenderImage>, [f32; 4])>,
+    pub cut: Option<(Drawable, [f32; 4])>,
     /// Whether a cut of it is being made.
     pub making: Making,
 }
@@ -181,14 +182,13 @@ pub struct Motion {
     pub has: bool,
     /// The video playing over the still, and its latest frame.
     pub video: Option<Video>,
-    pub frame: Option<Arc<RenderImage>>,
+    pub frame: Option<Drawable>,
 }
 
 impl Motion {
     /// Goes back to the still. Returns the frame that was over it.
-    pub fn end(&mut self) -> Option<Arc<RenderImage>> {
-        self.video = None;
-        self.frame.take()
+    pub fn end(&mut self) {
+        (self.video, self.frame) = (None, None);
     }
 }
 
@@ -201,7 +201,7 @@ pub struct SeekPreview {
     /// Where the pointer is over the bar (0 to 1), while it is.
     pub at: Option<f32>,
     /// The frame at that place, and the second it is from.
-    pub image: Option<(PreviewOf, Arc<RenderImage>)>,
+    pub image: Option<(PreviewOf, Drawable)>,
     /// A frame is being grabbed.
     pub making: Making,
 }
@@ -250,7 +250,7 @@ pub struct NextFrame {
     ///
     /// mpv sends one frame per change, so dropping it left a paused video on the old view after a
     /// drag. Its generation keeps it from showing over another item.
-    waiting: Option<(u64, Arc<RenderImage>)>,
+    waiting: Option<(u64, Drawable)>,
 }
 
 impl Default for NextFrame {
@@ -276,7 +276,7 @@ impl NextFrame {
     }
 
     /// Keeps `image`, a frame of `generation`, until the one on screen has been drawn.
-    pub fn wait(&mut self, generation: u64, image: Arc<RenderImage>) {
+    pub fn wait(&mut self, generation: u64, image: Drawable) {
         self.waiting = Some((generation, image));
     }
 
@@ -287,12 +287,12 @@ impl NextFrame {
     }
 
     #[cfg(test)]
-    pub fn waiting(&self) -> Option<&Arc<RenderImage>> {
+    pub fn waiting(&self) -> Option<&Drawable> {
         self.waiting.as_ref().map(|(_, image)| image)
     }
 
     /// Takes the waiting frame and its generation.
-    pub fn take(&mut self) -> Option<(u64, Arc<RenderImage>)> {
+    pub fn take(&mut self) -> Option<(u64, Drawable)> {
         self.waiting.take()
     }
 }
@@ -304,7 +304,7 @@ pub struct Crisp {
     /// With the network for the lines of comics.
     pub lines: bool,
     /// None when it could not be made, which is not tried again.
-    pub image: Option<Arc<RenderImage>>,
+    pub image: Option<Drawable>,
 }
 
 /// The parts of a pane that have methods of their own, for what goes on in one of them alone.

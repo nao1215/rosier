@@ -3,6 +3,7 @@
 use super::collect::Incoming;
 use super::*;
 use crate::app::Rosier;
+use crate::render_images::Drawable;
 
 /// What is being read for the boards.
 #[derive(Default)]
@@ -40,7 +41,7 @@ pub(crate) fn same_stamp(a: Stamp, b: Stamp) -> bool {
 
 /// What a read of a picture came to.
 pub(crate) struct Read {
-    pub(crate) image: Option<Arc<RenderImage>>,
+    pub(crate) image: Option<Drawable>,
     shows: Shows,
     seen: Option<Stamp>,
     pages: usize,
@@ -64,7 +65,7 @@ pub(crate) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
         let image = if e.kind == Kind::Video {
             thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
         } else {
-            rosier_media::picture::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
+            rosier_media::picture::decode_first(&e, long).ok().and_then(|d| crate::render_images::render_shown(d, long))
         };
         // Turned in the viewer meanwhile, it may have either turn.
         if super::viewer_turn(&e) == has {
@@ -83,8 +84,7 @@ impl Boards {
     /// Lets go of the pictures read. They are read again when the board shows.
     pub(crate) fn drop_board_pictures(&mut self, cx: &mut Context<Rosier>) {
         self.plays.end(|_| true, cx);
-        let images = self.desk.pictures.drain().filter_map(|(_, p)| p.image).collect();
-        drop_images(images, cx);
+        self.desk.pictures.clear();
     }
 }
 
@@ -113,7 +113,7 @@ impl Boards {
                 let b = &mut this.boards;
                 b.work.turning.remove(&of);
                 cx.notify();
-                let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
+                let is_it = |i: &Option<Drawable>| i.as_ref().is_some_and(|i| i.id == of);
                 let Some(new) = new else { return };
                 // Another came in its place meanwhile, as when it was read larger.
                 let slot = if let Some(p) = b.desk.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
@@ -123,9 +123,9 @@ impl Boards {
                     p.turn = to;
                     &mut p.frame
                 } else {
-                    return drop_images(vec![new], cx);
+                    return;
                 };
-                crate::render_images::swap_image(slot, new, cx);
+                *slot = Some(new);
             });
         }
     }
@@ -142,7 +142,6 @@ impl crate::boards::Boards {
         scale: f32,
         cx: &mut Context<Rosier>,
     ) {
-        let mut let_go = Vec::new();
         // A video whose picture went, was hidden or is another file now plays no more.
         let of = |p: &Play| self.desk.board.item(p.id).and_then(|i| i.source.as_ref()) == Some(&p.source);
         let gone: Vec<u64> =
@@ -161,7 +160,7 @@ impl crate::boards::Boards {
         for i in b.desk.board.items() {
             let Some(source) = &i.source else { continue };
             if b.desk.blank.contains(&i.id) {
-                let_go.extend(b.desk.pictures.remove(&i.id).and_then(|p| p.image));
+                b.desk.pictures.remove(&i.id);
                 continue;
             }
             let (x, y, w, h) = view.on_screen((i.x, i.y, i.w, i.h));
@@ -188,8 +187,6 @@ impl crate::boards::Boards {
                 *p = Picture::new((source.clone(), i.stamp));
                 if page {
                     (p.image, p.pages, p.turn, p.rtl) = (last, pages, turn, rtl);
-                } else {
-                    let_go.extend(last);
                 }
             }
             // A video has one still, whatever the size.
@@ -206,7 +203,7 @@ impl crate::boards::Boards {
                 far.push((dx * dx + dy * dy, i.id));
             }
             if !in_view && p.long > 2 * SMALL {
-                let_go.extend(p.image.take());
+                p.image = None;
                 (p.long, p.shows) = (0, Shows::Nothing);
             }
             let settled = matches!(p.shows, Shows::Missing | Shows::Another | Shows::Broken);
@@ -226,7 +223,7 @@ impl crate::boards::Boards {
             wanted.retain(|w| !too_far.contains(&w.1));
             let shown = |(id, p): &(&u64, &mut Picture)| p.image.is_some() && too_far.contains(id);
             for (_, p) in b.desk.pictures.iter_mut().filter(shown) {
-                let_go.extend(p.image.take());
+                p.image = None;
                 (p.long, p.shows) = (0, Shows::Nothing);
             }
         }
@@ -244,13 +241,12 @@ impl crate::boards::Boards {
                 cx.notify();
                 let for_it = |p: &&mut Picture| p.reading == Some(this_one);
                 let Some(p) = this.boards.desk.pictures.get_mut(&id).filter(for_it) else { return };
-                let old = std::mem::replace(&mut p.image, done.image);
+                p.image = done.image;
                 (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
                 (p.pages, p.rtl, p.turn) = (done.pages, done.rtl, turn);
                 let plays = done.shows == Shows::Picture;
                 // A page turned to has a shape of its own.
                 let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));
-                drop_images(old.into_iter().collect(), cx);
                 if let Some(s) = shape {
                     let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                     // As they are in the file.
@@ -262,7 +258,6 @@ impl crate::boards::Boards {
                 }
             });
         }
-        drop_images(let_go, cx);
         self.turn_images(cx);
     }
 
@@ -289,7 +284,7 @@ impl crate::boards::Boards {
             if this.boards.desk.turn != turn {
                 return;
             }
-            let (mut gone, mut others) = (Vec::new(), Vec::new());
+            let mut others = Vec::new();
             for (id, read, now) in files {
                 let Some(p) = this.boards.desk.pictures.get_mut(&id) else { continue };
                 // Read again since, that knows better.
@@ -298,7 +293,7 @@ impl crate::boards::Boards {
                 }
                 others.push(id);
                 if now.is_none() {
-                    gone.extend(p.image.take());
+                    p.image = None;
                     (p.shows, p.seen) = (Shows::Missing, None);
                 } else {
                     // What it showed stays until the file is read.
@@ -306,7 +301,6 @@ impl crate::boards::Boards {
                 }
                 cx.notify();
             }
-            drop_images(gone, cx);
             // A video plays on from a file that is not there under its name any more.
             if !others.is_empty() {
                 this.boards.plays.end(|p| others.contains(&p.id), cx);

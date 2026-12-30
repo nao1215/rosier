@@ -541,7 +541,7 @@ impl BoardView {
         });
         // Another view of the board may have its list open.
         if !self.menu && std::mem::take(&mut self.had_menu) {
-            self.rosier.update(cx, |r, cx| r.boards.gallery.drop_tiny(cx));
+            self.rosier.update(cx, |r, _| r.boards.gallery.drop_tiny());
         }
         self.had_menu |= self.menu;
         let b = &self.rosier.read(cx).boards;

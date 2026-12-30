@@ -51,7 +51,7 @@ impl Viewer {
         match self.pip.away_since {
             None if away => self.pip.away_since = Some(Instant::now()),
             Some(since) if away && since.elapsed() >= FULL_KEPT => {
-                self.panes.iter_mut().for_each(|p| p.clear_ready(cx));
+                self.panes.iter_mut().for_each(|p| p.ahead_mut().clear());
             }
             Some(since) if !away => {
                 self.pip.away_since = None;

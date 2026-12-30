@@ -3,15 +3,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use crate::app::{Base, Rosier, Screen};
 use crate::both::Offers;
 use crate::entries::EntryIx;
-use crate::render_images::drop_images;
+use crate::render_images::Drawable;
 use crate::viewer::Viewer;
 use crate::viewer::ui::recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
 use rosier_media::media::Kind;
@@ -56,7 +55,7 @@ pub(crate) struct Recent {
 /// are in pixels and whether they have the white edge.
 pub(crate) struct Fan {
     pub(crate) of: (Vec<gpui::ImageId>, u32, bool),
-    pub(crate) image: Arc<RenderImage>,
+    pub(crate) image: Drawable,
 }
 
 impl RecentRow {
@@ -91,11 +90,6 @@ impl Recent {
     pub(crate) fn flips(&self, base: &Base, i: EntryIx) -> bool {
         base.screen == Screen::Split
             && self.row.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
-    }
-
-    /// Shows `row` in the empty pane.
-    pub(crate) fn show(&mut self, row: RecentRow) {
-        self.row = Some(row);
     }
 
     pub(crate) fn forget_click(&mut self) {
@@ -144,7 +138,7 @@ impl Rosier {
     /// book where it was left. The next empty pane becomes the chosen one.
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let ix = self.viewer.recent.row.as_ref().map_or(self.viewer.panes.focused, |row| row.ix);
-        let Some(&i) = self.base.lib.stand_for(path, 1).first() else { return };
+        let Some(i) = self.base.lib.stand_for(path).next() else { return };
         self.offers().close(cx);
         self.play_with_folder(ix, i, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
@@ -191,7 +185,7 @@ impl Offers<'_> {
         if self.viewer.recent.row.as_ref().is_some_and(|row| row.ix != ix) {
             self.close(cx);
         }
-        let mut row = self.viewer.recent.row.take().unwrap_or_else(|| {
+        let row = self.viewer.recent.row.get_or_insert_with(|| {
             let now = Instant::now();
             RecentRow {
                 ix,
@@ -206,10 +200,10 @@ impl Offers<'_> {
                 fans: HashMap::new(),
             }
         });
-        let there = |p: &&PathBuf| !self.base.lib.stand_for(p, 1).is_empty();
+        let there = |p: &&PathBuf| self.base.lib.stand_for(p).next().is_some();
         row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
         if row.items.is_empty() {
-            drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
+            self.viewer.recent.row = None;
             return false;
         }
         let was = std::mem::replace(&mut row.track, Track::new(w, row.items.len()));
@@ -219,7 +213,6 @@ impl Offers<'_> {
         if let Some(k) = row.chosen.filter(|_| was != row.track) {
             row.scroll = row.track.showing(k, row.scroll);
         }
-        self.viewer.recent.show(row);
         true
     }
 
@@ -230,7 +223,6 @@ impl Offers<'_> {
         if row.flips.is_some() {
             self.browser.tile_player(self.base).hover(None, (0, 0), cx);
         }
-        drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
     }
 
     /// Takes note that the pointer is at `x` over the row (None: off it).

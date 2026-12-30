@@ -425,8 +425,7 @@ fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext)
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
         // Made again, at a size of their own.
-        let gone = r.base.pictures.grid_mut().set_side(old + 7);
-        crate::render_images::drop_images(gone, cx);
+        r.base.pictures.grid_mut().set_side(old + 7);
     });
     let made = |r: &Rosier| {
         let i = r.base.lib.find(&dir.join("secret.png"))?;

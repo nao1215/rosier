@@ -15,7 +15,6 @@ use crate::browser::Browser;
 use crate::entries::{Entries, EntryIx};
 use crate::library::{Before, Fresh, Library, ListOf, Scope};
 use crate::pane::{Pane, PaneSource};
-use crate::render_images::drop_images;
 use crate::viewer::Viewer;
 use crate::viewer::jobs_on_a_pane::Follower;
 use rosier_media::media::{Entry, Kind};
@@ -187,10 +186,9 @@ impl Rosier {
             .collect();
         let before = before.into_iter().zip(pairs).map(|(was, pair)| PaneBefore { pair, ..was }).collect::<Vec<_>>();
         let to = old.replaced(&self.base.lib);
-        let mut gone = self.viewer.follow(&to, pairs_raw);
-        gone.extend(self.base.pictures.follow(&to));
-        gone.extend(self.browser.follow(&to, old_top, old_scroll));
-        drop_images(gone, cx);
+        self.viewer.follow(&to, pairs_raw);
+        self.base.pictures.follow(&to);
+        self.browser.follow(&to, old_top, old_scroll);
         let found = self.base.ingest.some_ready(&self.base.lib);
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
@@ -261,7 +259,7 @@ impl Viewer {
 impl Follower<'_> {
     /// Lets go of the pages of the column that were written over since `old`, so that
     /// they are read again.
-    fn drop_rewritten_pages(&mut self, old: &Entries, cx: &mut Context<Rosier>) {
+    fn drop_rewritten_pages(&mut self, old: &Entries) {
         let lib = &self.base.lib;
         let p = &mut self.viewer.panes[self.ix];
         let rewritten = |path: &Path| {
@@ -279,11 +277,11 @@ impl Follower<'_> {
             }
             p.reading_mut().column_mut().aspects.remove(page);
         }
-        p.leave_pages(|s| pages.contains(&s.path), cx);
+        p.reading_mut().column_mut().pages.retain(|s| !pages.contains(&s.path));
     }
 
     /// Closes the book, which was written over, to open it again at the same page.
-    fn open_book_again(&mut self, cx: &mut Context<Rosier>) {
+    fn open_book_again(&mut self) {
         let lib = &self.base.lib;
         let place = self.viewer.panes[self.ix]
             .reading
@@ -295,7 +293,7 @@ impl Follower<'_> {
         // What a column had of its pages. Their shapes stay until the
         // new ones are read, for the place to be found again.
         let was = p.current().and_then(|i| lib.path(i)).map_or_default(PathBuf::from);
-        p.leave_pages(|s| s.path.starts_with(&was), cx);
+        p.reading_mut().column_mut().pages.retain(|s| !s.path.starts_with(&was));
     }
 
     /// Takes note of what there is of `file`, the video that now plays, when it
@@ -355,7 +353,7 @@ impl Follower<'_> {
         let shown = self.viewer.panes[self.ix].screen.shown.and_then(|i| old.get(i)).cloned();
         // Given at the start, it was shown before anything was known of its folder.
         let given = wanted.as_ref().is_some_and(|e| !crate::library::kept(e.id));
-        self.pane().clear_ready(cx);
+        self.pane().ahead_mut().clear();
         // The files shuffle went through, by their new places.
         let p = &self.viewer.panes[self.ix];
         let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
@@ -375,7 +373,7 @@ impl Follower<'_> {
         // Its last file went (the other panes may still show theirs):
         // the pane is empty, not left on that file's picture.
         if p.source.is_some() && p.items.is_empty() {
-            p.clear(cx);
+            p.clear();
             return;
         }
         // Replaced since the last session, the video plays from where the old one was left.
@@ -398,7 +396,7 @@ impl Follower<'_> {
             p.play_mut().video_is_of(now);
         }
         self.follow_a_growing_file(cx);
-        self.drop_rewritten_pages(old, cx);
+        self.drop_rewritten_pages(old);
         let p = &mut self.viewer.panes[self.ix];
         // The picture shown was written over (another size or time): the
         // new one shows. Not a video, which a recorder may still be
@@ -425,7 +423,7 @@ impl Follower<'_> {
             now.path == was.path && !now.same_version(&was)
         });
         if book_again {
-            self.open_book_again(cx);
+            self.open_book_again();
         }
         // The second of two side by side went, moved or was written over.
         let pair_changed = pair.is_some() && self.viewer.panes[self.ix].pages(&self.base.lib).pair_versions() != pair;

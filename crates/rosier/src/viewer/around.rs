@@ -5,7 +5,7 @@ use gpui::Context;
 
 use super::work::run_for;
 use crate::app::Rosier;
-use crate::render_images::{clear_image, to_render_image};
+use crate::render_images::to_render_image;
 use crate::viewer::jobs_on_a_pane::Sight;
 
 impl Sight<'_> {
@@ -37,7 +37,7 @@ impl Sight<'_> {
         // The camera turns instead of the picture zooming and moving.
         p.view_mut().reset();
         if p.around.mode.is_none() {
-            clear_image(p.around_mut().image.take(), cx);
+            p.around_mut().image = None;
             // A view asked for while one was being made is not wanted any
             // more; left set, it kept the pane busy for good.
             p.around_mut().making.again = false;
@@ -113,7 +113,6 @@ impl Sight<'_> {
                 let p = &mut this.viewer.panes[ix];
                 p.around_mut().making.end();
                 if p.screen.shown != Some(entry) || p.around.mode != Some(mode) {
-                    clear_image(image, cx);
                     p.around_mut().making.again = false;
                     // Turned flat, or another kind, while this one was made.
                     if p.around.mode.is_some() {
@@ -122,8 +121,7 @@ impl Sight<'_> {
                     return;
                 }
                 if let Some(image) = image {
-                    let old = p.around_mut().image.replace(image);
-                    clear_image(old, cx);
+                    p.around_mut().image = Some(image);
                 }
                 if p.around.making.again {
                     this.viewer.sight_of(&mut this.base, ix).update_sphere(cx);
