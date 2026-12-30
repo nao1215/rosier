@@ -48,10 +48,9 @@ fn read_all(
     crop: bool,
     decode: fn(&crate::media::Entry, u32) -> anyhow::Result<crate::picture::Decoded>,
 ) -> Vec<anyhow::Result<crate::picture::Decoded>> {
-    use rayon::prelude::*;
-    // The pages of a spread decode side by side. A page that cannot be
-    // read leaves the other shown; only when none can is it an error.
-    let mut results = pages.par_iter().map(|e| decode(e, long)).collect::<Vec<_>>();
+    // The pages of a spread decode side by side. A page that cannot be read leaves the other
+    // shown, and only when none can is it an error. Not on rayon's threads (see `Gate::enter_as`).
+    let mut results = crate::files::map_side_by_side(pages.iter().collect(), pages.len(), |e| decode(e, long));
     if crop {
         crate::crop::trim(&mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>());
     }

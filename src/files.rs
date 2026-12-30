@@ -50,6 +50,19 @@ pub fn side_by_side<T: Send>(items: Vec<T>, threads: usize, f: impl Fn(T) + Sync
     });
 }
 
+/// `side_by_side` for what `f` gives, in the order of `items`.
+pub fn map_side_by_side<T: Send, R: Send>(items: Vec<T>, threads: usize, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+    if items.len() < 2 {
+        return items.into_iter().map(f).collect();
+    }
+    let made = std::sync::Mutex::new(items.iter().map(|_| None).collect::<Vec<_>>());
+    side_by_side(items.into_iter().enumerate().collect(), threads, |(k, item)| {
+        let one = f(item);
+        made.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[k] = Some(one);
+    });
+    made.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner).into_iter().flatten().collect()
+}
+
 /// Whether the file at `path` is here by name alone, and opening it has OneDrive (or iCloud)
 /// fetch it. Looking at that fetches nothing.
 pub fn only_online(path: &Path) -> bool {

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shift + G in vertical scroll puts both pictures of a row on the board.
 - When files are added or removed several times in quick succession, the library keeps its scroll position and the arrow keys go on from the selected file.
 - The note over a picture no longer disappears when a file is added before it in the library.
+- Opening two very large TIFF or JPEG XL pictures side by side no longer risks leaving them, and pictures opened after them, loading forever.
 
 ## [0.27.0] - 2026-12-30
 

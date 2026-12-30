@@ -13,8 +13,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rayon::prelude::*;
-
 use crate::library::tests::entry;
 use crate::media::Kind;
 use crate::pixels::Bgra;
@@ -228,14 +226,10 @@ fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
     // Hung decoders deliberately occupy these workers until the helper
     // deadline. Keep them off Rayon's global pool, where the pictures of
     // concurrent viewer tests decode.
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let failures: Vec<String> = pool.install(|| {
-        files
-            .par_iter()
-            .enumerate()
-            .filter_map(|(i, path)| check(i as i64 + 1, path).map(|p| format!("{}: {p}", path.display())))
-            .collect()
+    let failures = crate::files::map_side_by_side(files.iter().enumerate().collect(), 4, |(i, path)| {
+        check(i as i64 + 1, path).map(|p| format!("{}: {p}", path.display()))
     });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(failures.is_empty(), "{} of {} broken files:\n{}", failures.len(), files.len(), failures.join("\n"));
 }
@@ -359,40 +353,32 @@ fn broken_books_are_refused_without_a_panic_or_a_hang() {
         .map(|(name, bytes)| (dir.join(name), bytes))
         .collect();
     assert!(cases.len() > 150, "{} broken books", cases.len());
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let failures: Vec<String> = pool.install(|| {
-        cases
-            .par_iter()
-            .enumerate()
-            .filter_map(|(i, (path, bytes))| {
-                std::fs::write(path, bytes).unwrap();
-                let started = Instant::now();
-                let said = |e: anyhow::Error| Some(format!("{e:#}")).filter(|m| m.contains("decoder panic"));
-                let mut problem = None;
-                match crate::book::pages(path) {
-                    Ok(names) => {
-                        for n in names.iter().take(10) {
-                            problem = problem.or(crate::book::read_picture_at(
-                                &path.join(n),
-                                crate::archive::PageSize::Short(64),
-                            )
+    let failures = crate::files::map_side_by_side(cases.iter().enumerate().collect(), 4, |(i, (path, bytes))| {
+        std::fs::write(path, bytes).unwrap();
+        let started = Instant::now();
+        let said = |e: anyhow::Error| Some(format!("{e:#}")).filter(|m| m.contains("decoder panic"));
+        let mut problem = None;
+        match crate::book::pages(path) {
+            Ok(names) => {
+                for n in names.iter().take(10) {
+                    problem =
+                        problem.or(crate::book::read_picture_at(&path.join(n), crate::archive::PageSize::Short(64))
                             .map_err(anyhow::Error::from)
                             .err()
                             .and_then(said));
-                        }
-                    }
-                    Err(e) => problem = said(e),
                 }
-                let mut e = entry(i as i64 + 1, "", Kind::Book, bytes.len() as u64, 1);
-                e.path = path.clone();
-                problem = problem.or(thumb::make_kept(&e, thumb::SQUARE_PX, false).err().and_then(said));
-                if started.elapsed() > LIMIT {
-                    problem = Some(format!("took {:?}", started.elapsed()));
-                }
-                problem.map(|p| format!("{}: {p}", path.file_name().unwrap().display()))
-            })
-            .collect()
+            }
+            Err(e) => problem = said(e),
+        }
+        let mut e = entry(i as i64 + 1, "", Kind::Book, bytes.len() as u64, 1);
+        e.path = path.clone();
+        problem = problem.or(thumb::make_kept(&e, thumb::SQUARE_PX, false).err().and_then(said));
+        if started.elapsed() > LIMIT {
+            problem = Some(format!("took {:?}", started.elapsed()));
+        }
+        problem.map(|p| format!("{}: {p}", path.file_name().unwrap().display()))
     });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{} of {} broken books:\n{}", failures.len(), cases.len(), failures.join("\n"));
 }
