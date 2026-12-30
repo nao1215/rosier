@@ -33,13 +33,19 @@ impl<'a> Pages<'a> {
     /// (a video plays, a book opens), in a book the wide pages, those it says stand alone
     /// and those the user set alone.
     pub(crate) fn alone(self) -> impl Fn(usize) -> bool + 'a {
-        let Self { pane: p, lib } = self;
+        let p = self.pane;
         let shift = self.shift();
-        move |k| match &p.book {
+        move |k| match &p.reading.book {
             // One looked at though it is skipped has no page to pair with.
             Some(book) => book.stands_alone(k, shift),
-            None => p.items.get(k).and_then(|&i| lib.entries().get(i)).is_none_or(|e| e.kind != Kind::Image),
+            None => !self.is_picture(k),
         }
+    }
+
+    /// Whether item `k` of the list is a picture.
+    pub(super) fn is_picture(self, k: usize) -> bool {
+        let Self { pane: p, lib } = self;
+        p.items.get(k).and_then(|&i| lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
     }
 
     /// The pictures shown side by side in book view, and whether right to left. None
@@ -52,8 +58,8 @@ impl<'a> Pages<'a> {
     /// position in the folder).
     pub(crate) fn view_at(self, start: usize) -> Option<(Vec<Entry>, bool)> {
         let Self { pane: p, lib } = self;
-        let layout = p.layout?;
-        if let Some(book) = &p.book {
+        let layout = p.reading.layout?;
+        if let Some(book) = &p.reading.book {
             let entry = &lib.entries()[book.entry];
             let pics = layout
                 .view_in(start, book.len(), &self.alone())
@@ -84,18 +90,16 @@ impl<'a> Pages<'a> {
     /// The same, as the files are now.
     pub(crate) fn pair_versions(self) -> Option<Vec<Entry>> {
         let p = self.pane;
-        let kind = |i: EntryIx| self.lib.entries().get(i).map(|e| e.kind);
-        let picture = p.current().and_then(kind) == Some(Kind::Image);
-        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
-        let (pages, _) = self.view().filter(|_| pairs)?;
-        Some(pages)
+        let pairs = p.reading.book.is_none() && p.reading.layout.is_some_and(|l| !l.vertical);
+        (pairs && self.is_picture(p.pos)).then(|| self.view())?.map(|(pages, _)| pages)
     }
 
     /// Whether the pane is on the first picture of those it shows side by side. A file
     /// new before it moves the pairs along.
     pub(crate) fn starts_a_view(self) -> bool {
         let p = self.pane;
-        let pairs = p.layout.filter(|l| l.spread && !l.vertical && p.book.is_none() && !p.steps_at_random());
+        let pairs =
+            p.reading.layout.filter(|l| l.spread && !l.vertical && p.reading.book.is_none() && !p.steps_at_random());
         pairs.is_none_or(|l| l.view_start_in(p.pos, &self.alone()) == p.pos)
     }
 
@@ -107,8 +111,8 @@ impl<'a> Pages<'a> {
         now.filter(|e| e.kind == Kind::Image && crate::library::kept(e.id))
             .and_then(|e| lib.kept.layout_of(e.path.parent()?))
             .is_some()
-            && p.layout.is_none()
-            && p.folder_layout.is_none()
+            && p.reading.layout.is_none()
+            && p.reading.folder_layout.is_none()
             && !self.compared().is_some_and(|c| c.alone)
     }
 
@@ -118,10 +122,9 @@ impl<'a> Pages<'a> {
     /// Left then goes on to the next page and right back, and the bar's buttons follow.
     pub(crate) fn reads_rtl(self) -> bool {
         let p = self.pane;
-        p.layout.is_some_and(|l| l.rtl && !l.vertical)
-            && p.video.is_none()
-            && (p.book.is_some()
-                || p.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image))
+        p.reading.layout.is_some_and(|l| l.rtl && !l.vertical)
+            && p.play.video.is_none()
+            && (p.reading.book.is_some() || self.is_picture(p.pos))
     }
 
     /// The step that Left (-1) or Right (1) takes.
@@ -137,7 +140,7 @@ impl<'a> Pages<'a> {
 impl<'a> Pages<'a> {
     /// The pages set alone in the book, if set for this very file.
     pub(crate) fn shift(self) -> Option<&'a BookShift> {
-        self.lib.shift_of(self.pane.book.as_ref()?.entry)
+        self.lib.shift_of(self.pane.reading.book.as_ref()?.entry)
     }
 
     /// Whether the book has a page set alone.
@@ -148,7 +151,7 @@ impl<'a> Pages<'a> {
     /// Whether the pages the pane goes through leave out those skipped in its book now.
     pub(crate) fn is_cut_as_set(self) -> bool {
         let skipped = self.shift().map(|s| &s.skipped);
-        self.pane.book.as_ref().is_none_or(|b| b.leaves_out(skipped))
+        self.pane.reading.book.as_ref().is_none_or(|b| b.leaves_out(skipped))
     }
 
     /// Whether the book skips its own page `page`.
@@ -158,25 +161,25 @@ impl<'a> Pages<'a> {
 
     /// The bookmarked pages of the book.
     pub(crate) fn bookmarks(self) -> Option<&'a BTreeSet<usize>> {
-        self.lib.bookmarks_of(self.pane.book.as_ref()?.entry)
+        self.lib.bookmarks_of(self.pane.reading.book.as_ref()?.entry)
     }
 
     /// Whether a page on screen is bookmarked.
     pub(crate) fn view_bookmarked(self) -> bool {
         let p = self.pane;
         let Some(marks) = self.bookmarks() else { return false };
-        let (Some(book), Some(l)) = (&p.book, p.layout) else { return false };
-        l.shown_pages(p.page, book.len(), &self.alone()).iter().any(|&k| marks.contains(&book.own_page(k)))
+        let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) else { return false };
+        l.shown_pages(p.reading.page, book.len(), &self.alone()).iter().any(|&k| marks.contains(&book.own_page(k)))
     }
 
     /// The book's own page numbers (see `OpenBook`) on screen, halves of a wide page each
     /// counted with their side.
     pub(crate) fn own_pages_shown(self) -> Vec<(usize, Option<bool>)> {
         let p = self.pane;
-        let Some(book) = &p.book else { return Vec::new() };
-        let shown = match p.layout {
-            Some(l) => l.shown_pages(p.page.min(book.len().saturating_sub(1)), book.len(), &self.alone()),
-            None => vec![p.page],
+        let Some(book) = &p.reading.book else { return Vec::new() };
+        let shown = match p.reading.layout {
+            Some(l) => l.shown_pages(p.reading.page.min(book.len().saturating_sub(1)), book.len(), &self.alone()),
+            None => vec![p.reading.page],
         };
         shown.into_iter().map(|k| (book.own_page(k), book.half(k))).collect()
     }
@@ -184,8 +187,8 @@ impl<'a> Pages<'a> {
     /// The line of its table of contents that the book is at, by the last page on screen.
     pub(crate) fn chapter_shown(self) -> Option<usize> {
         let p = self.pane;
-        let (book, layout) = (p.book.as_ref()?, p.layout?);
-        let shown = layout.shown_pages(p.page, book.len(), &self.alone());
+        let (book, layout) = (p.reading.book.as_ref()?, p.reading.layout?);
+        let shown = layout.shown_pages(p.reading.page, book.len(), &self.alone());
         book.chapter_at(book.own_page(shown.into_iter().max()?))
     }
 }
@@ -196,19 +199,19 @@ impl<'a> Pages<'a> {
     /// ("12-13 / 120"). In vertical scroll they are the top row's.
     pub(crate) fn counter(self) -> String {
         let pane = self.pane;
-        if let Some(playing) = &pane.reel {
+        if let Some(playing) = &pane.play.reel {
             return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
         }
         let (start, n) = pane.place();
         let alone = self.alone();
-        let shown = pane.layout.map(|l| {
+        let shown = pane.reading.layout.map(|l| {
             let mut v = l.shown_pages(start, n, &alone);
             v.sort_unstable();
             v
         });
         // Skipped pages keep their numbers.
-        let number = |k: usize| pane.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
-        let n = pane.book.as_ref().map_or(n, |b| b.all_pages().len());
+        let number = |k: usize| pane.reading.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
+        let n = pane.reading.book.as_ref().map_or(n, |b| b.all_pages().len());
         match shown {
             Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
             _ => format!("{} / {n}", number(start)),
@@ -219,8 +222,8 @@ impl<'a> Pages<'a> {
     pub(crate) fn place_shown(self) -> Option<BackAt> {
         let p = self.pane;
         let path = p.current().and_then(|i| self.lib.path(i))?.to_path_buf();
-        let at = if p.book.is_some() { p.book_at() } else { 0.0 };
-        let (scroll, end_seen) = (p.column.scroll, p.end_seen);
+        let at = if p.reading.book.is_some() { p.reading.book_at() } else { 0.0 };
+        let (scroll, end_seen) = (p.reading.column.scroll, p.reading.end_seen);
         Some(BackAt { path, at, ab: None, ab_off: None, tracks: None, scroll, end_seen, sent_back: false })
     }
 
@@ -228,22 +231,22 @@ impl<'a> Pages<'a> {
     /// further than the top of a last page that reaches below the pane.
     pub(crate) fn stands_at(self) -> f64 {
         let p = self.pane;
-        let end = p.layout.is_some_and(|l| l.vertical) && self.column().at_end();
-        p.book_at() + if end { 0.5 } else { 0.0 }
+        let end = p.reading.layout.is_some_and(|l| l.vertical) && self.column().at_end();
+        p.reading.book_at() + if end { 0.5 } else { 0.0 }
     }
 
     /// Whether the last pages of the book, which the pane is at, are on screen, all of
     /// them. One that cannot be read is not.
     pub(crate) fn last_page_shows(self) -> bool {
         let p = self.pane;
-        if p.layout.is_some_and(|l| l.vertical) {
-            let last = p.book.as_ref().and_then(|b| {
+        if p.reading.layout.is_some_and(|l| l.vertical) {
+            let last = p.reading.book.as_ref().and_then(|b| {
                 let page = b.own_pages().get(b.own_page(b.len().checked_sub(1)?))?;
                 Some(self.lib.path(b.entry)?.join(page))
             });
-            return last.is_some_and(|last| p.column.pages.iter().any(|s| s.path == last));
+            return last.is_some_and(|last| p.reading.column.pages.iter().any(|s| s.path == last));
         }
-        p.on_screen() && p.error.is_none() && !p.page_missing
+        p.on_screen() && p.notes.error.is_none() && !p.screen.page_missing
     }
 
     /// Whether the pane shows its current item, so stars and favorites given there go to
@@ -256,13 +259,13 @@ impl<'a> Pages<'a> {
         if self.column().at().is_none() {
             return p.on_screen();
         }
-        if p.book.is_some() {
+        if p.reading.book.is_some() {
             return true;
         }
         // In a column of pictures it is the topmost, which may still be read.
         let path = p.current().and_then(|i| self.lib.path(i));
         path.is_some_and(|path| {
-            p.column.pages.iter().any(|s| s.path == path) || p.column.failed.iter().any(|f| f == path)
+            p.reading.column.pages.iter().any(|s| s.path == path) || p.reading.column.failed.iter().any(|f| f == path)
         })
     }
 
@@ -274,7 +277,7 @@ impl<'a> Pages<'a> {
     pub(crate) fn mark_target(self) -> Option<EntryIx> {
         let p = self.pane;
         // Of a pair whose first picture cannot be read, only the other shows.
-        let seen = p.book.is_some() || !p.first_missing;
+        let seen = p.reading.book.is_some() || !p.screen.first_missing;
         if self.mark_ready() && seen { p.current() } else { None }
     }
 
@@ -282,14 +285,12 @@ impl<'a> Pages<'a> {
     pub(crate) fn compared(self) -> Option<&'a Compared> {
         let p = self.pane;
         let path = self.lib.path(p.current()?)?;
-        p.compared.as_ref().filter(|c| c.is_of(path))
+        p.reading.compared.as_ref().filter(|c| c.is_of(path))
     }
 
     /// Whether the picture can be turned. A video and the pages of a book are not.
     pub(crate) fn turns_here(self) -> bool {
         let p = self.pane;
-        p.layout.is_none()
-            && p.video.is_none()
-            && p.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
+        p.reading.layout.is_none() && p.play.video.is_none() && self.is_picture(p.pos)
     }
 }

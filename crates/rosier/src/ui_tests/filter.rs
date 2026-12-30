@@ -163,13 +163,13 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
     for scope in [Scope::Rated, Scope::Favorites] {
         h.update(|r, cx| r.set_scope(scope.clone(), cx));
         h.update(|r, cx| {
-            assert!(!r.browser.narrowed_stale(), "drawn since");
+            assert!(!r.browser.counts_are_old(), "drawn since");
             if scope == Scope::Rated {
                 r.set_rating(i, 4, cx);
             } else {
                 r.toggle_favorite(i, cx);
             }
-            assert!(r.browser.narrowed_stale(), "{scope:?}");
+            assert!(r.browser.counts_are_old(), "{scope:?}");
         });
     }
 }

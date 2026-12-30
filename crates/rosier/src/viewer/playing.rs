@@ -43,7 +43,7 @@ impl crate::viewer::Viewer {
         };
         let found = current.as_ref().and_then(|p| items.iter().position(|&k| lib.entries()[k].path == *p));
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
-            self.panes[ix].go_to(at);
+            self.panes[ix].list_mut().go_to(at);
         }
         self.panes[ix].replace_items(items, None, found, current.is_some(), |i| moved.get(&i).copied())
     }
@@ -145,7 +145,7 @@ impl Rosier {
         let remembered = self.base.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.base.lib.kept.layout_of(d));
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
-            pane.read_folders_as(remembered);
+            pane.reading_mut().read_folders_as(remembered);
         }
         let compared_or_scenes = compared.is_some() || reel.is_some();
         pane.open(crate::pane::Opened {
@@ -161,7 +161,7 @@ impl Rosier {
             reel,
         });
         // One opened from outside at a start that is locked waits.
-        pane.open_paused(self.shell.lock.is_locked());
+        pane.play_mut().open_paused(self.shell.lock.is_locked());
         self.viewer.stop_picking();
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.

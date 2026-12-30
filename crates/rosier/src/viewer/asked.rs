@@ -41,6 +41,11 @@ impl crate::viewer::panes::Panes {
         self.list.get(ix).map(|p| p.pages(lib))
     }
 
+    /// Whether pane `ix` scrolls its pages as one column.
+    pub(crate) fn in_column(&self, lib: &Library, ix: usize) -> bool {
+        self.pages(lib, ix).and_then(|p| p.column().at()).is_some()
+    }
+
     /// The panes on screen and those a smaller split took away.
     pub(crate) fn all(&self) -> impl Iterator<Item = &Pane> {
         self.list.iter().chain(self.set_aside.values().map(|a| &a.pane))
@@ -99,7 +104,7 @@ impl crate::viewer::panes::Panes {
     /// Has the pictures compared go by the names their files have now.
     pub(crate) fn compared_were_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         for p in self.all_mut() {
-            if let Some(compared) = p.compared_mut()
+            if let Some(compared) = p.reading_mut().compared_mut()
                 && let Some((_, to)) = renamed.iter().find(|(from, _)| compared.is_of(from))
             {
                 compared.path.clone_from(to);
@@ -110,10 +115,10 @@ impl crate::viewer::panes::Panes {
     /// Forgets the A and B marks of the videos whose file was written over, as `changed` says.
     /// One still being written may be the same video (see `follow_a_growing_file`).
     pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(EntryIx) -> bool) {
-        for p in self.list.iter_mut().filter(|p| p.ab_off.is_some() && p.video_tail.is_none()) {
+        for p in self.list.iter_mut().filter(|p| p.play.ab_off.is_some() && p.play.video_tail.is_none()) {
             let written_over = p.current().is_some_and(&changed);
             if written_over {
-                p.forget_loop();
+                p.play_mut().forget_ab_marks();
             }
         }
     }
@@ -180,7 +185,7 @@ impl crate::viewer::panes::Panes {
     /// Pauses all that plays, also what a smaller split took away.
     pub(crate) fn pause_all(&mut self) {
         for p in &mut self.list {
-            p.pause();
+            p.play_mut().pause();
         }
         for aside in self.set_aside.values_mut() {
             aside.pause();

@@ -63,10 +63,6 @@ impl Browser {
         &self.tiles.stacks
     }
 
-    pub(crate) fn narrowed_stale(&self) -> bool {
-        self.narrowed_stale
-    }
-
     pub(crate) fn keeping(&self) -> &saved::SearchBox {
         &self.search
     }

@@ -11,8 +11,10 @@ fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {
     std::fs::write(&path, rosier_media::test_tiff::tiled_planar(8)).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![path]);
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].frame.is_some() || r.viewer.panes[0].error.is_some()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (r.viewer.panes[0].screen.frame.is_some() || r.viewer.panes[0].notes.error.is_some()).then_some(())
+        )
+        .is_some()
     );
 }
 
@@ -29,12 +31,14 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
     assert!(h.read(|r| r.base.pictures.grid().get(nr(1)).is_some()));
     h.update(|r, cx| r.open(nr(0), cx));
     assert!(
-        h.wait_for(|r| (r.viewer.panes[0].frame.is_some() || r.viewer.panes[0].error.is_some()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (r.viewer.panes[0].screen.frame.is_some() || r.viewer.panes[0].notes.error.is_some()).then_some(())
+        )
+        .is_some()
     );
     h.update(|r, cx| r.open(nr(1), cx));
     assert!(h.wait_frame(0));
-    assert!(h.read(|r| r.viewer.panes[0].error.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].notes.error.is_none()));
 }
 
 #[gpui::test]
@@ -272,7 +276,10 @@ fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContex
     assert!(h.wait_frame(0));
     h.keys("f");
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(favs[2]), "on to the next favorite");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].shown == Some(favs[2])).then_some(())).is_some(), "and it is shown");
+    assert!(
+        h.wait_for(|r| (r.viewer.panes[0].screen.shown == Some(favs[2])).then_some(())).is_some(),
+        "and it is shown"
+    );
     h.keys("f");
     assert!(h.read(|r| r.base.lib.is_favorite(favs[0])), "F took out the shown picture, not another");
     assert!(!h.read(|r| r.base.lib.is_favorite(favs[2])));
@@ -518,32 +525,32 @@ fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     assert_eq!(h.name(cur), "img_1.jpg");
     // Slideshow controls.
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes[0].slideshow && r.viewer.panes[0].playing()));
+    assert!(h.read(|r| r.viewer.panes[0].play.slideshow && r.viewer.panes[0].playing()));
     h.keys("= = -");
-    assert_eq!(h.read(|r| r.viewer.panes[0].interval.as_secs()), 6);
+    assert_eq!(h.read(|r| r.viewer.panes[0].play.interval.as_secs()), 6);
     h.keys("space");
     assert!(h.read(|r| !r.viewer.panes[0].playing()));
     // R goes round and round, in order, then shuffled.
     h.keys("s r r");
-    assert!(h.read(|r| !r.viewer.panes[0].slideshow && r.viewer.panes[0].shuffled()));
+    assert!(h.read(|r| !r.viewer.panes[0].play.slideshow && r.viewer.panes[0].shuffled()));
     // Volume keys are a video's: over a picture they leave it alone (a
     // video's steps of 5 are checked with the videos).
     h.keys("up up down");
-    assert_eq!(h.read(|r| r.viewer.panes[0].volume), 80.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].play.volume), 80.0);
     // A due slide moves on with the clock.
     h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
-        p.state_mut().order = PlayOrder::Loop;
+        p.state_mut().list.order = PlayOrder::Loop;
         p.play_pause();
-        p.state_mut().interval = Duration::ZERO;
+        p.state_mut().play.interval = Duration::ZERO;
         r.tick(cx);
     });
     assert!(h.wait_frame(0));
     // Zoom in and back to fit.
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 2.0, (10.0, 10.0), cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 2.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 2.0);
     h.keys("0");
-    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);
     h.keys("escape");
     assert_eq!(h.read(|r| r.base.screen), Screen::Browse);
     h.keys("escape escape");
@@ -564,11 +571,11 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.update(|r, _| {
-        r.viewer.panes[0].state_mut().zoom = 2.0;
-        r.viewer.panes[0].toggle_slideshow();
+        r.viewer.panes[0].state_mut().view.zoom = 2.0;
+        r.viewer.panes[0].play_mut().toggle_slideshow();
     });
     let was = |r: &Rosier| {
-        let of = |p: &crate::pane::Pane| (p.current(), p.items.clone(), p.zoom, p.slideshow, p.generation);
+        let of = |p: &crate::pane::Pane| (p.current(), p.items.clone(), p.view.zoom, p.play.slideshow, p.generation);
         (r.viewer.panes.focused(), r.viewer.panes.iter().map(of).collect::<Vec<_>>())
     };
     let before = h.read(was);
@@ -589,7 +596,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), left);
-    h.update(|r, _| r.viewer.panes[0].state_mut().zoom = 2.0);
+    h.update(|r, _| r.viewer.panes[0].state_mut().view.zoom = 2.0);
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Photos);
@@ -597,7 +604,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     });
     h.keys("enter");
     h.settle();
-    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].zoom)), (Screen::Split, 1.0));
+    assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[0].view.zoom)), (Screen::Split, 1.0));
     // One that asked for a file takes it back with Esc. An empty one that did
     // not leaves the library there.
     h.update(|r, cx| r.go_browse(Some(1), cx));
@@ -876,7 +883,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(400.0), px(600.0)));
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let w = h.read(|r| r.viewer.panes[0].rect.2);
+    let w = h.read(|r| r.viewer.panes[0].view.rect.2);
     assert!(!crate::viewer::ui::controls::bar_fits(false, false, w).0, "{w} px: the slideshow's controls go");
     for (open, name) in [(true, "bar"), (false, "top")] {
         h.update(|r, cx| {
@@ -1172,7 +1179,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_up(at, left, Modifiers::none());
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.viewer.early().is_none()
-        && r.viewer.panes[0].shown == Some(i)
+        && r.viewer.panes[0].screen.shown == Some(i)
         && r.viewer.panes[0].current() == Some(i)));
 
     h.update(|r, cx| r.go_browse(None, cx));
@@ -1209,10 +1216,10 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
     assert!(h.wait_for(|r| (r.base.lib.entries()[r.base.lib.find(&path)?].size == size).then_some(())).is_some());
     open.try_send(()).unwrap();
     assert_eq!(
-        h.wait_for(|r| (r.viewer.panes[0].full == (77, 33)).then_some(())),
+        h.wait_for(|r| (r.viewer.panes[0].view.full == (77, 33)).then_some(())),
         Some(()),
         "{:?}",
-        h.read(|r| r.viewer.panes[0].full)
+        h.read(|r| r.viewer.panes[0].view.full)
     );
 }
 

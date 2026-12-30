@@ -30,6 +30,22 @@ pub fn wait<V: 'static, T: 'static>(
     .detach();
 }
 
+/// Asks the user for files or folders, as `of` says, and does `then` with what was picked. When
+/// nothing was, it does nothing.
+pub fn pick<V: 'static>(
+    cx: &Context<V>,
+    of: gpui::PathPromptOptions,
+    then: impl FnOnce(&mut V, Vec<std::path::PathBuf>, &mut Context<V>) + 'static,
+) {
+    wait(cx, cx.prompt_for_paths(of), |this, picked, cx| {
+        if let Ok(Ok(Some(paths))) = picked
+            && !paths.is_empty()
+        {
+            then(this, paths, cx);
+        }
+    });
+}
+
 /// Does `then` after `time`.
 pub fn later<V: 'static>(cx: &Context<V>, time: Duration, then: impl FnOnce(&mut V, &mut Context<V>) + 'static) {
     wait(cx, cx.background_executor().timer(time), |this, (), cx| then(this, cx));

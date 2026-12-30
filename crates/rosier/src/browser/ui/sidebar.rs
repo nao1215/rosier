@@ -75,6 +75,30 @@ struct SideRow<'a> {
     tips: bool,
 }
 
+/// The arrow, `size` large, that shows or hides the folders in the sidebar folder `dir`, which
+/// are `open` now.
+fn fold_arrow(id: String, dir: &Path, open: bool, size: f32, cx: &Context<Rosier>) -> Stateful<Div> {
+    let chevron = icon(Icon::Chevron, size, theme::text_faint());
+    let chevron = if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
+    let dir = dir.to_path_buf();
+    crate::ui::identified(SharedString::from(id))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(theme::R_BADGE))
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(chevron)
+        .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.browser.sidebar.toggle_folder(&this.base.lib, &dir);
+            cx.notify();
+        }))
+}
+
 impl SideRow<'_> {
     fn draw(self) -> Stateful<Div> {
         let SideRow { id, icon: ic, name: label, alias, colors, count, active, indent, group, path, tips } = self;
@@ -185,7 +209,7 @@ impl crate::browser::sidebar::Sidebar {
         else {
             return;
         };
-        self.cursor_is_seen();
+        self.cursor_moved = false;
         let (seen, from) = (self.scroll.bounds(), top + step * k as f32);
         let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
@@ -243,41 +267,6 @@ impl crate::browser::sidebar::Sidebar {
             .into_any_element()
     }
 
-    /// The arrow that closes the library folder `dir` (the `si`th), in the
-    /// margin left of its icon.
-    ///
-    /// It shows while the pointer is on the row, and always while the folder is
-    /// closed, so the rows of an open library look as they did before it could
-    /// close.
-    fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Rosier>) -> Stateful<Div> {
-        let open = self.source_open(dir);
-        let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
-        let chevron =
-            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
-        let toggled = dir.to_path_buf();
-        div()
-            .drawn_as(move || format!("side-src-open-{si}"))
-            .id(("side-src-open", si))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(-7.0))
-            .w(px(12.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(theme::R_BADGE))
-            .when(open, |d| d.opacity(0.0).group_hover("side-src", |s| s.opacity(1.0)))
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(chevron)
-            .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.browser.sidebar.toggle_folder(&this.base.lib, &toggled);
-                cx.notify();
-            }))
-    }
-
     /// The rows of the folders listed under library folder `si`. Those in view alone are
     /// made. With 2,000 folders all of them took a tenth of a second at every frame.
     fn folder_rows(&self, lib: &Library, si: usize, cx: &Context<Rosier>) -> Option<AnyElement> {
@@ -308,42 +297,6 @@ impl crate::browser::sidebar::Sidebar {
             |_, rows, window, app| rows.into_iter().for_each(|(_, mut row)| row.paint(window, app)),
         );
         Some(rows.w_full().h(height).mb(px(ROW_GAP)).into_any_element())
-    }
-
-    /// The arrow that shows or hides the folders in `f`.
-    fn folder_arrow(
-        &self,
-        si: usize,
-        fi: usize,
-        f: &SideFolder,
-        indent: f32,
-        cx: &mut Context<Rosier>,
-    ) -> Stateful<Div> {
-        let open = self.open.contains(&f.path);
-        let open_path = f.path.clone();
-        let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
-        let chevron =
-            if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
-        let chevron_tip = if open { "tip.hide-subfolders" } else { "tip.show-subfolders" };
-        div()
-            .id(SharedString::from(format!("side-open-{si}-{fi}")))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(indent - 8.0))
-            .w(px(14.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(theme::R_BADGE))
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(chevron)
-            .tooltip(crate::ui::tip(t(chevron_tip)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.browser.sidebar.toggle_folder(&this.base.lib, &open_path);
-                cx.notify();
-            }))
     }
 }
 
@@ -592,7 +545,14 @@ impl Rosier {
             tips: self.shell.menus.folder_menu().is_none(),
         }
         .draw()
-        .when(self.base.source_has_folders(si), |row| row.child(self.browser.sidebar.source_chevron(si, &src.path, cx)))
+        .when(self.base.source_has_folders(si), |row| {
+            let open = self.browser.sidebar.source_open(&src.path);
+            // In the margin left of the icon. It shows while the pointer is on the row, and always
+            // while the folder is closed, so the rows of an open library look as they did before
+            // it could close.
+            let arrow = fold_arrow(format!("side-src-open-{si}"), &src.path, open, 10.0, cx).left(px(-7.0)).w(px(12.0));
+            row.child(arrow.when(open, |d| d.opacity(0.0).group_hover("side-src", |s| s.opacity(1.0))))
+        })
         .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &src.path, cx))
         .child(
             row_button(("side-remove", si), "side-src", Icon::Close)
@@ -649,7 +609,11 @@ impl Rosier {
                 .into_iter()
                 .map(|x| div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())),
         )
-        .when(f.has_subfolders, |row| row.child(self.browser.sidebar.folder_arrow(si, fi, f, indent, cx)))
+        .when(f.has_subfolders, |row| {
+            let open = self.browser.sidebar.open.contains(&f.path);
+            let arrow = fold_arrow(format!("side-open-{si}-{fi}"), &f.path, open, 12.0, cx);
+            row.child(arrow.left(px(indent - 8.0)).w(px(14.0)))
+        })
         .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &f.path, cx))
         .child(
             row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)

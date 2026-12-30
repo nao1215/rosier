@@ -28,13 +28,17 @@ fn a_shape_comes_from_the_file_and_follows_the_turn() {
     lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
     assert_eq!([lib.shape(nr(0)), lib.shape(nr(1)), lib.shape(nr(9))], [1.0, 16.0 / 9.0, 1.0]);
     assert!((0.70..0.71).contains(&lib.shape(nr(2))), "a book's page");
-    assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 4], "pictures only");
+    assert_eq!(
+        lib.unread(crate::library::Unread::Shape).iter().map(|e| e.id).collect::<Vec<_>>(),
+        [1, 4],
+        "pictures only"
+    );
     // A header that gives no size leaves the usual one.
     for unread in [(0, 0), (0, 5), (5, 0)] {
         lib.learned.shapes.insert(1, unread);
         assert_eq!(lib.shape(nr(0)), 1.0);
     }
-    assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [4], "read already");
+    assert_eq!(lib.unread(crate::library::Unread::Shape).iter().map(|e| e.id).collect::<Vec<_>>(), [4], "read already");
     // The thumbnail then says it, once.
     assert!(!lib.learn_shape(nr(0), (0, 200)) && !lib.learn_shape(nr(0), (300, 0)) && !lib.learn_shape(nr(9), (3, 2)));
     assert!(lib.learn_shape(nr(0), (300, 200)));
@@ -826,7 +830,7 @@ fn prompts_stay_with_their_files_across_a_read() {
     // The second was edited, and the third's id went to another file.
     lib.apply(snapshot(sources, vec![entry(1, "/p/a.png", 1), entry(2, "/p/b.png", 2), entry(3, "/p/d.png", 1)]));
     assert_eq!(lib.learned.prompts.keys().copied().collect::<Vec<_>>(), vec![1]);
-    assert_eq!(lib.without_prompt().iter().map(|e| e.id).collect::<Vec<_>>(), vec![2, 3]);
+    assert_eq!(lib.unread(crate::library::Unread::Prompt).iter().map(|e| e.id).collect::<Vec<_>>(), vec![2, 3]);
     lib.source_removed(&HashSet::from([1]));
     assert!(lib.learned.prompts.is_empty());
 }
@@ -884,7 +888,8 @@ fn search_takes_little_time_over_200k_files() {
 #[test]
 fn video_lengths_are_read_once() {
     let mut lib = sample();
-    let ids_missing = |lib: &Library| lib.without_duration().iter().map(|e| e.id).collect::<Vec<_>>();
+    let ids_missing =
+        |lib: &Library| lib.unread(crate::library::Unread::Length).iter().map(|e| e.id).collect::<Vec<_>>();
     assert_eq!(ids_missing(&lib), vec![3, 5], "only videos");
     lib.marks.set_duration(5, 42.0);
     assert_eq!(ids_missing(&lib), vec![3]);
@@ -1031,7 +1036,7 @@ fn sorting_by_date_taken_falls_back_to_the_file_time() {
     );
     // Pictures not read yet; videos are never read.
     lib.learned.taken.remove(&4);
-    let todo: Vec<i64> = lib.without_taken().iter().map(|e| e.id).collect();
+    let todo: Vec<i64> = lib.unread(crate::library::Unread::Taken).iter().map(|e| e.id).collect();
     assert_eq!(todo, vec![4]);
 }
 

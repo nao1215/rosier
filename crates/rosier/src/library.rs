@@ -255,6 +255,19 @@ impl Replaced<'_> {
     }
 }
 
+/// What is read from the files after they are listed.
+#[derive(Clone, Copy)]
+pub enum Unread {
+    /// The date a picture was taken.
+    Taken,
+    /// The shape of a picture, which its header says.
+    Shape,
+    /// The length of a video.
+    Length,
+    /// The prompt of a picture or video.
+    Prompt,
+}
+
 impl Library {
     /// Takes note that a database read is under way, until `apply` takes what
     /// it gave or `read_ended` says it failed.
@@ -544,14 +557,20 @@ impl Library {
         self.files.entries.numbered().filter(wanted).map(|(_, e)| e.clone()).collect()
     }
 
-    /// Pictures whose date taken has not been read yet.
-    pub fn without_taken(&self) -> Vec<Entry> {
-        self.files
-            .entries
-            .iter()
-            .filter(|e| e.kind == Kind::Image && !self.learned.taken.contains_key(&e.id))
-            .cloned()
-            .collect()
+    /// The files whose `what` has not been read yet.
+    pub fn unread(&self, what: Unread) -> Vec<Entry> {
+        let new = |e: &&Entry| match what {
+            Unread::Taken => e.kind == Kind::Image && !self.learned.taken.contains_key(&e.id),
+            Unread::Shape => e.kind == Kind::Image && !self.learned.shapes.contains_key(&e.id),
+            Unread::Length => e.kind == Kind::Video && self.marks.watch.get(&e.id).is_none_or(|w| w.duration.is_none()),
+            // Only of files that can hold one.
+            Unread::Prompt => {
+                e.kind != Kind::Book
+                    && !self.learned.prompts.contains_key(&e.id)
+                    && rosier_media::ai_meta::may_have(&e.path)
+            }
+        };
+        self.files.entries.iter().filter(new).cloned().collect()
     }
 
     /// Takes the prompts kept in the database. One of a file written over since
@@ -564,26 +583,6 @@ impl Library {
                 self.learned.prompts.entry(id).or_insert(text);
             }
         }
-    }
-
-    /// Pictures and videos that can hold a prompt and have not been looked in yet.
-    pub fn without_prompt(&self) -> Vec<Entry> {
-        let new = |e: &&Entry| {
-            e.kind != Kind::Book
-                && !self.learned.prompts.contains_key(&e.id)
-                && rosier_media::ai_meta::may_have(&e.path)
-        };
-        self.files.entries.iter().filter(new).cloned().collect()
-    }
-
-    /// Pictures whose header has not been read for their shape yet.
-    pub fn without_shape(&self) -> Vec<Entry> {
-        self.files
-            .entries
-            .iter()
-            .filter(|e| e.kind == Kind::Image && !self.learned.shapes.contains_key(&e.id))
-            .cloned()
-            .collect()
     }
 
     /// Entry `i`'s width over height in the justified grid. It is what was read
@@ -617,16 +616,6 @@ impl Library {
         self.learned.changed.insert(id);
         self.learned.shapes.insert(id, wh);
         (self.shape(i) - before).abs() > 0.01
-    }
-
-    /// Videos in the library whose length is not known yet.
-    pub fn without_duration(&self) -> Vec<Entry> {
-        self.files
-            .entries
-            .iter()
-            .filter(|e| e.kind == Kind::Video && self.marks.watch.get(&e.id).is_none_or(|w| w.duration.is_none()))
-            .cloned()
-            .collect()
     }
 }
 

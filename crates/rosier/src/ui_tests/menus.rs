@@ -30,36 +30,39 @@ fn in_book_menu(h: &mut Harness, name: &str) {
 #[gpui::test]
 fn the_book_menu_sets_the_direction_and_the_pairs(cx: &mut TestAppContext) {
     let mut h = over_the_comic(cx);
-    let other = h.read(|r| r.viewer.panes[1].layout);
-    let start = h.read(|r| r.viewer.panes[0].layout).expect("a book has a layout");
+    let other = h.read(|r| r.viewer.panes[1].reading.layout);
+    let start = h.read(|r| r.viewer.panes[0].reading.layout).expect("a book has a layout");
     assert_eq!((start.spread, start.rtl, start.cover), (true, true, true));
     let pages = |h: &mut Harness| {
         h.read(|r| r.viewer.panes[0].pages(&r.base.lib).view().map(|(pages, rtl)| (pages.len(), rtl)))
     };
 
     in_book_menu(&mut h, "book.ltr-0");
-    assert_eq!(h.read(|r| r.viewer.panes[0].layout), Some(Layout { rtl: false, ..start }));
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.layout), Some(Layout { rtl: false, ..start }));
     assert!(h.wait_frame(0));
     h.keys("right");
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), pages(&mut h)), (1, Some((2, false))), "right goes on");
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), pages(&mut h)), (1, Some((2, false))), "right goes on");
 
     in_book_menu(&mut h, "book.rtl-0");
     assert_eq!(
-        h.read(|r| (r.viewer.panes[0].page, r.viewer.panes.pages(&r.base.lib, 0).is_some_and(|p| p.reads_rtl()))),
+        h.read(|r| (
+            r.viewer.panes[0].reading.page,
+            r.viewer.panes.pages(&r.base.lib, 0).is_some_and(|p| p.reads_rtl())
+        )),
         (1, true)
     );
     h.keys("right");
-    assert_eq!(h.read(|r| r.viewer.panes[0].page), 0, "right goes back");
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.page), 0, "right goes back");
 
     // Two pages from the first on, then its cover alone again.
     in_book_menu(&mut h, "book.spread-0");
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), pages(&mut h)), (0, Some((2, true))));
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), pages(&mut h)), (0, Some((2, true))));
     in_book_menu(&mut h, "book.comic-0");
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), pages(&mut h)), (0, Some((1, true))));
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), pages(&mut h)), (0, Some((1, true))));
     in_book_menu(&mut h, "book.single-0");
     h.keys("left");
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), pages(&mut h)), (1, Some((1, true))));
-    assert_eq!(h.read(|r| r.viewer.panes[1].layout), other);
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), pages(&mut h)), (1, Some((1, true))));
+    assert_eq!(h.read(|r| r.viewer.panes[1].reading.layout), other);
 }
 
 /// A folder read as pages goes back to one picture at a time.
@@ -70,9 +73,9 @@ fn the_book_menu_turns_the_pages_of_a_folder_off(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     over_pane(&mut h, 0);
     in_book_menu(&mut h, "book.spread-0");
-    assert!(h.read(|r| r.viewer.panes[0].layout.is_some_and(|l| l.spread && !l.cover)));
+    assert!(h.read(|r| r.viewer.panes[0].reading.layout.is_some_and(|l| l.spread && !l.cover)));
     in_book_menu(&mut h, "book.off-0");
-    assert_eq!(h.read(|r| r.viewer.panes[0].layout), None);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.layout), None);
 }
 
 /// The × of a bookmark takes it away and turns no page; the row itself goes
@@ -94,14 +97,14 @@ fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext
                 .map(|m| m.iter().copied().collect::<Vec<_>>())
         })
     };
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), marks(&mut h)), (3, Some(vec![1, 3])));
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), marks(&mut h)), (3, Some(vec![1, 3])));
     h.update(|r, cx| {
         r.shell.menus.open_pane_menu(0, PaneMenu::Book);
         cx.notify();
     });
     h.settle();
     h.click("bookmark-remove-0-1");
-    assert_eq!((h.read(|r| r.viewer.panes[0].page), marks(&mut h)), (3, Some(vec![3])));
+    assert_eq!((h.read(|r| r.viewer.panes[0].reading.page), marks(&mut h)), (3, Some(vec![3])));
     assert!(h.read(|r| r.shell.menus.pane_menu().is_some()), "the menu stays, for the next one");
 }
 

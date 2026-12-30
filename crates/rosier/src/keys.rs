@@ -406,16 +406,20 @@ impl Rosier {
             // Over a picture it starts the slideshow, then pauses and resumes it.
             Command::PlayPause => self.viewer.panes.focused_pane_mut().play_pause(),
             Command::ActualSize => self.toggle_actual_size(f, cx),
-            Command::Slideshow => self.viewer.panes.focused_pane_mut().toggle_slideshow(),
+            Command::Slideshow => self.viewer.panes.focused_pane_mut().play_mut().toggle_slideshow(),
             Command::Order => self.cycle_play_order(f, cx),
             Command::Hide => self.hide_shown(f, cx),
-            Command::LockView => self.viewer.toggle_lock_view(f, cx),
+            Command::LockView => {
+                self.viewer.panes[f].view_mut().toggle_lock();
+                cx.notify();
+            }
             Command::ShiftPairs => self.shift_pages(f, cx),
             Command::BookView => self.toggle_book(f, cx),
             Command::Bookmark => self.toggle_bookmark(f, cx),
             Command::Mute => {
-                self.viewer.toggle_mute(f, cx);
-                if self.viewer.panes.focused_pane().video.is_some() {
+                self.viewer.panes[f].play_mut().toggle_mute();
+                cx.notify();
+                if self.viewer.panes.focused_pane().play.video.is_some() {
                     self.viewer.note_volume(f, cx);
                 }
             }
@@ -429,17 +433,18 @@ impl Rosier {
             Command::End(last) => self.end_by_hand(f, last, cx),
             Command::Volume { up } => {
                 let p = self.viewer.panes.focused_pane_mut();
-                p.set_volume(p.volume + if up { 5.0 } else { -5.0 });
+                let volume = p.play.volume + if up { 5.0 } else { -5.0 };
+                p.play_mut().set_volume(volume);
                 self.viewer.note_volume(f, cx);
             }
             Command::ColumnWidth { wider } => {
-                if self.viewer.panes.pages(&self.base.lib, f).and_then(|p| p.column().at()).is_some() {
+                if self.viewer.panes.in_column(&self.base.lib, f) {
                     self.zoom_strip(f, if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
-            Command::Interval(by) => self.viewer.panes.focused_pane_mut().step_interval(by),
+            Command::Interval(by) => self.viewer.panes.focused_pane_mut().play_mut().step_interval(by),
             Command::Speed(by) => {
-                self.viewer.panes.focused_pane_mut().step_speed(by);
+                self.viewer.panes.focused_pane_mut().play_mut().step_speed(by);
                 self.viewer.note_speed(f, cx);
             }
             Command::Frame { forward } => self.viewer.panes.focused_pane_mut().frame_step(forward),

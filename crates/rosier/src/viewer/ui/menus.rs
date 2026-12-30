@@ -18,12 +18,12 @@ use rosier_media::mpv::{Track, TrackKind};
 /// How wide the menu of a page of the filmstrip is.
 pub(crate) const PAGE_MENU_W: f32 = 220.0;
 
-impl Viewer {
-    /// The tallest a list over pane `ix`'s player bar gets before it scrolls.
+impl crate::pane::View {
+    /// The tallest a list over the pane's player bar gets before it scrolls.
     /// That is what the pane leaves room for, clear of the top bar in a pane
     /// along the top.
-    fn list_max_h(&self, ix: usize) -> gpui::Pixels {
-        let (_, y, _, h) = self.panes[ix].rect;
+    fn list_max_h(&self) -> gpui::Pixels {
+        let (_, y, _, h) = self.rect;
         let top = if y == 0.0 { 52.0 + theme::GUTTER } else { theme::GUTTER };
         px((h - 16.0 - theme::PILL_H - 8.0 - top).clamp(96.0, 320.0))
     }
@@ -33,7 +33,7 @@ impl Viewer {
     /// Turning, mirroring and black and white, at the foot of the fit menu. That stays
     /// open, as one may turn on.
     fn turn_rows(&self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
-        let gray = self.panes.get(ix).is_some_and(|p| p.gray.is_some());
+        let gray = self.panes.get(ix).is_some_and(|p| p.screen.gray.is_some());
         div()
             .mt_1()
             .pt_1()
@@ -65,8 +65,8 @@ impl Viewer {
     /// Whether small pictures are enlarged sharply, under the fit. The menu stays
     /// open, so one can go back and forth and look.
     fn sharp_row(&self, settings: &Settings, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        self.panes.get(ix).filter(|p| p.video.is_none())?;
-        let pages = self.reads_pages(ix);
+        self.panes.get(ix).filter(|p| p.play.video.is_none())?;
+        let pages = self.panes.get(ix).is_some_and(|p| p.reading.reads_pages());
         let on = if pages { settings.sharp_books } else { settings.sharp_photos };
         let row = drawn_menu_row(format!("sharp-{ix}").into(), Icon::FitSharp, "fit.sharp", on)
             .on_click(cx.listener(move |this, _, _, cx| this.base.toggle_sharp(pages, cx)));
@@ -82,7 +82,7 @@ impl crate::viewer::books::Books {
     fn bookmark_rows(&self, lib: &Library, pane: &Pane, ix: usize, cx: &mut Context<Rosier>) -> Vec<AnyElement> {
         // Pages past the book's end (a shorter file under the same name)
         // are left out.
-        let n = pane.orig_count();
+        let n = pane.reading.orig_count();
         let marks: Vec<usize> =
             pane.pages(lib).bookmarks().map_or_default(|m| m.iter().copied().filter(|&k| k < n).collect());
         if marks.is_empty() {
@@ -99,7 +99,7 @@ impl crate::viewer::books::Books {
             .text_color(theme::text_faint())
             .child(t("tip.bookmarks"))
             .into_any_element();
-        let number = |page: usize| pane.number_of(page);
+        let number = |page: usize| pane.reading.number_of(page);
         let rows = marks.into_iter().map(|page| {
             let thumb = self.thumb(lib, pane, page);
             crate::ui::menu_item(SharedString::from(format!("bookmark-{ix}-{page}")))
@@ -241,7 +241,7 @@ pub(crate) fn more_menu_el(ix: usize, w: f32, parts: Vec<AnyElement>, cx: &mut C
 /// The fit menu, for how the picture fills the pane, one choice a line.
 pub(crate) fn fit_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
-    let current = pane.fit;
+    let current = pane.view.fit;
     menu_panel(PaneMenu::Fit, ix, 264.0, cx)
         .children(pane::Fit::ALL.into_iter().map(|f| {
             let (ic, label) = match f {
@@ -266,11 +266,11 @@ pub(crate) fn fit_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Cont
 pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     use rosier_media::book::Layout;
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
-    let cur = pane.layout;
+    let cur = pane.reading.layout;
     let first = Layout { rtl: base.settings.first_book.rtl, ..Layout::default() };
     let from = cur.unwrap_or(first);
     let mut rows: Vec<(Icon, &'static str, bool, Option<Layout>)> = Vec::new();
-    if pane.book.is_none() {
+    if pane.reading.book.is_none() {
         rows.push((Icon::Image, "book.off", cur.is_none(), None));
     }
     rows.extend([
@@ -301,7 +301,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
     ]);
     // A book's spread: its pairs moved by a page from the view on screen
     // (shown on while any page of it is set alone).
-    let shift = (pane.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
+    let shift = (pane.reading.book.is_some() && cur.is_some_and(|l| l.spread)).then(|| {
         let on = viewer.panes[ix].pages(&base.lib).shifted();
         drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
             move |this, _, _, cx| {
@@ -326,7 +326,7 @@ pub(crate) fn book_menu_el(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Con
     });
     // A book's wide pages as their two halves, in every book: not in
     // vertical scroll, where a wide page takes the column's width.
-    let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
+    let split = (pane.reading.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
         drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", viewer.books.split_wide)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.shell.menus.close_pane_menu();
@@ -359,11 +359,11 @@ pub(crate) fn contents_menu_el(
     w: f32,
     cx: &mut Context<Rosier>,
 ) -> AnyElement {
-    let Some(book) = viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else {
+    let Some(book) = viewer.panes.get(ix).and_then(|p| p.reading.book.as_ref()) else {
         return div().into_any_element();
     };
     let at = viewer.panes.pages(&base.lib, ix).and_then(|p| p.chapter_shown());
-    let number = |page: usize| viewer.panes[ix].number_of(page);
+    let number = |page: usize| viewer.panes[ix].reading.number_of(page);
     let rows = book.contents().iter().enumerate().map(|(k, chapter)| {
         let on = at == Some(k);
         let page = chapter.page;
@@ -421,7 +421,7 @@ pub(crate) fn contents_menu_el(
     let list = div()
         .id(("chapters", ix))
         .track_scroll(&viewer.books.contents_scroll)
-        .max_h(viewer.list_max_h(ix) - px(28.0))
+        .max_h(viewer.panes[ix].view.list_max_h() - px(28.0))
         .overflow_y_scroll()
         .flex()
         .flex_col()
@@ -463,16 +463,16 @@ pub(crate) fn page_menu_el(
 /// The speeds a video plays at, above the controls.
 pub(crate) fn speed_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
-    let current = pane.speed;
+    let current = pane.play.speed;
     menu_panel(PaneMenu::Speed, ix, 120.0, cx)
-        .max_h(viewer.list_max_h(ix))
+        .max_h(viewer.panes[ix].view.list_max_h())
         .overflow_y_scroll()
         .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
             menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.shell.menus.close_pane_menu();
                     if let Some(p) = this.viewer.panes.get_mut(ix) {
-                        p.set_speed(s);
+                        p.play_mut().set_speed(s);
                     }
                     cx.notify();
                 },
@@ -484,10 +484,11 @@ pub(crate) fn speed_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>
 /// The audio and subtitle list, above the controls.
 pub(crate) fn track_menu_el(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
     let Some(pane) = viewer.panes.get(ix) else { return div().into_any_element() };
-    let tracks = &pane.tracks;
+    let tracks = &pane.play.tracks;
     let row = menu_row;
     let heading = |k: &'static str| div().px_2().pt_1().pb_0p5().text_xs().text_color(theme::text_faint()).child(t(k));
-    let mut menu = menu_panel(PaneMenu::Tracks, ix, 240.0, cx).max_h(viewer.list_max_h(ix)).overflow_y_scroll();
+    let mut menu =
+        menu_panel(PaneMenu::Tracks, ix, 240.0, cx).max_h(viewer.panes[ix].view.list_max_h()).overflow_y_scroll();
     let audio: Vec<&Track> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).collect();
     if audio.len() > 1 {
         menu = menu.child(heading("tracks.audio"));

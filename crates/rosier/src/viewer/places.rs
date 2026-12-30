@@ -12,12 +12,6 @@ use crate::entries::EntryIx;
 use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
 
-/// The first page of the last spread or page of a book of `n` pages laid
-/// out as `l` (with the pages `alone` says stand alone).
-fn book_last(l: rosier_media::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
-    l.view_start_in(n.saturating_sub(1), alone)
-}
-
 impl crate::viewer::panes::Panes {
     /// Has no pane note its place in file `i` until it moved on from there, as the file is on
     /// Continue watching no more. Returns where a book was.
@@ -25,7 +19,7 @@ impl crate::viewer::panes::Panes {
         for p in self.list.iter_mut().filter(|p| p.current() == Some(i)) {
             p.quiet_here();
         }
-        let book = self.list.iter().position(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
+        let book = self.list.iter().position(|p| p.reading.book.as_ref().is_some_and(|b| b.entry == i));
         let at = book.map(|ix| self.list[ix].pages(lib).stands_at());
         for aside in self.set_aside.values_mut() {
             aside.dropped(i);
@@ -36,7 +30,7 @@ impl crate::viewer::panes::Panes {
     /// Has the panes with file `i` not mark it finished again until another part of it is seen.
     pub(crate) fn end_of_file_was_seen(&mut self, i: EntryIx) {
         for p in self.list.iter_mut().filter(|p| p.is_of(i)) {
-            p.end_was_seen();
+            p.reading_mut().end_was_seen();
         }
     }
 }
@@ -59,7 +53,7 @@ impl crate::viewer::panes::Panes {
     /// Takes note of where the video in pane `ix` is now.
     pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
         let Some(p) = self.list.get_mut(ix).filter(|_| !base.saver.private()) else { return };
-        let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
+        let Some((pos, dur, _)) = p.play.video.as_ref().map(|v| v.status()) else { return };
         base.saver.note_video(&mut base.lib, p, (pos, dur), now);
     }
 
@@ -75,11 +69,12 @@ impl crate::viewer::panes::Panes {
         let mut noted = false;
         for ix in 0..self.list.len() {
             let p = &self.list[ix];
-            let (Some(book), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed || p.opened_private || self.pages(&base.lib, ix).and_then(|p| p.compared()).is_some() {
+            let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) else { continue };
+            if !p.reading.resumed || p.opened_private || self.pages(&base.lib, ix).and_then(|p| p.compared()).is_some()
+            {
                 continue;
             }
-            let (b, n, page) = (book.entry, book.len(), p.page);
+            let (b, n, page) = (book.entry, book.len(), p.reading.page);
             // In vertical scroll a book is read through when its column is
             // scrolled to the end: that can leave a row before the last at
             // the top, and a last page several screens tall at the top is
@@ -90,19 +85,21 @@ impl crate::viewer::panes::Panes {
             let read = if l.vertical {
                 self.pages(&base.lib, ix).is_some_and(|p| p.column().at_end())
             } else {
-                page >= book_last(l, n, &self.list[ix].pages(&base.lib).alone())
+                page >= l.view_start_in(n.saturating_sub(1), &self.list[ix].pages(&base.lib).alone())
             };
-            let (at, n, stands) = (p.book_at(), p.orig_count(), self.list[ix].pages(&base.lib).stands_at());
+            let (at, n, stands) =
+                (p.reading.book_at(), p.reading.orig_count(), self.list[ix].pages(&base.lib).stands_at());
             if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
                 continue;
             }
-            let seen = self.list[ix].stays_at_end(read);
+            let seen = self.list[ix].reading_mut().stays_at_end(read);
             // Stepped back into from the next book, or opened there, it was not read to here.
             if read && seen {
                 continue;
             }
             let finished = read && self.list[ix].pages(&base.lib).last_page_shows();
-            if self.list[ix].noted_mut().page.replace((at, read, finished)) == Some((at, read, finished)) {
+            if self.list[ix].reading_mut().noted_mut().page.replace((at, read, finished)) == Some((at, read, finished))
+            {
                 continue;
             }
             if let Some((id, w)) = base.lib.record_in_book(b, at, n, read, finished, now) {
@@ -138,7 +135,7 @@ impl Rosier {
                 }
             }
             if let Some(list) = own_list(&self.base, &self.browser, &aside.pane) {
-                aside.pane.queue_mut().order_as(&list);
+                aside.pane.list_mut().queue_mut().order_as(&list);
             }
             if let Some(hidden) = &mut self.viewer.just_hidden {
                 hidden.took_in(*key, &was, &order_of(&aside.pane));
@@ -170,22 +167,22 @@ impl Rosier {
                 let same = self.viewer.panes[ix].items.iter().map(|&i| (i, i)).collect();
                 let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
                 if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
-                    self.viewer.panes[ix].forget_shown();
+                    self.viewer.panes[ix].screen_mut().forget_shown();
                     self.load_current(ix, cx);
                 } else {
                     self.pair_again(ix, pair, cx);
                 }
                 // Read as pages in a random order, it keeps that and the way back.
                 if let Some(order) = random {
-                    self.viewer.panes[ix].queue_mut().keep_order(&order);
+                    self.viewer.panes[ix].list_mut().queue_mut().keep_order(&order);
                 }
                 if let Some(mut order) = way_back {
                     order.extend(
                         self.viewer.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );
-                    self.viewer.panes[ix].queue_mut().set_unshuffled(order);
+                    self.viewer.panes[ix].list_mut().queue_mut().set_unshuffled(order);
                     if let Some(list) = own_list(&self.base, &self.browser, &self.viewer.panes[ix]) {
-                        self.viewer.panes[ix].queue_mut().order_as(&list);
+                        self.viewer.panes[ix].list_mut().queue_mut().order_as(&list);
                     }
                 }
                 let p = &self.viewer.panes[ix];

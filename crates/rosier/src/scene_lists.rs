@@ -14,7 +14,7 @@ use crate::scenes::{Reel, Scene};
 use crate::viewer::Asked;
 use rosier_media::media::Kind;
 
-mod ui;
+pub(crate) mod ui;
 
 /// Scenes that play one after another.
 #[derive(Clone, Debug, PartialEq)]

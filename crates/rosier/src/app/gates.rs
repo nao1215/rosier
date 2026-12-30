@@ -41,7 +41,7 @@ impl Gate {
 #[cfg_attr(not(test), expect(clippy::unused_self, reason = "the tests look a gate up in it"))]
 impl Base {
     /// The gate a test closed for the next read of the kind `name`, or else for every such read.
-    pub(crate) fn gate_once(&mut self, name: &'static str) -> Gate {
+    pub(crate) fn gate(&mut self, name: &'static str) -> Gate {
         #[cfg(not(test))]
         let _ = name;
         Gate {
@@ -58,19 +58,5 @@ impl Base {
     fn closed_gate(&mut self, name: &'static str) -> Option<async_channel::Receiver<()>> {
         let every = format!("every {name}");
         self.test_gates.remove(name).or_else(|| self.test_gates.get(every.as_str()).cloned())
-    }
-
-    /// The gate a test closed for every read of the kind `name`.
-    pub(crate) fn gate(&self, name: &'static str) -> Gate {
-        #[cfg(not(test))]
-        let _ = name;
-        Gate {
-            #[cfg(test)]
-            until: self.test_gates.get(name).cloned(),
-            #[cfg(test)]
-            name,
-            #[cfg(test)]
-            log: self.test_gate_log.clone(),
-        }
     }
 }

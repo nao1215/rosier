@@ -25,7 +25,7 @@ fn open_comic(h: &mut Harness, pages: Vec<Vec<u8>>, layout: Layout) -> EntryIx {
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| r.set_layout(0, Some(layout), cx));
     h.read(|r| r.base.lib.find(&path)).unwrap()
 }
@@ -40,7 +40,7 @@ fn a_slideshow_goes_on_after_a_restart(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("s");
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().shown_at = Instant::now() - Duration::from_secs(90);
+        r.viewer.panes[0].state_mut().play.shown_at = Instant::now() - Duration::from_secs(90);
         r.tick(cx);
     });
     assert_eq!(shown_name(&mut h, 0), "img_2.jpg");
@@ -101,11 +101,11 @@ fn the_second_half_of_a_page_comes_back_after_a_restart(cx: &mut TestAppContext)
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.update(|r, cx| r.go_to_page(0, 3, cx));
     h.update(|r, cx| r.tick(cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
 }
 
 /// A picture hidden by itself stays away as its folder is hidden and shown again.
@@ -197,7 +197,8 @@ fn shuffle_remembers_the_picture_before_an_end(cx: &mut TestAppContext) {
 #[gpui::test]
 fn page_up_to_the_start_is_kept(cx: &mut TestAppContext) {
     let Some((mut h, film)) = beside_a_film(cx) else { return };
-    let marks = h.wait_for(|r| Some(r.viewer.panes[1].video.as_ref()?.chapters()).filter(|c| c.len() > 1)).unwrap();
+    let marks =
+        h.wait_for(|r| Some(r.viewer.panes[1].play.video.as_ref()?.chapters()).filter(|c| c.len() > 1)).unwrap();
     let resume = |r: &Rosier| r.base.lib.resume_at(r.base.lib.find(&film).unwrap());
     h.update(|r, _| r.set_focus(1));
     stand_at(&mut h, 1, marks[1] + 1.5);
@@ -219,14 +220,14 @@ fn b_on_a_video_leaves_its_loop(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&film.with_file_name("a.jpg"))).is_some());
     h.update(|r, _| {
         r.set_focus(1);
-        r.viewer.panes[1].state_mut().ab = Some((5.0, 15.0));
-        r.viewer.panes[1].video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
+        r.viewer.panes[1].state_mut().play.ab = Some((5.0, 15.0));
+        r.viewer.panes[1].play.video.as_ref().unwrap().set_ab(Some((5.0, 15.0)));
     });
     h.keys("b");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 5.0)), "{:?}", h.read(at));
     h.keys("b");
     assert!(ticked(&mut h, |r| at(r).is_some_and(|at| at > 5.0)), "{:?}", h.read(at));
-    assert_eq!(h.read(|r| r.viewer.panes[1].ab), Some((5.0, 15.0)));
+    assert_eq!(h.read(|r| r.viewer.panes[1].play.ab), Some((5.0, 15.0)));
 }
 
 /// Where a video was left in private mode is not noted by a hide and its undo after that ended.
@@ -285,7 +286,7 @@ fn a_tall_last_page_ends_a_book_taken_off_continue(cx: &mut TestAppContext) {
     let pages = vec![png(60, 90, 90), png(60, 90, 90), png(60, 1200, 90)];
     let i = open_comic(&mut h, pages, COLUMN);
     for _ in 0..400 {
-        if h.read(|r| r.viewer.panes[0].page) == 2 {
+        if h.read(|r| r.viewer.panes[0].reading.page) == 2 {
             break;
         }
         h.update(|r, cx| r.scroll_strip(0, 20.0, cx));
@@ -594,11 +595,11 @@ fn the_first_direction_and_back_leaves_the_half(cx: &mut TestAppContext) {
         r.toggle_split_wide(cx);
     });
     h.update(|r, cx| r.go_to_page(0, 3, cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     for rtl in [false, true] {
         h.update(|r, cx| r.set_first_book(rosier_media::book::FirstBook { rtl, ..r.base.settings.first_book }, cx));
     }
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
 }
 
 /// A tag renamed after private mode was on is still the one listed after a restart.
@@ -659,12 +660,12 @@ fn the_direction_changed_in_another_pane_leaves_the_half(cx: &mut TestAppContext
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| r.go_to_page(0, 3, cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
     h.update(|r, cx| r.set_layout(1, Some(Layout { rtl: true, ..SINGLE }), cx));
     h.update(|r, cx| r.reload_current(0, cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].book_at()), 2.5);
+    assert_eq!(h.read(|r| r.viewer.panes[0].reading.book_at()), 2.5);
 }
 
 /// LIVE on a picture zoomed in shows the whole of it, as its motion is not drawn over a part.
@@ -684,14 +685,14 @@ fn live_shows_the_motion_of_a_zoomed_picture(cx: &mut TestAppContext) {
     let ended = |r: &Rosier| (r.viewer.panes[0].motion.has && r.viewer.panes[0].motion.video.is_none()).then_some(());
     assert!(h.wait_for(ended).is_some());
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 2.0, (0.0, 0.0), cx));
-    let (x, y, w, _) = h.read(|r| r.viewer.panes[0].rect);
+    let (x, y, w, _) = h.read(|r| r.viewer.panes[0].view.rect);
     let top = h.read(|r| r.base.window.titlebar_h()) + y + 52.0 + crate::theme::GUTTER;
     let live = gpui::point(px(x + w - 40.0), px(top + 10.0));
     h.cx.simulate_mouse_move(live, None, Modifiers::none());
     h.cx.simulate_click(live, Modifiers::none());
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].motion.has));
-    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.zoom), 1.0);
 }
 
 /// The speed menu of an animation is gone for good once a picture without one is on screen.

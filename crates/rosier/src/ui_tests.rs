@@ -267,7 +267,7 @@ impl Harness {
 
     /// Waits until pane `ix` shows a decoded frame (or gives up).
     fn wait_frame(&mut self, ix: usize) -> bool {
-        self.wait_for(|r| r.viewer.panes[ix].frame.is_some().then_some(())).is_some()
+        self.wait_for(|r| r.viewer.panes[ix].screen.frame.is_some().then_some(())).is_some()
     }
 }
 
@@ -295,7 +295,7 @@ fn long_library(root: &Path) -> PathBuf {
 const PAGE: &[u8] = b"P5\n1 1\n255\n\x80";
 
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
-    r.viewer.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
+    r.viewer.panes[0].screen.frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
 }
 
 /// Opens `name` of the library in the focused pane, through its folder.
@@ -340,7 +340,7 @@ fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: 
 /// A point over pane 0's filmstrip, on the thumbnail two after the one shown.
 fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
     let ((x0, y0, w, ph), pos, n) =
-        h.read(|r| (r.viewer.panes[0].rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
+        h.read(|r| (r.viewer.panes[0].view.rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     let slots = crate::viewer::ui::filmstrip::strip_slots(w, n);
     let (centre, _, _) = crate::viewer::ui::filmstrip::strip_window(pos, n, slots, 0.0);
     let top = h.read(|r| r.base.window.titlebar_h());
@@ -360,7 +360,7 @@ impl Harness {
     /// Presses the right button in the middle of pane 0 and waits for the
     /// magnifier to have all it shows.
     fn magnify(&mut self) -> (f32, f32) {
-        let (x, y, w, h) = self.read(|r| r.viewer.panes[0].rect);
+        let (x, y, w, h) = self.read(|r| r.viewer.panes[0].view.rect);
         let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.base.window.titlebar_h()));
         self.cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::none());
         self.cx.simulate_mouse_down(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
@@ -401,7 +401,7 @@ fn four_panes(h: &mut Harness) {
         for (ix, fit) in [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual].into_iter().enumerate() {
             // Past trip/day2/late.jpg, which is alone in its folder.
             r.play_in_pane(ix, items[ix + 1], cx);
-            r.viewer.panes[ix].state_mut().fit = fit;
+            r.viewer.panes[ix].state_mut().view.fit = fit;
         }
         r.set_focus(2);
     });
@@ -417,7 +417,7 @@ fn on_panes(h: &mut Harness) -> Vec<(String, crate::pane::Fit)> {
             let file = p.current().and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
             file.map_or_default(|n| n.to_string_lossy().into_owned())
         };
-        r.viewer.panes.iter().map(|p| (name(p), p.fit)).collect()
+        r.viewer.panes.iter().map(|p| (name(p), p.view.fit)).collect()
     })
 }
 
@@ -435,7 +435,7 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
         r.play_in_pane(0, book, cx);
         r.play_in_pane(1, other, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     assert!(h.wait_frame(0) && h.wait_frame(1));
     h
 }
@@ -446,9 +446,9 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
 fn a_book_put_away_as_it_opens_notes_no_page() {
     let mut p = crate::pane::Pane::at_place(0);
     p.put_away(Some("/x/a.cbz".into()));
-    assert!(p.back_at.is_none());
+    assert!(p.reading.back_at.is_none());
     p.put_away(Some("/x/a.png".into()));
-    assert!(p.back_at.is_some(), "a picture can be in a column");
+    assert!(p.reading.back_at.is_some(), "a picture can be in a column");
 }
 
 #[test]
@@ -507,20 +507,21 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
 }
 
 fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
-    p.state_mut().shown = Some(nr(entry));
-    p.state_mut().frame = Some(ready_color(entry, 10).image);
-    p.state_mut().full = (64, 64);
-    p.state_mut().rect = (0.0, 0.0, 64.0, 64.0);
-    (p.state_mut().px_size, p.state_mut().laid_out) = ((64, 64), true);
-    p.state_mut().zoom = 2.0;
+    p.state_mut().screen.shown = Some(nr(entry));
+    p.state_mut().screen.frame = Some(ready_color(entry, 10).image);
+    p.state_mut().view.full = (64, 64);
+    p.state_mut().view.rect = (0.0, 0.0, 64.0, 64.0);
+    (p.state_mut().view.px_size, p.state_mut().view.laid_out) = ((64, 64), true);
+    p.state_mut().view.zoom = 2.0;
     assert!(p.wants_detail());
 }
 
 fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
-    p.state_mut().queue.items = vec![nr(entry)];
-    p.state_mut().layout = Some(rosier_media::book::Layout { spread: false, vertical: true, ..Default::default() });
-    p.state_mut().rect = (0.0, 0.0, 600.0, 900.0);
-    (p.state_mut().px_size, p.state_mut().laid_out) = ((600, 900), true);
+    p.state_mut().list.queue.items = vec![nr(entry)];
+    p.state_mut().reading.layout =
+        Some(rosier_media::book::Layout { spread: false, vertical: true, ..Default::default() });
+    p.state_mut().view.rect = (0.0, 0.0, 600.0, 900.0);
+    (p.state_mut().view.px_size, p.state_mut().view.laid_out) = ((600, 900), true);
 }
 
 /// Presses the left button at `at`, then lets it go right after a rescan

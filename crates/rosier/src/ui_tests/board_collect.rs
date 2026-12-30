@@ -220,7 +220,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
     b.keys("ctrl-a p");
     let names = |r: &Rosier| {
         let of = |p: &crate::pane::Pane| {
-            p.frame.as_ref().and(p.current()).and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)
+            p.screen.frame.as_ref().and(p.current()).and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)
         };
         r.viewer.panes.iter().filter_map(of).collect::<Vec<_>>()
     };

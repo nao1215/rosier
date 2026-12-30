@@ -120,8 +120,8 @@ impl crate::viewer::Viewer {
     pub(crate) fn pane_layers(&self, base: &Base, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
         let pane = &self.panes[ix];
         // Stretch draws the picture over the whole rectangle, out of shape.
-        let stretch = pane.fit == crate::pane::Fit::Stretch;
-        let gray = pane.draws_gray();
+        let stretch = pane.view.fit == crate::pane::Fit::Stretch;
+        let gray = pane.screen.draws_gray();
         let layer = |image: Option<&std::sync::Arc<gpui::RenderImage>>, rect, opacity| Layer {
             image: image.cloned(),
             rect,
@@ -133,7 +133,7 @@ impl crate::viewer::Viewer {
         };
         let mut layers = Vec::new();
         if let Some((_, pages)) =
-            self.panes.pages(&base.lib, ix).and_then(|p| p.column().visible()).filter(|_| pane.error.is_none())
+            self.panes.pages(&base.lib, ix).and_then(|p| p.column().visible()).filter(|_| pane.notes.error.is_none())
         {
             for (x, y, pw, ph, image) in pages {
                 let image = image.map(|i| self.crisp(base, ix, &i).clone());
@@ -144,18 +144,20 @@ impl crate::viewer::Viewer {
                     detail: false,
                     opacity: 1.0,
                     at: None,
-                    gray: pane.gray.is_some(),
+                    gray: pane.screen.gray.is_some(),
                 });
             }
             return (layers, true);
         }
-        if pane.source.is_none() || pane.error.is_some() {
+        if pane.source.is_none() || pane.notes.error.is_some() {
             return (layers, false);
         }
-        let Some(frame) = pane.frame.as_ref() else { return (layers, false) };
+        let Some(frame) = pane.screen.frame.as_ref() else { return (layers, false) };
         // A picture looked around in (V): the camera's view fills the pane.
         // Until the first is made, the picture shows flat.
-        if let Some(view) = pane.around.image.as_ref().filter(|_| pane.around.mode.is_some() && pane.video.is_none()) {
+        if let Some(view) =
+            pane.around.image.as_ref().filter(|_| pane.around.mode.is_some() && pane.play.video.is_none())
+        {
             layers.push(Layer {
                 image: Some(view.clone()),
                 rect: (0.0, 0.0, w, h),
@@ -170,17 +172,18 @@ impl crate::viewer::Viewer {
         // While a picture fades in, the one before stays under it.
         // (The one before is not kept on screen when this one failed.)
         let fade = pane
+            .screen
             .fade_from
             .as_ref()
             .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
             .filter(|(_, t)| *t < 1.0);
         let (iw, ih) = crate::render_images::size_of(frame);
-        let fit = pane.base(iw, ih);
-        let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
+        let fit = pane.view.base(iw, ih);
+        let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.view.zoom, pane.view.pan);
         let opacity = fade.map_or(1.0, |(_, t)| t * t * (3.0 - 2.0 * t));
         if let Some((old, _)) = fade {
             let (iw, ih) = crate::render_images::size_of(old);
-            let at = pane.base(iw, ih);
+            let at = pane.view.base(iw, ih);
             // Under a picture that covers it, the one before stays whole
             // while the new one comes in over it. Where the new one does not
             // reach (a wide picture before a tall one), the one before fades
@@ -188,11 +191,15 @@ impl crate::viewer::Viewer {
             let covered =
                 ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
             let under = layer(Some(self.crisp(base, ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
-            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.fades_gray, ..under });
+            layers.push(Layer {
+                at: Some(pane.screen.frames.left(old.frame_count())),
+                gray: pane.screen.fades_gray,
+                ..under
+            });
         }
         let shown = layer(Some(self.crisp(base, ix, frame)), (ox, oy, dw, dh), opacity);
-        layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
-        pane.next_frame.was_drawn();
+        layers.push(Layer { at: Some(pane.screen.frames.at(frame.frame_count())), ..shown });
+        pane.screen.next_frame.was_drawn();
         // Zoomed past the whole view's resolution: the visible part at
         // full detail on top, placed where it sits in the picture now.
         if let Some((detail, n)) = pane.sharp.cut.as_ref().filter(|_| pane.wants_detail()) {
@@ -217,9 +224,9 @@ impl crate::viewer::Viewer {
             layers.push(Layer { gray: false, ..layer(Some(mask), (ox, oy, dw, dh), opacity) });
         }
         // A motion photo's motion plays over the still, fitted the same way.
-        if let Some(m) = pane.motion.frame.as_ref().filter(|_| pane.zoom <= 1.0) {
+        if let Some(m) = pane.motion.frame.as_ref().filter(|_| pane.view.zoom <= 1.0) {
             let (iw, ih) = crate::render_images::size_of(m);
-            layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
+            layers.push(layer(Some(m), pane.view.base(iw, ih), 1.0));
         }
         (layers, false)
     }

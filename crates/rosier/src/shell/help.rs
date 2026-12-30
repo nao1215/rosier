@@ -291,13 +291,14 @@ impl crate::viewer::Viewer {
     fn help_row(&self, lib: &Library, settings: &Settings, (keys, label): Row) -> Option<Row> {
         let f = self.panes.focused();
         let pane = self.panes.get(f);
-        let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
-        let layout = pane.and_then(|p| p.layout);
+        let (book, scenes) =
+            (pane.is_some_and(|p| p.reading.book.is_some()), pane.is_some_and(|p| p.play.reel.is_some()));
+        let layout = pane.and_then(|p| p.reading.layout);
         let animation = pane.is_some_and(crate::pane::Pane::is_animation);
         let round = pane.is_some_and(|p| p.around.mode.is_some());
-        let column = self.panes.pages(lib, f).and_then(|p| p.column().at()).is_some();
+        let column = self.panes.in_column(lib, f);
         // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
-        let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(lib, settings, f);
+        let zooms = pane.is_some_and(|p| p.play.video.is_none()) && self.wheel_zooms(lib, settings, f);
         let label = match label {
             "help.turn" | "fit.mirror" if !self.panes.pages(lib, f).is_some_and(|p| p.turns_here()) => return None,
             "help.bookmark" if !book => return None,
@@ -354,7 +355,7 @@ impl Rosier {
             }
             Screen::Split => {
                 let pane = self.viewer.panes.get(self.viewer.panes.focused());
-                let video = pane.is_some_and(|p| p.video.is_some());
+                let video = pane.is_some_and(|p| p.play.video.is_some());
                 let animation = pane.is_some_and(crate::pane::Pane::is_animation);
                 let groups: Vec<Group> = if video { VIDEO } else { PICTURE }
                     .iter()

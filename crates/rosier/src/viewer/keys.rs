@@ -15,9 +15,9 @@ impl crate::viewer::Viewer {
     pub(crate) fn viewing(&self, lib: &Library) -> Viewing {
         let p = &self.panes[self.panes.focused];
         Viewing {
-            video: p.video.is_some(),
-            scenes: p.reel.is_some(),
-            column: self.panes.pages(lib, self.panes.focused).and_then(|p| p.column().at()).is_some(),
+            video: p.play.video.is_some(),
+            scenes: p.play.reel.is_some(),
+            column: self.panes.in_column(lib, self.panes.focused),
         }
     }
 }
@@ -25,8 +25,8 @@ impl crate::viewer::Viewer {
 impl crate::viewer::Viewer {
     /// Says the speed of a video or animation over its pane: "1.5×".
     pub(crate) fn note_speed(&mut self, ix: usize, cx: &mut Context<Rosier>) {
-        if self.panes[ix].video.is_some() || self.panes[ix].is_animation() {
-            let text = i18n::times(self.panes[ix].speed);
+        if self.panes[ix].play.video.is_some() || self.panes[ix].is_animation() {
+            let text = i18n::times(self.panes[ix].play.speed);
             self.note_key(ix, text, cx);
         }
     }
@@ -34,10 +34,10 @@ impl crate::viewer::Viewer {
     /// Says a video's volume over its pane, or that it is muted.
     pub(crate) fn note_volume(&mut self, ix: usize, cx: &mut Context<Rosier>) {
         let p = &self.panes[ix];
-        let text = if p.muted {
+        let text = if p.play.muted {
             i18n::t("note.muted").to_string()
         } else {
-            i18n::tf("note.volume", &[("n", format!("{:.0}", p.volume))])
+            i18n::tf("note.volume", &[("n", format!("{:.0}", p.play.volume))])
         };
         self.note_key(ix, text, cx);
     }
@@ -46,14 +46,14 @@ impl crate::viewer::Viewer {
 impl Rosier {
     /// Moves the column of pane `f` a little.
     pub(crate) fn scroll_by_key(&mut self, f: usize, down: bool, cx: &mut Context<Self>) {
-        let step = self.viewer.panes[f].rect.3 * ARROW_SCROLL;
-        let at = |p: &crate::pane::Pane| (p.page, p.pos, p.column.scroll);
+        let step = self.viewer.panes[f].view.rect.3 * ARROW_SCROLL;
+        let at = |p: &crate::pane::Pane| (p.reading.page, p.pos, p.reading.column.scroll);
         let before = at(&self.viewer.panes[f]);
         self.scroll_strip(f, if down { step } else { -step }, cx);
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
         if at(&self.viewer.panes[f]) != before {
-            self.viewer.panes[f].column_mut().go_on();
+            self.viewer.panes[f].reading_mut().column_mut().stopped = false;
         }
     }
 
@@ -65,11 +65,11 @@ impl Rosier {
     /// only the panes in sync with it go on.
     pub(crate) fn step_chapter(&mut self, f: usize, delta: isize, cx: &mut Context<Self>) {
         let p = &self.viewer.panes[f];
-        if p.reel.is_some() {
+        if p.play.reel.is_some() {
             return self.step_by_hand(f, delta, cx);
         }
-        let chapters = p.video.as_ref().map_or_default(|v| v.chapters());
-        match &p.video {
+        let chapters = p.play.video.as_ref().map_or_default(|v| v.chapters());
+        match &p.play.video {
             Some(v) if !chapters.is_empty() => {
                 // The chapter it goes to: from the one mpv plays now.
                 // Guessed from the time shown, a step just before a
@@ -87,7 +87,7 @@ impl Rosier {
                     self.viewer.note_key(f, text, cx);
                 }
             }
-            Some(_) if p.time.1 <= 0.0 => {}
+            Some(_) if p.play.time.1 <= 0.0 => {}
             _ => self.step_by_hand(f, delta, cx),
         }
     }

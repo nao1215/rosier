@@ -88,7 +88,9 @@ impl Rosier {
         // What is looked at through the magnifier stays, and has its whole time again once the
         // magnifier is gone. So does the one whose tags are open, which would close with it.
         for ix in self.viewer.magnifier.pane().into_iter().chain(self.browser.tagging.pane()) {
-            self.viewer.panes.count_slide_anew(ix);
+            if let Some(p) = self.viewer.panes.get_mut(ix) {
+                p.play_mut().count_slide_anew();
+            }
         }
         if let Some(generation) = self.browser.tagging.take_ended() {
             self.on_video(generation, rosier_media::video::Msg::Ended, cx);

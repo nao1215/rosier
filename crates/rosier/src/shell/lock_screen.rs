@@ -520,7 +520,8 @@ impl Lock {
             .flex_col()
             .bg(gpui::rgb(0x111113))
             .text_color(theme::text())
-            .children(csd.then(|| crate::ui::titlebar_alone(window)))
+            // It has only rosier's name and the window's own buttons.
+            .children(csd.then(|| crate::ui::titlebar(window, false, None, None, None, None)))
             .child(
                 identified("lock-screen")
                     .relative()

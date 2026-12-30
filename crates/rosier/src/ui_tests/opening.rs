@@ -1,5 +1,6 @@
 //! Files and folders given to rosier on the command line, dropped, or picked.
 
+use super::rescan::way_of;
 use super::*;
 use crate::entries::nr;
 
@@ -167,10 +168,9 @@ fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
     let started = |h: Harness, cx: &mut TestAppContext| {
         let mut h = Harness::open_in(cx, h.close(), vec![file.clone()]);
         assert!(
-            h.wait_for(
-                |r| (!r.base.ingest.is_reading() && r.viewer.panes.iter().any(|p| p.frame.is_some())).then_some(())
-            )
-            .is_some()
+            h.wait_for(|r| (!r.base.ingest.is_reading() && r.viewer.panes.iter().any(|p| p.screen.frame.is_some()))
+                .then_some(()))
+                .is_some()
         );
         h
     };
@@ -826,21 +826,25 @@ fn glass_backdrop_tracks_resize_without_another_frame(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let before = h.read(|r| r.viewer.panes[0].glass.as_ref().unwrap().id);
+    let before = h.read(|r| r.viewer.panes[0].screen.glass.as_ref().unwrap().id);
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
     assert!(
         h.wait_for(|r| {
             let p = &r.viewer.panes[0];
-            let image = p.glass.as_ref()?;
+            let image = p.screen.glass.as_ref()?;
             (image.id != before && i32::from(image.size(0).width) == 1803 && i32::from(image.size(0).height) == 137)
                 .then_some(())
         })
         .is_some(),
         "the 2x test display needs a new backdrop even for a still frame"
     );
-    let stable = h.read(|r| r.viewer.panes[0].glass.as_ref().unwrap().id);
+    let stable = h.read(|r| r.viewer.panes[0].screen.glass.as_ref().unwrap().id);
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].glass.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+    assert_eq!(
+        h.read(|r| r.viewer.panes[0].screen.glass.as_ref().unwrap().id),
+        stable,
+        "ordinary draws reuse the upload"
+    );
 }
 
 #[gpui::test]
@@ -914,12 +918,10 @@ fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppCont
     let view = window.root(cx).unwrap();
     let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
     let read = |r: &Rosier| {
-        (!r.base.ingest.is_reading()
-            && r.base.ingest.is_loaded()
-            && r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.column().at()).is_some())
-        .then_some(())
+        (!r.base.ingest.is_reading() && r.base.ingest.is_loaded() && r.viewer.panes.in_column(&r.base.lib, 0))
+            .then_some(())
     };
-    assert!(h.wait_for(read).is_some(), "{:?}", h.read(|r| r.viewer.panes[0].layout));
+    assert!(h.wait_for(read).is_some(), "{:?}", h.read(|r| r.viewer.panes[0].reading.layout));
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(file));
 }
@@ -1077,14 +1079,6 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.base.ingest.note().cloned()).is_some_and(|note| !note.contains("gone")));
 }
 
-/// The names in the list of pane 0, in its order.
-fn given(h: &mut Harness) -> Vec<String> {
-    h.read(|r| {
-        let name = |&i: &EntryIx| r.base.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
-        r.viewer.panes[0].items.iter().map(name).collect()
-    })
-}
-
 /// Several files given at once are a list of their own, from any folders, and the
 /// arrow keys go through that alone. Only the first and its folder opened.
 #[gpui::test]
@@ -1109,7 +1103,7 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     );
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(given(&mut h), expected);
+    assert_eq!(way_of(&mut h), expected);
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0, "from the first");
     // They stay as the library is read again.
     h.update(|r, cx| r.base.rescan(cx));
@@ -1117,18 +1111,18 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, h_none(), false, cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.base.ingest.looks_at_drops()).then_some(())).is_some());
     h.settle();
-    assert_eq!(given(&mut h), expected);
+    assert_eq!(way_of(&mut h), expected);
     h.keys("right right");
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 2);
     // One alone has its folder again.
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files[..1], None, cx));
     h.settle();
-    assert_eq!(given(&mut h), ["b1.png", "b2.png"]);
+    assert_eq!(way_of(&mut h), ["b1.png", "b2.png"]);
     // On the command line.
     let mut h = Harness::open_in(cx, h.close(), files.to_vec());
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(given(&mut h), expected);
+    assert_eq!(way_of(&mut h), expected);
 }
 
 /// A folder that is not there. Showing it again has the library read anew.
@@ -1169,7 +1163,7 @@ fn four_pictures(cx: &mut TestAppContext, name: &str) -> (Harness, PathBuf) {
     (h, src)
 }
 
-fn read_again(h: &mut Harness) {
+pub(super) fn read_again(h: &mut Harness) {
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     h.settle();
@@ -1186,7 +1180,7 @@ fn a_new_file_does_not_join_the_files_given(cx: &mut TestAppContext) {
     picture(&src.join("b2.png"), 60, 90, 9);
     read_again(&mut h);
     assert_eq!(h.read(|r| r.base.lib.entries().len()), 5);
-    assert_eq!(given(&mut h), ["a.png", "b.png", "c.png", "d.png"]);
+    assert_eq!(way_of(&mut h), ["a.png", "b.png", "c.png", "d.png"]);
 }
 
 /// When only one of the files given can be read, it is alone. It brought in its
@@ -1205,7 +1199,7 @@ fn one_file_left_of_those_given_is_alone(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(given(&mut h), ["x.png"]);
+    assert_eq!(way_of(&mut h), ["x.png"]);
 }
 
 /// Files dropped on one pane while those of another are still being read. Both open.
@@ -1249,7 +1243,7 @@ fn a_file_that_came_back_opens_with_the_others(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &[src.join("a.png"), c.clone()], None, cx));
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(given(&mut h), ["a.png", "c.png"]);
+    assert_eq!(way_of(&mut h), ["a.png", "c.png"]);
 }
 
 /// Files whose names begin with a dot, which the folder's list leaves out, are all
@@ -1262,7 +1256,7 @@ fn several_dotfiles_given_are_all_there(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
     assert!(h.wait_frame(0));
     h.settle();
-    assert_eq!(given(&mut h), [".a.jpg", ".b.jpg", "c.jpg"]);
+    assert_eq!(way_of(&mut h), [".a.jpg", ".b.jpg", "c.jpg"]);
 }
 
 /// The next start has the pane as it was before the files were given, as after a
@@ -1290,7 +1284,7 @@ fn a_pair_follows_its_second_picture(cx: &mut TestAppContext) {
     let two = rosier_media::book::Layout { spread: true, cover: false, ..Default::default() };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     h.settle();
-    let drawn = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].generation, r.viewer.panes[0].full));
+    let drawn = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].generation, r.viewer.panes[0].view.full));
     let before = drawn(&mut h);
     picture(&src.join("b.png"), 120, 90, 9);
     read_again(&mut h);

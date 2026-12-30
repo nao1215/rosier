@@ -17,7 +17,7 @@ pub fn report_busy(view: &gpui::Entity<Rosier>, cx: &mut gpui::App) {
     // not as it may or may not still show. (Only here: the latency trace must
     // not wait for it.)
     let busy = |r: &Rosier| {
-        let note = r.browser.grid.shows_month() || r.viewer.panes.iter().any(|p| p.note.is_some());
+        let note = r.browser.grid.shows_month() || r.viewer.panes.iter().any(|p| p.notes.note.is_some());
         r.busy_reason().or(note.then_some("note"))
     };
     let last = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -89,8 +89,7 @@ impl Rosier {
             && self.viewer.panes.iter().enumerate().any(|(ix, p)| {
                 p.current().is_some()
                     && !p.on_screen()
-                    && (p.frame.is_none()
-                        || self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_none())
+                    && (p.screen.frame.is_none() || !self.viewer.panes.in_column(&self.base.lib, ix))
             });
         // The selected tile is on show with its thumbnail, but not yet its
         // backdrop (a selection the filters hide gets none).
@@ -117,12 +116,12 @@ impl Rosier {
             (self.base.pictures.page_thumbs().busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
-            (self.viewer.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
+            (self.viewer.panes.iter().any(|p| p.sharp.making.busy || p.sharp.loading.is_some()), "full resolution"),
             // A picture decoded again at a larger size swaps in over the one
             // on screen. A shot taken before it lands has the first decode,
             // whose edges resample differently.
             (self.viewer.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
-            (self.viewer.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
+            (self.viewer.panes.iter().any(|p| p.around.making.busy || p.around.making.again), "sphere view"),
             (self.viewer.is_enlarging(), "sharp enlarging"),
             (self.viewer.magnifier.is_busy(), "magnifier"),
             (self.boards.busy(), "board"),

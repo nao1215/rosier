@@ -275,14 +275,14 @@ fn undo_comes_back_from_a_book(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())).unwrap();
     let list = h.read(|r| r.viewer.panes[0].items.clone());
     h.keys("delete");
-    assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
     h.keys("secondary-z");
     assert_eq!(h.read(|r| (r.viewer.panes[0].items.clone(), r.viewer.panes[0].current())), (list, Some(a)));
     assert!(
         h.wait_for(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target()).filter(|&i| i == a))
             .is_some()
     );
-    assert!(h.read(|r| r.viewer.panes[0].book.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].reading.book.is_none()));
 }
 
 /// Back in the library the viewer's list gets the file again too, and what it
@@ -386,14 +386,14 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
             .is_some()
     );
     let before = h.update(|r, _| {
-        r.viewer.panes[1].state_mut().zoom = 2.0;
+        r.viewer.panes[1].state_mut().view.zoom = 2.0;
         r.viewer.panes[1].generation
     });
     h.keys("delete");
     assert_eq!(h.read(|r| r.viewer.panes[1].items.len()), 4);
-    assert_eq!(h.read(|r| (r.viewer.panes[1].generation, r.viewer.panes[1].zoom)), (before, 2.0));
+    assert_eq!(h.read(|r| (r.viewer.panes[1].generation, r.viewer.panes[1].view.zoom)), (before, 2.0));
     h.keys("secondary-z");
-    assert_eq!(h.read(|r| (r.viewer.panes[1].generation, r.viewer.panes[1].zoom)), (before, 2.0));
+    assert_eq!(h.read(|r| (r.viewer.panes[1].generation, r.viewer.panes[1].view.zoom)), (before, 2.0));
 }
 
 /// No favorite any more, it is not put back among them.
@@ -435,9 +435,9 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
             .is_some()
     );
     let seen = h.update(|r, _| {
-        let strip = std::mem::take(&mut r.viewer.panes[0].state_mut().column.pages);
+        let strip = std::mem::take(&mut r.viewer.panes[0].state_mut().reading.column.pages);
         let before = r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target());
-        r.viewer.panes[0].state_mut().column.pages = strip;
+        r.viewer.panes[0].state_mut().reading.column.pages = strip;
         (before, r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target()).is_some())
     });
     assert_eq!(seen, (None, true));
@@ -452,12 +452,12 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     h.update(|r, _| {
         let full = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
         r.viewer.panes[0].state_mut().sharp.whole = Some((a, std::sync::Arc::new(full)));
-        r.viewer.panes[0].state_mut().sharp.busy = true;
+        r.viewer.panes[0].state_mut().sharp.making.busy = true;
     });
     h.keys("delete");
-    assert!(!h.read(|r| r.viewer.panes[0].sharp.busy));
+    assert!(!h.read(|r| r.viewer.panes[0].sharp.making.busy));
     assert!(h.read(|r| r.viewer.panes[0].sharp.whole.is_none()
-        && r.viewer.panes[0].frame.is_none()
+        && r.viewer.panes[0].screen.frame.is_none()
         && r.viewer.panes[0].source.is_none()));
     h.update(|r, cx| r.unhide_last(cx));
     assert!(hidden(&mut h).is_empty());
@@ -477,6 +477,7 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     });
     assert!(
         h.wait_for(|r| r.viewer.panes[0]
+            .reading
             .book
             .as_ref()
             .and(r.viewer.panes.pages(&r.base.lib, 1).and_then(|p| p.mark_target())))
@@ -486,7 +487,11 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     h.keys("delete");
     assert_eq!(hidden(&mut h), [b]);
     let first = |r: &Rosier| {
-        (r.viewer.panes[0].items.clone(), r.viewer.panes[0].current(), r.viewer.panes[0].book.as_ref().map(|b| b.entry))
+        (
+            r.viewer.panes[0].items.clone(),
+            r.viewer.panes[0].current(),
+            r.viewer.panes[0].reading.book.as_ref().map(|b| b.entry),
+        )
     };
     let rest: Vec<EntryIx> = list.iter().copied().filter(|&i| i != b).collect();
     assert_eq!(h.read(first), (rest, Some(a), Some(a)));
@@ -505,7 +510,7 @@ fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             r.play_in_pane(1, b, cx);
             r.play_in_pane(0, a, cx);
-            r.viewer.panes.iter_mut().for_each(|p| p.state_mut().listed = true);
+            r.viewer.panes.iter_mut().for_each(|p| p.state_mut().list.listed = true);
         });
         assert!(
             h.wait_for(|r| r
@@ -540,7 +545,7 @@ fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         for ix in [1, 0] {
             r.play_in_pane(ix, a, cx);
-            r.viewer.panes[ix].state_mut().listed = true;
+            r.viewer.panes[ix].state_mut().list.listed = true;
         }
         r.set_focus(0);
     });

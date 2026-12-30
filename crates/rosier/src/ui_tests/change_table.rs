@@ -71,8 +71,8 @@ fn is_of_its_file(r: &Rosier) {
             same("the tile", nr(i.row()), image);
         }
     }
-    for p in r.viewer.panes.iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
-        if let (Some(i), Some(image)) = (p.shown.filter(&ours), &p.frame) {
+    for p in r.viewer.panes.iter().filter(|p| p.reading.book.is_none() && p.on_screen() && p.reading.layout.is_none()) {
+        if let (Some(i), Some(image)) = (p.screen.shown.filter(&ours), &p.screen.frame) {
             assert_eq!(p.current(), Some(i));
             same("the pane", nr(i.row()), image);
         }

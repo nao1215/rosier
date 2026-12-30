@@ -236,15 +236,20 @@ pub fn no_prefetch() -> bool {
 }
 
 fn picture_ready(p: &Pane) -> bool {
-    if p.shown != p.current() || p.trace.generation != Some(p.generation) || p.partial || p.frame.is_none() {
+    if p.screen.shown != p.current()
+        || p.trace.generation != Some(p.generation)
+        || p.screen.partial
+        || p.screen.frame.is_none()
+    {
         return false;
     }
-    let base = p.base(p.full.0 as f32, p.full.1 as f32);
-    let need = (base.2.max(base.3) * p.zoom * p.px_size.0 as f32 / p.rect.2.max(1.0)).ceil() as u32;
-    let need = need.min(p.full.0.max(p.full.1));
+    let base = p.view.base(p.view.full.0 as f32, p.view.full.1 as f32);
+    let need = (base.2.max(base.3) * p.view.zoom * p.view.px_size.0 as f32 / p.view.rect.2.max(1.0)).ceil() as u32;
+    let need = need.min(p.view.full.0.max(p.view.full.1));
     // Detail is the viewer's full-resolution crop path. Never use
     // decoded_long here: it is advanced when a decode is *requested*.
-    p.frame.as_ref().is_some_and(|f| p.trace.long.min(crate::render_images::image_long(f)) >= need) || detail_ready(p)
+    p.screen.frame.as_ref().is_some_and(|f| p.trace.long.min(crate::render_images::image_long(f)) >= need)
+        || detail_ready(p)
 }
 
 fn detail_ready(p: &Pane) -> bool {
@@ -254,10 +259,15 @@ fn detail_ready(p: &Pane) -> bool {
     if !p.wants_detail() || p.sharp.whole.as_ref().is_none_or(|(i, _)| Some(*i) != p.current()) {
         return false;
     }
-    let (_, _, w, h) = p.rect;
-    let Some((wanted, size)) =
-        crate::pane::visible_part(p.full, p.placement(), w, h, p.px_size.0 as f32 / w.max(1.0), p.enlarged())
-    else {
+    let (_, _, w, h) = p.view.rect;
+    let Some((wanted, size)) = crate::pane::visible_part(
+        p.view.full,
+        p.view.placement(),
+        w,
+        h,
+        p.view.px_size.0 as f32 / w.max(1.0),
+        p.enlarged(),
+    ) else {
         return false;
     };
     let actual = image.size(0);
@@ -267,7 +277,7 @@ fn detail_ready(p: &Pane) -> bool {
 }
 
 fn spread_ready(p: &Pane, key: &BookKey) -> bool {
-    p.frame.is_some()
+    p.screen.frame.is_some()
         && p.trace.complete
         && p.trace.generation == Some(p.generation)
         && p.trace.book.as_ref().is_some_and(|k| k.0 == key.0 && k.1 == key.1 && k.3 == key.3 && p.trace.long >= key.2)
@@ -282,7 +292,7 @@ fn settled(r: &Rosier) -> bool {
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.viewer.magnifier.is_busy()
-        || r.viewer.panes.iter().any(|p| p.around.busy || p.around.again)
+        || r.viewer.panes.iter().any(|p| p.around.making.busy || p.around.making.again)
         || r.viewer.slides()
     {
         return false;
@@ -296,10 +306,10 @@ fn settled(r: &Rosier) -> bool {
     }
     r.viewer.panes.iter().enumerate().all(|(ix, p)| {
         if p.trace.sharpening != 0
-            || p.sharp.busy
-            || p.sharp.again
+            || p.sharp.making.busy
+            || p.sharp.making.again
             || p.sharp.loading.is_some()
-            || p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)
+            || p.screen.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE)
             || r.gliding(ix)
         {
             return false;
@@ -307,7 +317,7 @@ fn settled(r: &Rosier) -> bool {
         let Some(i) = p.current() else {
             return true;
         };
-        if p.error.is_some() {
+        if p.notes.error.is_some() {
             return false;
         } // Failed media must not produce fast success samples.
         if let Some((_, pages)) = r.viewer.panes.pages(&r.base.lib, ix).and_then(|p| p.column().visible()) {
@@ -316,10 +326,11 @@ fn settled(r: &Rosier) -> bool {
                     let Some(image) = image else {
                         return false;
                     };
-                    let Some(source) = p.column.pages.iter().find(|s| std::sync::Arc::ptr_eq(&s.image, image)) else {
+                    let Some(source) = p.reading.column.pages.iter().find(|s| std::sync::Arc::ptr_eq(&s.image, image))
+                    else {
                         return false;
                     };
-                    let scale = p.px_size.0 as f32 / p.rect.2.max(1.0);
+                    let scale = p.view.px_size.0 as f32 / p.view.rect.2.max(1.0);
                     crate::render_images::image_long(image)
                         >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
@@ -337,9 +348,12 @@ fn settled(r: &Rosier) -> bool {
             Kind::Image => picture_ready(p),
             Kind::Book => false,
             Kind::Video => {
-                p.frame.is_some()
+                p.screen.frame.is_some()
                     && p.trace.generation == Some(p.generation)
-                    && p.video.as_ref().is_some_and(|v| p.trace.video_epoch == Some(v.trace.requested.load(SeqCst)))
+                    && p.play
+                        .video
+                        .as_ref()
+                        .is_some_and(|v| p.trace.video_epoch == Some(v.trace.requested.load(SeqCst)))
             }
         }
     })
@@ -356,21 +370,21 @@ mod tests {
     #[test]
     fn old_picture_and_requested_sharpen_are_not_ready() {
         let mut p = Pane::empty();
-        p.state_mut().frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+        p.state_mut().screen.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
             width: 800,
             height: 600,
             pixels: vec![0; 800 * 600 * 4],
         });
-        p.state_mut().full = (4000, 3000);
-        p.state_mut().rect = (0.0, 0.0, 800.0, 600.0);
-        p.state_mut().px_size = (800, 600);
-        p.state_mut().queue.items = vec![nr(3)];
-        p.state_mut().shown = Some(nr(2));
+        p.state_mut().view.full = (4000, 3000);
+        p.state_mut().view.rect = (0.0, 0.0, 800.0, 600.0);
+        p.state_mut().view.px_size = (800, 600);
+        p.state_mut().list.queue.items = vec![nr(3)];
+        p.state_mut().screen.shown = Some(nr(2));
         p.state_mut().trace.generation = Some(p.generation);
         p.state_mut().trace.long = 8000;
         assert!(!picture_ready(&p));
-        p.state_mut().shown = Some(nr(3));
-        p.state_mut().decoded_long = 8000;
+        p.state_mut().screen.shown = Some(nr(3));
+        p.state_mut().screen.decoded_long = 8000;
         p.state_mut().trace.long = 100;
         assert!(!picture_ready(&p));
         sharpen_started(&mut p);
@@ -384,9 +398,9 @@ mod tests {
         assert!(!picture_ready(&p), "below the screen's required size");
         p.state_mut().trace.long = 800;
         assert!(picture_ready(&p), "exactly sufficient");
-        p.state_mut().partial = true;
+        p.state_mut().screen.partial = true;
         assert!(!picture_ready(&p), "animation still decoding");
-        p.state_mut().partial = false;
+        p.state_mut().screen.partial = false;
         p.state_mut().generation += 1;
         assert!(!picture_ready(&p), "old generation even with same entry");
         reset(&mut p);
@@ -395,7 +409,7 @@ mod tests {
     #[test]
     fn a_spread_must_match_every_page_and_direction() {
         let mut p = Pane::empty();
-        p.state_mut().frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+        p.state_mut().screen.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
             width: 2,
             height: 1,
             pixels: vec![0; 8],

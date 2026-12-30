@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point};
 
+use super::pointer::over_pane;
 use super::*;
 use crate::ui::{drawn_bounds, floating};
 
@@ -33,7 +34,7 @@ fn under(h: &mut Harness) -> Under {
     h.read(|r| Under {
         screen: r.base.screen,
         focused: r.viewer.panes.focused(),
-        held: r.viewer.panes.iter().map(|p| p.drag.is_some()).collect(),
+        held: r.viewer.panes.iter().map(|p| p.view.drag.is_some()).collect(),
         shown: r.viewer.panes.iter().map(|p| p.current()).collect(),
         magnified: r.viewer.magnifier.loupe().is_some(),
         selected: r.browser.tiles.selected(),
@@ -99,22 +100,12 @@ fn zoomed_panes(h: &mut Harness, n: usize) {
     }
     h.update(|r, cx| {
         for p in r.viewer.panes.iter_mut() {
-            p.state_mut().zoom = 6.0;
+            p.state_mut().view.zoom = 6.0;
         }
         cx.notify();
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.can_pan())), "a press would pan");
-}
-
-/// Moves the pointer in pane `ix`, which brings up its bars.
-fn show_bars(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.base.window.titlebar_h()));
-    for dx in [0.0, 4.0] {
-        let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
-        h.cx.simulate_mouse_move(at, None, Modifiers::none());
-    }
-    h.settle();
 }
 
 /// Opens something over pane `ix`.
@@ -147,7 +138,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                         r.set_focus(ix);
                         cx.notify();
                     });
-                    show_bars(h, ix);
+                    over_pane(h, ix);
                     h.update(|r, cx| {
                         open(r, nr(ix));
                         cx.notify();
@@ -182,10 +173,10 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
         let i = h.wait_for(|r| r.base.lib.find(&src.join(name))).expect("in the library");
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(h.wait_frame(0));
-        show_bars(h, 0);
+        over_pane(h, 0);
     };
     open(&mut h, "a.cbz");
-    let mut pressed = press_all_that_floats(&mut h, "a book", |h| show_bars(h, 0));
+    let mut pressed = press_all_that_floats(&mut h, "a book", |h| over_pane(h, 0));
     assert!(pressed.contains("ribbon"), "{pressed:?}");
     if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: videos skipped");
@@ -203,7 +194,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
                 r.close_menus();
                 r.viewer.controls.set_volume(None);
             });
-            show_bars(h, 0);
+            over_pane(h, 0);
             h.update(|r, cx| {
                 open(r);
                 cx.notify();
@@ -221,7 +212,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
         r.viewer.controls.set_volume(None);
         cx.notify();
     });
-    show_bars(&mut h, 0);
+    over_pane(&mut h, 0);
     let pill = floating().into_iter().find(|(name, _)| name == "pill").expect("the bar").1;
     let before = h.read(|r| r.viewer.panes[0].current());
     for k in 0..12 {
@@ -295,7 +286,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
         r.set_split(1, cx);
         r.go_split(cx);
     });
-    show_bars(&mut h, 0);
+    over_pane(&mut h, 0);
     h.update(|r, cx| {
         r.shell.menus.open_layouts();
         cx.notify();
@@ -309,7 +300,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     // A double click on a picture still does.
     h.update(|r, cx| r.set_split(1, cx));
     h.settle();
-    let (rect, top) = h.read(|r| (r.viewer.panes[0].rect, r.base.window.titlebar_h()));
+    let (rect, top) = h.read(|r| (r.viewer.panes[0].view.rect, r.base.window.titlebar_h()));
     twice(&mut h, point(px(rect.0 + 60.0), px(top + rect.1 + rect.3 / 2.0)));
     assert!(full(&mut h), "a picture's double click");
 }
@@ -364,11 +355,11 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
         r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
         cx.notify();
     });
-    let zoom = h.read(|r| r.viewer.panes[0].zoom);
+    let zoom = h.read(|r| r.viewer.panes[0].view.zoom);
     let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
     h.update(|r, cx| r.set_rating(i, 3, cx));
     h.keys("ctrl-0");
-    assert_eq!(h.read(|r| (r.base.lib.rating(i), r.viewer.panes[0].zoom)), (3, zoom), "only 0 itself");
+    assert_eq!(h.read(|r| (r.base.lib.rating(i), r.viewer.panes[0].view.zoom)), (3, zoom), "only 0 itself");
     h.keys("0");
-    assert_ne!(h.read(|r| r.viewer.panes[0].zoom), zoom, "0 is in the menu");
+    assert_ne!(h.read(|r| r.viewer.panes[0].view.zoom), zoom, "0 is in the menu");
 }

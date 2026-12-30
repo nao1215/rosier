@@ -13,8 +13,8 @@ impl crate::viewer::Viewer {
     pub(crate) fn cycle_sphere(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         // Pages of a book are never spheres. A video in a folder read as pages is by itself.
-        let pages = p.book.is_some() || (p.layout.is_some() && p.video.is_none());
-        if (p.shown.is_none() && p.video.is_none()) || pages {
+        let pages = p.reading.book.is_some() || (p.reading.layout.is_some() && p.play.video.is_none());
+        if (p.screen.shown.is_none() && p.play.video.is_none()) || pages {
             return;
         }
         p.around_mut().next_mode();
@@ -27,19 +27,19 @@ impl crate::viewer::Viewer {
     /// video started or the pane changed size.
     pub(crate) fn apply_sphere(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        if let Some(v) = &p.video {
-            let (w, h) = rosier_media::sphere::view_size(p.px_size);
+        if let Some(v) = &p.play.video {
+            let (w, h) = rosier_media::sphere::view_size(p.view.px_size);
             let filter = p.around.mode.map(|m| rosier_media::sphere::video_filter(m, p.around.view, w, h));
             v.set_sphere(filter.as_deref());
             return;
         }
         // The camera turns instead of the picture zooming and moving.
-        p.reset_view();
+        p.view_mut().reset();
         if p.around.mode.is_none() {
             clear_image(p.around_mut().image.take(), cx);
             // A view asked for while one was being made is not wanted any
             // more; left set, it kept the pane busy for good.
-            p.around_mut().forget_again();
+            p.around_mut().making.again = false;
             cx.notify();
             return;
         }
@@ -79,7 +79,7 @@ impl crate::viewer::Viewer {
         let Some(p) = self.panes.get_mut(ix) else { return };
         match factor {
             Some(f) => p.around_mut().view.zoom(f),
-            None => p.around_mut().look_ahead(),
+            None => p.around_mut().view = Default::default(),
         }
         self.sphere_view_changed(base, ix, cx);
     }
@@ -90,8 +90,8 @@ impl crate::viewer::Viewer {
         // A 180° view has an edge, and the wider the view, the less room to
         // turn.
         p.keep_view_in(mode.cover);
-        if let Some(v) = &p.video {
-            let (w, h) = rosier_media::sphere::view_size(p.px_size);
+        if let Some(v) = &p.play.video {
+            let (w, h) = rosier_media::sphere::view_size(p.view.px_size);
             // The whole filter is set again: v360 takes its angles as
             // commands one at a time, each turning from where the last left
             // the camera, so absolute angles sent as commands do not add up.
@@ -106,24 +106,26 @@ impl crate::viewer::Viewer {
     /// full size. One view is made at a time, the newest next.
     pub(super) fn update_sphere(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
         let Some(pane) = self.panes.get(ix) else { return };
-        let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
+        let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.play.video.as_ref(), pane.screen.shown) else {
+            return;
+        };
         let Some(full) = self.full_picture(base, ix, cx) else { return };
         let pane = &mut self.panes[ix];
-        if pane.around_mut().waits() {
+        if pane.around_mut().making.waits() {
             return;
         }
-        let (view, size) = (pane.around.view, rosier_media::sphere::view_size(pane.px_size));
-        pane.around_mut().begin();
+        let (view, size) = (pane.around.view, rosier_media::sphere::view_size(pane.view.px_size));
+        pane.around_mut().making.begin();
         run_for(
             &self.panes[ix],
             cx,
             async move { to_render_image(rosier_media::sphere::project(&full, mode, view, size)) },
             move |this, ix, image, cx| {
                 let p = &mut this.viewer.panes[ix];
-                p.around_mut().end();
-                if p.shown != Some(entry) || p.around.mode != Some(mode) {
+                p.around_mut().making.end();
+                if p.screen.shown != Some(entry) || p.around.mode != Some(mode) {
                     clear_image(image, cx);
-                    p.around_mut().forget_again();
+                    p.around_mut().making.again = false;
                     // Turned flat, or another kind, while this one was made.
                     if p.around.mode.is_some() {
                         this.viewer.update_sphere(&mut this.base, ix, cx);
@@ -134,7 +136,7 @@ impl crate::viewer::Viewer {
                     let old = p.around_mut().image.replace(image);
                     clear_image(old, cx);
                 }
-                if p.around.again {
+                if p.around.making.again {
                     this.viewer.update_sphere(&mut this.base, ix, cx);
                 }
                 cx.notify();

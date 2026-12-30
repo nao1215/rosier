@@ -656,10 +656,10 @@ mod tests {
             speed: 1.75,
         };
         for paused in [false, true] {
-            pane.state_mut().paused = paused;
+            pane.state_mut().play.paused = paused;
             pane.restore_preferences(preferences);
             assert_eq!(pane.preferences(), preferences);
-            assert_eq!(pane.paused, paused, "restoration decides pause separately");
+            assert_eq!(pane.play.paused, paused, "restoration decides pause separately");
         }
     }
 

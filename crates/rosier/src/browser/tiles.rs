@@ -725,7 +725,9 @@ impl Rosier {
     /// Lists the files again after the kind or orientation filter changed.
     pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
         self.recompute_shown();
-        self.browser.tiles.select_only_shown();
+        // A tile that is left out now is selected no more. Enter would still open it.
+        let tiles = &mut self.browser.tiles;
+        tiles.selected.take_if(|i| !tiles.shown.contains(i));
         // A list with nothing left in it goes from the sidebar.
         self.settle_side_cursor();
         self.base.read_sizes(self.browser.listing(), cx);

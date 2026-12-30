@@ -62,13 +62,13 @@ pub(crate) const NOTE_TIME: std::time::Duration = std::time::Duration::from_mill
 /// Long side to decode a picture at for pane `p`, which is that of the pane in
 /// pixels.
 pub(crate) fn view_long(p: &Pane) -> u32 {
-    p.px_size.0.max(p.px_size.1).max(256)
+    p.view.px_size.0.max(p.view.px_size.1).max(256)
 }
 
 /// Long side to decode each of `n` pages of a book view at. A page of a spread
 /// needs the pane's height, or its share of the width.
 pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
-    let (w, h) = p.px_size;
+    let (w, h) = p.view.px_size;
     h.max(w / n.max(1) as u32).max(256)
 }
 
@@ -76,19 +76,10 @@ pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
 pub(crate) const PRESS_HELD: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl Viewer {
-    /// Sets whether zoom and pan are kept for the next picture (Z in the
-    /// player).
-    pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Rosier>) {
-        if let Some(p) = self.panes.get_mut(ix) {
-            p.toggle_lock_view();
-        }
-        cx.notify();
-    }
-
     /// Lets go of pictures that finished fading out.
     pub(crate) fn end_fades(&mut self, cx: &mut Context<Rosier>) {
         for p in self.panes.iter_mut() {
-            let Some(o) = p.take_faded(|at| at.elapsed() >= FADE) else { continue };
+            let Some(o) = p.screen_mut().take_faded(|at| at.elapsed() >= FADE) else { continue };
             // Its sharp picture goes with the next frame, and may have kept
             // another from being made.
             if p.crisps.iter().any(|c| c.of == o.id) {
@@ -108,11 +99,15 @@ impl Viewer {
         let ix = self.picking_for.unwrap_or(self.panes.focused).min(self.panes.len() - 1);
         let (Some(entry), Some(pane)) = (lib.entries().get(i), self.panes.get(ix)) else { return };
         // The one given on the command line waits for the library to be read.
-        if entry.kind != Kind::Image || pane.is_ready(i) || self.early.as_ref().is_some_and(|e| e.pressed.is_none()) {
+        if entry.kind != Kind::Image
+            || pane.ahead.is_ready(i)
+            || self.early.as_ref().is_some_and(|e| e.pressed.is_none())
+        {
             return;
         }
         // Read as pages, it is decoded with the one beside it.
-        if pane.folder_layout.is_some() || entry.path.parent().is_some_and(|d| lib.kept.layout_of(d).is_some()) {
+        if pane.reading.folder_layout.is_some() || entry.path.parent().is_some_and(|d| lib.kept.layout_of(d).is_some())
+        {
             return;
         }
         let (tx, rx) = async_channel::bounded(1);
@@ -131,7 +126,7 @@ impl Viewer {
     pub(crate) fn toggle_gray(&mut self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let of = p.current().and_then(|i| lib.path(i)).map(Into::into);
-        p.toggle_gray(of);
+        p.screen_mut().toggle_gray(of);
         cx.notify();
     }
 }
@@ -144,8 +139,8 @@ impl Viewer {
         self.panes[ix].put_note(at, round_to_first);
         jobs::later(cx, NOTE_TIME, move |this, cx| {
             // Found by its note: the pane may have moved (see `set_split`).
-            if let Some(p) = this.viewer.panes.iter_mut().find(|p| p.note.is_some_and(|note| note.at == at)) {
-                p.end_note();
+            if let Some(p) = this.viewer.panes.iter_mut().find(|p| p.notes.note.is_some_and(|note| note.at == at)) {
+                p.notes_mut().end_note();
                 cx.notify();
             }
         });
@@ -156,7 +151,7 @@ impl Viewer {
     /// pane `ix`, where a note goes and for as long.
     pub(crate) fn note_key(&mut self, ix: usize, text: String, cx: &mut Context<Rosier>) {
         self.note(ix, None, cx);
-        self.panes[ix].say(text);
+        self.panes[ix].notes_mut().say(text);
     }
 }
 
@@ -167,7 +162,7 @@ impl Viewer {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
         let entry = &base.lib.entries()[i];
-        if entry.kind != Kind::Image || p.layout.is_some() {
+        if entry.kind != Kind::Image || p.reading.layout.is_some() {
             return;
         }
         let path = entry.path.clone();
@@ -183,11 +178,11 @@ impl Viewer {
             move |this, ix, clip, cx| {
                 let p = &mut this.viewer.panes[ix];
                 let Some(clip) = clip else { return };
-                p.motion_mut().found();
-                let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
-                video.set_target(p.px_size.0, p.px_size.1);
+                p.motion_mut().has = true;
+                let Ok((video, rx)) = Video::start(&clip, true, false, p.play.volume, 1.0, 0.0) else { return };
+                video.set_target(p.view.px_size.0, p.view.px_size.1);
                 video.set_turn(turn);
-                p.motion_mut().play(video);
+                p.motion_mut().video = Some(video);
                 cx.notify();
                 listen_for(&this.viewer.panes[ix], cx, rx, |this, ix, msg, cx| {
                     let p = &mut this.viewer.panes[ix];
@@ -257,7 +252,7 @@ impl Viewer {
                         let known = unread.map(|from| wide[..from.min(wide.len())].to_vec());
                         let book = OpenBook::new(entry_ix, pages, wide, says);
                         let pages = book.own_pages().clone();
-                        p.show_pages_of(book);
+                        p.reading_mut().show_pages_of(book);
                         if comic.is_some() {
                             p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
@@ -270,7 +265,7 @@ impl Viewer {
                             this.read_wide_pages(path, pages, known, cx);
                         }
                     }
-                    Err(_) => p.fail(cannot_open(&path)),
+                    Err(_) => p.notes_mut().fail(cannot_open(&path)),
                 }
                 cx.notify();
             },
@@ -286,7 +281,7 @@ impl Viewer {
         }
         let p = self.panes.get(self.panes.focused)?;
         let path = base.lib.path(p.current()?)?;
-        let n = p.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
+        let n = p.play.reel.as_ref().map_or_else(|| p.place().1, |playing| playing.reel.len());
         let place = (n > 1).then(|| self.panes[self.panes.focused].pages(&base.lib).counter());
         match base.names().file_name_of(path) {
             Some(name) => Some((name, place)),
@@ -301,7 +296,7 @@ impl Rosier {
     /// was before, whatever the mode is now.
     pub(crate) fn reload_current(&mut self, ix: usize, cx: &mut Context<Self>) {
         let (private, item) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].current());
-        self.viewer.panes[ix].forget_shown();
+        self.viewer.panes[ix].screen_mut().forget_shown();
         self.load_current(ix, cx);
         // Another item now (a folder's spread starting elsewhere) is one
         // shown in the mode it is now.
@@ -329,7 +324,8 @@ impl Rosier {
             pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
         self.viewer.controls.let_go_of_seek_bar(ix);
         let pane = &mut self.viewer.panes[ix];
-        pane.begin_with(pane.current().and_then(|i| self.base.lib.entries().get(i)).cloned().as_ref());
+        let item = pane.current().and_then(|i| self.base.lib.entries().get(i)).cloned();
+        pane.reading_mut().begin_with(item.as_ref());
         let images = pane.begin_item(video_next);
         drop_images(images, cx);
         // In sync, it keeps the view it has with the others: when all of
@@ -338,14 +334,14 @@ impl Rosier {
         // Back from being set aside, in a column of pictures: scrolled as it
         // was. A place in another file is not this one's.
         let path = pane.current().and_then(|i| self.base.lib.path(i));
-        pane.keep_place_in(path);
+        pane.reading_mut().keep_place_in(path);
         if pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
-            && let Some(back) = pane.take_place()
+            && let Some(back) = pane.reading_mut().take_place()
         {
-            pane.column_mut().scroll_to(back.scroll);
+            pane.reading_mut().column_mut().scroll = back.scroll;
         }
         if let Some(view) = view.filter(|_| !video_next) {
-            pane.set_view(view);
+            pane.view_mut().set(view);
         }
         let pane = &mut self.viewer.panes[ix];
         let Some(entry_ix) = pane.current() else { return };
@@ -364,7 +360,7 @@ impl Rosier {
             return;
         }
         match entry.kind {
-            Kind::Book => self.viewer.panes[ix].fail(cannot_open(&entry.path)),
+            Kind::Book => self.viewer.panes[ix].notes_mut().fail(cannot_open(&entry.path)),
             Kind::Image => self.viewer.read_picture(&mut self.base, ix, entry_ix, entry, cx),
             Kind::Video => self.start_video(ix, entry_ix, entry, cx),
         }
@@ -378,12 +374,12 @@ impl Rosier {
         // going back to the player resumes it.
         let hidden = self.base.screen != Screen::Split && self.viewer.pip.window.is_none();
         let pane = &mut self.viewer.panes[ix];
-        let (generation, muted) = (pane.generation, pane.muted);
+        let (generation, muted) = (pane.generation, pane.play.muted);
         let looping = pane.repeats_video();
-        let back = pane.back_at.as_ref().map(|b| b.at);
+        let back = pane.reading.back_at.as_ref().map(|b| b.at);
         let start = back.or_else(|| self.base.lib.resume_at(entry_ix)).unwrap_or(0.0);
-        let (volume, speed, px_size) = (pane.volume, pane.speed, pane.px_size);
-        let started = match pane.reel_mut() {
+        let (volume, speed, px_size) = (pane.play.volume, pane.play.speed, pane.view.px_size);
+        let started = match pane.play_mut().reel_mut() {
             Some(playing) => playing.open(&entry, (muted, volume, speed), px_size),
             None => Video::start(&entry.path, muted, looping, volume, speed, start),
         };
@@ -391,7 +387,7 @@ impl Rosier {
             Ok((video, rx)) => {
                 let of = entry.clone();
                 pane.start_video(video, entry, hidden, self.base.lib.loop_of(entry_ix));
-                clear_image(pane.seek_preview_mut().image.take().map(|v| v.1), cx);
+                clear_image(pane.play_mut().seek_preview_mut().image.take().map(|v| v.1), cx);
                 jobs::listen(cx, rx, move |this, msg, cx| this.on_video(generation, msg, cx));
                 self.viewer.know_a_growing_file(ix, of, cx);
             }
@@ -414,23 +410,23 @@ impl Rosier {
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, failure: Failure, cx: &mut Context<Self>) -> bool {
         let Failure { error, gone, folder_gone } = failure;
         if !gone {
-            self.viewer.panes[ix].fail(error);
+            self.viewer.panes[ix].notes_mut().fail(error);
             return false;
         }
         let place = self.viewer.panes[ix].place;
         if self.viewer.came_back.files.remove(&place).is_some_and(|file| file == path) {
-            self.viewer.panes[ix].fail(error);
+            self.viewer.panes[ix].notes_mut().fail(error);
             self.base.rescan(cx);
             return false;
         }
         let lib = &self.base.lib;
         let pane = &mut self.viewer.panes[ix];
         let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
-        let kept_before = pane.queue_mut().retain(keep);
+        let kept_before = pane.list_mut().queue_mut().retain(keep);
         // The library catches up in the background.
         self.base.rescan(cx);
         if self.viewer.panes[ix].items.is_empty() {
-            self.viewer.panes[ix].fail(error);
+            self.viewer.panes[ix].notes_mut().fail(error);
             if self.viewer.panes.iter().all(|p| p.items.is_empty()) {
                 self.go_browse(None, cx);
             }
@@ -438,7 +434,7 @@ impl Rosier {
         }
         let pane = &mut self.viewer.panes[ix];
         pane.jump(kept_before.min(pane.items.len() - 1));
-        pane.forget_shown();
+        pane.screen_mut().forget_shown();
         self.load_current(ix, cx);
         true
     }
@@ -447,7 +443,7 @@ impl Rosier {
     /// starts over from the new fit.
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
-        p.set_fit(fit);
+        p.view_mut().set_fit(fit);
         self.shell.menus.close_pane_menu_if(|_, menu| menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
@@ -470,7 +466,7 @@ impl Rosier {
         // still shows while the next loads. The picture being turned is on
         // screen though it loads again: a quick second press turns it on.
         let turning = p.turning.as_ref() == Some(&entry.path);
-        if p.layout.is_some() || p.video.is_some() || !(p.on_screen() || turning) {
+        if p.reading.layout.is_some() || p.play.video.is_some() || !(p.on_screen() || turning) {
             return;
         }
         self.viewer.panes[ix].turned(entry.path.clone());
@@ -493,13 +489,13 @@ impl Rosier {
             let old = p.clear_ready();
             drop_images(old, cx);
             // A page of its column.
-            p.column_mut().aspects.remove(&entry.path);
-            p.column_mut().loading.retain(|path| *path != entry.path);
+            p.reading_mut().column_mut().aspects.remove(&entry.path);
+            p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
             let mut pages: Vec<_> =
-                p.column_mut().pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
+                p.reading_mut().column_mut().pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
             pages.retain(|image| !p.retains_image(image));
             drop_images(pages, cx);
-            let beside = self.viewer.panes.pages(&self.base.lib, j).and_then(|p| p.column().at()).is_none()
+            let beside = !self.viewer.panes.in_column(&self.base.lib, j)
                 && self.viewer.panes[j]
                     .pages(&self.base.lib)
                     .pair_versions()
@@ -511,7 +507,7 @@ impl Rosier {
                     self.viewer.panes[j].turned(entry.path.clone());
                 }
                 self.reload_current(j, cx);
-            } else if self.viewer.panes.pages(&self.base.lib, j).and_then(|p| p.column().at()).is_some() {
+            } else if self.viewer.panes.in_column(&self.base.lib, j) {
                 self.viewer.fill_strip(&mut self.base, j, cx);
             }
         }
@@ -524,15 +520,15 @@ impl Viewer {
     /// "Back to the first" (or "To the last") when a step went round.
     pub(crate) fn note_over(&self, ix: usize) -> Option<String> {
         let p = &self.panes[ix];
-        let note = p.note?;
-        if let Some((key_at, text)) = &p.key_note
+        let note = p.notes.note?;
+        if let Some((key_at, text)) = &p.notes.key_note
             && *key_at == note.at
         {
             return Some(text.clone());
         }
         // Moved on since, it is no longer there.
         note.round_to_first
-            .filter(|_| note.over == (p.current(), p.page))
+            .filter(|_| note.over == (p.current(), p.reading.page))
             .map(|first| i18n::t(if first { "pane.wrapped_first" } else { "pane.wrapped_last" }).to_string())
     }
 }
@@ -547,12 +543,12 @@ impl Viewer {
             Some(EarlyFile::Picture(rx)) => Some(rx),
             _ => None,
         };
-        if let Some(r) = pane.take_ready(entry_ix, long) {
+        if let Some(r) = pane.ahead_mut().take_ready(entry_ix, long) {
             self.show_ready(base, ix, r, cx);
             self.prefetch(base, ix, cx);
         } else {
             let (path, read, read_from) = (entry.path.clone(), entry.path.clone(), entry.clone());
-            let gate = base.gate_once("picture");
+            let gate = base.gate("picture");
             let background = cx.background_executor().clone();
             let decoded = async move {
                 let decoded = gate.hold(async {
@@ -578,8 +574,8 @@ impl Viewer {
                         // large screen needs: shown now, sharpened.
                         let short = r.long < long;
                         this.viewer.show_ready(&mut this.base, ix, r, cx);
-                        if short && this.viewer.panes[ix].decoded_long < long {
-                            this.viewer.panes[ix].expect_long(long);
+                        if short && this.viewer.panes[ix].screen.decoded_long < long {
+                            this.viewer.panes[ix].screen_mut().expect_long(long);
                             this.viewer.sharpen(&this.base.lib, ix, long, cx);
                         }
                     }
@@ -606,25 +602,27 @@ impl Viewer {
         let pane = &mut self.panes[ix];
         // A picture new on screen that says it is a 360° one (a sharper
         // decode of the same picture keeps the mode the user chose).
-        let detect =
-            pane.shown != r.entry && pane.around.mode.is_none() && pane.book.is_none() && pane.layout.is_none();
+        let detect = pane.screen.shown != r.entry
+            && pane.around.mode.is_none()
+            && pane.reading.book.is_none()
+            && pane.reading.layout.is_none();
         let (sphere, partial) = (r.sphere, r.partial);
         let old = pane.put_up(r);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
-            pane.restart_frames();
+            pane.screen_mut().restart_frames();
         }
         // The picture before fades out over the new one; one that was
         // still fading is let go.
         // Only a slideshow fades; a picture the user steps to shows at once.
         let mut gone: Vec<Arc<RenderImage>> = Vec::new();
-        let fading_out = if self.fade && pane.zoom <= 1.0 && pane.auto_step {
+        let fading_out = if self.fade && pane.view.zoom <= 1.0 && pane.reading.auto_step {
             old.map(|o| (o, Instant::now()))
         } else {
             gone.extend(old);
             None
         };
-        if let Some(o) = pane.fade_out(fading_out)
+        if let Some(o) = pane.screen_mut().fade_out(fading_out)
             && !gone.iter().any(|i| Arc::ptr_eq(i, &o))
         {
             gone.push(o);
@@ -635,26 +633,26 @@ impl Viewer {
         // Zoom and pan in sync (Y): the new picture takes the view the other
         // panes show, instead of the fitted view a step starts from.
         if let Some(view) = self.panes.synced_view(ix) {
-            self.panes[ix].set_view(view);
+            self.panes[ix].view_mut().set(view);
         }
         // A view kept from the picture before (Z, or sync) may be panned
         // further than this one reaches past the pane, zoomed in or not:
         // keep it in view.
-        self.panes[ix].clamp_pan();
+        self.panes[ix].view_mut().clamp_pan();
         // A locked, zoomed-in view, a fit that shows more than the pane, or a pane that grew
         // while it was read: decode the new picture as sharp as it is drawn, and cut its
         // full-size part past 8K.
         let sharpening = self.sharpen_for_size(base, ix, cx);
-        if self.panes[ix].zoom > 1.0 || self.panes[ix].wants_detail() {
+        if self.panes[ix].view.zoom > 1.0 || self.panes[ix].wants_detail() {
             self.update_detail(base, ix, cx);
         }
         // An animation shows its first frame at once; every frame follows.
         if partial && !sharpening {
-            let long = self.panes[ix].decoded_long;
+            let long = self.panes[ix].screen.decoded_long;
             self.sharpen(&base.lib, ix, long, cx);
         }
         if let Some(mode) = sphere.filter(|_| detect) {
-            self.panes[ix].around_mut().look_in(mode);
+            self.panes[ix].around_mut().mode = Some(mode);
             self.apply_sphere(base, ix, cx);
         } else if self.panes[ix].around.mode.is_some() {
             self.update_sphere(base, ix, cx);

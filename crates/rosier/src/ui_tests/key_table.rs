@@ -147,15 +147,15 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("turned", format!("{:?}", r.viewer.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
         for (k, p) in r.viewer.panes.iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
-            put("shows", format!("{} page {}", name(p.current()), p.page));
+            put("shows", format!("{} page {}", name(p.current()), p.reading.page));
             put("goes through", p.items.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
-            put("plays", format!("paused {} slideshow {} order {:?}", p.paused, p.slideshow, p.order));
-            put("view", format!("{:?} zoom {} lock {}", p.fit, p.zoom, p.lock_view));
-            put("layout", format!("{:?}", p.layout.map(|l| (l.spread, l.vertical))));
-            put("speed", format!("{} interval {:?}", p.speed, p.interval));
-            put("sound", format!("{} muted {}", p.volume, p.muted));
+            put("plays", format!("paused {} slideshow {} order {:?}", p.play.paused, p.play.slideshow, p.order));
+            put("view", format!("{:?} zoom {} lock {}", p.view.fit, p.view.zoom, p.view.lock_view));
+            put("layout", format!("{:?}", p.reading.layout.map(|l| (l.spread, l.vertical))));
+            put("speed", format!("{} interval {:?}", p.play.speed, p.play.interval));
+            put("sound", format!("{} muted {}", p.play.volume, p.play.muted));
             put("sphere", p.around.mode.is_some().to_string());
-            put("says", p.key_note.as_ref().map_or_default(|(_, text)| text.clone()));
+            put("says", p.notes.key_note.as_ref().map_or_default(|(_, text)| text.clone()));
         }
         s
     })
@@ -283,7 +283,10 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
         h.update(|r, cx| r.base.rescan(cx));
         let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
-        assert!(h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].resumed).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].reading.resumed).then_some(()))
+                .is_some()
+        );
         h.update(|r, cx| r.go_to_page(0, 3, cx));
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h

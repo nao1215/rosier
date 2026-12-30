@@ -13,6 +13,52 @@ use rosier_media::pixels::Bgra;
 use rosier_media::sphere;
 use rosier_media::video::Video;
 
+/// Lets everyone read what the part `$part` of a pane keeps in its `$state`. Only the methods here
+/// change it, as with the pane itself. The tests may.
+macro_rules! read_through {
+    ($part:ident, $state:ident) => {
+        impl std::ops::Deref for $part {
+            type Target = $state;
+
+            fn deref(&self) -> &$state {
+                &self.s
+            }
+        }
+
+        #[cfg(test)]
+        impl std::ops::DerefMut for $part {
+            fn deref_mut(&mut self) -> &mut $state {
+                &mut self.s
+            }
+        }
+    };
+}
+pub(super) use read_through;
+
+/// Work that goes on in the background, one at a time.
+#[derive(Default)]
+pub struct Making {
+    pub busy: bool,
+    /// More was asked for meanwhile, which is made once this is done.
+    pub again: bool,
+}
+
+impl Making {
+    /// Whether something is being made. More is made after it then.
+    pub fn waits(&mut self) -> bool {
+        self.again |= self.busy;
+        self.busy
+    }
+
+    pub fn begin(&mut self) {
+        (self.busy, self.again) = (true, false);
+    }
+
+    pub fn end(&mut self) {
+        self.busy = false;
+    }
+}
+
 /// Looking around in a 360° or 180° picture or video.
 #[derive(Default)]
 pub struct Around {
@@ -28,9 +74,8 @@ pub struct Around {
     /// What the camera sees of a picture, made from its full size. For a video,
     /// mpv projects the frames.
     pub image: Option<Arc<RenderImage>>,
-    /// Whether a view is being made. `again` asks for another once it is done.
-    pub busy: bool,
-    pub again: bool,
+    /// Whether a view of it is being made.
+    pub making: Making,
 }
 
 impl Around {
@@ -38,35 +83,8 @@ impl Around {
     pub fn next_mode(&mut self) {
         self.named = None;
         self.mode = sphere::Mode::next(self.mode);
-        self.look_ahead();
-    }
-
-    pub fn look_in(&mut self, mode: sphere::Mode) {
-        self.mode = Some(mode);
-    }
-
-    /// Looks to where the view starts.
-    pub fn look_ahead(&mut self) {
+        // It looks to where the view starts.
         self.view = sphere::View::default();
-    }
-
-    /// Whether a view is being made. Another is made after it then.
-    pub fn waits(&mut self) -> bool {
-        self.again |= self.busy;
-        self.busy
-    }
-
-    pub fn begin(&mut self) {
-        (self.busy, self.again) = (true, false);
-    }
-
-    pub fn end(&mut self) {
-        self.busy = false;
-    }
-
-    /// The view asked for while one was being made is not wanted any more.
-    pub fn forget_again(&mut self) {
-        self.again = false;
     }
 }
 
@@ -115,31 +133,6 @@ impl Column {
         self.loading.clear();
         self.failed.clear();
     }
-
-    /// Scrolls to `scroll` in the page at the top.
-    pub fn scroll_to(&mut self, scroll: f32) {
-        self.scroll = scroll;
-    }
-
-    /// Makes the column of the book at `of` wider or narrower (see `scale`).
-    pub fn set_scale(&mut self, of: Option<PathBuf>, scale: f32) {
-        self.scale = Some((of, scale));
-    }
-
-    /// Has a slideshow glide on once it goes down again.
-    pub fn go_on(&mut self) {
-        self.stopped = false;
-    }
-
-    /// Notes that a slideshow is at the end.
-    pub fn stop(&mut self) {
-        self.stopped = true;
-    }
-
-    /// Has the next frame of a slideshow be its first.
-    pub fn end_glide(&mut self) {
-        self.glided_at = None;
-    }
 }
 
 /// Where End took a column.
@@ -150,7 +143,7 @@ pub struct SentToEnd {
     pub(super) private: bool,
 }
 
-/// The full-size picture, decoded once a zoom needs more than `Pane::frame` has.
+/// The full-size picture, decoded once a zoom needs more than `Screen::frame` has.
 pub struct Sharp {
     /// The entry and its pixels.
     pub whole: Option<(EntryIx, Arc<Bgra>)>,
@@ -161,30 +154,17 @@ pub struct Sharp {
     /// The visible part cut out at screen resolution, and where it lies ([x0, y0, x1, y1] as
     /// fractions of the picture).
     pub cut: Option<(Arc<RenderImage>, [f32; 4])>,
-    /// Whether a cut is being made. `again` asks for another once it is done.
-    pub busy: bool,
-    pub again: bool,
+    /// Whether a cut of it is being made.
+    pub making: Making,
 }
 
 impl Default for Sharp {
     fn default() -> Self {
-        Self { whole: None, wanted_at: Instant::now(), loading: None, cut: None, busy: false, again: false }
+        Self { whole: None, wanted_at: Instant::now(), loading: None, cut: None, making: Making::default() }
     }
 }
 
 impl Sharp {
-    pub fn begin_loading(&mut self, entry: EntryIx) {
-        self.loading = Some(entry);
-    }
-
-    pub fn end_loading(&mut self) {
-        self.loading = None;
-    }
-
-    pub fn keep_whole(&mut self, entry: EntryIx, pixels: Arc<Bgra>) {
-        self.whole = Some((entry, pixels));
-    }
-
     /// Lets go of the full-size picture once it was not `wanted` for `kept`.
     pub fn age(&mut self, wanted: bool, kept: Duration) {
         if wanted {
@@ -192,20 +172,6 @@ impl Sharp {
         } else if self.wanted_at.elapsed() >= kept {
             self.whole = None;
         }
-    }
-
-    /// Whether a cut is being made. Another is made after it then.
-    pub fn waits(&mut self) -> bool {
-        self.again |= self.busy;
-        self.busy
-    }
-
-    pub fn begin(&mut self) {
-        (self.busy, self.again) = (true, false);
-    }
-
-    pub fn end(&mut self) {
-        self.busy = false;
     }
 }
 
@@ -220,14 +186,6 @@ pub struct Motion {
 }
 
 impl Motion {
-    pub fn found(&mut self) {
-        self.has = true;
-    }
-
-    pub fn play(&mut self, video: Video) {
-        self.video = Some(video);
-    }
-
     /// Goes back to the still. Returns the frame that was over it.
     pub fn end(&mut self) -> Option<Arc<RenderImage>> {
         self.video = None;
@@ -246,21 +204,7 @@ pub struct SeekPreview {
     /// The frame at that place, and the second it is from.
     pub image: Option<(PreviewOf, Arc<RenderImage>)>,
     /// A frame is being grabbed.
-    pub busy: bool,
-}
-
-impl SeekPreview {
-    pub fn hover(&mut self, at: Option<f32>) {
-        self.at = at;
-    }
-
-    pub fn begin(&mut self) {
-        self.busy = true;
-    }
-
-    pub fn end(&mut self) {
-        self.busy = false;
-    }
+    pub making: Making,
 }
 
 /// The place last noted for the item on screen. Only a change is noted.
@@ -293,11 +237,6 @@ impl Noted {
         }
         self.quiet_at = None;
         true
-    }
-
-    /// Has the video not be noted while it stands at `at`.
-    pub fn quiet(&mut self, at: Option<f64>) {
-        self.quiet_at = at;
     }
 }
 
@@ -371,16 +310,36 @@ pub struct Crisp {
 
 /// The parts of a pane that have methods of their own, for what goes on in one of them alone.
 impl super::Pane {
-    pub fn queue_mut(&mut self) -> &mut crate::queue::Queue {
-        &mut self.state.queue
+    pub fn ahead_mut(&mut self) -> &mut super::Ahead {
+        &mut self.state.ahead
+    }
+
+    pub fn notes_mut(&mut self) -> &mut super::Notes {
+        &mut self.state.notes
+    }
+
+    pub fn screen_mut(&mut self) -> &mut super::Screen {
+        &mut self.state.screen
+    }
+
+    pub fn reading_mut(&mut self) -> &mut super::Reading {
+        &mut self.state.reading
+    }
+
+    pub fn play_mut(&mut self) -> &mut super::Play {
+        &mut self.state.play
+    }
+
+    pub fn view_mut(&mut self) -> &mut super::View {
+        &mut self.state.view
+    }
+
+    pub fn list_mut(&mut self) -> &mut super::List {
+        &mut self.state.list
     }
 
     pub fn around_mut(&mut self) -> &mut Around {
         &mut self.state.around
-    }
-
-    pub fn column_mut(&mut self) -> &mut Column {
-        &mut self.state.column
     }
 
     pub fn sharp_mut(&mut self) -> &mut Sharp {
@@ -389,30 +348,6 @@ impl super::Pane {
 
     pub fn motion_mut(&mut self) -> &mut Motion {
         &mut self.state.motion
-    }
-
-    pub fn seek_preview_mut(&mut self) -> &mut SeekPreview {
-        &mut self.state.seek_preview
-    }
-
-    pub fn noted_mut(&mut self) -> &mut Noted {
-        &mut self.state.noted
-    }
-
-    pub fn next_frame_mut(&mut self) -> &mut NextFrame {
-        &mut self.state.next_frame
-    }
-
-    pub fn book_mut(&mut self) -> Option<&mut crate::open_book::OpenBook> {
-        self.state.book.as_mut()
-    }
-
-    pub fn reel_mut(&mut self) -> Option<&mut crate::reel::Playing> {
-        self.state.reel.as_mut()
-    }
-
-    pub fn compared_mut(&mut self) -> Option<&mut super::Compared> {
-        self.state.compared.as_mut()
     }
 
     pub fn tones_mut(&mut self) -> Option<&mut super::Tones> {

@@ -37,14 +37,14 @@ impl Books {
     /// Whether `pane` shows pages without the plain border around them, as said
     /// for its book, or for every book that has nothing said for it.
     pub(crate) fn crops(&self, lib: &Library, pane: &Pane) -> bool {
-        let book = pane.book.as_ref();
+        let book = pane.reading.book.as_ref();
         book.and_then(|b| lib.crop_of(b.entry)).unwrap_or(self.crop_margins)
     }
 
     /// The small picture of the book's own page `page` in `pane`, once
     /// made.
     pub(crate) fn thumb(&self, lib: &Library, pane: &Pane, page: usize) -> Option<Arc<RenderImage>> {
-        let book = pane.book.as_ref()?;
+        let book = pane.reading.book.as_ref()?;
         let path = lib.path(book.entry)?.join(book.own_pages().get(page)?);
         self.thumbs.get(&path).cloned().flatten()
     }
@@ -56,7 +56,7 @@ impl Books {
             return false;
         }
         if self.thumbs.len() >= PAGE_PICTURES {
-            let books = panes.iter().filter_map(|p| p.book.as_ref());
+            let books = panes.iter().filter_map(|p| p.reading.book.as_ref());
             let open: Vec<PathBuf> = books.filter_map(|b| lib.path(b.entry)).map(Path::to_path_buf).collect();
             let gone = self.thumbs.extract_if(|page, _| !open.iter().any(|b| page.starts_with(b)));
             drop_images(gone.filter_map(|(_, image)| image).collect(), cx);
@@ -90,7 +90,7 @@ impl Books {
     }
 
     fn make_bookmark_thumb(&mut self, panes: &[Pane], base: &Base, ix: usize, page: usize, cx: &mut Context<Rosier>) {
-        let Some(book) = panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
+        let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
         let entry = rosier_media::book::page_entry(&base.lib.entries()[book.entry], name);
         if !self.wants_picture(panes, &base.lib, &entry.path, cx) {
@@ -107,7 +107,7 @@ impl Books {
         let work = page.clone();
         let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
         let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
-        if let Ok(gate) = this.update(cx, |this, _| this.base.gate_once("page picture")) {
+        if let Ok(gate) = this.update(cx, |this, _| this.base.gate("page picture")) {
             gate.pass().await;
         }
         let _ = this.update(cx, |this, cx| {
@@ -128,14 +128,14 @@ impl Books {
     pub(crate) fn open_contents(&mut self, panes: &[Pane], base: &Base, ix: usize, cx: &mut Context<Rosier>) {
         let at = panes.get(ix).and_then(|p| p.pages(&base.lib).chapter_shown()).unwrap_or(0);
         self.contents_scroll.scroll_to_item(at);
-        let Some(book) = panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
+        let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let mut near: Vec<usize> = (0..book.contents().len()).collect();
         near.sort_by_key(|k| k.abs_diff(at));
         let contents = book.contents().clone();
         jobs::steps(cx, async move |this, cx| {
             for k in near {
                 let next = this.update(cx, |this, cx| {
-                    let book = this.viewer.panes.get(ix)?.book.as_ref()?;
+                    let book = this.viewer.panes.get(ix)?.reading.book.as_ref()?;
                     if !this.shell.menus.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
                         return None;
                     }

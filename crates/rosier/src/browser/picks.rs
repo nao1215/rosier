@@ -117,7 +117,7 @@ impl Tiles {
                 self.picks.files.extend(framed.map(Path::to_path_buf));
                 self.picks.files.insert(file.to_path_buf());
             }
-            self.picks.begin_range(file);
+            self.picks.from = Some(file.to_path_buf());
         } else {
             self.pick_no_tiles();
             return false;
@@ -237,18 +237,6 @@ impl Tiles {
         let files = self.picks.files.iter().filter_map(|p| tile(p)).collect();
         let from = self.picks.from.as_deref().and_then(tile);
         self.picks = super::picks::Picks { files, from };
-    }
-
-    /// Lets go of a selected tile that the filters have left out. Enter opened it all the same.
-    pub(super) fn select_only_shown(&mut self) {
-        self.selected.take_if(|i| !self.shown.contains(i));
-    }
-}
-
-impl Picks {
-    /// Has a range picked with Shift begin at `file`.
-    pub(crate) fn begin_range(&mut self, file: &Path) {
-        self.from = Some(file.to_path_buf());
     }
 }
 

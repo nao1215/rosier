@@ -144,13 +144,6 @@ pub(super) struct IndexReads {
     pub(super) stamp: Option<crate::db::Stamp>,
 }
 
-impl IndexReads {
-    /// Takes note that the library is as the index was at `stamp`.
-    pub(super) fn is_as_of(&mut self, stamp: crate::db::Stamp) {
-        self.stamp = Some(stamp);
-    }
-}
-
 impl crate::viewer::Viewer {
     /// Reads the details in an open info panel again when their file was edited.
     fn read_info_of_edited(&mut self, lib: &Library, changed: &[i64], cx: &mut Context<Rosier>) {
@@ -261,8 +254,9 @@ impl Rosier {
                 self.base.ingest.index.stale = true;
             } else {
                 self.base.ingest.index.stale = false;
-                self.base.ingest.index.is_as_of(stamp);
-                self.base.ingest.leave_held_to_library(sources, &hidden);
+                self.base.ingest.index.stamp = Some(stamp);
+                // Files that the library has now are no longer among those only looked at.
+                self.base.ingest.looked = self.base.ingest.looked.without_held(sources, &hidden);
                 // One renamed in case only has another path now.
                 let index = Fresh::Found { index, excluded: hidden };
                 // Those of a folder added since that were looked at before.

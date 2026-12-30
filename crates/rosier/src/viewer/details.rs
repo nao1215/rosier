@@ -77,7 +77,9 @@ impl Details {
         }
         for p in panes {
             let column = p.pages(lib).column().at().is_some();
-            let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none() && !column) else {
+            let Some(frame) =
+                p.screen.frame.clone().filter(|_| p.play.video.is_none() && p.notes.error.is_none() && !column)
+            else {
                 continue;
             };
             let same = p.tones.as_ref().is_some_and(|t| std::ptr::eq(t.of.as_ptr(), Arc::as_ptr(&frame)));
@@ -186,13 +188,5 @@ impl Details {
                 }
             },
         );
-    }
-}
-
-impl crate::app::Base {
-    /// Opens or closes the histogram in the info panel, for every picture.
-    pub(crate) fn toggle_histogram(&mut self, cx: &mut Context<Rosier>) {
-        self.settings.histogram = !self.settings.histogram;
-        cx.notify();
     }
 }

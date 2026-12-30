@@ -1,17 +1,12 @@
 //! Longer sittings in which several features meet, as people have them.
 
 use super::books::two_comics;
+use super::opening::read_again;
 use super::prompts::{found, prompted};
 use super::stacks::{names, taken};
 use super::video::{a_long_video, kept_place, stand_at};
 use super::*;
 use crate::library::{KindFilter, PaneSource};
-
-fn read_again(h: &mut Harness) {
-    h.update(|r, cx| r.base.rescan(cx));
-    assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
-    h.settle();
-}
 
 /// A video sought in private mode, then its pane put away and brought back. The
 /// place it had in public stays.
@@ -77,7 +72,7 @@ fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
         r.play_in_pane(0, a, cx);
         r.play_in_pane(1, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.reading.book.is_some()).then_some(())).is_some());
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.settle();
@@ -87,7 +82,7 @@ fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
     });
     h.settle();
     assert_eq!(
-        h.read(|r| (r.viewer.panes[0].page, r.viewer.panes[1].page, r.base.lib.resume_page(a))),
+        h.read(|r| (r.viewer.panes[0].reading.page, r.viewer.panes[1].reading.page, r.base.lib.resume_page(a))),
         (3, 0, Some(3))
     );
     h.update(|r, cx| r.crop_book(0, cx));
@@ -106,7 +101,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
         r.play_in_pane(0, b, cx);
         r.play_in_pane(1, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.reading.book.is_some()).then_some(())).is_some());
     h.settle();
     h.update(|r, cx| {
         r.step_by_hand(1, 1, cx);
@@ -120,7 +115,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
         r.drop_from_continue(a, cx);
         r.set_split(2, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     h.settle();
     h.update(|r, cx| r.tick(cx));
     assert!(!h.read(|r| r.base.lib.continue_entries().contains(&a)));
@@ -162,20 +157,21 @@ fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
         r.play_in_pane(1, i, cx);
     });
-    let both = |r: &Rosier| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(());
+    let both = |r: &Rosier| r.viewer.panes.iter().all(|p| p.reading.book.is_some()).then_some(());
     assert!(h.wait_for(both).is_some());
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.settle();
-    let pages =
-        |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.book.as_ref().unwrap().len()).collect::<Vec<_>>());
+    let pages = |h: &mut Harness| {
+        h.read(|r| r.viewer.panes.iter().map(|p| p.reading.book.as_ref().unwrap().len()).collect::<Vec<_>>())
+    };
     assert_eq!(pages(&mut h), [5, 5]);
     h.update(|r, cx| r.set_layout(1, Some(rosier_media::book::Layout { vertical: true, ..one }), cx));
     h.settle();
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
-    let layouts = h.read(|r| r.viewer.panes.iter().map(|p| p.layout.unwrap().vertical).collect::<Vec<_>>());
+    let layouts = h.read(|r| r.viewer.panes.iter().map(|p| p.reading.layout.unwrap().vertical).collect::<Vec<_>>());
     let expected: Vec<usize> = layouts.iter().map(|&vertical| if vertical { 4 } else { 5 }).collect();
     assert_eq!(pages(&mut h), expected, "vertical {layouts:?}");
 }
@@ -385,10 +381,10 @@ fn one_page_shows_the_new_picture_when_it_is_written_over(cx: &mut TestAppContex
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(one), cx));
     h.settle();
-    let before = h.read(|r| r.viewer.panes[0].full);
+    let before = h.read(|r| r.viewer.panes[0].view.full);
     picture(&file, 200, 77, 9);
     read_again(&mut h);
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (200, 77), "it was {before:?}");
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (200, 77), "it was {before:?}");
 }
 
 /// The same pictures from outside given again, one of them written over since.
@@ -402,7 +398,7 @@ fn a_file_given_again_is_as_it_is_now(cx: &mut TestAppContext) {
     h.settle();
     picture(&files[0], 90, 77, 5);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (90, 77)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (90, 77)).then_some(())).is_some());
 }
 
 /// Two RAW files of one photo give way to the JPEG that comes after them, once.
@@ -437,17 +433,17 @@ fn a_file_given_again_shows_no_old_picture(cx: &mut TestAppContext) {
     let files = ["a.png", "b.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
     files.iter().for_each(|f| picture(f, 60, 40, 3));
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (60, 40)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (60, 40)).then_some(())).is_some());
     h.settle();
     picture(&files[0], 90, 77, 5);
     h.update(|r, cx| r.viewer.dropped(&mut r.base, &files, None, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (90, 77));
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (90, 77));
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
     h.update(|r, cx| r.step_by_hand(0, -1, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (90, 77));
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (90, 77));
 }
 
 /// A file whose name starts with a dot, given in private mode. A file beside it given
@@ -586,7 +582,7 @@ fn a_comic_replaced_since_the_start_has_its_new_pages(cx: &mut TestAppContext) {
         r.viewer.set_early(early);
         r.play_in_pane(0, r.base.lib.find(&path).unwrap(), cx);
     });
-    let pages = h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|b| b.len()));
+    let pages = h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|b| b.len()));
     assert_eq!(pages, Some(9));
 }
 
@@ -638,7 +634,7 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&file), None, cx));
     h.settle();
     assert_eq!(rosier_media::turn::of(&file), 0);
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (90, 40)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[0].view.full == (90, 40)).then_some(())).is_some());
 }
 
 /// A picture turned in one pane is turned in the others too, where it is a page of a
@@ -665,15 +661,16 @@ fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.settle();
-    let page =
-        |h: &mut Harness| h.read(|r| r.viewer.panes[1].column.pages.iter().find(|s| s.path == file).map(|s| s.full));
-    let pair = |h: &mut Harness| h.read(|r| r.viewer.panes[2].full);
+    let page = |h: &mut Harness| {
+        h.read(|r| r.viewer.panes[1].reading.column.pages.iter().find(|s| s.path == file).map(|s| s.full))
+    };
+    let pair = |h: &mut Harness| h.read(|r| r.viewer.panes[2].view.full);
     let before = pair(&mut h);
     assert_eq!(page(&mut h), Some((80, 30)));
     assert!(h.read(|r| r.viewer.panes[2].pages(&r.base.lib).pair_shown()).unwrap().contains(&file));
     h.update(|r, cx| r.turn_picture(0, 1, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (30, 80));
+    assert_eq!(h.read(|r| r.viewer.panes[0].view.full), (30, 80));
     assert_eq!(page(&mut h), Some((30, 80)));
     assert_ne!(pair(&mut h), before);
 }
@@ -707,7 +704,7 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
 fn column_is_whole(h: &mut Harness, ix: usize) -> bool {
     h.read(|r| {
         let want = r.viewer.panes.pages(&r.base.lib, ix).and_then(|p| p.column().wanted(&r.base.settings)).unwrap();
-        want.iter().all(|(e, _)| r.viewer.panes[ix].column.pages.iter().any(|s| s.path == e.path))
+        want.iter().all(|(e, _)| r.viewer.panes[ix].reading.column.pages.iter().any(|s| s.path == e.path))
     })
 }
 
@@ -783,13 +780,13 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source == Some(PaneSource::Favorites))));
-    let alone = h.read(|r| r.viewer.panes[1].full);
+    let alone = h.read(|r| r.viewer.panes[1].view.full);
     h.update(|r, cx| r.toggle_favorite(i[1], cx));
     h.settle();
     assert!(column_is_whole(&mut h, 0), "added");
     assert_eq!(h.read(|r| r.viewer.panes[1].pages(&r.base.lib).pair_shown().unwrap().len()), 2);
-    assert_ne!(h.read(|r| r.viewer.panes[1].full), alone);
+    assert_ne!(h.read(|r| r.viewer.panes[1].view.full), alone);
     h.update(|r, cx| r.toggle_favorite(i[1], cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[1].full), alone);
+    assert_eq!(h.read(|r| r.viewer.panes[1].view.full), alone);
 }

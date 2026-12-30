@@ -250,7 +250,7 @@ impl Viewer {
     /// The time they were out of sight in the library does not count.
     pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
         if base.screen != Screen::Split && !self.pip.is_open() {
-            (0..self.panes.len()).for_each(|ix| self.panes.count_slide_anew(ix));
+            self.panes.iter_mut().for_each(|p| p.play_mut().count_slide_anew());
         }
     }
 
@@ -618,7 +618,7 @@ impl Render for Rosier {
                     self.viewer.title(&self.base),
                     search,
                     panels,
-                    cx.listener(|this, _, _, cx| this.toggle_help(cx)),
+                    Some(Box::new(cx.listener(|this, _, _, cx| this.toggle_help(cx)))),
                 )
             }))
             // The overlays cover the body only: the title bar stays usable.

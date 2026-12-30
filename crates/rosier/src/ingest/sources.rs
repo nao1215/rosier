@@ -54,19 +54,13 @@ impl crate::browser::tags::Tagging {
 
 impl Rosier {
     pub(crate) fn add_folders(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
+        let folders = PathPromptOptions {
             files: false,
             directories: true,
             multiple: true,
             prompt: Some(i18n::t("onboard.folders.add").into()),
-        });
-        jobs::wait(cx, rx, |this: &mut Self, picked, cx| {
-            if let Ok(Ok(Some(paths))) = picked
-                && !paths.is_empty()
-            {
-                this.folders_picked(paths, cx);
-            }
-        });
+        };
+        jobs::pick(cx, folders, Self::folders_picked);
     }
 
     pub(crate) fn folders_picked(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -121,7 +115,7 @@ impl Browser {
             crate::thumb::forget_all(files);
             this.base.lib.source_removed(&ids);
             if let Some(dir) = &dir {
-                this.base.forget_recent_under(dir);
+                this.base.lib.kept.forget_opened_under(dir, crate::app::now_ms());
                 if this.base.ingest.private_files.added().contains(dir) {
                     rosier_media::turn::forget_in(dir);
                 }

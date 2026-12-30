@@ -133,13 +133,6 @@ impl Shell {
 }
 
 impl SettingsWindow {
-    /// Opens the privacy policy over the About page.
-    fn open_policy(&mut self, cx: &mut Context<Rosier>) {
-        self.policy = true;
-        self.scroll.set_offset(gpui::Point::default());
-        cx.notify();
-    }
-
     /// Opens the licenses over the About page. They are unpacked in the
     /// background. `back` gets the keys the search box lets go of.
     fn open_licenses(&mut self, back: gpui::FocusHandle, cx: &mut Context<Rosier>) {
@@ -319,7 +312,9 @@ pub(super) fn about_page(cx: &mut Context<Rosier>) -> Div {
             .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_URL))),
         row("about-privacy", t("about.privacy"), Icon::Chevron).on_click(cx.listener(|this, _, _, cx| {
             if let Some(settings) = &mut this.shell.settings_window {
-                settings.open_policy(cx);
+                settings.policy = true;
+                settings.scroll.set_offset(gpui::Point::default());
+                cx.notify();
             }
         })),
         row("about-licenses", t("about.licenses"), Icon::Chevron).on_click(cx.listener(|this, _, _, cx| {
