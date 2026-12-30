@@ -74,6 +74,20 @@ impl Browser {
         self.stacks.opened(&self.shown)
     }
 
+    /// The files of `list`, which the library may show now or not.
+    pub(crate) fn files_of_list(
+        &self,
+        lib: &crate::library::Library,
+        settings: &crate::prefs::Settings,
+        list: &crate::library::ListOf,
+    ) -> Vec<EntryIx> {
+        if self.list_shown() == *list {
+            return self.files_listed();
+        }
+        let mut shown = lib.list(list);
+        crate::stacks::fold(lib, &mut shown, settings).opened(&shown)
+    }
+
     /// The files that `tiles` stand for.
     pub(crate) fn files_of(&self, tiles: &[EntryIx]) -> Vec<EntryIx> {
         self.stacks.opened(tiles)
@@ -146,7 +160,7 @@ impl Browser {
     }
 
     pub(crate) fn unpick(&mut self) {
-        self.picks.files.clear();
+        self.picks = super::picks::Picks::default();
     }
 
     pub(crate) fn is_justified(&self) -> bool {

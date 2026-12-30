@@ -114,8 +114,9 @@ enum Drag {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Writes {
     Note(u64),
-    /// A note that is not there yet, at this place of the board and in this color.
-    New(Rect, u8),
+    /// A note that is not there yet, at this place of the board, in this color and on this
+    /// picture.
+    New(Rect, u8, Option<u64>),
     Name,
 }
 

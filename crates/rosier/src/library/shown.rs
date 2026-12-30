@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::index::kept;
-use super::{Library, Only, PaneSource, RATED_MIN, Scope, Subfolders, is_square};
+use super::{Library, ListOf, PaneSource, RATED_MIN, Scope, Subfolders, is_square};
 use crate::entries::EntryIx;
 use crate::filters::{KindFilter, Orientation};
 use rosier_media::media::{self, Kind};
@@ -45,6 +45,31 @@ pub enum SortBy {
 pub enum Dir {
     Desc,
     Asc,
+}
+
+impl SortBy {
+    const KEYS: [(Self, &str); 4] =
+        [(Self::Name, "name"), (Self::Date, "date"), (Self::Size, "size"), (Self::Taken, "taken")];
+
+    /// Its name in the session file.
+    pub fn key(self) -> &'static str {
+        Self::KEYS.iter().find(|(sort, _)| *sort == self).map_or("name", |(_, key)| key)
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::KEYS.iter().find(|(_, k)| *k == key).map(|(sort, _)| *sort)
+    }
+}
+
+impl Dir {
+    /// Its name in the session file.
+    pub fn key(self) -> &'static str {
+        if self == Dir::Asc { "asc" } else { "desc" }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Dir::Asc, Dir::Desc].into_iter().find(|dir| dir.key() == key)
+    }
 }
 
 /// The sort after a click on the `clicked` sort button.
@@ -358,12 +383,18 @@ impl Library {
         shown
     }
 
-    /// Whether a list with `only` has entry `i`.
-    pub fn fits(&self, i: EntryIx, only: &Only) -> bool {
+    /// The tiles of `list`, before one of them stands for others.
+    pub fn list(&self, list: &ListOf) -> Vec<EntryIx> {
+        let ListOf { scope, subfolders, kind, orientation, sort, dir, query } = list;
+        self.shown_matching(scope, *subfolders, (*kind, *orientation), *sort, *dir, query)
+    }
+
+    /// Whether the filters and the search of `list` let entry `i` through.
+    pub fn fits(&self, i: EntryIx, list: &ListOf) -> bool {
         let mut found = vec![i];
-        self.search(&mut found, &only.query);
-        let shape = only.orientation == Orientation::All || self.listed_as(i, only.orientation);
-        !found.is_empty() && shape && self.is_kind(i, only.kind)
+        self.search(&mut found, &list.query);
+        let shape = list.orientation == Orientation::All || self.listed_as(i, list.orientation);
+        !found.is_empty() && shape && self.is_kind(i, list.kind)
     }
 
     /// Keeps the files of `shown` that match `query`, in their order.

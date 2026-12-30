@@ -74,9 +74,10 @@ impl crate::boards::Boards {
     /// to the left. None when it is no book, or not read yet.
     pub(crate) fn board_book(&self, lib: &Library, settings: &Settings, id: u64) -> Option<(usize, usize, bool)> {
         let source = self.board.item(id)?.source.as_ref()?;
-        let (page, pages) = (source.page?, self.pictures.get(&id)?.pages);
+        let read = self.pictures.get(&id)?;
+        let (page, pages) = (source.page?, read.pages);
         let layout = lib.layout_of(&source.path);
-        let rtl = layout.map_or(settings.first_book.rtl, |l| l.rtl);
+        let rtl = layout.map_or(read.rtl.unwrap_or(settings.first_book.rtl), |l| l.rtl);
         (pages > 1).then_some((page, pages, rtl))
     }
 }

@@ -215,8 +215,9 @@ impl Pane {
     pub fn toggle_slideshow(&mut self) {
         self.state.slideshow = !self.slideshow;
         self.state.shown_at = Instant::now();
-        // Paused at one of its frames, an animation would hold it up unseen.
-        if self.slideshow && self.is_animation() {
+        // Paused, as an animation at one of its frames or a picture back from the last
+        // session, it would hold it up unseen.
+        if self.slideshow && self.video.is_none() {
             self.state.paused = false;
         }
     }
@@ -260,6 +261,21 @@ impl Pane {
             self.state.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
+    }
+
+    /// Goes to `a`, where its A-B loop begins.
+    pub fn go_to_loop(&mut self, a: f64) {
+        if let Some(video) = &self.video {
+            video.seek_to(a);
+            self.state.noted.sought_start = a <= START;
+        }
+    }
+
+    /// Takes note that the video goes to the chapter that starts at `start`, by a key.
+    pub fn went_to_chapter(&mut self, start: f64) {
+        self.state.noted.sought_start = start <= START;
+        // One past B leaves the A-B loop, as any seek past it does.
+        self.leave_ab_past(start);
     }
 
     /// The time that goes with the seek bar, and how long that is. For scenes it is

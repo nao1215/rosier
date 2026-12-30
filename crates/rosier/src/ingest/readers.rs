@@ -505,8 +505,8 @@ impl crate::app::Base {
                             // One without a date changes nothing.
                             relist.due |= at != 0;
                         }
-                        if this.browser.lists_by_taken(&this.base.settings) && relist.now(Instant::now()) {
-                            this.reshow();
+                        if relist.now(Instant::now()) {
+                            this.list_by_dates(cx);
                         }
                         cx.notify();
                     })
@@ -517,8 +517,8 @@ impl crate::app::Base {
             }
             let _ = this.update(cx, |this, cx| {
                 this.base.ingest.reading.taken = false;
-                if relist.due && this.browser.lists_by_taken(&this.base.settings) {
-                    this.reshow();
+                if relist.due {
+                    this.list_by_dates(cx);
                     cx.notify();
                 }
                 // Files that arrived while reading get their turn.
@@ -898,11 +898,23 @@ impl crate::browser::Browser {
 }
 
 impl Rosier {
+    /// Puts the grid and the panes in order again where that goes by the dates taken, as more of
+    /// them came in.
+    fn list_by_dates(&mut self, cx: &mut Context<Self>) {
+        if self.browser.lists_by_taken(&self.base.settings) {
+            self.reshow();
+        }
+        let bursts = self.base.settings.stack_bursts;
+        self.order_panes(|list| bursts || list.sort == SortBy::Taken, cx);
+    }
+
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
         if !self.browser.query().is_empty() {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
             self.reshow();
+            // The search may leave out one that it let through before its prompt was known.
+            self.leave_out_unfit(&following, cx);
             self.take_in_new(following, cx);
         }
         cx.notify();
@@ -917,6 +929,9 @@ impl Rosier {
         if query != *self.browser.query() {
             self.browser.look_for(query);
             self.recompute_shown();
+        }
+        for list in self.viewer.all_panes_mut().filter_map(|p| p.list_mut()) {
+            list.query = crate::query::Query::new(list.query.typed(), self.base.settings.search_prompts);
         }
         if !self.base.settings.search_prompts {
             self.base.ingest.reading.prompts_turn.fetch_add(1, Relaxed);

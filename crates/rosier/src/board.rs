@@ -179,6 +179,21 @@ pub fn around<'a>(items: impl IntoIterator<Item = &'a Arc<Item>>) -> Option<Rect
     all.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
+/// Gives the picture at `at` of `items` the shape of a file of `pixels`. The notes stuck on it
+/// stay on the same part of it. Returns whether it had another shape.
+fn take_shape_in(items: &mut [Arc<Item>], at: usize, pixels: (u32, u32)) -> bool {
+    let was = items[at].clone();
+    if !Arc::make_mut(&mut items[at]).take_shape(pixels) {
+        return false;
+    }
+    let now = (items[at].x, items[at].y, items[at].w, items[at].h);
+    for n in items.iter_mut().filter(|n| n.on == Some(was.id)) {
+        let n = Arc::make_mut(n);
+        (n.x, n.y) = n.along(&was, now);
+    }
+    true
+}
+
 impl Board {
     /// A board with `items` on it, from the back to the front, as it was kept.
     pub fn with(items: Vec<Arc<Item>>, view: View, locked: bool) -> Board {
@@ -309,14 +324,24 @@ impl Board {
     }
 
     /// Sticks a note that says `text` at `r`, in front of all others.
+    #[cfg(test)]
     pub fn add_note(&mut self, text: &str, r: Rect, color: u8) -> Option<u64> {
+        self.add_grown_note(text, r, r.3, color, None)
+    }
+
+    /// Sticks a note that says `text` in front of all others. It was begun at `r` and grew to be
+    /// `tall`. It is stuck on the picture `on`, or else on the one it was begun over.
+    pub fn add_grown_note(&mut self, text: &str, r: Rect, tall: f32, color: u8, on: Option<u64>) -> Option<u64> {
         if self.locked || self.before_drag.is_some() || text.trim().is_empty() {
             return None;
         }
         let before = self.items.clone();
         let (x, y, w, h) = r;
-        let id = self.put(Item { note: text.trim_end().into(), color, ..Item::new(None, None, (x, y, w, h)) });
+        let id = self.put(Item { note: text.trim_end().into(), color, on, ..Item::new(None, None, (x, y, w, h)) });
         self.stick();
+        if let Some(note) = self.items.last_mut().filter(|n| n.h != tall) {
+            Arc::make_mut(note).h = tall;
+        }
         self.done_since(before);
         Some(id)
     }
@@ -549,14 +574,17 @@ impl Board {
 
     /// Gives picture `id` the shape of `(w, h)` pixels in the file, around its middle. It is no step of
     /// its own, as it is known only once the page was read. The steps made before that
-    /// have the page in its old shape, and get the right one too.
+    /// have the page in its old shape, and get the right one too. The notes stuck on it stay on
+    /// the same part of it.
     pub fn shape_as(&mut self, id: u64, pixels: (u32, u32)) -> bool {
         let Some((source, stamp)) = self.item(id).map(|i| (i.source.clone(), i.stamp)) else { return false };
         let of = |i: &Item| i.id == id && i.source == source && i.stamp == stamp;
-        let shape_it = |i: &mut Arc<Item>| of(i) && Arc::make_mut(i).take_shape(pixels);
+        let shape_in = |items: &mut Vec<Arc<Item>>| {
+            items.iter().position(|i| of(i)).is_some_and(|at| take_shape_in(items, at, pixels))
+        };
         let steps = self.undo.iter_mut().chain(&mut self.redo).chain(&mut self.before_drag);
-        steps.flatten().for_each(|i| _ = shape_it(i));
-        self.items.iter_mut().any(shape_it)
+        steps.for_each(|items| _ = shape_in(items));
+        shape_in(&mut self.items)
     }
 
     /// Turns the pictures `ids` by `by` (see `turn`), each around its middle. The notes
@@ -621,9 +649,9 @@ impl Board {
             return false;
         }
         self.change(|items| {
-            let Some(i) = items.iter_mut().find(|i| i.id == id && i.source.is_some()) else { return };
-            let i = Arc::make_mut(i);
-            i.take_shape(new.pixels);
+            let Some(at) = items.iter().position(|i| i.id == id && i.source.is_some()) else { return };
+            take_shape_in(items, at, new.pixels);
+            let i = Arc::make_mut(&mut items[at]);
             (i.source, i.stamp) = (Some(new.source), new.stamp);
         })
     }

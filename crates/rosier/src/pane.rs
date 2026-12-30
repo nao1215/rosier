@@ -117,8 +117,8 @@ pub struct State {
     pub listed: bool,
     /// The list is of files given together from outside, which no other joins.
     pub given: bool,
-    /// Which files the list it was opened from shows.
-    pub only: crate::library::Only,
+    /// The library's list it was opened from, for `listed`. The library may show another now.
+    pub opened_from: Option<crate::library::ListOf>,
     /// The item loaded last, as it was then.
     begun: Option<rosier_media::media::Entry>,
     /// The hidden file it was opened with, which the list of its folder leaves out.
@@ -401,7 +401,7 @@ impl Pane {
             source: None,
             listed: false,
             given: false,
-            only: crate::library::Only::default(),
+            opened_from: None,
             begun: None,
             asked: None,
             queue: Queue::default(),
@@ -612,6 +612,16 @@ impl Pane {
         (self.state.page, self.state.column.scroll, self.state.resumed, self.state.end_seen) = (0, 0.0, false, false);
     }
 
+    /// The library's list it goes through, or None when its files are others.
+    pub fn list(&self) -> Option<&crate::library::ListOf> {
+        self.opened_from.as_ref().filter(|_| self.listed && !self.given && self.source.is_some())
+    }
+
+    /// The list it was opened from, for a folder or a tag that has another name now.
+    pub fn list_mut(&mut self) -> Option<&mut crate::library::ListOf> {
+        self.state.opened_from.as_mut()
+    }
+
     /// Whether it goes through `list`, which it was opened from.
     pub fn goes_through(&self, list: &[EntryIx]) -> bool {
         self.listed && !self.given && self.source.is_some() && self.queue.is_of(list)
@@ -735,10 +745,20 @@ impl Pane {
         self.state.queue.step(delta, self.shuffled(), rng);
     }
 
+    /// `jump` to a file the user picked. Shuffle remembers the one before, for a step back.
+    pub fn jump_by_hand(&mut self, pos: usize) {
+        self.state.queue.go_by_hand(pos, self.shuffled());
+        self.begin_at_first_page();
+    }
+
     /// Shows item `pos` (a book from its first page), as a jump by the user.
     /// There is no fade, and shuffle picks the next step anew.
     pub fn jump(&mut self, pos: usize) {
         self.state.queue.jump(pos);
+        self.begin_at_first_page();
+    }
+
+    fn begin_at_first_page(&mut self) {
         self.state.page = 0;
         self.state.resumed = false;
         self.state.went_back = false;

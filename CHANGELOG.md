@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Move a paused video back to its very start, and it begins there the next time. It went on from the earlier place before.
-- Undoing a hide no longer saves the place where you left a video in private mode.
+- Undoing a hide no longer saves the place where you left a video in private mode, whether you left that mode before the hide or after it.
 - When another file replaces the video that is open, the preview over the seek bar no longer shows frames of the new file. If you leave a scene of that video, the new file starts from its beginning.
 - Rosier keeps your place again in a file that replaced a video or book you had taken off Continue watching.
 - When you open a folder again, a picture renamed since comes in its new order.
@@ -20,6 +20,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shift + G in vertical scroll puts both pictures of a row on the board.
 - When files are added or removed several times in quick succession, the library keeps its scroll position and the arrow keys go on from the selected file.
 - The note over a picture no longer disappears when a file is added before it in the library.
+- After a restart, S on the picture that came back starts the slideshow. It stayed on that picture before.
+- If you rename a picture or video while Rosier is closed, its pane comes back on it and not on the next file.
+- If another video took the name of the one you had open when you quit, it starts from its beginning and keeps its own place.
+- A comic left on the second half of a wide page opens there after a restart.
+- When stars given in the library change the order, the open panes go on in the new order once you open a picture again.
+- A picture you hid stays hidden when you hide its folder and show it again.
+- A pane keeps to the list it was opened from, whatever the library shows since. New files come in only if they belong to that list, and a RAW file no longer enters a search for JPEG files when its JPEG is deleted.
+- After a restart, each pane goes through the list it was opened from again, with its filter, its order and what you searched for.
+- A new photo takes its place by date taken in the open panes too, once that date is read.
+- A new picture whose prompt has a word you excluded from the search leaves the open panes once its prompt is read.
+- A picture you hide in the library no longer comes up in picture in picture or in the other panes, and undoing a hide there puts the file back in its place.
+- A long note, or one written on a small or partly covered picture, moves with its picture on the board.
+- A note keeps its place on a picture of the board when you turn a comic to a page of another shape or accept a changed file.
+- On the board, the arrows of a comic follow the reading direction the comic itself says.
+- Show in library finds a picture of the board that is hidden in the library.
+- After you send tiles to the board, choosing with Shift starts from the selected tile again.
+- The info panel shows the details of the first picture when you switch to two pages.
+- In shuffle, Left after Home, End or a click in the filmstrip goes back to the picture you came from.
+- A paused video taken to its beginning by Page Up or by an A-B loop starts there the next time.
+- Pressing B on a video no longer turns off its A-B loop or resets its tracks.
+- A favorite taken out and put back has the same place in a pane of favorites as in the library.
+- Undoing a hide also puts the file back in the panes that wait while you compare pictures of the board.
+- The motion of a photo you turned or mirrored is turned or mirrored too.
+- With an empty pane waiting for a picture, picture in picture points at that pane.
+- Changing the reading direction leaves a comic on the half of the page you were reading, also in the other panes that have it open.
+- LIVE on a picture you zoomed in shows its motion.
+- The speed menu of an animation no longer opens again by itself on the next one.
+- When an empty pane gets narrower, the recently opened item you chose with the keys stays in sight.
+- Pages of a recently opened comic flip under the pointer again after a new file comes in.
+- A tag you rename after private mode is still the open list after a restart.
+- A comic taken off Continue watching on a tall last page is marked finished once you scroll to its end.
 - Opening two very large TIFF or JPEG XL pictures side by side no longer risks leaving them, and pictures opened after them, loading forever.
 
 ## [0.27.0] - 2026-12-30

@@ -226,7 +226,7 @@ impl crate::app::Base {
 
 impl crate::viewer::Viewer {
     /// Puts the pages of pane `ix`'s book as they are to be shown, in reading
-    /// order. The view stays on the same page of the book.
+    /// order. The view stays on the same page of the book, the second half of a wide one too.
     ///
     /// Each wide page is cut in two when "Split wide pages" is on (not in
     /// vertical scroll, where a wide page takes the column's width). Otherwise
@@ -234,11 +234,16 @@ impl crate::viewer::Viewer {
     pub(super) fn split_book(&mut self, base: &mut crate::app::Base, ix: usize) {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(book) = &p.book else { return };
-        let at = book.own_page(p.page.min(book.len().saturating_sub(1)));
+        let page = book.own_page(p.page.min(book.len().saturating_sub(1)));
+        // A book that is to open at its end is at no page yet.
+        let at = (p.page < book.len()).then(|| p.book_at());
         let layout = p.layout.unwrap_or_else(|| base.book_layout(&base.lib.entries()[book.entry].path, book.says()));
         let halves = self.split_wide && !layout.vertical;
         let skipped = self.book_shift(&base.lib, ix).map_or_default(|s| s.skipped.clone());
-        self.panes[ix].cut_book(halves, layout.rtl, &skipped, at);
+        self.panes[ix].cut_book(halves, layout.rtl, &skipped, page);
+        if let Some(at) = at {
+            self.panes[ix].turn_back_to(at);
+        }
     }
 
     /// Has the skipped page `page` of pane `ix`'s book on screen, or none. What
@@ -254,9 +259,7 @@ impl crate::viewer::Viewer {
     /// Lists pane `ix`'s pages anew after one was skipped or came back. It stays
     /// on its page, the second half of a wide one too, or goes to the next.
     fn cut_again(&mut self, base: &mut crate::app::Base, ix: usize) {
-        let at = self.panes[ix].book_at();
         self.split_book(base, ix);
-        self.panes[ix].turn_back_to(at);
         // In a column the pages may pair another way now.
         if let Some((rows, row, ..)) = self.strip_rows(&base.lib, ix) {
             self.panes[ix].turn_to(rows.start(row));
@@ -274,7 +277,7 @@ impl crate::viewer::Viewer {
         // An EPUB may yet say that its first page is one of a pair.
         let may_pair =
             base.lib.layout_of(path).is_none() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
-        if p.page != 0 || p.back_at.is_some() || base.lib.resume_page(i).is_some() || layout.vertical {
+        if p.page != 0 || p.back_at.is_some() || base.lib.resume_book_at(i).is_some() || layout.vertical {
             usize::MAX
         } else if layout.spread && (!layout.cover || may_pair) {
             2
@@ -820,7 +823,7 @@ impl Rosier {
             let n = p.book.as_ref().map_or(0, |b| b.len());
             // Entered at its start (not stepped back into from its end):
             // where reading stopped last time.
-            p.enter_book(asked, || self.base.lib.resume_page(i));
+            p.enter_book(asked, || self.base.lib.resume_book_at(i));
             let page = p.page.min(n.saturating_sub(1));
             let start = layout.view_start_in(page, &self.viewer.alone(&self.base.lib, ix));
             self.viewer.panes[ix].turn_to(start);
@@ -878,12 +881,17 @@ impl Rosier {
         } else {
             // The halves of wide pages follow the reading direction.
             self.viewer.panes[ix].read_as(layout);
-            // The second half of a wide page stays the one that is read.
-            let at = self.viewer.panes[ix].book_at();
             self.viewer.split_book(&mut self.base, ix);
-            self.viewer.panes[ix].turn_back_to(at);
         }
         marked.into_iter().for_each(|m| self.marked(m));
+        // A video has no pages, and started again it lost its tracks and its A-B loop.
+        let p = &mut self.viewer.panes[ix];
+        if p.video.is_some() && !in_book {
+            p.read_as(layout);
+            let random = p.shuffled() && layout.is_some();
+            p.queue_mut().arrange(random, &mut self.viewer.rng);
+            return cx.notify();
+        }
         // The same item in another view, opened in private mode or not as
         // it was.
         self.reload_current(ix, cx);

@@ -165,11 +165,14 @@ fn check(r: &Rosier) {
     if !r.browser.narrowed_stale() {
         assert_eq!(r.base.scenes.lists(), r.browser.scene_lists(&r.base), "the scenes in the sidebar");
         assert_eq!(r.browser.tagging().counts, r.browser.tag_counts(&r.base.lib), "the tags in the sidebar");
-        assert_eq!(
-            r.browser.narrowed(),
-            r.base.lib.narrowed(r.browser.kind(), r.browser.orientation()).as_ref(),
-            "the counts of the filters"
-        );
+        // Shapes that come in are listed together, twice a second.
+        if r.base.ingest.sizes_left().is_none() {
+            assert_eq!(
+                r.browser.narrowed(),
+                r.base.lib.narrowed(r.browser.kind(), r.browser.orientation()).as_ref(),
+                "the counts of the filters"
+            );
+        }
     }
 }
 
@@ -200,10 +203,10 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         6 => {
             let to = ["owl", "bear", "to print"][rng.below(3)];
-            h.update(|r, _| {
+            h.update(|r, cx| {
                 if r.base.lib.tags().has(name) && !r.base.lib.tags().has(to) {
                     r.change_tag(Change::Rename { from: name.into(), to: to.into() });
-                    r.leave_gone_tag();
+                    r.leave_gone_tag(cx);
                 }
             });
             format!("the tag {name} is {to}")
@@ -471,7 +474,12 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
             && p.error.is_none()
             && file.exists()
             && !r.base.lib.is_hidden(i);
-        let page = p.book.as_ref().filter(|b| pages && p.page + 2 < b.len()).map(|_| p.page);
+        // The book opens where it was read last, which may be in another pane since this one
+        // took note of its place.
+        let read_on = p.noted.page.is_some_and(|(at, ..)| {
+            at == p.book_at() && r.base.lib.resume_book_at(i).is_some_and(|last| last as usize != at as usize)
+        });
+        let page = p.book.as_ref().filter(|b| pages && !read_on && p.page + 2 < b.len()).map(|_| p.page);
         // Near its end a column of pictures starts at the one its last screen
         // begins with. A folder that was made one in another pane is one here too then.
         let folder = file.parent().and_then(|dir| r.base.lib.layouts().get(dir));
@@ -659,8 +667,23 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
     }
     let Done { made, away, .. } = done;
     let src = h._dir.0.join("Pictures");
-    match rng.below(99) {
+    match rng.below(105) {
         96 | 97 => tag_step(h, rng),
+        99 | 100 => {
+            h.update(|r, cx| r.toggle_bookmark(r.viewer.focused(), cx));
+            "bookmark".into()
+        }
+        101 | 102 => {
+            let page = rng.below(5);
+            h.update(|r, cx| r.toggle_skip(r.viewer.focused(), page, cx));
+            format!("page {page} skipped or not")
+        }
+        103 | 104 => {
+            let folder = src.join(["trip", "pngs", "new", "books", "trip/day2"][rng.below(5)]);
+            let hidden = rng.below(3) == 0;
+            h.update(|r, cx| r.set_hidden(folder.clone(), hidden, cx));
+            format!("{} hidden: {hidden}", folder.display())
+        }
         98 => {
             // What is written or open may be so as anything else happens.
             h.keys("t");
@@ -1039,8 +1062,9 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         28 => {
             let i = rng.below(1000);
             h.update(|r, cx| {
-                if !r.base.lib.entries().is_empty() {
-                    r.toggle_hidden(nr(i % r.base.lib.entries().len()), cx);
+                // The eye that hides one or shows it again is on its tile.
+                if let Some(&i) = r.browser.shown().get(i % r.browser.shown().len().max(1)) {
+                    r.toggle_hidden(i, cx);
                 }
             });
             format!("hide {i}")
@@ -1373,6 +1397,62 @@ fn no_trace_of(h: &Harness, dir: &Path) {
     }
 }
 
+/// Checks that the grid lists what it would if it was listed anew now.
+fn the_list_is_up_to_date(h: &mut Harness) {
+    h.settle();
+    if h.read(|r| r.base.ingest.is_reading() || r.base.screen != Screen::Browse) {
+        return;
+    }
+    let names = |r: &Rosier| -> Vec<String> {
+        r.browser.shown().iter().filter_map(|&i| r.base.lib.path(i)).map(|p| p.display().to_string()).collect()
+    };
+    let (before, after) = h.update(|r, _| {
+        // The places reached are listed as they are saved, every few seconds.
+        r.save_watch();
+        let before = names(r);
+        r.recompute_shown();
+        (before, names(r))
+    });
+    let what = h.read(|r| format!("{:?} by {:?}", r.browser.scope(), r.browser.sort()));
+    let only = |a: &[String], b: &[String]| a.iter().filter(|x| !b.contains(x)).cloned().collect::<Vec<_>>();
+    assert!(before == after, "{what}: gone {:?}, new {:?}", only(&before, &after), only(&after, &before));
+}
+
+/// Checks that what is known of each file of the library by its path or number is what the
+/// database has.
+fn same_by_file(h: &mut Harness, conn: &rusqlite::Connection) {
+    let (hidden, turns) = (crate::db::hidden_items(conn).unwrap(), crate::db::turns(conn).unwrap());
+    let (layouts, crops) = (crate::db::layouts(conn).unwrap(), crate::db::crops(conn).unwrap());
+    let (bookmarks, shifts) = (crate::db::bookmarks(conn).unwrap(), crate::db::shifts(conn).unwrap());
+    let mut excluded = crate::db::excluded_here(conn, &[]).unwrap();
+    h.read(|r| {
+        let lib = &r.base.lib;
+        for (i, e) in lib.entries().iter().enumerate().filter(|(_, e)| crate::library::kept(e.id)) {
+            let (i, path) = (nr(i), e.path.as_path());
+            assert_eq!(lib.is_hidden(i), hidden.contains(&e.id), "hidden: {path:?}");
+            assert_eq!(rosier_media::turn::of(path), turns.get(path).copied().unwrap_or(0), "turn of {path:?}");
+            assert_eq!(lib.crop_of(i), crops.get(path).copied(), "margins of {path:?}");
+            assert_eq!(lib.bookmarks_of(i), bookmarks.get(path), "bookmarks of {path:?}");
+            assert_eq!(lib.shifts().get(path), shifts.get(path), "shifts of {path:?}");
+            for of in [Some(path), path.parent()].into_iter().flatten() {
+                let saved = layouts.get(of).map(|&bits| rosier_media::book::Layout::from_bits(bits));
+                assert_eq!(lib.layout_of(of), saved, "layout of {of:?}");
+            }
+        }
+        let mut here = lib.excluded().to_vec();
+        here.sort();
+        excluded.sort();
+        assert_eq!(here, excluded, "hidden folders");
+    });
+    // The board on screen, once what is owed of it is saved.
+    if h.read(|r| r.boards.board_loaded() && r.boards.current().is_some()) {
+        assert!(h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some(), "the board is not saved");
+        let (id, items) = h.read(|r| (r.boards.current().unwrap(), r.boards.board().items().to_vec()));
+        let saved = crate::db::boards::load(conn, id).unwrap().expect("the board on screen is not kept");
+        assert_eq!(items, saved.items().to_vec(), "the board");
+    }
+}
+
 fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let dir = TempDir::new("random");
     let src = library(&dir.0);
@@ -1484,6 +1564,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         if n % 5 == 0 {
             right_pictures(&mut h);
         }
+        the_list_is_up_to_date(&mut h);
         if h.read(|r| r.base.screen == Screen::Onboarding) {
             break;
         }
@@ -1540,6 +1621,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         let mut loops = h.read(|r| r.base.lib.loops().clone());
         loops.retain(|&id, _| crate::library::kept(id));
         assert_eq!(loops, crate::db::loops(&conn).unwrap(), "loops");
+        same_by_file(&mut h, &conn);
     }
     h.read(check);
     no_trace_of(&h, &hushed);

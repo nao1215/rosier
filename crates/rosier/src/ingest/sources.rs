@@ -107,6 +107,7 @@ impl Rosier {
             && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
+            self.base.lib.settle_hidden();
         }
         let dir = self.base.lib.source(id).map(|s| s.path.clone());
         let dir_asked = dir.clone();

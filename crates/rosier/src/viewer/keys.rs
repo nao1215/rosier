@@ -83,9 +83,7 @@ impl Rosier {
                 if (0..chapters.len() as isize).contains(&to) {
                     let text =
                         i18n::tf("note.chapter", &[("n", (to + 1).to_string()), ("total", chapters.len().to_string())]);
-                    // A chapter past B leaves the A-B loop, as any
-                    // seek past it does.
-                    self.viewer.panes[f].leave_ab_past(chapters[to as usize]);
+                    self.viewer.panes[f].went_to_chapter(chapters[to as usize]);
                     self.viewer.note_key(f, text, cx);
                 }
             }

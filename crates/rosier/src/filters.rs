@@ -11,6 +11,18 @@ pub enum KindFilter {
 }
 
 impl KindFilter {
+    const KEYS: [(Self, &str); 4] =
+        [(Self::All, "all"), (Self::Photos, "photos"), (Self::Videos, "videos"), (Self::Books, "books")];
+
+    /// Its name in the session file.
+    pub fn key(self) -> &'static str {
+        Self::KEYS.iter().find(|(kind, _)| *kind == self).map_or("all", |(_, key)| key)
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::KEYS.iter().find(|(_, k)| *k == key).map(|(kind, _)| *kind)
+    }
+
     pub fn takes(self, kind: Kind) -> bool {
         match self {
             KindFilter::All => true,
@@ -30,4 +42,18 @@ pub enum Orientation {
     Wide,
     /// See `is_square`.
     Square,
+}
+
+impl Orientation {
+    const KEYS: [(Self, &str); 4] =
+        [(Self::All, "all"), (Self::Tall, "tall"), (Self::Wide, "wide"), (Self::Square, "square")];
+
+    /// Its name in the session file.
+    pub fn key(self) -> &'static str {
+        Self::KEYS.iter().find(|(shape, _)| *shape == self).map_or("all", |(_, key)| key)
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::KEYS.iter().find(|(_, k)| *k == key).map(|(shape, _)| *shape)
+    }
 }

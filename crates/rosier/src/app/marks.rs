@@ -324,7 +324,7 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
         w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
-        if let Some(at) = self.viewer.leaves_continue(i) {
+        if let Some(at) = self.viewer.leaves_continue(&self.base.lib, i) {
             self.base.saver.dropped_at(id, at);
         }
         self.marked(self.base.lib.place_to_save(id, w));
@@ -382,6 +382,7 @@ impl Rosier {
     pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Self>) {
         if hidden && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&path)) {
             self.browser.list(Scope::All);
+            self.base.lib.settle_hidden();
         }
         self.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
     }

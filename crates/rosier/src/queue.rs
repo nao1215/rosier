@@ -158,6 +158,16 @@ impl Queue {
         self.upcoming = None;
     }
 
+    /// Goes to `pos`, which the user picked. With `shuffle` on a step back returns to where it was.
+    pub fn go_by_hand(&mut self, pos: usize, shuffle: bool) {
+        if self.at_random(shuffle) && pos != self.pos {
+            remember(&mut self.shuffle_back, self.pos);
+            self.shuffle_ahead.clear();
+            self.upcoming = None;
+        }
+        self.pos = pos;
+    }
+
     /// The position one step forward will go to.
     pub fn next(&mut self, shuffle: bool, rng: &mut Rng) -> Option<usize> {
         let n = self.items.len();
@@ -261,9 +271,13 @@ impl Queue {
     /// Has the way shuffle took lead through the same items after the list changed
     /// from `were`. `to` gives the item each is now.
     fn move_way(&mut self, were: &[EntryIx], to: impl Fn(EntryIx) -> Option<EntryIx>) {
-        if were.len() == self.items.len() {
-            return;
+        if were.len() != self.items.len() {
+            self.way_was(were, to);
         }
+    }
+
+    /// `move_way` for a list as long as before, in another order.
+    fn way_was(&mut self, were: &[EntryIx], to: impl Fn(EntryIx) -> Option<EntryIx>) {
         let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
         let now = |at: usize| places.get(&to(*were.get(at)?)?).copied();
         self.upcoming = self.upcoming.and_then(now);
@@ -324,28 +338,29 @@ impl Queue {
         true
     }
 
-    /// Adds `item` at the end, unless the list has it.
-    pub fn add(&mut self, item: EntryIx) {
-        if !self.items.contains(&item) {
-            self.items.push(item);
-            if let Some(order) = &mut self.unshuffled {
-                order.push(item);
-            }
+    /// Has `item` be the last, added if the list lacks it. The one on screen stays.
+    pub fn put_last(&mut self, item: EntryIx) {
+        let (on, were) = (self.current(), self.items.clone());
+        for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
+            list.retain(|&k| k != item);
+            list.push(item);
         }
+        self.pos = self.place_of(on).unwrap_or(0);
+        self.way_was(&were, Some);
     }
 
     /// Points at the same files after the library changed. `moved` says where
     /// each went, if it is still there. Where the one on screen went, the next
     /// one still there takes its place, or the last.
     pub fn follow(&mut self, moved: impl Fn(EntryIx) -> Option<EntryIx>) {
-        let next = self.items.iter().skip(self.pos).find_map(|&i| moved(i));
+        let (next, were) = (self.items.iter().skip(self.pos).find_map(|&i| moved(i)), self.items.clone());
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
             let mut seen = HashSet::new();
             *list = list.iter().filter_map(|&i| moved(i)).filter(|&k| seen.insert(k)).collect();
         }
         let last = self.items.len().saturating_sub(1);
         self.pos = next.and_then(|on| self.place_of(Some(on))).unwrap_or(last);
-        self.forget_shuffle();
+        self.way_was(&were, moved);
     }
 }
 

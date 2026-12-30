@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
-use crate::library::{Dir, KindFilter, Orientation, Scope, SortBy};
+use crate::library::{Dir, KindFilter, ListOf, Orientation, Scope, SortBy, Subfolders};
 use crate::prefs::{Background, Fit, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval};
 use rosier_media::book::FirstView;
 use rosier_media::video::MAX_VOLUME;
@@ -60,6 +60,119 @@ pub struct BoardSide {
     pub width: i32,
 }
 
+/// A list of the library as the session file has it. What was searched for is read again as
+/// the settings are then.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeptList {
+    pub scope: Scope,
+    pub subfolders: Subfolders,
+    pub kind: KindFilter,
+    pub orientation: Orientation,
+    pub sort: SortBy,
+    pub dir: Option<Dir>,
+    pub query: String,
+}
+
+impl KeptList {
+    fn of(scope: Scope) -> Self {
+        KeptList {
+            scope,
+            subfolders: Subfolders::Included,
+            kind: KindFilter::All,
+            orientation: Orientation::All,
+            sort: SortBy::Name,
+            dir: None,
+            query: String::new(),
+        }
+    }
+
+    pub fn from_list(list: &ListOf) -> Self {
+        let ListOf { scope, subfolders, kind, orientation, sort, dir, query } = list.clone();
+        KeptList { scope, subfolders, kind, orientation, sort, dir, query: query.typed().to_owned() }
+    }
+
+    /// The list again. The search looks in prompts too if `prompts`.
+    pub fn into_list(self, prompts: bool) -> ListOf {
+        let KeptList { scope, subfolders, kind, orientation, sort, dir, query } = self;
+        ListOf { scope, subfolders, kind, orientation, sort, dir, query: crate::query::Query::new(&query, prompts) }
+    }
+
+    /// Puts its lines, the first of which says where its files are. It puts none for a folder
+    /// whose name cannot be on one line.
+    fn put_lines(&self, put: &mut impl FnMut(&str, &str)) {
+        let Some((key, value)) = scope_line(&self.scope) else { return };
+        put(&format!("pane-{key}"), &value);
+        if self.subfolders == Subfolders::Excluded {
+            put("pane-subfolders", "0");
+        }
+        if self.kind != KindFilter::All {
+            put("pane-kind", self.kind.key());
+        }
+        if self.orientation != Orientation::All {
+            put("pane-orientation", self.orientation.key());
+        }
+        if self.sort != SortBy::Name {
+            put("pane-sort", self.sort.key());
+        }
+        if let Some(dir) = self.dir {
+            put("pane-sort-dir", dir.key());
+        }
+        if !self.query.is_empty() {
+            put("pane-search", &self.query);
+        }
+    }
+
+    /// Reads one line `put_lines` wrote after the first.
+    fn read_line(&mut self, k: &str, v: &str) {
+        match k {
+            "pane-subfolders" if v == "0" => self.subfolders = Subfolders::Excluded,
+            "pane-kind" => self.kind = KindFilter::from_key(v).unwrap_or(self.kind),
+            "pane-orientation" => self.orientation = Orientation::from_key(v).unwrap_or(self.orientation),
+            "pane-sort" => self.sort = SortBy::from_key(v).unwrap_or(self.sort),
+            "pane-sort-dir" => self.dir = Dir::from_key(v),
+            "pane-search" => self.query = v.into(),
+            _ => {}
+        }
+    }
+}
+
+/// The line that says which list of the library `scope` is, or None for a folder whose name
+/// cannot be on one line.
+fn scope_line(scope: &Scope) -> Option<(&'static str, String)> {
+    let named = |name: &str| Some(("scope", name.to_owned()));
+    match scope {
+        Scope::All => named("all"),
+        Scope::Favorites => named("favorites"),
+        Scope::Boards => named("boards"),
+        Scope::Scenes => named("scenes"),
+        Scope::Rated => named("rated"),
+        Scope::Unfinished => named("unfinished"),
+        Scope::Continue => named("continue"),
+        Scope::Hidden => named("hidden"),
+        Scope::Tag(None) => named("tags"),
+        Scope::Tag(Some(name)) => Some(("scope-tag", name.clone())),
+        Scope::Folder(p) => Some(("scope-folder", line_path(p)?.to_owned())),
+    }
+}
+
+/// Reads a line `scope_line` gave.
+fn read_scope(k: &str, v: &str) -> Option<Scope> {
+    Some(match (k, v) {
+        ("scope", "all") => Scope::All,
+        ("scope", "favorites") => Scope::Favorites,
+        ("scope", "boards") => Scope::Boards,
+        ("scope", "scenes") => Scope::Scenes,
+        ("scope", "rated") => Scope::Rated,
+        ("scope", "unfinished") => Scope::Unfinished,
+        ("scope", "continue") => Scope::Continue,
+        ("scope", "hidden") => Scope::Hidden,
+        ("scope", "tags") => Scope::Tag(None),
+        ("scope-tag", name) => Scope::Tag(Some(name.into())),
+        ("scope-folder", p) => Scope::Folder(PathBuf::from(p)),
+        _ => return None,
+    })
+}
+
 /// What a pane showed when rosier was closed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneState {
@@ -69,6 +182,8 @@ pub struct PaneState {
     /// Whether it was opened from the library. The pane then goes through what
     /// the library lists, in its order, instead of `source`'s files.
     pub listed: bool,
+    /// That list. None in the session of an older version, for the one the library shows.
+    pub list: Option<KeptList>,
     pub preferences: PanePreferences,
 }
 
@@ -251,30 +366,16 @@ impl Session {
             out.push_str(v);
             out.push('\n');
         };
-        match &self.scope {
-            Scope::All => put("scope", "all"),
-            Scope::Favorites => put("scope", "favorites"),
-            Scope::Boards => put("scope", "boards"),
-            Scope::Scenes => put("scope", "scenes"),
-            Scope::Rated => put("scope", "rated"),
-            Scope::Unfinished => put("scope", "unfinished"),
-            Scope::Continue => put("scope", "continue"),
-            Scope::Hidden => put("scope", "hidden"),
-            Scope::Tag(None) => put("scope", "tags"),
-            Scope::Tag(Some(name)) => put("scope-tag", name),
-            Scope::Folder(p) => {
-                if let Some(p) = line_path(p) {
-                    put("scope-folder", p);
-                }
-            }
+        if let Some((key, value)) = scope_line(&self.scope) {
+            put(key, &value);
         }
-        put("kind", ["all", "photos", "videos", "books"][self.kind as usize]);
+        put("kind", self.kind.key());
         if self.orientation != Orientation::All {
-            put("orientation", ["all", "tall", "wide", "square"][self.orientation as usize]);
+            put("orientation", self.orientation.key());
         }
-        put("sort", ["name", "date", "size", "taken"][self.sort as usize]);
+        put("sort", self.sort.key());
         if let Some(dir) = self.sort_dir {
-            put("sort-dir", if dir == Dir::Asc { "asc" } else { "desc" });
+            put("sort-dir", dir.key());
         }
         put("tile", &self.tile_size.round().to_string());
         if self.justified {
@@ -326,30 +427,11 @@ impl Session {
         for line in text.lines() {
             let Some((k, v)) = line.split_once(' ') else { continue };
             match (k, v) {
-                ("scope", "all") => s.scope = Scope::All,
-                ("scope", "favorites") => s.scope = Scope::Favorites,
-                ("scope", "boards") => s.scope = Scope::Boards,
-                ("scope", "scenes") => s.scope = Scope::Scenes,
-                ("scope", "rated") => s.scope = Scope::Rated,
-                ("scope", "unfinished") => s.scope = Scope::Unfinished,
-                ("scope", "continue") => s.scope = Scope::Continue,
-                ("scope", "hidden") => s.scope = Scope::Hidden,
-                ("scope", "tags") => s.scope = Scope::Tag(None),
-                ("scope-tag", name) => s.scope = Scope::Tag(Some(name.into())),
-                ("scope-folder", p) => s.scope = Scope::Folder(PathBuf::from(p)),
-                ("kind", "all") => s.kind = KindFilter::All,
-                ("kind", "photos") => s.kind = KindFilter::Photos,
-                ("kind", "videos") => s.kind = KindFilter::Videos,
-                ("kind", "books") => s.kind = KindFilter::Books,
-                ("orientation", "tall") => s.orientation = Orientation::Tall,
-                ("orientation", "wide") => s.orientation = Orientation::Wide,
-                ("orientation", "square") => s.orientation = Orientation::Square,
-                ("sort", "name") => s.sort = SortBy::Name,
-                ("sort", "date") => s.sort = SortBy::Date,
-                ("sort", "taken") => s.sort = SortBy::Taken,
-                ("sort", "size") => s.sort = SortBy::Size,
-                ("sort-dir", "desc") => s.sort_dir = Some(Dir::Desc),
-                ("sort-dir", "asc") => s.sort_dir = Some(Dir::Asc),
+                ("scope" | "scope-tag" | "scope-folder", v) => s.scope = read_scope(k, v).unwrap_or(s.scope),
+                ("kind", kind) => s.kind = KindFilter::from_key(kind).unwrap_or(s.kind),
+                ("orientation", shape) => s.orientation = Orientation::from_key(shape).unwrap_or(s.orientation),
+                ("sort", v) => s.sort = SortBy::from_key(v).unwrap_or(s.sort),
+                ("sort-dir", v) => s.sort_dir = Dir::from_key(v).or(s.sort_dir),
                 ("tile", v) => s.tile_size = v.parse().unwrap_or(s.tile_size),
                 ("justified", v) => s.justified = v == "1",
                 ("sidebar", v) => s.sidebar = v == "1",
@@ -448,7 +530,7 @@ impl Session {
 
 impl PaneState {
     fn new(source: PaneSource) -> Self {
-        PaneState { source, file: None, listed: false, preferences: PanePreferences::default() }
+        PaneState { source, file: None, listed: false, list: None, preferences: PanePreferences::default() }
     }
 
     /// Puts the lines of this pane. They start with its source, and those after
@@ -466,6 +548,9 @@ impl PaneState {
         }
         if self.listed {
             put("listed", "1");
+        }
+        if let Some(list) = self.list.as_ref().filter(|_| self.listed) {
+            list.put_lines(put);
         }
         let p = &self.preferences;
         // Each order on a line of its own, as older versions read them.
@@ -495,6 +580,13 @@ impl PaneState {
         match k {
             "file" => self.file = Some(PathBuf::from(v)),
             "listed" => self.listed = v == "1",
+            _ if k.starts_with("pane-") => {
+                if let Some(scope) = k.strip_prefix("pane-").and_then(|k| read_scope(k, v)) {
+                    self.list = Some(KeptList::of(scope));
+                } else if let Some(list) = &mut self.list {
+                    list.read_line(k, v);
+                }
+            }
             "muted" => preferences.muted = v == "1",
             "fit" => preferences.fit = Fit::from_key(v).unwrap_or(preferences.fit),
             "lock-view" => preferences.lock_view = v == "1",
@@ -631,6 +723,14 @@ mod tests {
                     source: PaneSource::Folder("/pics/trip 2026".into()),
                     file: Some("/pics/trip 2026/a b.jpg".into()),
                     listed: true,
+                    list: Some(KeptList {
+                        kind: KindFilter::Photos,
+                        orientation: Orientation::Wide,
+                        sort: SortBy::Taken,
+                        dir: Some(Dir::Asc),
+                        query: "fox -red".into(),
+                        ..KeptList::of(Scope::Tag(Some("trip to Rome".into())))
+                    }),
                     preferences: PanePreferences {
                         order: PlayOrder::Shuffle,
                         lock_view: true,

@@ -268,6 +268,21 @@ fn a_found_file_takes_its_own_shape() {
     assert_eq!(b.items()[0], was);
 }
 
+/// A note stays on its part of a picture as another file takes its place, also one of another
+/// shape.
+#[test]
+fn a_found_file_keeps_the_note_on_its_part() {
+    let mut b = with(1);
+    let was = b.items()[0].clone();
+    let note = b.add_note("here", (was.x + was.w * 0.1 - 5.0, was.y + was.h * 0.5 - 5.0, 10.0, 10.0), 0).unwrap();
+    assert!(b.relink(1, new(source(70), (500, 1000))));
+    let (i, n) = (b.item(1).unwrap(), b.item(note).unwrap());
+    assert!(
+        ((n.x + 5.0 - i.x) / i.w - 0.1).abs() < 0.01 && ((n.y + 5.0 - i.y) / i.h - 0.5).abs() < 0.01,
+        "{i:?} {n:?}"
+    );
+}
+
 /// A few pictures laid in rows do not come to lie over those left out.
 #[test]
 fn tidying_a_few_covers_no_other() {

@@ -63,7 +63,7 @@ impl BoardView {
         let (what, Field::Note(input)) = self.writing.as_ref()? else { return None };
         let (r, color) = match *what {
             Writes::Note(id) => b.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
-            Writes::New(r, color) => (r, color),
+            Writes::New(r, color, _) => (r, color),
             Writes::Name => return None,
         };
         let (view, (x, y, w, h)) = (b.board.view, b.board.view.on_screen(r));
@@ -94,7 +94,7 @@ impl BoardView {
             return None;
         }
         let now = match self.writing {
-            Some((Writes::New(_, color), _)) => Some(color),
+            Some((Writes::New(_, color, _), _)) => Some(color),
             _ => notes.first().map(|i| i.color).filter(|c| notes.iter().all(|i| i.color == *c)),
         };
         let dot = |k: usize| {

@@ -163,15 +163,6 @@ impl Rosier {
         if remembered.is_some() {
             pane.read_folders_as(remembered);
         }
-        let only = if from_grid {
-            crate::library::Only {
-                kind: self.browser.kind(),
-                orientation: self.browser.orientation(),
-                query: self.browser.query().clone(),
-            }
-        } else {
-            crate::library::Only::default()
-        };
         let (compared, reel) = (self.viewer.comparing.take(), self.base.scenes.take_opening());
         let compared_or_scenes = compared.is_some() || reel.is_some();
         pane.open(crate::pane::Opened {
@@ -180,7 +171,7 @@ impl Rosier {
             pos,
             listed: own_list,
             given: is_given,
-            only,
+            opened_from: from_grid.then(|| self.browser.list_shown()),
             asked,
             compared,
             reel,
@@ -234,10 +225,12 @@ impl Rosier {
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
             self.base.ingest.chosen_in(self.viewer.focused, false);
+            self.go_on_as_listed(cx);
             self.go_split(cx);
             return;
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
+        self.go_on_as_listed(cx);
     }
 }

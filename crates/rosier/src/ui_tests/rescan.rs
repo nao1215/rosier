@@ -1393,17 +1393,17 @@ fn a_new_file_joins_the_list_opened_from_the_library(cx: &mut TestAppContext) {
     assert_eq!(h.read(on), Some(src.join("p4.png")));
 }
 
-/// Once the library lists something else, what a pane goes through is no
-/// longer its list, and stays as it was.
+/// Once the library lists something else, a pane goes on through its own list, with what is
+/// new to that.
 #[gpui::test]
-fn a_new_file_leaves_a_list_the_library_left_alone(cx: &mut TestAppContext) {
+fn a_new_file_joins_a_list_the_library_left(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "left-list");
     h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text("p", cx)));
     let before = way_of(&mut h);
     h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text("p1", cx)));
     picture(&src.join("p10.png"), 20, 20, 9);
     read_again(&mut h, 6);
-    assert_eq!(way_of(&mut h), before);
+    assert_eq!(way_of(&mut h), [before, vec!["p10.png".into()]].concat());
 }
 
 /// In a random order, a new file comes after the others, and in its place once

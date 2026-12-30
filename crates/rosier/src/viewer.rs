@@ -69,6 +69,9 @@ pub(crate) struct Viewer {
     /// The places of the panes that stayed empty as rosier started with a file
     /// to open, which are saved with what they showed the last time.
     not_back: HashSet<usize>,
+    /// The files the last session's panes came back on, by their places. One that is gone may
+    /// have been renamed since, which the first read of its folder tells.
+    came_back_on: HashMap<usize, std::path::PathBuf>,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
     /// controls).
     fade: bool,
@@ -187,6 +190,7 @@ impl Viewer {
             set_aside: Default::default(),
             panes_before: HashMap::new(),
             not_back: HashSet::new(),
+            came_back_on: HashMap::new(),
             fade: true,
             show_info: false,
             show_clipping: false,
@@ -233,6 +237,7 @@ impl Viewer {
             focused: _,
             panes_before: _,
             not_back: _,
+            came_back_on: _,
             fade: _,
             show_info: _,
             show_clipping: _,

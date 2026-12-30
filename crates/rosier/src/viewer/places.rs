@@ -1,11 +1,14 @@
 //! Where the panes are in their videos and books, which is kept to go on from there.
 
+use std::collections::HashSet;
+
 use crate::library::Library;
 use gpui::Context;
 
-use crate::app::{Rosier, now_secs};
+use crate::app::{Base, Rosier, now_secs};
+use crate::browser::Browser;
 use crate::entries::EntryIx;
-use crate::pane::PaneSource;
+use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
 
 /// The first page of the last spread or page of a book of `n` pages laid
@@ -17,16 +20,24 @@ fn book_last(l: rosier_media::book::Layout, n: usize, alone: &dyn Fn(usize) -> b
 impl super::Viewer {
     /// Has no pane note its place in file `i` until it moved on from there, as the file is on
     /// Continue watching no more. Returns where a book was.
-    pub(crate) fn leaves_continue(&mut self, i: EntryIx) -> Option<f64> {
+    pub(crate) fn leaves_continue(&mut self, lib: &Library, i: EntryIx) -> Option<f64> {
         for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
             p.quiet_here();
         }
-        let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
-        let at = book.map(|p| p.book_at());
+        let book = self.panes.iter().position(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
+        let at = book.map(|ix| self.stands_at(lib, ix));
         for aside in self.set_aside.values_mut() {
             aside.dropped(i);
         }
         at
+    }
+
+    /// Where pane `ix` is in its book, to tell whether it moved on. The end of a column is
+    /// further than the top of a last page that reaches below the pane.
+    fn stands_at(&self, lib: &Library, ix: usize) -> f64 {
+        let p = &self.panes[ix];
+        let end = p.layout.is_some_and(|l| l.vertical) && self.strip_at_end(lib, ix);
+        p.book_at() + if end { 0.5 } else { 0.0 }
     }
 
     /// Has the panes with file `i` not mark it finished again until another part of it is seen.
@@ -115,8 +126,8 @@ impl crate::viewer::Viewer {
             } else {
                 page >= book_last(l, n, &self.alone(&base.lib, ix))
             };
-            let (page, n, half) = (p.orig_page(page), p.orig_count(), p.book_at());
-            if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), half, 0.5) {
+            let (at, n, stands) = (p.book_at(), p.orig_count(), self.stands_at(&base.lib, ix));
+            if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
                 continue;
             }
             let seen = self.panes[ix].stays_at_end(read);
@@ -125,10 +136,10 @@ impl crate::viewer::Viewer {
                 continue;
             }
             let finished = read && self.last_page_shows(&base.lib, ix);
-            if self.panes[ix].noted_mut().page.replace((page, read, finished)) == Some((page, read, finished)) {
+            if self.panes[ix].noted_mut().page.replace((at, read, finished)) == Some((at, read, finished)) {
                 continue;
             }
-            if let Some((id, w)) = base.lib.record_page(b, page, n, read, finished, now) {
+            if let Some((id, w)) = base.lib.record_in_book(b, at, n, read, finished, now) {
                 base.saver.note((id, w));
                 noted = true;
             }
@@ -137,13 +148,29 @@ impl crate::viewer::Viewer {
     }
 }
 
+/// The files of the library's list that pane `p` was opened from, in its order now.
+fn own_list(base: &Base, browser: &Browser, p: &Pane) -> Option<Vec<EntryIx>> {
+    p.list().map(|list| browser.files_of_list(&base.lib, &base.settings, list))
+}
+
+/// Whether the list of pane `p` lets file `i` through.
+fn fits(lib: &Library, p: &Pane, i: EntryIx) -> bool {
+    p.list().is_none_or(|list| lib.fits(i, list))
+}
+
 impl Rosier {
     /// Has the panes that go through the favorites take in `joining` and leave out what is none
     /// any more.
     pub(crate) fn panes_take_favorites(&mut self, joining: &[EntryIx], cx: &mut Context<Self>) {
-        for &i in joining {
-            for aside in self.viewer.set_aside.values_mut().filter(|a| self.base.lib.fits(i, &a.pane.only)) {
-                aside.made_favorite(i);
+        // Its list may be sorted by size, say, which goes before the order they were added in.
+        for aside in self.viewer.set_aside.values_mut().filter(|a| a.pane.source == Some(PaneSource::Favorites)) {
+            for &i in joining {
+                if fits(&self.base.lib, &aside.pane, i) {
+                    aside.made_favorite(i);
+                }
+            }
+            if let Some(list) = own_list(&self.base, &self.browser, &aside.pane) {
+                aside.pane.queue_mut().order_as(&list);
             }
         }
         for ix in 0..self.viewer.panes.len() {
@@ -157,11 +184,13 @@ impl Rosier {
                     let mut keep: Vec<EntryIx> =
                         pane.items.iter().copied().filter(|&k| self.base.lib.is_favorite(k)).collect();
                     for &i in joining {
-                        if self.base.lib.fits(i, &pane.only) && !keep.contains(&i) {
+                        if fits(&self.base.lib, pane, i) && !keep.contains(&i) {
                             keep.push(i);
                         }
                     }
-                    keep
+                    let all: HashSet<EntryIx> = keep.iter().copied().collect();
+                    let list = own_list(&self.base, &self.browser, pane).filter(|_| pane.unshuffled.is_none());
+                    list.filter(|list| list.len() == keep.len() && list.iter().all(|k| all.contains(k))).unwrap_or(keep)
                 });
                 let pane = &self.viewer.panes[ix];
                 let way_back = pane.unshuffled.clone();
@@ -183,6 +212,9 @@ impl Rosier {
                         self.viewer.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );
                     self.viewer.panes[ix].queue_mut().set_unshuffled(order);
+                    if let Some(list) = own_list(&self.base, &self.browser, &self.viewer.panes[ix]) {
+                        self.viewer.panes[ix].queue_mut().order_as(&list);
+                    }
                 }
                 // The last favorite taken out: nothing is left to show, and
                 // its picture does not stay on as if still listed.

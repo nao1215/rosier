@@ -67,6 +67,23 @@ impl Library {
         self.set_favorite(i, !self.is_favorite(i))
     }
 
+    /// The page a book opens at.
+    pub fn resume_page(&self, i: EntryIx) -> Option<usize> {
+        self.resume_book_at(i).map(|at| at as usize)
+    }
+
+    pub fn record_page(
+        &mut self,
+        i: EntryIx,
+        page: usize,
+        pages: usize,
+        last: bool,
+        finished: bool,
+        now: i64,
+    ) -> Option<(i64, Watch)> {
+        self.record_in_book(i, page as f64, pages, last, finished, now)
+    }
+
     pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
         let _ = self.install(super::Fresh::Early { sources, index, favorites, excluded });
     }

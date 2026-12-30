@@ -17,6 +17,7 @@ use rosier_media::test_dir::TempDir;
 
 mod aside;
 mod board;
+mod board_back;
 mod board_collect;
 mod board_list;
 mod board_rough;
@@ -38,6 +39,7 @@ mod lock;
 mod menus;
 mod moving_tiles;
 mod opening;
+mod own_lists;
 mod panes;
 mod pointer;
 mod presses;
@@ -54,6 +56,7 @@ mod several;
 mod sidebar;
 mod sittings;
 mod stacks;
+mod to_and_fro;
 mod video;
 mod viewer;
 

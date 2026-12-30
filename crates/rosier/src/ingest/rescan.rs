@@ -337,6 +337,10 @@ impl Rosier {
         // into, every scan has the next one queued.
         let same_sources = same_sources(self.base.lib.sources(), sources);
         self.take_index(index, before, same_sources, cx);
+        // A read of only the new folders tells nothing about the others.
+        if !self.base.ingest.index.stale && !self.base.ingest.index.again {
+            self.viewer.is_as_on_disk();
+        }
         self.viewer.read_info_of_edited(&self.base.lib, &total.changed_ids, cx);
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {

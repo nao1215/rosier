@@ -232,18 +232,17 @@ impl SourceIssue {
     }
 }
 
-/// What narrows a list of the library beside the place it lists.
-#[derive(Clone, Debug)]
-pub struct Only {
+/// What picks the files of a list of the library, and their order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListOf {
+    pub scope: Scope,
+    pub subfolders: Subfolders,
     pub kind: KindFilter,
     pub orientation: Orientation,
+    pub sort: SortBy,
+    /// None for the way that the sort runs by itself.
+    pub dir: Option<Dir>,
     pub query: crate::query::Query,
-}
-
-impl Default for Only {
-    fn default() -> Self {
-        Only { kind: KindFilter::All, orientation: Orientation::All, query: crate::query::Query::default() }
-    }
 }
 
 /// Notes in `ended` whether file `id` is at its end. Returns true as it gets there.
