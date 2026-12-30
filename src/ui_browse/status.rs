@@ -1,0 +1,310 @@
+//! The row under the tiles.
+
+use crate::app::Rosier;
+use crate::assets::Icon;
+use crate::grid;
+use crate::i18n::human_size;
+use crate::i18n::t;
+use crate::i18n::tf;
+use crate::i18n::thousands;
+use crate::library::Scope;
+use crate::library::SortBy;
+use crate::library::Subfolders;
+use crate::theme;
+use crate::ui::icon;
+use crate::ui::segment;
+use crate::ui::segmented;
+use gpui::AnyElement;
+use gpui::Context;
+use gpui::SharedString;
+use gpui::div;
+use gpui::prelude::*;
+use gpui::px;
+
+/// The message key naming a list's own order, the first of the sort buttons. It
+/// is by path for folders, when added for favorites, stars for rated, and most
+/// recent first for videos and books to continue.
+pub(super) fn own_order(scope: &Scope) -> &'static str {
+    match scope {
+        Scope::Favorites => "tool.sort.added",
+        Scope::Rated => "tool.sort.stars",
+        Scope::Continue => "tool.sort.recent",
+        Scope::All
+        | Scope::Boards
+        | Scope::Scenes
+        | Scope::Folder(_)
+        | Scope::Unfinished
+        | Scope::Hidden
+        | Scope::Tag(_) => "tool.sort.path",
+    }
+}
+
+/// The library from this wide on has the size of the tiles beside the actions on those chosen.
+const CHOSEN_WITH_SIZE: f32 = 880.0;
+
+/// What the sidebar and the notes say about a source's issue. It is here,
+/// beside the sidebar, so that `library` keeps no UI strings.
+impl crate::library::SourceIssue {
+    /// The line under the folder in the sidebar.
+    pub fn text(self) -> String {
+        match self {
+            Self::Missing => t("source.missing").to_string(),
+            Self::Unreadable(n) => tf("source.unreadable", &[("n", n.to_string())]),
+        }
+    }
+
+    /// The note shown when it first happens, naming the folder.
+    pub fn note(self, name: String) -> String {
+        match self {
+            Self::Missing => tf("status.source_missing", &[("name", name)]),
+            Self::Unreadable(n) => tf("status.source_unreadable", &[("name", name), ("n", n.to_string())]),
+        }
+    }
+}
+
+impl Rosier {
+    /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
+    /// A folder above the one shown opens on a click.
+    fn status_crumbs(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.scope {
+            Scope::All => vec![(t("side.all").into(), None)],
+            Scope::Favorites => vec![(t("side.favorites").into(), None)],
+            Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
+            Scope::Boards => vec![(t("side.boards").into(), None)],
+            Scope::Scenes => vec![(t("side.scenes").into(), None)],
+            Scope::Rated => vec![(t("side.rated").into(), None)],
+            Scope::Continue => vec![(t("side.continue").into(), None)],
+            Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
+            Scope::Tag(None) => vec![(t("side.tags").into(), None)],
+            Scope::Tag(Some(name)) => vec![(name.clone(), None)],
+            Scope::Folder(p) => {
+                // By number, only those the sidebar numbers: one it leaves out,
+                // as it holds nothing but the next, has none.
+                let crumbs = grid::folder_crumbs(p, &self.lib.sources).into_iter();
+                let crumbs =
+                    crumbs.filter(|(_, path)| path == p || !self.settings.hide_folder_names || self.numbered(path));
+                crumbs.map(|(name, path)| (self.folder_alias(&path).unwrap_or(name), Some(path))).collect()
+            }
+        };
+        let last = crumbs.len().saturating_sub(1);
+        // The list's name keeps its room (up to 40% of the bar); the words
+        // after it give way first.
+        let mut title =
+            div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
+        for (k, (c, path)) in crumbs.into_iter().enumerate() {
+            if k > 0 {
+                title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
+            }
+            title = title.child(
+                crate::ui::identified(("crumb", k))
+                    .truncate()
+                    .when(k == last, |d| d.text_color(theme::text()))
+                    .when(k != last, |d| d.text_color(theme::text_faint()))
+                    .when_some(path.filter(|_| k != last), |d, path| {
+                        d.cursor_pointer().hover(|s| s.text_color(theme::text())).on_click(
+                            cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)),
+                        )
+                    })
+                    .child(c),
+            );
+        }
+        title
+    }
+
+    /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
+    fn sort_control(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let sorts = [
+            (SortBy::Name, t(own_order(&self.scope))),
+            (SortBy::Taken, t("tool.sort.taken")),
+            (SortBy::Date, t("tool.sort.date")),
+            (SortBy::Size, t("tool.sort.size")),
+        ];
+        segmented().children(sorts.into_iter().map(|(s, label)| {
+            let arrow = match self.sort_dir.filter(|_| self.sort == s) {
+                Some(crate::library::Dir::Desc) => " ↓",
+                Some(crate::library::Dir::Asc) => " ↑",
+                None => "",
+            };
+            segment(SharedString::from(format!("sort-{s:?}")), self.sort == s)
+                .h(px(20.0))
+                .child(format!("{label}{arrow}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    (this.sort, this.sort_dir) = crate::library::next_sort((this.sort, this.sort_dir), s);
+                    this.recompute_shown();
+                    cx.notify();
+                }))
+        }))
+    }
+
+    /// In a folder, whether its own files show alone or with its subfolders'.
+    fn subfolders_control(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        matches!(self.scope, Scope::Folder(_)).then(|| {
+            segmented().children(
+                [
+                    (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
+                    (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
+                ]
+                .into_iter()
+                .map(|(choice, ic, tip)| {
+                    let on = self.subfolders == choice;
+                    segment(SharedString::from(format!("subfolders-{choice:?}")), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.subfolders != choice {
+                                this.subfolders = choice;
+                                this.recompute_shown();
+                                cx.notify();
+                            }
+                        }))
+                }),
+            )
+        })
+    }
+
+    /// Square tiles, or pictures in shape packed into rows.
+    fn layout_control(&self, cx: &mut Context<Self>) -> gpui::Div {
+        segmented().children(
+            [(false, Icon::Grid, "tool.layout.square"), (true, Icon::Justified, "tool.layout.justified")]
+                .into_iter()
+                .map(|(justified, ic, tip)| {
+                    let on = self.justified == justified;
+                    segment(SharedString::from(if justified { "layout-justified" } else { "layout-square" }), on)
+                        .h(px(20.0))
+                        .px_2()
+                        .tooltip(crate::ui::tip(t(tip)))
+                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.justified != justified {
+                                this.toggle_justified(cx);
+                            }
+                        }))
+                }),
+        )
+    }
+
+    /// The slider of the tiles' size.
+    fn tile_size_control(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+        let range = theme::TILE_MAX - theme::TILE_MIN;
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
+            .child(div().w(px(96.0)).child(self.slider(
+                "tile-size".into(),
+                f64::from((self.tile_size - theme::TILE_MIN) / range),
+                crate::ui_controls::SliderStyle::on_chrome(),
+                None,
+                cx,
+                move |this, f| {
+                    // Larger or smaller tiles, the one at the top left stays.
+                    this.anchor_top_left();
+                    this.tile_size = theme::TILE_MIN + f as f32 * range;
+                    this.packing.dirty = true;
+                },
+            )))
+            .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))
+    }
+
+    /// The bottom bar. The sidebar toggle and where we are sit on the left,
+    /// and the sort order and tile size on the right. While tiles are chosen it has what is
+    /// done to them instead, so nothing above it moves.
+    pub(super) fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let bar = div()
+            .h(px(theme::STATUS_H + 4.0))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .pl_3()
+            .pr(px(theme::GRID_PAD))
+            .bg(theme::glass_fill())
+            .border_t_1()
+            .border_color(theme::line())
+            .text_xs()
+            .text_color(theme::text_dim());
+        if let Some(chosen) = self.chosen_row(self.grid_w, cx) {
+            // As much on each side of it keeps it in the middle.
+            let side = || div().flex_1().min_w_0().flex().flex_row();
+            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(self.sync_note.clone());
+            let size = (self.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
+            return bar
+                .child(side().child(note))
+                .child(chosen)
+                .child(side().justify_end().children(size))
+                .into_any_element();
+        }
+        let files = !matches!(self.scope, Scope::Boards | Scope::Scenes);
+        let meta = if !files { Vec::new() } else { self.status_meta() };
+        bar.child(self.status_crumbs(cx))
+            // A long file name gives way (cut with "…"), not the controls.
+            .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
+            .child(div().flex_grow_1())
+            // They are for files.
+            .when(files, |d| {
+                d.children(self.subfolders_control(cx))
+                    .child(self.layout_control(cx))
+                    .child(self.sort_control(cx))
+                    .child(self.tile_size_control(cx))
+            })
+            .into_any_element()
+    }
+
+    /// The status bar's words after the list's name, with how many files there
+    /// are, the selected one, and what is still going on.
+    pub(crate) fn status_meta(&self) -> Vec<String> {
+        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        if self.private {
+            meta.insert(0, t("status.private").into());
+        }
+        // The selected file, so the keys need no pointer to say what is
+        // selected (the tile shows its name only on hover).
+        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| self.lib.entries.get(i)) {
+            let size = human_size(e.size);
+            meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
+        }
+        // Folders being read: added ones show up as they are found.
+        if self.indexing && self.loaded {
+            meta.push(t("status.scanning").into());
+        }
+        if let Some(n) = self.reading.prompts.filter(|&n| n > 0) {
+            meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
+        }
+        if let Some(n) = self.reading.sizes.filter(|_| self.orientation != crate::library::Orientation::All) {
+            meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
+        }
+        if self.thumbs.pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.thumbs.pending.to_string())]));
+        }
+        if !self.loaded {
+            meta.push(t("grid.loading").into());
+        }
+        // What the last rescan found (files added or gone while running),
+        // or why reading the library failed.
+        if let Some(note) = &self.sync_note {
+            meta.push(note.clone());
+        }
+        meta
+    }
+}
+
+#[cfg(test)]
+mod own_order_tests {
+    use super::*;
+
+    #[test]
+    fn each_list_names_its_own_order() {
+        assert_eq!(own_order(&Scope::All), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Hidden), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Unfinished), "tool.sort.path");
+        assert_eq!(own_order(&Scope::Favorites), "tool.sort.added");
+        assert_eq!(own_order(&Scope::Rated), "tool.sort.stars");
+        assert_eq!(own_order(&Scope::Continue), "tool.sort.recent");
+    }
+}

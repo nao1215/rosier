@@ -1,0 +1,226 @@
+//! What is drawn of one pane, the picture and what lies over it.
+
+use crate::app::Rosier;
+use crate::pane;
+use crate::theme;
+use gpui::AnyElement;
+use gpui::Window;
+use gpui::div;
+use gpui::img;
+use gpui::prelude::*;
+use gpui::px;
+
+/// One thing a pane draws, placed in the pane.
+///
+/// It is a picture (fitted, or over its whole box for Stretch), a page of a
+/// column not decoded yet (None), or the full-detail part of a zoomed picture
+/// (`detail`, drawn as it is).
+pub(crate) struct Layer {
+    image: Option<std::sync::Arc<gpui::RenderImage>>,
+    pub(super) rect: (f32, f32, f32, f32),
+    stretch: bool,
+    detail: bool,
+    opacity: f32,
+    /// Which frame of an animation. None plays it.
+    at: Option<usize>,
+    /// In black and white.
+    pub(crate) gray: bool,
+}
+
+/// The magnifier, `image` in a frame with a shadow on the page under it.
+pub(super) fn magnifier(
+    image: &std::sync::Arc<gpui::RenderImage>,
+    (x, y, w, h): (f32, f32, f32, f32),
+    gray: bool,
+) -> gpui::Div {
+    let round = px(theme::R_PANEL);
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .h(px(h))
+        .rounded(round)
+        .shadow(vec![gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.6),
+            offset: gpui::point(px(0.0), px(10.0)),
+            blur_radius: px(36.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .child(img(image.clone()).grayscale(gray).absolute().top_0().left_0().size_full().rounded(round))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .rounded(round)
+                .border_1()
+                .border_color(gpui::rgba(0xffffffb0)),
+        )
+}
+
+impl Layer {
+    /// Whether the layer draws `image`.
+    #[cfg(test)]
+    pub(crate) fn shows(&self, image: &std::sync::Arc<gpui::RenderImage>) -> bool {
+        self.image.as_ref().is_some_and(|i| std::sync::Arc::ptr_eq(i, image))
+    }
+
+    /// The layer scaled by `s` and moved by `at`. They are 1 and the origin in
+    /// the pane itself, and smaller in the picture in picture window.
+    pub(crate) fn element(&self, s: f32, at: (f32, f32)) -> AnyElement {
+        let (x, y, w, h) = (at.0 + self.rect.0 * s, at.1 + self.rect.1 * s, self.rect.2 * s, self.rect.3 * s);
+        match &self.image {
+            Some(image) if self.detail => img(image.clone())
+                .grayscale(self.gray)
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .into_any_element(),
+            Some(image) => crate::ui::media(image, w, h, self.stretch, self.at, self.gray)
+                .left(px(x))
+                .top(px(y))
+                .when(self.opacity < 1.0, |d| d.opacity(self.opacity))
+                .into_any_element(),
+            // Not decoded yet: its place, so the column does not jump.
+            None => div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).bg(theme::stage()).into_any_element(),
+        }
+    }
+}
+
+impl Rosier {
+    /// Moves the animations of the panes on, and has `window`, which shows them,
+    /// drawn again while one plays. They rest while no window with them is in
+    /// use. One that is not leaves their time to the one that is.
+    pub(crate) fn play_frames(&mut self, window: &Window) {
+        if !window.is_window_active() {
+            return;
+        }
+        let mut playing = false;
+        let shown = self.split();
+        for pane in self.panes.iter_mut().take(shown) {
+            playing |= pane.play_frames();
+        }
+        if playing {
+            window.request_animation_frame();
+        }
+    }
+
+    /// What pane `ix`, `w` by `h`, shows, bottom first, and whether it is a
+    /// column of pages. Empty when it shows no picture (nothing open, still
+    /// loading, or it could not be opened).
+    ///
+    /// It is the column of pages of vertical scroll, or the picture as it is
+    /// fitted, zoomed and panned. The one before lies under it while it fades
+    /// in, and the full-detail part and a motion photo's motion over it. The
+    /// picture in picture window draws the same, scaled down, so it shows each
+    /// pane as the main window does.
+    pub(crate) fn pane_layers(&self, ix: usize, w: f32, h: f32) -> (Vec<Layer>, bool) {
+        let pane = &self.panes[ix];
+        // Stretch draws the picture over the whole rectangle, out of shape.
+        let stretch = pane.fit == crate::pane::Fit::Stretch;
+        let gray = pane.draws_gray();
+        let layer = |image: Option<&std::sync::Arc<gpui::RenderImage>>, rect, opacity| Layer {
+            image: image.cloned(),
+            rect,
+            stretch,
+            detail: false,
+            opacity,
+            at: None,
+            gray,
+        };
+        let mut layers = Vec::new();
+        if let Some((_, pages)) = self.strip_visible(ix).filter(|_| pane.error.is_none()) {
+            for (x, y, pw, ph, image) in pages {
+                let image = image.map(|i| self.crisp(ix, &i).clone());
+                layers.push(Layer {
+                    image,
+                    rect: (x, y, pw, ph),
+                    stretch: false,
+                    detail: false,
+                    opacity: 1.0,
+                    at: None,
+                    gray: pane.gray.is_some(),
+                });
+            }
+            return (layers, true);
+        }
+        if pane.source.is_none() || pane.error.is_some() {
+            return (layers, false);
+        }
+        let Some(frame) = pane.frame.as_ref() else { return (layers, false) };
+        // A picture looked around in (V): the camera's view fills the pane.
+        // Until the first is made, the picture shows flat.
+        if let Some(view) = pane.around.image.as_ref().filter(|_| pane.around.mode.is_some() && pane.video.is_none()) {
+            layers.push(Layer {
+                image: Some(view.clone()),
+                rect: (0.0, 0.0, w, h),
+                stretch: true,
+                detail: false,
+                opacity: 1.0,
+                at: None,
+                gray,
+            });
+            return (layers, false);
+        }
+        // While a picture fades in, the one before stays under it.
+        // (The one before is not kept on screen when this one failed.)
+        let fade = pane
+            .fade_from
+            .as_ref()
+            .map(|(old, at)| (old, at.elapsed().as_secs_f32() / crate::app::FADE.as_secs_f32()))
+            .filter(|(_, t)| *t < 1.0);
+        let (iw, ih) = crate::render_images::size_of(frame);
+        let fit = pane.base(iw, ih);
+        let (ox, oy, dw, dh) = pane::zoomed(fit, w, h, pane.zoom, pane.pan);
+        let opacity = fade.map_or(1.0, |(_, t)| t * t * (3.0 - 2.0 * t));
+        if let Some((old, _)) = fade {
+            let (iw, ih) = crate::render_images::size_of(old);
+            let at = pane.base(iw, ih);
+            // Under a picture that covers it, the one before stays whole
+            // while the new one comes in over it. Where the new one does not
+            // reach (a wide picture before a tall one), the one before fades
+            // out too: left whole, its sides vanished in one frame at the end.
+            let covered =
+                ox <= at.0 + 1.0 && oy <= at.1 + 1.0 && ox + dw >= at.0 + at.2 - 1.0 && oy + dh >= at.1 + at.3 - 1.0;
+            let under = layer(Some(self.crisp(ix, old)), at, if covered { 1.0 } else { 1.0 - opacity });
+            layers.push(Layer { at: Some(pane.frames.left(old.frame_count())), gray: pane.fades_gray, ..under });
+        }
+        let shown = layer(Some(self.crisp(ix, frame)), (ox, oy, dw, dh), opacity);
+        layers.push(Layer { at: Some(pane.frames.at(frame.frame_count())), ..shown });
+        pane.next_frame.drawn.set(true);
+        // Zoomed past the whole view's resolution: the visible part at
+        // full detail on top, placed where it sits in the picture now.
+        if let Some((detail, n)) = pane.sharp.cut.as_ref().filter(|_| pane.wants_detail()) {
+            layers.push(Layer {
+                image: Some(detail.clone()),
+                rect: (ox + n[0] * dw, oy + n[1] * dh, (n[2] - n[0]) * dw, (n[3] - n[1]) * dh),
+                stretch: false,
+                detail: true,
+                opacity: 1.0,
+                at: None,
+                gray,
+            });
+        }
+        // The clipping overlay (O), over the picture it was made from.
+        if let Some(mask) = pane
+            .tones
+            .as_ref()
+            .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .and_then(|t| t.mask.as_ref())
+        {
+            // Its marks are told apart by color.
+            layers.push(Layer { gray: false, ..layer(Some(mask), (ox, oy, dw, dh), opacity) });
+        }
+        // A motion photo's motion plays over the still, fitted the same way.
+        if let Some(m) = pane.motion.frame.as_ref().filter(|_| pane.zoom <= 1.0) {
+            let (iw, ih) = crate::render_images::size_of(m);
+            layers.push(layer(Some(m), pane.base(iw, ih), 1.0));
+        }
+        (layers, false)
+    }
+}
