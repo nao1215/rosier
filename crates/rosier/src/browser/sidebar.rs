@@ -56,6 +56,24 @@ pub(crate) struct Sidebar {
     closed: HashSet<PathBuf>,
 }
 
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            gives_way: false,
+            width: theme::SIDEBAR_W,
+            shown_width: theme::SIDEBAR_W,
+            drag: None,
+            pull: theme::SIDEBAR_W,
+            scroll: gpui::ScrollHandle::new(),
+            cursor: None,
+            cursor_moved: false,
+            open: HashSet::new(),
+            closed: HashSet::new(),
+        }
+    }
+}
+
 impl Sidebar {
     /// Takes note that the cursor has been scrolled into view.
     pub(crate) fn cursor_is_seen(&mut self) {
@@ -104,27 +122,7 @@ impl Sidebar {
     fn move_cursor(&mut self, to: Option<Scope>) {
         (self.cursor, self.cursor_moved) = (to, true);
     }
-}
 
-impl Default for Sidebar {
-    fn default() -> Self {
-        Self {
-            visible: true,
-            gives_way: false,
-            width: theme::SIDEBAR_W,
-            shown_width: theme::SIDEBAR_W,
-            drag: None,
-            pull: theme::SIDEBAR_W,
-            scroll: gpui::ScrollHandle::new(),
-            cursor: None,
-            cursor_moved: false,
-            open: HashSet::new(),
-            closed: HashSet::new(),
-        }
-    }
-}
-
-impl Sidebar {
     /// Whether the folders in the library folder `dir` are listed under it.
     pub(crate) fn source_open(&self, dir: &Path) -> bool {
         !self.closed.contains(dir)
@@ -149,31 +147,19 @@ impl Sidebar {
             set.remove(dir);
         }
     }
-}
-
-impl crate::browser::Browser {
-    /// How many files are hidden, for the row at the foot of the sidebar. None
-    /// when it has none and does not list them.
-    pub(crate) fn side_hidden_files(&self, lib: &Library) -> Option<usize> {
-        let n = match &self.narrowed {
-            Some(n) => n.lists.hidden,
-            None => lib.list_counts(self.listing.kind).hidden,
-        };
-        (n > 0 || self.listing.scope == Scope::Hidden).then_some(n)
-    }
 
     /// The folders listed under the library folder `si`, with their index
     /// among its folders. It lists none while the folder is closed.
     pub(crate) fn tree_rows<'a>(&self, lib: &'a Library, si: usize) -> Vec<(usize, &'a SideFolder)> {
         match lib.sources().get(si) {
-            Some(src) if self.sidebar.source_open(&src.path) => lib.listed_folders(si, &self.sidebar.open),
+            Some(src) if self.source_open(&src.path) => lib.listed_folders(si, &self.open),
             _ => Vec::new(),
         }
     }
 
     /// Whether the sidebar has a row for the folder `dir`, as `side_rows` lists
     /// them, without counting the lists above them.
-    pub(crate) fn side_lists_folder(&self, lib: &Library, dir: &Path) -> bool {
+    pub(crate) fn lists_folder(&self, lib: &Library, dir: &Path) -> bool {
         lib.sources()
             .iter()
             .enumerate()
@@ -182,40 +168,36 @@ impl crate::browser::Browser {
 
     /// Whether the folders in the sidebar folder `dir` are listed under it.
     fn folder_open(&self, lib: &Library, dir: &Path) -> bool {
-        if lib.is_source(dir) { self.sidebar.source_open(dir) } else { self.sidebar.open.contains(dir) }
+        if lib.is_source(dir) { self.source_open(dir) } else { self.open.contains(dir) }
     }
-}
 
-impl crate::browser::Browser {
     /// Lists the folders in the sidebar folder `dir` under it, or stops
     /// listing them. Closed, it takes the keys' cursor from a row inside
     /// it, which is no longer listed.
     fn set_folder_open(&mut self, lib: &Library, dir: &Path, open: bool) {
         let source = lib.is_source(dir);
-        self.sidebar.set_open(dir, source, open);
+        self.set_open(dir, source, open);
         if !open
-            && let Some(Scope::Folder(at)) = &self.sidebar.cursor
+            && let Some(Scope::Folder(at)) = &self.cursor
             && at != dir
             && at.starts_with(dir)
         {
-            self.sidebar.put_cursor(Scope::Folder(dir.to_path_buf()));
+            self.put_cursor(Scope::Folder(dir.to_path_buf()));
         }
     }
 
     /// Opens or closes a sidebar folder with its arrow.
-    pub(crate) fn toggle_open_folder(&mut self, lib: &Library, dir: &Path) {
+    pub(crate) fn toggle_folder(&mut self, lib: &Library, dir: &Path) {
         self.set_folder_open(lib, dir, !self.folder_open(lib, dir));
     }
-}
 
-impl crate::browser::Browser {
     /// Where the cursor is among `rows`.
     ///
     /// A folder sharing its subfolder's row is on that row. For a folder no
     /// longer listed (one above it was closed) it is the nearest folder above
     /// it that is.
-    fn side_cursor_at(&self, lib: &Library, rows: &[SideRow]) -> usize {
-        let Some(cursor) = &self.sidebar.cursor else { return 0 };
+    fn cursor_at(&self, lib: &Library, rows: &[SideRow]) -> usize {
+        let Some(cursor) = &self.cursor else { return 0 };
         if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
             return k;
         }
@@ -234,6 +216,40 @@ impl crate::browser::Browser {
             .filter(|(_, r)| matches!(&r.scope, Scope::Folder(d) if p.starts_with(d)))
             .max_by_key(|(_, r)| r.depth)
             .map_or(0, |(k, _)| k)
+    }
+
+    /// Whether the sidebar is there if it has room, and how wide.
+    pub(crate) fn look(&self) -> (bool, f32) {
+        (self.visible, self.width)
+    }
+
+    pub(crate) fn toggle_by_key(&mut self) {
+        self.toggle();
+        self.give_keys_back();
+    }
+
+    /// Whether the keys go to the sidebar.
+    pub(crate) fn has_keys(&self) -> bool {
+        self.cursor.is_some() && self.is_drawn()
+    }
+
+    /// Opens the sidebar folders between `dir` and its source, so `dir` is
+    /// listed.
+    pub(crate) fn reveal_folder(&mut self, lib: &Library, dir: &Path) {
+        let Some(si) = lib.source_of(dir) else { return };
+        self.reveal(dir, &lib.sources()[si].path);
+    }
+}
+
+impl crate::browser::Browser {
+    /// How many files are hidden, for the row at the foot of the sidebar. None
+    /// when it has none and does not list them.
+    pub(crate) fn side_hidden_files(&self, lib: &Library) -> Option<usize> {
+        let n = match &self.narrowed {
+            Some(n) => n.lists.hidden,
+            None => lib.list_counts(self.listing.kind).hidden,
+        };
+        (n > 0 || self.listing.scope == Scope::Hidden).then_some(n)
     }
 }
 
@@ -259,7 +275,7 @@ impl Rosier {
         let all = lib.count_in_sources(self.browser.listing.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
-        let boards = if self.base.saver.private() { 0 } else { self.boards.count() };
+        let boards = if self.base.saver.private() { 0 } else { self.boards.shelf.count() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
@@ -284,7 +300,7 @@ impl Rosier {
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
         for (si, src) in self.base.lib.sources().iter().enumerate() {
-            let folders = self.browser.tree_rows(&self.base.lib, si);
+            let folders = self.browser.sidebar.tree_rows(&self.base.lib, si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
@@ -310,7 +326,7 @@ impl Rosier {
     pub(crate) fn toggle_side_focus(&mut self) {
         self.browser.sidebar.cursor = match self.browser.sidebar.cursor {
             Some(_) => None,
-            None if self.browser.sidebar_drawn() => Some(self.browser.listing.scope.clone()),
+            None if self.browser.sidebar.is_drawn() => Some(self.browser.listing.scope.clone()),
             None => None,
         };
         self.settle_side_cursor();
@@ -324,7 +340,7 @@ impl Rosier {
         if self.browser.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {
-                let at = self.browser.side_cursor_at(&self.base.lib, &rows);
+                let at = self.browser.sidebar.cursor_at(&self.base.lib, &rows);
                 self.browser.sidebar.put_cursor(rows[at].scope.clone());
             }
         }
@@ -337,7 +353,7 @@ impl Rosier {
         if rows.is_empty() {
             return false;
         }
-        let at = self.browser.side_cursor_at(&self.base.lib, &rows);
+        let at = self.browser.sidebar.cursor_at(&self.base.lib, &rows);
         let row = &rows[at];
         let to = match key {
             "up" => at.saturating_sub(1),
@@ -346,7 +362,7 @@ impl Rosier {
             "end" => rows.len() - 1,
             "right" if row.has_subfolders && !row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.browser.set_folder_open(&self.base.lib, &p.clone(), true);
+                    self.browser.sidebar.set_folder_open(&self.base.lib, &p.clone(), true);
                 }
                 at
             }
@@ -354,7 +370,7 @@ impl Rosier {
             "right" => at,
             "left" if row.has_subfolders && row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.browser.set_folder_open(&self.base.lib, &p.clone(), false);
+                    self.browser.sidebar.set_folder_open(&self.base.lib, &p.clone(), false);
                 }
                 at
             }

@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
-use crate::library::{KindFilter, Library, Orientation};
+use crate::library::{KindFilter, Library, ListOf, Orientation};
 use crate::saved::Search;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon, identified};
@@ -33,11 +33,11 @@ fn says(s: &Search) -> String {
     parts.collect::<Vec<_>>().join("  ·  ")
 }
 
-impl crate::browser::Browser {
+impl crate::browser::saved::SearchBox {
     /// The list, or the box a name is written in. None while there is nothing to show.
-    pub(crate) fn searches_kept(&self, lib: &Library, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        let offered = if self.keeping.open { self.searches_offered(lib, cx) } else { Vec::new() };
-        let inside = match &self.keeping.writing {
+    pub(crate) fn list(&self, lib: &Library, listing: &ListOf, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        let offered = if self.open { self.offered(lib, listing, cx) } else { Vec::new() };
+        let inside = match &self.writing {
             // The name of one in the list is written in its place.
             Some((from, input)) if !offered.iter().any(|s| Some(&s.name) == from.as_ref()) => {
                 div().child(input.clone()).into_any_element()
@@ -46,13 +46,12 @@ impl crate::browser::Browser {
                 if offered.is_empty() {
                     return None;
                 }
-                let rows: Vec<AnyElement> =
-                    offered.iter().enumerate().map(|(k, s)| self.search_row(k, s, cx)).collect();
+                let rows: Vec<AnyElement> = offered.iter().enumerate().map(|(k, s)| self.row(k, s, cx)).collect();
                 div()
                     .id("kept-rows")
                     .max_h(px(ROWS * ROW_H + ROW_H / 2.0))
                     .overflow_y_scroll()
-                    .track_scroll(&self.keeping.scroll)
+                    .track_scroll(&self.scroll)
                     .flex()
                     .flex_col()
                     .children(rows)
@@ -68,11 +67,11 @@ impl crate::browser::Browser {
             .p_1()
             .text_sm()
             .keeps_presses()
-            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.browser.keeping.pressed = true))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.browser.search.pressed = true))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // A name half written is kept, as a tag's is.
                 this.finish_search_name(true, cx);
-                this.browser.keeping.close();
+                this.browser.search.close();
                 cx.notify();
             }))
             .child(inside);
@@ -80,11 +79,11 @@ impl crate::browser::Browser {
         Some(div().absolute().left_0().top(px(31.0)).child(gpui::deferred(placed)).into_any_element())
     }
 
-    fn search_row(&self, k: usize, s: &Search, cx: &mut Context<Rosier>) -> AnyElement {
-        if let Some((_, input)) = self.keeping.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name)) {
+    fn row(&self, k: usize, s: &Search, cx: &mut Context<Rosier>) -> AnyElement {
+        if let Some((_, input)) = self.writing.as_ref().filter(|(from, _)| from.as_ref() == Some(&s.name)) {
             return div().flex_none().p_1().child(input.clone()).into_any_element();
         }
-        let (keyed, sure) = (self.keeping.cursor == Some(k), self.keeping.sure.as_ref() == Some(&s.name));
+        let (keyed, sure) = (self.cursor == Some(k), self.sure.as_ref() == Some(&s.name));
         let [run, rename, delete] = [s.name.clone(), s.name.clone(), s.name.clone()];
         let end = if sure {
             identified(SharedString::from(format!("kept-sure-{k}")))
@@ -132,7 +131,7 @@ impl crate::browser::Browser {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
-                    this.browser.name_search(&mut this.base, Some(rename.clone()), window, cx);
+                    this.browser.search.write_name(&mut this.base, Some(rename.clone()), window, cx);
                 }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.run_search(&run, window, cx)))

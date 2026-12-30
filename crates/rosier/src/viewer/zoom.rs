@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gpui::Context;
 
 use super::decode::decode_pages_zoomed;
+use super::work::run_for;
 use super::{page_long, view_long};
 use crate::app::Rosier;
 use crate::pane::Fit;
@@ -18,7 +19,7 @@ impl crate::viewer::Viewer {
     /// spread, as it is fitted and zoomed.
     fn long_drawn(&self, lib: &Library, ix: usize) -> u32 {
         let p = &self.panes[ix];
-        let pages = self.book_view(lib, ix).map(|(pages, _)| pages.len());
+        let pages = self.panes[ix].pages(lib).view().map(|(pages, _)| pages.len());
         let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
         let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
             let (.., w, h) = p.base(p.full.0 as f32, p.full.1 as f32);
@@ -59,10 +60,10 @@ impl crate::viewer::Viewer {
         crate::optrace::sharpen_started(&mut self.panes[ix]);
         let entry = lib.entries()[i].clone();
         // In book view the pages on screen are decoded again, side by side.
-        let pages = self.book_view(lib, ix);
-        let crop = self.crops(lib, ix);
-        self.run_for_pane(
-            ix,
+        let pages = self.panes[ix].pages(lib).view();
+        let crop = self.books.crops(lib, &self.panes[ix]);
+        run_for(
+            &self.panes[ix],
             cx,
             async move {
                 match pages {
@@ -104,7 +105,7 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) {
         // A column of pages does not zoom.
-        if self.strip_at(&base.lib, ix).is_some() {
+        if self.panes.pages(&base.lib, ix).and_then(|p| p.column().at()).is_some() {
             return;
         }
         if let Some(need) = self.panes[ix].zoom_by(factor, at) {
@@ -139,8 +140,8 @@ impl crate::viewer::Viewer {
                     let long = crate::pane::full_res_long(pane.full);
                     let gate = base.gate_once("full_res");
                     let read_from = e.clone();
-                    self.run_for_pane(
-                        ix,
+                    run_for(
+                        &self.panes[ix],
                         cx,
                         gate.hold(async move { rosier_media::picture::decode_image(&e, long).map(|d| d.image) }),
                         move |this, ix, res, cx| {
@@ -196,7 +197,7 @@ impl crate::viewer::Viewer {
         let gate = base.gate_once("detail");
         let Some(read_from) = base.lib.entries().get(entry).cloned() else { return };
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
-        self.run_for_pane(ix, cx, cut, move |this, ix, res, cx| {
+        run_for(&self.panes[ix], cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
             let entry = this.base.lib.unchanged(&read_from);
             let p = &mut this.viewer.panes[ix];
@@ -228,7 +229,7 @@ impl crate::viewer::Viewer {
         ix: usize,
         cx: &mut Context<Rosier>,
     ) -> bool {
-        if self.strip_at(&base.lib, ix).is_some() {
+        if self.panes.pages(&base.lib, ix).and_then(|p| p.column().at()).is_some() {
             self.fill_strip(base, ix, cx);
             return false;
         }

@@ -39,6 +39,15 @@ pub(crate) struct RecentRow {
     pub(crate) fans: HashMap<PathBuf, Fan>,
 }
 
+/// The folders and books opened last, as an empty pane offers them.
+#[derive(Default)]
+pub(crate) struct Recent {
+    /// The row, while an empty pane shows it.
+    pub(super) row: Option<RecentRow>,
+    /// When a click opened an item of the row, until the next click.
+    pub(super) clicked: Option<Instant>,
+}
+
 /// A folder's fan as drawn last: from which thumbnails, how high its cards
 /// are in pixels and whether they have the white edge.
 pub(crate) struct Fan {
@@ -74,18 +83,37 @@ impl RecentRow {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// Forgets what was opened in `dir`, which went from the library.
     pub(crate) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.forget_opened_under(dir, crate::app::now_ms());
+        self.lib.kept.forget_opened_under(dir, crate::app::now_ms());
     }
 }
 
-impl crate::viewer::Viewer {
+impl Recent {
     /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(crate) fn recent_flips(&self, base: &Base, i: EntryIx) -> bool {
+    pub(crate) fn flips(&self, base: &Base, i: EntryIx) -> bool {
         base.screen == Screen::Split
-            && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
+            && self.row.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| base.lib.path(i) == Some(p))
+    }
+
+    /// Shows `row` in the empty pane.
+    pub(crate) fn show(&mut self, row: RecentRow) {
+        self.row = Some(row);
+    }
+
+    pub(crate) fn forget_click(&mut self) {
+        self.clicked = None;
+    }
+
+    /// How many files and books the row in an empty pane has.
+    pub(crate) fn len(&self) -> usize {
+        self.row.as_ref().map_or(0, |row| row.items.len())
+    }
+
+    /// Whether a book flips in the row of those opened last.
+    pub(crate) fn flipping(&self) -> bool {
+        self.row.as_ref().is_some_and(RecentRow::flipping)
     }
 }
 
@@ -108,7 +136,7 @@ impl Rosier {
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let marked = self.base.lib.forget_opened(path, crate::app::now_ms());
         self.marked(marked);
-        if let Some(row) = &mut self.viewer.recent {
+        if let Some(row) = &mut self.viewer.recent.row {
             row.opened.retain(|p| p != path);
             row.items.retain(|p| p != path);
             row.chosen = None;
@@ -121,14 +149,14 @@ impl Rosier {
     /// there, or a new one that starts at the item opened last. False when
     /// there is nothing to show.
     pub(crate) fn ready_recent(&mut self, ix: usize, w: f32, cx: &mut Context<Self>) -> bool {
-        if self.viewer.recent.as_ref().is_some_and(|row| row.ix != ix) {
+        if self.viewer.recent.row.as_ref().is_some_and(|row| row.ix != ix) {
             self.close_recent(cx);
         }
-        let mut row = self.viewer.recent.take().unwrap_or_else(|| {
+        let mut row = self.viewer.recent.row.take().unwrap_or_else(|| {
             let now = Instant::now();
             RecentRow {
                 ix,
-                opened: self.base.lib.recent().map(Path::to_path_buf).collect(),
+                opened: self.base.lib.kept.recent().map(Path::to_path_buf).collect(),
                 items: Vec::new(),
                 track: Track::default(),
                 scroll: 0.0,
@@ -152,16 +180,16 @@ impl Rosier {
         if let Some(k) = row.chosen.filter(|_| was != row.track) {
             row.scroll = row.track.showing(k, row.scroll);
         }
-        self.viewer.show_recent(row);
+        self.viewer.recent.show(row);
         true
     }
 
     /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
         self.shell.menus.close_recent_menu();
-        let Some(row) = self.viewer.recent.take() else { return };
+        let Some(row) = self.viewer.recent.row.take() else { return };
         if row.flips.is_some() {
-            self.hover_tile(None, (0, 0), cx);
+            self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
         }
         drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
     }
@@ -171,7 +199,7 @@ impl Rosier {
     /// `moved` says the pointer itself moved there, and not the row under it.
     /// Only then does it rest on an end.
     pub(crate) fn point_recent(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.viewer.recent else { return };
+        let Some(row) = &mut self.viewer.recent.row else { return };
         row.x = x;
         if moved {
             row.chosen = None;
@@ -187,23 +215,23 @@ impl Rosier {
 
     /// Flips the pages of the book under the pointer, and of no other.
     fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &self.viewer.recent else { return };
+        let Some(row) = &self.viewer.recent.row else { return };
         let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.base.lib.find(p)?, p.clone())));
         let book = book.filter(|&(i, _)| self.base.lib.entries()[i].kind == Kind::Book);
         if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
             return;
         }
         let i = book.as_ref().map(|&(i, _)| i);
-        if let Some(row) = &mut self.viewer.recent {
+        if let Some(row) = &mut self.viewer.recent.row {
             row.flips = book.map(|(_, p)| p);
         }
-        self.hover_tile(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
+        self.browser.hover_tile(&mut self.base, i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
     }
 
     /// Slides the row while the pointer rests on one of its ends, as the
     /// filmstrip does, and stops where the list ends. True while it moves.
     pub(crate) fn tick_recent(&mut self, scale: f32, cx: &mut Context<Self>) -> bool {
-        let Some(row) = &mut self.viewer.recent else { return false };
+        let Some(row) = &mut self.viewer.recent.row else { return false };
         let (edge, since, last) = row.edge;
         if edge == 0 {
             return false;
@@ -213,12 +241,12 @@ impl Rosier {
         let by = slide_speed(now.duration_since(since).as_secs_f32()) * dt * PITCH;
         row.edge.2 = now;
         self.scroll_recent(f32::from(edge) * by, scale, cx);
-        self.viewer.recent.as_ref().is_some_and(RecentRow::sliding)
+        self.viewer.recent.row.as_ref().is_some_and(RecentRow::sliding)
     }
 
     /// Moves the row on by `by` layout pixels.
     pub(crate) fn scroll_recent(&mut self, by: f32, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.viewer.recent else { return };
+        let Some(row) = &mut self.viewer.recent.row else { return };
         row.scroll = (row.scroll + by).clamp(0.0, row.track.max);
         let x = row.x;
         self.point_recent(x, false, scale, cx);
@@ -227,7 +255,9 @@ impl Rosier {
     /// Handles a key of the row in the chosen pane. False for one it leaves
     /// alone.
     pub(crate) fn recent_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let Some(row) = self.viewer.recent.as_mut().filter(|row| row.ix == self.viewer.focused) else { return false };
+        let Some(row) = self.viewer.recent.row.as_mut().filter(|row| row.ix == self.viewer.panes.focused) else {
+            return false;
+        };
         let last = row.items.len() - 1;
         let to = match (key, row.marked()) {
             ("right" | "l", at) => at.map_or(0, |k| (k + 1).min(last)),
@@ -251,7 +281,7 @@ impl Rosier {
     /// Opens `path` from the row in its pane: a folder at its first file, a
     /// book where it was left. The next empty pane becomes the chosen one.
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let ix = self.viewer.recent.as_ref().map_or(self.viewer.focused, |row| row.ix);
+        let ix = self.viewer.recent.row.as_ref().map_or(self.viewer.panes.focused, |row| row.ix);
         let Some(&i) = self.base.lib.stand_for(path, 1).first() else { return };
         self.close_recent(cx);
         self.play_with_folder(ix, i, cx);

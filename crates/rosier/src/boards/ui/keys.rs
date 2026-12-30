@@ -29,7 +29,7 @@ impl BoardView {
         if self.drag.is_some() && key != "escape" {
             return;
         }
-        let looking = self.rosier.read(cx).boards.looking.is_some();
+        let looking = self.rosier.read(cx).boards.desk.looking.is_some();
         if self.help || self.menu || self.more {
             if matches!(key, "escape" | "?" | "/") {
                 (self.help, self.menu, self.more) = (false, false, false);
@@ -47,8 +47,8 @@ impl BoardView {
             "escape" => {
                 self.drag = None;
                 self.rosier.update(cx, |r, cx| {
-                    r.boards.board.drag_dropped();
-                    r.boards.picked.clear();
+                    r.boards.desk.board.drag_dropped();
+                    r.boards.desk.picked.clear();
                     cx.notify();
                 });
             }
@@ -57,13 +57,13 @@ impl BoardView {
             // What it would change is not on screen.
             _ if looking && ctrl => return,
             "v" if ctrl && !ev.is_held => self.paste(window, cx),
-            "z" if ctrl && m.shift => self.on_board(|b| b.board.redo(), cx),
-            "y" if ctrl => self.on_board(|b| b.board.redo(), cx),
-            "z" if ctrl => self.on_board(|b| b.board.undo(), cx),
+            "z" if ctrl && m.shift => self.on_board(|b| b.desk.board.redo(), cx),
+            "y" if ctrl => self.on_board(|b| b.desk.board.redo(), cx),
+            "z" if ctrl => self.on_board(|b| b.desk.board.undo(), cx),
             "a" if ctrl => self.rosier.update(cx, |r, cx| {
                 let b = &mut r.boards;
-                let seen = |i: &&Arc<Item>| i.source.is_some() || !b.notes_hidden;
-                b.picked = b.board.items().iter().filter(seen).map(|i| i.id).collect();
+                let seen = |i: &&Arc<Item>| i.source.is_some() || !b.desk.notes_hidden;
+                b.desk.picked = b.desk.board.items().iter().filter(seen).map(|i| i.id).collect();
                 cx.notify();
             }),
             _ if ctrl || m.alt || ev.is_held => return,
@@ -73,7 +73,7 @@ impl BoardView {
             // Beside the library it would keep all of rosier above the others.
             "t" if !self.docked => self.pin(window, cx),
             "0" if !looking => self.show_all(window, cx),
-            "n" if m.shift => self.rosier.update(cx, |r, cx| r.boards.toggle_notes(cx)),
+            "n" if m.shift => self.rosier.update(cx, |r, cx| r.boards.desk.toggle_notes(cx)),
             "n" if !looking => self.note(window, cx),
             "delete" | "backspace" if !looking => self.take_off(cx),
             "p" if !looking => self.open_in_panes(cx),
@@ -84,7 +84,7 @@ impl BoardView {
             "b" if !looking => self.toggle_gray(cx),
             "tab" if !looking => self.pick_next(!m.shift, cx),
             "enter" if !looking => {
-                let picked = self.rosier.read(cx).boards.picked_pictures();
+                let picked = self.rosier.read(cx).boards.desk.picked_pictures();
                 if let [id] = picked[..] {
                     self.look_at(Some(id), cx);
                 }
@@ -105,13 +105,13 @@ impl BoardView {
         let ((w, h), (x, y)) = (self.plane(window), self.pointer);
         let over = (0.0..w).contains(&x) && (0.0..h).contains(&y);
         let at = over.then(|| self.view(cx).on_board((x, y)));
-        self.rosier.update(cx, |r, cx| r.paste_on_board(at, cx));
+        self.rosier.update(cx, |r, cx| r.boards.paste(&mut r.base, at, cx));
     }
 
     /// Plays or pauses the videos picked, or the one looked at (Space).
     pub(super) fn play_picked(&mut self, cx: &mut Context<Self>) {
         let b = &self.rosier.read(cx).boards;
-        let ids = b.looking.map_or_else(|| b.picked_pictures(), |id| vec![id]);
+        let ids = b.desk.looking.map_or_else(|| b.desk.picked_pictures(), |id| vec![id]);
         self.rosier.update(cx, |r, cx| {
             for id in ids.into_iter().filter(|id| r.boards.plays_on_board(&r.base, *id)).collect::<Vec<_>>() {
                 r.boards.play_on_board(&mut r.base, id, cx);
@@ -123,16 +123,16 @@ impl BoardView {
     /// view.
     fn pick_next(&mut self, forward: bool, cx: &mut Context<Self>) {
         self.rosier.update(cx, |r, cx| {
-            let all = r.boards.board.as_added();
-            let last = r.boards.picked_pictures().last().and_then(|id| all.iter().position(|k| k == id));
+            let all = r.boards.desk.board.as_added();
+            let last = r.boards.desk.picked_pictures().last().and_then(|id| all.iter().position(|k| k == id));
             let next = match last {
                 Some(at) if forward => (at + 1) % all.len(),
                 Some(at) => (at + all.len() - 1) % all.len(),
                 None => 0,
             };
             if let Some(&id) = all.get(next) {
-                r.boards.picked = HashSet::from([id]);
-                r.boards.show = Some(HashSet::from([id]));
+                r.boards.desk.picked = HashSet::from([id]);
+                r.boards.desk.show = Some(HashSet::from([id]));
                 cx.notify();
             }
         });
@@ -148,7 +148,7 @@ impl BoardView {
                 if let Ok(Ok(Some(paths))) = picked
                     && let Some(path) = paths.first()
                 {
-                    r.board_file_found(of, path, cx);
+                    r.boards.file_found(&mut r.base, of, path, cx);
                 }
             });
         });

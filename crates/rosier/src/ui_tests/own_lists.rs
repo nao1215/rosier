@@ -49,7 +49,7 @@ fn open(h: &mut Harness, ix: usize, scope: Scope, i: EntryIx) {
         r.set_scope(scope, cx);
         r.open(i, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes()[ix].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[ix].on_screen().then_some(())).is_some());
 }
 
 fn sort(h: &mut Harness, by: SortBy) {
@@ -71,7 +71,7 @@ fn favor(h: &mut Harness, files: &[EntryIx]) {
 }
 
 fn list(h: &mut Harness, ix: usize) -> Vec<String> {
-    names(h, |r| r.viewer.panes()[ix].items.clone())
+    names(h, |r| r.viewer.panes[ix].items.clone())
 }
 
 #[gpui::test]
@@ -133,7 +133,7 @@ fn a_raw_file_that_was_searched_for_is_back_after_a_restart(cx: &mut TestAppCont
     h.settle();
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| r.viewer.panes()[0].current()).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].current()).is_some());
     assert_eq!(list(&mut h, 0), ["a.CR2"]);
 }
 
@@ -253,10 +253,10 @@ fn a_new_photo_is_where_its_date_puts_it(cx: &mut TestAppContext) {
     let new = dir.join("b.jpg");
     std::fs::write(&new, rosier_media::camera::tests::jpeg_taken_at("2023:01:01 10:00:00")).unwrap();
     scan(&mut h);
-    let known = |r: &Rosier| r.base.lib.taken(r.base.lib.entries()[r.base.lib.find(&new)?].id);
+    let known = |r: &Rosier| r.base.lib.learned.taken(r.base.lib.entries()[r.base.lib.find(&new)?].id);
     assert!(h.wait_for(known).is_some());
     h.settle();
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["a.jpg", "b.jpg", "c.jpg"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.jpg", "b.jpg", "c.jpg"]);
     assert_eq!(list(&mut h, 0), ["a.jpg", "b.jpg", "c.jpg"]);
 }
 
@@ -270,7 +270,7 @@ fn a_picture_made_with_a_word_searched_away_leaves_the_pane(cx: &mut TestAppCont
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.toggle_search_prompts(cx));
     assert_eq!(found(&mut h, ".png -fox"), ["a.png", "c.png"]);
-    h.update(|r, cx| r.open(r.browser.shown()[0], cx));
+    h.update(|r, cx| r.open(r.browser.tiles.shown()[0], cx));
     prompted(&src.join("b.png"), "a fox");
     prompted(&src.join("d.png"), "a whale");
     scan(&mut h);
@@ -301,9 +301,9 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
         r.open(fox, cx);
         r.go_browse(None, cx);
         r.set_scope(Scope::All, cx);
-        r.browser.read_prompts(&mut r.base, cx);
+        r.base.read_prompts(r.browser.listing(), cx);
     });
-    assert!(h.wait_for(|r| (r.viewer.panes()[0].items.len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 2).then_some(())).is_some());
     assert_eq!(list(&mut h, 0), ["b.png", "fox.png"]);
 }
 
@@ -312,10 +312,10 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
 fn a_search_that_finds_the_same_is_kept_as_typed(cx: &mut TestAppContext) {
     let (mut h, _) = library(cx, &["a.jpg", "b.jpg"]);
     for text in ["seed:123", "seed123"] {
-        h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text(text, cx)));
+        h.update(|r, cx| r.browser.search.input().update(cx, |s, cx| s.set_text(text, cx)));
         h.settle();
     }
-    assert_eq!(h.read(|r| r.browser.query().typed().to_owned()), "seed123");
+    assert_eq!(h.read(|r| r.browser.listing().query.typed().to_owned()), "seed123");
 }
 
 /// A file goes back behind the one it was behind, also after the dates that came in moved that.
@@ -332,8 +332,8 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
     assert_eq!(list(&mut h, 0), ["c.jpg", "a.jpg"]);
     h.update(|r, cx| {
         let id = r.base.lib.entries()[first].id;
-        let late = r.base.lib.taken(id).unwrap() + 9 * 86_400;
-        r.base.lib.learn_taken(id, late);
+        let late = r.base.lib.learned.taken(id).unwrap() + 9 * 86_400;
+        r.base.lib.learned.learn_taken(id, late);
         r.reshow();
         r.order_panes(|_| true, cx);
         r.unhide_last(cx);

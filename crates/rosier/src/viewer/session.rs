@@ -1,17 +1,20 @@
 //! What the panes show, as the next start of rosier puts it back.
 
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
 use gpui::Context;
 
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{ListOf, Scope};
-use crate::pane::PaneSource;
+use crate::pane::{Pane, PaneSource};
 use crate::session::{KeptList, PaneState, Session};
 
-impl super::Viewer {
+impl crate::viewer::panes::Panes {
     /// Has the videos note no place until they moved on from where they are, if `on`.
     pub(crate) fn quiet_places(&mut self, on: bool) {
-        for p in &mut self.panes {
+        for p in &mut self.list {
             if on {
                 p.quiet_here();
             } else {
@@ -19,22 +22,54 @@ impl super::Viewer {
             }
         }
     }
+}
+
+/// What is known of the panes of the last session until they are back.
+#[derive(Default)]
+pub(crate) struct CameBack {
+    /// What each pane showed, by its place, before a file only looked at.
+    pub(super) before: HashMap<usize, PaneState>,
+    /// The places of the panes that stayed empty as rosier started with a file
+    /// to open, which are saved with what they showed the last time.
+    pub(super) not_back: HashSet<usize>,
+    /// The files the last session's panes came back on, by their places. One that is gone may
+    /// have been renamed since, which the first read of its folder tells.
+    pub(super) files: HashMap<usize, PathBuf>,
+}
+
+impl CameBack {
+    /// Has `now` keep what the panes that `looked` at a file only showed before that. Returns the
+    /// panes it did so for.
+    fn keep(&mut self, panes: &[Pane], looked: &[bool], now: &mut Session) -> Vec<bool> {
+        self.not_back.retain(|place| !panes.iter().any(|p| p.place == *place && p.source.is_some()));
+        let kept: Vec<bool> = panes.iter().zip(looked).map(|(p, l)| *l || self.not_back.contains(&p.place)).collect();
+        for (ix, p) in panes.iter().enumerate() {
+            if kept[ix] {
+                now.panes[ix] = self.before.get(&p.place).cloned();
+            } else if let Some(state) = now.panes[ix].clone() {
+                self.before.insert(p.place, state);
+            } else {
+                self.before.remove(&p.place);
+            }
+        }
+        kept
+    }
 
     /// Forgets which files the panes came back on, once every folder was read again.
-    pub(crate) fn is_as_on_disk(&mut self) {
-        self.came_back_on.clear();
+    pub(crate) fn forget_files(&mut self) {
+        self.files.clear();
     }
 
     /// Notes that no pane of the last session comes back, as files given open in their place.
-    pub(crate) fn none_come_back(&mut self) {
-        self.not_back = self.panes_before.keys().copied().collect();
+    pub(crate) fn none_does(&mut self) {
+        self.not_back = self.before.keys().copied().collect();
     }
 }
 
-impl crate::viewer::Viewer {
+impl crate::viewer::panes::Panes {
     /// What each pane shows, for the next start.
-    pub(crate) fn panes_to_keep(&self, base: &Base) -> Vec<Option<PaneState>> {
-        self.panes
+    pub(crate) fn to_keep(&self, base: &Base) -> Vec<Option<PaneState>> {
+        self.list
             .iter()
             .map(|p| {
                 // Nor a file only looked at, so the next start has no trace of it.
@@ -75,7 +110,7 @@ impl Rosier {
         let before = looked.contains(&true).then(|| self.base.saver.last_session(self.session()));
         match before {
             // Started with a file from outside, with fewer panes than before.
-            Some(before) if !self.viewer.split_chosen && before.split != self.viewer.panes.len() => {
+            Some(before) if !self.viewer.panes.split_chosen && before.split != self.viewer.panes.len() => {
                 now.in_player = before.in_player;
                 now.split = before.split;
                 now.split_side = before.split_side;
@@ -83,25 +118,7 @@ impl Rosier {
                 now.panes = before.panes;
             }
             before => {
-                self.viewer
-                    .not_back
-                    .retain(|place| !self.viewer.panes.iter().any(|p| p.place == *place && p.source.is_some()));
-                let kept: Vec<bool> = self
-                    .viewer
-                    .panes
-                    .iter()
-                    .zip(&looked)
-                    .map(|(p, l)| *l || self.viewer.not_back.contains(&p.place))
-                    .collect();
-                for (ix, p) in self.viewer.panes.iter().enumerate() {
-                    if kept[ix] {
-                        now.panes[ix] = self.viewer.panes_before.get(&p.place).cloned();
-                    } else if let Some(state) = now.panes[ix].clone() {
-                        self.viewer.panes_before.insert(p.place, state);
-                    } else {
-                        self.viewer.panes_before.remove(&p.place);
-                    }
-                }
+                let kept = self.viewer.came_back.keep(&self.viewer.panes, &looked, now);
                 if let Some(before) = before {
                     let others = now.panes.iter().zip(&kept).any(|(state, kept)| state.is_some() && !kept);
                     now.in_player = if others { now.in_player } else { before.in_player };
@@ -114,14 +131,14 @@ impl Rosier {
     /// file it showed if that file is still there.
     pub(crate) fn restore_panes(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.base.ingest.take_last_session() else { return };
-        if let Scope::Folder(p) = self.browser.scope()
+        if let Scope::Folder(p) = &self.browser.listing().scope
             && !self.base.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
             self.recompute_shown();
         }
-        if let Scope::Folder(dir) = self.browser.scope().clone() {
-            self.browser.reveal_folder(&self.base.lib, &dir);
+        if let Scope::Folder(dir) = self.browser.listing().scope.clone() {
+            self.browser.sidebar.reveal_folder(&self.base.lib, &dir);
         }
         // Back in the viewer only if a file it showed is still there: one
         // moved or deleted meanwhile (often a picture opened from a file
@@ -143,12 +160,12 @@ impl Rosier {
             let at = |items: &[EntryIx]| {
                 file.and_then(|i| {
                     let jpeg = || self.base.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
-                    place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tile_of(i)))
+                    place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tiles.tile_of(i)))
                 })
             };
             // Its own list, whatever the library shows. A session of an older version has the
             // library's, but for the favorites with something else there.
-            let shown = self.browser.list_shown().clone();
+            let shown = self.browser.listing().clone();
             let of_it = (state.source == PaneSource::Favorites) == (shown.scope == Scope::Favorites);
             let prompts = self.base.settings.search_prompts;
             let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));
@@ -184,7 +201,7 @@ impl Rosier {
             // on launch is a surprise.
             pane.open_paused(true);
             if let Some(file) = state.file {
-                self.viewer.came_back_on.insert(self.viewer.panes[ix].place, file);
+                self.viewer.came_back.files.insert(self.viewer.panes[ix].place, file);
             }
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {

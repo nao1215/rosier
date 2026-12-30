@@ -1,6 +1,8 @@
 //! The filmstrip over a picture: geometry, rendering and pointer-driven scrolling.
 
+use super::menus::page_menu_el;
 use crate::library::Library;
+use crate::viewer::Viewer;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -272,7 +274,7 @@ impl Default for Strip {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// What pane `ix`'s filmstrip shows. None when it has none, as for a video,
     /// a book still opening or a single picture.
     pub(crate) fn reel(&self, lib: &Library, ix: usize) -> Option<Reel> {
@@ -294,17 +296,18 @@ impl crate::viewer::Viewer {
             n,
             at: place(at),
             on_screen: Vec::new(),
-            rtl: self.reads_rtl(lib, ix),
+            rtl: self.panes.pages(lib, ix).is_some_and(|p| p.reads_rtl()),
             book: p.book.as_ref().map(|b| (b.entry, b.all_pages().clone())),
         };
-        let on_screen = paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.alone(lib, ix)));
+        let on_screen =
+            paired.map_or_else(|| vec![at], |l| l.shown_pages(at, shown, &self.panes[ix].pages(lib).alone()));
         reel.on_screen = on_screen.into_iter().map(|k| reel.flip(place(k))).collect();
         reel.at = reel.flip(reel.at);
         Some(reel)
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
     /// picture stays, and 0 otherwise.
     fn strip_shift(&self, lib: &Library, ix: usize) -> f32 {
@@ -336,7 +339,7 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// `place` with a page of the book `book` in it, which goes there at a click.
     fn strip_page(
         &self,
@@ -355,7 +358,7 @@ impl crate::viewer::Viewer {
         let own = self.panes[ix].book.as_ref().map_or(k, |b| b.own_of_all(k));
         // As the counter says it, where the halves of a wide page are two.
         let number = k + 1;
-        let skipped = self.skips(&base.lib, ix, own);
+        let skipped = self.panes[ix].pages(&base.lib).skips(own);
         let pages = pages.clone();
         place
             .items_end()
@@ -421,7 +424,7 @@ impl crate::viewer::Viewer {
                 gpui::MouseButton::Right,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
                     this.shell.menus.open_pane_menu(ix, PaneMenu::Page);
-                    this.viewer.menu_page = (own, f32::from(ev.position.x) - origin_x);
+                    this.viewer.books.menu_page = (own, f32::from(ev.position.x) - origin_x);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -623,16 +626,16 @@ impl Rosier {
             )
             .children(self.shell.menus.menu_of(ix, PaneMenu::Page).then(|| {
                 // Above the page as large as it gets.
-                let left = self.viewer.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
+                let left = self.viewer.books.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
                 let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));
-                let menu = self.page_menu_el(ix, cx).left(px(left)).bottom(z(height) + px(6.0));
+                let menu = page_menu_el(&self.viewer, &self.base, ix, cx).left(px(left)).bottom(z(height) + px(6.0));
                 gpui::deferred(menu)
             }));
         Some(strip.into_any_element())
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
     /// or 1), or on neither (0).
     fn rest_on_strip_edge(&mut self, edge: i8) {

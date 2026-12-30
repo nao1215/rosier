@@ -18,65 +18,30 @@ fn book_last(l: rosier_media::book::Layout, n: usize, alone: &dyn Fn(usize) -> b
     l.view_start_in(n.saturating_sub(1), alone)
 }
 
-impl super::Viewer {
+impl crate::viewer::panes::Panes {
     /// Has no pane note its place in file `i` until it moved on from there, as the file is on
     /// Continue watching no more. Returns where a book was.
     pub(crate) fn leaves_continue(&mut self, lib: &Library, i: EntryIx) -> Option<f64> {
-        for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
+        for p in self.list.iter_mut().filter(|p| p.current() == Some(i)) {
             p.quiet_here();
         }
-        let book = self.panes.iter().position(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
-        let at = book.map(|ix| self.stands_at(lib, ix));
+        let book = self.list.iter().position(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
+        let at = book.map(|ix| self.list[ix].pages(lib).stands_at());
         for aside in self.set_aside.values_mut() {
             aside.dropped(i);
         }
         at
     }
 
-    /// Where pane `ix` is in its book, to tell whether it moved on. The end of a column is
-    /// further than the top of a last page that reaches below the pane.
-    fn stands_at(&self, lib: &Library, ix: usize) -> f64 {
-        let p = &self.panes[ix];
-        let end = p.layout.is_some_and(|l| l.vertical) && self.strip_at_end(lib, ix);
-        p.book_at() + if end { 0.5 } else { 0.0 }
-    }
-
     /// Has the panes with file `i` not mark it finished again until another part of it is seen.
     pub(crate) fn end_of_file_was_seen(&mut self, i: EntryIx) {
-        for p in self.panes.iter_mut().filter(|p| p.is_of(i)) {
+        for p in self.list.iter_mut().filter(|p| p.is_of(i)) {
             p.end_was_seen();
         }
     }
 }
 
-impl crate::viewer::Viewer {
-    /// Whether the last pages of the book in pane `ix`, which it is at, are on
-    /// screen, all of them. One that cannot be read is not.
-    pub(crate) fn last_page_shows(&self, lib: &Library, ix: usize) -> bool {
-        let p = &self.panes[ix];
-        if p.layout.is_some_and(|l| l.vertical) {
-            let last = p.book.as_ref().and_then(|b| {
-                let page = b.own_pages().get(b.own_page(b.len().checked_sub(1)?))?;
-                Some(lib.path(b.entry)?.join(page))
-            });
-            return last.is_some_and(|last| p.column.pages.iter().any(|s| s.path == last));
-        }
-        p.on_screen() && p.error.is_none() && !p.page_missing
-    }
-
-    /// The file that stars and favorites given in pane `ix` go to, which is the
-    /// one on screen.
-    ///
-    /// None while the item stepped to has not shown yet. A key pressed then
-    /// would mark a file not seen.
-    pub(crate) fn mark_target(&self, lib: &Library, ix: usize) -> Option<EntryIx> {
-        // Of a pair whose first picture cannot be read, only the other shows.
-        let seen = |p: &&crate::pane::Pane| p.book.is_some() || !p.first_missing;
-        self.mark_ready(lib, ix).then(|| self.panes.get(ix).filter(seen)?.current()).flatten()
-    }
-}
-
-impl crate::viewer::Viewer {
+impl crate::viewer::panes::Panes {
     /// Takes note of where each video is now, as the next tick would. For
     /// leaving the player, quitting or the save on the timer, which cannot wait
     /// for that tick.
@@ -85,7 +50,7 @@ impl crate::viewer::Viewer {
             return;
         }
         let now = now_secs();
-        for ix in 0..self.panes.len() {
+        for ix in 0..self.list.len() {
             self.note_video_place(base, ix, now);
         }
         self.note_book_pages(base, now);
@@ -93,7 +58,7 @@ impl crate::viewer::Viewer {
 
     /// Takes note of where the video in pane `ix` is now.
     pub(crate) fn note_video_place(&mut self, base: &mut crate::app::Base, ix: usize, now: i64) {
-        let Some(p) = self.panes.get_mut(ix).filter(|_| !base.saver.private()) else { return };
+        let Some(p) = self.list.get_mut(ix).filter(|_| !base.saver.private()) else { return };
         let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
         base.saver.note_video(&mut base.lib, p, (pos, dur), now);
     }
@@ -108,10 +73,10 @@ impl crate::viewer::Viewer {
             return false;
         }
         let mut noted = false;
-        for ix in 0..self.panes.len() {
-            let p = &self.panes[ix];
+        for ix in 0..self.list.len() {
+            let p = &self.list[ix];
             let (Some(book), Some(l)) = (&p.book, p.layout) else { continue };
-            if !p.resumed || p.opened_private || self.compared(&base.lib, ix).is_some() {
+            if !p.resumed || p.opened_private || self.pages(&base.lib, ix).and_then(|p| p.compared()).is_some() {
                 continue;
             }
             let (b, n, page) = (book.entry, book.len(), p.page);
@@ -123,21 +88,21 @@ impl crate::viewer::Viewer {
             // on the first half of a wide last page, the book's last page is
             // not read yet though it is the page shown.
             let read = if l.vertical {
-                self.strip_at_end(&base.lib, ix)
+                self.pages(&base.lib, ix).is_some_and(|p| p.column().at_end())
             } else {
-                page >= book_last(l, n, &self.alone(&base.lib, ix))
+                page >= book_last(l, n, &self.list[ix].pages(&base.lib).alone())
             };
-            let (at, n, stands) = (p.book_at(), p.orig_count(), self.stands_at(&base.lib, ix));
+            let (at, n, stands) = (p.book_at(), p.orig_count(), self.list[ix].pages(&base.lib).stands_at());
             if base.saver.still_dropped(base.lib.entries().get(b).map(|e| e.id), stands, 0.5) {
                 continue;
             }
-            let seen = self.panes[ix].stays_at_end(read);
+            let seen = self.list[ix].stays_at_end(read);
             // Stepped back into from the next book, or opened there, it was not read to here.
             if read && seen {
                 continue;
             }
-            let finished = read && self.last_page_shows(&base.lib, ix);
-            if self.panes[ix].noted_mut().page.replace((at, read, finished)) == Some((at, read, finished)) {
+            let finished = read && self.list[ix].pages(&base.lib).last_page_shows();
+            if self.list[ix].noted_mut().page.replace((at, read, finished)) == Some((at, read, finished)) {
                 continue;
             }
             if let Some((id, w)) = base.lib.record_in_book(b, at, n, read, finished, now) {
@@ -165,7 +130,7 @@ impl Rosier {
     pub(crate) fn panes_take_favorites(&mut self, joining: &[EntryIx], cx: &mut Context<Self>) {
         // Its list may be sorted by size, say, which goes before the order they were added in.
         let of_them = |p: &Pane| p.source == Some(PaneSource::Favorites);
-        for (key, aside) in self.viewer.set_aside.iter_mut().filter(|(_, a)| of_them(&a.pane)) {
+        for (key, aside) in self.viewer.panes.set_aside.iter_mut().filter(|(_, a)| of_them(&a.pane)) {
             let was = order_of(&aside.pane);
             for &i in joining {
                 if fits(&self.base.lib, &aside.pane, i) {
@@ -203,7 +168,7 @@ impl Rosier {
                 let way_back = pane.unshuffled.clone();
                 let random = way_back.as_ref().filter(|_| !pane.listed).map(|_| pane.items.clone());
                 let same = self.viewer.panes[ix].items.iter().map(|&i| (i, i)).collect();
-                let pair = self.viewer.pair_shown(&self.base.lib, ix);
+                let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
                 if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
                     self.viewer.panes[ix].forget_shown();
                     self.load_current(ix, cx);

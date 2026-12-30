@@ -14,10 +14,9 @@ pub(super) fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness 
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let n = files.len();
     assert!(
-        h.wait_for(
-            |r| (r.base.lib.entries().iter().filter(|e| r.base.lib.taken(e.id).is_some()).count() == n).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (r.base.lib.entries().iter().filter(|e| r.base.lib.learned.taken(e.id).is_some()).count() == n)
+            .then_some(()))
+            .is_some()
     );
     h.settle();
     h
@@ -41,17 +40,17 @@ const BURST: [(&str, &str); 6] = [
 fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     let mut h = taken(cx, &BURST);
     let tiles = ["DSC_1.jpg", "DSC_2.jpg", "DSC_5.jpg", "DSC_6.jpg"];
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), tiles);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), tiles);
     h.keys("home right enter");
-    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), BURST.map(|f| f.0));
-    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].current().into_iter().collect()), ["DSC_2.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), BURST.map(|f| f.0));
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_2.jpg"]);
     // Left on its last photo, the library has its tile selected.
     h.keys("right right");
-    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].current().into_iter().collect()), ["DSC_4.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_4.jpg"]);
     h.keys("escape");
     assert_eq!(h.selected_name(), "DSC_2.jpg");
     // The eye on the tile hides them all, and shows them all again.
-    let tile = h.read(|r| r.browser.selected().unwrap());
+    let tile = h.read(|r| r.browser.tiles.selected().unwrap());
     for hidden in [3, 0] {
         h.update(|r, cx| r.toggle_tile_hidden(tile, cx));
         assert_eq!(h.read(|r| (0..6).filter(|&i| r.base.lib.is_hidden(nr(i))).count()), hidden);
@@ -60,14 +59,14 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
         r.base.settings.stack_bursts = false;
         r.reshow();
     });
-    assert_eq!(h.read(|r| r.browser.shown().len()), 6);
+    assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 6);
 }
 
 #[gpui::test]
 fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at), ("b.CR2", at)]);
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["a.JPG", "b.CR2"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.JPG", "b.CR2"]);
     let marks = |r: &Rosier, i: EntryIx| (r.base.lib.is_favorite(i), r.base.lib.rating(i), r.base.lib.is_hidden(i));
     let (raw, jpeg) = (0, 1);
     h.update(|r, cx| {
@@ -107,7 +106,7 @@ fn a_chosen_raw_file_stays_chosen_under_its_photo(cx: &mut TestAppContext) {
         cx.notify();
     });
     let shown: Vec<PathBuf> =
-        h.read(|r| r.browser.shown().iter().filter_map(|&i| r.base.lib.path(i)).map(Path::to_path_buf).collect());
+        h.read(|r| r.browser.tiles.shown().iter().filter_map(|&i| r.base.lib.path(i)).map(Path::to_path_buf).collect());
     let picked = h.read(|r| r.browser.picks().files.clone());
     assert_eq!(picked.len(), 1);
     assert!(picked.iter().all(|p| shown.contains(p)), "{picked:?} of {shown:?}");
@@ -162,7 +161,7 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
         r.base.settings.stack_bursts = true;
         r.reshow();
     });
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["DSC_1.jpg", "DSC_2.jpg"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["DSC_1.jpg", "DSC_2.jpg"]);
     assert_eq!(h.read(|r| r.browser.stacks().burst(nr(1)).map(<[EntryIx]>::len)), Some(3));
 }
 
@@ -172,17 +171,17 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
 fn a_jpeg_found_without_its_raw_file_is_marked_alone(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.CR2", at), ("a.JPG", at)]);
-    let search = h.read(|r| r.browser.search().clone());
+    let search = h.read(|r| r.browser.search.input().clone());
     let look_for = |h: &mut Harness, text: &'static str| {
         h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(text, cx)));
         h.settle();
     };
     let stars = |h: &mut Harness| h.read(|r| (r.base.lib.rating(nr(0)), r.base.lib.rating(nr(1))));
     look_for(&mut h, ".cr2");
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["a.CR2"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.CR2"]);
     h.update(|r, cx| r.set_rating(nr(0), 5, cx));
     look_for(&mut h, ".jpg");
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["a.JPG"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["a.JPG"]);
     h.update(|r, cx| r.set_rating(nr(1), 1, cx));
     assert_eq!(stars(&mut h), (5, 1));
     look_for(&mut h, "");
@@ -199,10 +198,10 @@ fn a_jpeg_of_a_burst_found_without_its_raw_file_is_marked_alone(cx: &mut TestApp
         h.read(|r| (0..4).find(|&i| r.base.lib.path(nr(i)).unwrap().file_name().unwrap() == name).unwrap())
     };
     let (raw, jpeg) = (find(&mut h, "DSC_2.CR2"), find(&mut h, "DSC_2.JPG"));
-    let search = h.read(|r| r.browser.search().clone());
+    let search = h.read(|r| r.browser.search.input().clone());
     h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text(".jpg", cx)));
     h.settle();
-    assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), ["DSC_1.JPG"]);
+    assert_eq!(names(&mut h, |r| r.browser.tiles.shown().to_vec()), ["DSC_1.JPG"]);
     h.update(|r, cx| r.set_rating(nr(jpeg), 1, cx));
     assert_eq!(h.read(|r| (r.base.lib.rating(nr(raw)), r.base.lib.rating(nr(jpeg)))), (0, 1));
 }

@@ -115,7 +115,7 @@ impl Rosier {
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(menu) = self.shell.menus.folder_menu.take() else { return };
         let change = FolderMenu::picked(row);
-        self.browser.change_folder_colors(&mut self.base, menu.dir, change, cx);
+        self.browser.colors.change(&mut self.base, menu.dir, change, cx);
         cx.notify();
     }
 }

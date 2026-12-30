@@ -4,8 +4,10 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::info::i18n_count;
+use super::menus::{book_menu_el, fit_menu_el};
 use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
+use crate::boards::Boards;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon};
@@ -15,7 +17,7 @@ fn corner_bar(name: &'static str) -> gpui::Div {
     crate::ui::floating_bar().floats_as(|| name.into()).flex().items_center().h(px(theme::TOOLBAR_H - 8.0)).px_2()
 }
 
-impl crate::boards::Boards {
+impl Boards {
     /// While pictures of the board have the panes, the way back to what was there.
     fn board_bar(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
         let shown = self.lent_panes()?.shown();
@@ -55,7 +57,11 @@ impl Rosier {
         let sync_btn = |cx: &mut Context<Self>| {
             button("split-sync")
                 .tooltip(crate::ui::tip(t("help.syncview")))
-                .child(icon(Icon::Link, 16.0, if self.viewer.sync_view { theme::accent() } else { theme::text_dim() }))
+                .child(icon(
+                    Icon::Link,
+                    16.0,
+                    if self.viewer.panes.sync_view { theme::accent() } else { theme::text_dim() },
+                ))
                 .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_view(&mut this.base, cx)))
                 .into_any_element()
         };
@@ -65,7 +71,7 @@ impl Rosier {
                 .child(icon(
                     Icon::Pip,
                     16.0,
-                    if self.viewer.pip.is_some() { theme::accent() } else { theme::text_dim() },
+                    if self.viewer.pip.window.is_some() { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_pip(cx)))
                 .into_any_element()
@@ -73,7 +79,7 @@ impl Rosier {
         // Narrow, they go into a "…" menu instead of away.
         let (view_settings, more) = if narrow {
             let mut more = self.view_settings(tix, cx);
-            if self.viewer.split() > 1 {
+            if self.viewer.panes.len() > 1 {
                 more.push(sync_btn(cx));
             }
             more.push(pip_btn(cx));
@@ -127,7 +133,7 @@ impl Rosier {
             .child(self.board_buttons(cx))
             .when(!narrow, |d| d.child(div().w(px(1.0)).h(px(20.0)).bg(theme::line())))
             .children(view_settings)
-            .when(self.viewer.split() > 1 && !narrow, |d| d.child(sync_btn(cx)))
+            .when(self.viewer.panes.len() > 1 && !narrow, |d| d.child(sync_btn(cx)))
             .child(div().w(px(1.0)).h(px(20.0)).bg(theme::line()))
             .when(!narrow, |d| d.child(pip_btn(cx)))
             .children(more_btn)
@@ -161,8 +167,8 @@ impl Rosier {
                     )
                     .child(toolbar)
                     .children(match self.shell.menus.pane_menu() {
-                        Some((ix, PaneMenu::Fit)) => Some(self.fit_menu_el(ix, cx)),
-                        Some((ix, PaneMenu::Book)) => Some(self.book_menu_el(ix, cx)),
+                        Some((ix, PaneMenu::Fit)) => Some(fit_menu_el(&self.viewer, &self.base, ix, cx)),
+                        Some((ix, PaneMenu::Book)) => Some(book_menu_el(&self.viewer, &self.base, ix, cx)),
                         _ => None,
                     })
                     .children(more_menu),
@@ -188,7 +194,7 @@ impl Rosier {
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let picture = self.viewer.panes[tix].video.is_none() && self.viewer.panes[tix].current().is_some();
         (picture || self.base.saver.private()).then(|| {
-            self.corner(self.viewer.show_info).right(px(theme::GUTTER)).child(
+            self.corner(self.viewer.details.show_info).right(px(theme::GUTTER)).child(
                 corner_bar("private-bar")
                     // Private mode: nothing watched here is kept.
                     .when(self.base.saver.private(), |d| {
@@ -207,9 +213,11 @@ impl Rosier {
                                 .child(icon(
                                     Icon::Info,
                                     16.0,
-                                    if self.viewer.show_info { theme::accent() } else { theme::text_dim() },
+                                    if self.viewer.details.show_info { theme::accent() } else { theme::text_dim() },
                                 ))
-                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_info(&this.base.lib, cx))),
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
+                                })),
                         )
                     }),
             )
@@ -232,7 +240,7 @@ impl Rosier {
     /// The board, one press away from what is on screen. The plus puts that on it, of
     /// every pane.
     fn board_buttons(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let color = if self.boards.board_open() { theme::accent() } else { theme::text() };
+        let color = if self.boards.stand.is_open() { theme::accent() } else { theme::text() };
         div()
             .flex()
             .flex_row()
@@ -245,7 +253,7 @@ impl Rosier {
             )
             .child(
                 button("top-board-add")
-                    .tooltip(crate::ui::tip(if self.viewer.split() > 1 {
+                    .tooltip(crate::ui::tip(if self.viewer.panes.len() > 1 {
                         t("board.add-panes").to_string()
                     } else {
                         format!("{} (Shift+G)", t("board.add"))
@@ -266,12 +274,12 @@ impl Rosier {
         ];
         let now = layouts
             .iter()
-            .find(|(n, side, _, _)| self.viewer.split() == *n && (*n != 2 || self.viewer.split_side == *side))
+            .find(|(n, side, _, _)| self.viewer.panes.len() == *n && (*n != 2 || self.viewer.panes.split_side == *side))
             .map_or(Icon::Split1, |l| l.2);
         // Panes that take each other's settings, under the layouts with more
         // than one.
-        let on = self.viewer.sync_settings;
-        let sync = (self.viewer.split() > 1).then(|| {
+        let on = self.viewer.panes.sync_settings;
+        let sync = (self.viewer.panes.len() > 1).then(|| {
             div()
                 .id("sync-settings")
                 .mt_1()
@@ -309,7 +317,8 @@ impl Rosier {
                             .into_iter()
                             .enumerate()
                             .map(|(k, (n, side, ic, tip))| {
-                                let active = self.viewer.split() == n && (n != 2 || self.viewer.split_side == side);
+                                let active =
+                                    self.viewer.panes.len() == n && (n != 2 || self.viewer.panes.split_side == side);
                                 crate::ui::identified(("layout", k))
                                     .flex()
                                     .flex_row()
@@ -326,7 +335,7 @@ impl Rosier {
                                     .child(icon(ic, 16.0, if active { theme::accent() } else { theme::text_dim() }))
                                     .child(t(tip))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.viewer.put_side_by_side(side);
+                                        this.viewer.panes.put_side_by_side(side);
                                         this.shell.menus.close_layouts();
                                         this.set_split(n, cx);
                                     }))
@@ -355,7 +364,11 @@ impl Rosier {
                         this.shell.menus.open_layouts();
                         cx.notify();
                     }))
-                    .child(icon(now, 16.0, if on && self.viewer.split() > 1 { theme::accent() } else { theme::text() }))
+                    .child(icon(
+                        now,
+                        16.0,
+                        if on && self.viewer.panes.len() > 1 { theme::accent() } else { theme::text() },
+                    ))
                     .child(icon(Icon::Chevron, 12.0, theme::text_dim())),
             )
             .children(menu)

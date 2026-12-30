@@ -2,13 +2,15 @@
 //! two at a time, with bookmarks and the pairs the user moved.
 
 use crate::library::Library;
-use std::path::{Path, PathBuf};
+use crate::viewer::Viewer;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use super::decode::decode_pages;
 use super::page_long;
+use super::work::{run_for, wait_for};
 use crate::app::{Base, PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
@@ -22,158 +24,7 @@ pub(crate) fn book_key(pages: &[rosier_media::media::Entry], rtl: bool, long: u3
     (pages.iter().map(|e| e.path.clone()).collect(), rtl, long, crop)
 }
 
-/// How many small pictures of pages are kept before those of closed books go.
-const PAGE_PICTURES: usize = 300;
-
-impl crate::viewer::Viewer {
-    /// The book's own page numbers (see `OpenBook`) on screen in pane
-    /// `ix`, halves of a wide page each counted with their side.
-    fn shown_original_pages(&self, lib: &Library, ix: usize) -> Vec<(usize, Option<bool>)> {
-        let p = &self.panes[ix];
-        let Some(book) = &p.book else { return Vec::new() };
-        let shown = match p.layout {
-            Some(l) => l.shown_pages(p.page.min(book.len().saturating_sub(1)), book.len(), &self.alone(lib, ix)),
-            None => vec![p.page],
-        };
-        shown.into_iter().map(|k| (book.own_page(k), book.half(k))).collect()
-    }
-
-    /// Whether pane `ix` shows pages without the plain border around them, as said
-    /// for its book, or for every book that has nothing said for it.
-    pub(crate) fn crops(&self, lib: &Library, ix: usize) -> bool {
-        let book = self.panes[ix].book.as_ref();
-        book.and_then(|b| lib.crop_of(b.entry)).unwrap_or(self.crop_margins)
-    }
-
-    /// Which of pane `ix`'s pages stand alone in book view. In a folder that is
-    /// anything but a picture (a video plays, a book opens), in a book the wide
-    /// pages, those it says stand alone and those the user set alone.
-    pub(crate) fn alone<'a>(&'a self, lib: &'a Library, ix: usize) -> impl Fn(usize) -> bool + 'a {
-        let p = &self.panes[ix];
-        let shift = self.book_shift(lib, ix);
-        move |k| match &p.book {
-            // One looked at though it is skipped has no page to pair with.
-            Some(book) => book.stands_alone(k, shift),
-            None => p.items.get(k).and_then(|&i| lib.entries().get(i)).is_none_or(|e| e.kind != Kind::Image),
-        }
-    }
-
-    /// The pages set alone in pane `ix`'s book, if set for this very file.
-    fn book_shift<'a>(&self, lib: &'a Library, ix: usize) -> Option<&'a crate::library::BookShift> {
-        lib.shift_of(self.panes[ix].book.as_ref()?.entry)
-    }
-
-    /// The bookmarked pages of pane `ix`'s book.
-    pub(crate) fn book_bookmarks<'a>(
-        &self,
-        lib: &'a Library,
-        ix: usize,
-    ) -> Option<&'a std::collections::BTreeSet<usize>> {
-        let book = self.panes.get(ix)?.book.as_ref()?;
-        lib.bookmarks_of(book.entry)
-    }
-
-    /// Whether a page on screen in pane `ix` is bookmarked.
-    pub(crate) fn view_bookmarked(&self, lib: &Library, ix: usize) -> bool {
-        let (Some(marks), Some(p)) = (self.book_bookmarks(lib, ix), self.panes.get(ix)) else { return false };
-        let (Some(book), Some(l)) = (&p.book, p.layout) else { return false };
-        let alone = self.alone(lib, ix);
-        l.shown_pages(p.page, book.len(), &alone).iter().any(|&k| marks.contains(&book.own_page(k)))
-    }
-
-    /// Whether the pages pane `ix` goes through leave out those skipped in its book
-    /// now.
-    pub(crate) fn is_cut_as_set(&self, lib: &Library, ix: usize) -> bool {
-        let skipped = self.book_shift(lib, ix).map(|s| &s.skipped);
-        self.panes[ix].book.as_ref().is_none_or(|b| b.leaves_out(skipped))
-    }
-
-    /// Whether pane `ix`'s book skips its own page `page`.
-    pub(crate) fn skips(&self, lib: &Library, ix: usize, page: usize) -> bool {
-        self.book_shift(lib, ix).is_some_and(|s| s.skipped.contains(&page))
-    }
-
-    /// The small picture of the book's own page `page` of pane `ix` in the
-    /// bookmark list, once made.
-    pub(crate) fn bookmark_thumb(&self, lib: &Library, ix: usize, page: usize) -> Option<Arc<RenderImage>> {
-        let book = self.panes.get(ix)?.book.as_ref()?;
-        let path = lib.path(book.entry)?.join(book.own_pages().get(page)?);
-        self.bookmark_thumbs.get(&path).cloned().flatten()
-    }
-
-    /// The line of its table of contents that pane `ix`'s book is at, by the last
-    /// page on screen.
-    pub(crate) fn chapter_shown(&self, lib: &Library, ix: usize) -> Option<usize> {
-        let p = self.panes.get(ix)?;
-        let (book, layout) = (p.book.as_ref()?, p.layout?);
-        let shown = layout.shown_pages(p.page, book.len(), &self.alone(lib, ix));
-        book.chapter_at(book.own_page(shown.into_iter().max()?))
-    }
-
-    /// Whether pane `ix`'s book has a page set alone.
-    pub(crate) fn book_shifted(&self, lib: &Library, ix: usize) -> bool {
-        self.book_shift(lib, ix).is_some_and(|s| !s.pages.is_empty() || !s.paired.is_empty())
-    }
-
-    /// Whether pane `ix` reads right to left, which is a book view of pictures
-    /// laid out right to left, not scrolled vertically.
-    ///
-    /// Left then goes on to the next page and right back, and the bar's buttons
-    /// follow.
-    pub(crate) fn reads_rtl(&self, lib: &Library, ix: usize) -> bool {
-        let Some(p) = self.panes.get(ix) else { return false };
-        p.layout.is_some_and(|l| l.rtl && !l.vertical)
-            && p.video.is_none()
-            && (p.book.is_some()
-                || p.current().and_then(|i| lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image))
-    }
-
-    /// The step that Left (-1) or Right (1) takes in pane `ix`.
-    pub(crate) fn screen_step(&self, lib: &Library, ix: usize, toward_right: bool) -> isize {
-        match (toward_right, self.reads_rtl(lib, ix)) {
-            (true, false) | (false, true) => 1,
-            _ => -1,
-        }
-    }
-
-    /// The pictures pane `ix` shows side by side in book view, and whether
-    /// right to left. None outside book view (and for a video).
-    pub(crate) fn book_view(&self, lib: &Library, ix: usize) -> Option<(Vec<Entry>, bool)> {
-        let p = &self.panes[ix];
-        self.book_view_at(lib, ix, p.place().0)
-    }
-
-    /// The pictures of the book view starting at `start` (a page of the
-    /// book, or a position in the folder).
-    fn book_view_at(&self, lib: &Library, ix: usize, start: usize) -> Option<(Vec<Entry>, bool)> {
-        let p = &self.panes[ix];
-        let layout = p.layout?;
-        if let Some(book) = &p.book {
-            let entry = &lib.entries()[book.entry];
-            let pics = layout
-                .view_in(start, book.len(), &self.alone(lib, ix))
-                .into_iter()
-                .map(|k| rosier_media::book::page_entry(entry, &book.pages()[k]));
-            return Some((pics.collect(), layout.rtl));
-        }
-        // A shuffled folder still stepping at random (not yet put in a
-        // random order, see Pane::unshuffled) shows one picture at a time.
-        if p.steps_at_random() {
-            return None;
-        }
-        let first = &lib.entries()[*p.items.get(start)?];
-        if first.kind != Kind::Image {
-            return None;
-        }
-        let pics = layout
-            .view_in(start, p.items.len(), &self.alone(lib, ix))
-            .into_iter()
-            .map(|k| lib.entries()[p.items[k]].clone());
-        Some((pics.collect(), layout.rtl))
-    }
-}
-
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Steps past either end of the book in pane `ix`, to the next or previous
     /// volume of its folder by name, whatever order the list is in (see
     /// `pane::book_step`).
@@ -197,49 +48,33 @@ impl crate::viewer::Viewer {
             None => p.step(delta.signum(), &mut self.rng),
         }
     }
-
-    /// Whether the small picture of the page at `path` is still to be made, which it is
-    /// from now on. With many, those of the books that no pane has open go.
-    fn wants_page_picture(&mut self, lib: &Library, path: &Path, cx: &mut Context<Rosier>) -> bool {
-        if self.bookmark_thumbs.contains_key(path) {
-            return false;
-        }
-        if self.bookmark_thumbs.len() >= PAGE_PICTURES {
-            let books = self.panes.iter().filter_map(|p| p.book.as_ref());
-            let open: Vec<PathBuf> = books.filter_map(|b| lib.path(b.entry)).map(Path::to_path_buf).collect();
-            let gone = self.bookmark_thumbs.extract_if(|page, _| !open.iter().any(|b| page.starts_with(b)));
-            drop_images(gone.filter_map(|(_, image)| image).collect(), cx);
-        }
-        self.bookmark_thumbs.insert(path.to_path_buf(), None);
-        true
-    }
 }
 
-impl crate::app::Base {
+impl Base {
     /// The view the book at `path` was left in, or else the one it opens in the
     /// first time. `says` is what the book says about it.
     fn book_layout(&self, path: &std::path::Path, says: &rosier_media::book::Says) -> rosier_media::book::Layout {
-        let chosen = self.lib.layout_of(path);
+        let chosen = self.lib.kept.layout_of(path);
         chosen.unwrap_or_else(|| rosier_media::book::Layout::of_book(says, self.settings.first_book))
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Puts the pages of pane `ix`'s book as they are to be shown, in reading
     /// order. The view stays on the same page of the book, the second half of a wide one too.
     ///
     /// Each wide page is cut in two when "Split wide pages" is on (not in
     /// vertical scroll, where a wide page takes the column's width). Otherwise
     /// they are the book's own.
-    pub(super) fn split_book(&mut self, base: &mut crate::app::Base, ix: usize) {
+    pub(super) fn split_book(&mut self, base: &mut Base, ix: usize) {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(book) = &p.book else { return };
         let page = book.own_page(p.page.min(book.len().saturating_sub(1)));
         // A book that is to open at its end is at no page yet.
         let at = (p.page < book.len()).then(|| p.book_at());
         let layout = p.layout.unwrap_or_else(|| base.book_layout(&base.lib.entries()[book.entry].path, book.says()));
-        let halves = self.split_wide && !layout.vertical;
-        let skipped = self.book_shift(&base.lib, ix).map_or_default(|s| s.skipped.clone());
+        let halves = self.books.split_wide && !layout.vertical;
+        let skipped = self.panes[ix].pages(&base.lib).shift().map_or_default(|s| s.skipped.clone());
         self.panes[ix].cut_book(halves, layout.rtl, &skipped, page);
         if let Some(at) = at {
             self.panes[ix].turn_back_to(at);
@@ -248,7 +83,7 @@ impl crate::viewer::Viewer {
 
     /// Has the skipped page `page` of pane `ix`'s book on screen, or none. What
     /// shows stays.
-    pub(super) fn peek_at(&mut self, base: &mut crate::app::Base, ix: usize, page: Option<usize>) {
+    pub(super) fn peek_at(&mut self, base: &mut Base, ix: usize, page: Option<usize>) {
         let Some(book) = self.panes.get_mut(ix).and_then(|p| p.book_mut()) else { return };
         if book.peeked() != page {
             book.peek(page);
@@ -258,10 +93,10 @@ impl crate::viewer::Viewer {
 
     /// Lists pane `ix`'s pages anew after one was skipped or came back. It stays
     /// on its page, the second half of a wide one too, or goes to the next.
-    fn cut_again(&mut self, base: &mut crate::app::Base, ix: usize) {
+    fn cut_again(&mut self, base: &mut Base, ix: usize) {
         self.split_book(base, ix);
         // In a column the pages may pair another way now.
-        if let Some((rows, row, ..)) = self.strip_rows(&base.lib, ix) {
+        if let Some((rows, row, ..)) = self.panes.pages(&base.lib, ix).and_then(|p| p.column().rows()) {
             self.panes[ix].turn_to(rows.start(row));
         }
     }
@@ -276,7 +111,7 @@ impl crate::viewer::Viewer {
         let layout = base.book_layout(path, &Default::default());
         // An EPUB may yet say that its first page is one of a pair.
         let may_pair =
-            base.lib.layout_of(path).is_none() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
+            base.lib.kept.layout_of(path).is_none() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("epub"));
         if p.page != 0 || p.back_at.is_some() || base.lib.resume_book_at(i).is_some() || layout.vertical {
             usize::MAX
         } else if layout.spread && (!layout.cover || may_pair) {
@@ -291,7 +126,7 @@ impl crate::viewer::Viewer {
     ///
     /// Going back that is the one before, and the one after as well, for
     /// turning round, as a view that was left is not kept.
-    pub(crate) fn prefetch_spread(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
+    pub(crate) fn prefetch_spread(&mut self, base: &mut Base, ix: usize, cx: &mut Context<Rosier>) {
         #[cfg(feature = "devtools")]
         if crate::optrace::no_prefetch() {
             return;
@@ -306,14 +141,14 @@ impl crate::viewer::Viewer {
     }
 
     /// Decodes the view one step (`delta`) from the one pane `ix` shows.
-    fn prefetch_view(&mut self, base: &mut crate::app::Base, ix: usize, delta: isize, cx: &mut Context<Rosier>) {
+    fn prefetch_view(&mut self, base: &mut Base, ix: usize, delta: isize, cx: &mut Context<Rosier>) {
         let p = &self.panes[ix];
         let Some(layout) = p.layout else { return };
         let (start, n) = p.place();
-        let Some(next) = layout.step_in(start, delta, n, &self.alone(&base.lib, ix)) else { return };
-        let Some((pages, rtl)) = self.book_view_at(&base.lib, ix, next) else { return };
+        let Some(next) = layout.step_in(start, delta, n, &self.panes[ix].pages(&base.lib).alone()) else { return };
+        let Some((pages, rtl)) = self.panes[ix].pages(&base.lib).view_at(next) else { return };
         let long = page_long(p, pages.len());
-        let crop = self.crops(&base.lib, ix);
+        let crop = self.books.crops(&base.lib, &self.panes[ix]);
         let key = book_key(&pages, rtl, long, crop);
         if self.panes[ix].still_wants_book(&key) {
             return;
@@ -323,7 +158,7 @@ impl crate::viewer::Viewer {
         let turned = turns(&pages);
         let gate = base.gate_once("prefetch pages");
         let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
-        self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
+        run_for(&self.panes[ix], cx, work, move |this, ix, res, cx| {
             if let Ok(r) = res
                 && !this.base.settings.save_memory
                 && !pages.iter().any(|e| this.base.lib.rewritten(e))
@@ -341,7 +176,7 @@ impl Rosier {
     /// Shows pane `ix`'s book view, if it is in one, from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
     pub(super) fn show_book(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             self.viewer.panes[ix].forget_shown();
             // Stepping back into a book lands on its last page: keep the
             // column within its end.
@@ -349,13 +184,13 @@ impl Rosier {
             return true;
         }
         self.viewer.clear_strip(ix, cx);
-        let Some((pages, rtl)) = self.viewer.book_view(&self.base.lib, ix) else { return false };
+        let Some((pages, rtl)) = self.viewer.panes[ix].pages(&self.base.lib).view() else { return false };
         let long = page_long(&self.viewer.panes[ix], pages.len());
         self.viewer.panes[ix].forget_shown();
-        let crop = self.viewer.crops(&self.base.lib, ix);
+        let crop = self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]);
         let key = book_key(&pages, rtl, long, crop);
         if let Some(r) = self.viewer.panes[ix].take_book_ready(&key) {
-            self.show_ready(ix, r, cx);
+            self.viewer.show_ready(&mut self.base, ix, r, cx);
             self.viewer.panes[ix].forget_shown();
             self.viewer.prefetch_spread(&mut self.base, ix, cx);
             return true;
@@ -372,10 +207,10 @@ impl Rosier {
                 None => background.spawn(async move { decode_pages(&pages, rtl, long, crop) }).await,
             }
         };
-        self.viewer.wait_for_pane(ix, cx, decoded, |this, ix, res, cx| {
+        wait_for(&self.viewer.panes[ix], cx, decoded, |this, ix, res, cx| {
             match res {
                 Ok(r) => {
-                    this.show_ready(ix, r, cx);
+                    this.viewer.show_ready(&mut this.base, ix, r, cx);
                     this.viewer.panes[ix].forget_shown();
                 }
                 Err(_) => {
@@ -423,7 +258,7 @@ impl Rosier {
             // one read again, has its own.
             let same = |p: &Pane| p.book.as_ref().is_some_and(|b| Arc::ptr_eq(b.own_pages(), &pages));
             let Some(ix) = this.viewer.panes.iter().position(same) else { return };
-            let before = this.viewer.shown_original_pages(&this.base.lib, ix);
+            let before = this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown();
             let Some(book) = this.viewer.panes[ix].book_mut().filter(|b| *b.own_wide() != wide) else { return };
             book.learn_wide(wide);
             this.viewer.split_book(&mut this.base, ix);
@@ -435,7 +270,7 @@ impl Rosier {
                 .book
                 .as_ref()
                 .is_some_and(|b| this.base.lib.path(b.entry) == Some(path.as_path()));
-            if showing && this.viewer.shown_original_pages(&this.base.lib, ix) != before {
+            if showing && this.viewer.panes[ix].pages(&this.base.lib).own_pages_shown() != before {
                 this.reload_current(ix, cx);
             }
             cx.notify();
@@ -445,7 +280,7 @@ impl Rosier {
     /// Shows wide pages as their two halves, or whole again, in every pane
     /// ("Split wide pages" in the book menu).
     pub(crate) fn toggle_split_wide(&mut self, cx: &mut Context<Self>) {
-        self.viewer.split_wide = !self.viewer.split_wide;
+        self.viewer.books.split_wide = !self.viewer.books.split_wide;
         for ix in 0..self.viewer.panes.len() {
             // Only a book on screen read a page at a time: vertical scroll
             // shows wide pages whole either way, and a pane that moved on to
@@ -467,8 +302,10 @@ impl Rosier {
     pub(crate) fn crop_book(&mut self, ix: usize, cx: &mut Context<Self>) {
         let book = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()).map(|b| b.entry);
         let Some(book) = book else { return self.toggle_crop(cx) };
-        let before: Vec<bool> = (0..self.viewer.panes.len()).map(|ix| self.viewer.crops(&self.base.lib, ix)).collect();
-        let crop = !self.viewer.crops(&self.base.lib, ix);
+        let before: Vec<bool> = (0..self.viewer.panes.len())
+            .map(|ix| self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]))
+            .collect();
+        let crop = !self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]);
         if let Some(marked) = self.base.lib.set_crop(book, crop) {
             self.marked(marked);
         }
@@ -478,8 +315,10 @@ impl Rosier {
     /// Crops the margins of the books that have nothing said for them, and of
     /// folders read as books, or keeps them ("Crop margins" in the settings).
     pub(crate) fn toggle_crop(&mut self, cx: &mut Context<Self>) {
-        let before: Vec<bool> = (0..self.viewer.panes.len()).map(|ix| self.viewer.crops(&self.base.lib, ix)).collect();
-        self.viewer.crop_margins = !self.viewer.crop_margins;
+        let before: Vec<bool> = (0..self.viewer.panes.len())
+            .map(|ix| self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]))
+            .collect();
+        self.viewer.books.crop_margins = !self.viewer.books.crop_margins;
         self.show_cropped(&before, cx);
     }
 
@@ -489,12 +328,12 @@ impl Rosier {
         // keeps its place, a video plays on.
         for ix in 0..self.viewer.panes.len() {
             let p = &self.viewer.panes[ix];
-            let paged = self.viewer.crops(&self.base.lib, ix) != before[ix]
+            let paged = self.viewer.books.crops(&self.base.lib, &self.viewer.panes[ix]) != before[ix]
                 && p.layout.is_some_and(|l| !l.vertical)
                 && p.video.is_none();
             // The same pages again, in private mode or not as they were
             // opened.
-            if paged && self.viewer.book_view(&self.base.lib, ix).is_some() {
+            if paged && self.viewer.panes[ix].pages(&self.base.lib).view().is_some() {
                 self.reload_current(ix, cx);
             }
         }
@@ -507,14 +346,14 @@ impl Rosier {
         // As stars: only pages on screen. Right after a jump, the spread
         // before still shows while the one jumped to loads, and D would
         // mark (or unmark) pages not seen.
-        if !self.viewer.mark_ready(&self.base.lib, ix) {
+        if !self.viewer.panes.pages(&self.base.lib, ix).is_some_and(|p| p.mark_ready()) {
             return;
         }
         let Some(page) = self.viewer.bookmark_page(ix) else { return };
         let Some(book) = &self.viewer.panes[ix].book else { return };
         let b = book.entry;
         let shown: Vec<usize> = match self.viewer.panes[ix].layout {
-            Some(l) => l.shown_pages(page, book.len(), &self.viewer.alone(&self.base.lib, ix)),
+            Some(l) => l.shown_pages(page, book.len(), &self.viewer.panes[ix].pages(&self.base.lib).alone()),
             None => vec![page],
         };
         // Kept in the book's own page numbers.
@@ -552,10 +391,10 @@ impl Rosier {
             return;
         }
         let start = if l.vertical {
-            let rows = l.rows_in(n, &self.viewer.alone(&self.base.lib, ix));
+            let rows = l.rows_in(n, &self.viewer.panes[ix].pages(&self.base.lib).alone());
             rows.start(rows.holding(page))
         } else {
-            l.view_start_in(page, &self.viewer.alone(&self.base.lib, ix))
+            l.view_start_in(page, &self.viewer.panes[ix].pages(&self.base.lib).alone())
         };
         let p = &mut self.viewer.panes[ix];
         p.stand_at(start, 0.0);
@@ -571,7 +410,7 @@ impl Rosier {
             return;
         };
         // Without the one looked at before, or the pairs are those with it.
-        let peek = self.viewer.skips(&self.base.lib, ix, own).then_some(own);
+        let peek = self.viewer.panes[ix].pages(&self.base.lib).skips(own).then_some(own);
         self.viewer.peek_at(&mut self.base, ix, peek);
         if let Some(page) = self.viewer.panes[ix].book.as_ref().and_then(|b| b.at_place(k)) {
             self.go_to_page(ix, page, cx);
@@ -599,7 +438,7 @@ impl Rosier {
         let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
         let (b, n) = (book.entry, book.own_pages().len());
         let new = || crate::library::BookShift::of(&self.base.lib.entries()[b]);
-        let mut shift = self.viewer.book_shift(&self.base.lib, ix).cloned().unwrap_or_else(new);
+        let mut shift = self.viewer.panes[ix].pages(&self.base.lib).shift().cloned().unwrap_or_else(new);
         if !shift.toggle_skip(page, n) {
             return;
         }
@@ -625,49 +464,6 @@ impl Rosier {
         }
     }
 
-    /// Makes the small pictures of pane `ix`'s bookmarked pages for the book
-    /// menu, off the UI thread.
-    pub(crate) fn make_bookmark_thumbs(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let marks: Vec<usize> =
-            self.viewer.book_bookmarks(&self.base.lib, ix).map_or_default(|m| m.iter().copied().collect());
-        for page in marks {
-            self.make_bookmark_thumb(ix, page, cx);
-        }
-    }
-
-    fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
-        let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
-        let Some(name) = book.own_pages().get(page) else { return };
-        let entry = rosier_media::book::page_entry(&self.base.lib.entries()[book.entry], name);
-        if !self.viewer.wants_page_picture(&self.base.lib, &entry.path, cx) {
-            return;
-        }
-        // In private mode the picture stays in memory.
-        let keep = !self.base.saver.private()
-            && !self.viewer.panes[ix].opened_private
-            && !self.base.ingest.in_private_source(&self.base.lib, &entry.path);
-        jobs::steps(cx, async move |this, cx| Self::make_page_picture(&this, entry, keep, cx).await);
-    }
-
-    async fn make_page_picture(this: &gpui::WeakEntity<Self>, page: Entry, keep: bool, cx: &mut gpui::AsyncApp) {
-        let work = page.clone();
-        let made = async move { crate::thumb::make_kept(&work, 96, keep).ok() };
-        let image = cx.background_executor().spawn(made).await.and_then(crate::render_images::to_render_image);
-        if let Ok(gate) = this.update(cx, |this, _| this.base.gate_once("page picture")) {
-            gate.pass().await;
-        }
-        let _ = this.update(cx, |this, cx| {
-            // Let go of meanwhile, it is made again when it is asked for. That of a book
-            // written over since is not the page's.
-            let old = this.base.lib.rewritten(&page);
-            match this.viewer.bookmark_thumbs.get_mut(&page.path) {
-                Some(place) if place.is_none() && !old => *place = image,
-                _ => drop_images(image.into_iter().collect(), cx),
-            }
-            cx.notify();
-        });
-    }
-
     /// Reads the table of contents of the book at `path`, open with its own
     /// `pages`, in the background. The first page does not wait for it.
     pub(super) fn read_contents(&mut self, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
@@ -676,44 +472,12 @@ impl Rosier {
                 return;
             }
             // Every pane with this very reading of the book open.
-            for p in &mut this.viewer.panes {
+            for p in this.viewer.panes.iter_mut() {
                 if let Some(book) = p.book_mut().filter(|b| Arc::ptr_eq(b.own_pages(), &pages)) {
                     book.learn_contents(found.clone());
                 }
             }
             cx.notify();
-        });
-    }
-
-    /// Has the table of contents of pane `ix`, just opened, show the chapter
-    /// being read, and makes the small pictures of its pages, the nearest to it
-    /// first, for as long as it is open.
-    pub(crate) fn open_contents(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let at = self.viewer.chapter_shown(&self.base.lib, ix).unwrap_or(0);
-        self.viewer.contents_scroll.scroll_to_item(at);
-        let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
-        let mut near: Vec<usize> = (0..book.contents().len()).collect();
-        near.sort_by_key(|k| k.abs_diff(at));
-        let contents = book.contents().clone();
-        jobs::steps(cx, async move |this, cx| {
-            for k in near {
-                let next = this.update(cx, |this, cx| {
-                    let book = this.viewer.panes.get(ix)?.book.as_ref()?;
-                    if !this.shell.menus.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
-                        return None;
-                    }
-                    let name = book.own_pages().get(contents[k].page)?;
-                    let page = rosier_media::book::page_entry(this.base.lib.entries().get(book.entry)?, name);
-                    Some(this.viewer.wants_page_picture(&this.base.lib, &page.path, cx).then_some(page))
-                });
-                let page = match next {
-                    Ok(Some(Some(page))) => page,
-                    Ok(Some(None)) => continue,
-                    _ => return,
-                };
-                // Not kept on disk: there can be hundreds.
-                Self::make_page_picture(&this, page, false, cx).await;
-            }
         });
     }
 
@@ -731,7 +495,7 @@ impl Rosier {
         }
         let (b, n, start) = (book.entry, book.len(), p.page);
         let new = || crate::library::BookShift::of(&self.base.lib.entries()[b]);
-        let mut shift = self.viewer.book_shift(&self.base.lib, ix).cloned().unwrap_or_else(new);
+        let mut shift = self.viewer.panes[ix].pages(&self.base.lib).shift().cloned().unwrap_or_else(new);
         let Some(on) = book.move_pairs(layout, start, &mut shift) else { return };
         self.viewer.panes[ix].turn_to(on);
         let marked = self.base.lib.set_shift(b, shift);
@@ -742,10 +506,10 @@ impl Rosier {
         for k in on_book {
             let Some(l) = self.viewer.panes[k].layout else { continue };
             let start = if l.vertical {
-                let rows = l.rows_in(n, &self.viewer.alone(&self.base.lib, k));
+                let rows = l.rows_in(n, &self.viewer.panes[k].pages(&self.base.lib).alone());
                 rows.start(rows.holding(self.viewer.panes[k].page))
             } else {
-                l.view_start_in(self.viewer.panes[k].page, &self.viewer.alone(&self.base.lib, k))
+                l.view_start_in(self.viewer.panes[k].page, &self.viewer.panes[k].pages(&self.base.lib).alone())
             };
             self.viewer.panes[k].turn_to(start);
             if k != ix {
@@ -764,7 +528,7 @@ impl Rosier {
             let p = &self.viewer.panes[ix];
             let Some(book) = p.book.as_ref().filter(|b| p.current() == Some(b.entry)) else { continue };
             let path = &self.base.lib.entries()[book.entry].path;
-            if self.base.lib.layout_of(path).is_none() {
+            if self.base.lib.kept.layout_of(path).is_none() {
                 let layout = self.base.book_layout(path, book.says());
                 self.viewer.panes[ix].read_as(Some(layout));
                 self.viewer.split_book(&mut self.base, ix);
@@ -801,7 +565,7 @@ impl Rosier {
             };
             let says = book.says().clone();
             let mut layout = self.base.book_layout(&entry.path, &says);
-            let compared = self.viewer.compared(&self.base.lib, ix).cloned();
+            let compared = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.compared()).cloned();
             if compared.as_ref().is_some_and(|c| c.alone) {
                 (layout.spread, layout.vertical) = (false, false);
             }
@@ -811,7 +575,7 @@ impl Rosier {
             let p = &self.viewer.panes[ix];
             let left = p.back_at.as_ref().filter(|_| p.compared.is_some() && !p.resumed).map(|b| b.at as usize);
             if let Some(page) = asked.or(left) {
-                let peek = self.viewer.skips(&self.base.lib, ix, page).then_some(page);
+                let peek = self.viewer.panes[ix].pages(&self.base.lib).skips(page).then_some(page);
                 self.viewer.peek_at(&mut self.base, ix, peek);
             }
             let p = &mut self.viewer.panes[ix];
@@ -827,16 +591,16 @@ impl Rosier {
             // where reading stopped last time.
             p.enter_book(asked, || self.base.lib.resume_book_at(i));
             let page = p.page.min(n.saturating_sub(1));
-            let start = layout.view_start_in(page, &self.viewer.alone(&self.base.lib, ix));
+            let start = layout.view_start_in(page, &self.viewer.panes[ix].pages(&self.base.lib).alone());
             self.viewer.panes[ix].turn_to(start);
         } else {
             p.close_book();
             p.turn_to(0);
             // The pane's own book view, kept across folders; else the one
             // remembered for this folder.
-            let of_folder = || entry.path.parent().and_then(|d| self.base.lib.layout_of(d));
+            let of_folder = || entry.path.parent().and_then(|d| self.base.lib.kept.layout_of(d));
             p.read_as(p.folder_layout.or_else(of_folder));
-            if self.viewer.compared(&self.base.lib, ix).is_some_and(|c| c.alone) {
+            if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.compared()).is_some_and(|c| c.alone) {
                 self.viewer.panes[ix].read_as(None);
             }
             let p = &mut self.viewer.panes[ix];
@@ -846,7 +610,7 @@ impl Rosier {
             let p = &self.viewer.panes[ix];
             if let Some(l) = p.layout {
                 let pos = p.pos;
-                let start = l.view_start_in(pos, &self.viewer.alone(&self.base.lib, ix));
+                let start = l.view_start_in(pos, &self.viewer.panes[ix].pages(&self.base.lib).alone());
                 self.viewer.panes[ix].go_to(start);
             }
         }
@@ -919,7 +683,7 @@ impl Rosier {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// The page of pane `ix`'s book a bookmark goes on, which is the first page
     /// of the view or row on screen.
     fn bookmark_page(&self, ix: usize) -> Option<usize> {

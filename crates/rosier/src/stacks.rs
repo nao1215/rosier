@@ -93,7 +93,7 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<EntryIx>, stacks: &mut Stacks) {
     // on one core.
     let photo = |(at, &i): (usize, &EntryIx)| {
         let e = &lib.entries()[i];
-        let taken = lib.taken(e.id).filter(|_| e.kind == Kind::Image)?;
+        let taken = lib.learned.taken(e.id).filter(|_| e.kind == Kind::Image)?;
         // One hidden just now keeps its own tile, for the eye on it to say so.
         Some((camera(&e.path) ^ u64::from(lib.is_hidden(i)), taken, at))
     };

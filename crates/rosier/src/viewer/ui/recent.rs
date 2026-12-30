@@ -207,7 +207,7 @@ impl crate::browser::Browser {
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| base.lib.path(i) == Some(path));
             let picture = match book {
-                Some(i) if self.tile_frame(base, i).is_some() => self.recent_flipping(base, i),
+                Some(i) if self.plays.frame(base, i).is_some() => self.recent_flipping(base, i),
                 // A cover is a fan of one, as high as the row.
                 Some(_) => base.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
                 None => base.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
@@ -231,10 +231,11 @@ impl crate::browser::Browser {
                     .child(picture)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // An item half shown slides the row and stays shut.
-                        if !this.viewer.recent.as_ref().is_some_and(|row| row.track.in_sight(k, row.scroll) > 0.99) {
+                        if !this.viewer.recent.row.as_ref().is_some_and(|row| row.track.in_sight(k, row.scroll) > 0.99)
+                        {
                             return;
                         }
-                        this.viewer.recent_clicked = Some(std::time::Instant::now());
+                        this.viewer.recent.clicked = Some(std::time::Instant::now());
                         this.open_recent(&opens, cx);
                     }))
                     .on_mouse_down(
@@ -264,7 +265,7 @@ impl crate::browser::Browser {
             .flex()
             .items_center()
             .justify_center()
-            .children(self.tile_frame(base, i).map(|page| {
+            .children(self.plays.frame(base, i).map(|page| {
                 let (w, h) = crate::render_images::size_of(page);
                 let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
@@ -292,12 +293,12 @@ impl Rosier {
         if self.tick_recent(scale, cx) {
             window.request_animation_frame();
         }
-        let mut row = self.viewer.recent.take()?;
+        let mut row = self.viewer.recent.row.take()?;
         let track = row.track;
         let items = self.browser.recent_items(&mut self.base, &mut row, scale, cx);
         let left = (rw - track.w) / 2.0;
         let name = row.marked().map(|k| self.base.recent_name(&row, k, left, rw));
-        self.viewer.show_recent(row);
+        self.viewer.recent.show(row);
         let origin = rx + left;
         let view = div()
             .drawn_as(|| "recent-row".to_string())

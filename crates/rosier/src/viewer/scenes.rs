@@ -56,7 +56,7 @@ pub(super) fn meet_scene(pane: &mut Pane, lib: &Library) {
 impl crate::viewer::Viewer {
     /// Opens the scene that comes next in each pane, a little before it does.
     pub(crate) fn open_scenes_ahead(&mut self, lib: &Library) {
-        for pane in &mut self.panes {
+        for pane in self.panes.iter_mut() {
             let Some(playing) = &pane.reel else { continue };
             let round = pane.order != PlayOrder::InOrder;
             let left = (playing.reel.scene().to - pane.time.0) / pane.speed.max(0.1);

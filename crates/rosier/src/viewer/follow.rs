@@ -9,12 +9,14 @@ use gpui::Context;
 
 use super::hide::JustHidden;
 use super::order_of;
+use super::work::run_for;
 use crate::app::{Base, Rosier, Screen};
 use crate::browser::Browser;
 use crate::entries::{Entries, EntryIx};
 use crate::library::{Before, Fresh, Library, ListOf, Scope};
 use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
+use crate::viewer::Viewer;
 use rosier_media::media::{Entry, Kind};
 
 /// Which panes go through the library's lists they were opened from (see `Rosier::following`).
@@ -126,30 +128,7 @@ fn as_before(lib: &Library, list: &[EntryIx], queue: &[EntryIx]) -> (Vec<EntryIx
     (without(list, queue), without(queue, list))
 }
 
-impl crate::viewer::Viewer {
-    /// Whether pane `ix` is on the first picture of those it shows side by side. A
-    /// file new before it moves the pairs along.
-    fn starts_a_view(&self, lib: &Library, ix: usize) -> bool {
-        let p = &self.panes[ix];
-        let pairs = p.layout.filter(|l| l.spread && !l.vertical && p.book.is_none() && !p.steps_at_random());
-        pairs.is_none_or(|l| l.view_start_in(p.pos, &self.alone(lib, ix)) == p.pos)
-    }
-
-    /// Whether the picture pane `ix` shows by itself is in a folder that was set to be read as
-    /// pages.
-    fn reads_as_pages_after_all(&self, lib: &Library, ix: usize) -> bool {
-        let p = &self.panes[ix];
-        let now = p.current().and_then(|i| lib.entries().get(i));
-        now.filter(|e| e.kind == Kind::Image && crate::library::kept(e.id))
-            .and_then(|e| lib.layout_of(e.path.parent()?))
-            .is_some()
-            && p.layout.is_none()
-            && p.folder_layout.is_none()
-            && !self.compared(lib, ix).is_some_and(|c| c.alone)
-    }
-}
-
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Lets go of the pages of pane `ix`'s column that were written over since `old`, so that
     /// they are read again.
     fn drop_rewritten_pages(&mut self, lib: &Library, ix: usize, old: &Entries, cx: &mut Context<Rosier>) {
@@ -174,7 +153,7 @@ impl crate::viewer::Viewer {
 
     /// Closes the book in pane `ix`, which was written over, to open it again at the same page.
     fn open_book_again(&mut self, lib: &Library, ix: usize, cx: &mut Context<Rosier>) {
-        let place = self.panes[ix].resumed.then(|| self.place_shown(lib, ix)).flatten();
+        let place = self.panes[ix].resumed.then(|| self.panes[ix].pages(lib).place_shown()).flatten();
         let p = &mut self.panes[ix];
         p.open_book_again(place);
         // What a column had of its pages. Their shapes stay until the
@@ -185,7 +164,7 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Takes note of what there is of `file`, the video pane `ix` now plays, when it
     /// was written to in the last minutes and may still be growing.
     pub(crate) fn know_a_growing_file(&mut self, ix: usize, file: Entry, cx: &mut Context<Rosier>) {
@@ -193,7 +172,7 @@ impl crate::viewer::Viewer {
             return;
         }
         let read = async move { rosier_media::media::tail(&file.path, file.size) };
-        self.run_for_pane(ix, cx, read, |this, ix, tail, cx| {
+        run_for(&self.panes[ix], cx, read, |this, ix, tail, cx| {
             this.viewer.panes[ix].keep_tail(tail);
             // It may have grown by now, and a rescan found it.
             this.viewer.follow_a_growing_file(&this.base.lib, ix, cx);
@@ -216,8 +195,8 @@ impl crate::viewer::Viewer {
         }
         let now = now.clone();
         let path = now.path.clone();
-        self.run_for_pane(
-            ix,
+        run_for(
+            &self.panes[ix],
             cx,
             async move { rosier_media::media::tail(&path, tail.size) },
             move |this, ix, same, _| {
@@ -230,7 +209,7 @@ impl crate::viewer::Viewer {
                 // The scan let go of the loop and the place noted before. In the
                 // library nothing notes them again.
                 this.keep_loop(ix);
-                this.viewer.note_video_place(&mut this.base, ix, crate::app::now_secs());
+                this.viewer.panes.note_video_place(&mut this.base, ix, crate::app::now_secs());
             },
         );
     }
@@ -251,7 +230,7 @@ impl Rosier {
         };
         self.browser.rename_scope(rename);
         self.base.saver.public_scope_mut().into_iter().for_each(rename);
-        for p in self.viewer.all_panes_mut() {
+        for p in self.viewer.panes.all_mut() {
             p.folder_renamed(|dir| folder_now(dir, renamed));
             p.list_mut().map(|list| &mut list.scope).into_iter().for_each(rename);
         }
@@ -276,7 +255,7 @@ impl Rosier {
             files.len() == order.len() && files.iter().collect::<HashSet<_>>() == order.iter().collect()
         };
         let panes = (0..self.viewer.panes.len()).filter(|&ix| follows(&self.viewer.panes[ix])).collect();
-        let aside = self.viewer.set_aside.iter().filter(|(_, a)| follows(&a.pane)).map(|(key, _)| *key).collect();
+        let aside = self.viewer.panes.set_aside.iter().filter(|(_, a)| follows(&a.pane)).map(|(key, _)| *key).collect();
         Following { panes, aside, in_order }
     }
 
@@ -291,7 +270,7 @@ impl Rosier {
         let aside: Vec<_> = following
             .aside
             .iter()
-            .filter_map(|key| Some((*key, unfit(&self.viewer.set_aside.get(key)?.pane))))
+            .filter_map(|key| Some((*key, unfit(&self.viewer.panes.set_aside.get(key)?.pane))))
             .collect();
         let panes: Vec<_> =
             following.panes.iter().filter_map(|&ix| Some((ix, unfit(self.viewer.panes.get(ix)?)))).collect();
@@ -315,12 +294,12 @@ impl Rosier {
             }
         }
         for (key, files) in aside.into_iter().filter(|(_, files)| !files.is_empty()) {
-            if let Some(aside) = self.viewer.set_aside.get_mut(&key) {
+            if let Some(aside) = self.viewer.panes.set_aside.get_mut(&key) {
                 let_go(&mut aside.pane, key, &files, &mut self.viewer.just_hidden);
             }
         }
         for (ix, files) in panes.into_iter().filter(|(_, files)| !files.is_empty()) {
-            let pair = self.viewer.pair_shown(&self.base.lib, ix);
+            let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
             let p = &mut self.viewer.panes[ix];
             let place = p.place;
             let_go(p, place, &files, &mut self.viewer.just_hidden);
@@ -333,8 +312,11 @@ impl Rosier {
     pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
         let mut lists = Lists::default();
         let mut list_of = |p: &Pane| p.list().map(|list| lists.of(&self.base, &self.browser, list));
-        let aside: Vec<_> =
-            following.aside.iter().filter_map(|k| Some((*k, list_of(&self.viewer.set_aside.get(k)?.pane)?))).collect();
+        let aside: Vec<_> = following
+            .aside
+            .iter()
+            .filter_map(|k| Some((*k, list_of(&self.viewer.panes.set_aside.get(k)?.pane)?)))
+            .collect();
         let panes: Vec<_> =
             following.panes.iter().filter_map(|&ix| Some((ix, list_of(self.viewer.panes.get(ix)?)?))).collect();
         // A camera's JPEG that came after its RAW file stands for it now.
@@ -347,7 +329,7 @@ impl Rosier {
             jpegs.into_iter().filter(|(k, jpeg)| !listed.contains(k) && listed.contains(jpeg)).collect()
         };
         for (key, list) in aside {
-            if let Some(aside) = self.viewer.set_aside.get_mut(&key) {
+            if let Some(aside) = self.viewer.panes.set_aside.get_mut(&key) {
                 let to = swaps(&self.base.lib, &aside.pane, &list);
                 aside.pane.queue_mut().swap(|k| to.get(&k).copied());
                 let before = order_of(&aside.pane);
@@ -367,7 +349,7 @@ impl Rosier {
             }
             let swaps = swaps(&self.base.lib, p, &list);
             let swapped = p.current().is_some_and(|i| swaps.contains_key(&i));
-            let pair = self.viewer.pair_shown(&self.base.lib, ix);
+            let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
             self.viewer.panes[ix].queue_mut().swap(|k| swaps.get(&k).copied());
             if swapped {
                 self.reload_current(ix, cx);
@@ -375,7 +357,7 @@ impl Rosier {
                 self.pair_again(ix, pair, cx);
             }
             let p = &self.viewer.panes[ix];
-            let (pair, files) = (self.viewer.pair_shown(&self.base.lib, ix), p.items.len());
+            let (pair, files) = (self.viewer.panes[ix].pages(&self.base.lib).pair_shown(), p.items.len());
             let before = self.viewer.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.viewer.panes[ix];
             p.queue_mut().take_in(&list);
@@ -386,11 +368,11 @@ impl Rosier {
             if self.viewer.panes[ix].items.len() == files && !moved || self.pair_again(ix, pair, cx) {
                 continue;
             }
-            if !self.viewer.starts_a_view(&self.base.lib, ix) {
+            if !self.viewer.panes[ix].pages(&self.base.lib).starts_a_view() {
                 self.reload_current(ix, cx);
                 continue;
             }
-            if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+            if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
                 self.viewer.fill_strip(&mut self.base, ix, cx);
             } else if self.viewer.panes[ix].shown.is_some() {
                 self.viewer.prefetch(&mut self.base, ix, cx);
@@ -401,7 +383,7 @@ impl Rosier {
     /// Has the panes that go through what the library lists now do so in the order it has, as
     /// stars or favorites given meanwhile changed that.
     pub(crate) fn go_on_as_listed(&mut self, cx: &mut Context<Self>) {
-        let shown = self.browser.list_shown().clone();
+        let shown = self.browser.listing().clone();
         self.order_panes(|list| *list == shown, cx);
     }
 
@@ -411,16 +393,16 @@ impl Rosier {
         let mut list_of =
             |p: &Pane| p.list().filter(|list| of(list)).map(|list| lists.of(&self.base, &self.browser, list));
         let aside: Vec<_> =
-            self.viewer.set_aside.iter().filter_map(|(key, a)| Some((*key, list_of(&a.pane)?))).collect();
+            self.viewer.panes.set_aside.iter().filter_map(|(key, a)| Some((*key, list_of(&a.pane)?))).collect();
         let panes: Vec<_> =
             self.viewer.panes.iter().enumerate().filter_map(|(ix, p)| Some((ix, list_of(p)?))).collect();
         for (key, list) in aside {
-            if let Some(aside) = self.viewer.set_aside.get_mut(&key) {
+            if let Some(aside) = self.viewer.panes.set_aside.get_mut(&key) {
                 order_as(&mut aside.pane, key, &list, &mut self.viewer.just_hidden);
             }
         }
         for (ix, list) in panes {
-            let pair = self.viewer.pair_shown(&self.base.lib, ix);
+            let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
             let p = &mut self.viewer.panes[ix];
             let place = p.place;
             if order_as(p, place, &list, &mut self.viewer.just_hidden) && !self.pair_again(ix, pair, cx) {
@@ -432,8 +414,8 @@ impl Rosier {
     /// Gives the library a new list. The selection and the panes keep
     /// pointing at the same files.
     pub(crate) fn replace_library(&mut self, fresh: Fresh, cx: &mut Context<Self>) {
-        self.hover_tile(None, (0, 0), cx);
-        self.viewer.recent.iter_mut().for_each(super::recent::RecentRow::flips_stopped);
+        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
+        self.viewer.recent.row.iter_mut().for_each(super::recent::RecentRow::flips_stopped);
         // The file each pane is on, as it was, to tell one written over.
         let old_wanted: Vec<Option<Entry>> = self
             .viewer
@@ -444,11 +426,12 @@ impl Rosier {
         // The tile at the top of the grid, so a rescan landing mid-scroll
         // (Page Down through a folder still being read) leaves the view
         // where it was instead of back at the top.
-        let old_top = self.browser.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
-        let old_scroll = self.browser.scroll_top();
+        let old_top = self.browser.grid.anchor_at(1.0, 0.0).map(|(i, frac, _)| (i, frac));
+        let old_scroll = self.browser.grid.scroll_top();
         let following = self.following();
-        let pairs: Vec<_> =
-            (0..self.viewer.panes.len()).map(|ix| self.viewer.pair_versions(&self.base.lib, ix)).collect();
+        let pairs: Vec<_> = (0..self.viewer.panes.len())
+            .map(|ix| self.viewer.panes[ix].pages(&self.base.lib).pair_versions())
+            .collect();
         let old = self.base.lib.install(fresh);
         let pairs_raw = self.base.settings.raw_with_jpeg;
         let before: Vec<PaneBefore> = self
@@ -475,7 +458,7 @@ impl Rosier {
         self.settle_side_cursor();
         self.recompute_shown();
         self.take_in_new(following, cx);
-        self.base.lib.listed_learned();
+        self.base.lib.learned.listed_learned();
         // Every file the viewer showed went and nothing took its place (its
         // folder is empty now): the library, not a pane loading forever.
         if self.base.screen == Screen::Split
@@ -491,9 +474,9 @@ impl Rosier {
             self.base.ingest.try_away_again();
             self.base.probe_durations(cx);
             self.base.read_taken(cx);
-            self.browser.read_prompts(&mut self.base, cx);
-            self.browser.read_shapes(&mut self.base, cx);
-            self.browser.read_new_folder_colors(&mut self.base, cx);
+            self.base.read_prompts(self.browser.listing(), cx);
+            self.base.read_shapes(self.browser.listing(), self.browser.grid.is_justified(), cx);
+            self.browser.colors.read_new(&mut self.base, cx);
         }
         self.open_ready(cx);
         cx.notify();
@@ -532,7 +515,7 @@ impl Rosier {
         // Replaced since the last session, the video plays from where the old one was left.
         let of = |e: &Entry, path: &Path| e.path == path && p.video_of.as_ref().is_some_and(|was| !was.same_version(e));
         let now = p.current().and_then(|i| self.base.lib.entries().get(i));
-        if let Some(file) = self.viewer.came_back_on.get(&p.place)
+        if let Some(file) = self.viewer.came_back.files.get(&p.place)
             && now.is_some_and(|e| of(e, file))
         {
             let p = &mut self.viewer.panes[ix];
@@ -578,8 +561,8 @@ impl Rosier {
             self.viewer.open_book_again(&self.base.lib, ix, cx);
         }
         // The second of two side by side went, moved or was written over.
-        let pair_changed = pair.is_some() && self.viewer.pair_versions(&self.base.lib, ix) != pair;
-        let as_pages = given && self.viewer.reads_as_pages_after_all(&self.base.lib, ix);
+        let pair_changed = pair.is_some() && self.viewer.panes[ix].pages(&self.base.lib).pair_versions() != pair;
+        let as_pages = given && self.viewer.panes[ix].pages(&self.base.lib).reads_as_pages_after_all();
         let p = &mut self.viewer.panes[ix];
         if moved {
             // One the user is shown now, in the mode it is now.
@@ -591,11 +574,11 @@ impl Rosier {
             self.viewer.prefetch(&mut self.base, ix, cx);
         }
         // Pages skipped, or shown again, in another rosier.
-        if self.viewer.panes[ix].book.is_some() && !self.viewer.is_cut_as_set(&self.base.lib, ix) {
+        if self.viewer.panes[ix].book.is_some() && !self.viewer.panes[ix].pages(&self.base.lib).is_cut_as_set() {
             self.cut_again_in_place(ix, cx);
         }
         // Those that could not be read are tried again too.
-        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             self.viewer.fill_strip(&mut self.base, ix, cx);
         }
     }

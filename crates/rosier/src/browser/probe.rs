@@ -8,35 +8,35 @@ impl Browser {
     }
 
     pub(crate) fn pointed(&self) -> &tile_play::PointedTile {
-        &self.pointed
+        &self.plays.pointed
     }
 
     pub(crate) fn moving_tiles(&self) -> &tile_play::MovingTiles {
-        &self.moving_tiles
+        &self.plays.moving
     }
 
     pub(crate) fn tagging(&self) -> &tags::Tagging {
         &self.tagging
     }
 
-    pub(crate) fn rows(&self) -> &grid::Layout {
-        &self.rows
+    pub(crate) fn rows(&self) -> &crate::grid::Layout {
+        &self.grid.rows
     }
 
     pub(crate) fn picks(&self) -> &picks::Picks {
-        &self.picks
+        &self.tiles.picks
     }
 
-    pub(crate) fn grid(&self) -> &ListState {
-        &self.list
+    pub(crate) fn grid(&self) -> &gpui::ListState {
+        &self.grid.list
     }
 
     pub(crate) fn cell_w(&self) -> f32 {
-        self.cell_w
+        self.grid.cell_w
     }
 
     pub(crate) fn packing(&self) -> &tiles::Packing {
-        &self.packing
+        &self.grid.packing
     }
 
     pub(crate) fn narrowed(&self) -> Option<&crate::library::Narrowed> {
@@ -48,43 +48,43 @@ impl Browser {
     }
 
     pub(crate) fn justified(&self) -> bool {
-        self.justified
+        self.grid.justified
     }
 
     pub(crate) fn grid_h(&self) -> f32 {
-        self.grid_h
+        self.grid.height
     }
 
     pub(crate) fn selected_first(&self) -> bool {
-        self.selected_first
+        self.tiles.selected_first
     }
 
     pub(crate) fn stacks(&self) -> &crate::stacks::Stacks {
-        &self.stacks
+        &self.tiles.stacks
     }
 
     pub(crate) fn narrowed_stale(&self) -> bool {
         self.narrowed_stale
     }
 
-    pub(crate) fn keeping(&self) -> &saved::Keeping {
-        &self.keeping
+    pub(crate) fn keeping(&self) -> &saved::SearchBox {
+        &self.search
     }
 
     pub(crate) fn cols(&self) -> usize {
-        self.cols
+        self.grid.cols
     }
 
     pub(crate) fn pointed_mut(&mut self) -> &mut tile_play::PointedTile {
-        &mut self.pointed
+        &mut self.plays.pointed
     }
 
     pub(crate) fn moving_tiles_mut(&mut self) -> &mut tile_play::MovingTiles {
-        &mut self.moving_tiles
+        &mut self.plays.moving
     }
 
     pub(crate) fn picks_mut(&mut self) -> &mut picks::Picks {
-        &mut self.picks
+        &mut self.tiles.picks
     }
 
     pub(crate) fn tagging_mut(&mut self) -> &mut tags::Tagging {
@@ -92,15 +92,15 @@ impl Browser {
     }
 
     pub(crate) fn packing_mut(&mut self) -> &mut tiles::Packing {
-        &mut self.packing
+        &mut self.grid.packing
     }
 
     pub(crate) fn set_tile_size(&mut self, tile_size: f32) {
-        self.tile_size = tile_size;
+        self.grid.tile_size = tile_size;
     }
 
     pub(crate) fn set_justified(&mut self, justified: bool) {
-        self.justified = justified;
+        self.grid.justified = justified;
     }
 
     pub(crate) fn set_sort(&mut self, sort: SortBy) {
@@ -112,11 +112,11 @@ impl Browser {
     }
 
     pub(crate) fn set_shown(&mut self, shown: Vec<EntryIx>) {
-        self.shown = shown;
+        self.tiles.shown = shown;
     }
 
     pub(crate) fn set_selected_first(&mut self, selected_first: bool) {
-        self.selected_first = selected_first;
+        self.tiles.selected_first = selected_first;
     }
 
     pub(crate) fn sidebar_mut(&mut self) -> &mut sidebar::Sidebar {

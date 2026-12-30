@@ -11,12 +11,12 @@ use crate::render_images::to_render_image;
 use crate::shell::PaneMenu;
 use rosier_media::video::Msg;
 
-impl crate::viewer::Viewer {
+impl crate::viewer::panes::Panes {
     /// Puts on screen the video frame that waited for the last one to be drawn,
     /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Rosier>) {
         let Some(ix) = self.pane_of(generation) else { return };
-        let pane = &mut self.panes[ix];
+        let pane = &mut self.list[ix];
         if !pane.next_frame.may_show() {
             return;
         }
@@ -39,26 +39,26 @@ impl Rosier {
     /// main one shows the library.
     pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generation: u64, cx: &mut gpui::App) {
         cx.defer(move |cx| {
-            let _ = rosier.update(cx, |this, cx| this.viewer.show_waiting_frame(generation, cx));
+            let _ = rosier.update(cx, |this, cx| this.viewer.panes.show_waiting_frame(generation, cx));
         });
     }
 
     /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep
     /// listening.
     pub(crate) fn on_video(&mut self, generation: u64, msg: Msg, cx: &mut Context<Self>) -> bool {
-        let Some(ix) = self.viewer.pane_of(generation) else { return false };
+        let Some(ix) = self.viewer.panes.pane_of(generation) else { return false };
         // A scene that is over before anything of it showed is not there.
         let nothing_shown = self.viewer.panes[ix].reel.is_some() && !self.viewer.panes[ix].on_screen();
         let msg = if nothing_shown && matches!(msg, Msg::Ended) { Msg::Failed } else { msg };
         // Its seek bar and A-B marks are gone with it: one held lets go,
         // as the button let go is never heard there.
         if matches!(msg, Msg::Ended | Msg::Failed) {
-            self.viewer.let_go_of_seek_bar(ix);
+            self.viewer.controls.let_go_of_seek_bar(ix);
         }
-        let tagged = self.browser.pane_tags_open(ix);
+        let tagged = self.browser.tagging.open_for_pane(ix);
         let pane = &mut self.viewer.panes[ix];
         if matches!(msg, Msg::Frame { .. }) {
-            self.browser.plays_on(pane.generation);
+            self.browser.tagging.plays_on(pane.generation);
         }
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
@@ -108,7 +108,7 @@ impl Rosier {
             }
             // The next one would close the tags, with what is written in them.
             Msg::Ended if tagged => {
-                self.browser.ended_under_tags(pane.generation);
+                self.browser.tagging.ended_under(pane.generation);
                 // It may be sought back and play on.
                 true
             }
@@ -150,7 +150,7 @@ impl Rosier {
     }
 
     pub(crate) fn resume_videos(&self) {
-        for p in &self.viewer.panes {
+        for p in self.viewer.panes.iter() {
             if let Some(v) = &p.video {
                 v.set_paused(p.paused || self.shell.lock.is_locked());
             }
@@ -161,10 +161,10 @@ impl Rosier {
 impl crate::viewer::Viewer {
     pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
-        if self.pip.is_some() {
+        if self.pip.window.is_some() {
             return;
         }
-        for p in &self.panes {
+        for p in self.panes.iter() {
             if let Some(v) = &p.video {
                 v.set_paused(true);
             }

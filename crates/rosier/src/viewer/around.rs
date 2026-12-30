@@ -3,6 +3,7 @@
 
 use gpui::Context;
 
+use super::work::run_for;
 use crate::app::Rosier;
 use crate::render_images::{clear_image, to_render_image};
 
@@ -113,8 +114,8 @@ impl crate::viewer::Viewer {
         }
         let (view, size) = (pane.around.view, rosier_media::sphere::view_size(pane.px_size));
         pane.around_mut().begin();
-        self.run_for_pane(
-            ix,
+        run_for(
+            &self.panes[ix],
             cx,
             async move { to_render_image(rosier_media::sphere::project(&full, mode, view, size)) },
             move |this, ix, image, cx| {

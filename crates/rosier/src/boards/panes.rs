@@ -46,16 +46,16 @@ impl Rosier {
     /// The panes are lent for it. What they had before comes back with Back.
     pub(crate) fn board_to_panes(&mut self, cx: &mut Context<Self>) -> bool {
         let shows = |id: &u64| {
-            let item = self.boards.board.item(*id)?;
+            let item = self.boards.desk.board.item(*id)?;
             let source = item.source.clone()?;
-            let shows = self.boards.pictures.get(id).map_or(Shows::Nothing, |p| p.shows);
+            let shows = self.boards.desk.pictures.get(id).map_or(Shows::Nothing, |p| p.shows);
             // Written over since it was read, it is another picture.
             let now = stamp_now(&source.path);
             let same = item.stamp.is_none_or(|was| now.is_some_and(|now| same_stamp(was, now)));
             let there = matches!(shows, Shows::Nothing | Shows::Picture) && source.path.is_file() && same;
             (there && !self.boards.hidden_on_board(&self.base, &source)).then_some(source)
         };
-        let sources: Vec<Source> = self.boards.picked_pictures().iter().filter_map(shows).collect();
+        let sources: Vec<Source> = self.boards.desk.picked_pictures().iter().filter_map(shows).collect();
         if sources.is_empty() || sources.len() > 4 || self.shell.lock.is_locked() {
             return false;
         }
@@ -70,10 +70,10 @@ impl Rosier {
             let lent = self.lend_panes(cx);
             Before { lent, in_player, picking, private: self.base.saver.private(), shown: sources.len() }
         };
-        self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
+        self.viewer.panes.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
-        for ix in 0..self.viewer.split() {
-            self.viewer.pane_mut(ix).into_iter().for_each(|p| before.lent.sound(ix, p));
+        for ix in 0..self.viewer.panes.len() {
+            self.viewer.panes.get_mut(ix).into_iter().for_each(|p| before.lent.sound(ix, p));
         }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
             let compared = Compared { path: path.clone(), page, alone: true };
@@ -95,15 +95,15 @@ impl Rosier {
             self.viewer.pick_for(before.picking.0, before.picking.1);
         }
         // Picture in picture shows them over the library too.
-        if before.in_player || self.viewer.has_pip() {
+        if before.in_player || self.viewer.pip.is_open() {
             self.load_waiting_panes(cx);
             self.resume_videos();
         }
         // To the board as well, which the main window may cover. It has the keys again.
-        if self.boards.board_open() {
+        if self.boards.stand.is_open() {
             self.open_board(cx);
         }
-        if let Some(dock) = self.boards.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
+        if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
         }
         cx.notify();
@@ -113,7 +113,7 @@ impl Rosier {
     pub(crate) fn board_in_library(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.board_tile() else { return };
         self.go_browse(None, cx);
-        if !self.browser.shows(i) {
+        if !self.browser.tiles.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
             self.browser.filter_orientation(crate::library::Orientation::All);
             let hidden = self.base.lib.is_hidden(i);
@@ -121,7 +121,7 @@ impl Rosier {
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));
-            if let (Some(main), search) = (self.base.window.main(), self.browser.search().clone()) {
+            if let (Some(main), search) = (self.base.window.main(), self.browser.search.input().clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
                 });
@@ -129,17 +129,17 @@ impl Rosier {
         }
         self.recompute_shown();
         // The tile of a burst that the search left out has the photo now.
-        self.browser.select(self.browser.tile_of(i));
+        self.browser.select(self.browser.tiles.tile_of(i));
         self.base.window.to_front(cx);
         cx.notify();
     }
 
     /// The tile of the only picture picked, unless its file is not in the library.
     pub(crate) fn board_tile(&self) -> Option<EntryIx> {
-        let picked = self.boards.picked_pictures();
+        let picked = self.boards.desk.picked_pictures();
         let [id] = picked[..] else { return None };
-        let path = &self.boards.board.item(id)?.source.as_ref()?.path;
+        let path = &self.boards.desk.board.item(id)?.source.as_ref()?.path;
         let i = self.base.lib.find(path).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))?;
-        Some(self.browser.tile_of(i))
+        Some(self.browser.tiles.tile_of(i))
     }
 }

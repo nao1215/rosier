@@ -47,7 +47,9 @@ impl crate::viewer::Viewer {
     ///
     /// A video does not zoom, and a column of pages has to scroll.
     pub(crate) fn wheel_zooms(&self, lib: &Library, settings: &Settings, ix: usize) -> bool {
-        settings.wheel_zooms && self.panes[ix].video.is_none() && self.strip_at(lib, ix).is_none()
+        settings.wheel_zooms
+            && self.panes[ix].video.is_none()
+            && self.panes.pages(lib, ix).and_then(|p| p.column().at()).is_none()
     }
 }
 
@@ -59,7 +61,7 @@ impl Rosier {
             // A sphere's camera sees narrower (closer) or wider.
             self.viewer.zoom_sphere(&mut self.base, ix, Some(1.0 / factor), cx);
         } else if self.viewer.panes[ix].video.is_some() {
-        } else if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        } else if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             // A column of pages grows or shrinks instead.
             self.zoom_strip(ix, factor, cx);
         } else {
@@ -84,7 +86,7 @@ impl Rosier {
         if self.viewer.loupe_wheel(&mut self.base, &ev.delta, cx) {
             return;
         }
-        if self.viewer.focused != ix {
+        if self.viewer.panes.focused != ix {
             self.set_focus(ix);
             cx.notify();
         }
@@ -106,7 +108,7 @@ impl Rosier {
             return;
         }
         // A column of pages scrolls with the wheel.
-        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             let dy = match ev.delta {
                 gpui::ScrollDelta::Lines(l) => -l.y * STRIP_LINE_PX,
                 gpui::ScrollDelta::Pixels(d) => -f32::from(d.y),

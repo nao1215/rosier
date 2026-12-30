@@ -284,10 +284,10 @@ fn a_note_that_ends_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
     h.cx.simulate_click(middle("search"), Modifiers::none());
     h.settle();
     h.cx.simulate_input("a");
-    h.update(|r, cx| r.new_board(cx));
+    h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     h.settle();
     h.cx.simulate_input("b");
-    assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search().read(app).written()), "ab");
+    assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search.input().read(app).written()), "ab");
 }
 
 /// Rosier ends with the chooser of a missing file open, which holds on to nothing. The
@@ -366,7 +366,7 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("p");
     h.settle();
     assert!(h.read(|r| r.boards.before().is_some() && r.base.screen == Screen::Split));
-    assert!(h.read(|r| r.viewer.pip().is_none() && !r.viewer.pip_opening()), "P opened picture in picture too");
+    assert!(h.read(|r| r.viewer.pip.window().is_none() && !r.viewer.pip.opening()), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
     h.keys("delete");
@@ -385,7 +385,7 @@ fn a_late_picture_leaves_what_is_picked(cx: &mut TestAppContext) {
     let path = b.root().join("Pictures/trip/img_3.jpg");
     b.h.cx.update(|_, app| {
         b.h.view.update(app, |r, cx| {
-            r.put_on_board(vec![Source { path, page: None }], cx);
+            r.boards.put(&mut r.base, vec![Source { path, page: None }], cx);
             // Before it is read.
             r.boards.pick(HashSet::from([1]));
         });
@@ -403,12 +403,12 @@ fn a_late_picture_comes_to_a_deleted_board(cx: &mut TestAppContext) {
     let path = b.root().join("Pictures/trip/img_3.jpg");
     b.h.cx.update(|_, app| {
         b.h.view.update(app, |r, cx| {
-            r.put_on_board(vec![Source { path, page: None }], cx);
-            r.delete_board(cx);
+            r.boards.put(&mut r.base, vec![Source { path, page: None }], cx);
+            r.boards.delete_board(&mut r.base, cx);
         });
     });
     assert!(b.h.wait_for(|r| (!r.boards.busy()).then_some(())).is_some());
-    b.h.update(|r, cx| r.bring_board_back(cx));
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
     assert_eq!(b.items().len(), 3);
 }
 
@@ -421,9 +421,13 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
     let dir = b.root().join("Pictures/trip");
     b.h.update(|r, cx| {
         r.base.test_gates.insert("board", gate);
-        r.put_on_board((0..4).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect(), cx);
+        r.boards.put(
+            &mut r.base,
+            (0..4).map(|k| Source { path: dir.join(format!("img_{k}.jpg")), page: None }).collect(),
+            cx,
+        );
     });
-    let read = |r: &Rosier| (r.boards.came_so_far() == 4).then_some(());
+    let read = |r: &Rosier| (r.boards.work.came_so_far() == 4).then_some(());
     assert!(b.h.wait_for(read).is_some() && b.items().is_empty());
     let mut b = b.restart(cx);
     assert_eq!(b.items().len(), 4);
@@ -434,13 +438,13 @@ fn what_comes_as_rosier_ends_is_kept(cx: &mut TestAppContext) {
 fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&TWO);
-    let first = b.h.read(|r| r.boards.current().unwrap());
-    b.h.update(|r, cx| r.new_board(cx));
+    let first = b.h.read(|r| r.boards.desk.id().unwrap());
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     let conn = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     conn.execute("UPDATE board SET used = used + 1000000 WHERE id <> ?1", [first]).unwrap();
-    b.h.update(|r, cx| r.show_board(first, cx));
+    b.h.update(|r, cx| r.boards.open_board(&mut r.base, first, cx));
     let mut b = b.restart(cx);
-    assert_eq!(b.h.read(|r| r.boards.current()), Some(first));
+    assert_eq!(b.h.read(|r| r.boards.desk.id()), Some(first));
 }
 
 /// A picture asked for shows in the board as wide as it is by then.
@@ -450,7 +454,8 @@ fn what_is_asked_for_is_seen_in_a_narrower_board(cx: &mut TestAppContext) {
     put_in_dock(&mut h, 1);
     let wide = h.read(|r| r.boards.plane().unwrap().0);
     h.update(|r, cx| {
-        r.on_board(
+        r.boards.change(
+            &mut r.base,
             |b| {
                 b.board_mut().drag_began();
                 b.board_mut().drag_to(&HashSet::from([1]), (wide - 170.0, 0.0));
@@ -683,7 +688,7 @@ impl Rough {
                     _ => ("book.cbz".into(), Some(k - 7)),
                 };
                 let path = self.dir.join(name);
-                self.h.update(|r, cx| r.put_on_board(vec![Source { path, page }], cx));
+                self.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path, page }], cx));
                 format!("picture {k} put")
             }
             17 => self.around(),
@@ -746,18 +751,24 @@ impl Rough {
                 format!("files {k} and the next change names")
             }
             3 => {
-                self.h.update(|r, cx| r.new_board(cx));
+                self.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
                 "new board".into()
             }
             4 => {
                 self.h.update(|r, cx| {
                     let last = r.boards.list().last().map(|b| b.id);
-                    last.into_iter().for_each(|id| r.show_board(id, cx));
+                    last.into_iter().for_each(|id| r.boards.open_board(&mut r.base, id, cx));
                 });
                 "the last board".into()
             }
             5 => {
-                self.h.update(|r, cx| if k == 0 { r.delete_board(cx) } else { r.bring_board_back(cx) });
+                self.h.update(|r, cx| {
+                    if k == 0 {
+                        r.boards.delete_board(&mut r.base, cx);
+                    } else {
+                        r.boards.bring_board_back(&mut r.base, cx);
+                    }
+                });
                 format!("deleted or brought back {k}")
             }
             6 => {
@@ -823,7 +834,7 @@ impl Rough {
             assert!(!b.board().dragging() || drags, "a drag that nobody holds\n{done}");
             assert!(held || !drags, "dragged without a button\n{done}");
             assert!(
-                !b.notes_hidden() || b.picked_pictures().len() == b.picked().len(),
+                !b.notes_hidden() || b.desk.picked_pictures().len() == b.picked().len(),
                 "a hidden note is picked\n{done}"
             );
             let sources: Vec<_> = b.board().items().iter().filter_map(|i| i.source.as_ref()).collect();
@@ -886,7 +897,10 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(()))
+                .is_some()
+        );
         h.keys("g");
         let dir = h.read(|r| r.base.lib.sources()[0].path.clone());
         let mut b = Rough {
@@ -908,12 +922,12 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let mut steps = 0;
         while b.h.read(|r| r.boards.board().can_undo()) {
             let before = b.items();
-            b.h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
+            b.h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().undo(), cx));
             assert_ne!(b.items(), before, "a step of nothing\n{done}");
             steps += 1;
         }
         for _ in 0..steps {
-            b.h.update(|r, cx| r.on_board(|b| b.board_mut().redo(), cx));
+            b.h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
         let private = b.h.read(|r| r.base.saver.private());
@@ -922,9 +936,9 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             b
         } else {
             println!("{done}");
-            let which = b.h.read(|r| (r.boards.current(), r.boards.list().to_vec()));
+            let which = b.h.read(|r| (r.boards.desk.id(), r.boards.list().to_vec()));
             let mut b = b.restart(cx);
-            let now = b.h.read(|r| (r.boards.current(), r.boards.list().to_vec()));
+            let now = b.h.read(|r| (r.boards.desk.id(), r.boards.list().to_vec()));
             assert_eq!(now.0, which.0, "another board, of {which:?} and {now:?}\n{done}");
             assert_eq!((b.items(), b.h.read(|r| r.boards.board().view)), (end, view), "{done}");
             b

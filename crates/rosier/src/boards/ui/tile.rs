@@ -56,7 +56,7 @@ impl Render for TileGhost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // gpui goes on drawing it over all else until the button is let go of, also over the
         // lock (see `drop_dragged_tiles`).
-        let dragged = self.rosier.read_with(cx, |r, _| r.boards.dragged.is_some()).unwrap_or(false);
+        let dragged = self.rosier.read_with(cx, |r, _| r.boards.carried.dragged.is_some()).unwrap_or(false);
         if dragged && window.window_handle().window_id() == self.of {
             ghost(self.image.as_ref(), self.many)
         } else {
@@ -80,7 +80,7 @@ impl Rosier {
             window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
                 if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
                     let _ = moves.update(app, |this, cx| {
-                        if this.boards.dragged.is_some() {
+                        if this.boards.carried.dragged.is_some() {
                             this.boards.tile_dragged(
                                 &mut this.base,
                                 ev.position * crate::ui::desk_scale(window),
@@ -107,7 +107,7 @@ impl Rosier {
                 let view = view.clone();
                 app.defer(move |app| {
                     let _ = view.update(app, |this, cx| {
-                        if this.boards.let_go() {
+                        if this.boards.carried.let_go() {
                             cx.notify();
                         }
                     });

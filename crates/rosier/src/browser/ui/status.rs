@@ -3,10 +3,12 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, SharedString, div, px};
 
+use super::tags::chosen_row;
 use crate::app::{Base, Rosier};
 use crate::assets::Icon;
+use crate::browser::Browser;
 use crate::i18n::{human_size, t, tf, thousands};
-use crate::library::{Scope, SortBy, Subfolders};
+use crate::library::{ListOf, Scope, SortBy, Subfolders};
 use crate::theme;
 use crate::ui::{icon, segment, segmented};
 use crate::viewer::Slider;
@@ -53,61 +55,109 @@ impl crate::library::SourceIssue {
     }
 }
 
-impl crate::browser::Browser {
-    /// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
-    fn sort_control(&self, cx: &mut Context<Rosier>) -> gpui::Div {
-        let sorts = [
-            (SortBy::Name, t(own_order(&self.listing.scope))),
-            (SortBy::Taken, t("tool.sort.taken")),
-            (SortBy::Date, t("tool.sort.date")),
-            (SortBy::Size, t("tool.sort.size")),
-        ];
-        segmented().children(sorts.into_iter().map(|(s, label)| {
-            let arrow = match self.listing.dir.filter(|_| self.listing.sort == s) {
-                Some(crate::library::Dir::Desc) => " ↓",
-                Some(crate::library::Dir::Asc) => " ↑",
-                None => "",
-            };
-            segment(SharedString::from(format!("sort-{s:?}")), self.listing.sort == s)
-                .h(px(20.0))
-                .child(format!("{label}{arrow}"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    (this.browser.listing.sort, this.browser.listing.dir) =
-                        crate::library::next_sort((this.browser.listing.sort, this.browser.listing.dir), s);
-                    this.recompute_shown();
-                    cx.notify();
-                }))
-        }))
-    }
+/// The sort orders. The one in use shows which way, ↓ descending, ↑ ascending.
+fn sort_control(listing: &ListOf, cx: &mut Context<Rosier>) -> gpui::Div {
+    let sorts = [
+        (SortBy::Name, t(own_order(&listing.scope))),
+        (SortBy::Taken, t("tool.sort.taken")),
+        (SortBy::Date, t("tool.sort.date")),
+        (SortBy::Size, t("tool.sort.size")),
+    ];
+    segmented().children(sorts.into_iter().map(|(s, label)| {
+        let arrow = match listing.dir.filter(|_| listing.sort == s) {
+            Some(crate::library::Dir::Desc) => " ↓",
+            Some(crate::library::Dir::Asc) => " ↑",
+            None => "",
+        };
+        segment(SharedString::from(format!("sort-{s:?}")), listing.sort == s)
+            .h(px(20.0))
+            .child(format!("{label}{arrow}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                (this.browser.listing.sort, this.browser.listing.dir) =
+                    crate::library::next_sort((this.browser.listing.sort, this.browser.listing.dir), s);
+                this.recompute_shown();
+                cx.notify();
+            }))
+    }))
+}
 
-    /// In a folder, whether its own files show alone or with its subfolders'.
-    fn subfolders_control(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
-        matches!(self.listing.scope, Scope::Folder(_)).then(|| {
-            segmented().children(
-                [
-                    (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
-                    (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
-                ]
-                .into_iter()
-                .map(|(choice, ic, tip)| {
-                    let on = self.listing.subfolders == choice;
-                    segment(SharedString::from(format!("subfolders-{choice:?}")), on)
-                        .h(px(20.0))
-                        .px_2()
-                        .tooltip(crate::ui::tip(t(tip)))
-                        .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.browser.listing.subfolders != choice {
-                                this.browser.list_subfolders(choice);
-                                this.recompute_shown();
-                                cx.notify();
-                            }
-                        }))
-                }),
-            )
-        })
-    }
+/// In a folder, whether its own files show alone or with its subfolders'.
+fn subfolders_control(listing: &ListOf, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+    matches!(listing.scope, Scope::Folder(_)).then(|| {
+        segmented().children(
+            [
+                (Subfolders::Excluded, Icon::Folder, "tool.subfolders.off"),
+                (Subfolders::Included, Icon::FolderTree, "tool.subfolders.on"),
+            ]
+            .into_iter()
+            .map(|(choice, ic, tip)| {
+                let on = listing.subfolders == choice;
+                segment(SharedString::from(format!("subfolders-{choice:?}")), on)
+                    .h(px(20.0))
+                    .px_2()
+                    .tooltip(crate::ui::tip(t(tip)))
+                    .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.browser.listing.subfolders != choice {
+                            this.browser.list_subfolders(choice);
+                            this.recompute_shown();
+                            cx.notify();
+                        }
+                    }))
+            }),
+        )
+    })
+}
 
+/// Where we are, as a quiet breadcrumb: source / folder / subfolder.
+/// A folder above the one shown opens on a click.
+fn status_crumbs(scope: &Scope, base: &Base, cx: &mut Context<Rosier>) -> gpui::Div {
+    let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match scope {
+        Scope::All => vec![(t("side.all").into(), None)],
+        Scope::Favorites => vec![(t("side.favorites").into(), None)],
+        Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
+        Scope::Boards => vec![(t("side.boards").into(), None)],
+        Scope::Scenes => vec![(t("side.scenes").into(), None)],
+        Scope::Rated => vec![(t("side.rated").into(), None)],
+        Scope::Continue => vec![(t("side.continue").into(), None)],
+        Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
+        Scope::Tag(None) => vec![(t("side.tags").into(), None)],
+        Scope::Tag(Some(name)) => vec![(name.clone(), None)],
+        Scope::Folder(p) => {
+            // By number, only those the sidebar numbers: one it leaves out,
+            // as it holds nothing but the next, has none.
+            let crumbs = crate::library::folder_crumbs(p, base.lib.sources()).into_iter();
+            let crumbs =
+                crumbs.filter(|(_, path)| path == p || !base.settings.hide_folder_names || base.names().numbered(path));
+            crumbs.map(|(name, path)| (base.names().folder_alias(&path).unwrap_or(name), Some(path))).collect()
+        }
+    };
+    let last = crumbs.len().saturating_sub(1);
+    // The list's name keeps its room (up to 40% of the bar); the words
+    // after it give way first.
+    let mut title =
+        div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
+    for (k, (c, path)) in crumbs.into_iter().enumerate() {
+        if k > 0 {
+            title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
+        }
+        title = title.child(
+            crate::ui::identified(("crumb", k))
+                .truncate()
+                .when(k == last, |d| d.text_color(theme::text()))
+                .when(k != last, |d| d.text_color(theme::text_faint()))
+                .when_some(path.filter(|_| k != last), |d, path| {
+                    d.cursor_pointer()
+                        .hover(|s| s.text_color(theme::text()))
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
+                })
+                .child(c),
+        );
+    }
+    title
+}
+
+impl crate::browser::tiles::Grid {
     /// Square tiles, or pictures in shape packed into rows.
     fn layout_control(&self, cx: &mut Context<Rosier>) -> gpui::Div {
         segmented().children(
@@ -121,7 +171,7 @@ impl crate::browser::Browser {
                         .tooltip(crate::ui::tip(t(tip)))
                         .child(icon(ic, 14.0, if on { theme::text() } else { theme::text_faint() }))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.browser.justified != justified {
+                            if this.browser.grid.justified != justified {
                                 this.browser.toggle_justified(&mut this.base, cx);
                             }
                         }))
@@ -130,65 +180,20 @@ impl crate::browser::Browser {
     }
 }
 
-impl crate::browser::Browser {
-    /// Where we are, as a quiet breadcrumb: source / folder / subfolder.
-    /// A folder above the one shown opens on a click.
-    fn status_crumbs(&self, base: &Base, cx: &mut Context<Rosier>) -> gpui::Div {
-        let crumbs: Vec<(String, Option<std::path::PathBuf>)> = match &self.listing.scope {
-            Scope::All => vec![(t("side.all").into(), None)],
-            Scope::Favorites => vec![(t("side.favorites").into(), None)],
-            Scope::Unfinished => vec![(t("side.unfinished").into(), None)],
-            Scope::Boards => vec![(t("side.boards").into(), None)],
-            Scope::Scenes => vec![(t("side.scenes").into(), None)],
-            Scope::Rated => vec![(t("side.rated").into(), None)],
-            Scope::Continue => vec![(t("side.continue").into(), None)],
-            Scope::Hidden => vec![(t("side.hidden_files").into(), None)],
-            Scope::Tag(None) => vec![(t("side.tags").into(), None)],
-            Scope::Tag(Some(name)) => vec![(name.clone(), None)],
-            Scope::Folder(p) => {
-                // By number, only those the sidebar numbers: one it leaves out,
-                // as it holds nothing but the next, has none.
-                let crumbs = crate::library::folder_crumbs(p, base.lib.sources()).into_iter();
-                let crumbs = crumbs
-                    .filter(|(_, path)| path == p || !base.settings.hide_folder_names || base.names().numbered(path));
-                crumbs.map(|(name, path)| (base.names().folder_alias(&path).unwrap_or(name), Some(path))).collect()
-            }
-        };
-        let last = crumbs.len().saturating_sub(1);
-        // The list's name keeps its room (up to 40% of the bar); the words
-        // after it give way first.
-        let mut title =
-            div().flex().flex_row().items_center().gap_1().flex_none().max_w(gpui::relative(0.4)).overflow_hidden();
-        for (k, (c, path)) in crumbs.into_iter().enumerate() {
-            if k > 0 {
-                title = title.child(icon(Icon::Chevron, 12.0, theme::text_faint()));
-            }
-            title = title.child(
-                crate::ui::identified(("crumb", k))
-                    .truncate()
-                    .when(k == last, |d| d.text_color(theme::text()))
-                    .when(k != last, |d| d.text_color(theme::text_faint()))
-                    .when_some(path.filter(|_| k != last), |d, path| {
-                        d.cursor_pointer().hover(|s| s.text_color(theme::text())).on_click(
-                            cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)),
-                        )
-                    })
-                    .child(c),
-            );
-        }
-        title
-    }
-
+impl Browser {
     /// The status bar's words after the list's name, with how many files there
     /// are, the selected one, and what is still going on.
     pub(crate) fn status_meta(&self, base: &Base) -> Vec<String> {
-        let mut meta = vec![crate::i18n::tn("grid.items", self.shown.len(), &[("n", thousands(self.shown.len()))])];
+        let mut meta =
+            vec![crate::i18n::tn("grid.items", self.tiles.shown.len(), &[("n", thousands(self.tiles.shown.len()))])];
         if base.saver.private() {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is
         // selected (the tile shows its name only on hover).
-        if let Some(e) = self.selected.filter(|i| self.shown.contains(i)).and_then(|i| base.lib.entries().get(i)) {
+        if let Some(e) =
+            self.tiles.selected.filter(|i| self.tiles.shown.contains(i)).and_then(|i| base.lib.entries().get(i))
+        {
             let size = human_size(e.size);
             meta.push(base.names().file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
         }
@@ -232,11 +237,11 @@ impl Rosier {
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
             .child(div().w(px(96.0)).child(slider(
                 Slider::TileSize,
-                f64::from((self.browser.tile_size - theme::TILE_MIN) / range),
+                f64::from((self.browser.grid.tile_size - theme::TILE_MIN) / range),
                 cx,
                 move |this, f| {
                     // Larger or smaller tiles, the one at the top left stays.
-                    this.browser.size_tiles(theme::TILE_MIN + f as f32 * range);
+                    this.browser.grid.size_tiles(theme::TILE_MIN + f as f32 * range);
                 },
             )))
             .child(icon(Icon::TilesLarge, 16.0, theme::text_faint()))
@@ -260,12 +265,12 @@ impl Rosier {
             .border_color(theme::line())
             .text_xs()
             .text_color(theme::text_dim());
-        if let Some(chosen) = self.chosen_row(self.browser.grid_w, cx) {
+        if let Some(chosen) = chosen_row(&self.browser, &self.base, self.browser.grid.width, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
             let note =
                 div().min_w_0().truncate().text_color(theme::text_faint()).children(self.base.ingest.note().cloned());
-            let size = (self.browser.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
+            let size = (self.browser.grid.width >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
                 .child(chosen)
@@ -274,15 +279,15 @@ impl Rosier {
         }
         let files = !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
         let meta = if !files { Vec::new() } else { self.browser.status_meta(&self.base) };
-        bar.child(self.browser.status_crumbs(&self.base, cx))
+        bar.child(status_crumbs(&self.browser.listing.scope, &self.base, cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
             // They are for files.
             .when(files, |d| {
-                d.children(self.browser.subfolders_control(cx))
-                    .child(self.browser.layout_control(cx))
-                    .child(self.browser.sort_control(cx))
+                d.children(subfolders_control(&self.browser.listing, cx))
+                    .child(self.browser.grid.layout_control(cx))
+                    .child(sort_control(&self.browser.listing, cx))
                     .child(self.tile_size_control(cx))
             })
             .into_any_element()

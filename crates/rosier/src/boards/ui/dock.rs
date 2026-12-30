@@ -3,7 +3,6 @@
 use gpui::{App, Context, Div, Window, div, prelude::*, px};
 
 use crate::app::{Rosier, Screen};
-use crate::boards::Boards;
 use crate::command::{self, Press};
 use crate::theme;
 
@@ -11,7 +10,7 @@ use crate::theme;
 const DOCK_MIN: f32 = 400.0;
 const LIBRARY_MIN: f32 = 420.0;
 
-impl Boards {
+impl crate::boards::window::Stand {
     /// Whether the board is beside the library.
     pub(crate) fn is_beside_library(&self) -> bool {
         self.dock.is_some()
@@ -48,7 +47,7 @@ impl Rosier {
     /// Whether `press` is for the board beside the library, which has keys of its own. Those of
     /// the window go on.
     pub(crate) fn dock_takes_key(&self, press: Press, window: &Window, cx: &App) -> bool {
-        let Some(board) = &self.boards.dock else { return false };
+        let Some(board) = &self.boards.stand.dock else { return false };
         self.base.screen == Screen::Browse
             && !self.shell.dialog_open()
             && board.read(cx).has_keys(window, cx)
@@ -57,12 +56,12 @@ impl Rosier {
 
     /// The board, while it is there.
     pub(crate) fn dock(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let board = self.boards.dock.clone()?;
+        let board = self.boards.stand.dock.clone()?;
         Some(
             div()
                 .relative()
                 .flex_none()
-                .w(px(self.boards.dock_shown))
+                .w(px(self.boards.stand.dock_shown))
                 .h_full()
                 .border_l_1()
                 .border_color(theme::line())
@@ -80,16 +79,16 @@ impl Rosier {
                 crate::viewer::ui::controls::follow_drag(
                     window,
                     view,
-                    |this| this.boards.dock_drag.is_some(),
+                    |this| this.boards.stand.dock_drag.is_some(),
                     |this, at, _| {
-                        if let Some((from_x, from_w)) = this.boards.dock_drag {
-                            this.boards.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
+                        if let Some((from_x, from_w)) = this.boards.stand.dock_drag {
+                            this.boards.stand.dock_w = (from_w - f32::from(at.x) + from_x).max(DOCK_MIN);
                         }
                     },
                     |this, _| {
-                        this.boards.dock_drag = None;
+                        this.boards.stand.dock_drag = None;
                         // As wide as it could be drawn.
-                        this.boards.dock_w = this.boards.dock_shown;
+                        this.boards.stand.dock_w = this.boards.stand.dock_shown;
                     },
                 );
             },
@@ -106,7 +105,7 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.boards.dock_drag = Some((f32::from(ev.position.x), this.boards.dock_shown));
+                    this.boards.stand.dock_drag = Some((f32::from(ev.position.x), this.boards.stand.dock_shown));
                     cx.stop_propagation();
                     cx.notify();
                 }),

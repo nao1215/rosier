@@ -62,11 +62,11 @@ impl BoardView {
         let b = &self.rosier.read(cx).boards;
         let (what, Field::Note(input)) = self.writing.as_ref()? else { return None };
         let (r, color) = match *what {
-            Writes::Note(id) => b.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
+            Writes::Note(id) => b.desk.board.item(id).map(|i| ((i.x, i.y, i.w, i.h), i.color))?,
             Writes::New(r, color, _) => (r, color),
             Writes::Name => return None,
         };
-        let (view, (x, y, w, h)) = (b.board.view, b.board.view.on_screen(r));
+        let (view, (x, y, w, h)) = (b.desk.board.view, b.desk.board.view.on_screen(r));
         let h = h.max(input.read(cx).height() + 2.0 * NOTE_PAD * note_zoom(view.zoom));
         let text = crate::ui_note::note_text(input, note_ink(color), cx);
         let note = sticky((x, y, w, h), color, view.zoom, text);
@@ -86,11 +86,11 @@ impl BoardView {
     /// nothing else is.
     pub(super) fn note_bar(&self, plane: (f32, f32), written: Option<Rect>, cx: &Context<Self>) -> Option<Div> {
         let b = &self.rosier.read(cx).boards;
-        let notes: Vec<&Arc<Item>> = b.board.items().iter().filter(|i| b.picked.contains(&i.id)).collect();
+        let notes: Vec<&Arc<Item>> = b.desk.board.items().iter().filter(|i| b.desk.picked.contains(&i.id)).collect();
         let only = !notes.is_empty() && notes.iter().all(|i| i.source.is_none());
-        let picked = if only && !b.notes_hidden { b.board.bounds(Some(&b.picked)) } else { None };
-        let (x, y, _, h) = written.or_else(|| picked.map(|r| b.board.view.on_screen(r)))?;
-        if b.board.locked || self.drag.is_some() || b.looking.is_some() {
+        let picked = if only && !b.desk.notes_hidden { b.desk.board.bounds(Some(&b.desk.picked)) } else { None };
+        let (x, y, _, h) = written.or_else(|| picked.map(|r| b.desk.board.view.on_screen(r)))?;
+        if b.desk.board.locked || self.drag.is_some() || b.desk.looking.is_some() {
             return None;
         }
         let now = match self.writing {
@@ -155,22 +155,27 @@ impl BoardView {
     pub(super) fn item(&self, i: &Item, cx: &Context<Self>) -> Vec<AnyElement> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
         let id = i.id;
         let Some(source) = &i.source else {
             let written = matches!(&self.writing, Some((Writes::Note(k), _)) if *k == i.id);
-            if b.notes_hidden || written {
+            if b.desk.notes_hidden || written {
                 return Vec::new();
             }
-            let note = sticky((x, y, w, h), i.color, b.board.view.zoom, note_says(&i.note, i.color, b.board.view.zoom));
+            let note = sticky(
+                (x, y, w, h),
+                i.color,
+                b.desk.board.view.zoom,
+                note_says(&i.note, i.color, b.desk.board.view.zoom),
+            );
             return vec![note.floats_as(move || format!("board-item-{id}")).into_any_element()];
         };
-        let known = b.pictures.get(&i.id);
+        let known = b.desk.pictures.get(&i.id);
         let shows = known.map_or(Shows::Nothing, |p| p.shows);
         // A file hidden from the library, or in a folder that is, leaves its place
         // blank.
-        let hidden = b.blank.contains(&id);
-        let play = r.boards.board_play(id).filter(|_| !hidden);
+        let hidden = b.desk.blank.contains(&id);
+        let play = r.boards.plays.of(id).filter(|_| !hidden);
         let image = play
             .and_then(|p| p.frame.as_ref().map(|f| (f, p.turn)))
             .or(known.and_then(|p| p.image.as_ref().map(|f| (f, p.turn))));
@@ -204,8 +209,8 @@ impl BoardView {
     /// Whether something in front of item `id` lies over a part of `r` of the window.
     fn covered(&self, id: u64, (x, y, w, h): Rect, cx: &App) -> bool {
         let b = &self.rosier.read(cx).boards;
-        let ((l, t), (r, d)) = (b.board.view.on_board((x, y)), b.board.view.on_board((x + w, y + h)));
-        b.board.covered(id, (l, t, r - l, d - t), !b.notes_hidden)
+        let ((l, t), (r, d)) = (b.desk.board.view.on_board((x, y)), b.desk.board.view.on_board((x + w, y + h)));
+        b.desk.board.covered(id, (l, t, r - l, d - t), !b.desk.notes_hidden)
     }
 
     /// The buttons that turn the pages of book `id`, which lies at `r` of the window,
@@ -214,7 +219,7 @@ impl BoardView {
         let r = self.rosier.read(cx);
         let (px_, py) = self.pointer;
         let over = (x..x + w).contains(&px_) && (y..y + h).contains(&py) && self.awake.elapsed() < awake_for();
-        if !over || r.boards.board.locked || self.drag.is_some() {
+        if !over || r.boards.desk.board.locked || self.drag.is_some() {
             return None;
         }
         let (page, pages, rtl) = r.boards.board_book(&r.base.lib, &r.base.settings, id)?;
@@ -225,7 +230,7 @@ impl BoardView {
             crate::ui::round_button(SharedString::from(format!("{name}-{id}")), 26.0)
                 .hover(|s| s.bg(theme::scrim()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.turn_on_board(id, on, cx));
+                    this.rosier.update(cx, |r, cx| r.boards.turn_page(&mut r.base, id, on, cx));
                 }))
                 .child(icon(ic, 13.0, gpui::white()))
         };
@@ -258,7 +263,7 @@ impl BoardView {
     /// The button that plays video `id`, which lies at `r` of the window. While it plays,
     /// those to pause it and for its sound show under the pointer.
     fn play_buttons(&self, id: u64, (x, y, w, h): Rect, cx: &Context<Self>) -> Vec<AnyElement> {
-        let play = self.rosier.read(cx).boards.board_play(id);
+        let play = self.rosier.read(cx).boards.plays.of(id);
         // One that another picture lies over would take the press from that.
         let covered = |r: Rect| self.covered(id, r, cx);
         let round = |name: &str, side: f32, ic: Icon| {
@@ -304,7 +309,7 @@ impl BoardView {
                 .top(px(y + h - 36.0))
                 .floats_as(move || format!("board-sound-{id}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.boards.sound_on_board(id, cx));
+                    this.rosier.update(cx, |r, cx| r.boards.plays.toggle_sound(id, cx));
                 }))
                 .into_any_element(),
         ]
@@ -313,7 +318,7 @@ impl BoardView {
     /// The edge that says a tile dragged now can be let go of here, from where the drag
     /// begins on.
     pub(super) fn drop_hint(&self, cx: &App) -> Option<Div> {
-        self.rosier.read(cx).boards.dragged.as_ref()?;
+        self.rosier.read(cx).boards.carried.dragged.as_ref()?;
         let edge = div().absolute().top_0().left_0().size_full();
         Some(edge.border_2().border_color(theme::media_accent()))
     }
@@ -321,10 +326,10 @@ impl BoardView {
     /// The frame of item `i` when it is picked. What lies over the item lies over that too.
     pub(super) fn frame(&self, i: &Item, cx: &App) -> Option<AnyElement> {
         let b = &self.rosier.read(cx).boards;
-        if !b.picked.contains(&i.id) || b.looking.is_some() || i.source.is_none() && b.notes_hidden {
+        if !b.desk.picked.contains(&i.id) || b.desk.looking.is_some() || i.source.is_none() && b.desk.notes_hidden {
             return None;
         }
-        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
         let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
         Some(frame.border_2().border_color(theme::media_accent()).into_any_element())
     }
@@ -333,14 +338,14 @@ impl BoardView {
     pub(super) fn corners(&self, cx: &App) -> Vec<Div> {
         let b = &self.rosier.read(cx).boards;
         let mut out = Vec::new();
-        if b.picked.len() > 1 || b.board.locked || b.looking.is_some() {
+        if b.desk.picked.len() > 1 || b.desk.board.locked || b.desk.looking.is_some() {
             return out;
         }
-        for i in b.board.items().iter().filter(|i| b.picked.contains(&i.id)) {
-            if i.source.is_none() && b.notes_hidden {
+        for i in b.desk.board.items().iter().filter(|i| b.desk.picked.contains(&i.id)) {
+            if i.source.is_none() && b.desk.notes_hidden {
                 continue;
             }
-            let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+            let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
             out.extend(CORNERS.map(|c| {
                 let at = (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
                 div()
@@ -382,7 +387,7 @@ impl BoardView {
         // from them.
         let (x, y, ..) = self.view(cx).on_screen((i.x, i.y, i.w, i.h));
         let buttons = (x + (w - 140.0).max(0.0) / 2.0, y + h / 2.0 - 13.0, w.min(140.0), (h / 2.0 + 13.0).min(75.0));
-        let open = !self.rosier.read(cx).boards.board.locked && !hidden && !self.covered(id, buttons, cx);
+        let open = !self.rosier.read(cx).boards.desk.board.locked && !hidden && !self.covered(id, buttons, cx);
         let act = |name: &'static str, label: &'static str| {
             crate::ui::button(SharedString::from(format!("{name}-{id}")))
                 .h(px(26.0))
@@ -406,7 +411,7 @@ impl BoardView {
             .when(open && shows == Shows::Another, |d| {
                 d.child(act("board-take", "board.take").on_click(cx.listener(move |this, _, _, cx| {
                     let of = (id, this.turn);
-                    this.rosier.update(cx, |r, cx| r.board_file_found(of, &path, cx));
+                    this.rosier.update(cx, |r, cx| r.boards.file_found(&mut r.base, of, &path, cx));
                 })))
             })
             .when(open && matches!(shows, Shows::Missing | Shows::Another | Shows::Broken), |d| {
@@ -447,11 +452,11 @@ impl BoardView {
     pub(super) fn closer(&self, id: u64, plane: (f32, f32), cx: &Context<Self>) -> Div {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let shown = b.board.item(id).filter(|_| r.boards.can_look_at(&r.base, id)).map(|i| {
+        let shown = b.desk.board.item(id).filter(|_| r.boards.can_look_at(&r.base, id)).map(|i| {
             let s = (plane.0 / i.w).min(plane.1 / i.h);
             let (w, h) = (i.w * s, i.h * s);
-            let still = b.pictures.get(&id).and_then(|p| p.image.as_ref());
-            let image = r.boards.board_play(id).and_then(|p| p.frame.as_ref()).or(still);
+            let still = b.desk.pictures.get(&id).and_then(|p| p.image.as_ref());
+            let image = r.boards.plays.of(id).and_then(|p| p.frame.as_ref()).or(still);
             div()
                 .absolute()
                 .left(px((plane.0 - w) / 2.0))
@@ -506,7 +511,7 @@ impl BoardView {
                         cx,
                     ))
                     .when(r.boards.plays_on_board(&r.base, id), |d| {
-                        let play = r.boards.board_play(id);
+                        let play = r.boards.plays.of(id);
                         let on = play.is_some_and(|p| !p.paused);
                         d.child(self.tool(
                             "board-closer-play",
@@ -523,8 +528,8 @@ impl BoardView {
                                 ("board.sound", ""),
                                 Some(false),
                                 |this, _, cx| {
-                                    if let Some(id) = this.rosier.read(cx).boards.looking {
-                                        this.rosier.update(cx, |r, cx| r.boards.sound_on_board(id, cx));
+                                    if let Some(id) = this.rosier.read(cx).boards.desk.looking {
+                                        this.rosier.update(cx, |r, cx| r.boards.plays.toggle_sound(id, cx));
                                     }
                                 },
                                 cx,

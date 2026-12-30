@@ -9,7 +9,7 @@ impl Rosier {
     /// What lies over the screen and has the keys, the topmost of it. The settings, which have a
     /// window of their own, come before it all.
     pub(crate) fn over(&self) -> Over {
-        self.shell.over(self.browser.tags_open(), self.menu_open())
+        self.shell.over(self.browser.tagging.is_open(), self.menu_open())
     }
 
     /// Whether a menu that has the keys is open: folder, recently
@@ -19,14 +19,16 @@ impl Rosier {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let drawn = |ix: usize, menu| match menu {
-            PaneMenu::Speed => self.viewer.pane(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
-            PaneMenu::Tracks => self.viewer.pane(ix).is_some_and(|p| p.video.is_some()),
+            PaneMenu::Speed => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
+            PaneMenu::Tracks => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some()),
             // Nor this one over another book, without a table.
             PaneMenu::Contents => self.viewer.has_contents(ix),
-            PaneMenu::Page => self.base.settings.filmstrip && self.viewer.pane(ix).is_some_and(|p| p.book.is_some()),
+            PaneMenu::Page => {
+                self.base.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some())
+            }
             _ => true,
         };
-        self.shell.menus.any_open(drawn) || self.browser.tags_open() || self.browser.searches_open()
+        self.shell.menus.any_open(drawn) || self.browser.tagging.is_open() || self.browser.search.is_open()
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
@@ -44,11 +46,11 @@ impl Rosier {
         self.settle_tagging();
         // What came after a video or an animation may need no "…".
         self.shell.menus.close_pane_menu_if(|ix, menu| {
-            menu == PaneMenu::More && !self.viewer.pane(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
+            menu == PaneMenu::More && !self.viewer.panes.get(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
         });
         // Nor does one of a speed or a track come back with the next video.
         self.shell.menus.close_pane_menu_if(|ix, menu| {
-            let on_screen = self.viewer.pane(ix).filter(|p| p.on_screen());
+            let on_screen = self.viewer.panes.get(ix).filter(|p| p.on_screen());
             on_screen.is_some_and(|p| match menu {
                 PaneMenu::Speed => p.video.is_none() && !p.is_animation(),
                 PaneMenu::Tracks => p.video.is_none(),
@@ -73,9 +75,9 @@ impl Rosier {
     /// drawn and kept the keys.
     pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
         self.shell.menus.close_pane_menu_if(|ix, _| goes(ix));
-        self.viewer.close_over_panes(&goes);
-        if self.browser.pane_with_tags().is_some_and(goes) {
-            self.drop_tag_list();
+        self.viewer.controls.close_over_panes(&goes);
+        if self.browser.tagging.pane().is_some_and(goes) {
+            self.browser.drop_tag_list(&mut self.base);
         }
     }
 
@@ -84,7 +86,7 @@ impl Rosier {
     pub(crate) fn forget_over_panes(&mut self) {
         self.close_menus();
         self.close_over_panes(|_| true);
-        self.viewer.forget_pointer();
+        self.viewer.controls.forget_pointer();
     }
 
     /// Keeps the press that closes a menu of the library from doing anything

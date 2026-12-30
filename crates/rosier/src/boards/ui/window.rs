@@ -63,7 +63,7 @@ pub fn open(
         },
         |window, cx| {
             window.set_window_title(TITLE);
-            let number = rosier.read(cx).boards.opened;
+            let number = rosier.read(cx).boards.stand.opened;
             let view = cx.new(|cx| BoardView::new(rosier, number, false, cx));
             view.update(cx, |_, cx| cx.observe_window_bounds(window, BoardView::window_moved).detach());
             // The keys work as soon as the window has them, without a click first.

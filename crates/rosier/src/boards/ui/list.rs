@@ -18,7 +18,7 @@ const GAP: f32 = 12.0;
 const AROUND: f32 = 14.0;
 const LARGER: f32 = 1.5;
 
-impl crate::boards::Boards {
+impl crate::boards::list::Gallery {
     fn new_board_tile(&self, w: f32, cx: &Context<Rosier>) -> Div {
         let tile = identified("board-tile-new")
             .size_full()
@@ -44,9 +44,9 @@ impl crate::boards::Boards {
 impl crate::boards::Boards {
     fn listed_tile(&self, base: &Base, id: i64, name: &str, w: f32, cx: &Context<Rosier>) -> Div {
         let b = &self;
-        let face = b.faces.get(&id);
+        let face = b.gallery.faces.get(&id);
         let pictures = face.map_or(0, |f| f.items.iter().filter(|i| i.source.is_some()).count());
-        let edge = if b.at == Some(At::Board(id)) {
+        let edge = if b.gallery.at == Some(At::Board(id)) {
             theme::accent()
         } else if b.current_listed() == Some(id) {
             theme::text_faint()
@@ -115,20 +115,20 @@ impl crate::boards::Boards {
 impl Rosier {
     pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.boards.look_after_faces(&mut self.base, cx);
-        let room = self.browser.tiles_w();
+        let room = self.browser.grid.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
-        self.boards.cols = cols;
+        self.boards.gallery.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();
-        let all = self.boards.listed();
-        if std::mem::take(&mut self.boards.at_moved)
-            && let Some(at) = self.boards.at
+        let all = self.boards.shelf.listed();
+        if std::mem::take(&mut self.boards.gallery.at_moved)
+            && let Some(at) = self.boards.gallery.at
         {
             let at = all.iter().position(|b| at == At::Board(b.id)).unwrap_or(all.len());
-            self.boards.scroll.scroll_to_item(at / cols);
+            self.boards.gallery.scroll.scroll_to_item(at / cols);
         }
         let mut tiles: Vec<Div> =
             all.iter().map(|b| self.boards.listed_tile(&self.base, b.id, &b.name, w, cx)).collect();
-        tiles.push(self.boards.new_board_tile(w, cx));
+        tiles.push(self.boards.gallery.new_board_tile(w, cx));
         let mut rows = Vec::new();
         let mut tiles = tiles.into_iter().peekable();
         while tiles.peek().is_some() {
@@ -139,7 +139,7 @@ impl Rosier {
             .flex_grow_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.boards.scroll)
+            .track_scroll(&self.boards.gallery.scroll)
             .flex()
             .flex_col()
             .gap(px(GAP))

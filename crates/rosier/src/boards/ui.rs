@@ -206,12 +206,12 @@ impl BoardView {
             app.defer(move |app| {
                 r.update(app, |this, cx| {
                     // Let go of by the lock already, and another may be open since.
-                    if docked || this.boards.window.is_none() || this.boards.opened != number {
+                    if docked || this.boards.stand.window.is_none() || this.boards.stand.opened != number {
                         return;
                     }
-                    this.boards.window = None;
+                    this.boards.stand.window = None;
                     // Closed in the middle of a drag, or as a note was written.
-                    this.board_leaves_the_screen(cx);
+                    this.boards.leave_the_screen(&mut this.base, cx);
                     cx.notify();
                 });
             });
@@ -227,7 +227,7 @@ impl BoardView {
             if this.says.take_if(|(_, at)| at.elapsed() >= awake_for()).is_some() || sleeps {
                 cx.notify();
             }
-            if this.rosier.update(cx, |r, _| r.boards.look_if_boards_are_saved()) {
+            if this.rosier.update(cx, |r, _| r.boards.shelf.look_if_saved()) {
                 cx.notify();
             }
             // Where it is looked at from is kept soon after it moved.
@@ -298,7 +298,7 @@ impl BoardView {
 
     /// Does `change` to the board, which is saved when it says that something changed.
     fn on_board(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
-        self.rosier.update(cx, |r, cx| r.on_board(change, cx));
+        self.rosier.update(cx, |r, cx| r.boards.change(&mut r.base, change, cx));
     }
 
     /// The system moved the window. Held at the right edge of the main one, it goes back
@@ -333,7 +333,7 @@ impl BoardView {
                     let moved = std::mem::replace(&mut this.area, bounds) != bounds;
                     // It was shown in a board of another size.
                     if let Some(shown) = this.revealed.take().filter(|_| moved) {
-                        this.rosier.update(cx, |r, _| _ = r.boards.show.get_or_insert(shown));
+                        this.rosier.update(cx, |r, _| _ = r.boards.desk.show.get_or_insert(shown));
                     }
                     moved
                 });
@@ -352,7 +352,7 @@ impl BoardView {
     }
 
     fn view(&self, cx: &App) -> View {
-        self.rosier.read(cx).boards.board.view
+        self.rosier.read(cx).boards.desk.board.view
     }
 
     /// Gives the keys to what is pressed on the board, also by a button that keeps the
@@ -387,18 +387,18 @@ impl BoardView {
     fn show_all(&mut self, window: &Window, cx: &mut Context<Self>) {
         let plane = self.plane(window);
         self.rosier.update(cx, |r, cx| {
-            let around = r.boards.board.bounds(None).unwrap_or((0.0, 0.0, plane.0, plane.1));
-            r.boards.board.view.show(around, plane);
-            r.boards.board_view_moved(cx);
+            let around = r.boards.desk.board.bounds(None).unwrap_or((0.0, 0.0, plane.0, plane.1));
+            r.boards.desk.board.view.show(around, plane);
+            r.boards.desk.view_moved(cx);
         });
     }
 
     /// Fills the window with picture `id`, or goes back to the board.
     fn look_at(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
         self.rosier.update(cx, |r, cx| {
-            r.boards.looking = id.filter(|id| r.boards.can_look_at(&r.base, *id));
-            if let Some(id) = r.boards.looking {
-                r.boards.picked = HashSet::from([id]);
+            r.boards.desk.looking = id.filter(|id| r.boards.can_look_at(&r.base, *id));
+            if let Some(id) = r.boards.desk.looking {
+                r.boards.desk.picked = HashSet::from([id]);
             }
             cx.notify();
         });
@@ -408,8 +408,8 @@ impl BoardView {
     fn look_on(&mut self, forward: bool, cx: &mut Context<Self>) {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let all = b.board.as_added();
-        let Some(at) = b.looking.and_then(|id| all.iter().position(|&k| k == id)) else { return };
+        let all = b.desk.board.as_added();
+        let Some(at) = b.desk.looking.and_then(|id| all.iter().position(|&k| k == id)) else { return };
         let n = all.len();
         // The next that may be shown, also from one that was hidden meanwhile.
         let next = (1..=n)
@@ -419,7 +419,7 @@ impl BoardView {
     }
 
     fn open_in_panes(&mut self, cx: &mut Context<Self>) {
-        let n = self.rosier.read(cx).boards.picked_count();
+        let n = self.rosier.read(cx).boards.desk.picked_count();
         if n > 4 {
             return self.say("board.fewer", cx);
         }
@@ -433,8 +433,8 @@ impl BoardView {
         self.drag = None;
         self.on_board(
             |b| {
-                b.board.drag_dropped();
-                b.board.locked = !b.board.locked;
+                b.desk.board.drag_dropped();
+                b.desk.board.locked = !b.desk.board.locked;
                 true
             },
             cx,
@@ -446,9 +446,9 @@ impl BoardView {
             return self.say("board.pin-elsewhere", cx);
         }
         let above = self.rosier.update(cx, |r, cx| {
-            r.boards.unpinned = !r.boards.unpinned;
+            r.boards.stand.unpinned = !r.boards.stand.unpinned;
             cx.notify();
-            !r.boards.unpinned
+            !r.boards.stand.unpinned
         });
         pip::set_above(window, TITLE, above, cx);
     }
@@ -461,7 +461,7 @@ impl BoardView {
 
     /// Applies `change` to the picked items, unless the board is locked.
     fn change_picked(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
-        if self.rosier.read(cx).boards.board.locked {
+        if self.rosier.read(cx).boards.desk.board.locked {
             return self.say("board.closed", cx);
         }
         self.on_board(change, cx);
@@ -469,30 +469,30 @@ impl BoardView {
 
     /// Turns or mirrors the pictures picked.
     fn turn(&mut self, by: u8, cx: &mut Context<Self>) {
-        self.change_picked(|b| b.board.turn(&b.picked, by), cx);
+        self.change_picked(|b| b.desk.board.turn(&b.desk.picked, by), cx);
     }
 
     /// Shows the pictures picked in black and white, or in color again.
     fn toggle_gray(&mut self, cx: &mut Context<Self>) {
-        self.change_picked(|b| b.board.toggle_gray(&b.picked), cx);
+        self.change_picked(|b| b.desk.board.toggle_gray(&b.desk.picked), cx);
     }
 
     /// Lines up the pictures picked, or all of them when there are not two, which are then
     /// all in view. What was pasted last is still picked, alone.
     fn tidy(&mut self, window: &Window, cx: &mut Context<Self>) {
         let b = &self.rosier.read(cx).boards;
-        if b.board.locked {
+        if b.desk.board.locked {
             return self.say("board.closed", cx);
         }
-        let all = b.picked_count() < 2;
-        self.on_board(|b| b.board.tidy((!all).then_some(&b.picked)), cx);
+        let all = b.desk.picked_count() < 2;
+        self.on_board(|b| b.desk.board.tidy((!all).then_some(&b.desk.picked)), cx);
         if all {
             self.show_all(window, cx);
         }
     }
 
     fn take_off(&mut self, cx: &mut Context<Self>) {
-        self.change_picked(|b| b.board.take_off(&b.picked), cx);
+        self.change_picked(|b| b.desk.board.take_off(&b.desk.picked), cx);
     }
 }
 
@@ -500,7 +500,7 @@ impl BoardView {
     /// Catches up with what changed since the last frame. `plane` is the size of the board on
     /// screen.
     fn settle(&mut self, plane: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
-        let turn = self.rosier.read(cx).boards.turn;
+        let turn = self.rosier.read(cx).boards.desk.turn;
         if self.turn != turn {
             // Another board, on which nothing was begun yet.
             self.turn = turn;
@@ -523,35 +523,35 @@ impl BoardView {
             theme::set_light(r.base.window.light_scheme(window));
             let b = &mut r.boards;
             // What was just put there is in view, with all the rest if it was not.
-            let show = b.show.take();
+            let show = b.desk.show.take();
             if let Some(added) = &show
-                && let Some(around) = b.board.bounds(Some(added))
+                && let Some(around) = b.desk.board.bounds(Some(added))
             {
-                b.board.view.reveal(around, plane);
-                b.view_unsaved = true;
+                b.desk.board.view.reveal(around, plane);
+                b.desk.view_unsaved = true;
             }
             r.boards.read_board_pictures(&mut r.base, plane, scale, cx);
             if !self.docked {
-                r.boards.place = Some(window.bounds());
-                r.boards.desk_scale = Some(crate::ui::desk_scale(window));
+                r.boards.stand.place = Some(window.bounds());
+                r.boards.stand.desk_scale = Some(crate::ui::desk_scale(window));
             }
-            r.boards.plane = Some(plane);
+            r.boards.stand.plane = Some(plane);
             show
         });
         // Another view of the board may have its list open.
         if !self.menu && std::mem::take(&mut self.had_menu) {
-            self.rosier.update(cx, |r, cx| r.boards.drop_tiny_boards(cx));
+            self.rosier.update(cx, |r, cx| r.boards.gallery.drop_tiny(cx));
         }
         self.had_menu |= self.menu;
         let b = &self.rosier.read(cx).boards;
-        self.more &= !b.picked.is_empty() && !b.board.locked && b.looking.is_none();
+        self.more &= !b.desk.picked.is_empty() && !b.desk.board.locked && b.desk.looking.is_none();
         self.drawn_awake = self.awake.elapsed() < awake_for();
     }
 
     /// The box drawn while dragging to pick several items.
     fn band(&self, cx: &Context<Self>) -> Option<Div> {
         let Some(Drag::Band { from, now, .. }) = &self.drag else { return None };
-        let (x, y, w, h) = self.rosier.read(cx).boards.board.view.on_screen(between(*from, *now));
+        let (x, y, w, h) = self.rosier.read(cx).boards.desk.board.view.on_screen(between(*from, *now));
         let band = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
         Some(band.bg(theme::accent_soft()).border_1().border_color(theme::accent()))
     }
@@ -560,14 +560,14 @@ impl BoardView {
     fn said(&self, cx: &Context<Self>) -> Option<Div> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let stays = b.unread.or_else(|| b.unsaved().then_some("board.unsaved"));
+        let stays = b.shelf.unread.or_else(|| b.shelf.unsaved().then_some("board.unsaved"));
         let line = self
             .says
             .map(|(key, _)| key)
             .or(stays)
             .map(|key| t(key).to_string())
             .or_else(|| r.base.saver.save_error().cloned());
-        let deleted = b.deleted.as_ref().map(|(_, name, _)| {
+        let deleted = b.shelf.deleted.as_ref().map(|(_, name, _)| {
             div().flex().flex_row().items_center().gap_2().child(tf("board.deleted", &[("name", name.clone())])).child(
                 crate::ui::button("board-undelete")
                     .h(px(26.0))
@@ -575,7 +575,7 @@ impl BoardView {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(t("board.undo"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.rosier.update(cx, |r, cx| r.bring_board_back(cx));
+                        this.rosier.update(cx, |r, cx| r.boards.bring_board_back(&mut r.base, cx));
                     })),
             )
         });
@@ -628,16 +628,16 @@ impl Render for BoardView {
             || self.menu
             || self.more
             || self.writing.is_some()
-            || b.board.items().is_empty();
+            || b.desk.board.items().is_empty();
         let near = |i: &&Arc<Item>| {
-            let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+            let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
             x < plane.0 && y < plane.1 && x + w > 0.0 && y + h > 0.0
         };
         let drawn = |i: &Arc<Item>| self.item(i, cx).into_iter().chain(self.frame(i, cx));
-        let items: Vec<AnyElement> = b.board.items().iter().filter(near).flat_map(drawn).collect();
+        let items: Vec<AnyElement> = b.desk.board.items().iter().filter(near).flat_map(drawn).collect();
         let written = self.written_note(cx);
         let note_bar = self.note_bar(plane, written.as_ref().map(|(r, _)| *r), cx);
-        let some = !b.board.items().is_empty();
+        let some = !b.desk.board.items().is_empty();
         div()
             .id("board")
             .track_focus(&self.focus)
@@ -690,14 +690,14 @@ impl Render for BoardView {
                         this.zoom(1.0 + ev.delta, (x, y - BAR), cx);
                     }))
                     .when(self.docked, |d| d.drag_over::<TileDrag>(|style, _, _, _| style.bg(theme::accent_soft())))
-                    .when(b.over.is_some() || b.above, |d| d.bg(theme::accent_soft()))
+                    .when(b.carried.over.is_some() || b.carried.above, |d| d.bg(theme::accent_soft()))
                     .on_drop(cx.listener(|this, _: &TileDrag, window, cx| {
                         let (x, y) = this.local(window.mouse_position());
                         let at = this.view(cx).on_board((x, y - BAR));
                         this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
                         this.rosier.update(cx, |r, cx| {
-                            if let Some((paths, _)) = r.boards.dragged.take() {
+                            if let Some((paths, _)) = r.boards.carried.dragged.take() {
                                 r.drop_tiles(&paths, Some(at), cx);
                             }
                         });
@@ -708,30 +708,31 @@ impl Render for BoardView {
                         let at = this.view(cx).on_board((x, y - BAR));
                         this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
-                        this.rosier.update(cx, |r, cx| r.drop_files_on_board(files.paths(), at, cx));
+                        this.rosier.update(cx, |r, cx| r.boards.drop_files(&mut r.base, files.paths(), at, cx));
                     }))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)
                     .children(self.corners(cx))
                     .children(self.band(cx))
                     // A tile dragged here from the main window.
-                    .children(b.over.map(|(x, y)| {
-                        let image = b.dragged.as_ref().and_then(|(_, image)| image.as_ref());
-                        ghost(image, b.dragged.as_ref().map_or(1, |(all, _)| all.len()))
+                    .children(b.carried.over.map(|(x, y)| {
+                        let image = b.carried.dragged.as_ref().and_then(|(_, image)| image.as_ref());
+                        ghost(image, b.carried.dragged.as_ref().map_or(1, |(all, _)| all.len()))
                             .absolute()
                             .left(px(x + 4.0))
                             .top(px(y - BAR + 4.0))
                     }))
-                    .children(b.looking.map(|id| self.closer(id, plane, cx)))
+                    .children(b.desk.looking.map(|id| self.closer(id, plane, cx)))
                     .children(written.map(|(_, note)| note))
                     .children(note_bar)
                     .children(self.drop_hint(cx))
                     .children(self.said(cx))
                     .when(awake, |d| d.children(self.picked_bar(cx)).children(self.tidy_bar(cx)))
                     // A narrow window has room for one of the two.
-                    .when(awake && some && b.looking.is_none() && (plane.0 > 480.0 || b.picked.is_empty()), |d| {
-                        d.child(self.zoom_bar(cx))
-                    }),
+                    .when(
+                        awake && some && b.desk.looking.is_none() && (plane.0 > 480.0 || b.desk.picked.is_empty()),
+                        |d| d.child(self.zoom_bar(cx)),
+                    ),
             )
             .child(watch_pointer(cx.entity().downgrade()))
             .child(self.bar(window, cx).when(!awake, |d| d.opacity(0.35)))

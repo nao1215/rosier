@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use crate::app::{Order, Rosier, Screen};
+use crate::app::{Base, Order, Rosier, Screen};
+use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Library, Scope};
 use crate::{db, desktop, i18n};
@@ -19,7 +20,7 @@ impl crate::ingest::Ingest {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
         if self.saver.private() || self.ingest.in_private_source(&self.lib, path) {
@@ -30,7 +31,7 @@ impl crate::app::Base {
     }
 }
 
-impl crate::browser::Browser {
+impl crate::browser::tags::Tagging {
     /// Forgets the folders a drop added in private mode (see `dropped`), as
     /// rosier quits.
     ///
@@ -40,11 +41,13 @@ impl crate::browser::Browser {
     ///
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
-    pub(crate) fn forget_private_sources(&mut self, base: &mut crate::app::Base) {
-        let any = !base.ingest.private_files.added().is_empty() || !self.private_tags().is_empty();
+    pub(crate) fn forget_private_sources(&mut self, base: &mut Base) {
+        let any = !base.ingest.private_files.added().is_empty() || !self.made_in_private().is_empty();
         if any && base.ingest.private_files.forget() {
-            base.saver
-                .order(Order::ForgetPrivate(base.ingest.private_files.added().to_vec(), self.private_tags().to_vec()));
+            base.saver.order(Order::ForgetPrivate(
+                base.ingest.private_files.added().to_vec(),
+                self.made_in_private().to_vec(),
+            ));
         }
     }
 }
@@ -96,22 +99,24 @@ impl Rosier {
         }
         // Reading is quick; the library fills in as it goes.
         self.base.screen = Screen::Browse;
-        self.viewer.leave_bar();
+        self.viewer.controls.leave_bar();
         self.load_library(add, cx);
         cx.notify();
     }
+}
 
+impl Browser {
     /// Forgets a source folder (the files on disk are untouched).
-    pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(src) = self.base.lib.source(id)
-            && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&src.path))
+    pub(crate) fn remove_source(&mut self, base: &mut Base, id: i64, cx: &mut Context<Rosier>) {
+        if let Some(src) = base.lib.source(id)
+            && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
-            self.browser.list(Scope::All);
-            self.base.lib.settle_hidden();
+            self.list(Scope::All);
+            base.lib.marks.settle_hidden();
         }
-        let dir = self.base.lib.source(id).map(|s| s.path.clone());
+        let dir = base.lib.source(id).map(|s| s.path.clone());
         let dir_asked = dir.clone();
-        let gone = move |this: &mut Self, files: Vec<rosier_media::media::Entry>| {
+        let gone = move |this: &mut Rosier, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
             this.base.lib.source_removed(&ids);
@@ -129,6 +134,6 @@ impl Rosier {
         let remove = move |conn: &rusqlite::Connection| {
             if db::sources(conn)?.iter().any(same) { db::remove_source(conn, id) } else { Ok(Vec::new()) }
         };
-        self.change_db(remove, gone, cx);
+        base.change_db(remove, gone, cx);
     }
 }

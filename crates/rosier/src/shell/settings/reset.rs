@@ -8,6 +8,7 @@ use super::pages::small_button;
 use crate::app::{Base, Rosier};
 use crate::i18n::{self, t};
 use crate::prefs::Settings;
+use crate::viewer::Viewer;
 
 /// All that a page can put back.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -64,7 +65,7 @@ impl Kept {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     pub(super) fn kept(&self, base: &Base) -> Kept {
         Kept {
             language: (!base.window.lang_system()).then(i18n::current),
@@ -106,7 +107,7 @@ impl Rosier {
         if now.settings.first_book != to.settings.first_book {
             self.set_first_book(to.settings.first_book, cx);
         }
-        self.hover_tile(None, (0, 0), cx);
+        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
         cx.notify();
     }
 }

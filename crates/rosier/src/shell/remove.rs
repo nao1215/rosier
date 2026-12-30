@@ -3,7 +3,7 @@
 
 use gpui::{AnyElement, Context, div, prelude::*};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{button, dialog_card, modal_backdrop, primary_button};
@@ -16,11 +16,7 @@ impl crate::shell::Shell {
 }
 
 impl crate::shell::Shell {
-    pub(crate) fn render_confirm_remove(
-        &mut self,
-        base: &mut crate::app::Base,
-        cx: &mut Context<Rosier>,
-    ) -> Option<AnyElement> {
+    pub(crate) fn render_confirm_remove(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         let id = self.confirm_remove?;
         let src = base.lib.source(id)?;
         let (name, path) = base.names().source_words(src);
@@ -60,7 +56,7 @@ impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.shell.confirm_remove.take() {
-            self.remove_source(id, cx);
+            self.browser.remove_source(&mut self.base, id, cx);
         }
         cx.notify();
     }

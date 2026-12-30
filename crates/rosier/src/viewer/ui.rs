@@ -5,12 +5,13 @@
 //! pane shows pictures.
 
 use crate::prefs::Settings;
+use crate::viewer::Viewer;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
     prelude::*, px,
 };
 
-use crate::app::{PaneMenu, Rosier};
+use crate::app::{Base, PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::pane;
@@ -47,7 +48,7 @@ fn note_label(note: impl IntoElement, w: f32) -> gpui::Div {
     )
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Why pane `ix` shows nothing, and which file that is, or that it is loading.
     fn why_empty(&self, settings: &Settings, ix: usize, w: f32) -> gpui::Div {
         let pane = &self.panes[ix];
@@ -72,7 +73,7 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Says that pane `ix` is in black and white, so that nobody takes the pictures for
     /// gray, and ends that with a press. It is clear of the button to the library.
     fn gray_chip(&self, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
@@ -118,13 +119,13 @@ impl crate::window::MainWindow {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Takes pane `ix`'s drag on to `(x, y)` in a window `window` in size. The
     /// picture, or a 360° or 180° view, follows the pointer from where the drag
     /// last was. Nothing without a drag.
     fn drag_to(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         ix: usize,
         (x, y): (f32, f32),
         window: (f32, f32),
@@ -162,7 +163,7 @@ impl crate::viewer::Viewer {
     /// the drag.
     fn pan_drag_moved(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         ix: usize,
         ev: &MouseMoveEvent,
         window: (f32, f32),
@@ -195,25 +196,9 @@ impl crate::viewer::Viewer {
         }
     }
 
-    /// Tells the panes not laid out yet how large they will be. What they show first is
-    /// decoded before the viewer is drawn, and picture in picture can show them without it.
-    pub(crate) fn foresee_panes(&mut self, base: &mut crate::app::Base, window: &Window) {
-        if self.panes.iter().any(|p| !p.laid_out) {
-            let (w, h, phys) = base.window.pane_size(pane::layout(self.split(), self.split_side), window);
-            for p in self.panes.iter_mut().filter(|p| !p.laid_out) {
-                p.foresee((w, h), phys);
-            }
-        }
-    }
-
     /// Gives each pane its place in the window. Returns the columns and rows.
-    fn lay_panes_out(
-        &mut self,
-        base: &mut crate::app::Base,
-        window: &mut Window,
-        cx: &mut Context<Rosier>,
-    ) -> (usize, usize) {
-        let (cols, rows) = pane::layout(self.split(), self.split_side);
+    fn lay_panes_out(&mut self, base: &mut Base, window: &mut Window, cx: &mut Context<Rosier>) -> (usize, usize) {
+        let (cols, rows) = pane::layout(self.panes.len(), self.panes.split_side);
         let (pane_w, pane_h, phys) = base.window.pane_size((cols, rows), window);
         for ix in 0..self.panes.len() {
             let (col, row) = (ix % cols, ix / cols);
@@ -230,51 +215,28 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
-    /// Listens to the whole window for a pan drag in pane `ix`. Element
-    /// listeners hear the pointer only while it is over the element, not over
-    /// the filmstrip or the controls on top of it.
-    fn pan_drag_follower(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
-        let view = cx.entity().downgrade();
-        crate::ui::on_window(move |window| {
-            let moved = view.clone();
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Bubble {
-                    return;
-                }
-                let size = window.viewport_size();
-                let size = (f32::from(size.width), f32::from(size.height));
-                let _ = moved.update(app, |this, cx| this.viewer.pan_drag_moved(&mut this.base, ix, ev, size, cx));
-            });
-            let released = view.clone();
-            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
-                    return;
-                }
-                let size = window.viewport_size();
-                let size = (f32::from(size.width), f32::from(size.height));
-                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
-                let _ = released.update(app, |this, cx| {
-                    // The last moves may not have come before the
-                    // release (two of five on the Windows runner): the
-                    // drag goes on to where the button was let go.
-                    this.viewer.drag_to(&mut this.base, ix, at, size, cx);
-                    if let Some(p) = this.viewer.panes.get_mut(ix) {
-                        p.end_drag();
-                    }
-                });
-            });
-        })
+impl crate::viewer::panes::Panes {
+    /// Tells the panes not laid out yet how large they will be. What they show first is
+    /// decoded before the viewer is drawn, and picture in picture can show them without it.
+    pub(crate) fn foresee(&mut self, base: &mut Base, window: &Window) {
+        if self.list.iter().any(|p| !p.laid_out) {
+            let (w, h, phys) = base.window.pane_size(pane::layout(self.list.len(), self.split_side), window);
+            for p in self.list.iter_mut().filter(|p| !p.laid_out) {
+                p.foresee((w, h), phys);
+            }
+        }
     }
+}
 
+impl Rosier {
     pub(crate) fn render_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // Keep drawing while a picture fades in.
         if self.viewer.panes.iter().any(|p| p.fade_from.as_ref().is_some_and(|(_, at)| at.elapsed() < crate::app::FADE))
         {
             window.request_animation_frame();
         }
-        self.viewer.play_frames(window);
-        if self.viewer.settings_differ() {
+        self.viewer.panes.play_frames(window);
+        if self.viewer.panes.settings_differ() {
             cx.defer_in(window, |this, _, cx| this.share_settings(cx));
         }
         let (cols, rows) = self.viewer.lay_panes_out(&mut self.base, window, cx);
@@ -294,7 +256,7 @@ impl Rosier {
             grid_rows.push(div().flex().flex_row().children(row));
         }
 
-        let tix = self.viewer.focused.min(self.viewer.panes.len().saturating_sub(1));
+        let tix = self.viewer.panes.focused.min(self.viewer.panes.len().saturating_sub(1));
         let over = self.over_chosen(tix, window, cx);
         let top = self.top_zone(tix, f32::from(window.viewport_size().width) < NARROW_W, cx);
         div()
@@ -360,12 +322,13 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
-        if self.viewer.controls.pane == Some(ix) && !self.controls_visible(ix) && self.viewer.loupe.is_none() {
+        if self.viewer.controls.pane == Some(ix) && !self.controls_visible(ix) && self.viewer.magnifier.loupe.is_none()
+        {
             crate::pointer::hide(cx);
         }
         let pane = &self.viewer.panes[ix];
-        let focused = ix == self.viewer.focused && self.viewer.panes.len() > 1;
-        let mut root = self.pane_frame(ix, w, h, cx);
+        let focused = ix == self.viewer.panes.focused && self.viewer.panes.len() > 1;
+        let mut root = pane_frame(&self.viewer, ix, w, h, cx);
 
         if pane.source.is_none() {
             return root
@@ -376,7 +339,7 @@ impl Rosier {
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
                         .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
                 )
-                .children(self.hidden_note(ix, w, cx))
+                .children(hidden_note(&self.viewer, ix, w, cx))
                 .children(focused.then(focus_ring))
                 .into_any_element();
         }
@@ -390,7 +353,7 @@ impl Rosier {
         if column || !layers.is_empty() {
             root = root.children(layers.iter().map(|l| l.element(1.0, (0.0, 0.0))));
             if !column && pane.motion.has {
-                root = root.children(self.viewer.live_chip(ix, cx));
+                root = root.children(self.viewer.details.live_chip(&self.viewer.panes[ix], ix, cx));
             }
             root = root.children(self.ribbon(ix, w, &layers, column, cx));
             root = root.children(self.viewer.gray_chip(ix, cx));
@@ -405,123 +368,26 @@ impl Rosier {
             );
         }
 
-        if let Some((image, b)) = self.viewer.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref()) {
+        if let Some((image, b)) =
+            self.viewer.magnifier.loupe.as_ref().filter(|l| l.pane == ix).and_then(|l| l.shown.as_ref())
+        {
             root = root.child(magnifier(image, *b, pane.draws_gray()));
         }
 
         // Where a step by hand landed, for a moment: below the top bar, so
         // it shows whether or not the bars are out.
-        if let Some(note) = self.hidden_note(ix, w, cx) {
+        if let Some(note) = hidden_note(&self.viewer, ix, w, cx) {
             root = root.child(note);
         } else if let Some(note) = self.viewer.note_over(ix) {
             root = root.child(note_label(note, w));
         }
-        if let Some(panel) = self.viewer.info_panel(&self.base, ix, w, cx) {
+        if let Some(panel) = self.viewer.details.info_panel(&self.viewer.panes[ix], &self.base, ix, w, cx) {
             root = root.child(panel);
         }
         if self.viewer.panes.len() == 1 && self.bar_visible(ix) {
             root = root.child(self.glass_controls(ix, w, h, cx));
         }
         root.children(focused.then(focus_ring)).into_any_element()
-    }
-
-    /// The frame of pane `ix`, which hears the pointer over it.
-    fn pane_frame(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let pane = &self.viewer.panes[ix];
-        let group: SharedString = format!("pane-{ix}").into();
-
-        div()
-            .id(("pane", ix))
-            .group(group)
-            // A file dropped on a pane plays there.
-            .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
-                this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
-            }))
-            .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
-            .relative()
-            .flex_none()
-            .w(px(w))
-            .h(px(h))
-            .overflow_hidden()
-            .bg(gpui::black())
-            .when(pane.can_pan(), |d| d.cursor_grab())
-            .when(self.viewer.loupe.is_some(), |d| d.cursor(gpui::CursorStyle::Crosshair))
-            .when(self.viewer.split() > 1, |d| d.border_1().border_color(theme::stage()))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                    if this.viewer.focused != ix {
-                        this.set_focus(ix);
-                        cx.notify();
-                    }
-                }),
-            )
-            // Held, the right button magnifies what is under the pointer.
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    if ix < this.viewer.panes.len() && this.viewer.focused != ix {
-                        this.set_focus(ix);
-                        cx.notify();
-                    }
-                    this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
-                }),
-            )
-            .on_click(cx.listener(|_, ev: &gpui::ClickEvent, window, cx| {
-                // Double-click a pane for real full screen (and back).
-                if ev.click_count() == 2 {
-                    window.toggle_fullscreen();
-                    cx.notify();
-                }
-            }))
-            // Wheel goes to the previous or next item; Ctrl + wheel zooms a
-            // picture around the pointer. Drag pans while zoomed in. The
-            // pane under the wheel becomes the focused one, as with a click,
-            // so the keys pressed next act on the pane just moved.
-            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, false, ev, cx)))
-            // Two fingers on a touchpad zoom as Ctrl + wheel does.
-            .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
-                if ix >= this.viewer.panes.len() {
-                    return;
-                }
-                if this.viewer.focused != ix {
-                    this.set_focus(ix);
-                    cx.notify();
-                }
-                // What the fingers scrolled on the way into the pinch is not
-                // the start of a step to the next picture.
-                this.base.input.forget_scrolled();
-                this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, _| {
-                    // A pane just removed (see `set_focus`).
-                    let Some(p) = this.viewer.panes.get_mut(ix) else { return };
-                    if p.can_pan() {
-                        p.drag_from((f32::from(ev.position.x), f32::from(ev.position.y)));
-                        log::info!(
-                            "pane {ix}: drag from ({:.0}, {:.0})",
-                            f32::from(ev.position.x),
-                            f32::from(ev.position.y)
-                        );
-                    }
-                }),
-            )
-            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                // Onto the filmstrip over it is not off the pane.
-                if !*hovered && this.viewer.controls.pane == Some(ix) && this.viewer.strip.x.is_none() {
-                    this.viewer.controls.off_pane();
-                    cx.notify();
-                }
-            }))
-            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(ix), cx)))
-            // The drag follows the pointer anywhere in the window, and the
-            // button let go anywhere ends it: over the filmstrip or the
-            // controls, which keep the pointer from the pane, the picture
-            // stopped and the drag stayed held.
-            .child(self.pan_drag_follower(ix, cx))
     }
 
     /// A book's bookmark, as in Kindle: a ribbon hanging from the
@@ -535,17 +401,18 @@ impl Rosier {
         if pane.book.is_none() || !(self.bar_visible(ix) || self.controls_visible(ix)) {
             return None;
         }
-        let marked = self.viewer.view_bookmarked(&self.base.lib, ix);
+        let marked = self.viewer.panes.pages(&self.base.lib, ix).is_some_and(|p| p.view_bookmarked());
         let rtl = pane.layout.is_some_and(|l| l.rtl);
         // In vertical scroll, the column's top corner.
-        let (left, right, top) = match self.viewer.strip_visible(&self.base.lib, ix).filter(|_| column) {
-            Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
-            None => (
-                layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
-                layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
-                layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
-            ),
-        };
+        let (left, right, top) =
+            match self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().visible()).filter(|_| column) {
+                Some((cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+                None => (
+                    layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+                    layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                    layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+                ),
+            };
         let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
         let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
         let shape = |ic: Icon, color: gpui::Rgba| {
@@ -582,71 +449,6 @@ impl Rosier {
     }
 }
 
-impl Rosier {
-    /// The note about the file Delete hid from pane `ix`, over its foot.
-    ///
-    /// It keeps one place, above where the player bar comes up, so the button
-    /// does not move away from a pointer on its way to it. The filmstrip stays
-    /// away meanwhile (see `filmstrip`).
-    fn hidden_note(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (self.viewer.hidden_from() == Some(ix)).then(|| self.hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
-    }
-
-    /// The note that Delete hid a file, with the button and the key that bring
-    /// it back, in the middle of a space `w` wide.
-    pub(crate) fn hidden_note_at(&self, bottom: f32, w: f32, cx: &mut Context<Self>) -> AnyElement {
-        let keys = ["Ctrl", "Z"];
-        div()
-            .absolute()
-            .left_0()
-            .bottom(px(bottom))
-            .w(px(w))
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .id("just-hidden")
-                    .max_w(px((w - 32.0).max(80.0)))
-                    .pl_3()
-                    .pr(px(6.0))
-                    .py(px(6.0))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .rounded(px(theme::RADIUS))
-                    .bg(gpui::rgba(0x1c1c21f2))
-                    .border_1()
-                    .border_color(theme::glass_edge())
-                    .text_sm()
-                    .text_color(gpui::white())
-                    .keeps_presses()
-                    .child(icon(Icon::EyeOff, 16.0, gpui::rgba(0xffffffd0)))
-                    .child(div().truncate().child(t("note.hidden")))
-                    .child(
-                        div()
-                            .id("undo-hide")
-                            .floats_as(|| "undo-hide".into())
-                            .ml_2()
-                            .flex_none()
-                            .h(px(30.0))
-                            .pl_3()
-                            .pr(px(4.0))
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .rounded(px(theme::R_SMALL))
-                            .bg(gpui::rgba(0xffffff24))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(gpui::rgba(0xffffff3c)))
-                            .on_click(cx.listener(|this, _, _, cx| this.unhide_last(cx)))
-                            .child(div().mr_1().font_weight(gpui::FontWeight::MEDIUM).child(t("note.undo")))
-                            .children(keys.map(crate::ui::keycap)),
-                    ),
-            )
-            .into_any_element()
-    }
-}
-
 /// A bookmark ribbon's size, and how far in from the page's side it hangs.
 const RIBBON_W: f32 = 26.0;
 const RIBBON_H: f32 = 41.6;
@@ -658,6 +460,204 @@ pub(crate) const NARROW_W: f32 = 720.0;
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
+}
+
+/// Listens to the whole window for a pan drag in pane `ix`. Element
+/// listeners hear the pointer only while it is over the element, not over
+/// the filmstrip or the controls on top of it.
+fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
+    let view = cx.entity().downgrade();
+    crate::ui::on_window(move |window| {
+        let moved = view.clone();
+        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, app| {
+            if phase != gpui::DispatchPhase::Bubble {
+                return;
+            }
+            let size = window.viewport_size();
+            let size = (f32::from(size.width), f32::from(size.height));
+            let _ = moved.update(app, |this, cx| this.viewer.pan_drag_moved(&mut this.base, ix, ev, size, cx));
+        });
+        let released = view.clone();
+        window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
+            if phase != gpui::DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                return;
+            }
+            let size = window.viewport_size();
+            let size = (f32::from(size.width), f32::from(size.height));
+            let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+            let _ = released.update(app, |this, cx| {
+                // The last moves may not have come before the
+                // release (two of five on the Windows runner): the
+                // drag goes on to where the button was let go.
+                this.viewer.drag_to(&mut this.base, ix, at, size, cx);
+                if let Some(p) = this.viewer.panes.get_mut(ix) {
+                    p.end_drag();
+                }
+            });
+        });
+    })
+}
+
+/// The note that Delete hid a file, with the button and the key that bring
+/// it back, in the middle of a space `w` wide.
+pub(crate) fn hidden_note_at(bottom: f32, w: f32, cx: &mut Context<Rosier>) -> AnyElement {
+    let keys = ["Ctrl", "Z"];
+    div()
+        .absolute()
+        .left_0()
+        .bottom(px(bottom))
+        .w(px(w))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .id("just-hidden")
+                .max_w(px((w - 32.0).max(80.0)))
+                .pl_3()
+                .pr(px(6.0))
+                .py(px(6.0))
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded(px(theme::RADIUS))
+                .bg(gpui::rgba(0x1c1c21f2))
+                .border_1()
+                .border_color(theme::glass_edge())
+                .text_sm()
+                .text_color(gpui::white())
+                .keeps_presses()
+                .child(icon(Icon::EyeOff, 16.0, gpui::rgba(0xffffffd0)))
+                .child(div().truncate().child(t("note.hidden")))
+                .child(
+                    div()
+                        .id("undo-hide")
+                        .floats_as(|| "undo-hide".into())
+                        .ml_2()
+                        .flex_none()
+                        .h(px(30.0))
+                        .pl_3()
+                        .pr(px(4.0))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .rounded(px(theme::R_SMALL))
+                        .bg(gpui::rgba(0xffffff24))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(gpui::rgba(0xffffff3c)))
+                        .on_click(cx.listener(|this, _, _, cx| this.unhide_last(cx)))
+                        .child(div().mr_1().font_weight(gpui::FontWeight::MEDIUM).child(t("note.undo")))
+                        .children(keys.map(crate::ui::keycap)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// The frame of pane `ix`, which hears the pointer over it.
+fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosier>) -> gpui::Stateful<gpui::Div> {
+    let pane = &viewer.panes[ix];
+    let group: SharedString = format!("pane-{ix}").into();
+
+    div()
+        .id(("pane", ix))
+        .group(group)
+        // A file dropped on a pane plays there.
+        .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
+            this.viewer.dropped(&mut this.base, paths.paths(), Some(ix), cx);
+        }))
+        .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.border_2().border_color(theme::accent()))
+        .relative()
+        .flex_none()
+        .w(px(w))
+        .h(px(h))
+        .overflow_hidden()
+        .bg(gpui::black())
+        .when(pane.can_pan(), |d| d.cursor_grab())
+        .when(viewer.magnifier.loupe.is_some(), |d| d.cursor(gpui::CursorStyle::Crosshair))
+        .when(viewer.panes.len() > 1, |d| d.border_1().border_color(theme::stage()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                if this.viewer.panes.focused != ix {
+                    this.set_focus(ix);
+                    cx.notify();
+                }
+            }),
+        )
+        // Held, the right button magnifies what is under the pointer.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                if ix < this.viewer.panes.len() && this.viewer.panes.focused != ix {
+                    this.set_focus(ix);
+                    cx.notify();
+                }
+                this.loupe_at(ev.position, crate::viewer::loupe::HeldBy::Button, cx);
+            }),
+        )
+        .on_click(cx.listener(|_, ev: &gpui::ClickEvent, window, cx| {
+            // Double-click a pane for real full screen (and back).
+            if ev.click_count() == 2 {
+                window.toggle_fullscreen();
+                cx.notify();
+            }
+        }))
+        // Wheel goes to the previous or next item; Ctrl + wheel zooms a
+        // picture around the pointer. Drag pans while zoomed in. The
+        // pane under the wheel becomes the focused one, as with a click,
+        // so the keys pressed next act on the pane just moved.
+        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| this.wheel_over_pane(ix, false, ev, cx)))
+        // Two fingers on a touchpad zoom as Ctrl + wheel does.
+        .on_pinch(cx.listener(move |this, ev: &gpui::PinchEvent, _, cx| {
+            if ix >= this.viewer.panes.len() {
+                return;
+            }
+            if this.viewer.panes.focused != ix {
+                this.set_focus(ix);
+                cx.notify();
+            }
+            // What the fingers scrolled on the way into the pinch is not
+            // the start of a step to the next picture.
+            this.base.input.forget_scrolled();
+            this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, _, _| {
+                // A pane just removed (see `set_focus`).
+                let Some(p) = this.viewer.panes.get_mut(ix) else { return };
+                if p.can_pan() {
+                    p.drag_from((f32::from(ev.position.x), f32::from(ev.position.y)));
+                    log::info!(
+                        "pane {ix}: drag from ({:.0}, {:.0})",
+                        f32::from(ev.position.x),
+                        f32::from(ev.position.y)
+                    );
+                }
+            }),
+        )
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            // Onto the filmstrip over it is not off the pane.
+            if !*hovered && this.viewer.controls.pane == Some(ix) && this.viewer.strip.x.is_none() {
+                this.viewer.controls.off_pane();
+                cx.notify();
+            }
+        }))
+        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.pointer_moved(Some(ix), cx)))
+        // The drag follows the pointer anywhere in the window, and the
+        // button let go anywhere ends it: over the filmstrip or the
+        // controls, which keep the pointer from the pane, the picture
+        // stopped and the drag stayed held.
+        .child(pan_drag_follower(ix, cx))
+}
+
+/// The note about the file Delete hid from pane `ix`, over its foot.
+///
+/// It keeps one place, above where the player bar comes up, so the button
+/// does not move away from a pointer on its way to it. The filmstrip stays
+/// away meanwhile (see `filmstrip`).
+fn hidden_note(viewer: &Viewer, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    (viewer.hidden_from() == Some(ix)).then(|| hidden_note_at(16.0 + theme::PILL_H + 10.0, w, cx))
 }
 
 #[cfg(test)]

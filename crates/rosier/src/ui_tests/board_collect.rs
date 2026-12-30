@@ -155,27 +155,27 @@ fn each_board_has_a_folder(cx: &mut TestAppContext) {
     copy_picture(&mut b, 90);
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
-    let (id, first) = (b.h.read(|r| r.boards.current().unwrap()), folder(&mut b));
-    b.h.update(|r, cx| r.new_board(cx));
+    let (id, first) = (b.h.read(|r| r.boards.desk.id().unwrap()), folder(&mut b));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     let second = folder(&mut b);
     assert_ne!(first, second);
     let source = Source { path: first.join("pasted.png"), page: None };
-    b.h.update(|r, cx| r.put_on_board(vec![source], cx));
+    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![source], cx));
     wait_items(&mut b, 1);
     assert_eq!(b.items()[0].source.as_ref().unwrap().path, second.join("pasted.png"));
-    b.h.update(|r, cx| r.show_board(id, cx));
+    b.h.update(|r, cx| r.boards.open_board(&mut r.base, id, cx));
     b.h.update(|r, cx| {
         r.boards.rename_board(&mut r.base, "Owls", cx);
-        r.delete_board(cx);
-        r.bring_board_back(cx);
+        r.boards.delete_board(&mut r.base, cx);
+        r.boards.bring_board_back(&mut r.base, cx);
     });
-    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
+    assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!((b.items().len(), folder(&mut b)), (1, first.clone()));
     let mut b = b.restart(cx);
-    assert_eq!(b.h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
+    assert_eq!(b.h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(id), "Owls".into()));
     assert_eq!(b.items().len(), 1);
     // Deleted for good its files are left where they are.
-    b.h.update(|r, cx| r.delete_board(cx));
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
     b.settle();
     assert_eq!(files_of(&first), ["pasted.png"]);
 }
@@ -222,7 +222,7 @@ fn pasted_pictures_are_compared(cx: &mut TestAppContext) {
         let of = |p: &crate::pane::Pane| {
             p.frame.as_ref().and(p.current()).and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf)
         };
-        r.viewer.panes().iter().filter_map(of).collect::<Vec<_>>()
+        r.viewer.panes.iter().filter_map(of).collect::<Vec<_>>()
     };
     assert!(b.h.wait_for(|r| (names(r).len() == 2).then_some(())).is_some(), "{:?}", b.h.read(names));
     let dir = folder(&mut b);
@@ -271,7 +271,7 @@ fn a_board_without_a_library_comes_back(cx: &mut TestAppContext) {
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
         let id = r.base.lib.sources()[0].id;
-        r.remove_source(id, cx);
+        r.browser.remove_source(&mut r.base, id, cx);
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
@@ -365,20 +365,20 @@ fn a_board_brought_back_is_saved_in_the_end(cx: &mut TestAppContext) {
     copy_picture(&mut b, 90);
     b.keys("ctrl-v");
     wait_items(&mut b, 1);
-    let id = b.h.read(|r| r.boards.current());
-    b.h.update(|r, cx| r.delete_board(cx));
-    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    let id = b.h.read(|r| r.boards.desk.id());
+    b.h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
+    assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
     let busy = crate::db::open(&b.h.read(|r| r.base.saver.db_path().clone())).unwrap();
     busy.execute_batch("BEGIN IMMEDIATE").unwrap();
-    b.h.update(|r, cx| r.bring_board_back(cx));
-    assert!(b.h.read(|r| r.boards.owes()), "it is still to be saved");
+    b.h.update(|r, cx| r.boards.bring_board_back(&mut r.base, cx));
+    assert!(b.h.read(|r| r.boards.shelf.owes()), "it is still to be saved");
     busy.execute_batch("COMMIT").unwrap();
     // It is tried again after a while.
     b.h.cx.run_until_parked();
     b.h.cx.executor().advance_clock(Duration::from_secs(6));
-    assert!(b.h.wait_for(|r| (!r.boards.owes()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (!r.boards.shelf.owes()).then_some(())).is_some());
     let mut b = b.restart(cx);
-    assert_eq!((b.h.read(|r| r.boards.current()), b.items().len()), (id, 1));
+    assert_eq!((b.h.read(|r| r.boards.desk.id()), b.items().len()), (id, 1));
 }
 
 /// Without a library the board's window is remembered too.
@@ -390,7 +390,7 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     wait_items(&mut b, 1);
     b.h.update(|r, cx| {
         let id = r.base.lib.sources()[0].id;
-        r.remove_source(id, cx);
+        r.browser.remove_source(&mut r.base, id, cx);
     });
     assert!(b.h.wait_for(|r| (r.base.lib.sources().is_empty() && !r.base.ingest.is_reading()).then_some(())).is_some());
     let mut b = b.restart(cx);
@@ -400,8 +400,8 @@ fn a_board_closed_over_the_first_screen_stays_closed(cx: &mut TestAppContext) {
     let Open { mut h, view, board } = b;
     drop((view, board));
     h.settle();
-    assert!(h.read(|r| !r.boards.board_open()));
+    assert!(h.read(|r| !r.boards.stand.is_open()));
     let mut h = h.restart(cx);
     h.settle();
-    assert!(h.read(|r| r.base.screen == Screen::Onboarding && !r.boards.board_open()));
+    assert!(h.read(|r| r.base.screen == Screen::Onboarding && !r.boards.stand.is_open()));
 }

@@ -8,6 +8,7 @@ use gpui::{AnyElement, ClickEvent, Context, Div, HoverListenerMode, Window, div,
 use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::boards::{TileDrag, TileGhost};
+use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
@@ -173,9 +174,9 @@ impl crate::pictures::Pictures {
         let own = file.clone();
         d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
             let dragged = view.update(app, |this, cx| {
-                let all = this.browser.dragged_with(&this.base.lib, &tile.own);
+                let all = this.browser.tiles.dragged_with(&this.base.lib, &tile.own);
                 let many = all.len();
-                this.boards.drag(all, image.clone());
+                this.boards.carried.drag(all, image.clone());
                 cx.notify();
                 many
             });
@@ -184,7 +185,7 @@ impl crate::pictures::Pictures {
             app.new(|_| TileGhost { image: image.clone(), many, of: window.window_handle().window_id(), rosier })
         })
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
-            this.boards.let_go();
+            this.boards.carried.let_go();
             cx.notify();
             let by = window.mouse_position() - this.base.input.tile_pressed_at();
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
@@ -194,7 +195,7 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// The check in the badge of tile `i`, the file at `file`, once it was
     /// watched or read to its end. A click takes it off.
     fn finished_check(
@@ -255,12 +256,12 @@ impl crate::app::Base {
     }
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
     /// its place.
     fn tile_picture(&self, base: &Base, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
         let entry = &base.lib.entries()[i];
-        let playing = self.tile_frame(base, i);
+        let playing = self.plays.frame(base, i);
         match playing.or(base.pictures.grid().get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
@@ -278,7 +279,7 @@ impl crate::browser::Browser {
                 let scale = tile_scale(tile_w, side, w, h, whole);
                 let (iw, ih) = (w * scale, h * scale);
                 let pic = img(image.clone()).w(px(iw)).h(px(ih)).flex_none();
-                if self.justified {
+                if self.grid.justified {
                     // Placed by hand in the middle: flex centering put a
                     // picture taller than its tile at the top, cropping its
                     // bottom only. (Square tiles overscan 4 px and keep
@@ -294,7 +295,9 @@ impl crate::browser::Browser {
             None => div().into_any_element(),
         }
     }
+}
 
+impl crate::browser::picks::Tiles {
     /// The mark at the corner of tile `i`. A video shows its length and a book its page
     /// count, once known.
     fn tile_mark(
@@ -325,7 +328,7 @@ impl crate::browser::Browser {
                     12.0,
                     base.lib.duration(i).filter(|&n| n > 0.0).map(|n| crate::i18n::thousands(n as usize)),
                 )
-                .when(base.lib.has_bookmarks(&entry.path), |d| {
+                .when(base.lib.kept.has_bookmarks(&entry.path), |d| {
                     d.child(icon(Icon::Ribbon, 12.0, theme::media_accent()).w(px(7.5)).h(px(12.0)))
                 })
                 .children(base.finished_check(i, file, "tip.finished", cx)),
@@ -354,13 +357,13 @@ impl Rosier {
         // and before the click is delivered, which leaves `i` to another
         // file, so the listeners look the file up again.
         let file: std::rc::Rc<Path> = entry.path.as_path().into();
-        let side = self.browser.cell_w - theme::TILE_GAP;
-        let (tile_w, px_size) = self.browser.tile_size_of(i);
+        let side = self.browser.grid.cell_w - theme::TILE_GAP;
+        let (tile_w, px_size) = self.browser.grid.tile_size_of(i);
         // Heart and eye: always shown on a favorite and on a hidden file, else on
         // hover, with the name and size.
         let (is_fav, is_hidden) = (self.base.lib.is_favorite(i), self.base.lib.is_hidden(i));
         let view = cx.entity().downgrade();
-        let board = self.boards.board_open().then(|| self.tile_on_board(i));
+        let board = self.boards.stand.is_open().then(|| self.tile_on_board(i));
         let always =
             [is_hidden.then(|| hide_button(i, &file, true, &view)), is_fav.then(|| heart(i, &file, true, &view))];
         let over = crate::ui::under_pointer({
@@ -378,10 +381,10 @@ impl Rosier {
         });
         // A hidden file shows dimmed while it is still in the grid.
         let veil = is_hidden.then(|| div().absolute().top_0().left_0().size_full().bg(gpui::rgba(0x000000a0)));
-        let selected = self.browser.selected == Some(i);
-        let picked = self.browser.picks.files.contains(&entry.path);
+        let selected = self.browser.tiles.selected == Some(i);
+        let picked = self.browser.tiles.picks.files.contains(&entry.path);
         // With some chosen all of those have the frame, and where the keys are has a thin one.
-        let (frame, keys_here) = (picked || selected && self.browser.picks.files.is_empty(), selected && !picked);
+        let (frame, keys_here) = (picked || selected && self.browser.tiles.picks.files.is_empty(), selected && !picked);
         div()
             .drawn_as(|| format!("tile-{i}"))
             .id(("tile", i.row()))
@@ -400,7 +403,7 @@ impl Rosier {
             .cursor_pointer()
             .child(self.browser.tile_picture(&self.base, i, tile_w, side))
             .children(veil)
-            .children(self.browser.tile_mark(&self.base, i, &file, tile_w, cx))
+            .children(self.browser.tiles.tile_mark(&self.base, i, &file, tile_w, cx))
             .children(self.base.tile_progress(i, tile_w))
             .children(self.base.tile_stars(i))
             .children(always.into_iter().flatten())
@@ -437,9 +440,9 @@ impl Rosier {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
-                            this.hover_tile(Some(i), px_size, cx);
-                        } else if this.browser.pointed.tile == Some(i) {
-                            this.hover_tile(None, (0, 0), cx);
+                            this.browser.hover_tile(&mut this.base, Some(i), px_size, cx);
+                        } else if this.browser.plays.pointed.tile == Some(i) {
+                            this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
                         }
                     },
                 ))
@@ -458,13 +461,13 @@ impl Rosier {
 
     /// Picks or opens the tile that was clicked.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
-        if self.browser.pick_tile(&self.base.lib, file, m) { cx.notify() } else { self.open_tile(file, cx) }
+        if self.browser.tiles.pick_tile(&self.base.lib, file, m) { cx.notify() } else { self.open_tile(file, cx) }
     }
 
     /// Plays `file` in the pane being picked for, or else in the focused pane.
     fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
         let Some(i) = self.base.lib.find(file) else { return };
-        self.browser.choose(i);
+        self.browser.tiles.choose(i);
         self.browser.sidebar.give_keys_back();
         self.open(i, cx);
         cx.notify();

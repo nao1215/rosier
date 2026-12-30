@@ -42,11 +42,11 @@ impl Rosier {
         self.viewer.let_go_of_early();
         self.let_boards_go();
         // A page turned or scrolled under the magnifier.
-        self.viewer.update_loupe(&mut self.base, cx);
+        self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &mut self.base, cx);
         if self.base.window.ticks().is_multiple_of(5) {
             self.save_session();
             // A book left open keeps its drive from being ejected.
-            let shown = self.viewer.books_on_screen(&self.base);
+            let shown = self.viewer.panes.books_on_screen(&self.base);
             cx.background_executor()
                 .spawn(async move { rosier_media::book::close_unused(Instant::now(), &shown) })
                 .detach();
@@ -56,12 +56,12 @@ impl Rosier {
         }
         self.browser.note_scroll();
         self.turn_tiles(cx);
-        let away = self.base.screen != Screen::Split && !self.viewer.has_pip();
-        self.viewer.keep_videos_paused(away);
-        if self.boards.playing() {
+        let away = self.base.screen != Screen::Split && !self.viewer.pip.is_open();
+        self.viewer.panes.keep_videos_paused(away);
+        if self.boards.plays.any() {
             self.used(cx);
         }
-        self.viewer.let_go_of_full_size(away);
+        self.viewer.panes.let_go_of_full_size(away);
         self.viewer.keep_ready_while_seen(&mut self.base, away, cx);
         self.viewer.keep_scenes(&mut self.base, cx);
         self.settle_scenes(cx);
@@ -72,29 +72,29 @@ impl Rosier {
         self.viewer.end_fades(cx);
         self.want_glass();
         // A tile preview stops once the library is left.
-        let on_row = self.viewer.row_flips();
-        if self.base.screen != Screen::Browse && self.browser.plays_pointed() && !on_row {
-            self.hover_tile(None, (0, 0), cx);
+        let on_row = self.viewer.recent.flipping();
+        if self.base.screen != Screen::Browse && self.browser.plays.pointed_plays() && !on_row {
+            self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
         }
         let now = now_secs();
-        let (runs, mut changed) = self.viewer.follow_videos(&mut self.base, now);
+        let (runs, mut changed) = self.viewer.panes.follow_videos(&mut self.base, now);
         if runs {
             self.used(cx);
         }
-        changed |= self.viewer.note_book_pages(&mut self.base, now);
+        changed |= self.viewer.panes.note_book_pages(&mut self.base, now);
         if self.base.window.ticks().is_multiple_of(25) {
             changed |= self.save_watch();
         }
         // What is looked at through the magnifier stays, and has its whole time again once the
         // magnifier is gone. So does the one whose tags are open, which would close with it.
-        for ix in self.viewer.pane_under_loupe().into_iter().chain(self.browser.pane_with_tags()) {
-            self.viewer.count_slide_anew(ix);
+        for ix in self.viewer.magnifier.pane().into_iter().chain(self.browser.tagging.pane()) {
+            self.viewer.panes.count_slide_anew(ix);
         }
-        if let Some(generation) = self.browser.take_ended() {
+        if let Some(generation) = self.browser.tagging.take_ended() {
             self.on_video(generation, rosier_media::video::Msg::Ended, cx);
         }
         self.move_slides_on(cx);
-        if self.viewer.controls_are_over() {
+        if self.viewer.controls.are_over() {
             changed = true;
         }
         if changed {

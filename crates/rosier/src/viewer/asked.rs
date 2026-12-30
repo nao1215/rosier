@@ -7,6 +7,8 @@ use gpui::RenderImage;
 
 use super::{Early, Pane, Viewer};
 use crate::entries::EntryIx;
+use crate::library::Library;
+use crate::pane::Pages;
 
 /// What is chosen for all the panes.
 #[derive(Clone, Copy, Debug)]
@@ -21,25 +23,31 @@ pub(crate) struct Look {
 
 /// The panes.
 impl Viewer {
-    pub(crate) fn panes(&self) -> &[Pane] {
-        &self.panes
+    pub(crate) fn look(&self) -> Look {
+        Look {
+            fade: self.fade,
+            sync_view: self.panes.sync_view,
+            sync_settings: self.panes.sync_settings,
+            crop_margins: self.books.crop_margins,
+            split_wide: self.books.split_wide,
+            side_by_side: self.panes.split_side,
+        }
     }
+}
 
-    pub(crate) fn pane(&self, ix: usize) -> Option<&Pane> {
-        self.panes.get(ix)
-    }
-
-    pub(crate) fn pane_mut(&mut self, ix: usize) -> Option<&mut Pane> {
-        self.panes.get_mut(ix)
+impl crate::viewer::panes::Panes {
+    /// What pane `ix` has on screen, as `lib` knows it. None when there is no such pane.
+    pub(crate) fn pages<'a>(&'a self, lib: &'a Library, ix: usize) -> Option<Pages<'a>> {
+        self.list.get(ix).map(|p| p.pages(lib))
     }
 
     /// The panes on screen and those a smaller split took away.
-    pub(crate) fn all_panes(&self) -> impl Iterator<Item = &Pane> {
-        self.panes.iter().chain(self.set_aside.values().map(|a| &a.pane))
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Pane> {
+        self.list.iter().chain(self.set_aside.values().map(|a| &a.pane))
     }
 
-    pub(crate) fn all_panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
-        self.panes.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane))
+    pub(crate) fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
+        self.list.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane))
     }
 
     /// The folders that the panes a smaller split took away are of.
@@ -49,12 +57,7 @@ impl Viewer {
 
     /// Whether no pane shows a file or is to come back with one.
     pub(crate) fn is_bare(&self) -> bool {
-        self.set_aside.is_empty() && self.panes.iter().all(|p| p.source.is_none())
-    }
-
-    /// How many panes the player shows, which is 1, 2 or 4.
-    pub(crate) fn split(&self) -> usize {
-        self.panes.len()
+        self.set_aside.is_empty() && self.list.iter().all(|p| p.source.is_none())
     }
 
     /// The number of the chosen pane.
@@ -64,49 +67,38 @@ impl Viewer {
 
     /// Chooses pane `i`, or the last one when `i` is past them.
     pub(crate) fn focus(&mut self, i: usize) {
-        self.focused = i.min(self.panes.len().saturating_sub(1));
+        self.focused = i.min(self.list.len().saturating_sub(1));
     }
 
     pub(crate) fn focused_pane(&self) -> &Pane {
-        &self.panes[self.focused]
+        &self.list[self.focused]
     }
 
     pub(crate) fn focused_pane_mut(&mut self) -> &mut Pane {
-        &mut self.panes[self.focused]
+        &mut self.list[self.focused]
     }
 
     /// The file the chosen pane shows.
     pub(crate) fn focused_item(&self) -> Option<EntryIx> {
-        self.panes.get(self.focused).and_then(|p| p.current())
+        self.list.get(self.focused).and_then(|p| p.current())
     }
 
     /// The first pane with nothing in it, among several.
-    pub(crate) fn empty_pane(&self) -> Option<usize> {
-        (self.split() > 1).then(|| self.panes.iter().position(|p| p.source.is_none())).flatten()
-    }
-
-    pub(crate) fn look(&self) -> Look {
-        Look {
-            fade: self.fade,
-            sync_view: self.sync_view,
-            sync_settings: self.sync_settings,
-            crop_margins: self.crop_margins,
-            split_wide: self.split_wide,
-            side_by_side: self.split_side,
-        }
+    pub(crate) fn first_empty(&self) -> Option<usize> {
+        (self.list.len() > 1).then(|| self.list.iter().position(|p| p.source.is_none())).flatten()
     }
 }
 
 /// How the panes follow the files they show.
-impl Viewer {
+impl crate::viewer::panes::Panes {
     /// Lets go of the pictures the panes have ready to step to, for the caller to drop.
     pub(crate) fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
-        self.panes.iter_mut().flat_map(Pane::clear_ready).collect()
+        self.list.iter_mut().flat_map(Pane::clear_ready).collect()
     }
 
     /// Has the pictures compared go by the names their files have now.
     pub(crate) fn compared_were_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
-        for p in self.all_panes_mut() {
+        for p in self.all_mut() {
             if let Some(compared) = p.compared_mut()
                 && let Some((_, to)) = renamed.iter().find(|(from, _)| compared.is_of(from))
             {
@@ -118,7 +110,7 @@ impl Viewer {
     /// Forgets the A and B marks of the videos whose file was written over, as `changed` says.
     /// One still being written may be the same video (see `follow_a_growing_file`).
     pub(crate) fn forget_loops_of(&mut self, changed: impl Fn(EntryIx) -> bool) {
-        for p in self.panes.iter_mut().filter(|p| p.ab_off.is_some() && p.video_tail.is_none()) {
+        for p in self.list.iter_mut().filter(|p| p.ab_off.is_some() && p.video_tail.is_none()) {
             let written_over = p.current().is_some_and(&changed);
             if written_over {
                 p.forget_loop();
@@ -130,9 +122,9 @@ impl Viewer {
     /// from now on.
     pub(crate) fn forget_info_of(&mut self, changed: impl Fn(EntryIx) -> bool) -> Vec<usize> {
         let stale = |p: &Pane| p.info.as_ref().is_some_and(|(i, _)| changed(*i));
-        let stale: Vec<usize> = (0..self.panes.len()).filter(|&ix| stale(&self.panes[ix])).collect();
+        let stale: Vec<usize> = (0..self.list.len()).filter(|&ix| stale(&self.list[ix])).collect();
         for &ix in &stale {
-            self.panes[ix].forget_info();
+            self.list[ix].forget_info();
         }
         stale
     }
@@ -152,41 +144,19 @@ impl Viewer {
 
     /// The pane that a file opened from the library goes to.
     pub(crate) fn pane_to_fill(&self) -> usize {
-        self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1)
-    }
-
-    pub(crate) fn has_pip(&self) -> bool {
-        self.pip.is_some()
-    }
-
-    /// Takes the picture in picture's window, for the caller to close.
-    pub(crate) fn take_pip(&mut self) -> Option<gpui::WindowHandle<crate::pip::PipView>> {
-        self.pip.take()
-    }
-
-    pub(crate) fn has_loupe(&self) -> bool {
-        self.loupe.is_some()
-    }
-
-    pub(crate) fn info_open(&self) -> bool {
-        self.show_info
+        self.picking_for.unwrap_or(self.panes.focused).min(self.panes.len() - 1)
     }
 
     /// Whether the filmstrip or the row in an empty pane slides.
     #[cfg(feature = "devtools")]
     pub(crate) fn slides(&self) -> bool {
-        self.strip.edge.0 != 0 || self.recent.as_ref().is_some_and(super::RecentRow::sliding)
+        self.strip.edge.0 != 0 || self.recent.row.as_ref().is_some_and(super::RecentRow::sliding)
     }
 
     /// Whether a picture is being enlarged in place of the system's way.
     #[cfg(feature = "devtools")]
     pub(crate) fn is_enlarging(&self) -> bool {
         self.crisping.is_some()
-    }
-
-    /// How many files and books the row in an empty pane has.
-    pub(crate) fn row_len(&self) -> usize {
-        self.recent.as_ref().map_or(0, |row| row.items.len())
     }
 
     pub(crate) fn early(&self) -> Option<&Early> {
@@ -204,34 +174,12 @@ impl Viewer {
             hidden.renamed(renamed);
         }
     }
+}
 
-    /// Whether the blur is being chosen with its slider.
-    pub(crate) fn drags_blur(&self) -> bool {
-        self.controls.slider == Some(super::Slider::Blur)
-    }
-
-    pub(crate) fn leave_bar(&mut self) {
-        self.controls.leave_bar();
-    }
-
-    pub(crate) fn let_go_of_interval(&mut self) -> bool {
-        self.controls.interval.take().is_some()
-    }
-
-    /// Closes the stars and the volume of the panes `goes` picks.
-    pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
-        self.controls.stars.take_if(|ix| goes(*ix));
-        self.controls.volume.take_if(|ix| goes(*ix));
-    }
-
-    /// Forgets what is under the pointer, as the panes change places.
-    pub(crate) fn forget_pointer(&mut self) {
-        self.controls.forget_pointer();
-    }
-
+impl crate::viewer::panes::Panes {
     /// Pauses all that plays, also what a smaller split took away.
     pub(crate) fn pause_all(&mut self) {
-        for p in &mut self.panes {
+        for p in &mut self.list {
             p.pause();
         }
         for aside in self.set_aside.values_mut() {
@@ -241,6 +189,6 @@ impl Viewer {
 
     /// The pane loading or showing `generation`'s item, wherever it is now.
     pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
-        self.panes.iter().position(|p| p.generation == generation)
+        self.list.iter().position(|p| p.generation == generation)
     }
 }

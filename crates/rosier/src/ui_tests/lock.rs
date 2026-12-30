@@ -39,7 +39,7 @@ fn open_privacy(h: &mut Harness) {
 #[gpui::test]
 fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let selected = h.read(|r| r.browser.selected());
+    let selected = h.read(|r| r.browser.tiles.selected());
     h.keys("q");
     assert!(locked(&mut h) && drawn("lock-screen"));
     for hidden in ["side-settings", "search", "tb-help", "lock-hint", "lock-ask"] {
@@ -50,10 +50,16 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     assert!(locked(&mut h) && drawn("lock-hint"));
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
     let state = h.read(|r| {
-        (r.base.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip().is_some(), r.viewer.split())
+        (
+            r.base.screen,
+            r.shell.settings_open(),
+            r.shell.help_open(),
+            r.viewer.pip.window().is_some(),
+            r.viewer.panes.len(),
+        )
     });
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
-    assert_eq!(h.read(|r| r.browser.selected()), selected);
+    assert_eq!(h.read(|r| r.browser.tiles.selected()), selected);
     h.update(|r, cx| r.open_settings(cx));
     assert!(h.read(|r| !r.shell.settings_open()), "nor the menu of macOS");
     h.keys("q");
@@ -98,21 +104,21 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
-    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne);
+    h.update(|r, _| r.viewer.panes[0].state_mut().order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
     h.settle();
-    let still = |r: &Rosier| r.viewer.panes()[0].video.as_ref().is_some_and(|v| v.is_paused());
-    waits_for(&mut h, "it plays", |r| r.viewer.panes()[0].frame.is_some() && !still(r) && !r.viewer.panes()[0].paused);
+    let still = |r: &Rosier| r.viewer.panes[0].video.as_ref().is_some_and(|v| v.is_paused());
+    waits_for(&mut h, "it plays", |r| r.viewer.panes[0].frame.is_some() && !still(r) && !r.viewer.panes[0].paused);
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r)), "the player too");
+    assert!(h.read(|r| r.viewer.panes[0].paused && still(r)), "the player too");
     assert_eq!(h.read(|r| r.base.window.name().clone()), crate::i18n::t("app.title"));
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].paused));
     // Neither does one opened meanwhile.
     h.update(|r, cx| r.open(video, cx));
-    assert!(h.read(|r| r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].paused));
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r) && r.base.screen == Screen::Split));
+    assert!(h.read(|r| r.viewer.panes[0].paused && still(r) && r.base.screen == Screen::Split));
     assert_ne!(h.read(|r| r.base.window.name().clone()), crate::i18n::t("app.title"));
 }
 
@@ -195,7 +201,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
         h.restart(cx)
     };
     assert!(locked(&mut h2) && drawn("lock-screen") && !drawn("side-settings"));
-    assert!(h2.read(|r| r.viewer.panes().iter().all(|p| p.paused || p.video.is_none())));
+    assert!(h2.read(|r| r.viewer.panes.iter().all(|p| p.paused || p.video.is_none())));
     h2.keys("q");
     type_in(&mut h2, "1234");
     h2.keys("enter");
@@ -327,19 +333,19 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.update(|r, cx| r.lock(cx));
     assert!(!locked(&mut h), "there is nothing to hide");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].state_mut().source = Some(crate::pane::PaneSource::Favorites);
+        r.viewer.panes[0].state_mut().source = Some(crate::pane::PaneSource::Favorites);
         r.toggle_pip(cx);
     });
-    waits_for(&mut h, "open", |r| r.viewer.pip().is_some());
+    waits_for(&mut h, "open", |r| r.viewer.pip.window().is_some());
     h.update(|r, cx| {
-        r.viewer.controls_mut().interval = Some((0, 1, std::time::Instant::now()));
+        r.viewer.controls.set_interval(Some((0, 1, std::time::Instant::now())));
         r.lock(cx);
-        assert_eq!(r.viewer.controls().interval, None, "nothing goes on while a button is held");
+        assert_eq!(r.viewer.controls.interval(), None, "nothing goes on while a button is held");
     });
     h.settle();
-    assert!(locked(&mut h) && h.read(|r| r.viewer.pip().is_none()));
+    assert!(locked(&mut h) && h.read(|r| r.viewer.pip.window().is_none()));
     h.keys("q");
-    waits_for(&mut h, "it is back", |r| r.viewer.pip().is_some() && !r.shell.lock.is_locked());
+    waits_for(&mut h, "it is back", |r| r.viewer.pip.window().is_some() && !r.shell.lock.is_locked());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
@@ -488,7 +494,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     assert!(lighter > blurred * 2 && lighter * 2 < sharp, "{lighter} between {blurred} and {sharp}");
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let open = h.read(|r| r.viewer.panes()[0].frame.clone()).unwrap();
+    let open = h.read(|r| r.viewer.panes[0].frame.clone()).unwrap();
     // A small picture is enlarged a whole number of times (`resize::roomy`).
     assert_eq!(open.size(0).width.0 % 256, 0);
     let px = open.as_bytes(0).unwrap();
@@ -496,7 +502,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     // So is the filmstrip under it. The library's own stay blurred, and are
     // there at once on the way back.
     h.update(|r, cx| {
-        r.viewer.controls_mut().shown = true;
+        r.viewer.controls.set_shown(true);
         cx.notify();
     });
     let strip = h.wait_for(|r| r.base.pictures.strip().get(i).cloned()).expect("in the filmstrip");
@@ -657,10 +663,10 @@ fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
             r.base.input.last_used().elapsed().unwrap().as_secs()
         })
     };
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow && !r.viewer.panes[0].paused));
     assert!(since(&mut h, 4) < 60);
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].paused));
     assert!(since(&mut h, 4) >= 240, "paused, it does not");
     // Nor in the library, where it stands still.
     h.keys("space escape");
@@ -683,7 +689,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     let video = h.wait_for(|r| r.base.lib.find(&clip).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.base.settings.lock_after = 5;
-        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne;
+        r.viewer.panes[0].state_mut().order = PlayOrder::RepeatOne;
         r.open(video, cx);
     });
     let four = Duration::from_secs(240);
@@ -697,17 +703,17 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     });
     assert!(plays, "it plays");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].play_pause();
+        r.viewer.panes[0].play_pause();
         r.tick(cx);
     });
     h.settle();
     h.update(|r, cx| r.tick(cx));
     ago(&mut h);
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.viewer.panes()[0].paused && r.base.input.last_used().elapsed().unwrap() >= four));
+    assert!(h.read(|r| r.viewer.panes[0].paused && r.base.input.last_used().elapsed().unwrap() >= four));
     // To its end, where it stays.
     h.update(|r, _| {
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.state_mut().queue.open(vec![video], 0);
         p.next_mode(true);
         assert!(p.order == PlayOrder::InOrder);
@@ -723,7 +729,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         still > 20
     });
     assert!(ended, "it no longer counts at its end");
-    assert!(h.read(|r| r.viewer.panes()[0].paused && r.viewer.panes()[0].current() == Some(video)));
+    assert!(h.read(|r| r.viewer.panes[0].paused && r.viewer.panes[0].current() == Some(video)));
 }
 
 /// Picture in picture hears the keys and the mouse too.
@@ -734,7 +740,7 @@ fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("p");
-    let pip = h.wait_for(|r| r.viewer.pip()).expect("it opens");
+    let pip = h.wait_for(|r| r.viewer.pip.window()).expect("it opens");
     let mut window = gpui::VisualTestContext::from_window(pip.into(), cx);
     for click in [false, true] {
         let rosier = h.view.clone();
@@ -764,7 +770,7 @@ fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
         let mut empty = crate::pane::Pane::empty();
         empty.state_mut().slideshow = true;
         empty.state_mut().paused = false;
-        r.viewer.panes_mut().push(empty);
+        r.viewer.panes.add(empty);
         r.base.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60));
         r.tick(cx);
     });
