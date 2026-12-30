@@ -111,6 +111,15 @@ fn fade_out(b: &mut Bgra) {
     }
 }
 
+impl crate::shell::Shell {
+    /// Lets the pictures of the page go.
+    pub(super) fn leave_support(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(pictures) = self.settings_window.as_mut().and_then(|w| w.support.pictures.take()) {
+            drop_images(pictures.into(), cx);
+        }
+    }
+}
+
 impl Rosier {
     /// Reads the pictures of the page in the background.
     pub(super) fn load_support(&mut self, cx: &mut Context<Self>) {
@@ -132,13 +141,6 @@ impl Rosier {
                 cx.notify();
             }
         });
-    }
-
-    /// Lets the pictures of the page go.
-    pub(super) fn leave_support(&mut self, cx: &mut Context<Self>) {
-        if let Some(pictures) = self.shell.settings_window.as_mut().and_then(|w| w.support.pictures.take()) {
-            drop_images(pictures.into(), cx);
-        }
     }
 
     /// The page, `width` wide.

@@ -76,7 +76,7 @@ impl Rosier {
         self.screen = self.library_screen();
         self.viewer.controls.leave_bar();
         self.viewer.stop_picking();
-        self.show_main(cx);
+        self.window.to_front(cx);
         cx.notify();
     }
 }

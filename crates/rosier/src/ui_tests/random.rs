@@ -570,9 +570,9 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         12 | 13 => {
             h.update(|r, cx| {
                 r.have_board();
-                let ids: HashSet<u64> = r.boards.board.items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
+                let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
                 let by = [1, 3, rosier_media::turn::MIRROR, 0][pick];
-                r.on_board(|b| if by > 0 { b.board.turn(&ids, by) } else { b.board.toggle_gray(&ids) }, cx);
+                r.on_board(|b| if by > 0 { b.board_mut().turn(&ids, by) } else { b.board_mut().toggle_gray(&ids) }, cx);
                 r.look_after_board(cx);
             });
             format!("part of the board turned ({pick})")
@@ -592,8 +592,8 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         3..=5 => {
             h.update(|r, cx| {
                 r.have_board();
-                let all = r.boards.board.as_added();
-                r.boards.picked = all.iter().skip(n % all.len().max(1)).take(pick + 1).copied().collect();
+                let all = r.boards.board().as_added();
+                r.boards.pick(all.iter().skip(n % all.len().max(1)).take(pick + 1).copied().collect());
                 r.board_to_panes(cx)
             });
             format!("{} of the board to the panes", pick + 1)
@@ -608,7 +608,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         9 => {
             h.update(|r, cx| {
-                let other = r.boards.list.last().map(|b| b.id);
+                let other = r.boards.list().last().map(|b| b.id);
                 other.into_iter().for_each(|id| r.show_board(id, cx));
             });
             "last board".into()
@@ -619,7 +619,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         _ => {
             h.update(|r, cx| {
-                r.on_board(|b| if pick < 2 { b.board.undo() } else { b.board.tidy(None) }, cx);
+                r.on_board(|b| if pick < 2 { b.board_mut().undo() } else { b.board_mut().tidy(None) }, cx);
                 r.look_after_board(cx);
             });
             format!("board undone or tidied ({pick})")
@@ -628,9 +628,9 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
     h.settle();
     h.read(|r| {
         let lent = r.viewer.set_aside.keys().any(|k| *k >= 1000);
-        assert!(!lent || r.boards.before.is_some(), "panes are lent and nobody gives them back");
-        let ids: HashSet<u64> = r.boards.board.items().iter().map(|i| i.id).collect();
-        assert_eq!(ids.len(), r.boards.board.items().len());
+        assert!(!lent || r.boards.before().is_some(), "panes are lent and nobody gives them back");
+        let ids: HashSet<u64> = r.boards.board().items().iter().map(|i| i.id).collect();
+        assert_eq!(ids.len(), r.boards.board().items().len());
         assert!(r.boards.private() == r.saver.private() || !r.boards.board_loaded(), "the board of another mode");
     });
     what
@@ -1005,7 +1005,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         29 => {
             let side = [120, 200, 320][rng.below(3)];
-            h.update(|r, cx| r.set_thumb_side(side, cx));
+            h.update(|r, cx| r.pictures.set_thumb_side(side, cx));
             format!("tiles of {side}")
         }
         30 | 31 => {
@@ -1026,7 +1026,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // Now and then something else is done with it still up.
             let kept_up = rng.below(3) == 0;
             if !kept_up {
-                h.update(|r, cx| r.loupe_down(HeldBy::Button, cx));
+                h.update(|r, cx| r.viewer.loupe_down(HeldBy::Button, cx));
             }
             format!("magnifier on {pane}{}", if kept_up { ", kept up" } else { "" })
         }

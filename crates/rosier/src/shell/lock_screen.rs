@@ -92,6 +92,33 @@ fn note_use(rosier: &WeakEntity<Rosier>, app: &mut App) {
     }
 }
 
+impl crate::shell::Shell {
+    fn stop_asking(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(locked) = &mut self.locked {
+            locked.ask = None;
+            locked.hint = false;
+            self.give_keys_back();
+            cx.notify();
+        }
+    }
+
+    /// The line under a box of the password: why the last was not taken, or
+    /// that Caps Lock is on.
+    pub(crate) fn password_line(&self, wrong: bool, window: &Window) -> Option<AnyElement> {
+        let wait = self.lock_wait();
+        let (text, color) = if wait > 0 {
+            (tf("lock.wait", &[("n", wait.to_string())]).into(), theme::danger())
+        } else if wrong {
+            (gpui::SharedString::from(t("lock.wrong")), theme::danger())
+        } else if window.capslock().on {
+            (t("lock.caps").into(), theme::text_dim())
+        } else {
+            return None;
+        };
+        Some(div().text_xs().text_color(color).child(text).into_any_element())
+    }
+}
+
 impl Rosier {
     /// Notes the keys of every window, also those a text box takes.
     pub(crate) fn watch_keys(cx: &mut Context<Self>) {
@@ -129,7 +156,7 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.screen == Screen::Onboarding && self.viewer.pip.is_none() && !self.board_open();
+        let bare = self.screen == Screen::Onboarding && self.viewer.pip.is_none() && !self.boards.board_open();
         if self.shell.is_locked() || bare {
             return;
         }
@@ -144,14 +171,14 @@ impl Rosier {
             aside.pause();
         }
         self.close_menus();
-        self.close_loupe(cx);
-        self.drop_dragged_tiles();
+        self.viewer.close_loupe(cx);
+        self.boards.drop_dragged_tiles();
         // The button let go over the lock screen is not heard.
         self.viewer.let_go_of_slider();
         self.viewer.controls.let_go_of_interval();
         self.shell.let_go_of_bar();
         // What was typed in it is not kept.
-        self.close_password_dialog(cx);
+        self.shell.close_password_dialog(cx);
         self.hover_tile(None, (0, 0), cx);
         self.start_locked(cx);
         self.hide_board(cx);
@@ -202,7 +229,7 @@ impl Rosier {
     pub(crate) fn remove_lock_picture(&mut self, cx: &mut Context<Self>) {
         lock::forget_picture(self.saver.db_path());
         let shown = std::mem::take(&mut self.settings.own_background);
-        self.forget_own_preview(cx);
+        self.shell.forget_own_preview(cx);
         if shown && self.shell.is_locked() {
             let picture = self.lock_picture();
             let before = self.shell.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
@@ -257,7 +284,7 @@ impl Rosier {
                 input.update(cx, |input, _| input.wants_keys = true);
                 let events = cx.subscribe(&input, |this, _, ev, cx| match ev {
                     SecretEvent::Enter => this.try_password(cx),
-                    SecretEvent::Leave => this.stop_asking(cx),
+                    SecretEvent::Leave => this.shell.stop_asking(cx),
                     SecretEvent::Changed => {
                         if let Some(ask) = this.shell.locked.as_mut().and_then(|l| l.ask.as_mut()) {
                             ask.wrong = false;
@@ -277,19 +304,10 @@ impl Rosier {
     fn locked_until(&mut self, time: Duration, cx: &mut Context<Self>) {
         let Some(locked) = &mut self.shell.locked else { return };
         locked.timer = Some(jobs::clock(cx, time, |this: &mut Self, cx| {
-            this.stop_asking(cx);
+            this.shell.stop_asking(cx);
             None
         }));
         cx.notify();
-    }
-
-    fn stop_asking(&mut self, cx: &mut Context<Self>) {
-        if let Some(locked) = &mut self.shell.locked {
-            locked.ask = None;
-            locked.hint = false;
-            self.shell.give_keys_back();
-            cx.notify();
-        }
     }
 
     fn try_password(&mut self, cx: &mut Context<Self>) {
@@ -355,22 +373,6 @@ impl Rosier {
         Ok(())
     }
 
-    /// The line under a box of the password: why the last was not taken, or
-    /// that Caps Lock is on.
-    pub(crate) fn password_line(&self, wrong: bool, window: &Window) -> Option<AnyElement> {
-        let wait = self.shell.lock_wait();
-        let (text, color) = if wait > 0 {
-            (tf("lock.wait", &[("n", wait.to_string())]).into(), theme::danger())
-        } else if wrong {
-            (gpui::SharedString::from(t("lock.wrong")), theme::danger())
-        } else if window.capslock().on {
-            (t("lock.caps").into(), theme::text_dim())
-        } else {
-            return None;
-        };
-        Some(div().text_xs().text_color(color).child(text).into_any_element())
-    }
-
     pub(crate) fn render_locked(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         theme::set_light(false);
         let csd = crate::ui::own_titlebar(window);
@@ -393,7 +395,7 @@ impl Rosier {
                     .gap(px(12.0))
                     .child(icon(Icon::Lock, 26.0, theme::text()))
                     .child(ask.input.clone())
-                    .children(self.password_line(ask.wrong, window)),
+                    .children(self.shell.password_line(ask.wrong, window)),
             )
         });
         let hint = locked.hint.then(|| {

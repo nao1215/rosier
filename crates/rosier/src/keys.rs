@@ -79,7 +79,7 @@ impl Rosier {
             });
             window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, app| {
                 if phase == gpui::DispatchPhase::Bubble && ev.button == gpui::MouseButton::Right {
-                    let _ = view.update(app, |this, cx| this.loupe_down(HeldBy::Button, cx));
+                    let _ = view.update(app, |this, cx| this.viewer.loupe_down(HeldBy::Button, cx));
                 }
             });
         })
@@ -88,13 +88,7 @@ impl Rosier {
     /// Whether the board or a text box takes `press`. The few shortcuts that work inside a box
     /// run here.
     fn key_is_anothers(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        // The board beside the library has its own. Those of the window go on.
-        if let Some(board) = &self.boards.dock
-            && self.screen == Screen::Browse
-            && !self.shell.dialog_open()
-            && board.read(cx).has_keys(window, cx)
-            && !command::passes_board(press, board.read(cx).writes())
-        {
+        if self.dock_takes_key(press, window, cx) {
             return true;
         }
         // Letters typed in the search box are its text, not shortcuts.
@@ -106,7 +100,7 @@ impl Rosier {
                 window.focus(self.window.focus(), cx);
             } else {
                 match command::over_all(press) {
-                    Some(Command::Search) => self.focus_search(window, cx),
+                    Some(Command::Search) => self.browser.focus_search(window, cx),
                     Some(Command::Settings) => {
                         window.focus(self.window.focus(), cx);
                         self.open_settings(cx);
@@ -203,7 +197,7 @@ impl Rosier {
         }
         let over = self.over();
         if asked == Some(Command::Search) && self.screen == Screen::Browse && over == Over::Nothing {
-            self.focus_search(window, cx);
+            self.browser.focus_search(window, cx);
             return true;
         }
         if ev.is_held && press.acts_once() {
@@ -212,7 +206,7 @@ impl Rosier {
         if over == Over::Remove {
             // Enter removes, Esc keeps the folder, the rest do nothing behind it.
             match asked {
-                Some(Command::Close) => self.cancel_remove_source(cx),
+                Some(Command::Close) => self.shell.cancel_remove_source(cx),
                 _ if command::of_library(press, false) == Some(Command::Open) => self.confirm_remove_source(cx),
                 _ => {}
             }
@@ -342,14 +336,14 @@ impl Rosier {
             }
             Command::Help => self.toggle_help(cx),
             Command::Settings => self.open_settings(cx),
-            Command::Search => self.focus_search(window, cx),
+            Command::Search => self.browser.focus_search(window, cx),
             Command::Close => _ = self.close_menus(),
             Command::Stars(stars) => self.rate_by_key(stars, cx),
             // What was copied elsewhere goes on the board that is seen, whichever has the keys.
             Command::PasteOnBoard => {
                 self.paste_on_board(None, cx);
                 // What comes next, such as undoing it, is meant for the board too.
-                self.board_takes_keys(cx);
+                self.boards.board_takes_keys(cx);
             }
             Command::Private => self.toggle_private(cx),
             Command::Sidebar => {
@@ -369,7 +363,7 @@ impl Rosier {
             Command::AddToBoard if viewing => self.pane_to_board(f, cx),
             Command::AddToBoard if !self.browser.picks.files.is_empty() => {
                 self.drop_tiles(&self.picked_tiles(), None, cx);
-                if !self.board_open() {
+                if !self.boards.board_open() {
                     self.bring_board(cx);
                 }
             }
@@ -393,7 +387,7 @@ impl Rosier {
             Command::FavoritePicked => self.toggle_favorites_picked(cx),
             Command::PickNone => self.browser.pick_no_tiles(),
             Command::Info => self.toggle_info(cx),
-            Command::Clipping => self.toggle_clipping(cx),
+            Command::Clipping => self.viewer.toggle_clipping(cx),
             Command::SyncView => self.toggle_sync_view(cx),
             Command::SyncSettings => self.toggle_sync_settings(cx),
             // Up until X is let go.
@@ -413,12 +407,12 @@ impl Rosier {
             Command::Slideshow => self.viewer.panes[f].toggle_slideshow(),
             Command::Order => self.cycle_play_order(f, cx),
             Command::Hide => self.hide_shown(f, cx),
-            Command::LockView => self.toggle_lock_view(f, cx),
+            Command::LockView => self.viewer.toggle_lock_view(f, cx),
             Command::ShiftPairs => self.shift_pages(f, cx),
             Command::BookView => self.toggle_book(f, cx),
             Command::Bookmark => self.toggle_bookmark(f, cx),
             Command::Mute => {
-                self.toggle_mute(f, cx);
+                self.viewer.toggle_mute(f, cx);
                 if self.viewer.panes[f].video.is_some() {
                     self.note_volume(f, cx);
                 }

@@ -1,6 +1,6 @@
 //! The window itself, and how it looks.
 
-use gpui::{FocusHandle, Window};
+use gpui::{App, FocusHandle, Window};
 
 use crate::{theme, ui};
 
@@ -85,6 +85,15 @@ impl MainWindow {
     /// The main window, so PiP can bring it forward.
     pub(crate) fn main(&self) -> Option<gpui::AnyWindowHandle> {
         self.main
+    }
+
+    /// Brings the main window to the front, once what is under way is over.
+    pub(crate) fn to_front(&self, cx: &mut App) {
+        if let Some(main) = self.main {
+            cx.defer(move |app| {
+                let _ = main.update(app, |_, window, _| window.activate_window());
+            });
+        }
     }
 
     pub(crate) fn opened_as(&mut self, main: gpui::AnyWindowHandle) {

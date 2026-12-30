@@ -122,6 +122,13 @@ fn make(book: &Entry, name: &str, long: u32) -> Option<rosier_media::pixels::Bgr
         .map(|d| d.image)
 }
 
+impl crate::pictures::Pictures {
+    /// Lets the pictures go, as another book is on screen, or none.
+    pub(crate) fn forget_page_thumbs(&mut self, cx: &mut Context<Rosier>) {
+        drop_images(self.page_thumbs.clear(), cx);
+    }
+}
+
 impl Rosier {
     /// Makes the pictures the filmstrip lacks, off the UI thread. It shows the
     /// pages `names` of `book`, the nearest to the pointer first, up to `long`
@@ -132,7 +139,7 @@ impl Rosier {
                 && (&e.path, e.size, e.mtime, e.mtime_ns) == (&book.path, book.size, book.mtime, book.mtime_ns)
         };
         if !self.pictures.page_thumbs.of.as_ref().is_some_and(same) {
-            self.forget_page_thumbs(cx);
+            self.pictures.forget_page_thumbs(cx);
             self.pictures.page_thumbs.of = Some((book.clone(), long));
         }
         let t = &mut self.pictures.page_thumbs;
@@ -165,11 +172,6 @@ impl Rosier {
                 }
             });
         }
-    }
-
-    /// Lets the pictures go, as another book is on screen, or none.
-    pub(crate) fn forget_page_thumbs(&mut self, cx: &mut Context<Self>) {
-        drop_images(self.pictures.page_thumbs.clear(), cx);
     }
 }
 

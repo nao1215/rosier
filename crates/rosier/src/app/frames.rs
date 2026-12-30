@@ -11,22 +11,12 @@ use super::{Rosier, now_secs};
 use crate::render_images::{swap_image, to_render_image};
 use rosier_media::video::Msg;
 
-impl Rosier {
-    /// Calls `show_waiting_frame` once the drawing under way is done.
-    ///
-    /// Both windows that draw panes ask for it: the main one, and PiP while the
-    /// main one shows the library.
-    pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generation: u64, cx: &mut gpui::App) {
-        cx.defer(move |cx| {
-            let _ = rosier.update(cx, |this, cx| this.show_waiting_frame(generation, cx));
-        });
-    }
-
+impl crate::app::Viewer {
     /// Puts on screen the video frame that waited for the last one to be drawn,
     /// if a pane still shows `generation`'s item.
-    pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
-        let Some(ix) = self.viewer.pane_of(generation) else { return };
-        let pane = &mut self.viewer.panes[ix];
+    pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Rosier>) {
+        let Some(ix) = self.pane_of(generation) else { return };
+        let pane = &mut self.panes[ix];
         if !pane.next_frame.may_show() {
             return;
         }
@@ -39,6 +29,18 @@ impl Rosier {
         swap_image(&mut pane.frame, image, cx);
         pane.next_frame.shown();
         cx.notify();
+    }
+}
+
+impl Rosier {
+    /// Calls `show_waiting_frame` once the drawing under way is done.
+    ///
+    /// Both windows that draw panes ask for it: the main one, and PiP while the
+    /// main one shows the library.
+    pub(crate) fn show_waiting_frame_later(rosier: gpui::WeakEntity<Rosier>, generation: u64, cx: &mut gpui::App) {
+        cx.defer(move |cx| {
+            let _ = rosier.update(cx, |this, cx| this.viewer.show_waiting_frame(generation, cx));
+        });
     }
 
     /// Handles a message from the video of the pane that plays `generation`'s item. Returns whether to keep

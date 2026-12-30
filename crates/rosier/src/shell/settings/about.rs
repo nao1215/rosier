@@ -104,6 +104,35 @@ impl LicenseList {
     }
 }
 
+impl crate::shell::Shell {
+    /// Opens the privacy policy over the About page.
+    fn open_policy(&mut self, cx: &mut Context<Rosier>) {
+        let Some(window) = &mut self.settings_window else { return };
+        window.policy = true;
+        window.scroll.set_offset(gpui::Point::default());
+        cx.notify();
+    }
+
+    /// Opens the license of the `i`th library.
+    fn open_license(&mut self, i: usize, cx: &mut Context<Rosier>) {
+        let Some(licenses) = self.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
+        let Some(all) = &licenses.all else { return };
+        let Some(library) = all.libraries.get(i) else { return };
+        let lines: Vec<SharedString> = all.lines(library).into_iter().map(Into::into).collect();
+        let about = match library.version.as_str() {
+            "" => library.license.clone(),
+            version => format!("{version} · {}", library.license),
+        };
+        licenses.text = Some(LicenseText {
+            name: library.name.clone().into(),
+            about: about.into(),
+            list: ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)).measure_all(),
+            lines: Rc::new(lines),
+        });
+        cx.notify();
+    }
+}
+
 impl Rosier {
     pub(super) fn about_page(&self, cx: &mut Context<Self>) -> Div {
         // The icon says whether a row opens the browser or the next page.
@@ -114,7 +143,7 @@ impl Rosier {
             row("about-source", t("about.source"), Icon::External)
                 .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_URL))),
             row("about-privacy", t("about.privacy"), Icon::Chevron)
-                .on_click(cx.listener(|this, _, _, cx| this.open_policy(cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.shell.open_policy(cx))),
             row("about-licenses", t("about.licenses"), Icon::Chevron)
                 .on_click(cx.listener(|this, _, _, cx| this.open_licenses(cx))),
         ];
@@ -146,14 +175,6 @@ impl Rosier {
                     ),
             )
             .child(group(rows.into()))
-    }
-
-    /// Opens the privacy policy over the About page.
-    fn open_policy(&mut self, cx: &mut Context<Self>) {
-        let Some(window) = &mut self.shell.settings_window else { return };
-        window.policy = true;
-        window.scroll.set_offset(gpui::Point::default());
-        cx.notify();
     }
 
     pub(super) fn render_policy(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -211,25 +232,6 @@ impl Rosier {
             let words = licenses.search.read(cx).text();
             licenses.show(&words);
             cx.notify();
-        });
-        cx.notify();
-    }
-
-    /// Opens the license of the `i`th library.
-    fn open_license(&mut self, i: usize, cx: &mut Context<Self>) {
-        let Some(licenses) = self.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
-        let Some(all) = &licenses.all else { return };
-        let Some(library) = all.libraries.get(i) else { return };
-        let lines: Vec<SharedString> = all.lines(library).into_iter().map(Into::into).collect();
-        let about = match library.version.as_str() {
-            "" => library.license.clone(),
-            version => format!("{version} · {}", library.license),
-        };
-        licenses.text = Some(LicenseText {
-            name: library.name.clone().into(),
-            about: about.into(),
-            list: ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)).measure_all(),
-            lines: Rc::new(lines),
         });
         cx.notify();
     }
@@ -316,7 +318,7 @@ impl Rosier {
                         .child(faint(library.license.clone()).max_w(gpui::relative(0.45)).truncate())
                         .child(icon(Icon::Chevron, 14.0, theme::text_faint()))
                         .on_click(move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| this.open_license(i, cx));
+                            let _ = view.update(cx, |this, cx| this.shell.open_license(i, cx));
                         })
                         .into_any_element()
                 }

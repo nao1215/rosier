@@ -159,6 +159,21 @@ impl SettingsWindow {
     }
 }
 
+impl crate::shell::Shell {
+    pub(crate) fn close_settings(&mut self, cx: &mut Context<Rosier>) {
+        self.leave_support(cx);
+        self.leave_lock_page(cx);
+        // The search box of the licenses may have had the keys.
+        if let Some(window) = self.settings_window.take() {
+            self.give_keys_back();
+            crate::render_images::drop_images(window.samples, cx);
+            crate::render_images::drop_images(window.soft.into_iter().collect(), cx);
+            crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
+        }
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
@@ -168,28 +183,15 @@ impl Rosier {
             return;
         }
         self.close_menus();
-        self.close_loupe(cx);
+        self.viewer.close_loupe(cx);
         self.shell.close_help();
         self.shell.settings_window = Some(SettingsWindow::new());
         cx.notify();
     }
 
-    pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
-        self.leave_support(cx);
-        self.leave_lock_page(cx);
-        // The search box of the licenses may have had the keys.
-        if let Some(window) = self.shell.settings_window.take() {
-            self.shell.give_keys_back();
-            crate::render_images::drop_images(window.samples, cx);
-            crate::render_images::drop_images(window.soft.into_iter().collect(), cx);
-            crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
-        }
-        cx.notify();
-    }
-
     pub(crate) fn show_settings_page(&mut self, page: Page, cx: &mut Context<Self>) {
-        self.leave_support(cx);
-        self.leave_lock_page(cx);
+        self.shell.leave_support(cx);
+        self.shell.leave_lock_page(cx);
         if self.shell.settings_window.is_none() {
             return;
         }
@@ -218,7 +220,7 @@ impl Rosier {
     fn settings_back(&mut self, cx: &mut Context<Self>) {
         let Some(window) = &mut self.shell.settings_window else { return };
         if window.lock.dialog.is_some() {
-            self.close_password_dialog(cx);
+            self.shell.close_password_dialog(cx);
         } else if window.list.is_some() {
             window.list = None;
         } else if window.policy {
@@ -228,7 +230,7 @@ impl Rosier {
                 window.licenses = None;
             }
         } else {
-            self.close_settings(cx);
+            self.shell.close_settings(cx);
         }
         cx.notify();
     }
@@ -339,7 +341,7 @@ impl Rosier {
             modal_backdrop("settings")
                 .p(px(MARGIN))
                 .overflow_hidden()
-                .on_click(cx.listener(|this, _, _, cx| this.close_settings(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(cx)))
                 .child(
                     glass(theme::R_PANEL)
                         .drawn_as(|| "settings-window".into())
@@ -420,7 +422,7 @@ impl Rosier {
         round_button("settings-close", 28.0)
             .hover(|s| s.bg(theme::raised_hover()))
             .child(icon(Icon::Close, 18.0, color))
-            .on_click(cx.listener(|this, _, _, cx| this.close_settings(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(cx)))
     }
 
     /// `body` with room around it, and a scrollbar once it is too tall.

@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 
-pub(crate) mod boards;
 mod browser;
 #[cfg(feature = "devtools")]
 mod busy;
@@ -55,10 +54,12 @@ pub(crate) use crate::shell::{Over, PaneMenu};
 pub(crate) use controls::Slider;
 pub(crate) use marks::plays_listed;
 pub(crate) use recent::{Fan, RecentRow};
+pub(crate) use split::Lent;
 
 #[cfg(test)]
 pub(crate) use clock::video_moved;
 
+use crate::boards::Boards;
 use crate::jobs;
 use crate::library::Library;
 use crate::viewer::loupe::HeldBy;
@@ -143,7 +144,7 @@ fn wait_at_quit<T: 'static>(
     let _ = (given, done, cx);
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -177,7 +178,7 @@ pub struct Rosier {
     pub(crate) screen: Screen,
     /// What the settings window sets.
     pub(crate) settings: crate::prefs::Settings,
-    pub(crate) boards: boards::Boards,
+    pub(crate) boards: Boards,
     pub(crate) scenes: crate::scene_lists::Scenes,
     pub(crate) browser: Browser,
     pub(crate) viewer: Viewer,
@@ -251,7 +252,7 @@ impl Rosier {
             lib: Library::default(),
             screen: Screen::Browse,
             settings: Default::default(),
-            boards: boards::Boards::default(),
+            boards: Boards::default(),
             scenes: crate::scene_lists::Scenes::default(),
             #[cfg(test)]
             hold_rescans: false,
@@ -377,7 +378,7 @@ impl Rosier {
     /// Settles what goes by the places the library or the panes were just drawn at.
     fn after_body_drawn(&mut self, cx: &mut Context<Self>) {
         if self.screen != Screen::Browse {
-            self.drop_faces(cx);
+            self.boards.drop_faces(cx);
         }
         // Picture in picture shows the panes over the library.
         if self.screen == Screen::Split || self.viewer.pip.is_some() {
@@ -416,7 +417,7 @@ impl Rosier {
         self.viewer.pick_for(waits, picking_for.is_some());
         if self.screen == Screen::Split {
             self.leave_player();
-            self.forget_page_thumbs(cx);
+            self.pictures.forget_page_thumbs(cx);
             // The selection moves to what the viewer showed last, when the
             // grid has it, so the library picks up where the viewer was.
             // Asked of the list, not of the grid's rows: a rescan while the
@@ -519,59 +520,12 @@ impl Rosier {
 }
 
 impl Rosier {
-    /// Follows a dragged tile past the window's edge and over the board's window, which
-    /// hears nothing of it.
-    fn tile_let_go(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        ui::on_window(move |window| {
-            let moves = view.clone();
-            // As on the desktop, where the board's window can have another scale.
-            let main = |window: &Window| {
-                let main = gpui::Bounds { origin: window.bounds().origin, size: window.viewport_size() };
-                ui::on_desk(main, ui::desk_scale(window))
-            };
-            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, window, app| {
-                if phase == gpui::DispatchPhase::Capture && app.has_active_drag() {
-                    let _ = moves.update(app, |this, cx| {
-                        if this.boards.dragged.is_some() {
-                            this.tile_dragged(ev.position * ui::desk_scale(window), main(window), cx);
-                        }
-                    });
-                }
-            });
-            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
-                if phase != gpui::DispatchPhase::Capture || !app.has_active_drag() {
-                    return;
-                }
-                let went = view.update(app, |this, cx| {
-                    this.tile_let_go_of(ev.position * ui::desk_scale(window), main(window), cx)
-                });
-                // What lies under the board's window here does not take it as well.
-                if went.unwrap_or(false) {
-                    app.stop_active_drag(window);
-                    app.stop_propagation();
-                }
-                // Over with it, once whoever it was let go of over has heard.
-                let view = view.clone();
-                app.defer(move |app| {
-                    let _ = view.update(app, |this, cx| {
-                        if this.boards.dragged.take().is_some() {
-                            cx.notify();
-                        }
-                    });
-                });
-            });
-        })
-    }
-}
-
-impl Rosier {
     /// Ends what is held down when the window loses focus, as it does not hear the key or button
     /// let go over another window.
     fn let_go_with_the_window(&mut self, window: &Window, cx: &mut Context<Self>) {
         let lost = self.window.lost_keys(window);
         if self.viewer.loupe.is_some() && (self.screen != Screen::Split || lost) {
-            self.close_loupe(cx);
+            self.viewer.close_loupe(cx);
         }
         if lost {
             self.viewer.controls.let_go_of_interval();
@@ -589,7 +543,7 @@ impl Rosier {
         // Nor has the board beside the library the keys where it is not on screen, or
         // under a dialog.
         let covered = self.screen != Screen::Browse || self.shell.dialog_open();
-        if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
+        if covered && self.boards.dock_has_keys(window, cx) {
             window.focus(self.window.focus(), cx);
         }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
@@ -656,7 +610,7 @@ impl Render for Rosier {
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
                 this.input.key_went_up();
                 if crate::command::is_magnifier(&ev.keystroke.key) {
-                    this.loupe_down(HeldBy::Key, cx);
+                    this.viewer.loupe_down(HeldBy::Key, cx);
                 }
             }))
             // First, so it hears a press before what the press closes.
@@ -703,12 +657,7 @@ impl Render for Rosier {
                     .flex_grow_1()
                     .min_h_0()
                     .child(body)
-                    .children(self.boards.homing.then(|| {
-                        // Where the board's window goes when it is let go of now.
-                        let w = self.boards.dock_shown.max(200.0);
-                        let place = div().absolute().top_0().right_0().bottom_0().w(px(w)).occlude();
-                        place.bg(theme::accent_soft()).border_2().border_color(theme::accent())
-                    }))
+                    .children(self.boards.place_to_go_back())
                     .children(hidden)
                     .children(alert)
                     .children(help)

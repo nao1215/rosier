@@ -5,17 +5,17 @@ use gpui::MouseButton::{Left, Middle};
 use super::board::*;
 use super::*;
 use crate::board::Source;
-use crate::ui_board::BoardView;
+use crate::boards::BoardView;
 
 /// The board does all it does on a fresh start: a picture is picked, dragged and taken
 /// off with the keys, and undone. Whatever was done before, this has to work.
 fn works(b: &mut Open, after: &str) {
     b.keys("escape escape escape");
-    if b.h.read(|r| r.boards.board.locked) {
+    if b.h.read(|r| r.boards.board().locked) {
         b.keys("z");
     }
     b.keys("0");
-    let (items, dragging) = (b.items(), b.h.read(|r| r.boards.board.dragging()));
+    let (items, dragging) = (b.items(), b.h.read(|r| r.boards.board().dragging()));
     assert!(!dragging, "a drag is still on after {after}");
     let Some(i) = items.iter().rev().find(|i| i.source.is_some()) else { return };
     b.draw();
@@ -26,13 +26,14 @@ fn works(b: &mut Open, after: &str) {
     b.board.simulate_mouse_move(at, None, Modifiers::none());
     b.board.simulate_click(at, Modifiers::none());
     b.settle();
-    let picked = b.h.read(|r| r.boards.picked.clone());
+    let picked = b.h.read(|r| r.boards.picked().clone());
     if picked.len() != 1 {
         b.draw();
         let all = crate::ui::drawn().into_iter().chain(crate::ui::floating());
         let under: Vec<_> = all.filter(|(_, b)| b.contains(&at)).map(|(n, _)| n).collect();
-        let state =
-            b.h.read(|r| (r.boards.looking, r.boards.draft.is_some(), r.boards.board.view, r.boards.show.clone()));
+        let state = b.h.read(|r| {
+            (r.boards.looking(), r.boards.draft().is_some(), r.boards.board().view, r.boards.to_show().cloned())
+        });
         panic!("a click at {at:?} on {under:?} picks {picked:?}, not {}, {state:?} after {after}", i.id);
     }
     b.drag(at, (30.0, 20.0));
@@ -61,13 +62,15 @@ fn done_with(b: Open, cx: &mut TestAppContext) {
 fn a_small_picture_is_moved_by_its_inside(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&TWO[..1]);
-    while b.h.read(|r| r.boards.board.view.zoom * r.boards.board.items()[0].w.min(r.boards.board.items()[0].h)) > 30.0 {
+    while b.h.read(|r| r.boards.board().view.zoom * r.boards.board().items()[0].w.min(r.boards.board().items()[0].h))
+        > 30.0
+    {
         b.keys("-");
     }
     let at = b.at(1);
     b.board.simulate_mouse_move(at, None, Modifiers::none());
     b.board.simulate_click(at, Modifiers::none());
-    let (was, zoom) = (b.items()[0].clone(), b.h.read(|r| r.boards.board.view.zoom));
+    let (was, zoom) = (b.items()[0].clone(), b.h.read(|r| r.boards.board().view.zoom));
     let half = point(px(was.w * zoom / 2.0), px(was.h * zoom / 2.0));
     b.drag(at - half * 0.45, (30.0, 20.0));
     let now = b.items()[0].clone();
@@ -152,7 +155,7 @@ fn put_in_dock(h: &mut Harness, n: usize) {
     for (k, tile) in tiles.into_iter().take(n).enumerate() {
         let from = middle(&format!("tile-{tile}"));
         drag_in(h, from, on_plane(110.0 + 130.0 * k as f32, 120.0));
-        assert!(h.wait_for(|r| (r.boards.board.items().len() == k + 1).then_some(())).is_some());
+        assert!(h.wait_for(|r| (r.boards.board().items().len() == k + 1).then_some(())).is_some());
         h.settle();
     }
 }
@@ -168,11 +171,11 @@ fn a_picture_comes_while_a_note_is_written(cx: &mut TestAppContext) {
     h.keys("n");
     h.cx.simulate_input("mine");
     drag_in(&mut h, from, on_plane(110.0, 420.0));
-    assert!(h.wait_for(|r| (r.boards.board.items().len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.boards.board().items().len() == 3).then_some(())).is_some());
     h.settle();
-    assert!(h.read(|r| r.boards.board.items().iter().any(|i| i.note == "mine")));
+    assert!(h.read(|r| r.boards.board().items().iter().any(|i| i.note == "mine")));
     h.keys("delete");
-    assert_eq!(h.read(|r| r.boards.board.items().len()), 2, "the board has the keys");
+    assert_eq!(h.read(|r| r.boards.board().items().len()), 2, "the board has the keys");
 }
 
 /// A button of the board beside the library gives it the keys. The next Delete, Esc or
@@ -192,13 +195,13 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         });
         h.settle();
         let entries = h.read(|r| r.lib.entries().len());
-        assert!(!h.cx.update(|w, app| h.view.read(app).boards.dock.clone().unwrap().read(app).has_keys(w, app)));
+        assert!(!h.cx.update(|w, app| h.view.read(app).boards.dock().cloned().unwrap().read(app).has_keys(w, app)));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
         h.cx.simulate_click(middle(button), Modifiers::none());
         h.settle();
         assert!(
-            h.cx.update(|w, app| h.view.read(app).boards.dock.clone().unwrap().read(app).has_keys(w, app)),
+            h.cx.update(|w, app| h.view.read(app).boards.dock().cloned().unwrap().read(app).has_keys(w, app)),
             "{button} leaves the keys with the library"
         );
         h.keys("escape");
@@ -226,7 +229,7 @@ fn a_name_keeps_the_keys(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.cx.simulate_input("Owls");
     h.keys("enter");
-    assert_eq!(h.read(|r| r.boards.name.clone()), "Owls");
+    assert_eq!(h.read(|r| r.boards.name().to_owned()), "Owls");
 
     // Nor does the edge of its box take the keys away.
     h.cx.simulate_click(middle("board-name"), Modifiers::none());
@@ -239,7 +242,7 @@ fn a_name_keeps_the_keys(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.cx.simulate_input("Finches");
     h.keys("enter");
-    assert_eq!(h.read(|r| r.boards.name.clone()), "Finches");
+    assert_eq!(h.read(|r| r.boards.name().to_owned()), "Finches");
 
     // A press on a button is the end of it, and its Cancel is still one.
     put_in_dock(&mut h, 1);
@@ -260,8 +263,8 @@ fn a_name_keeps_the_keys(cx: &mut TestAppContext) {
         write(&mut h, if button == "board-look" { "Hawks" } else { "Crows" });
         h.cx.simulate_click(middle(button), Modifiers::none());
         h.settle();
-        assert_eq!(h.read(|r| r.boards.name.clone()), name, "{button}");
-        let dock = h.read(|r| r.boards.dock.clone().unwrap());
+        assert_eq!(h.read(|r| r.boards.name().to_owned()), name, "{button}");
+        let dock = h.read(|r| r.boards.dock().cloned().unwrap());
         assert!(h.cx.update(|w, app| !dock.read(app).writes() && dock.read(app).has_keys(w, app)), "{button}");
     }
 }
@@ -297,8 +300,7 @@ fn the_chooser_of_a_file_holds_nothing(cx: &mut TestAppContext) {
     std::fs::remove_file(path).unwrap();
     b.h.update(|r, cx| r.look_after_board(cx));
     assert!(
-        b.h.wait_for(|r| (r.boards.pictures.get(&1)?.shows == crate::app::boards::Shows::Missing).then_some(()))
-            .is_some()
+        b.h.wait_for(|r| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(())).is_some()
     );
     b.click("board-find-1");
     assert_eq!(b.restart(cx).items().len(), 2);
@@ -311,7 +313,7 @@ fn a_button_is_not_pressed_through_a_picture(cx: &mut TestAppContext) {
     b.put(&TWO);
     std::fs::remove_file(b.root().join("Pictures/trip/img_0.jpg")).unwrap();
     b.h.update(|r, cx| r.look_after_board(cx));
-    let lost = |r: &Rosier| (r.boards.pictures.get(&1)?.shows == crate::app::boards::Shows::Missing).then_some(());
+    let lost = |r: &Rosier| (r.boards.pictures().get(&1)?.shows == crate::boards::Shows::Missing).then_some(());
     assert!(b.h.wait_for(lost).is_some());
     b.draw();
     let button = middle("board-find-1");
@@ -321,7 +323,7 @@ fn a_button_is_not_pressed_through_a_picture(cx: &mut TestAppContext) {
     b.board.simulate_mouse_move(button, None, Modifiers::none());
     b.board.simulate_click(button, Modifiers::none());
     b.settle();
-    assert_eq!(b.h.read(|r| r.boards.picked.clone()), HashSet::from([2]));
+    assert_eq!(b.h.read(|r| r.boards.picked().clone()), HashSet::from([2]));
 }
 
 /// Locked in the middle of a drag, a tile shows nowhere any more, and is not put on
@@ -339,16 +341,16 @@ fn the_lock_ends_the_drag_of_a_tile(cx: &mut TestAppContext) {
         h.cx.simulate_mouse_down(from, Left, Modifiers::none());
         h.cx.simulate_mouse_move(from + point(px(40.0), px(10.0)), Left, Modifiers::none());
         h.cx.simulate_mouse_move(to, Left, Modifiers::none());
-        assert!(h.read(|r| r.boards.dragged.is_some()));
+        assert!(h.read(|r| r.boards.dragged().is_some()));
         h.keys(keys);
-        assert!(h.read(|r| r.boards.dragged.is_none()), "{keys}");
+        assert!(h.read(|r| r.boards.dragged().is_none()), "{keys}");
         h.cx.simulate_mouse_up(to, Left, Modifiers::none());
         h.settle();
         if keys == "q" {
             h.keys("q");
         }
         h.settle();
-        assert!(h.read(|r| r.boards.board.items().is_empty()), "{keys}");
+        assert!(h.read(|r| r.boards.board().items().is_empty()), "{keys}");
         h.close();
     }
 }
@@ -363,12 +365,12 @@ fn comparing_is_one_key_and_comes_back_to_the_board(cx: &mut TestAppContext) {
     h.keys("ctrl-a");
     h.keys("p");
     h.settle();
-    assert!(h.read(|r| r.boards.before.is_some() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.boards.before().is_some() && r.screen == Screen::Split));
     assert!(h.read(|r| r.viewer.pip.is_none() && !r.viewer.pip_opening), "P opened picture in picture too");
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
     h.keys("delete");
-    assert_eq!(h.read(|r| r.boards.board.items().len()), 0, "the library had the keys");
+    assert_eq!(h.read(|r| r.boards.board().items().len()), 0, "the library had the keys");
 }
 
 /// A picture that comes late leaves what was picked meanwhile.
@@ -385,11 +387,11 @@ fn a_late_picture_leaves_what_is_picked(cx: &mut TestAppContext) {
         b.h.view.update(app, |r, cx| {
             r.put_on_board(vec![Source { path, page: None }], cx);
             // Before it is read.
-            r.boards.picked = HashSet::from([1]);
+            r.boards.pick(HashSet::from([1]));
         });
     });
-    assert!(b.h.wait_for(|r| (r.boards.board.items().len() == 3).then_some(())).is_some());
-    assert_eq!(b.h.read(|r| r.boards.picked.clone()), HashSet::from([1]));
+    assert!(b.h.wait_for(|r| (r.boards.board().items().len() == 3).then_some(())).is_some());
+    assert_eq!(b.h.read(|r| r.boards.picked().clone()), HashSet::from([1]));
 }
 
 /// What was put on a board is there also when that was deleted before it was read, and
@@ -446,13 +448,13 @@ fn the_board_shown_last_comes_back(cx: &mut TestAppContext) {
 fn what_is_asked_for_is_seen_in_a_narrower_board(cx: &mut TestAppContext) {
     let mut h = docked(cx);
     put_in_dock(&mut h, 1);
-    let wide = h.read(|r| r.boards.plane.unwrap().0);
+    let wide = h.read(|r| r.boards.plane().unwrap().0);
     h.update(|r, cx| {
         r.on_board(
             |b| {
-                b.board.drag_began();
-                b.board.drag_to(&HashSet::from([1]), (wide - 170.0, 0.0));
-                b.board.drag_ended()
+                b.board_mut().drag_began();
+                b.board_mut().drag_to(&HashSet::from([1]), (wide - 170.0, 0.0));
+                b.board_mut().drag_ended()
             },
             cx,
         );
@@ -465,7 +467,7 @@ fn what_is_asked_for_is_seen_in_a_narrower_board(cx: &mut TestAppContext) {
     h.keys("g");
     h.settle();
     let (view, plane, i) =
-        h.read(|r| (r.boards.board.view, r.boards.plane.unwrap(), r.boards.board.items()[0].clone()));
+        h.read(|r| (r.boards.board().view, r.boards.plane().unwrap(), r.boards.board().items()[0].clone()));
     assert!(plane.0 < wide - 50.0, "{plane:?} {wide}");
     let (x, _, w, _) = view.on_screen((i.x, i.y, i.w, i.h));
     assert!(x >= 0.0 && x + w <= plane.0 + 0.5, "{x} {w} of {plane:?}");
@@ -537,7 +539,7 @@ impl Rough {
 
     /// Does `act` in the window that has the board.
     fn there<T>(&mut self, act: impl FnOnce(&mut VisualTestContext) -> T) -> T {
-        let own = self.h.read(|r| r.boards.window).map(|w| VisualTestContext::from_window(w.into(), &self.h.cx));
+        let own = self.h.read(|r| r.boards.window()).map(|w| VisualTestContext::from_window(w.into(), &self.h.cx));
         let out = act(&mut own.unwrap_or_else(|| self.h.cx.clone()));
         self.h.settle();
         out
@@ -553,7 +555,7 @@ impl Rough {
     }
 
     fn board(&mut self) -> Option<Entity<BoardView>> {
-        let (window, dock) = self.h.read(|r| (r.boards.window, r.boards.dock.clone()));
+        let (window, dock) = self.h.read(|r| (r.boards.window(), r.boards.dock().cloned()));
         window.and_then(|w| w.root(&mut self.h.cx).ok()).or(dock)
     }
 
@@ -609,8 +611,8 @@ impl Rough {
     /// The text of the note that is written, unless nothing can come of it.
     fn draft(&mut self) -> Option<String> {
         self.h.read(|r| {
-            let text = r.boards.draft.as_ref().map(|d| d.text.trim_end().to_owned());
-            text.filter(|t| !t.trim().is_empty() && !r.boards.private() && !r.boards.board.locked)
+            let text = r.boards.draft().as_ref().map(|d| d.text.trim_end().to_owned());
+            text.filter(|t| !t.trim().is_empty() && !r.boards.private() && !r.boards.board().locked)
         })
     }
 
@@ -619,7 +621,7 @@ impl Rough {
         self.some_step();
         // Whatever ended the writing, the text is on the board. Another may have come there
         // with the next step.
-        if let Some(text) = written.filter(|_| self.h.read(|r| r.boards.draft.is_none())) {
+        if let Some(text) = written.filter(|_| self.h.read(|r| r.boards.draft().is_none())) {
             let there = self.h.read(|r| r.boards.all_notes().contains(&text));
             assert!(there, "{text:?} is lost\n{}", self.done.join("\n"));
         }
@@ -727,7 +729,7 @@ impl Rough {
                 format!("the library shows {to:?}")
             }
             0 | 1 => {
-                let apart = self.h.read(|r| r.boards.window.is_none());
+                let apart = self.h.read(|r| r.boards.window().is_none());
                 self.h.update(|r, cx| r.set_board_apart(apart, cx));
                 // The button is let go of over another window.
                 self.held.clear();
@@ -749,7 +751,7 @@ impl Rough {
             }
             4 => {
                 self.h.update(|r, cx| {
-                    let last = r.boards.list.last().map(|b| b.id);
+                    let last = r.boards.list().last().map(|b| b.id);
                     last.into_iter().for_each(|id| r.show_board(id, cx));
                 });
                 "the last board".into()
@@ -781,7 +783,7 @@ impl Rough {
             h.cx.run_until_parked();
             let open =
                 h.cx.update(|_, app| app.windows().iter().filter(|w| w.downcast::<BoardView>().is_some()).count());
-            (open, h.read(|r| usize::from(r.boards.window.is_some())))
+            (open, h.read(|r| usize::from(r.boards.window().is_some())))
         };
         let (mut open, mut known) = windows(&mut self.h);
         if open != known {
@@ -799,7 +801,7 @@ impl Rough {
         if self.held.is_empty() {
             self.go(self.at);
         }
-        if self.h.read(|r| r.boards.window.is_none() && r.screen != Screen::Browse) {
+        if self.h.read(|r| r.boards.window().is_none() && r.screen != Screen::Browse) {
             return;
         }
         let lost = self.there(|cx| cx.update(|window, app| board.read(app).loses_keys(window)));
@@ -814,14 +816,17 @@ impl Rough {
         let drags = self.h.cx.update(|_, app| board.read(app).drags());
         self.h.read(|r| {
             let b = &r.boards;
-            let ids: HashSet<u64> = b.board.items().iter().map(|i| i.id).collect();
-            assert_eq!(ids.len(), b.board.items().len(), "{done}");
-            assert!(b.picked.is_subset(&ids), "picked {:?} of {ids:?}\n{done}", b.picked);
-            assert!(b.looking.is_none_or(|id| ids.contains(&id)), "{done}");
-            assert!(!b.board.dragging() || drags, "a drag that nobody holds\n{done}");
+            let ids: HashSet<u64> = b.board().items().iter().map(|i| i.id).collect();
+            assert_eq!(ids.len(), b.board().items().len(), "{done}");
+            assert!(b.picked().is_subset(&ids), "picked {:?} of {ids:?}\n{done}", b.picked());
+            assert!(b.looking().is_none_or(|id| ids.contains(&id)), "{done}");
+            assert!(!b.board().dragging() || drags, "a drag that nobody holds\n{done}");
             assert!(held || !drags, "dragged without a button\n{done}");
-            assert!(!b.notes_hidden || b.picked_pictures().len() == b.picked.len(), "a hidden note is picked\n{done}");
-            let sources: Vec<_> = b.board.items().iter().filter_map(|i| i.source.as_ref()).collect();
+            assert!(
+                !b.notes_hidden() || b.picked_pictures().len() == b.picked().len(),
+                "a hidden note is picked\n{done}"
+            );
+            let sources: Vec<_> = b.board().items().iter().filter_map(|i| i.source.as_ref()).collect();
             assert_eq!(sources.iter().collect::<HashSet<_>>().len(), sources.len(), "one is there twice\n{done}");
             let own = b.folder().unwrap_or_default();
             for s in sources.iter().filter(|s| !r.lib.holds(&s.path) && !r.boards.private()) {
@@ -844,14 +849,14 @@ impl Rough {
         self.h.keys("escape escape escape");
         self.h.update(|r, cx| {
             r.back_from_board(cx);
-            if r.boards.window.is_none() {
+            if r.boards.window().is_none() {
                 r.set_board_apart(true, cx);
             }
         });
-        let opens = self.h.wait_for(|r| r.boards.window).is_some();
+        let opens = self.h.wait_for(|r| r.boards.window()).is_some();
         let state = self
             .h
-            .read(|r| (r.shell.is_locked(), r.boards.unread, r.screen, r.lib.sources().len(), r.shell.dialog_open()));
+            .read(|r| (r.shell.is_locked(), r.boards.unread(), r.screen, r.lib.sources().len(), r.shell.dialog_open()));
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
     }
@@ -895,27 +900,27 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         works(&mut b, &done);
         let end = b.items();
         let mut steps = 0;
-        while b.h.read(|r| r.boards.board.can_undo()) {
+        while b.h.read(|r| r.boards.board().can_undo()) {
             let before = b.items();
-            b.h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
+            b.h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
             assert_ne!(b.items(), before, "a step of nothing\n{done}");
             steps += 1;
         }
         for _ in 0..steps {
-            b.h.update(|r, cx| r.on_board(|b| b.board.redo(), cx));
+            b.h.update(|r, cx| r.on_board(|b| b.board_mut().redo(), cx));
         }
         assert_eq!(b.items(), end, "undone and redone it is another\n{done}");
         let private = b.h.read(|r| r.saver.private());
-        let (end, view) = (b.items(), b.h.read(|r| r.boards.board.view));
+        let (end, view) = (b.items(), b.h.read(|r| r.boards.board().view));
         let b = if private {
             b
         } else {
             println!("{done}");
-            let which = b.h.read(|r| (r.boards.current(), r.boards.list.clone()));
+            let which = b.h.read(|r| (r.boards.current(), r.boards.list().to_vec()));
             let mut b = b.restart(cx);
-            let now = b.h.read(|r| (r.boards.current(), r.boards.list.clone()));
+            let now = b.h.read(|r| (r.boards.current(), r.boards.list().to_vec()));
             assert_eq!(now.0, which.0, "another board, of {which:?} and {now:?}\n{done}");
-            assert_eq!((b.items(), b.h.read(|r| r.boards.board.view)), (end, view), "{done}");
+            assert_eq!((b.items(), b.h.read(|r| r.boards.board().view)), (end, view), "{done}");
             b
         };
         done_with(b, cx);

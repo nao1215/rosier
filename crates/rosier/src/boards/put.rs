@@ -15,6 +15,26 @@ fn clear((w, h): (f32, f32)) -> (f32, f32) {
     (w, (h - 56.0).max(h / 2.0))
 }
 
+impl Boards {
+    /// The tiles of `files` are dragged from now on, `image` the one held.
+    pub(crate) fn drag(&mut self, files: Vec<PathBuf>, image: Option<Arc<RenderImage>>) {
+        self.dragged = Some((files, image));
+    }
+
+    /// They are dragged no more. Returns whether they were.
+    pub(crate) fn let_go(&mut self) -> bool {
+        self.dragged.take().is_some()
+    }
+}
+
+impl Boards {
+    /// Forgets the tiles that are dragged, as rosier locks or another board comes. Nothing
+    /// shows of them any more, and let go of they go nowhere.
+    pub(crate) fn drop_dragged_tiles(&mut self) {
+        (self.dragged, self.over, self.above) = (None, None, false);
+    }
+}
+
 impl Rosier {
     /// Whether the file at `path` may go on a board, which has pictures of the library
     /// alone. One that is only looked at would be forgotten by all but the board.
@@ -246,12 +266,6 @@ impl Rosier {
         }
     }
 
-    /// Forgets the tiles that are dragged, as rosier locks or another board comes. Nothing
-    /// shows of them any more, and let go of they go nowhere.
-    pub(crate) fn drop_dragged_tiles(&mut self) {
-        (self.boards.dragged, self.boards.over, self.boards.above) = (None, None, false);
-    }
-
     /// The tile dragged was let go of at `at` of the main window, which lies at `main`.
     /// Over the board's window it goes there. Where windows do not know their place
     /// (Wayland), outside of the main one is taken to be the board. Returns whether it
@@ -269,7 +283,7 @@ impl Rosier {
             (outside && self.boards.window.is_some()).then_some(None)
         } else {
             let on = self.over_board(at, main, cx);
-            on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui_board::BAR))))
+            on.map(|(x, y)| Some(self.boards.board.view.on_board((x, y - ui::BAR))))
         };
         let Some(place) = place else { return false };
         self.boards.dragged = None;
@@ -280,7 +294,7 @@ impl Rosier {
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.put_on_board(self.sources_of_tile(i), cx);
-        if !self.board_open() {
+        if !self.boards.board_open() {
             self.bring_board(cx);
         }
     }
@@ -292,7 +306,7 @@ impl Rosier {
             return;
         }
         self.put_on_board(sources, cx);
-        if !self.board_open() {
+        if !self.boards.board_open() {
             self.bring_board(cx);
         }
     }
@@ -339,7 +353,7 @@ impl Rosier {
         if !all.is_empty() {
             self.put_on_board(all, cx);
         }
-        if !self.board_open() {
+        if !self.boards.board_open() {
             self.bring_board(cx);
         }
     }

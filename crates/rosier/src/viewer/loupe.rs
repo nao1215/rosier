@@ -200,6 +200,23 @@ fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bg
     out
 }
 
+impl crate::app::Viewer {
+    /// Takes the magnifier away, if `held_by` holds it up.
+    pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Rosier>) {
+        if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
+            self.close_loupe(cx);
+        }
+    }
+
+    pub(crate) fn close_loupe(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(loupe) = self.loupe.take() {
+            clear_image(loupe.shown.map(|s| s.0), cx);
+            // The controls stay away until the pointer moves on its own.
+            cx.notify();
+        }
+    }
+}
+
 impl Rosier {
     /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
     /// pane's corner), if it shows a still picture or pages.
@@ -235,21 +252,6 @@ impl Rosier {
         }
     }
 
-    /// Takes the magnifier away, if `held_by` holds it up.
-    pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Self>) {
-        if self.viewer.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
-            self.close_loupe(cx);
-        }
-    }
-
-    pub(crate) fn close_loupe(&mut self, cx: &mut Context<Self>) {
-        if let Some(loupe) = self.viewer.loupe.take() {
-            clear_image(loupe.shown.map(|s| s.0), cx);
-            // The controls stay away until the pointer moves on its own.
-            cx.notify();
-        }
-    }
-
     /// Moves the magnifier with the pointer to `at`, in window coordinates. It
     /// goes away when it was held by the button and `button` says that is up.
     pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
@@ -257,7 +259,7 @@ impl Rosier {
         let Some(loupe) = self.viewer.loupe.as_mut() else { return };
         // The button was let go where the window did not hear of it.
         if loupe.held_by == HeldBy::Button && !button {
-            self.close_loupe(cx);
+            self.viewer.close_loupe(cx);
             return;
         }
         let Some((x, y, w, h)) = self.viewer.panes.get(loupe.pane).map(|p| p.rect) else { return };
@@ -324,7 +326,7 @@ impl Rosier {
     pub(crate) fn update_loupe(&mut self, cx: &mut Context<Self>) {
         let Some(loupe) = &self.viewer.loupe else { return };
         let Some(parts) = self.loupe_parts(loupe.pane).filter(|_| self.screen == Screen::Split) else {
-            self.close_loupe(cx);
+            self.viewer.close_loupe(cx);
             return;
         };
         if parts.is_empty() {

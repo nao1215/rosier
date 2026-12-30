@@ -235,7 +235,7 @@ impl BoardView {
                 (if b.notes_hidden { "board.notes-show" } else { "board.notes-hide" }, "Shift+N"),
                 Some(b.notes_hidden),
                 |this, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.toggle_notes(cx));
+                    this.rosier.update(cx, |r, cx| r.boards.toggle_notes(cx));
                 },
                 cx,
             ))

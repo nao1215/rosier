@@ -320,7 +320,7 @@ impl Rosier {
                                 .when(!on, |d| d.hover(|s| s.bg(gpui::rgba(0xffffff30))))
                                 .tooltip(crate::ui::tip(format!("{} (O)", t("help.clipping"))))
                                 .child(t("info.clipping"))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(cx))),
+                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_clipping(cx))),
                         ),
                 )
                 .when(open, |d| {

@@ -28,20 +28,48 @@ impl Boards {
     }
 }
 
-impl Rosier {
+impl Boards {
     pub(crate) fn board_play(&self, id: u64) -> Option<&Play> {
-        self.boards.plays.iter().find(|play| play.id == id)
-    }
-
-    /// Whether item `id` is a video that can play there now.
-    pub(crate) fn plays_on_board(&self, id: u64) -> bool {
-        self.boards.board.item(id).is_some_and(|i| self.is_video_on_board(i)) && self.can_look_at(id)
+        self.plays.iter().find(|play| play.id == id)
     }
 
     /// Whether item `i` is a video that could be read.
     pub(crate) fn is_video_on_board(&self, i: &crate::board::Item) -> bool {
-        let shows = self.boards.pictures.get(&i.id).is_some_and(|p| p.shows == Shows::Picture);
+        let shows = self.pictures.get(&i.id).is_some_and(|p| p.shows == Shows::Picture);
         shows && i.source.as_ref().is_some_and(Source::is_video)
+    }
+
+    /// Turns the sound of the video that is item `id` on or off. One is heard at a time.
+    pub(crate) fn sound_on_board(&mut self, id: u64, cx: &mut Context<Rosier>) {
+        for play in &mut self.plays {
+            play.muted = play.id != id || !play.muted;
+            if let Some(v) = &play.video {
+                v.set_muted(play.muted);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Rosier>) {
+        let mut images = Vec::new();
+        self.plays.retain_mut(|p| {
+            let ends = ends(p);
+            if ends {
+                images.extend(p.frame.take());
+            }
+            !ends
+        });
+        if !images.is_empty() {
+            cx.notify();
+        }
+        drop_images(images, cx);
+    }
+}
+
+impl Rosier {
+    /// Whether item `id` is a video that can play there now.
+    pub(crate) fn plays_on_board(&self, id: u64) -> bool {
+        self.boards.board.item(id).is_some_and(|i| self.boards.is_video_on_board(i)) && self.can_look_at(id)
     }
 
     /// The page that item `id` shows of its book, how many it has, and whether it is read
@@ -82,14 +110,14 @@ impl Rosier {
         self.boards.plays.push(new);
         let many = self.boards.plays.len().saturating_sub(PLAYS);
         let old: Vec<u64> = self.boards.plays[..many].iter().map(|p| p.number).collect();
-        self.end_board_plays(|p| old.contains(&p.number), cx);
+        self.boards.end_board_plays(|p| old.contains(&p.number), cx);
         jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which would hold up the window.
             let start = move || rosier_media::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
             let started = cx.background_executor().spawn(async move { start() }).await;
             let of = |this: &mut Self| this.boards.plays.iter().position(|p| p.number == number);
             let Ok((video, rx)) = started else {
-                let _ = this.update(cx, |this, cx| this.end_board_plays(|p| p.number == number, cx));
+                let _ = this.update(cx, |this, cx| this.boards.end_board_plays(|p| p.number == number, cx));
                 return;
             };
             video.want_glass(false);
@@ -129,7 +157,7 @@ impl Rosier {
                             true
                         }
                         None => {
-                            this.end_board_plays(|p| p.number == number, cx);
+                            this.boards.end_board_plays(|p| p.number == number, cx);
                             false
                         }
                     }
@@ -139,17 +167,6 @@ impl Rosier {
                 }
             }
         });
-        cx.notify();
-    }
-
-    /// Turns the sound of the video that is item `id` on or off. One is heard at a time.
-    pub(crate) fn sound_on_board(&mut self, id: u64, cx: &mut Context<Self>) {
-        for play in &mut self.boards.plays {
-            play.muted = play.id != id || !play.muted;
-            if let Some(v) = &play.video {
-                v.set_muted(play.muted);
-            }
-        }
         cx.notify();
     }
 
@@ -163,20 +180,5 @@ impl Rosier {
                 }
             }
         }
-    }
-
-    pub(crate) fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
-        let mut images = Vec::new();
-        self.boards.plays.retain_mut(|p| {
-            let ends = ends(p);
-            if ends {
-                images.extend(p.frame.take());
-            }
-            !ends
-        });
-        if !images.is_empty() {
-            cx.notify();
-        }
-        drop_images(images, cx);
     }
 }

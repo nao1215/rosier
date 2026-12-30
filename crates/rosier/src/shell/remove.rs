@@ -8,17 +8,19 @@ use crate::i18n::{t, tf};
 use crate::theme;
 use crate::ui::{button, dialog_card, modal_backdrop, primary_button};
 
+impl crate::shell::Shell {
+    pub(crate) fn cancel_remove_source(&mut self, cx: &mut Context<Rosier>) {
+        self.confirm_remove = None;
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Removes the folder the dialog asked about.
     pub(crate) fn confirm_remove_source(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.shell.confirm_remove.take() {
             self.remove_source(id, cx);
         }
-        cx.notify();
-    }
-
-    pub(crate) fn cancel_remove_source(&mut self, cx: &mut Context<Self>) {
-        self.shell.confirm_remove = None;
         cx.notify();
     }
 
@@ -29,7 +31,7 @@ impl Rosier {
         let title = tf("remove.title", &[("name", name)]);
         Some(
             modal_backdrop("remove-source")
-                .on_click(cx.listener(|this, _, _, cx| this.cancel_remove_source(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.cancel_remove_source(cx)))
                 .child(
                     dialog_card("remove-source-dialog")
                         .child(div().text_lg().child(title))
@@ -45,7 +47,7 @@ impl Rosier {
                                 .child(
                                     button("remove-source-cancel")
                                         .child(t("remove.cancel"))
-                                        .on_click(cx.listener(|this, _, _, cx| this.cancel_remove_source(cx))),
+                                        .on_click(cx.listener(|this, _, _, cx| this.shell.cancel_remove_source(cx))),
                                 )
                                 .child(
                                     primary_button("remove-source-confirm", t("remove.confirm"))

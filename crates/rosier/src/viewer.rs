@@ -92,6 +92,32 @@ pub(crate) fn page_long(p: &Pane, n: usize) -> u32 {
 /// How long a pressed picture is held for a click that does not come (a drag).
 const PRESS_HELD: std::time::Duration = std::time::Duration::from_secs(1);
 
+impl crate::app::Viewer {
+    /// Sets whether zoom and pan are kept for the next picture (Z in the
+    /// player).
+    pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Rosier>) {
+        if let Some(p) = self.panes.get_mut(ix) {
+            p.toggle_lock_view();
+        }
+        cx.notify();
+    }
+
+    /// Lets go of pictures that finished fading out.
+    pub(crate) fn end_fades(&mut self, cx: &mut Context<Rosier>) {
+        for p in &mut self.panes {
+            let Some((o, _)) = p.fade_from.take_if(|(_, at)| at.elapsed() >= FADE) else { continue };
+            // Its sharp picture goes with the next frame, and may have kept
+            // another from being made.
+            if p.crisps.iter().any(|c| c.of == o.id) {
+                cx.notify();
+            }
+            if !p.retains_image(&o) {
+                drop_images(vec![o], cx);
+            }
+        }
+    }
+}
+
 impl Rosier {
     /// Looks for the motion of pane `ix`'s picture in the background and,
     /// for a motion photo, plays it once over the still (muted).
@@ -528,30 +554,6 @@ impl Rosier {
             return false;
         };
         p.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
-    }
-
-    /// Sets whether zoom and pan are kept for the next picture (Z in the
-    /// player).
-    pub(crate) fn toggle_lock_view(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if let Some(p) = self.viewer.panes.get_mut(ix) {
-            p.toggle_lock_view();
-        }
-        cx.notify();
-    }
-
-    /// Lets go of pictures that finished fading out.
-    pub(crate) fn end_fades(&mut self, cx: &mut Context<Self>) {
-        for p in &mut self.viewer.panes {
-            let Some((o, _)) = p.fade_from.take_if(|(_, at)| at.elapsed() >= FADE) else { continue };
-            // Its sharp picture goes with the next frame, and may have kept
-            // another from being made.
-            if p.crisps.iter().any(|c| c.of == o.id) {
-                cx.notify();
-            }
-            if !p.retains_image(&o) {
-                drop_images(vec![o], cx);
-            }
-        }
     }
 
     /// Turns the picture in pane `ix` by `by`, a number of quarters or `turn::MIRROR` (Ctrl+R, and

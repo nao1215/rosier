@@ -2,12 +2,12 @@
 
 use super::board::*;
 use super::*;
-use crate::app::boards::At;
+use crate::boards::At;
 use crate::library::Scope;
 
 fn faces(r: &Rosier) -> Vec<(usize, usize)> {
     let all = r.boards.listed();
-    all.iter().filter_map(|b| r.boards.faces.get(&b.id)).map(|f| (f.items.len(), f.images.len())).collect()
+    all.iter().filter_map(|b| r.boards.faces().get(&b.id)).map(|f| (f.items.len(), f.images.len())).collect()
 }
 
 fn wait_faces(h: &mut Harness, want: &[(usize, usize)]) {
@@ -29,7 +29,7 @@ fn two_boards(cx: &mut TestAppContext) -> Harness {
     h.update(|r, cx| r.set_board_apart(false, cx));
     h.update(|r, cx| r.toggle_board(cx));
     h.settle();
-    assert!(h.read(|r| !r.board_open()));
+    assert!(h.read(|r| !r.boards.board_open()));
     h
 }
 
@@ -43,10 +43,10 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     h.click(&format!("board-tile-{}", ids[0]));
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.current(), r.boards.name.clone())), (Some(ids[0]), "Owls".into()));
-    assert!(h.read(|r| r.boards.dock.is_some() && r.browser.scope == Scope::Boards));
+    assert_eq!(h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
+    assert!(h.read(|r| r.boards.dock().is_some() && r.browser.scope == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
-    h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
+    h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("board-tile-new");
     h.settle();
@@ -54,7 +54,7 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     h.update(|r, cx| r.delete_board(cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
-    assert!(h.read(|r| r.boards.faces.is_empty() && !r.browser.shown.is_empty()));
+    assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.shown.is_empty()));
 }
 
 /// After a start the boards are counted before one is opened, and the list comes back. The
@@ -65,17 +65,20 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Boards, cx));
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.list.len(), r.board_open())), (Scope::Boards, 2, false));
+    assert_eq!(
+        h.read(|r| (r.browser.scope.clone(), r.boards.list().len(), r.boards.board_open())),
+        (Scope::Boards, 2, false)
+    );
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     h.keys("right right");
-    assert_eq!(h.read(|r| r.boards.at), Some(At::Board(ids[1])));
+    assert_eq!(h.read(|r| r.boards.at()), Some(At::Board(ids[1])));
     h.keys("home");
-    assert_eq!(h.read(|r| r.boards.at), Some(At::Board(ids[0])));
+    assert_eq!(h.read(|r| r.boards.at()), Some(At::Board(ids[0])));
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.boards.current()), Some(ids[0]));
-    assert!(h.read(|r| r.board_open()));
+    assert!(h.read(|r| r.boards.board_open()));
 }
 
 /// Private mode lists none, and a file hidden from the library is blank in the list.
@@ -88,7 +91,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.faces.len())), (Scope::All, 0));
+    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.faces().len())), (Scope::All, 0));
     crate::ui::forget_drawn();
     h.cx.update(|window, _| window.refresh());
     h.settle();
@@ -113,7 +116,7 @@ fn the_first_board_is_made_from_the_list(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(0, 0)]);
     h.keys("g");
     h.click("board-tile-new");
-    assert_eq!(h.read(|r| (r.boards.list.len(), r.boards.dock.is_some())), (2, true));
+    assert_eq!(h.read(|r| (r.boards.list().len(), r.boards.dock().is_some())), (2, true));
 }
 
 /// The tile that makes a board is the last for the keys as well, and Enter presses it.
@@ -123,11 +126,11 @@ fn the_keys_make_a_new_board_from_the_list(cx: &mut TestAppContext) {
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     h.keys("right right right right");
-    assert_eq!(h.read(|r| r.boards.at), Some(At::New));
+    assert_eq!(h.read(|r| r.boards.at()), Some(At::New));
     h.keys("left right enter");
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.list.len(), r.board_open())), (3, true));
-    assert_eq!(h.read(|r| r.boards.at), h.read(|r| r.boards.current().map(At::Board)));
+    assert_eq!(h.read(|r| (r.boards.list().len(), r.boards.board_open())), (3, true));
+    assert_eq!(h.read(|r| r.boards.at()), h.read(|r| r.boards.current().map(At::Board)));
 }
 
 /// A tile that is clicked takes the keys from the sidebar.
@@ -142,7 +145,7 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
         assert!(h.read(|r| r.browser.sidebar.cursor.is_some()));
         h.click(&tile);
         assert!(h.read(|r| r.browser.sidebar.cursor.is_none()), "{tile}");
-        assert_eq!(h.read(|r| (r.boards.list.len(), r.browser.scope.clone())), (boards, Scope::Boards));
+        assert_eq!(h.read(|r| (r.boards.list().len(), r.browser.scope.clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
         h.settle();
     }
@@ -160,15 +163,15 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_hidden(i, cx));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     h.keys("right");
-    let at = h.read(|r| r.boards.at);
+    let at = h.read(|r| r.boards.at());
     assert!(at.is_some());
     h.update(|r, cx| r.go_split(cx));
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Split && r.boards.faces.is_empty()));
+    assert!(h.read(|r| r.screen == Screen::Split && r.boards.faces().is_empty()));
     h.update(|r, cx| r.go_browse(None, cx));
     h.settle();
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
-    assert_eq!(h.read(|r| r.boards.at), at);
+    assert_eq!(h.read(|r| r.boards.at()), at);
 }
 
 /// Esc goes back to the panes when one asked for a file, over the list of boards too.
@@ -207,9 +210,9 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.ingest.is_reading()).then_some(())).is_some());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.boards.faces.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.boards.faces().is_empty()).then_some(())).is_some());
     let blank = |r: &Rosier| {
-        let item = r.boards.faces.values().next().unwrap().items.first().cloned();
+        let item = r.boards.faces().values().next().unwrap().items.first().cloned();
         item.map(|i| r.hidden_on_board(i.source.as_ref().unwrap()))
     };
     assert_eq!(h.wait_for(blank), Some(true));
@@ -229,11 +232,11 @@ fn the_boards_are_blurred_with_the_thumbnails(cx: &mut TestAppContext) {
     assert!(b.h.wait_for(|r| r.lib.find(&bars).filter(|_| !r.ingest.is_reading())).is_some());
     b.put(&["trip/bars.png"]);
     let face = |r: &Rosier| {
-        let f = r.boards.faces.values().next()?;
+        let f = r.boards.faces().values().next()?;
         f.images.values().next().and_then(|i| super::lock::lines(i))
     };
     let tiny = |r: &Rosier| {
-        let of = r.boards.tiny.values().next()?;
+        let of = r.boards.tiny().values().next()?;
         of.first()?.image.as_ref().and_then(|i| super::lock::lines(i))
     };
     b.h.update(|r, cx| {
@@ -263,22 +266,22 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     b.h.update(|r, cx| {
         r.on_board(
             |b| {
-                b.board.drag_began();
-                b.board.drag_to(&HashSet::from([2]), (4000.0, 0.0));
-                b.board.drag_ended()
+                b.board_mut().drag_began();
+                b.board_mut().drag_to(&HashSet::from([2]), (4000.0, 0.0));
+                b.board_mut().drag_ended()
             },
             cx,
         );
         r.set_scope(Scope::Boards, cx);
     });
     let sizes = |r: &Rosier| {
-        let f = r.boards.faces.values().next()?;
+        let f = r.boards.faces().values().next()?;
         let mut all: Vec<i32> = f.images.values().map(|i| i32::from(i.size(0).width)).collect();
         all.sort_unstable();
         (all.len() == f.items.len()).then_some(all)
     };
     let two = b.h.wait_for(sizes).unwrap();
     assert!(two.iter().all(|w| (16..=64).contains(w)), "{two:?}");
-    b.h.update(|r, cx| r.on_board(|b| b.board.take_off(&HashSet::from([2])), cx));
+    b.h.update(|r, cx| r.on_board(|b| b.board_mut().take_off(&HashSet::from([2])), cx));
     assert!(b.h.wait_for(|r| sizes(r).filter(|all| all.len() == 1 && all[0] >= 400)).is_some(), "it is read anew");
 }

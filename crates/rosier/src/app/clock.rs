@@ -146,7 +146,7 @@ impl Rosier {
         if away {
             return;
         }
-        self.end_fades(cx);
+        self.viewer.end_fades(cx);
         // Videos blur the strip under the controls only while they show.
         let shown: Vec<bool> = (0..self.viewer.panes.len()).map(|ix| self.controls_visible(ix)).collect();
         for (p, on) in self.viewer.panes.iter().zip(shown) {

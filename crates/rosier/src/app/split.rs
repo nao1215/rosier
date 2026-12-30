@@ -152,7 +152,7 @@ impl Rosier {
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         self.viewer.split_chosen = true;
         // The pane it is over may go, or another take its number.
-        self.close_loupe(cx);
+        self.viewer.close_loupe(cx);
         // Back to one pane: the one being looked at stays (moved to the
         // front), not the first. Its loads and its video follow it, found by
         // generation; menus open on either pane close.
@@ -219,7 +219,7 @@ impl Rosier {
     /// them. What was there comes back with `panes_back`, also those a smaller split
     /// had taken away.
     pub(crate) fn lend_panes(&mut self, cx: &mut Context<Self>) -> Lent {
-        self.close_loupe(cx);
+        self.viewer.close_loupe(cx);
         self.forget_over_panes();
         self.viewer.stop_picking();
         if self.screen == Screen::Split || self.viewer.pip.is_some() {
@@ -247,7 +247,7 @@ impl Rosier {
 
     /// Empties the panes that are lent, for other pictures of the board.
     pub(crate) fn empty_lent_panes(&mut self, cx: &mut Context<Self>) {
-        self.close_loupe(cx);
+        self.viewer.close_loupe(cx);
         self.forget_over_panes();
         self.viewer.stop_picking();
         self.ingest.forget_given();
@@ -283,12 +283,12 @@ impl Rosier {
     /// Lets go of what the panes had before they were lent, as something else was
     /// opened in them since. Private mode gives them back at its end whatever is there.
     pub(crate) fn keep_what_opened(&mut self) {
-        let Some(before) = &self.boards.before else { return };
+        let Some(before) = self.boards.lent_panes() else { return };
         let compares = self.viewer.panes.iter().any(|p| p.compared.is_some()) || self.ingest.compares();
-        if compares || before.private {
+        if compares || before.private() {
             return;
         }
-        self.boards.before = None;
+        self.boards.keep_panes();
         // Nor do pictures of the board come back in the places a smaller split took.
         self.viewer.set_aside.retain(|k, a| *k < LENT && a.pane.compared.is_none());
     }

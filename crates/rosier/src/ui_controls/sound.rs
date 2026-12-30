@@ -46,7 +46,7 @@ impl Rosier {
                     // would cover the seek bar under it.
                     (self.viewer.controls.volume != Some(ix)).then_some("help.mute"),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
+                .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_mute(ix, cx))),
             )
             .children((self.viewer.controls.volume == Some(ix)).then(|| self.volume_column(ix, cx)))
             .into_any_element()

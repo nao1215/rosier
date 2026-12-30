@@ -30,6 +30,16 @@ fn strip_long(width_px: f32, aspect: f32) -> u32 {
 
 /// The pages of a book one under another, or in a spread two side by side in
 /// each row, the cover alone.
+impl crate::app::Viewer {
+    /// Lets go of the pages decoded for vertical scroll.
+    pub(super) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Rosier>) {
+        let p = &mut self.panes[ix];
+        let gone: Vec<_> =
+            std::mem::take(&mut p.column.pages).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
+        drop_images(gone, cx);
+    }
+}
+
 impl Rosier {
     /// The top page of pane `ix`'s column and how many pages it has, when
     /// the pane scrolls its book vertically.
@@ -546,14 +556,6 @@ impl Rosier {
         }
         self.fill_strip(ix, cx);
         cx.notify();
-    }
-
-    /// Lets go of the pages decoded for vertical scroll.
-    pub(super) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let p = &mut self.viewer.panes[ix];
-        let gone: Vec<_> =
-            std::mem::take(&mut p.column.pages).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
-        drop_images(gone, cx);
     }
 }
 

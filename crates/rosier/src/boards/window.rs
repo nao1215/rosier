@@ -1,6 +1,7 @@
 //! Where the board is: beside the library, in a window of its own, or away.
 
 use super::*;
+use crate::session::BoardSide;
 
 /// How long the board's window stays black as rosier locks, before it closes.
 const CLOSED_AFTER: Duration = Duration::from_millis(80);
@@ -8,7 +9,70 @@ const CLOSED_AFTER: Duration = Duration::from_millis(80);
 /// How close to the right edge of the main window the board's goes back into it.
 const HOME: f32 = 160.0;
 
+impl Boards {
+    /// Whether a window of its own is open for the board.
+    pub(crate) fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// Takes over where the board was in the last session.
+    pub(crate) fn restore(&mut self, side: &BoardSide) {
+        (self.apart, self.dock_w) = (side.apart, side.width as f32);
+    }
+
+    /// Does not open the board of the last session yet. The one beside the library comes with
+    /// that, and the window, `at` its place, with the next start.
+    pub(crate) fn wait(&mut self, at: Option<[i32; 4]>, side: &BoardSide) {
+        (self.waits, self.dock_waits) = (at, side.open && !side.apart);
+    }
+
+    /// Where the window is to be at the next start, if it waits for that.
+    pub(crate) fn waits_for_next_start(&self) -> Option<[i32; 4]> {
+        self.waits
+    }
+
+    /// Whether the board beside the library waited for it, which it does no more.
+    pub(crate) fn takes_place_now(&mut self) -> bool {
+        std::mem::take(&mut self.dock_waits)
+    }
+}
+
+impl Boards {
+    pub(crate) fn board_held_over(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Rosier>) {
+        let edge = gpui::px(HOME);
+        let near = at.x > main.right() - edge && at.x < main.right() + edge / 2.0;
+        let homing = near && at.y > main.top() && at.y < main.bottom();
+        if self.homing != homing {
+            self.homing = homing;
+            cx.notify();
+        }
+    }
+
+    /// Whether the board is on screen, for the button on the tiles.
+    pub(crate) fn board_open(&self) -> bool {
+        self.window.is_some() || self.dock.is_some()
+    }
+
+    /// Gives the board that is on screen the keys.
+    pub(crate) fn board_takes_keys(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(window) = self.window {
+            cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
+        } else if let Some(dock) = &self.dock {
+            dock.update(cx, |board, cx| board.wants_keys(cx));
+        }
+    }
+}
+
 impl Rosier {
+    /// Where the board is, for the next start. First the place of its window, while that is open.
+    pub(crate) fn board_places(&self) -> (Option<[i32; 4]>, BoardSide) {
+        let whole = |p: Pixels| f32::from(p).round() as i32;
+        let at = self.boards.place.filter(|_| self.board_shown());
+        let at = at.map(|b| [whole(b.origin.x), whole(b.origin.y), whole(b.size.width), whole(b.size.height)]);
+        let (apart, width) = (self.boards.apart, self.boards.dock_w.round() as i32);
+        (at, BoardSide { apart, open: self.board_docked(), width })
+    }
+
     /// Opens the board's window, or brings it to the front (G).
     pub(crate) fn open_board(&mut self, cx: &mut Context<Self>) {
         if self.shell.is_locked() || self.boards.opening {
@@ -44,7 +108,7 @@ impl Rosier {
         let main = self.window.main();
         cx.defer(move |app| {
             let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
-            let opening = ui_board::open(me.clone(), at, beside, above, app);
+            let opening = ui::open(me.clone(), at, beside, above, app);
             app.spawn(async move |cx| {
                 let opened = opening.await;
                 me.update(cx, |this, cx| {
@@ -97,8 +161,8 @@ impl Rosier {
     pub(crate) fn board_leaves_the_screen(&mut self, cx: &mut Context<Self>) {
         self.boards.board.drag_dropped();
         self.flush_board(cx);
-        self.drop_board_pictures(cx);
-        self.drop_tiny_boards(cx);
+        self.boards.drop_board_pictures(cx);
+        self.boards.drop_tiny_boards(cx);
     }
 
     /// Takes the board from beside the library. What is on it stays.
@@ -127,7 +191,7 @@ impl Rosier {
             if self.screen == Screen::Split {
                 self.go_browse(None, cx);
             }
-            self.show_main(cx);
+            self.window.to_front(cx);
         }
     }
 
@@ -139,18 +203,8 @@ impl Rosier {
         cx.defer(move |app| {
             let on_desk = |window: &gpui::Window| crate::ui::on_desk(window.bounds(), crate::ui::desk_scale(window));
             let Ok(main) = main.update(app, |_, window, _| on_desk(window)) else { return };
-            me.update(app, |this, cx| this.board_held_over(at, main, cx));
+            me.update(app, |this, cx| this.boards.board_held_over(at, main, cx));
         });
-    }
-
-    pub(crate) fn board_held_over(&mut self, at: gpui::Point<Pixels>, main: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let edge = gpui::px(HOME);
-        let near = at.x > main.right() - edge && at.x < main.right() + edge / 2.0;
-        let homing = near && at.y > main.top() && at.y < main.bottom();
-        if self.boards.homing != homing {
-            self.boards.homing = homing;
-            cx.notify();
-        }
     }
 
     /// The board's window was let go of.
@@ -164,7 +218,7 @@ impl Rosier {
     /// window of its own there.
     pub(crate) fn pull_board_out(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let size = self.boards.place.map_or(gpui::size(gpui::px(900.0), gpui::px(680.0)), |b| b.size);
-        let origin = at - gpui::point(size.width / 2.0, gpui::px(ui_board::BAR / 2.0));
+        let origin = at - gpui::point(size.width / 2.0, gpui::px(ui::BAR / 2.0));
         self.boards.place = Some(Bounds { origin, size });
         self.set_board_apart(true, cx);
     }
@@ -200,7 +254,7 @@ impl Rosier {
         let at = |n: i32| gpui::px(n as f32);
         self.boards.place =
             Some(Bounds { origin: gpui::point(at(x), at(y)), size: gpui::size(at(w.max(420)), at(h.max(260))) });
-        if self.board_open() {
+        if self.boards.board_open() {
             // Asked for before the library was read, it stays where it is.
             self.boards.apart = self.boards.window.is_some();
         } else if !self.shell.board_comes_back() {
@@ -208,23 +262,9 @@ impl Rosier {
         }
     }
 
-    /// Whether the board is on screen, for the button on the tiles.
-    pub(crate) fn board_open(&self) -> bool {
-        self.boards.window.is_some() || self.boards.dock.is_some()
-    }
-
     /// Whether the board is on screen. The viewer covers the one beside the library.
     pub(crate) fn board_seen(&self) -> bool {
         self.boards.window.is_some() || self.boards.dock.is_some() && self.screen == Screen::Browse
-    }
-
-    /// Gives the board that is on screen the keys.
-    pub(crate) fn board_takes_keys(&mut self, cx: &mut Context<Self>) {
-        if let Some(window) = self.boards.window {
-            cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
-        } else if let Some(dock) = &self.boards.dock {
-            dock.update(cx, |board, cx| board.wants_keys(cx));
-        }
     }
 
     /// Closes the window as rosier locks. It opens again where it was with the

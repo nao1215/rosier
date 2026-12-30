@@ -94,6 +94,49 @@ pub(crate) fn slide_speed(held: f32) -> f32 {
     (2.0 + 4.0 * held + 3.0 * held * held).min(24.0)
 }
 
+impl crate::pictures::Pictures {
+    /// The fan of the folder or book `path` from the thumbnails of `files`,
+    /// once all of them are there, its cards `card_h` high.
+    fn recent_fan(
+        &mut self,
+        (path, files): (&Path, &[EntryIx]),
+        card_h: f32,
+        on: bool,
+        scale: f32,
+        fans: &mut std::collections::HashMap<std::path::PathBuf, Fan>,
+        cx: &mut Context<Rosier>,
+    ) -> AnyElement {
+        let thumbs = self.viewer_thumbs();
+        let waits = files.iter().any(|&i| thumbs.get(i).is_none() && !thumbs.failed(i));
+        let pictures: Vec<_> = files.iter().filter_map(|&i| thumbs.get(i).cloned()).collect();
+        let card = (card_h * scale).round() as u32;
+        let of = (pictures.iter().map(|p| p.id).collect::<Vec<_>>(), card, on);
+        if !waits && !pictures.is_empty() && fans.get(path).is_none_or(|f| f.of != of) {
+            let cards: Vec<_> = pictures
+                .iter()
+                .filter_map(|p| {
+                    let s = p.size(0);
+                    Some((p.as_bytes(0)?, (i32::from(s.width) as u32, i32::from(s.height) as u32)))
+                })
+                .collect();
+            if let Some(image) = fan::draw(&cards, card, on).ok().and_then(to_render_image) {
+                let old = fans.insert(path.to_path_buf(), Fan { of, image });
+                clear_image(old.map(|f| f.image), cx);
+            }
+        }
+        let (w, h) = fan::size(card_h);
+        match fans.get(path) {
+            Some(f) => img(f.image.clone()).w(px(w)).h(px(h)).flex_none().into_any_element(),
+            None => div()
+                .w(px(card_h * fan::CARD_W))
+                .h(px(card_h))
+                .rounded(px(card_h * fan::ROUND))
+                .bg(gpui::rgba(0xffffff18))
+                .into_any_element(),
+        }
+    }
+}
+
 impl Rosier {
     /// The items of `row` in sight, and a little past its ends.
     fn recent_items(
@@ -108,7 +151,7 @@ impl Rosier {
             left + PITCH > -PITCH && left < track.w + PITCH
         };
         // As the filmstrip does: only what the row shows is asked for.
-        self.begin_viewer_thumbs(cx);
+        self.pictures.begin_viewer_thumbs(cx);
         let mut items = Vec::new();
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
             let files = self.lib.stand_for(path, 3);
@@ -120,8 +163,8 @@ impl Rosier {
             let picture = match book {
                 Some(i) if self.tile_frame(i).is_some() => self.recent_flipping(i),
                 // A cover is a fan of one, as high as the row.
-                Some(_) => self.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
-                None => self.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
+                Some(_) => self.pictures.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
+                None => self.pictures.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
             };
             let in_sight = track.in_sight(k, row.scroll);
             let (opens, menu) = (path.clone(), path.clone());
@@ -284,47 +327,6 @@ impl Rosier {
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()
             }))
             .into_any_element()
-    }
-
-    /// The fan of the folder or book `path` from the thumbnails of `files`,
-    /// once all of them are there, its cards `card_h` high.
-    fn recent_fan(
-        &mut self,
-        (path, files): (&Path, &[EntryIx]),
-        card_h: f32,
-        on: bool,
-        scale: f32,
-        fans: &mut std::collections::HashMap<std::path::PathBuf, Fan>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let thumbs = self.pictures.viewer_thumbs();
-        let waits = files.iter().any(|&i| thumbs.get(i).is_none() && !thumbs.failed(i));
-        let pictures: Vec<_> = files.iter().filter_map(|&i| thumbs.get(i).cloned()).collect();
-        let card = (card_h * scale).round() as u32;
-        let of = (pictures.iter().map(|p| p.id).collect::<Vec<_>>(), card, on);
-        if !waits && !pictures.is_empty() && fans.get(path).is_none_or(|f| f.of != of) {
-            let cards: Vec<_> = pictures
-                .iter()
-                .filter_map(|p| {
-                    let s = p.size(0);
-                    Some((p.as_bytes(0)?, (i32::from(s.width) as u32, i32::from(s.height) as u32)))
-                })
-                .collect();
-            if let Some(image) = fan::draw(&cards, card, on).ok().and_then(to_render_image) {
-                let old = fans.insert(path.to_path_buf(), Fan { of, image });
-                clear_image(old.map(|f| f.image), cx);
-            }
-        }
-        let (w, h) = fan::size(card_h);
-        match fans.get(path) {
-            Some(f) => img(f.image.clone()).w(px(w)).h(px(h)).flex_none().into_any_element(),
-            None => div()
-                .w(px(card_h * fan::CARD_W))
-                .h(px(card_h))
-                .rounded(px(card_h * fan::ROUND))
-                .bg(gpui::rgba(0xffffff18))
-                .into_any_element(),
-        }
     }
 
     /// The menu of an item, where it was right-clicked.

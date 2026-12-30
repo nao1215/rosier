@@ -75,12 +75,12 @@ fn a_key_not_heard_to_go_up_works_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     up(&mut h, "enter");
     down(&mut h, "g");
-    assert!(h.read(|r| r.board_open()));
+    assert!(h.read(|r| r.boards.board_open()));
     down(&mut h, "g");
-    assert!(h.read(|r| r.board_open()), "held, it does not close");
+    assert!(h.read(|r| r.boards.board_open()), "held, it does not close");
     h.update(|r, _| r.input.key_down_mut().unwrap().1 -= Duration::from_secs(1));
     down(&mut h, "g");
-    assert!(!h.read(|r| r.board_open()));
+    assert!(!h.read(|r| r.boards.board_open()));
 }
 
 /// A key the board beside the library leaves to its window is one press, not one that
@@ -92,10 +92,10 @@ fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
     h.settle();
     up(&mut h, "enter");
     down(&mut h, "g");
-    assert!(!h.read(|r| r.board_open()), "G is heard");
+    assert!(!h.read(|r| r.boards.board_open()), "G is heard");
     up(&mut h, "g");
     down(&mut h, "g");
-    assert!(h.read(|r| r.board_open()));
+    assert!(h.read(|r| r.boards.board_open()));
     h.cx.simulate_resize(gpui::size(px(640.0), px(600.0)));
     h.settle();
     h.update(|r, cx| {
@@ -231,7 +231,7 @@ fn a_docked_board_leaves_room_for_the_tiles(cx: &mut TestAppContext) {
         assert_eq!(h.read(|r| r.browser.sidebar_drawn()), sidebar, "{w}");
         let i = h.read(|r| r.browser.shown[0]);
         let tile = drawn_bounds(&format!("tile-{i}")).expect("a tile");
-        let board = h.read(|r| w - r.boards.dock_shown);
+        let board = h.read(|r| w - r.boards.dock_shown());
         assert!(tile.size.width > px(60.0) && tile.right() <= px(board), "{w}: {tile:?}");
     }
     assert!(h.read(|r| r.browser.sidebar.visible));

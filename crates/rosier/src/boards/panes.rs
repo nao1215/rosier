@@ -5,14 +5,38 @@ use crate::entries::EntryIx;
 
 /// The panes as they were before pictures of the board took them.
 pub(crate) struct Before {
-    lent: crate::app::split::Lent,
+    lent: crate::app::Lent,
     in_player: bool,
     /// The pane that the next pick in the library was for.
     picking: (Option<usize>, bool),
     /// Taken in private mode. They are given back as it ends, so that nothing of it
     /// stays on screen.
-    pub(in crate::app) private: bool,
-    pub(crate) shown: usize,
+    private: bool,
+    shown: usize,
+}
+
+impl Before {
+    /// Whether they are given back as private mode ends.
+    pub(crate) fn private(&self) -> bool {
+        self.private
+    }
+
+    /// How many pictures of the board were opened.
+    pub(crate) fn shown(&self) -> usize {
+        self.shown
+    }
+}
+
+impl Boards {
+    /// The panes as they were, while pictures of the board have them.
+    pub(crate) fn lent_panes(&self) -> Option<&Before> {
+        self.before.as_ref()
+    }
+
+    /// Forgets how they were, as something else was opened in them.
+    pub(crate) fn keep_panes(&mut self) {
+        self.before = None;
+    }
 }
 
 impl Rosier {
@@ -58,17 +82,9 @@ impl Rosier {
         }
         self.boards.before = Some(before);
         self.set_focus(0);
-        self.show_main(cx);
+        self.window.to_front(cx);
         cx.notify();
         true
-    }
-
-    pub(in crate::app) fn show_main(&self, cx: &mut Context<Self>) {
-        if let Some(main) = self.window.main() {
-            cx.defer(move |app| {
-                let _ = main.update(app, |_, window, _| window.activate_window());
-            });
-        }
     }
 
     /// Puts the panes back as they were before pictures of the board took them.
@@ -85,7 +101,7 @@ impl Rosier {
             self.resume_videos();
         }
         // To the board as well, which the main window may cover. It has the keys again.
-        if self.board_open() {
+        if self.boards.board_open() {
             self.open_board(cx);
         }
         if let Some(dock) = self.boards.dock.clone().filter(|_| self.screen == Screen::Browse) {
@@ -114,7 +130,7 @@ impl Rosier {
         self.recompute_shown();
         // The tile of a burst that the search left out has the photo now.
         self.browser.select(self.browser.stacks.tile_of(i));
-        self.show_main(cx);
+        self.window.to_front(cx);
         cx.notify();
     }
 

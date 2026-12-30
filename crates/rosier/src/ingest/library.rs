@@ -377,7 +377,7 @@ impl Rosier {
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),
                     Some((None, side)) if side.open && !side.apart => self.restore_docked_board(cx),
-                    _ if first && std::mem::take(&mut self.boards.dock_waits) => self.restore_docked_board(cx),
+                    _ if first && self.boards.takes_place_now() => self.restore_docked_board(cx),
                     _ => {}
                 }
                 self.restore_panes(cx);

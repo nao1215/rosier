@@ -51,6 +51,27 @@ impl super::Shell {
     }
 }
 
+impl crate::shell::Shell {
+    /// Shows the colors beside "Color ▸" when the pointer went onto it (`on`),
+    /// and closes them when it went onto "Open in".
+    pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Rosier>) {
+        let Some(menu) = &mut self.folder_menu else { return };
+        if menu.top && menu.colors != on {
+            menu.colors = on;
+            menu.cursor = None;
+            cx.notify();
+        }
+    }
+
+    /// Closes the folder menu and opens its folder in the system's file
+    /// manager, which is Finder, File Explorer or whatever xdg-open picks.
+    pub(crate) fn open_folder_in_file_manager(&mut self, cx: &mut Context<Rosier>) {
+        let Some(menu) = self.folder_menu.take() else { return };
+        cx.open_with_system(&menu.dir);
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
     pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -65,17 +86,6 @@ impl Rosier {
         self.close_menus();
         self.shell.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
         cx.notify();
-    }
-
-    /// Shows the colors beside "Color ▸" when the pointer went onto it (`on`),
-    /// and closes them when it went onto "Open in".
-    pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.shell.folder_menu else { return };
-        if menu.top && menu.colors != on {
-            menu.colors = on;
-            menu.cursor = None;
-            cx.notify();
-        }
     }
 
     /// Handles a key while the folder menu is open.
@@ -96,7 +106,7 @@ impl Rosier {
                 menu.colors = false;
                 menu.cursor = Some(FolderMenu::COLOR);
             }
-            ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.open_folder_in_file_manager(cx),
+            ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.shell.open_folder_in_file_manager(cx),
             ("enter", Some(row)) => self.pick_color_menu_row(row, cx),
             _ => return,
         }
@@ -109,14 +119,6 @@ impl Rosier {
         let Some(menu) = self.shell.folder_menu.take() else { return };
         let change = FolderMenu::picked(row);
         self.change_folder_colors(menu.dir, change, cx);
-        cx.notify();
-    }
-
-    /// Closes the folder menu and opens its folder in the system's file
-    /// manager, which is Finder, File Explorer or whatever xdg-open picks.
-    pub(crate) fn open_folder_in_file_manager(&mut self, cx: &mut Context<Self>) {
-        let Some(menu) = self.shell.folder_menu.take() else { return };
-        cx.open_with_system(&menu.dir);
         cx.notify();
     }
 }

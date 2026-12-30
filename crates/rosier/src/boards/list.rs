@@ -69,6 +69,24 @@ impl Boards {
     }
 }
 
+impl Boards {
+    /// Lets go of the pictures of the boards in the list, which is not on screen any more.
+    pub(crate) fn drop_faces(&mut self, cx: &mut Context<Rosier>) {
+        if self.faces.is_empty() {
+            return;
+        }
+        self.face_time += 1;
+        let images = self.faces.drain().flat_map(|(_, f)| f.images.into_values()).collect();
+        drop_images(images, cx);
+    }
+
+    /// Leaves the list of boards for another of the library.
+    pub(crate) fn leave_board_list(&mut self, cx: &mut Context<Rosier>) {
+        self.drop_faces(cx);
+        self.at = None;
+    }
+}
+
 impl Rosier {
     /// Reads which boards there are, for the number beside them in the sidebar. The board
     /// itself is read once it is opened.
@@ -140,16 +158,6 @@ impl Rosier {
                 cx.notify();
             },
         );
-    }
-
-    /// Lets go of the pictures of the boards in the list, which is not on screen any more.
-    pub(crate) fn drop_faces(&mut self, cx: &mut Context<Self>) {
-        if self.boards.faces.is_empty() {
-            return;
-        }
-        self.boards.face_time += 1;
-        let images = self.boards.faces.drain().flat_map(|(_, f)| f.images.into_values()).collect();
-        drop_images(images, cx);
     }
 
     /// Opens board `id` of the list, where the board is.

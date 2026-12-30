@@ -183,7 +183,7 @@ impl Rosier {
 
     /// While pictures of the board have the panes, the way back to what was there.
     fn board_bar(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let shown = self.boards.before.as_ref()?.shown;
+        let shown = self.boards.lent_panes()?.shown();
         Some(
             div().absolute().top(px(60.0)).left_0().w_full().flex().justify_center().child(
                 crate::ui::floating_bar()
@@ -224,7 +224,7 @@ impl Rosier {
     /// The board, one press away from what is on screen. The plus puts that on it, of
     /// every pane.
     fn board_buttons(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let color = if self.board_open() { theme::accent() } else { theme::text() };
+        let color = if self.boards.board_open() { theme::accent() } else { theme::text() };
         div()
             .flex()
             .flex_row()

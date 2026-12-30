@@ -107,6 +107,50 @@ impl Change {
     }
 }
 
+impl crate::shell::Shell {
+    fn drop_own_preview(&mut self, cx: &mut Context<Rosier>) {
+        let Some(page) = self.lock_page_mut() else { return };
+        let gone = page.previews.extract_if(.., |(b, _)| b.is_none()).map(|(_, p)| p).collect();
+        drop_images(gone, cx);
+    }
+
+    pub(super) fn leave_lock_page(&mut self, cx: &mut Context<Rosier>) {
+        let Some(page) = self.lock_page_mut() else { return };
+        let page = std::mem::take(page);
+        drop_images(page.previews.into_iter().map(|(_, p)| p).collect(), cx);
+    }
+
+    /// Takes the user's picture off the page.
+    pub(crate) fn forget_own_preview(&mut self, cx: &mut Context<Rosier>) {
+        self.drop_own_preview(cx);
+        if let Some(page) = self.lock_page_mut() {
+            page.own = false;
+        }
+    }
+
+    pub(crate) fn close_password_dialog(&mut self, cx: &mut Context<Rosier>) {
+        if self.lock_page_mut().is_some_and(|page| page.dialog.take().is_some()) {
+            self.give_keys_back();
+            cx.notify();
+        }
+    }
+
+    fn password_field(&mut self, k: usize, back: bool, cx: &mut Context<Rosier>) {
+        let Some(d) = self.lock_page_mut().and_then(|p| p.dialog.as_ref()) else { return };
+        let n = d.fields.len();
+        let to = if back { (k + n - 1) % n } else { (k + 1) % n };
+        d.fields[to].clone().update(cx, |input, cx| {
+            input.wants_keys = true;
+            cx.notify();
+        });
+    }
+
+    /// The dialog that is open, told from another by its first box.
+    fn password_dialog(&self) -> Option<gpui::EntityId> {
+        Some(self.settings_window.as_ref()?.lock.dialog.as_ref()?.fields[0].entity_id())
+    }
+}
+
 impl Rosier {
     /// Puts the pictures for the lock screen on the Privacy page as it opens.
     /// The user's own comes a moment later, also after another was picked.
@@ -127,25 +171,13 @@ impl Rosier {
         jobs::run(cx, read, move |this, read, cx| {
             let here = this.shell.settings_window.as_ref().is_some_and(|w| w.page == super::Page::Privacy);
             if here && this.shell.lock_pick == pick {
-                this.drop_own_preview(cx);
+                this.shell.drop_own_preview(cx);
                 let Some(page) = this.shell.lock_page_mut() else { return };
                 page.previews.extend(read.map(|p| (None, p)));
                 page.loading = false;
                 cx.notify();
             }
         });
-    }
-
-    fn drop_own_preview(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.shell.lock_page_mut() else { return };
-        let gone = page.previews.extract_if(.., |(b, _)| b.is_none()).map(|(_, p)| p).collect();
-        drop_images(gone, cx);
-    }
-
-    pub(super) fn leave_lock_page(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = self.shell.lock_page_mut() else { return };
-        let page = std::mem::take(page);
-        drop_images(page.previews.into_iter().map(|(_, p)| p).collect(), cx);
     }
 
     /// Takes one of the pictures that come with rosier, or the user's own. That
@@ -164,14 +196,6 @@ impl Rosier {
             }
         }
         cx.notify();
-    }
-
-    /// Takes the user's picture off the page.
-    pub(crate) fn forget_own_preview(&mut self, cx: &mut Context<Self>) {
-        self.drop_own_preview(cx);
-        if let Some(page) = self.shell.lock_page_mut() {
-            page.own = false;
-        }
     }
 
     fn pick_lock_picture(&mut self, cx: &mut Context<Self>) {
@@ -317,7 +341,7 @@ impl Rosier {
                 menu_row(format!("lock-after-{n}").into(), name(n).to_string(), n == now).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.settings.lock_after = n;
-                        this.close_list(cx);
+                        this.shell.close_list(cx);
                     },
                 ))
             }))
@@ -335,8 +359,8 @@ impl Rosier {
             .map(|(k, input)| {
                 cx.subscribe(input, move |this, _, ev, cx| match ev {
                     SecretEvent::Enter => this.password_entered(k, cx),
-                    SecretEvent::Leave => this.close_password_dialog(cx),
-                    SecretEvent::Next(back) => this.password_field(k, *back, cx),
+                    SecretEvent::Leave => this.shell.close_password_dialog(cx),
+                    SecretEvent::Next(back) => this.shell.password_field(k, *back, cx),
                     SecretEvent::Changed => {
                         if let Some(d) = this.shell.lock_page_mut().and_then(|p| p.dialog.as_mut()) {
                             d.differs = false;
@@ -360,27 +384,10 @@ impl Rosier {
         cx.notify();
     }
 
-    pub(crate) fn close_password_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.shell.lock_page_mut().is_some_and(|page| page.dialog.take().is_some()) {
-            self.shell.give_keys_back();
-            cx.notify();
-        }
-    }
-
     /// Enter goes to the next box, and in the last one does it.
     fn password_entered(&mut self, k: usize, cx: &mut Context<Self>) {
         let Some(d) = self.shell.lock_page_mut().and_then(|p| p.dialog.as_ref()) else { return };
-        if k + 1 < d.fields.len() { self.password_field(k, false, cx) } else { self.change_password(cx) }
-    }
-
-    fn password_field(&mut self, k: usize, back: bool, cx: &mut Context<Self>) {
-        let Some(d) = self.shell.lock_page_mut().and_then(|p| p.dialog.as_ref()) else { return };
-        let n = d.fields.len();
-        let to = if back { (k + n - 1) % n } else { (k + 1) % n };
-        d.fields[to].clone().update(cx, |input, cx| {
-            input.wants_keys = true;
-            cx.notify();
-        });
+        if k + 1 < d.fields.len() { self.shell.password_field(k, false, cx) } else { self.change_password(cx) }
     }
 
     /// Does what the dialog is for, or marks the box that keeps it from being
@@ -418,7 +425,7 @@ impl Rosier {
             None => self.keep_new_password(new, cx),
             Some(current) => self.check_password(current, cx, move |this, right, cx| {
                 // Closed meanwhile, also when another is open by now.
-                if this.password_dialog() != Some(asked) {
+                if this.shell.password_dialog() != Some(asked) {
                     return;
                 }
                 if right == Some(true) {
@@ -433,20 +440,15 @@ impl Rosier {
         }
     }
 
-    /// The dialog that is open, told from another by its first box.
-    fn password_dialog(&self) -> Option<gpui::EntityId> {
-        Some(self.shell.settings_window.as_ref()?.lock.dialog.as_ref()?.fields[0].entity_id())
-    }
-
     fn keep_new_password(&mut self, new: Option<String>, cx: &mut Context<Self>) {
-        let asked = self.password_dialog();
+        let asked = self.shell.password_dialog();
         jobs::run(cx, async move { new.map(|p| Password::new(&p)).transpose() }, move |this, made, cx| {
-            if this.password_dialog() != asked {
+            if this.shell.password_dialog() != asked {
                 return;
             }
             let kept = made.and_then(|password| this.set_password(password));
             match kept {
-                Ok(()) => this.close_password_dialog(cx),
+                Ok(()) => this.shell.close_password_dialog(cx),
                 Err(e) => {
                     if let Some(d) = this.shell.lock_page_mut().and_then(|p| p.dialog.as_mut()) {
                         d.busy = false;
@@ -464,7 +466,7 @@ impl Rosier {
             let line = if d.change.first_new() == Some(k) {
                 Some(password_rule(input.read(cx).text()))
             } else if d.change.current() == Some(k) {
-                self.password_line(d.wrong, window)
+                self.shell.password_line(d.wrong, window)
             } else {
                 d.differs
                     .then(|| div().text_xs().text_color(theme::danger()).child(t("lock.differs")).into_any_element())
@@ -511,7 +513,7 @@ impl Rosier {
                                 .justify_end()
                                 .gap_2()
                                 .child(small_button("password-cancel", t("remove.cancel")).on_click(
-                                    cx.listener(|this, _: &ClickEvent, _, cx| this.close_password_dialog(cx)),
+                                    cx.listener(|this, _: &ClickEvent, _, cx| this.shell.close_password_dialog(cx)),
                                 ))
                                 .child(
                                     accent(small_button("password-ok", t(d.change.button())))
