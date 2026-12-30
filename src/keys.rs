@@ -97,13 +97,15 @@ impl Rosier {
         (self.key_down, self.keys_go_up) = (None, true);
     }
 
-    pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let ev = &KeyDownEvent { is_held: self.key_repeats, ..ev.clone() };
-        if self.locked.is_some() {
-            return self.locked_key(ev, window, cx);
-        }
-        let key = ev.keystroke.key.as_str();
-        let mods = &ev.keystroke.modifiers;
+    /// Whether `key` goes to the board or to a box that is written in, and is no shortcut
+    /// of the window. The few that open something from a box do so here.
+    fn key_is_anothers(
+        &mut self,
+        key: &str,
+        mods: &gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // The board beside the library has its own. Those of the window go on.
         if let Some(board) = &self.boards.dock
             && self.screen == Screen::Browse
@@ -115,7 +117,7 @@ impl Rosier {
                 || shortcut(mods) && matches!(key, "f" | "b" | ",")
                 || shortcut(mods) && mods.shift && key == "n";
             if !of_window {
-                return;
+                return true;
             }
         }
         // Letters typed in the search box are its text, not shortcuts.
@@ -133,13 +135,23 @@ impl Rosier {
                     window.focus(&self.focus, cx);
                     self.open_settings(cx);
                 }
-                return;
+                return true;
             }
         }
         // So are those of a tag's name.
         let names = self.tagging.writing.as_ref().map(|(_, i)| i).into_iter();
         let mut names = names.chain(self.keeping.writing.as_ref().map(|(_, i)| i));
-        if names.any(|input| input.read(cx).is_focused(window)) {
+        names.any(|input| input.read(cx).is_focused(window))
+    }
+
+    pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ev = &KeyDownEvent { is_held: self.key_repeats, ..ev.clone() };
+        if self.locked.is_some() {
+            return self.locked_key(ev, window, cx);
+        }
+        let key = ev.keystroke.key.as_str();
+        let mods = &ev.keystroke.modifiers;
+        if self.key_is_anothers(key, mods, window, cx) {
             return;
         }
         // For the E2E shots where keys came in and changed nothing (macOS,

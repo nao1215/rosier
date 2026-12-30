@@ -1072,6 +1072,62 @@ impl Rosier {
     }
 }
 
+impl Rosier {
+    /// Ends what is held down once the window is no longer the one worked in, as the
+    /// key or button let go over another is not heard.
+    fn let_go_with_the_window(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.loupe.is_some()
+            && (self.screen != Screen::Split || self.window_was_active && !window.is_window_active())
+        {
+            self.close_loupe(cx);
+        }
+        if self.window_was_active && !window.is_window_active() {
+            self.controls.interval = None;
+        }
+        self.window_was_active = window.is_window_active();
+    }
+
+    /// Gives the keys back to the window from what is not on screen any more.
+    fn give_keys_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The search box is drawn on the library only: a picture opened
+        // while it had the keys (a drop, a click) would get none of them,
+        // Esc and the arrows included, until a click.
+        if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        // Nor has the board beside the library the keys where it is not on screen, or
+        // under a dialog.
+        let covered = self.screen != Screen::Browse || self.dialog_open();
+        if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
+            window.focus(&self.focus, cx);
+        }
+        self.close_undrawn_menus(f32::from(window.viewport_size().width));
+        self.settle_keeping(window, cx);
+        // What was written just closed with what it was for.
+        if std::mem::take(&mut self.keys_back) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// A save that failed, over the viewer. The library's status bar says it there.
+    fn save_alert(&self) -> Option<gpui::Div> {
+        self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
+            div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
+                div()
+                    .max_w(px(640.0))
+                    .px_3()
+                    .py_1()
+                    .rounded(px(theme::RADIUS))
+                    .bg(gpui::rgba(0x000000c8))
+                    .text_sm()
+                    .text_color(theme::danger())
+                    .truncate()
+                    .child(note),
+            )
+        })
+    }
+}
+
 impl Render for Rosier {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -1094,16 +1150,7 @@ impl Render for Rosier {
             self.close_recent(cx);
             self.let_go_of_strip();
         }
-        // The key or button let go over another window is not heard.
-        if self.loupe.is_some()
-            && (self.screen != Screen::Split || self.window_was_active && !window.is_window_active())
-        {
-            self.close_loupe(cx);
-        }
-        if self.window_was_active && !window.is_window_active() {
-            self.controls.interval = None;
-        }
-        self.window_was_active = window.is_window_active();
+        self.let_go_with_the_window(window, cx);
         if std::mem::take(&mut self.keys_back) {
             window.focus(&self.focus, cx);
         }
@@ -1113,24 +1160,7 @@ impl Render for Rosier {
             return self.render_locked(window, cx);
         }
         self.stop_unwanted_tiles(cx);
-        // The search box is drawn on the library only: a picture opened
-        // while it had the keys (a drop, a click) would get none of them,
-        // Esc and the arrows included, until a click.
-        if self.screen != Screen::Browse && self.search.read(cx).is_focused(window) {
-            window.focus(&self.focus, cx);
-        }
-        // Nor has the board beside the library the keys where it is not on screen, or
-        // under a dialog.
-        let covered = self.screen != Screen::Browse || self.dialog_open();
-        if covered && self.boards.dock.as_ref().is_some_and(|b| b.read(cx).has_keys(window, cx)) {
-            window.focus(&self.focus, cx);
-        }
-        self.close_undrawn_menus(f32::from(window.viewport_size().width));
-        self.settle_keeping(window, cx);
-        // What was written just closed with what it was for.
-        if std::mem::take(&mut self.keys_back) {
-            window.focus(&self.focus, cx);
-        }
+        self.give_keys_back(window, cx);
         if self.screen == Screen::Split {
             self.refresh_tones(cx);
         }
@@ -1158,22 +1188,7 @@ impl Render for Rosier {
         let help = self.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
-        // A save that failed, over the viewer (the library's status bar says
-        // it there).
-        let alert = self.save_error.clone().filter(|_| self.screen == Screen::Split).map(|note| {
-            div().absolute().left_0().bottom(px(96.0)).w_full().flex().justify_center().child(
-                div()
-                    .max_w(px(640.0))
-                    .px_3()
-                    .py_1()
-                    .rounded(px(theme::RADIUS))
-                    .bg(gpui::rgba(0x000000c8))
-                    .text_sm()
-                    .text_color(theme::danger())
-                    .truncate()
-                    .child(note),
-            )
-        });
+        let alert = self.save_alert();
         // One hidden last from the viewer, which has come back to the library.
         let hidden = (browse && self.just_hidden.is_some())
             .then(|| self.hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
