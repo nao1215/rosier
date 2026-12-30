@@ -155,6 +155,13 @@ impl Harness {
     }
 
     fn open_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {
+        let mut h = Self::begin_in(cx, dir, initial);
+        h.settle();
+        h
+    }
+
+    /// `open_in` without the wait for what it reads.
+    fn begin_in(cx: &mut TestAppContext, dir: TempDir, initial: Vec<PathBuf>) -> Self {
         // rosier's own threads schedule gpui work, which the test scheduler otherwise flags.
         cx.executor().allow_parking();
         let db_path = dir.0.join("data/rosier.db");
@@ -169,9 +176,7 @@ impl Harness {
             let focus = view.read(cx).window.focus.clone();
             window.focus(&focus, cx);
         });
-        let mut h = Harness { view, cx: vcx, _dir: dir };
-        h.settle();
-        h
+        Harness { view, cx: vcx, _dir: dir }
     }
 
     /// Runs pending work, waits for thumbnail and decode threads, and draws.
