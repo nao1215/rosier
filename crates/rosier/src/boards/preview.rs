@@ -2,9 +2,10 @@
 //! library's place (see `list`).
 
 use super::pictures::read;
-use super::{Arc, Context, Path, RenderImage, Rosier, Source, TINY, Tiny, boards, db, drop_images};
+use super::{Arc, Context, Path, Rosier, Source, TINY, Tiny, boards, db};
 use crate::board::{Item, around};
 use crate::jobs;
+use crate::render_images::Drawable;
 
 /// The items of board `id` as they are in the database.
 pub(crate) fn kept(db_path: &Path, id: i64) -> Option<Vec<Arc<Item>>> {
@@ -20,7 +21,7 @@ pub(crate) fn largest(items: &[Arc<Item>], n: usize) -> Vec<(usize, &Arc<Item>)>
 }
 
 /// The picture of `item` at `long`, blurred as the thumbnails are.
-pub(crate) fn small(item: &Item, source: &Source, long: u32, blur: Option<u32>) -> Option<Arc<RenderImage>> {
+pub(crate) fn small(item: &Item, source: &Source, long: u32, blur: Option<u32>) -> Option<Drawable> {
     let image = read(source, item.stamp, long, item.turn).image?;
     match blur {
         Some(side) => crate::render_images::blurred(&image, side),
@@ -47,20 +48,19 @@ fn tiny(items: &[Arc<Item>], blur: Option<u32>, hidden: impl Fn(&Source) -> bool
 
 impl crate::boards::list::Gallery {
     /// Lets go of what the list of boards showed, and reads no more for it.
-    pub(crate) fn drop_tiny(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn drop_tiny(&mut self) {
         if !std::mem::take(&mut self.lists) {
             return;
         }
         self.tinies += 1;
-        let images = self.tiny.drain().flat_map(|(_, all)| all).filter_map(|t| t.image).collect();
-        drop_images(images, cx);
+        self.tiny.clear();
     }
 }
 
 impl crate::boards::Boards {
     /// Has none of the small pictures as sharp, or as blurred, as they were.
     pub(crate) fn blur_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.gallery.drop_faces(cx);
+        self.gallery.drop_faces();
         if self.gallery.lists {
             self.read_tiny_boards(base, cx);
         }
@@ -69,7 +69,7 @@ impl crate::boards::Boards {
     /// Reads what the list of boards shows of each. What was read for it before is let
     /// go of.
     pub(crate) fn read_tiny_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.gallery.drop_tiny(cx);
+        self.gallery.drop_tiny();
         if self.private() {
             return;
         }
@@ -90,8 +90,6 @@ impl crate::boards::Boards {
                     if wanted {
                         this.boards.gallery.tiny.insert(id, read);
                         cx.notify();
-                    } else {
-                        drop_images(read.into_iter().filter_map(|t| t.image).collect(), cx);
                     }
                     wanted
                 });

@@ -1,6 +1,7 @@
 //! Small building blocks shared by every screen, so glass, buttons and
 //! controls look the same everywhere.
 
+use crate::render_images::Drawable;
 use gpui::{
     AnyElement, Div, ElementId, MouseButton, SharedString, Stateful, Svg, Window, div, linear_color_stop,
     linear_gradient, prelude::*, px, svg,
@@ -174,14 +175,7 @@ pub fn on_window(listen: impl FnOnce(&mut Window) + 'static) -> gpui::Canvas<()>
 /// fit). Otherwise it keeps its proportions in it. Of an animation it draws the
 /// frame `at`. When that is None gpui plays it, by an element id named after the
 /// image, and a new image starts from its first frame.
-pub fn media(
-    frame: &std::sync::Arc<gpui::RenderImage>,
-    w: f32,
-    h: f32,
-    fill: bool,
-    at: Option<usize>,
-    gray: bool,
-) -> Div {
+pub fn media(frame: &Drawable, w: f32, h: f32, fill: bool, at: Option<usize>, gray: bool) -> Div {
     // A pixel over every side, cut off by the box: the GPU samples a scaled
     // sprite's outermost texels together with its neighbour in the texture
     // atlas, which drew a line of another picture's colour along the edge
@@ -204,7 +198,7 @@ pub fn media(
             let frame = frame.clone();
             let paint = move |bounds: gpui::Bounds<gpui::Pixels>, _, window: &mut gpui::Window, _: &mut gpui::App| {
                 let inside = object_fit.get_bounds(bounds, frame.size(k));
-                if let Err(e) = window.paint_image(bounds, inside, gpui::Corners::default(), frame, k, gray) {
+                if let Err(e) = window.paint_image(bounds, inside, gpui::Corners::default(), frame.draw(), k, gray) {
                     log::warn!("could not draw frame {k}: {e}");
                 }
             };
@@ -348,7 +342,7 @@ impl GlassShape {
 
 /// Media-backed glass, in paint order a fallback, the blurred strip, a smoke
 /// tint and the light rim. The caller adds its content after these layers.
-pub fn media_glass(blur: Option<std::sync::Arc<gpui::RenderImage>>, shape: GlassShape) -> Div {
+pub fn media_glass(blur: Option<Drawable>, shape: GlassShape) -> Div {
     shape
         .round(div())
         .bg(gpui::rgba(0x1c1c22c0))

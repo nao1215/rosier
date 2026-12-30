@@ -3,18 +3,16 @@
 
 use crate::browser::Browser;
 use crate::prefs::Settings;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{Context, ListAlignment, ListOffset, ListState, RenderImage, Window, px};
+use gpui::{Context, ListAlignment, ListOffset, ListState, Window, px};
 
 use super::tile_play::TILE_FRAME_MAX;
 use crate::app::{Base, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::{Library, Replaced, Scope, Subfolders};
-use crate::render_images::drop_images;
-use crate::{grid, theme, thumb, thumbpool};
+use crate::{grid, theme, thumbpool};
 
 /// When the rows of the grid are packed again, and which tile stays in place.
 pub(crate) struct Packing {
@@ -357,19 +355,6 @@ impl crate::app::Browser {
     }
 }
 
-impl crate::pictures::Pictures {
-    /// Switches thumbnail resolution (after a tile resize or a move to a screen
-    /// with another scale factor) and drops the ones made at the old size.
-    pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Rosier>) {
-        drop_images(self.set_side(side), cx);
-    }
-
-    /// Starts a frame of them.
-    pub(crate) fn begin_viewer_thumbs(&mut self, cx: &mut Context<Rosier>) {
-        drop_images(self.begin_viewer_frame(), cx);
-    }
-}
-
 impl Browser {
     /// Rebuilds grid rows when filters, entries or the column count changed.
     pub(crate) fn ensure_rows(&mut self, lib: &Library) {
@@ -530,20 +515,6 @@ impl Browser {
     }
 }
 
-impl crate::pictures::Pictures {
-    /// Has everything that holds memory to be fast hold less of it, or as much
-    /// as it likes, by the setting.
-    ///
-    /// Pictures and pages are then decoded when they are gone to and not
-    /// before, fewer thumbnails are kept and made at once, and the helper that
-    /// decodes videos and HEIC ends when it has nothing to do.
-    pub(crate) fn tell_memory(&mut self, settings: &Settings) {
-        let small = settings.save_memory;
-        self.hold_few(small);
-        rosier_media::mpv::keep_none(small);
-    }
-}
-
 impl Base {
     /// Hands this frame's wanted tiles to the workers (see `Pictures::ask`).
     pub(crate) fn flush_wanted(&mut self) {
@@ -557,12 +528,12 @@ impl Base {
     /// They are the library's, unless those are blurred or smaller than the
     /// filmstrip draws them. Then the viewer has its own. A file is open there,
     /// and the next is picked by them.
-    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Rosier>) {
+    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32) {
         // It draws the middle square of each, a little larger than its place.
         let largest = crate::viewer::ui::filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
         let shown = self.screen == crate::app::Screen::Split;
-        drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
+        self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs);
     }
 }
 
@@ -583,31 +554,6 @@ impl Browser {
         self.count_tags(base);
         base.list_scenes(self.listing.kind);
         self.counted_at = Some(base.revisions.lists());
-    }
-
-    fn on_thumb(
-        &mut self,
-        base: &mut Base,
-        d: thumbpool::Done,
-        cx: &mut Context<Rosier>,
-    ) -> (bool, Option<Arc<RenderImage>>) {
-        let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
-        let i = d.i;
-        let (used, old) = base.pictures.take(d);
-        // A whole picture says its shape, for files whose header did not;
-        // only one taken for this list (an older one may be another file's).
-        if used
-            && let Some(wh) = whole
-            && base.lib.learn_shape(i, wh)
-            && self.grid.justified
-        {
-            self.grid.reflow_soon(cx);
-        }
-        // One not used was asked for before the library was replaced, and its number is old.
-        if used {
-            base.window.backdrop_may_be_made(&base.lib, i);
-        }
-        (used, old)
     }
 }
 
@@ -671,7 +617,7 @@ impl Rosier {
         }
         if self.browser.listing.scope != scope {
             if self.browser.listing.scope == Scope::Boards {
-                self.boards.gallery.leave(cx);
+                self.boards.gallery.leave();
             }
             self.browser.list(scope);
             self.browser.list_subfolders(Subfolders::Included);
@@ -722,19 +668,18 @@ impl Rosier {
     /// Down was held, though all were made. Then hundreds at once stopped the
     /// window for up to 0.4 s.
     pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
-        let mut next = first.or_else(|| self.base.pictures.next_made());
-        let (mut any, mut gone) = (false, Vec::new());
-        while let Some(d) = next {
-            let (used, old) = self.browser.on_thumb(&mut self.base, d, cx);
-            any |= used;
-            gone.extend(old);
-            next = self.base.pictures.next_made();
-        }
-        gone.extend(self.base.pictures.evict());
+        let Base { pictures, lib, window, .. } = &mut self.base;
+        let grid = &mut self.browser.grid;
+        let any = pictures.receive(first, |i, whole| {
+            // A whole picture says its shape, for files whose header did not.
+            if whole.is_some_and(|shape| lib.learn_shape(i, shape)) && grid.justified {
+                grid.reflow_soon(cx);
+            }
+            window.backdrop_may_be_made(lib, i);
+        });
         if self.base.settings.save_memory {
-            self.viewer.panes.iter_mut().for_each(|p| p.clear_ready(cx));
+            self.viewer.panes.iter_mut().for_each(|p| p.ahead_mut().clear());
         }
-        drop_images(gone, cx);
         any
     }
 }
@@ -797,5 +742,19 @@ impl Browser {
             SearchEvent::Enter => self.sidebar.give_keys_back(),
         }
         cx.notify();
+    }
+}
+
+impl crate::pictures::Pictures {
+    /// Has everything that holds memory to be fast hold less of it, or as much
+    /// as it likes, by the setting.
+    ///
+    /// Pictures and pages are then decoded when they are gone to and not
+    /// before, fewer thumbnails are kept and made at once, and the helper that
+    /// decodes videos and HEIC ends when it has nothing to do.
+    pub(crate) fn tell_memory(&mut self, settings: &Settings) {
+        let small = settings.save_memory;
+        self.hold_few(small);
+        rosier_media::mpv::keep_none(small);
     }
 }

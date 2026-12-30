@@ -1,10 +1,7 @@
 //! What a pane is opened with, where it stands in that, and what it shows of it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
-
-use gpui::App;
 
 use super::{BackAt, Compared, Cursor, Note, Pane, PaneSource, Ready, Step};
 use crate::entries::EntryIx;
@@ -39,7 +36,7 @@ impl Pane {
 
     /// Takes over what depends on the file it goes to, at `now`, which is opened in private
     /// mode or not.
-    pub fn come_to(&mut self, now: Option<&Path>, private: bool) {
+    pub(super) fn come_to(&mut self, now: Option<&Path>, private: bool) {
         self.state.screen.s.gray_left = Some(self.screen.draws_gray());
         // Pictures that are read as pages, several at once, are gray together.
         let picture = |p: &Path| kind_of(p) == Some(Kind::Image);
@@ -73,7 +70,7 @@ impl Pane {
 
     /// Puts the decoded picture `r` on screen. The one before fades out over it with `fades`, and
     /// one that was still fading is let go.
-    pub fn put_up(&mut self, r: Ready, fades: bool, cx: &mut App) {
+    pub fn put_up(&mut self, r: Ready, fades: bool) {
         self.state.screen.s.shown = r.entry;
         self.state.around.told = r.sphere.or(self.around.told);
         (self.state.screen.s.decoded_long, self.state.screen.s.frame_long) = (r.long, r.long);
@@ -84,23 +81,20 @@ impl Pane {
         self.state.screen.s.fades_gray = self.screen.draws_gray();
         self.frame_arrived();
         let old = self.state.screen.s.frame.replace(r.image);
-        let (fading, gone) = if fades { (old, None) } else { (None, old) };
-        let faded = std::mem::replace(&mut self.state.screen.s.fade_from, fading.map(|old| (old, Instant::now())));
-        self.let_go(gone.into_iter().chain(faded.map(|(image, _)| image)), cx);
+        self.state.screen.s.fade_from = old.filter(|_| fades).map(|old| (old, Instant::now()));
     }
 
     /// Puts the page of the column at `path` under the glass controls. Returns whether another
     /// picture was there.
-    pub fn put_up_page(&mut self, path: &Path, cx: &mut App) -> bool {
+    pub fn put_up_page(&mut self, path: &Path) -> bool {
         let Some(page) = self.state.reading.s.column.pages.iter().find(|s| s.path == path) else { return false };
         self.state.screen.s.gray_left = None;
-        if self.state.screen.s.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &page.image)) {
+        if self.state.screen.s.frame.as_ref().is_some_and(|f| f.id == page.image.id) {
             return false;
         }
         self.state.screen.s.glass_src = Some(page.glass.clone());
         self.state.view.s.full = page.full;
-        let old = self.state.screen.s.frame.replace(page.image.clone());
-        self.let_go(old, cx);
+        self.state.screen.s.frame = Some(page.image.clone());
         true
     }
 

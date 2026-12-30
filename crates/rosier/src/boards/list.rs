@@ -5,6 +5,7 @@ use super::*;
 use crate::app::Rosier;
 use crate::board::{Item, Rect, around};
 use crate::jobs;
+use crate::render_images::Drawable;
 
 /// The small pictures of the boards, in the list that has the library's place and in the menu.
 #[derive(Default)]
@@ -71,7 +72,7 @@ const DRAWN: usize = 150;
 #[derive(Default)]
 pub(crate) struct Face {
     pub(crate) items: Vec<Arc<Item>>,
-    pub(crate) images: HashMap<u64, Arc<RenderImage>>,
+    pub(crate) images: HashMap<u64, Drawable>,
     /// Which list of the library it was read with, if a picture was hidden from that.
     blank_in: Option<u64>,
 }
@@ -91,7 +92,7 @@ impl Face {
 
     /// The picture of `item`, when it was read for one that looks the same, at `long` or
     /// not much more.
-    fn image_for(&self, item: &Item, long: u32) -> Option<Arc<RenderImage>> {
+    fn image_for(&self, item: &Item, long: u32) -> Option<Drawable> {
         let was = self.items.iter().find(|i| i.id == item.id)?;
         let same = was.source == item.source && was.turn == item.turn && was.stamp == item.stamp;
         let fits = around(&self.items).is_some_and(|all| (long..=2 * long).contains(&long_of(was, all)));
@@ -129,18 +130,17 @@ impl crate::boards::list::Shelf {
 
 impl crate::boards::list::Gallery {
     /// Lets go of the pictures of the boards in the list, which is not on screen any more.
-    pub(crate) fn drop_faces(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn drop_faces(&mut self) {
         if self.faces.is_empty() {
             return;
         }
         self.face_time += 1;
-        let images = self.faces.drain().flat_map(|(_, f)| f.images.into_values()).collect();
-        drop_images(images, cx);
+        self.faces.clear();
     }
 
     /// Leaves the list of boards for another of the library.
-    pub(crate) fn leave(&mut self, cx: &mut Context<Rosier>) {
-        self.drop_faces(cx);
+    pub(crate) fn leave(&mut self) {
+        self.drop_faces();
         self.at = None;
     }
 }
@@ -163,10 +163,9 @@ impl crate::boards::Boards {
     pub(crate) fn look_after_faces(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         let b = &mut *self;
         let known: HashSet<i64> = b.shelf.list.iter().map(|b| b.id).collect();
-        let gone: Vec<_> =
-            b.gallery.faces.extract_if(|id, _| !known.contains(id)).flat_map(|(_, f)| f.images).collect();
+        b.gallery.faces.retain(|id, _| known.contains(id));
         if b.gallery.face_reading {
-            return drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
+            return;
         }
         let stale = |id: &i64| match (b.gallery.faces.get(id), b.items_of(*id)) {
             // What was hidden may be shown again.
@@ -176,12 +175,10 @@ impl crate::boards::Boards {
             (Some(_), None) => false,
         };
         let next = b.shelf.listed().into_iter().map(|b| b.id).find(stale);
-        drop_images(gone.into_iter().map(|(_, i)| i).collect(), cx);
         let Some(id) = next else { return };
         let b = &mut *self;
         b.gallery.face_reading = true;
         let (items, was) = (b.items_of(id).map(<[_]>::to_vec), b.gallery.faces.remove(&id).unwrap_or_default());
-        let had: Vec<Arc<RenderImage>> = was.images.values().cloned().collect();
         // It goes on showing what it did.
         b.gallery.faces.insert(id, Face { items: was.items.clone(), images: was.images.clone(), blank_in: None });
         let (db_path, known, this_time) = (base.saver.db_path().clone(), self.known(base), self.gallery.face_time);
@@ -206,14 +203,9 @@ impl crate::boards::Boards {
             move |this, face, cx| {
                 this.boards.gallery.face_reading = false;
                 let wanted = this.boards.gallery.face_time == this_time;
-                let mut unused = had;
                 if wanted {
-                    unused.retain(|image| !face.images.values().any(|i| Arc::ptr_eq(i, image)));
                     this.boards.gallery.faces.insert(id, face);
-                } else {
-                    unused = face.images.into_values().filter(|i| !unused.iter().any(|h| Arc::ptr_eq(h, i))).collect();
                 }
-                drop_images(unused, cx);
                 cx.notify();
             },
         );

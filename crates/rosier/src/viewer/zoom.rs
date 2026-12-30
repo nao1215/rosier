@@ -12,7 +12,7 @@ use super::work::run_for;
 use super::{page_long, view_long};
 use crate::app::Rosier;
 use crate::pane::Fit;
-use crate::render_images::{clear_image, render_shown, to_render_image};
+use crate::render_images::{render_shown, to_render_image};
 use rosier_media::glass;
 
 impl crate::viewer::Viewer {
@@ -27,7 +27,7 @@ impl crate::viewer::Viewer {
         let height = crate::theme::PILL_H.max(strip);
         let size = glass::target_size((pane.view.px_size.0 as f32, height * scale), (4096, 256));
         if let Some(image) = to_render_image(glass::backdrop(src, size)) {
-            pane.screen_mut().swap_glass(image, cx);
+            pane.screen_mut().put_glass(image);
             cx.notify();
         }
     }
@@ -59,14 +59,7 @@ impl crate::viewer::Viewer {
                 let pane = &mut this.viewer.panes[ix];
                 #[cfg(feature = "devtools")]
                 crate::optrace::sharpen_finished(pane, need, res.is_ok());
-                if pane.screen.sharper_arrived(need) {
-                    match res {
-                        Ok(image) => {
-                            pane.screen_mut().swap_frame(image, cx);
-                            pane.screen_mut().is_sharper(need);
-                        }
-                        Err(_) => pane.screen_mut().no_sharper(),
-                    }
+                if pane.screen_mut().take_sharper(need, res.ok()) {
                     // The rest is cut from the picture at full size.
                     this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
                 }
@@ -162,7 +155,7 @@ impl Sight<'_> {
     pub(crate) fn update_detail(&mut self, cx: &mut Context<Rosier>) {
         let Some(pane) = self.viewer.panes.get_mut(self.ix) else { return };
         if !pane.wants_detail() {
-            clear_image(pane.sharp_mut().cut.take().map(|v| v.0), cx);
+            pane.sharp_mut().cut = None;
             return;
         }
         if pane.sharper_comes() {
@@ -181,9 +174,9 @@ impl Sight<'_> {
         else {
             return;
         };
-        pane.sharp_mut().making.begin();
         let gate = self.base.gate("detail");
         let Some(read_from) = self.base.lib.entries().get(entry).cloned() else { return };
+        pane.sharp_mut().making.begin();
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         run_for(&self.viewer.panes[self.ix], cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
@@ -191,12 +184,10 @@ impl Sight<'_> {
             let p = &mut this.viewer.panes[ix];
             p.sharp_mut().making.end();
             if entry.is_none() || p.screen.shown != entry {
-                clear_image(image, cx);
                 return;
             }
             if let Some(image) = image {
-                let old = p.sharp_mut().cut.replace((image, n));
-                clear_image(old.map(|v| v.0), cx);
+                p.sharp_mut().cut = Some((image, n));
             }
             if p.sharp.making.again {
                 this.viewer.sight_of(&mut this.base, ix).update_detail(cx);

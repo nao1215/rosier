@@ -280,6 +280,7 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> Self {
         clock::spawn_clock(cx);
+        crate::render_images::give_back(cx);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let (pool, thumbs_made) = thumbpool::Pool::start(cores.saturating_sub(4).max(2));
         let made = thumbs_made.clone();
@@ -346,12 +347,6 @@ impl Rosier {
         this
     }
 
-    /// Draws again when the system turned light or dark. rosier follows it
-    /// unless the user chose one in the settings.
-    pub(crate) fn system_scheme_changed(&mut self, cx: &mut Context<Self>) {
-        cx.notify();
-    }
-
     // ---- Library -------------------------------------------------------
 
     // ---- Thumbnails ----------------------------------------------------
@@ -367,7 +362,7 @@ impl Rosier {
         self.boards.rest_board_plays(&mut self.base);
         self.base.window.measure(window);
         self.viewer.panes.foresee(&mut self.base, window);
-        self.base.settle_viewer_thumbs(self.base.window.scale(), cx);
+        self.base.settle_viewer_thumbs(self.base.window.scale());
         if self.base.screen != Screen::Split {
             self.offers().close(cx);
             self.viewer.strip.let_go();
@@ -398,7 +393,7 @@ impl Rosier {
     /// Settles what goes by the places the library or the panes were just drawn at.
     fn after_body_drawn(&mut self, cx: &mut Context<Self>) {
         if self.base.screen != Screen::Browse {
-            self.boards.gallery.drop_faces(cx);
+            self.boards.gallery.drop_faces();
         }
         // Picture in picture shows the panes over the library.
         if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
@@ -471,9 +466,8 @@ impl Rosier {
         if self.base.pictures.grid().blur() != blur {
             self.boards.blur_boards(&mut self.base, cx);
         }
-        let gone = self.base.pictures.set_blur(blur, dragged);
-        self.shell.blur_sample(&self.base.settings, cx);
-        crate::render_images::drop_images(gone, cx);
+        self.base.pictures.set_blur(blur, dragged);
+        self.shell.blur_sample(&self.base.settings);
     }
 }
 
@@ -643,7 +637,7 @@ impl Screens<'_> {
         self.viewer.pick_for(waits, picking_for.is_some());
         if self.base.screen == Screen::Split {
             self.leave_player();
-            self.base.pictures.forget_page_thumbs(cx);
+            self.base.pictures.forget_page_thumbs();
             // The selection moves to what the viewer showed last, when the
             // grid has it, so the library picks up where the viewer was.
             // Asked of the list, not of the grid's rows: a rescan while the

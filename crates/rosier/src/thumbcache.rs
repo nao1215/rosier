@@ -2,8 +2,7 @@
 //! which the last frame asked for, and when to let old ones go.
 //!
 //! It is generic over the image type so the bookkeeping is tested without a
-//! GPU. Every method that lets images go returns them, because the UI must hand
-//! each one back to the renderer.
+//! GPU.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -161,29 +160,28 @@ impl<T> ThumbCache<T> {
         !self.images.is_empty() || !self.wanted.is_empty()
     }
 
-    /// Forgets every thumbnail and returns them, as the file list changed.
-    pub fn clear(&mut self) -> Vec<T> {
+    /// Forgets every thumbnail, as the file list changed.
+    pub fn clear(&mut self) {
         self.order.clear();
         self.stale.clear();
         self.failed.clear();
         self.wanted.clear();
         self.epoch += 1;
-        self.images.drain().map(|(_, t)| t).collect()
+        self.images.clear();
     }
 
     pub fn blur(&self) -> Option<u32> {
         self.blur
     }
 
-    /// Shows them blurred to `blur` from now on, or as they are. Returns those
-    /// let go.
+    /// Shows them blurred to `blur` from now on, or as they are.
     ///
     /// With the blur turned on none of the sharp ones may stay on screen. From
     /// one strength to another they stay until the new ones come.
-    pub fn set_blur(&mut self, blur: Option<u32>) -> Vec<T> {
+    pub fn set_blur(&mut self, blur: Option<u32>) {
         let before = std::mem::replace(&mut self.blur, blur);
         match (before, blur) {
-            _ if before == blur => Vec::new(),
+            _ if before == blur => {}
             (Some(_), Some(_)) => self.make_anew(),
             _ => self.clear(),
         }
@@ -192,14 +190,14 @@ impl<T> ThumbCache<T> {
     /// Moves thumbnails to new entry indices after the file list changed.
     ///
     /// `to` maps an old index to its new one, or None when the file is gone or
-    /// changed. Those thumbnails are returned for freeing.
-    pub fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> Vec<T> {
-        let mut gone = Vec::new();
+    /// changed. Returns how many of those were let go.
+    pub fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> usize {
+        let mut gone = 0;
         let mut images = HashMap::with_capacity(self.images.len());
         for (i, t) in self.images.drain() {
             match to(i) {
                 Some(k) => _ = images.insert(k, t),
-                None => gone.push(t),
+                None => gone += 1,
             }
         }
         self.images = images;
@@ -213,25 +211,23 @@ impl<T> ThumbCache<T> {
         gone
     }
 
-    /// Switches to thumbnails of `side` pixels. Returns those let go.
+    /// Switches to thumbnails of `side` pixels.
     ///
     /// The tiles on screen keep their old thumbnails until the new ones replace
     /// them, so resizing tiles never flashes empty ones. The rest are let go.
-    pub fn set_side(&mut self, side: u32) -> Vec<T> {
-        if self.side == side {
-            return Vec::new();
+    pub fn set_side(&mut self, side: u32) {
+        if self.side != side {
+            self.side = side;
+            self.make_anew();
         }
-        self.side = side;
-        self.make_anew()
     }
 
-    fn make_anew(&mut self) -> Vec<T> {
+    fn make_anew(&mut self) {
         let keep: HashMap<EntryIx, T> = self.images.extract_if(|i, _| self.visible.contains(i)).collect();
-        let gone = self.clear();
+        self.clear();
         self.stale = keep.keys().copied().collect();
         self.order = keep.keys().copied().collect();
         self.images = keep;
-        gone
     }
 
     /// What this frame asks the workers for.
@@ -263,32 +259,26 @@ impl<T> ThumbCache<T> {
     }
 
     /// Takes a finished thumbnail, or `None` when the file could not be read.
-    /// Returns whether it was used, and the image it took the place of.
+    /// Returns whether it was used.
     ///
     /// Call `evict` after the last of those that came together.
-    pub fn take(&mut self, i: EntryIx, side: u32, epoch: u64, image: Option<T>) -> (bool, Option<T>) {
+    pub fn take(&mut self, i: EntryIx, side: u32, epoch: u64, image: Option<T>) -> bool {
         if epoch != self.epoch || side != self.side || self.images.contains_key(&i) && !self.stale.contains(&i) {
-            return (false, None);
+            return false;
         }
         self.pending = self.pending.saturating_sub(1);
         self.results += 1;
         let replaced = self.stale.remove(&i);
         let Some(image) = image else {
             self.failed.insert(i);
-            return (true, self.images.remove(&i));
+            self.images.remove(&i);
+            return true;
         };
-        let old = self.images.insert(i, image);
+        self.images.insert(i, image);
         if !replaced {
             self.order.push_back(i);
         }
-        (true, old)
-    }
-
-    /// `take` for one alone, and the images let go.
-    #[cfg(test)]
-    fn finish(&mut self, i: EntryIx, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
-        let (used, old) = self.take(i, side, epoch, image);
-        (used, old.into_iter().chain(self.evict()).collect())
+        true
     }
 
     /// How many thumbnails of the current size fit the memory budget.
@@ -305,9 +295,8 @@ impl<T> ThumbCache<T> {
     /// Drops the oldest thumbnails once over budget, but none on screen, and
     /// none that the frame asked for ahead. Going back up a long list, the
     /// rows about to show were the oldest, and went first.
-    pub fn evict(&mut self) -> Vec<T> {
+    pub fn evict(&mut self) {
         let max = self.capacity();
-        let mut out = Vec::new();
         let mut guard = self.order.len();
         while self.images.len() > max && guard > 0 {
             guard -= 1;
@@ -316,9 +305,8 @@ impl<T> ThumbCache<T> {
                 self.order.push_back(i);
                 continue;
             }
-            out.extend(self.images.remove(&i));
+            self.images.remove(&i);
         }
-        out
     }
 }
 
@@ -331,6 +319,28 @@ mod tests {
 
     fn entries(n: usize) -> Entries {
         Entries::new((0..n).map(|i| entry(i as i64, &format!("/x/{i}.jpg"), Kind::Image, 1, 1)).collect())
+    }
+
+    impl<T: Copy + Ord> ThumbCache<T> {
+        /// What `change` returns, and the images it let go of.
+        fn let_go<R>(&mut self, new: Option<T>, change: impl FnOnce(&mut Self) -> R) -> (R, Vec<T>) {
+            let mut gone: Vec<T> = self.images.values().copied().chain(new).collect();
+            let result = change(self);
+            gone.retain(|image| !self.images.values().any(|kept| kept == image));
+            gone.sort_unstable();
+            (result, gone)
+        }
+
+        /// `take` for one alone, and the images let go. One not used is not counted among them.
+        fn finish(&mut self, i: EntryIx, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
+            let (used, mut gone) = self.let_go(image, |c| {
+                let used = c.take(i, side, epoch, image);
+                c.evict();
+                used
+            });
+            gone.retain(|gone| used || Some(*gone) != image);
+            (used, gone)
+        }
     }
 
     fn make_jobs<T>(c: &mut ThumbCache<T>, e: &Entries) -> Vec<Job> {
@@ -386,7 +396,7 @@ mod tests {
         let mut c: ThumbCache<u32> = ThumbCache::new();
         c.saw(nr(0));
         let job = make_jobs(&mut c, &entries(1)).remove(0);
-        assert!(c.set_side(512).is_empty());
+        assert!(c.let_go(None, |c| c.set_side(512)).1.is_empty());
         assert_eq!(c.finish(nr(0), job.side, job.epoch, Some(1)), (false, vec![]));
         let job = {
             c.saw(nr(0));
@@ -396,9 +406,9 @@ mod tests {
         assert!(c.finish(nr(0), job.side, job.epoch, Some(1)).0);
         // A second result for the same tile is ignored.
         assert!(!c.finish(nr(0), job.side, job.epoch, Some(2)).0);
-        assert_eq!(c.clear(), vec![1]);
+        assert_eq!(c.let_go(None, ThumbCache::clear).1, vec![1]);
         assert!(!c.finish(nr(0), job.side, job.epoch, Some(3)).0);
-        assert!(c.set_side(512).is_empty(), "same size: nothing to drop");
+        assert!(c.let_go(None, |c| c.set_side(512)).1.is_empty(), "same size: nothing to drop");
     }
 
     #[test]
@@ -413,7 +423,7 @@ mod tests {
         // Only tile 0 is on screen when the size changes.
         c.begin_frame();
         c.saw(nr(0));
-        assert_eq!(c.set_side(768), vec![1], "off screen: let go");
+        assert_eq!(c.let_go(None, |c| c.set_side(768)).1, vec![1], "off screen: let go");
         assert_eq!(c.get(nr(0)), Some(&0), "on screen: kept meanwhile");
         c.begin_frame();
         c.saw(nr(0));
@@ -438,8 +448,8 @@ mod tests {
         c.finish(nr(1), jobs[1].side, jobs[1].epoch, Some(11));
         c.finish(nr(2), jobs[2].side, jobs[2].epoch, None);
         // A file was added in front: everything moves up one; 1 changed.
-        let gone = c.remap(|i| if i == 1 { None } else { Some(i + 1) });
-        assert_eq!(gone, vec![11]);
+        let gone = c.let_go(None, |c| c.remap(|i| if i == 1 { None } else { Some(i + 1) }));
+        assert_eq!(gone, (1, vec![11]));
         assert_eq!((c.get(nr(1)), c.get(nr(0)), c.get(nr(2))), (Some(&10), None, None));
         assert!(c.failed(nr(3)) && !c.failed(nr(2)));
         // Results started before the change are dropped.

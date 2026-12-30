@@ -10,7 +10,7 @@ use super::work::run_for;
 use crate::app::{Base, Rosier, controls_idle};
 use crate::i18n;
 use crate::jobs;
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::to_render_image;
 use crate::viewer::jobs_on_a_pane::Film;
 
 /// How long after a slider is let go a move still counts as part of its
@@ -529,10 +529,8 @@ impl Film<'_> {
             move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
                 p.play_mut().seek_preview_mut().making.end();
-                if let Some(image) = grabbed.ok().and_then(to_render_image)
-                    && let Some((_, old)) = p.play_mut().seek_preview_mut().image.replace((key, image))
-                {
-                    drop_images(vec![old], cx);
+                if let Some(image) = grabbed.ok().and_then(to_render_image) {
+                    p.play_mut().seek_preview_mut().image = Some((key, image));
                 }
                 // A paused video draws nothing new by itself.
                 cx.notify();

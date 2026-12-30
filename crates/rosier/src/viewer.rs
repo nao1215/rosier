@@ -53,10 +53,6 @@ pub(crate) use playing::Asked;
 pub(crate) use recent::{Fan, RecentRow};
 pub(crate) use split::Lent;
 
-use std::sync::Arc;
-
-use gpui::RenderImage;
-
 use crate::library::Replaced;
 use crate::pane::Pane;
 use crate::queue::Rng;
@@ -135,7 +131,7 @@ impl Viewer {
 
     /// Points the panes set aside at the same files after the library was replaced, and lets go of
     /// the pictures of books written over.
-    pub(crate) fn follow(&mut self, to: &Replaced, raw_with_jpeg: bool) -> Vec<Arc<RenderImage>> {
+    pub(crate) fn follow(&mut self, to: &Replaced, raw_with_jpeg: bool) {
         let Self {
             panes,
             early,
@@ -160,6 +156,6 @@ impl Viewer {
         // What was decoded early is known by its file.
         let _ = early;
         panes.follow(to, raw_with_jpeg);
-        books.follow(to)
+        books.follow(to);
     }
 }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::pip;
+use crate::render_images::Drawable;
 use crate::viewer::Viewer;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -137,7 +138,7 @@ impl crate::viewer::books::Books {
         self.split_wide
     }
 
-    pub(crate) fn thumbs(&self) -> &HashMap<PathBuf, Option<Arc<RenderImage>>> {
+    pub(crate) fn thumbs(&self) -> &HashMap<PathBuf, Option<Drawable>> {
         &self.thumbs
     }
 

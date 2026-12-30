@@ -459,17 +459,15 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// Picks or opens the tile that was clicked.
+    /// Picks the tile that was clicked, or plays it in the pane being picked for, or else in the
+    /// focused one.
     fn tile_clicked(&mut self, file: &Path, m: gpui::Modifiers, cx: &mut Context<Self>) {
-        if self.browser.tiles.pick_tile(&self.base.lib, file, m) { cx.notify() } else { self.open_tile(file, cx) }
-    }
-
-    /// Plays `file` in the pane being picked for, or else in the focused pane.
-    fn open_tile(&mut self, file: &Path, cx: &mut Context<Self>) {
-        let Some(i) = self.base.lib.find(file) else { return };
-        self.browser.tiles.choose(i);
-        self.browser.sidebar.give_keys_back();
-        self.open(i, cx);
+        if !self.browser.tiles.pick_tile(&self.base.lib, file, m) {
+            let Some(i) = self.base.lib.find(file) else { return };
+            self.browser.tiles.choose(i);
+            self.browser.sidebar.give_keys_back();
+            self.open(i, cx);
+        }
         cx.notify();
     }
 }

@@ -180,7 +180,7 @@ impl crate::boards::Boards {
         self.desk.board.drag_dropped();
         self.flush(base, cx);
         self.drop_board_pictures(cx);
-        self.gallery.drop_tiny(cx);
+        self.gallery.drop_tiny();
     }
 
     /// Takes the board from beside the library. What is on it stays.

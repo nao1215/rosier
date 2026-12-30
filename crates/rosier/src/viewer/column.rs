@@ -12,7 +12,7 @@ use super::cannot_open;
 use super::work::run_for;
 use crate::app::{Base, Rosier};
 use crate::pane::{Pane, StripPage, strip_base, strip_max};
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::to_render_image;
 use crate::viewer::jobs_on_a_pane::Strip;
 use rosier_media::glass;
 use rosier_media::media::{Entry, Kind};
@@ -28,10 +28,10 @@ impl Viewer {
     /// puts the first of `want` under the glass controls.
     fn trim_strip(&mut self, settings: &Settings, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Rosier>) {
         let p = &mut self.panes[ix];
-        p.leave_pages(|s| want.iter().all(|(e, _)| e.path != s.path), cx);
+        p.reading_mut().column_mut().pages.retain(|s| want.iter().any(|(e, _)| e.path == s.path));
         // Scrolling within the top page reuses the uploaded backdrop; only a
         // different frame needs expansion.
-        let glass_changed = want.first().is_some_and(|(e, _)| p.put_up_page(&e.path, cx));
+        let glass_changed = want.first().is_some_and(|(e, _)| p.put_up_page(&e.path));
         if glass_changed {
             self.refresh_glass(settings, ix, cx);
         }
@@ -108,7 +108,6 @@ impl Strip<'_> {
             move |this, ix, page, cx| {
                 // Turned while it was read, it is read again as it is now.
                 if turn != rosier_media::turn::of(&read.path) {
-                    drop_images(page.into_iter().map(|page| page.image).collect(), cx);
                     this.viewer.panes[ix].reading_mut().column_mut().loading.retain(|q| *q != read.path);
                     this.viewer.strip_of(&mut this.base, ix).fill(cx);
                     return;
@@ -233,7 +232,6 @@ impl Strip<'_> {
         self.pane().reading_mut().column_mut().loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.base.lib.rewritten(read) {
-            drop_images(page.into_iter().map(|page| page.image).collect(), cx);
             self.fill(cx);
             return;
         }
@@ -252,10 +250,9 @@ impl Strip<'_> {
         let end = p.at_end_since();
         p.reading_mut().column_mut().aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
         if !self.viewer.panes.in_column(&self.base.lib, self.ix) {
-            drop_images(vec![page.image], cx);
             return;
         }
-        self.pane().take_page(page, cx);
+        self.pane().reading_mut().column_mut().take_page(page);
         match end {
             Some(private) => self.go_to_end(private, cx),
             // Shorter than was thought, it may leave the column past its end.

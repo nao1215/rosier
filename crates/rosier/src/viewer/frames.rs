@@ -20,19 +20,9 @@ impl crate::viewer::panes::Panes {
     /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Rosier>) {
         let Some(ix) = self.pane_of(generation) else { return };
-        let pane = &mut self.list[ix];
-        if !pane.screen.next_frame.may_show() {
-            return;
+        if self.list[ix].put_waiting_up() {
+            cx.notify();
         }
-        let Some((came_for, image)) = pane.screen_mut().next_frame_mut().take() else { return };
-        // A waiting frame was never drawn, so the renderer holds nothing
-        // of it: dropped here, not queued like an uploaded image.
-        if came_for != generation {
-            return;
-        }
-        pane.screen_mut().swap_frame(image, cx);
-        pane.screen_mut().next_frame_mut().shown();
-        cx.notify();
     }
 }
 
@@ -111,27 +101,12 @@ impl Film<'_> {
             self.viewer.sight_of(self.base, self.ix).apply_sphere(cx);
             return;
         }
-        let image = to_render_image(image);
-        // The frame before not drawn yet (no window drawing these
-        // panes): this one waits for it, in place of any that
-        // waited before. The first frame of an item always comes in.
-        // The frame it replaces was never drawn: dropped at once. Put
-        // in the release queue it was held 5 s, and a minimized
-        // player at 30 frames a second held about 1 GiB at 1080p.
-        if pane.screen.shown_gen == pane.generation && pane.screen.frame.is_some() && !pane.screen.next_frame.may_show()
-        {
-            if let Some(image) = image {
-                pane.frame_waits(image);
-            }
+        let Some(image) = to_render_image(image) else { return };
+        if !pane.take_frame(image) {
             return;
         }
-        if let Some(image) = image {
-            pane.screen_mut().swap_frame(image, cx);
-            pane.screen_mut().next_frame_mut().shown();
-            pane.frame_arrived();
-            #[cfg(feature = "devtools")]
-            crate::optrace::video_received(pane, epoch);
-        }
+        #[cfg(feature = "devtools")]
+        crate::optrace::video_received(pane, epoch);
         if let Some(strip) = strip {
             pane.screen_mut().take_strip(strip);
             self.viewer.refresh_glass(&self.base.settings, self.ix, cx);

@@ -1,11 +1,8 @@
 //! What the viewer has a pane take in or let go of, a field or two at a time.
 
-use std::sync::Arc;
-
-use gpui::RenderImage;
-
 use super::Pane;
 use crate::entries::EntryIx;
+use crate::render_images::Drawable;
 
 impl Pane {
     /// Takes the note down unless it came up over the item there now.
@@ -40,9 +37,37 @@ impl Pane {
         self.state.around.view.keep_in(cover, w, h);
     }
 
-    /// Has `image` wait for the frame before it to be drawn.
-    pub fn frame_waits(&mut self, image: Arc<RenderImage>) {
-        self.state.screen.s.next_frame.wait(self.state.generation, image);
+    /// Puts the next frame of the video up, or has it wait while the one before was not drawn yet
+    /// (no window drawing this pane). The first frame of an item always goes up. Returns whether
+    /// it did.
+    ///
+    /// Handed to the renderer one after the other, the frames of a minimized player were held for
+    /// 5 s each, which came to about 1 GiB at 30 frames a second in 1080p.
+    pub fn take_frame(&mut self, image: Drawable) -> bool {
+        let (generation, screen) = (self.state.generation, &mut self.state.screen.s);
+        if screen.shown_gen == generation && screen.frame.is_some() && !screen.next_frame.may_show() {
+            screen.next_frame.wait(generation, image);
+            return false;
+        }
+        screen.frame = Some(image);
+        screen.next_frame.shown();
+        self.frame_arrived();
+        true
+    }
+
+    /// Puts the frame up that waited, once the one before was drawn. Returns whether it did. One
+    /// of another item is let go.
+    pub fn put_waiting_up(&mut self) -> bool {
+        let screen = &mut self.state.screen.s;
+        if !screen.next_frame.may_show() {
+            return false;
+        }
+        let Some((_, image)) = screen.next_frame.take().filter(|(of, _)| *of == self.state.generation) else {
+            return false;
+        };
+        screen.frame = Some(image);
+        screen.next_frame.shown();
+        true
     }
 
     /// Whether the item is `i`, or its book.

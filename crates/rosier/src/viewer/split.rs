@@ -150,10 +150,10 @@ impl SetAside {
 
 impl Panes {
     /// Goes down to `n` panes. The others are set aside.
-    fn shrink(&mut self, base: &mut Base, n: usize, cx: &mut Context<Rosier>) {
+    fn shrink(&mut self, base: &mut Base, n: usize) {
         for p in self.list.split_off(n.min(self.list.len())) {
             let place = p.place;
-            self.put_aside(base, p, place, cx);
+            self.put_aside(base, p, place);
         }
     }
 
@@ -190,22 +190,22 @@ impl Panes {
     }
 
     /// Sets all of them aside for pictures of the board, with an empty one in their place.
-    fn lend(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> Lent {
+    fn lend(&mut self, base: &mut Base) -> Lent {
         self.set_aside = std::mem::take(&mut self.set_aside).into_iter().map(|(k, a)| (k + LENT, a)).collect();
         let mut panes = Vec::new();
         for p in std::mem::take(&mut self.list) {
             let place = p.place;
             panes.push((place, p.preferences()));
-            self.put_aside(base, p, place + LENT, cx);
+            self.put_aside(base, p, place + LENT);
         }
         self.list = vec![Pane::at_place(0)];
         Lent { panes, side: self.split_side, focused: self.focused, chosen: self.split_chosen }
     }
 
     /// Lets go of the pictures of the board, with an empty pane in their place.
-    fn empty_lent(&mut self, cx: &mut Context<Rosier>) {
+    fn empty_lent(&mut self) {
         for mut p in std::mem::take(&mut self.list) {
-            p.drop_every_image(cx);
+            p.drop_every_image();
         }
         self.set_aside.retain(|k, _| *k >= LENT);
         self.list = vec![Pane::at_place(0)];
@@ -230,8 +230,8 @@ impl Panes {
     }
 
     /// Closes pane `p` and keeps it as number `key` of those set aside.
-    fn put_aside(&mut self, base: &mut Base, mut p: Pane, key: usize, cx: &mut Context<Rosier>) {
-        p.drop_every_image(cx);
+    fn put_aside(&mut self, base: &mut Base, mut p: Pane, key: usize) {
+        p.drop_every_image();
         // Sought in private mode, it stands where nobody is to know, also after
         // the mode.
         let private = base.saver.private() && p.play.video.is_some();
@@ -272,7 +272,7 @@ impl Rosier {
             // `save_video_places`).
             self.viewer.panes.note_video_places(&mut self.base);
         }
-        self.viewer.panes.shrink(&mut self.base, n, cx);
+        self.viewer.panes.shrink(&mut self.base, n);
         if self.viewer.panes.len() < n {
             self.more_panes(n);
         }
@@ -298,7 +298,7 @@ impl Rosier {
             self.viewer.panes.note_video_places(&mut self.base);
         }
         self.base.ingest.forget_given();
-        let lent = self.viewer.panes.lend(&mut self.base, cx);
+        let lent = self.viewer.panes.lend(&mut self.base);
         self.viewer.set_focus(&mut self.base, 0);
         lent
     }
@@ -309,7 +309,7 @@ impl Rosier {
         self.forget_over_panes();
         self.viewer.stop_picking();
         self.base.ingest.forget_given();
-        self.viewer.panes.empty_lent(cx);
+        self.viewer.panes.empty_lent();
         self.viewer.set_focus(&mut self.base, 0);
     }
 

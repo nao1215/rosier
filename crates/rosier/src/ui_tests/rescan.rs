@@ -382,7 +382,7 @@ fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext)
         )
     });
     h.update(|r, cx| {
-        r.viewer.panes[0].clear_ready(cx);
+        r.viewer.panes[0].ahead_mut().clear();
         r.viewer.panes[0].state_mut().screen.decoded_long = u32::MAX;
         remove_from_library(r, &removed, cx);
     });
@@ -452,9 +452,10 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
 #[gpui::test]
 fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
-    let images = h.update(|r, cx| {
+    let ids = h.update(|r, cx| {
         r.set_split(2, cx);
         let images: Vec<_> = (0..9).map(|i| ready_color(0, i).image).collect();
+        let ids: Vec<_> = images.iter().map(|image| image.id).collect();
         let p = &mut r.viewer.panes[1];
         p.state_mut().screen.frame = Some(images[0].clone());
         p.state_mut().screen.glass = Some(images[1].clone());
@@ -476,13 +477,15 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
             .book_ready
             .push(((vec![], false, 1280, false), crate::pane::Ready { image: images[8].clone(), ..ready_color(0, 0) }));
         p.state_mut().ahead.ready.push(crate::pane::Ready { image: images[0].clone(), ..ready_color(1, 0) });
+        // The pane holds the last of each.
+        drop(images);
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
         r.set_split(1, cx);
-        images
+        ids
     });
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
-        for image in images {
-            assert_eq!(v.iter().filter(|&&id| id == image.id).count(), 1);
+        for of in ids {
+            assert_eq!(v.iter().filter(|&&id| id == of).count(), 1);
         }
     });
 }

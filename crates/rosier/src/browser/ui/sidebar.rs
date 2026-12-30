@@ -13,7 +13,7 @@ use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
-use crate::library::{Library, Scope, SideFolder};
+use crate::library::{Library, Scope};
 use crate::shell::FolderMenu;
 use crate::theme;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
@@ -285,7 +285,7 @@ impl crate::browser::sidebar::Sidebar {
                 let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
                 let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
                     this.browser.sidebar.scroll_to_cursor(&this.base.lib, si, &folders, (bounds.top(), step), cx);
-                    (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
+                    (first..end).filter_map(|k| Some((k, this.folder_row(si, folders[k], cx)?))).collect()
                 });
                 let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
                 for (k, row) in &mut rows {
@@ -568,16 +568,10 @@ impl Rosier {
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(path.clone()), cx)))
     }
 
-    fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The row of the `fi`th folder under library folder `si`.
+    fn folder_row(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         let f = self.base.lib.side_folders().get(si)?.get(fi)?;
         let cursor = matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if *d == f.path);
-        let row = self.folder_row(si, fi, f, cx).when(cursor, |d| d.border_color(theme::accent()));
-        // A margin of its own would be left out.
-        Some(div().size_full().child(row).into_any_element())
-    }
-
-    /// The row of the folder `f`, the `fi`th under library folder `si`.
-    fn folder_row(&self, si: usize, fi: usize, f: &SideFolder, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = f.path.clone();
         let hide_path = p.clone();
         let deepest = theme::tree_indent_max(self.browser.sidebar.shown_width);
@@ -585,7 +579,7 @@ impl Rosier {
         // A line down from each open folder above, under its arrow, as in VS
         // Code.
         let guides: Vec<f32> = (1..f.depth).map(theme::tree_indent).filter(|&x| x < indent).collect();
-        SideRow {
+        let row = SideRow {
             id: format!("side-f-{si}-{fi}").into(),
             icon: Icon::Folder,
             name: f.name.clone(),
@@ -597,7 +591,7 @@ impl Rosier {
                     .as_ref()
                     .map_or_else(|| f.count.of(self.browser.listing.kind), |n| n.folder(&f.path)),
             ),
-            active: self.browser.listing.scope == Scope::Folder(p.clone()),
+            active: matches!(&self.browser.listing.scope, Scope::Folder(d) if *d == f.path),
             indent,
             group: Some("side-sub"),
             path: Some(rosier_media::media::shown(&f.path)),
@@ -629,6 +623,9 @@ impl Rosier {
                 })),
         )
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
+        .when(cursor, |d| d.border_color(theme::accent()));
+        // A margin of its own would be left out.
+        Some(div().size_full().child(row).into_any_element())
     }
 
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {

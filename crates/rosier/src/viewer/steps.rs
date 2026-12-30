@@ -63,7 +63,7 @@ impl Stepper<'_> {
         let turn = rosier_media::turn::of(&entry.path);
         let gate = self.base.gate("prefetch");
         let work = gate.hold(async move { decode_ready(&read, long) });
-        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, cx| {
+        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
             if let Ok(mut r) = res
                     && !this.base.settings.save_memory
                     && rosier_media::turn::of(&entry.path) == turn
@@ -72,7 +72,7 @@ impl Stepper<'_> {
                     && let Some(next) = this.base.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))
             {
                 r.entry = Some(next);
-                this.viewer.panes[ix].keep(r, cx);
+                this.viewer.panes[ix].ahead_mut().keep(r);
             }
         });
     }

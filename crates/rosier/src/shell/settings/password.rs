@@ -2,11 +2,10 @@
 //! and turn off its password.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, ObjectFit, RenderImage, SharedString, Stateful,
-    Window, div, img, prelude::*, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, ObjectFit, SharedString, Stateful, Window, div, img,
+    prelude::*, px,
 };
 
 use super::super::{Lock, Shell};
@@ -18,7 +17,7 @@ use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::lock::{self, Password};
 use crate::prefs::{Background, Settings};
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified, modal_backdrop, round_button};
 use crate::ui_secret::{SecretEvent, SecretInput};
@@ -33,7 +32,7 @@ const PREVIEW_MIN_W: f32 = 78.0;
 const PREVIEW_LONG: u32 = 240;
 
 /// The pictures to pick from, small. None is the user's own.
-type Previews = Vec<(Option<Background>, Arc<RenderImage>)>;
+type Previews = Vec<(Option<Background>, Drawable)>;
 
 /// What of the lock the Privacy page shows.
 #[derive(Default)]
@@ -112,19 +111,17 @@ impl Change {
 
 impl LockPage {
     /// Frees the pictures it shows.
-    pub(super) fn leave(&mut self, cx: &mut Context<Rosier>) {
-        let page = std::mem::take(self);
-        drop_images(page.previews.into_iter().map(|(_, p)| p).collect(), cx);
+    pub(super) fn leave(&mut self) {
+        *self = Self::default();
     }
 
-    fn drop_own_preview(&mut self, cx: &mut Context<Rosier>) {
-        let gone = self.previews.extract_if(.., |(b, _)| b.is_none()).map(|(_, p)| p).collect();
-        drop_images(gone, cx);
+    fn drop_own_preview(&mut self) {
+        self.previews.retain(|(b, _)| b.is_some());
     }
 
     /// Takes the user's picture off the page.
-    pub(in crate::shell) fn forget_own(&mut self, cx: &mut Context<Rosier>) {
-        self.drop_own_preview(cx);
+    pub(in crate::shell) fn forget_own(&mut self) {
+        self.drop_own_preview();
         self.own = false;
     }
 
@@ -147,7 +144,7 @@ impl LockPage {
             let Some(window) = this.shell.settings_window.as_mut() else { return };
             if window.page == super::Page::Privacy && this.shell.lock.pick() == pick {
                 let page = &mut window.lock;
-                page.drop_own_preview(cx);
+                page.drop_own_preview();
                 page.previews.extend(read.map(|p| (None, p)));
                 page.loading = false;
                 cx.notify();

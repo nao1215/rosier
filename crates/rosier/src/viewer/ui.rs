@@ -213,7 +213,7 @@ impl Rosier {
         // gone from under the pointer (a video shown, the pane too small)
         // never hears the pointer leave: it is let go here.
         if self.viewer.panes[tix].reading.book.is_none() {
-            self.base.pictures.forget_page_thumbs(cx);
+            self.base.pictures.forget_page_thumbs();
         }
         // The menu of one of its pages goes with it, as with the chosen pane.
         let gone = strip.is_none();

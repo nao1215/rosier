@@ -1,13 +1,12 @@
 //! Small pictures of the pages of the book on screen, for its filmstrip.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use crate::app::Rosier;
 use crate::jobs;
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use rosier_media::media::Entry;
 
 /// Pages decoded at once. Turning a page reads the same archive, and must
@@ -26,7 +25,7 @@ pub(crate) struct PageThumbs {
     of: Option<(Entry, u32)>,
     /// The pictures by page. None for a page that has none, being broken or too
     /// slow to read.
-    images: HashMap<Page, Option<Arc<RenderImage>>>,
+    images: HashMap<Page, Option<Drawable>>,
     /// The pages in `images`, the oldest first.
     order: VecDeque<Page>,
     /// The pages in the strip, whose pictures are never let go.
@@ -42,7 +41,7 @@ pub(crate) struct PageThumbs {
 }
 
 impl PageThumbs {
-    pub(crate) fn get(&self, book: &Entry, name: &str) -> Option<&Arc<RenderImage>> {
+    pub(crate) fn get(&self, book: &Entry, name: &str) -> Option<&Drawable> {
         self.images.get(&page_of(book, name))?.as_ref()
     }
 
@@ -79,29 +78,27 @@ impl PageThumbs {
         epoch == self.epoch && self.making.remove(page)
     }
 
-    /// Keeps the picture made for `page`. Returns the pictures let go to make
-    /// room for it.
-    fn keep(&mut self, page: Page, image: Option<Arc<RenderImage>>) -> Vec<Arc<RenderImage>> {
+    /// Keeps the picture made for `page`, and lets the oldest go to make room for it.
+    fn keep(&mut self, page: Page, image: Option<Drawable>) {
         self.images.insert(page.clone(), image);
         self.order.push_back(page);
-        let mut gone = Vec::new();
         while self.order.len() > KEPT.max(self.shown.len()) {
             let Some(at) = self.order.iter().position(|p| !self.shown.contains(p)) else { break };
-            let old = self.order.remove(at).and_then(|p| self.images.remove(&p));
-            gone.extend(old.flatten());
+            if let Some(page) = self.order.remove(at) {
+                self.images.remove(&page);
+            }
         }
-        gone
     }
 
-    /// Forgets the book. Returns its pictures.
-    fn clear(&mut self) -> Vec<Arc<RenderImage>> {
+    /// Forgets the book and its pictures.
+    fn clear(&mut self) {
         self.of = None;
         self.epoch += 1;
         self.order.clear();
         self.shown.clear();
         self.wanted.clear();
         self.making.clear();
-        self.images.drain().filter_map(|(_, image)| image).collect()
+        self.images.clear();
     }
 }
 
@@ -124,8 +121,8 @@ fn make(book: &Entry, name: &str, long: u32) -> Option<rosier_media::pixels::Bgr
 
 impl crate::pictures::Pictures {
     /// Lets the pictures go, as another book is on screen, or none.
-    pub(crate) fn forget_page_thumbs(&mut self, cx: &mut Context<Rosier>) {
-        drop_images(self.page_thumbs.clear(), cx);
+    pub(crate) fn forget_page_thumbs(&mut self) {
+        self.page_thumbs.clear();
     }
 }
 
@@ -139,7 +136,7 @@ impl crate::pictures::Pictures {
                 && (&e.path, e.size, e.mtime, e.mtime_ns) == (&book.path, book.size, book.mtime, book.mtime_ns)
         };
         if !self.page_thumbs.of.as_ref().is_some_and(same) {
-            self.forget_page_thumbs(cx);
+            self.forget_page_thumbs();
             self.page_thumbs.of = Some((book.clone(), long));
         }
         let t = &mut self.page_thumbs;
@@ -165,8 +162,7 @@ impl crate::pictures::Pictures {
                         if !this.base.pictures.page_thumbs.arrived(epoch, &page) {
                             return;
                         }
-                        let gone = this.base.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
-                        drop_images(gone, cx);
+                        this.base.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
                         cx.notify();
                     });
                 }

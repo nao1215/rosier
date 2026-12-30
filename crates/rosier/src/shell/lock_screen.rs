@@ -5,12 +5,11 @@
 //! a press, a drop or a key.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, DispatchPhase, Entity, KeyDownEvent, MouseButton, ObjectFit,
-    RenderImage, WeakEntity, Window, div, img, prelude::*, px,
+    AnyElement, App, AppContext as _, Context, DispatchPhase, Entity, KeyDownEvent, MouseButton, ObjectFit, WeakEntity,
+    Window, div, img, prelude::*, px,
 };
 
 use crate::app::{Base, Rosier, Screen, now_secs};
@@ -18,7 +17,7 @@ use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
 use crate::lock::{self, Password};
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{icon, identified};
 use crate::ui_secret::{SecretEvent, SecretInput};
@@ -42,7 +41,7 @@ pub(crate) struct Lock {
 
 /// The lock screen while it is there.
 pub(crate) struct Locked {
-    picture: Option<Arc<RenderImage>>,
+    picture: Option<Drawable>,
     /// The box for the password is open.
     pub(crate) ask: Option<Ask>,
     /// The line about Q shows.
@@ -297,7 +296,7 @@ impl Lock {
     }
 }
 
-fn picture(base: &Base) -> Option<Arc<RenderImage>> {
+fn picture(base: &Base) -> Option<Drawable> {
     let s = &base.settings;
     lock::screen(base.saver.db_path(), s.own_background, s.background).and_then(to_render_image)
 }
@@ -340,10 +339,9 @@ impl Lock {
     }
 
     /// Shows the picture chosen now, if the window is locked.
-    fn show_picture_anew(&mut self, base: &Base, cx: &mut Context<Rosier>) {
+    fn show_picture_anew(&mut self, base: &Base) {
         if let Some(screen) = &mut self.screen {
-            let before = std::mem::replace(&mut screen.picture, picture(base));
-            drop_images(before.into_iter().collect(), cx);
+            screen.picture = picture(base);
         }
     }
 }
@@ -354,10 +352,10 @@ impl super::Shell {
         lock::forget_picture(base.saver.db_path());
         let shown = std::mem::take(&mut base.settings.own_background);
         if let Some(page) = self.lock_page_mut() {
-            page.forget_own(cx);
+            page.forget_own();
         }
         if shown {
-            self.lock.show_picture_anew(base, cx);
+            self.lock.show_picture_anew(base);
         }
         cx.notify();
     }
@@ -438,7 +436,6 @@ impl Rosier {
 
     fn unlock(&mut self, cx: &mut Context<Self>) {
         let Some(locked) = self.shell.lock.screen.take() else { return };
-        drop_images(locked.picture.into_iter().collect(), cx);
         self.viewer.count_slides_anew(&mut self.base);
         self.base.window.give_keys_back();
         if let Some(at) = locked.pip {

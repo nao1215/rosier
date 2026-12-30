@@ -1,9 +1,10 @@
 //! Videos and books on the board, which play and are turned where they lie.
 
-use super::*;
+use super::{Boards, Context, Screen, Shows, Source, jobs};
 use crate::app::{Base, Rosier};
 use crate::library::Library;
 use crate::prefs::Settings;
+use crate::render_images::Drawable;
 
 /// The videos that play on the board.
 #[derive(Default)]
@@ -21,7 +22,7 @@ pub(crate) struct Play {
     pub(crate) number: u64,
     pub(crate) source: Source,
     pub(crate) video: Option<rosier_media::video::Video>,
-    pub(crate) frame: Option<Arc<RenderImage>>,
+    pub(crate) frame: Option<Drawable>,
     pub(crate) paused: bool,
     pub(crate) muted: bool,
     /// The turn of the frame (see `Picture`).
@@ -65,18 +66,12 @@ impl crate::boards::plays::BoardPlays {
     }
 
     pub(crate) fn end(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Rosier>) {
-        let mut images = Vec::new();
-        self.all.retain_mut(|p| {
-            let ends = ends(p);
-            if ends {
-                images.extend(p.frame.take());
-            }
-            !ends
-        });
-        if !images.is_empty() {
+        let shown = |all: &[Play]| all.iter().filter(|p| p.frame.is_some()).count();
+        let had = shown(&self.all);
+        self.all.retain(|p| !ends(p));
+        if shown(&self.all) != had {
             cx.notify();
         }
-        drop_images(images, cx);
     }
 }
 
@@ -161,7 +156,7 @@ impl crate::boards::Boards {
                         Some(image) => {
                             if let Some(image) = image {
                                 this.boards.plays.all[at].turn = turn;
-                                crate::render_images::swap_image(&mut this.boards.plays.all[at].frame, image, cx);
+                                this.boards.plays.all[at].frame = Some(image);
                             }
                             cx.notify();
                             true

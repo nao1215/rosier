@@ -5,16 +5,15 @@
 //! sharp and a PDF page is drawn anew instead of its pixels blown up.
 
 use crate::library::Library;
-use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use super::books::Books;
 use super::decode::decode_pages_zoomed;
 use crate::app::{Rosier, Screen};
 use crate::jobs;
 use crate::pane::{Making, Pane};
-use crate::render_images::{clear_image, swap_image, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use rosier_media::media::Entry;
 use rosier_media::pixels::Bgra;
 
@@ -55,7 +54,7 @@ pub(crate) struct Loupe {
     at: (f32, f32),
     /// What it last cut and where that goes in the pane. The box moves with
     /// it, so a slow cut never shows the wrong place.
-    pub(crate) shown: Option<(Arc<RenderImage>, Rect)>,
+    pub(crate) shown: Option<(Drawable, Rect)>,
     /// The pictures and pages under it, decoded for its size.
     sources: Vec<Source>,
     /// The one being decoded.
@@ -82,7 +81,7 @@ impl Default for Magnifier {
 impl Loupe {
     /// The long side of each picture read for it.
     pub(crate) fn source_sizes(&self) -> Vec<i32> {
-        let long = |i: &Arc<RenderImage>| i32::from(i.size(0).width).max(i32::from(i.size(0).height));
+        let long = |i: &Drawable| i32::from(i.size(0).width).max(i32::from(i.size(0).height));
         self.sources.iter().filter_map(|s| s.image.as_ref().map(long)).collect()
     }
 }
@@ -93,7 +92,7 @@ struct Source {
     /// The long side it was asked at.
     long: u32,
     /// None when it could not be read again, and what the pane drew is used.
-    image: Option<Arc<RenderImage>>,
+    image: Option<Drawable>,
     /// Whether it came no larger when asked at a larger size, so it is all the
     /// file has.
     whole: bool,
@@ -103,7 +102,7 @@ struct Source {
 /// it again.
 struct Part {
     rect: Rect,
-    drawn: Option<Arc<RenderImage>>,
+    drawn: Option<Drawable>,
     from: From,
 }
 
@@ -135,7 +134,7 @@ impl From {
         }
     }
 
-    fn read(&self, long: u32) -> anyhow::Result<Arc<RenderImage>> {
+    fn read(&self, long: u32) -> anyhow::Result<Drawable> {
         match self {
             From::File(e) => to_render_image(rosier_media::picture::decode_zoomed(e, long)?.image)
                 .ok_or_else(|| anyhow::anyhow!("cannot draw the picture")),
@@ -153,7 +152,7 @@ impl From {
 /// the pane it shows and its size in screen pixels.
 #[derive(Clone, PartialEq, Debug)]
 struct Wanted {
-    pieces: Vec<(usize, Rect)>,
+    pieces: Vec<(gpui::ImageId, Rect)>,
     area: Rect,
     size: (u32, u32),
 }
@@ -196,7 +195,7 @@ fn piece(rect: Rect, area: Rect, size: (u32, u32)) -> Option<([f32; 4], Pixels)>
 
 /// Draws what `area` holds of `pieces` into a picture of `size`. Outside
 /// them it is black, as the pane is.
-fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bgra {
+fn draw(pieces: &[(Drawable, Rect)], area: Rect, size: (u32, u32)) -> Bgra {
     let mut out =
         Bgra { width: size.0, height: size.1, pixels: [0, 0, 0, 255].repeat(size.0 as usize * size.1 as usize) };
     for (image, rect) in pieces {
@@ -265,8 +264,7 @@ impl Magnifier {
     }
 
     pub(crate) fn close(&mut self, cx: &mut Context<Rosier>) {
-        if let Some(loupe) = self.loupe.take() {
-            clear_image(loupe.shown.map(|s| s.0), cx);
+        if self.loupe.take().is_some() {
             // The controls stay away until the pointer moves on its own.
             cx.notify();
         }
@@ -351,8 +349,7 @@ impl Magnifier {
             // way is of the one before.
             if let Some(loupe) = self.loupe.as_mut() {
                 (loupe.cut_for, loupe.making) = (None, Making::default());
-                let shown = loupe.shown.take();
-                clear_image(shown.map(|s| s.0), cx);
+                loupe.shown = None;
                 cx.notify();
             }
             return;
@@ -406,7 +403,7 @@ impl Magnifier {
                 this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
             });
         }
-        let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (Arc::as_ptr(i) as usize, *r)).collect(), area, size };
+        let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (i.id, *r)).collect(), area, size };
         if loupe.cut_for.as_ref() == Some(&wanted) {
             return;
         }
@@ -418,14 +415,11 @@ impl Magnifier {
         jobs::run(cx, async move { to_render_image(draw(&pieces, area, size)) }, move |this, image, cx| {
             let Some(loupe) = this.viewer.magnifier.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted))
             else {
-                clear_image(image, cx);
                 return;
             };
             loupe.making.end();
             if let Some(image) = image {
-                let mut slot = loupe.shown.take().map(|s| s.0);
-                swap_image(&mut slot, image, cx);
-                loupe.shown = slot.map(|i| (i, b));
+                loupe.shown = Some((image, b));
             }
             if std::mem::take(&mut loupe.making.again) {
                 this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
@@ -568,7 +562,7 @@ mod tests {
             mtime: 1,
             mtime_ns: 0,
         };
-        let size = |i: Arc<RenderImage>| (i32::from(i.size(0).width), i32::from(i.size(0).height));
+        let size = |i: Drawable| (i32::from(i.size(0).width), i32::from(i.size(0).height));
         let half = From::File(Box::new(page(&format!("{}/0001.bmp", rosier_media::book::HALVES[0]))));
         assert_eq!(size(half.read(3000).unwrap()), (3000, 3000), "half of a page drawn 6000 long");
         let view = |second: &str| {

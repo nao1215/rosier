@@ -315,7 +315,7 @@ impl Marker<'_> {
         let p = &mut self.viewer.panes[ix];
         p.screen_mut().forget_shown();
         if p.items.is_empty() {
-            p.clear(cx);
+            p.clear();
         } else {
             self.viewer.opener_of(self.base, ix).load(cx);
         }

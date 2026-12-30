@@ -1,21 +1,18 @@
 //! The thumbnails of the grid and the filmstrip, and the workers that make them.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use gpui::RenderImage;
 
 use crate::entries::{Entries, EntryIx};
 use crate::library::Replaced;
-use crate::render_images::to_render_image;
+use crate::render_images::{Drawable, to_render_image};
 use crate::thumb;
 use crate::thumbcache::{self, ThumbCache};
 use crate::thumbpool;
 
 mod page_thumbs;
 
-type Thumbs = ThumbCache<Arc<RenderImage>>;
+type Thumbs = ThumbCache<Drawable>;
 
 /// How often the thumbnails are made anew at most while the slider of their blur
 /// is dragged. At each move none would be done before the next.
@@ -57,8 +54,8 @@ impl Pictures {
     }
 
     /// Moves the thumbnails to where their files are after the library was replaced. A file
-    /// written over gets a new one. Returns those let go.
-    pub(crate) fn follow(&mut self, to: &Replaced) -> Vec<Arc<RenderImage>> {
+    /// written over gets a new one.
+    pub(crate) fn follow(&mut self, to: &Replaced) {
         let Self {
             thumbs,
             strip_thumbs,
@@ -73,11 +70,9 @@ impl Pictures {
         } = self;
         // What is asked for next has another epoch, and is no longer the same.
         let _ = thumbs_asked;
-        let mut gone = strip_thumbs.remap(|i| to.unchanged(i));
-        let tiles = thumbs.remap(|i| to.unchanged(i));
-        log::info!("thumbnails: rescan let {} go", tiles.len());
-        gone.extend(tiles);
-        gone
+        strip_thumbs.remap(|i| to.unchanged(i));
+        let gone = thumbs.remap(|i| to.unchanged(i));
+        log::info!("thumbnails: rescan let {gone} go");
     }
 
     /// The thumbnails of the library's tiles.
@@ -118,8 +113,8 @@ impl Pictures {
     }
 
     /// Has the viewer's own be used where it is `shown` and `apart`, or the library's are smaller
-    /// than the `need` px it draws them at. Returns those let go.
-    pub(crate) fn settle_viewer(&mut self, need: f32, shown: bool, apart: bool) -> Vec<Arc<RenderImage>> {
+    /// than the `need` px it draws them at.
+    pub(crate) fn settle_viewer(&mut self, need: f32, shown: bool, apart: bool) {
         let side = self.thumbs.side();
         // A phone's whole picture is about twice as tall as it is wide. Counting
         // with the few that are taller still, every photo opened from rows of
@@ -128,23 +123,23 @@ impl Pictures {
         let small = need > short;
         self.viewer_side = if small { thumb::side_for(need) } else { side };
         self.viewer_apart = shown && (small || apart);
-        if !self.viewer_apart && self.strip_thumbs.in_use() { self.strip_thumbs.clear() } else { Vec::new() }
-    }
-
-    /// Starts a frame of the viewer's. Returns those let go.
-    pub(crate) fn begin_viewer_frame(&mut self) -> Vec<Arc<RenderImage>> {
-        self.thumbs.begin_frame();
-        if !self.viewer_apart {
-            return Vec::new();
+        if !self.viewer_apart && self.strip_thumbs.in_use() {
+            self.strip_thumbs.clear();
         }
-        let gone = self.strip_thumbs.set_side(self.viewer_side);
-        self.strip_thumbs.begin_frame();
-        gone
     }
 
-    /// Switches the resolution of the library's. Returns those made at the old one.
-    pub(crate) fn set_side(&mut self, side: u32) -> Vec<Arc<RenderImage>> {
-        self.thumbs.set_side(side)
+    /// Starts a frame of the viewer's.
+    pub(crate) fn begin_viewer_frame(&mut self) {
+        self.thumbs.begin_frame();
+        if self.viewer_apart {
+            self.strip_thumbs.set_side(self.viewer_side);
+            self.strip_thumbs.begin_frame();
+        }
+    }
+
+    /// Switches the resolution of the library's.
+    pub(crate) fn set_side(&mut self, side: u32) {
+        self.thumbs.set_side(side);
     }
 
     /// Hands this frame's wanted tiles to the workers, replacing older work. `keeps` says whether a
@@ -171,33 +166,36 @@ impl Pictures {
         self.pool.set_wanted(jobs);
     }
 
-    /// The next thumbnail the workers made, if there is one.
-    pub(crate) fn next_made(&self) -> Option<thumbpool::Done> {
-        self.thumbs_made.try_recv().ok()
+    /// Takes every thumbnail the workers made by now, `first` before them, and then lets go of
+    /// those that are more than are kept. `used` is told of each that is used, with the size of a
+    /// whole picture. Returns whether there was one.
+    pub(crate) fn receive(
+        &mut self,
+        first: Option<thumbpool::Done>,
+        mut used: impl FnMut(EntryIx, Option<(u32, u32)>),
+    ) -> bool {
+        let mut any = false;
+        for d in first.into_iter().chain(std::iter::from_fn(|| self.thumbs_made.try_recv().ok())) {
+            let whole = d.image.as_ref().filter(|_| d.side & thumb::WHOLE != 0).map(|b| (b.width, b.height));
+            // An image the renderer cannot take counts as unreadable.
+            let image = d.image.and_then(to_render_image);
+            let cache = if thumbcache::is_apart(d.epoch) { &mut self.strip_thumbs } else { &mut self.thumbs };
+            let taken = cache.take(d.i, d.side, d.epoch, image);
+            log::info!("thumbnails: tile {} made, {}", d.i, if taken { "shown" } else { "not used" });
+            if taken {
+                any = true;
+                used(d.i, whole);
+            }
+        }
+        self.thumbs.evict();
+        self.strip_thumbs.evict();
+        any
     }
 
-    /// Takes one the workers made. Returns whether it is used, and the one it replaced.
-    pub(crate) fn take(&mut self, d: thumbpool::Done) -> (bool, Option<Arc<RenderImage>>) {
-        // An image the renderer cannot take counts as unreadable.
-        let image = d.image.and_then(to_render_image);
-        let cache = if thumbcache::is_apart(d.epoch) { &mut self.strip_thumbs } else { &mut self.thumbs };
-        let (used, old) = cache.take(d.i, d.side, d.epoch, image);
-        log::info!("thumbnails: tile {} made, {}", d.i, if used { "shown" } else { "not used" });
-        (used, old)
-    }
-
-    /// Lets go of those that are more than are kept.
-    pub(crate) fn evict(&mut self) -> Vec<Arc<RenderImage>> {
-        let mut gone = self.thumbs.evict();
-        gone.extend(self.strip_thumbs.evict());
-        gone
-    }
-
-    /// Has that of the file at `i` made again. Returns those let go.
-    pub(crate) fn make_again(&mut self, i: EntryIx) -> Vec<Arc<RenderImage>> {
-        let mut gone = self.thumbs.remap(|k| (k != i).then_some(k));
-        gone.extend(self.strip_thumbs.remap(|k| (k != i).then_some(k)));
-        gone
+    /// Has that of the file at `i` made again.
+    pub(crate) fn make_again(&mut self, i: EntryIx) {
+        self.thumbs.remap(|k| (k != i).then_some(k));
+        self.strip_thumbs.remap(|k| (k != i).then_some(k));
     }
 
     /// Whether those made are kept on the disk.
@@ -216,12 +214,11 @@ impl Pictures {
         self.blurred_at.is_some_and(|at| at.elapsed() < BLUR_STEP)
     }
 
-    /// Blurs the library's, while the slider of the blur is `dragged` or not. Returns those let go.
-    pub(crate) fn set_blur(&mut self, blur: Option<u32>, dragged: bool) -> Vec<Arc<RenderImage>> {
-        let gone = self.thumbs.set_blur(blur);
+    /// Blurs the library's, while the slider of the blur is `dragged` or not.
+    pub(crate) fn set_blur(&mut self, blur: Option<u32>, dragged: bool) {
+        self.thumbs.set_blur(blur);
         // From when it is done, or a slow one would leave the next no wait.
         self.blurred_at = dragged.then(Instant::now);
-        gone
     }
 
     /// Whether some are being made.

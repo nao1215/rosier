@@ -243,14 +243,14 @@ impl Reader<'_> {
         let turned = turns(&pages);
         let gate = self.base.gate("prefetch pages");
         let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
-        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, cx| {
+        run_for(&self.viewer.panes[self.ix], cx, work, move |this, ix, res, _| {
             if let Ok(r) = res
                 && !this.base.settings.save_memory
                 && !pages.iter().any(|e| this.base.lib.rewritten(e))
                 && turns(&pages) == turned
             {
                 let p = &mut this.viewer.panes[ix];
-                p.keep_book_ready(key, r, cx);
+                p.ahead_mut().keep_book(key, r);
             }
         });
     }
@@ -265,7 +265,7 @@ impl Reader<'_> {
             self.viewer.strip_of(self.base, self.ix).keep_within(cx);
             return true;
         }
-        self.pane().leave_pages(|_| true, cx);
+        self.pane().reading_mut().column_mut().pages.clear();
         let Some((pages, rtl)) = self.pages().view() else { return false };
         let long = page_long(&self.viewer.panes[self.ix], pages.len());
         self.pane().screen_mut().forget_shown();

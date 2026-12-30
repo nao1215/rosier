@@ -1,8 +1,6 @@
 //! The pages of the settings that set something.
 
-use std::sync::Arc;
-
-use gpui::{Context, Div, RenderImage, Stateful, div, img, prelude::*, px};
+use gpui::{Context, Div, Stateful, div, img, prelude::*, px};
 
 use super::super::Lock;
 use super::{SettingsWindow, cards, drawing, drawn_row, group, heading, moving, row, switch};
@@ -11,7 +9,7 @@ use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
 use crate::lock::builtin_small;
 use crate::prefs::{Background, ScenesOf, Settings, TileMotion};
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::viewer::ui::controls::slider;
@@ -78,11 +76,11 @@ fn folder_names_drawing(hidden: bool) -> Div {
 
 /// The pictures the drawings on the pages are made of.
 pub(super) struct Samples {
-    pictures: Vec<Arc<RenderImage>>,
+    pictures: Vec<Drawable>,
     /// The first of them soft, as a small one is when it is enlarged.
-    soft: Option<Arc<RenderImage>>,
+    soft: Option<Drawable>,
     /// One blurred as the thumbnails are now, and by how much.
-    blurred: Option<(Option<u32>, Arc<RenderImage>)>,
+    blurred: Option<(Option<u32>, Drawable)>,
 }
 
 impl Samples {
@@ -97,12 +95,8 @@ impl Samples {
         }
     }
 
-    pub(super) fn leave(self, cx: &mut Context<Rosier>) {
-        drop_images(self.pictures.into_iter().chain(self.soft).chain(self.blurred.map(|b| b.1)).collect(), cx);
-    }
-
     /// Blurs the sample for the Privacy page as `blur` says.
-    pub(super) fn blur(&mut self, blur: Option<u32>, cx: &mut Context<Rosier>) {
+    pub(super) fn blur(&mut self, blur: Option<u32>) {
         if self.blurred.as_ref().is_some_and(|b| b.0 == blur) {
             return;
         }
@@ -110,9 +104,7 @@ impl Samples {
             Some(side) => rosier_media::glass::blurred(&p, side, (p.width, p.height)),
             None => p,
         });
-        let new = picture.and_then(to_render_image).map(|p| (blur, p));
-        let old = std::mem::replace(&mut self.blurred, new);
-        drop_images(old.into_iter().map(|b| b.1).collect(), cx);
+        self.blurred = picture.and_then(to_render_image).map(|p| (blur, p));
     }
 
     /// One of the pictures the drawings are made of, over the whole of a box.

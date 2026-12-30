@@ -4,14 +4,101 @@ use crate::app::Rosier;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::RenderImage;
 
 use rosier_media::pixels::Bgra;
 
-pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
+/// An image for the renderer, which keeps what it drew until it is told to let go. That happens by
+/// itself once the last holder drops the image.
+#[derive(Clone)]
+pub struct Drawable(Arc<Held>);
+
+struct Held {
+    image: Arc<RenderImage>,
+    /// It was given to the renderer. One that never was is freed at once.
+    drawn: AtomicBool,
+}
+
+impl Drawable {
+    pub fn new(image: RenderImage) -> Self {
+        Self(Arc::new(Held { image: Arc::new(image), drawn: AtomicBool::new(false) }))
+    }
+
+    /// Tells whether it is still held.
+    #[cfg(test)]
+    pub fn watch(&self) -> std::sync::Weak<RenderImage> {
+        Arc::downgrade(&self.0.image)
+    }
+
+    /// The image, to be drawn.
+    pub fn draw(&self) -> Arc<RenderImage> {
+        self.0.drawn.store(true, Ordering::Relaxed);
+        self.0.image.clone()
+    }
+}
+
+impl std::ops::Deref for Drawable {
+    type Target = RenderImage;
+
+    fn deref(&self) -> &RenderImage {
+        &self.0.image
+    }
+}
+
+impl From<Drawable> for gpui::ImageSource {
+    fn from(image: Drawable) -> Self {
+        image.draw().into()
+    }
+}
+
+type LetGo = (async_channel::Sender<Arc<RenderImage>>, async_channel::Receiver<Arc<RenderImage>>);
+
+/// The images let go of, some of them by work in the background. Each test has its own, which is
+/// gone as its thread ends.
+fn let_go() -> Option<LetGo> {
+    #[cfg(not(test))]
+    {
+        static LET_GO: std::sync::LazyLock<LetGo> = std::sync::LazyLock::new(async_channel::unbounded);
+        Some(LET_GO.clone())
+    }
+    #[cfg(test)]
+    {
+        thread_local! { static LET_GO: LetGo = async_channel::unbounded(); }
+        LET_GO.try_with(Clone::clone).ok()
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        let _ = DROPPED_IMAGES.try_with(|dropped| dropped.borrow_mut().push(self.image.id));
+        if *self.drawn.get_mut()
+            && let Some((to_renderer, _)) = let_go()
+        {
+            let _ = to_renderer.try_send(self.image.clone());
+        }
+    }
+}
+
+/// Hands the images let go of back to the renderer from now on, right after what let go of them.
+pub(crate) fn give_back(cx: &mut gpui::Context<Rosier>) {
+    let Some((_, gone)) = let_go() else { return };
+    crate::jobs::steps(cx, async move |this, cx| {
+        while let Ok(first) = gone.recv().await {
+            let mut images = vec![first];
+            images.extend(std::iter::from_fn(|| gone.try_recv().ok()));
+            if this.update(cx, |_, cx| drop_images(images, cx)).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+pub(crate) fn to_render_image(b: Bgra) -> Option<Drawable> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+    Some(Drawable::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
 /// Width and height in pixels of `image`, at least one each way to divide by.
@@ -22,7 +109,7 @@ pub(crate) fn size_of(image: &RenderImage) -> (f32, f32) {
 
 /// A decoded picture for the renderer, as one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
-fn render_decoded(d: rosier_media::picture::Decoded) -> Option<Arc<RenderImage>> {
+fn render_decoded(d: rosier_media::picture::Decoded) -> Option<Drawable> {
     if d.frames.is_empty() {
         return to_render_image(d.image);
     }
@@ -34,7 +121,7 @@ fn render_decoded(d: rosier_media::picture::Decoded) -> Option<Arc<RenderImage>>
             Some(image::Frame::from_parts(buf, 0, 0, image::Delay::from_saturating_duration(delay)))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(Arc::new(RenderImage::new(frames)))
+    Some(Drawable::new(RenderImage::new(frames)))
 }
 
 /// The most memory in bytes the frames of a small animation take once enlarged.
@@ -43,7 +130,7 @@ const ROOMY_FRAMES: usize = 64 << 20;
 /// `render_decoded` for a picture shown at `long` on its longer side (see
 /// `resize::roomy`). A long animation is left as it is, as all its frames
 /// are kept.
-pub(crate) fn render_shown(mut d: rosier_media::picture::Decoded, long: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn render_shown(mut d: rosier_media::picture::Decoded, long: u32) -> Option<Drawable> {
     if d.frames.is_empty() {
         d.image = rosier_media::resize::roomy(d.image, d.full, long);
     } else {
@@ -58,22 +145,17 @@ pub(crate) fn render_shown(mut d: rosier_media::picture::Decoded, long: u32) -> 
 }
 
 /// The first frame of `image` with the turn `by` (see `turn`).
-pub(crate) fn turned(image: &RenderImage, by: u8) -> Option<Arc<RenderImage>> {
+pub(crate) fn turned(image: &RenderImage, by: u8) -> Option<Drawable> {
     let (w, h) = size_of(image);
     to_render_image(rosier_media::turn::turned(image.as_bytes(0)?, (w as u32, h as u32), by))
 }
 
 /// The first frame of `image` blurred as the thumbnails are (see `Settings::blur`).
-pub(crate) fn blurred(image: &RenderImage, side: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn blurred(image: &RenderImage, side: u32) -> Option<Drawable> {
     let (w, h) = size_of(image);
     let (width, height) = (w as u32, h as u32);
     let sharp = Bgra { width, height, pixels: image.as_bytes(0)?.to_vec() };
     to_render_image(rosier_media::glass::blurred(&sharp, side, (width, height)))
-}
-
-/// Puts `new` in `slot` and hands the image it replaces back to the renderer.
-pub(crate) fn swap_image(slot: &mut Option<Arc<RenderImage>>, new: Arc<RenderImage>, cx: &mut gpui::App) {
-    clear_image(slot.replace(new), cx);
 }
 
 #[cfg(test)]
@@ -81,12 +163,10 @@ thread_local! {
     pub(crate) static DROPPED_IMAGES: std::cell::RefCell<Vec<gpui::ImageId>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
+fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
     if images.is_empty() {
         return;
     }
-    #[cfg(test)]
-    DROPPED_IMAGES.with_borrow_mut(|v| v.extend(images.iter().map(|i| i.id)));
     // gpui also draws without presenting (before dispatching a key, and
     // while flushing effects), and an atlas texture such a draw creates is
     // uploaded only by the next present. Freeing every image in it before
@@ -134,7 +214,13 @@ pub(crate) fn drop_images(images: Vec<Arc<RenderImage>>, cx: &mut gpui::App) {
 
 thread_local! {
     /// When the main window was last drawn.
-    pub(crate) static MAIN_DRAWN: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    static MAIN_DRAWN: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The main window counts as minimized, though the test draws it.
+    pub(crate) static MINIMIZED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Notes that the main window is drawn now.
@@ -144,6 +230,10 @@ pub(crate) fn main_drawn() {
 
 /// Whether the main window is not drawn at all, as one that is minimized or covered.
 fn main_sleeps() -> bool {
+    #[cfg(test)]
+    if MINIMIZED.get() {
+        return true;
+    }
     MAIN_DRAWN.get().is_none_or(|at| at.elapsed() > std::time::Duration::from_millis(500))
 }
 
@@ -170,14 +260,6 @@ fn release(
     }
 }
 
-/// Releases an image taken from a slot. Tuple slots extract their image at the
-/// call site so ownership stays explicit.
-pub(crate) fn clear_image(image: Option<Arc<RenderImage>>, cx: &mut gpui::App) {
-    if let Some(image) = image {
-        drop_images(vec![image], cx);
-    }
-}
-
 /// The longer side of `image`, in pixels.
 pub(crate) fn image_long(image: &RenderImage) -> u32 {
     let size = image.size(0);
@@ -187,6 +269,23 @@ pub(crate) fn image_long(image: &RenderImage) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The renderer is told of an image it drew once the last holder lets go of it, and never of
+    /// one it did not draw. That one is freed at once.
+    #[test]
+    fn an_image_goes_back_once_if_it_was_drawn() {
+        let image = || Drawable::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))]));
+        let (_, gone) = let_go().unwrap();
+        let (drawn, unseen) = (image(), image());
+        let (of_drawn, left) = (drawn.id, unseen.watch());
+        drop(drawn.draw());
+        let other = drawn.clone();
+        drop((drawn, unseen));
+        assert!(gone.try_recv().is_err() && left.upgrade().is_none());
+        drop(other);
+        assert_eq!(gone.try_recv().map(|image| image.id), Ok(of_drawn));
+        assert!(gone.try_recv().is_err());
+    }
 
     /// A small animation gets the same room for its edges as a picture. A long
     /// one is left, as all its frames stay in memory.

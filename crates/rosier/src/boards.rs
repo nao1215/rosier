@@ -123,8 +123,7 @@ impl Boards {
         let there: HashSet<u64> = board.items().iter().map(|i| i.id).collect();
         picked.retain(|id| there.contains(id));
         looking.take_if(|id| !there.contains(id));
-        let images = pictures.extract_if(|id, _| !there.contains(id)).filter_map(|(_, p)| p.image).collect();
-        drop_images(images, cx);
+        pictures.retain(|id, _| there.contains(id));
         cx.notify();
     }
 
@@ -176,7 +175,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, RenderImage, WindowHandle};
+use gpui::{AppContext as _, Bounds, Context, Entity, Pixels, WindowHandle};
 
 use crate::app::{Base, Rosier, Screen, now_ms};
 use crate::board::{Board, New, Source, Stamp};
@@ -184,7 +183,7 @@ use crate::db::boards::{self, Listed};
 use crate::jobs;
 use crate::library::Scope;
 use crate::pane::Compared;
-use crate::render_images::{drop_images, render_shown};
+use crate::render_images::Drawable;
 use crate::saver::Order;
 use crate::{db, i18n, thumb};
 use rosier_media::media::{self, Entry, Kind};
@@ -214,7 +213,7 @@ pub(crate) enum Shows {
 
 /// A picture of the board as it is drawn.
 pub(crate) struct Picture {
-    pub(crate) image: Option<Arc<RenderImage>>,
+    pub(crate) image: Option<Drawable>,
     /// The longest side it was read at.
     long: u32,
     pub(crate) shows: Shows,
@@ -256,7 +255,7 @@ pub(crate) struct Tiny {
     /// Asked every time whether it may be shown.
     pub(crate) source: Source,
     pub(crate) at: crate::board::Rect,
-    pub(crate) image: Option<Arc<RenderImage>>,
+    pub(crate) image: Option<Drawable>,
     pub(crate) gray: bool,
 }
 
@@ -495,7 +494,7 @@ impl Boards {
         self.desk.show = None;
         self.desk.view_unsaved = false;
         self.drop_board_pictures(cx);
-        self.gallery.drop_tiny(cx);
+        self.gallery.drop_tiny();
         cx.notify();
     }
 }

@@ -14,7 +14,7 @@ use gpui::{Context, ImageId, RenderImage};
 
 use crate::app::{Base, Rosier};
 use crate::jobs;
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use rosier_media::media::Entry;
 use rosier_media::pixels::Bgra;
 
@@ -44,7 +44,7 @@ pub(crate) struct Making {
 
 /// A picture to be made sharp at the size it is shown at.
 struct Want {
-    of: Arc<RenderImage>,
+    of: Drawable,
     size: (u32, u32),
     lines: bool,
     /// It is not on screen yet.
@@ -126,7 +126,7 @@ impl crate::viewer::Viewer {
         let px = p.view.px_size.0 as f32 / pane_w;
         // `of`, whose picture is `full` large, in `w` by `h` pixels of the
         // screen.
-        let want = |of: &Arc<RenderImage>, full: (u32, u32), (w, h): (f32, f32), ahead: bool, again: Option<Again>| {
+        let want = |of: &Drawable, full: (u32, u32), (w, h): (f32, f32), ahead: bool, again: Option<Again>| {
             let have = size_of(of);
             let roomy = have.0.max(have.1) > full.0.max(full.1) as f32;
             let own = if roomy { (full.0 as f32, full.1 as f32) } else { have };
@@ -201,7 +201,7 @@ impl crate::app::Base {
 
 impl crate::viewer::Viewer {
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
-    pub(crate) fn crisp<'a>(&'a self, base: &Base, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
+    pub(crate) fn crisp<'a>(&'a self, base: &Base, ix: usize, image: &'a Drawable) -> &'a Drawable {
         let p = &self.panes[ix];
         // Enlarged by hand, the pixels show as they are.
         if p.enlarged() || !self.sharp_on(&base.settings, ix) {
@@ -254,7 +254,7 @@ impl crate::viewer::Viewer {
                 !(stays.next().unwrap_or(false) || on && wanted)
             };
             // This frame was laid out with them.
-            again |= p.drop_crisps(went, cx);
+            again |= p.drop_crisps(went);
         }
         if again {
             let view = cx.entity();
@@ -296,12 +296,9 @@ impl crate::viewer::Viewer {
                         .chain(p.reading.column.pages.iter().map(|s| &s.image))
                         .any(|i| i.id == of)
                 };
-                match this.viewer.panes.iter().position(holds).filter(|_| !stopped) {
-                    Some(ix) => {
-                        let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
-                        this.viewer.panes[ix].take_crisp(crisp, cx);
-                    }
-                    None => drop_images(image.into_iter().collect(), cx),
+                if let Some(ix) = this.viewer.panes.iter().position(holds).filter(|_| !stopped) {
+                    let crisp = crate::pane::Crisp { of: want.of.id, size: want.size, lines: want.lines, image };
+                    this.viewer.panes[ix].take_crisp(crisp);
                 }
                 // Drawn again, which makes the next.
                 cx.notify();

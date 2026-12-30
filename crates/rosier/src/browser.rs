@@ -20,9 +20,7 @@ pub(crate) use tiles::Grid;
 pub(crate) use tiles::Packing;
 pub(crate) use ui::{tag_list, tile_badge};
 
-use std::sync::Arc;
-
-use gpui::{Entity, RenderImage};
+use gpui::Entity;
 
 use crate::entries::EntryIx;
 use crate::library::{KindFilter, ListOf, Orientation, Replaced, Scope, SortBy, Subfolders};
@@ -122,13 +120,8 @@ impl Browser {
     }
 
     /// Points everything at the same files after the library was replaced. `top` is the tile at the
-    /// top of the grid, scrolled down `scrolled` px. Returns the pictures let go.
-    pub(crate) fn follow(
-        &mut self,
-        to: &Replaced,
-        top: Option<(EntryIx, f32)>,
-        scrolled: f32,
-    ) -> Vec<Arc<RenderImage>> {
+    /// top of the grid, scrolled down `scrolled` px.
+    pub(crate) fn follow(&mut self, to: &Replaced, top: Option<(EntryIx, f32)>, scrolled: f32) {
         let Self {
             tiles,
             grid,
@@ -145,6 +138,6 @@ impl Browser {
         } = self;
         tiles.follow(to);
         grid.follow(to, top, scrolled);
-        plays.follow(to)
+        plays.follow(to);
     }
 }

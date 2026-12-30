@@ -1,16 +1,14 @@
 //! The Support page, with who develops rosier and where to support them. A row
 //! opens the browser or the Store. rosier itself sends nothing.
 
-use std::sync::Arc;
-
-use gpui::{AnyElement, Context, RenderImage, div, img, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::{AnyElement, Context, div, img, linear_color_stop, linear_gradient, prelude::*, px};
 
 use super::{PAD, R_INNER, group, link_row, name_and_about};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
-use crate::render_images::{drop_images, to_render_image};
+use crate::render_images::{Drawable, to_render_image};
 use crate::theme;
 use crate::ui::icon;
 use rosier_media::pixels::Bgra;
@@ -37,7 +35,7 @@ const STORE: u32 = 0x58a6ff;
 
 /// The pictures of the page. They are read as it opens and let go as it closes.
 pub(crate) struct Support {
-    pub(crate) pictures: Option<[Arc<RenderImage>; 2]>,
+    pub(crate) pictures: Option<[Drawable; 2]>,
     pub(crate) loading: bool,
     /// Whether rosier came from the Microsoft Store.
     pub(crate) from_store: bool,
@@ -113,10 +111,8 @@ fn fade_out(b: &mut Bgra) {
 
 impl Support {
     /// Lets the pictures of the page go.
-    pub(super) fn leave(&mut self, cx: &mut Context<Rosier>) {
-        if let Some(pictures) = self.pictures.take() {
-            drop_images(pictures.into(), cx);
-        }
+    pub(super) fn leave(&mut self) {
+        self.pictures = None;
     }
 
     /// Reads the pictures of the page in the background.

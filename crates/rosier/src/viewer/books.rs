@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use crate::app::{Base, PaneMenu, Rosier};
 use crate::jobs;
 use crate::library::{Library, Replaced};
 use crate::pane::Pane;
-use crate::render_images::drop_images;
+use crate::render_images::Drawable;
 use rosier_media::media::Entry;
 
 /// How many small pictures of pages are kept before those of closed books go.
@@ -30,7 +30,7 @@ pub(crate) struct Books {
     /// How far the open table of contents is scrolled.
     pub(super) contents_scroll: gpui::ScrollHandle,
     /// Small pictures of pages for the bookmarks and the table of contents, by page path.
-    pub(super) thumbs: HashMap<PathBuf, Option<Arc<RenderImage>>>,
+    pub(super) thumbs: HashMap<PathBuf, Option<Drawable>>,
 }
 
 impl Books {
@@ -43,7 +43,7 @@ impl Books {
 
     /// The small picture of the book's own page `page` in `pane`, once
     /// made.
-    pub(crate) fn thumb(&self, lib: &Library, pane: &Pane, page: usize) -> Option<Arc<RenderImage>> {
+    pub(crate) fn thumb(&self, lib: &Library, pane: &Pane, page: usize) -> Option<Drawable> {
         let book = pane.reading.book.as_ref()?;
         let path = lib.path(book.entry)?.join(book.own_pages().get(page)?);
         self.thumbs.get(&path).cloned().flatten()
@@ -51,22 +51,21 @@ impl Books {
 
     /// Whether the small picture of the page at `path` is still to be made, which it is
     /// from now on. With many, those of the books that no pane has open go.
-    fn wants_picture(&mut self, panes: &[Pane], lib: &Library, path: &Path, cx: &mut Context<Rosier>) -> bool {
+    fn wants_picture(&mut self, panes: &[Pane], lib: &Library, path: &Path) -> bool {
         if self.thumbs.contains_key(path) {
             return false;
         }
         if self.thumbs.len() >= PAGE_PICTURES {
             let books = panes.iter().filter_map(|p| p.reading.book.as_ref());
             let open: Vec<PathBuf> = books.filter_map(|b| lib.path(b.entry)).map(Path::to_path_buf).collect();
-            let gone = self.thumbs.extract_if(|page, _| !open.iter().any(|b| page.starts_with(b)));
-            drop_images(gone.filter_map(|(_, image)| image).collect(), cx);
+            self.thumbs.retain(|page, _| open.iter().any(|b| page.starts_with(b)));
         }
         self.thumbs.insert(path.to_path_buf(), None);
         true
     }
 
     /// Lets go of the small pictures of the books written over as the library was replaced.
-    pub(super) fn follow(&mut self, to: &Replaced) -> Vec<Arc<RenderImage>> {
+    pub(super) fn follow(&mut self, to: &Replaced) {
         // These hold no number of a file.
         let Self { thumbs, crop_margins: _, split_wide: _, menu_page: _, contents_scroll: _ } = self;
         // The small pictures of a book's pages go with the book.
@@ -74,7 +73,7 @@ impl Books {
             let book = page.ancestors().skip(1).find_map(|book| to.old.find(book));
             book.is_some_and(|i| to.unchanged(i).is_none())
         };
-        thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image).collect()
+        thumbs.retain(|page, _| !written_over(page));
     }
 }
 
@@ -93,7 +92,7 @@ impl Books {
         let Some(book) = panes.get(ix).and_then(|p| p.reading.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
         let entry = rosier_media::book::page_entry(&base.lib.entries()[book.entry], name);
-        if !self.wants_picture(panes, &base.lib, &entry.path, cx) {
+        if !self.wants_picture(panes, &base.lib, &entry.path) {
             return;
         }
         // In private mode the picture stays in memory.
@@ -114,9 +113,8 @@ impl Books {
             // Let go of meanwhile, it is made again when it is asked for. That of a book
             // written over since is not the page's.
             let old = this.base.lib.rewritten(&page);
-            match this.viewer.books.thumbs.get_mut(&page.path) {
-                Some(place) if place.is_none() && !old => *place = image,
-                _ => drop_images(image.into_iter().collect(), cx),
+            if let Some(place) = this.viewer.books.thumbs.get_mut(&page.path).filter(|p| p.is_none() && !old) {
+                *place = image;
             }
             cx.notify();
         });
@@ -134,7 +132,7 @@ impl Books {
         let contents = book.contents().clone();
         jobs::steps(cx, async move |this, cx| {
             for k in near {
-                let next = this.update(cx, |this, cx| {
+                let next = this.update(cx, |this, _| {
                     let book = this.viewer.panes.get(ix)?.reading.book.as_ref()?;
                     if !this.viewer.controls.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents)
                     {
@@ -143,10 +141,7 @@ impl Books {
                     let name = book.own_pages().get(contents[k].page)?;
                     let page = rosier_media::book::page_entry(this.base.lib.entries().get(book.entry)?, name);
                     Some(
-                        this.viewer
-                            .books
-                            .wants_picture(&this.viewer.panes, &this.base.lib, &page.path, cx)
-                            .then_some(page),
+                        this.viewer.books.wants_picture(&this.viewer.panes, &this.base.lib, &page.path).then_some(page),
                     )
                 });
                 let page = match next {

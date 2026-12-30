@@ -444,6 +444,21 @@ fn drawing_the_window_settles_nothing_itself() {
     assert_eq!(calls, known);
 }
 
+/// The renderer keeps what it drew until it is told to let go, so an image is held as a `Drawable`,
+/// which tells it. The two others are icons that stay for as long as rosier runs.
+#[test]
+fn images_go_back_by_themselves() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let holds = |file: &PathBuf| {
+        let text = without_tests(&std::fs::read_to_string(file).unwrap());
+        text.contains("RenderImage>") || text.contains(".drop_image(")
+    };
+    let files: Vec<_> = source_files().into_iter().filter(holds).collect();
+    let mut names: Vec<_> = files.iter().map(|file| file.strip_prefix(&src).unwrap().to_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["boards/ui/items.rs", "render_images.rs", "ui.rs"]);
+}
+
 /// Every line of the crate as it ships.
 fn shipped_lines() -> Vec<String> {
     let files = std::fs::read_dir(SHIPPED.join("src")).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()));
@@ -454,10 +469,10 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, and what leaves one struct does not pile up in
 /// another. Under about 20 fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 155),
+    ("app.rs", "Rosier", 5, 151),
     ("viewer.rs", "Viewer", 17, 108),
-    ("pane.rs", "Pane", 18, 101),
-    ("browser.rs", "Browser", 11, 63),
+    ("pane.rs", "Pane", 18, 95),
+    ("browser.rs", "Browser", 11, 62),
     ("boards.rs", "Boards", 8, 63),
     ("shell.rs", "Shell", 7, 29),
     ("library.rs", "Library", 5, 78),

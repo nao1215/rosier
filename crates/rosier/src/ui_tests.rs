@@ -131,6 +131,13 @@ fn at_gate(r: &Rosier, name: &str) -> (usize, usize) {
     r.base.test_gate_log.lock().unwrap().get(name).copied().unwrap_or_default()
 }
 
+impl Rosier {
+    /// Plays entry `i` in pane `ix`, as if it was chosen in the library.
+    fn play_in_pane(&mut self, ix: usize, i: EntryIx, cx: &mut gpui::Context<Self>) {
+        self.play(ix, crate::viewer::Asked::File(i), cx);
+    }
+}
+
 impl Harness {
     /// Opens rosier on a fresh database. With `folder`, the library starts with
     /// it. Without, onboarding shows.

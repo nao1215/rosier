@@ -20,7 +20,7 @@ use crate::i18n;
 use crate::jobs;
 use crate::open_book::OpenBook;
 use crate::pane::{Pane, PaneError, Ready};
-use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
+use crate::render_images::to_render_image;
 use rosier_media::media::{Entry, Kind};
 use rosier_media::video::Video;
 
@@ -82,7 +82,7 @@ impl Viewer {
         for p in self.panes.iter_mut() {
             // Its sharp picture goes with the next frame, and may have kept
             // another from being made.
-            if p.end_fade(FADE, cx) {
+            if p.end_fade(FADE) {
                 cx.notify();
             }
         }
@@ -241,14 +241,14 @@ impl Opener<'_> {
                     match msg {
                         rosier_media::video::Msg::Frame { image: b, .. } => {
                             if let Some(image) = to_render_image(b) {
-                                swap_image(&mut p.motion_mut().frame, image, cx);
+                                p.motion_mut().frame = Some(image);
                             }
                             cx.notify();
                             true
                         }
                         // Played once: back to the still.
                         _ => {
-                            clear_image(p.motion_mut().end(), cx);
+                            p.motion_mut().end();
                             cx.notify();
                             false
                         }
@@ -399,7 +399,7 @@ impl Opener<'_> {
         let (sphere, partial) = (r.sphere, r.partial);
         // Only a slideshow fades; a picture the user steps to shows at once.
         let fades = self.viewer.fade && pane.view.zoom <= 1.0 && pane.reading.auto_step;
-        pane.put_up(r, fades, cx);
+        pane.put_up(r, fades);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
             pane.screen_mut().restart_frames();
@@ -463,34 +463,14 @@ impl Opener<'_> {
         if let Some(p) = self.viewer.panes.get_mut(self.ix) {
             p.drop_note_of_another();
         }
-        let view = self.viewer.panes.synced_view(self.ix);
-        let pane = &mut self.viewer.panes[self.ix];
-        scenes::meet_scene(pane, &self.base.lib);
-        pane.come_to(pane.current().and_then(|i| self.base.lib.path(i)), self.base.saver.private());
-        let video_next =
-            pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
+        let synced = self.viewer.panes.synced_view(self.ix);
         self.viewer.controls.let_go_of_seek_bar(self.ix);
         let pane = &mut self.viewer.panes[self.ix];
-        let item = pane.current().and_then(|i| self.base.lib.entries().get(i)).cloned();
-        pane.reading_mut().begin_with(item.as_ref());
-        pane.begin_item(video_next, cx);
-        // In sync, it keeps the view it has with the others: when all of
-        // them step, none is left to take it from once its picture comes.
-        let pane = &mut self.viewer.panes[self.ix];
-        // Back from being set aside, in a column of pictures: scrolled as it
-        // was. A place in another file is not this one's.
-        let path = pane.current().and_then(|i| self.base.lib.path(i));
-        pane.reading_mut().keep_place_in(path);
-        if pane.current().and_then(|i| self.base.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
-            && let Some(back) = pane.reading_mut().take_place()
-        {
-            pane.reading_mut().column_mut().scroll = back.scroll;
-        }
-        if let Some(view) = view.filter(|_| !video_next) {
-            pane.view_mut().set(view);
-        }
-        let pane = &mut self.viewer.panes[self.ix];
-        let Some(entry_ix) = pane.current() else { return };
+        scenes::meet_scene(pane, &self.base.lib);
+        let ix = pane.current();
+        let item = ix.and_then(|i| self.base.lib.entries().get(i));
+        pane.begin_item(crate::pane::Starting { item, private: self.base.saver.private(), synced });
+        let Some(entry_ix) = ix else { return };
         let entry = self.base.lib.entries()[entry_ix].clone();
         let opened = self.viewer.reader_of(self.base, self.ix).open(entry_ix);
         // After the book view is known, as the pane then goes to the first of the two pictures.
@@ -533,7 +513,7 @@ impl Opener<'_> {
             Ok((video, rx)) => {
                 let of = entry.clone();
                 pane.start_video(video, entry, hidden, self.base.lib.loop_of(entry_ix));
-                clear_image(pane.play_mut().seek_preview_mut().image.take().map(|v| v.1), cx);
+                pane.play_mut().seek_preview_mut().image = None;
                 jobs::listen(cx, rx, move |this, msg, cx| this.viewer.on_video(&mut this.base, generation, msg, cx));
                 self.viewer.follower_of(self.base, self.ix).know_a_growing_file(of, cx);
             }
@@ -618,16 +598,16 @@ impl Marker<'_> {
         if self.browser.listing().sifts_shapes() {
             self.browser.reshow(self.base);
         }
-        drop_images(self.base.pictures.make_again(i), cx);
+        self.base.pictures.make_again(i);
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.viewer.panes.len() {
             let p = &mut self.viewer.panes[j];
-            p.clear_ready(cx);
+            p.ahead_mut().clear();
             // A page of its column.
             p.reading_mut().column_mut().aspects.remove(&entry.path);
             p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
-            p.leave_pages(|s| s.path == entry.path, cx);
+            p.reading_mut().column_mut().pages.retain(|s| s.path != entry.path);
             let beside = !self.viewer.panes.in_column(&self.base.lib, j)
                 && self.viewer.panes[j]
                     .pages(&self.base.lib)

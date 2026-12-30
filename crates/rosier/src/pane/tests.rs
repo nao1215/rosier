@@ -3,13 +3,12 @@ use super::playback::preview_second;
 use super::*;
 use crate::entries::{nr, nrs};
 use crate::queue::{Queue, Rng};
-use gpui::{App, TestAppContext};
 use std::time::Duration;
 
-/// The images that `change` hands back to the renderer.
-fn let_go(cx: &mut TestAppContext, change: impl FnOnce(&mut App)) -> Vec<gpui::ImageId> {
+/// The images that go with `change`.
+fn let_go(change: impl FnOnce()) -> Vec<gpui::ImageId> {
     crate::render_images::DROPPED_IMAGES.take();
-    cx.update(change);
+    change();
     crate::render_images::DROPPED_IMAGES.take()
 }
 
@@ -29,18 +28,18 @@ fn ready(entry: EntryIx) -> Ready {
 }
 
 #[gpui::test]
-fn regression_new_generation_clears_pending_decodes(cx: &mut TestAppContext) {
+fn regression_new_generation_clears_pending_decodes() {
     let mut p = Pane::empty();
     p.state_mut().sharp.making.busy = true;
     p.state_mut().sharp.making.again = true;
     p.state_mut().reading.column.loading.push(PathBuf::from("page.png"));
-    cx.update(|cx| p.begin_item(false, cx));
+    p.begin_item(Starting::default());
     assert!(!p.sharp.making.busy && !p.sharp.making.again, "the new item can request its own crop");
     assert!(p.reading.column.loading.is_empty(), "old page requests cannot block the new generation");
 }
 
-#[gpui::test]
-fn beginning_an_item_preserves_only_locked_still_views(cx: &mut TestAppContext) {
+#[test]
+fn beginning_an_item_preserves_only_locked_still_views() {
     for (locked, video_next, expected_view) in [
         (false, false, (1.0, (0.0, 0.0))),
         (false, true, (1.0, (0.0, 0.0))),
@@ -72,17 +71,19 @@ fn beginning_an_item_preserves_only_locked_still_views(cx: &mut TestAppContext) 
         p.state_mut().screen.glass_src = Some(frame.strip);
         p.state_mut().screen.decoded_long = 1;
         p.state_mut().view.full = (1, 1);
-        p.state_mut().sharp.whole = Some((nr(0), Arc::new(ready(nr(0)).strip)));
+        p.state_mut().sharp.whole = Some((nr(0), std::sync::Arc::new(ready(nr(0)).strip)));
         p.state_mut().sharp.loading = Some(nr(0));
-        let detail = ready(nr(0)).image;
-        let motion = ready(nr(0)).image;
+        let (detail, motion) = (ready(nr(0)).image, ready(nr(0)).image);
+        let of_item = [detail.id, motion.id];
         let preview = ready(nr(0)).image;
-        p.state_mut().sharp.cut = Some((detail.clone(), [0.0; 4]));
-        p.state_mut().motion.frame = Some(motion.clone());
+        p.state_mut().sharp.cut = Some((detail, [0.0; 4]));
+        p.state_mut().motion.frame = Some(motion);
         p.state_mut().play.seek_preview.image = Some(((0, 4), preview.clone()));
         let generation = p.generation;
         let before = Instant::now();
-        let gone = let_go(cx, |cx| p.begin_item(video_next, cx));
+        let video = crate::library::tests::entry(1, "/x/next.mp4", rosier_media::media::Kind::Video, 1, 1);
+        let next = Starting { item: video_next.then_some(&video), ..Starting::default() };
+        let gone = let_go(|| p.begin_item(next));
         assert_eq!((p.view.zoom, p.view.pan), expected_view, "locked={locked}, video={video_next}");
         assert_ne!(p.generation, generation);
         assert_ne!(p.generation, Pane::empty().generation, "generations are process-wide");
@@ -92,11 +93,11 @@ fn beginning_an_item_preserves_only_locked_still_views(cx: &mut TestAppContext) 
         assert!(!p.motion.has && !p.play.seek_preview.making.busy);
         assert!(p.sharp.whole.is_none() && p.sharp.loading.is_none());
         assert!(p.sharp.cut.is_none() && p.motion.frame.is_none());
-        assert_eq!(gone, [detail.id, motion.id]);
-        assert!(Arc::ptr_eq(p.screen.frame.as_ref().unwrap(), &frame.image));
-        assert!(Arc::ptr_eq(&p.ahead.ready[0].image, &frame.image));
+        assert_eq!(gone, of_item);
+        assert_eq!(p.screen.frame.as_ref().unwrap().id, frame.image.id);
+        assert_eq!(p.ahead.ready[0].image.id, frame.image.id);
         // Preview and chapters are cleared only after a video starts successfully.
-        assert!(Arc::ptr_eq(&p.play.seek_preview.image.as_ref().unwrap().1, &preview));
+        assert_eq!(p.play.seek_preview.image.as_ref().unwrap().1.id, preview.id);
         assert_eq!(p.play.chapters, vec![2.0]);
         assert!(p.play.paused);
         assert!(!p.sharp.making.busy && !p.sharp.making.again);
@@ -117,25 +118,33 @@ fn a_smaller_sharpening_finishing_last_is_not_shown() {
     assert!(p.screen_mut().request_sharper(2000));
     assert!(p.screen_mut().request_sharper(4000));
     // 4000 finishes first and shows; 2000 finishing after it does not.
-    assert!(p.screen.sharper_arrived(4000));
-    assert!(!p.screen.sharper_arrived(2000));
+    let image = || Some(ready(nr(0)).image);
+    assert!(p.screen_mut().take_sharper(4000, image()));
+    let shown = p.screen.frame.as_ref().map(|frame| frame.id);
+    assert!(!p.screen_mut().take_sharper(2000, image()));
+    assert_eq!(p.screen.frame.as_ref().map(|frame| frame.id), shown);
     // In order, each shows as it comes.
     let mut p = pane(1);
     p.state_mut().screen.decoded_long = 1000;
     assert!(p.screen_mut().request_sharper(2000));
-    assert!(p.screen.sharper_arrived(2000));
+    assert!(p.screen_mut().take_sharper(2000, image()));
+    // One that failed leaves the picture, and may be asked for again.
+    assert!(p.screen_mut().request_sharper(4000));
+    assert!(p.screen_mut().take_sharper(4000, None));
+    assert_eq!(p.screen.frame_long, 2000);
+    assert!(p.screen_mut().request_sharper(4000));
 }
 
 /// Of the two book views kept, the one wanted again stays when the next
 /// comes, though it was decoded first.
 #[gpui::test]
-fn a_book_view_wanted_again_is_not_the_one_let_go(cx: &mut TestAppContext) {
+fn a_book_view_wanted_again_is_not_the_one_let_go() {
     let key = |long: u32| -> BookKey { (Vec::new(), false, long, false) };
     let mut p = pane(1);
-    cx.update(|cx| p.keep_book_ready(key(1), ready(nr(0)), cx));
-    cx.update(|cx| p.keep_book_ready(key(4), ready(nr(0)), cx));
+    p.ahead_mut().keep_book(key(1), ready(nr(0)));
+    p.ahead_mut().keep_book(key(4), ready(nr(0)));
     assert!(p.ahead_mut().still_wants_book(&key(1)) && !p.ahead_mut().still_wants_book(&key(3)));
-    cx.update(|cx| p.keep_book_ready(key(3), ready(nr(0)), cx));
+    p.ahead_mut().keep_book(key(3), ready(nr(0)));
     assert!(p.ahead_mut().take_book_ready(&key(1)).is_some() && p.ahead_mut().take_book_ready(&key(3)).is_some());
     assert!(p.ahead_mut().take_book_ready(&key(4)).is_none());
 }
@@ -143,7 +152,7 @@ fn a_book_view_wanted_again_is_not_the_one_let_go(cx: &mut TestAppContext) {
 /// A picture left while a sharper decode is on its way is kept as what
 /// it is, so coming back to it asks for the sharper one again.
 #[gpui::test]
-fn a_picture_left_before_it_was_sharp_is_not_kept_as_sharp(cx: &mut TestAppContext) {
+fn a_picture_left_before_it_was_sharp_is_not_kept_as_sharp() {
     let mut p = pane(2);
     let shown = ready(nr(0));
     p.state_mut().screen.shown = Some(nr(0));
@@ -152,7 +161,7 @@ fn a_picture_left_before_it_was_sharp_is_not_kept_as_sharp(cx: &mut TestAppConte
     (p.state_mut().screen.decoded_long, p.state_mut().screen.frame_long) = (1000, 1000);
     assert!(p.screen_mut().request_sharper(2000));
     p.state_mut().list.queue.pos = 1;
-    cx.update(|cx| p.begin_item(false, cx));
+    p.begin_item(Starting::default());
     assert!(p.ahead_mut().take_ready(nr(0), 2000).is_none(), "it was never decoded that large");
     assert_eq!(p.ahead_mut().take_ready(nr(0), 1000).map(|r| r.long), Some(1000));
 }
@@ -171,19 +180,19 @@ fn sharpening_requires_more_than_twenty_five_percent() {
     }
 }
 
-#[gpui::test]
-fn cache_eviction_releases_other_images_but_never_the_displayed_arc(cx: &mut TestAppContext) {
+#[test]
+fn cache_eviction_releases_other_images_but_never_the_displayed_arc() {
     for books in [false, true] {
         for replace in [false, true] {
             let mut p = pane(1);
             let shown = ready(nr(0));
             let frame = shown.image.clone();
             let other = ready(nr(1));
-            let other_image = other.image.clone();
+            let of_other = other.image.id;
             p.state_mut().screen.frame = Some(frame.clone());
             let mut keep = |r: Ready| {
                 let key = (vec![PathBuf::from(r.entry.unwrap().to_string())], false, 1, false);
-                let_go(cx, |cx| if books { p.keep_book_ready(key, r, cx) } else { p.keep(r, cx) })
+                let_go(|| if books { p.ahead_mut().keep_book(key, r) } else { p.ahead_mut().keep(r) })
             };
             assert!(keep(shown).is_empty());
             assert!(keep(other).is_empty());
@@ -197,27 +206,25 @@ fn cache_eviction_releases_other_images_but_never_the_displayed_arc(cx: &mut Tes
                 }
             }
             assert!(!gone.contains(&frame.id));
-            assert!(gone.contains(&other_image.id));
-            assert!(Arc::ptr_eq(p.screen.frame.as_ref().unwrap(), &frame));
+            assert!(gone.contains(&of_other));
+            assert_eq!(p.screen.frame.as_ref().unwrap().id, frame.id);
         }
     }
 }
 
-#[gpui::test]
-fn clearing_both_caches_keeps_the_displayed_arc(cx: &mut TestAppContext) {
+#[test]
+fn clearing_both_caches_keeps_the_displayed_arc() {
     let mut p = pane(1);
     let shown = ready(nr(0));
     let frame = shown.image.clone();
     p.state_mut().screen.frame = Some(frame.clone());
-    cx.update(|cx| {
-        p.keep(shown, cx);
-        p.keep_book_ready((vec![], false, 1, false), Ready { image: frame.clone(), ..ready(nr(0)) }, cx);
-    });
+    p.ahead_mut().keep(shown);
+    p.ahead_mut().keep_book((vec![], false, 1, false), Ready { image: frame.clone(), ..ready(nr(0)) });
     let other = ready(nr(1));
-    let other_image = other.image.clone();
-    cx.update(|cx| p.keep(other, cx));
-    assert_eq!(let_go(cx, |cx| p.clear_ready(cx)), [other_image.id]);
-    assert!(Arc::ptr_eq(p.screen.frame.as_ref().unwrap(), &frame));
+    let of_other = other.image.id;
+    p.ahead_mut().keep(other);
+    assert_eq!(let_go(|| p.ahead_mut().clear()), [of_other]);
+    assert_eq!(p.screen.frame.as_ref().unwrap().id, frame.id);
     assert!(p.ahead.ready.is_empty() && p.ahead.book_ready.is_empty());
 }
 
@@ -764,7 +771,7 @@ fn with(mut p: Pane, change: impl FnOnce(&mut State)) -> Pane {
 /// `showing` with two frames, as an animation has.
 fn animated(frame: (u32, u32), full: (u32, u32)) -> Pane {
     let one = || image::Frame::new(image::RgbaImage::new(frame.0, frame.1));
-    with(showing(frame, full), |s| s.screen.frame = Some(Arc::new(RenderImage::new(vec![one(), one()]))))
+    with(showing(frame, full), |s| s.screen.frame = Some(Drawable::new(gpui::RenderImage::new(vec![one(), one()]))))
 }
 
 #[test]
@@ -906,21 +913,21 @@ fn the_next_step_is_picked_anew_after_a_reset() {
     assert_eq!(p.upcoming, None);
 }
 
-#[gpui::test]
-fn decoded_pictures_are_taken_once_and_only_when_sharp_enough(cx: &mut TestAppContext) {
+#[test]
+fn decoded_pictures_are_taken_once_and_only_when_sharp_enough() {
     let mut p = pane(6);
-    cx.update(|cx| p.keep(Ready { long: 100, ..ready(nr(1)) }, cx));
+    p.ahead_mut().keep(Ready { long: 100, ..ready(nr(1)) });
     assert!(p.ahead_mut().take_ready(nr(1), 101).is_none() && p.ahead_mut().take_ready(nr(2), 1).is_none());
     assert!(p.ahead_mut().take_ready(nr(1), 100).is_some());
     assert!(p.ahead_mut().take_ready(nr(1), 100).is_none(), "taken already");
     // Three pictures are kept and two book views; the oldest goes.
     for entry in 0..READY_MAX {
-        assert!(let_go(cx, |cx| p.keep(ready(nr(entry)), cx)).is_empty());
+        assert!(let_go(|| p.ahead_mut().keep(ready(nr(entry)))).is_empty());
     }
-    assert_eq!(let_go(cx, |cx| p.keep(ready(nr(5)), cx)).len(), 1);
+    assert_eq!(let_go(|| p.ahead_mut().keep(ready(nr(5)))).len(), 1);
     assert!(!p.ahead.is_ready(nr(0)) && p.ahead.is_ready(nr(1)) && p.ahead.is_ready(nr(5)));
     let key = |k: usize| (vec![PathBuf::from(k.to_string())], false, 1, false);
-    let mut keep = |k: usize| let_go(cx, |cx| p.keep_book_ready(key(k), ready(nr(k)), cx)).len();
+    let mut keep = |k: usize| let_go(|| p.ahead_mut().keep_book(key(k), ready(nr(k)))).len();
     assert_eq!([keep(0), keep(1)], [0, 0]);
     assert_eq!(keep(1), 1, "a newer copy replaces the older");
     assert_eq!(keep(2), 1);

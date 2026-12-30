@@ -298,7 +298,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
                     r.follow_window(window, cx);
                     // On Linux and FreeBSD, color_scheme reports the desktop's changes.
                     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-                    cx.observe_window_appearance(window, |r, _, cx| r.system_scheme_changed(cx)).detach();
+                    cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
                     r
                 });
                 let opens = view.downgrade();
