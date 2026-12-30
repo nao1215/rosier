@@ -899,6 +899,32 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
         && r.base.lib.bookmarks().get(&old).is_none()));
 }
 
+/// The page a book is at stays known when the library is read twice before that page is saved.
+/// The second read took the page from before, and a later save then left out the first page.
+#[gpui::test]
+fn regression_a_page_not_saved_yet_outlasts_two_reads(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let book = h.read(|r| r.base.lib.sources()[0].path.join("Read.cbz"));
+    comic(&book, (1..=5).map(|k| png(60, 90, k * 20)));
+    h.update(|r, cx| r.base.rescan(cx));
+    let i = h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_for(|r| r.viewer.panes[0].reading.resumed.then_some(())).is_some());
+    h.update(|r, cx| {
+        r.go_to_page(0, 2, cx);
+        r.viewer.panes.note_book_pages(&mut r.base, 1);
+        assert!(!r.base.saver.places().is_empty(), "the case this is about");
+    });
+    let known = |r: &Rosier| r.base.lib.resume_book_at(r.base.lib.find(&book)?);
+    let page = h.read(known);
+    assert!(page.is_some());
+    for read in ["first", "second"] {
+        h.update(|r, cx| r.load_library(Vec::new(), cx));
+        assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
+        assert_eq!(h.read(known), page, "after the {read} read");
+    }
+}
+
 /// A folder renamed in the file manager keeps what the user set for it and for its files, on
 /// screen, in the library and after a restart.
 #[gpui::test]

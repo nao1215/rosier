@@ -760,7 +760,8 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     }
 }
 
-/// A folder that could not be taken out keeps what is not saved yet.
+/// A folder that could not be taken out loses no place that was not saved yet. The library is
+/// read again then, and the places are saved before that.
 #[gpui::test]
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -768,11 +769,13 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h.read(|r| r.base.saver.db_path().clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
-        r.base.saver.places_mut().insert(item, crate::db::Watch::default());
+        let place = crate::db::Watch { position: 7.0, duration: Some(60.0), at: 1, finished: false };
+        r.base.saver.places_mut().insert(item, place);
         r.browser.remove_source(&mut r.base, source, cx);
     });
     assert!(h.wait_for(|r| r.base.ingest.note().map(|_| ())).is_some(), "the failure is said");
-    assert!(h.read(|r| r.base.saver.places().contains_key(&item)));
+    let saved = || conn.query_row("SELECT position FROM watch WHERE item_id = ?1", [item], |r| r.get::<_, f64>(0));
+    assert_eq!(h.wait_for(|_| saved().ok()), Some(7.0));
 }
 
 #[gpui::test]

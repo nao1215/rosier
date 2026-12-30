@@ -287,7 +287,11 @@ impl Rosier {
         self.base.ingest.index.begun += 1;
         let load = self.base.ingest.index.begun;
         let gate = self.base.gate("library");
-        let saved = self.base.lib.read_started().then(|| self.base.saver.saved());
+        // Places not saved yet are saved first. This read keeps the ones here, but the next one
+        // would take the older ones from the database.
+        self.browser.save_watch(&mut self.base);
+        let again = self.base.ingest.is_loaded();
+        let saved = (self.base.lib.read_started() || again).then(|| self.base.saver.saved());
         let read = Reading {
             db_path: self.base.saver.db_path().clone(),
             add,
