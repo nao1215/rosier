@@ -233,7 +233,10 @@ impl OpenBook {
         if shown.len() == 1 && (self.is_wide(start) || !self.is_alone(start, Some(shift))) {
             let alone = |k: usize| self.stands_alone(k, Some(shift));
             page = start + 1;
-            while page < n && layout.shown_pages(page, n, &alone).len() < 2 {
+            // One the user set alone is paired again first, or a second press set the
+            // next alone too.
+            let set = |k: usize| shift.pages.contains(&self.own_page(k));
+            while page < n && !set(page) && layout.shown_pages(page, n, &alone).len() < 2 {
                 page += 1;
             }
         }
@@ -328,6 +331,35 @@ mod tests {
         b.peek(None);
         b.cut(false, false, &[0, 1, 2, 3].into());
         assert_eq!((b.len(), b.place_of(2)), (4, 2));
+    }
+
+    /// Each page of a spread is on the screen once, and pairs moved twice are as they were.
+    #[test]
+    fn pairs_move_by_a_page_and_back() {
+        let spread = Layout { spread: true, cover: true, ..Default::default() };
+        for wide in [[false; 8], [false, false, true, false, false, false, true, false]] {
+            let book = book(&wide);
+            let views = |shift: &BookShift| {
+                let alone = |k: usize| book.stands_alone(k, Some(shift));
+                let mut at = 0;
+                std::iter::from_fn(|| {
+                    let view = (at < 8).then(|| spread.shown_pages(at, 8, &alone))?;
+                    at += view.len();
+                    Some(view)
+                })
+                .collect::<Vec<_>>()
+            };
+            let before = views(&BookShift::default());
+            for start in before.iter().map(|view| view[0]) {
+                let mut shift = BookShift::default();
+                let Some(on) = book.move_pairs(spread, start, &mut shift) else { continue };
+                let moved = views(&shift);
+                assert_ne!(moved, before, "from {start}");
+                assert_eq!(moved.concat(), (0..8).collect::<Vec<_>>());
+                book.move_pairs(spread, on, &mut shift).expect("a page set alone");
+                assert_eq!(views(&shift), before, "from {start}");
+            }
+        }
     }
 
     #[test]
