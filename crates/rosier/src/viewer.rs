@@ -581,7 +581,7 @@ impl Rosier {
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.
         self.browser.pack_again();
-        if self.browser.orientation != crate::library::Orientation::All {
+        if self.browser.sifts_shapes() {
             self.reshow();
         }
         drop_images(self.pictures.make_again(i), cx);

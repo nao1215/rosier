@@ -87,6 +87,8 @@ pub(crate) struct Viewer {
     pub(crate) copied: Option<(String, String, Instant)>,
     /// The picture-in-picture window, if one is open.
     pub(crate) pip: Option<gpui::WindowHandle<pip::PipView>>,
+    /// The file hidden last from the viewer, while it can be brought back.
+    pub(crate) just_hidden: Option<super::hide::JustHidden>,
     /// A PiP window is being opened.
     pub(crate) pip_opening: bool,
 }
@@ -171,6 +173,7 @@ impl Viewer {
             recent_clicked: None,
             copied: None,
             pip: None,
+            just_hidden: None,
             pip_opening: false,
         }
     }
@@ -214,6 +217,8 @@ impl Viewer {
             recent_clicked: _,
             copied: _,
             pip: _,
+            // It follows with the lists it is of.
+            just_hidden: _,
             pip_opening: _,
         } = self;
         // The panes shown follow one by one, as each may have to load another file. What was

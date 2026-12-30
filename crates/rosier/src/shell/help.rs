@@ -293,7 +293,7 @@ impl Rosier {
             Screen::Browse => {
                 let mut groups = named(BROWSE);
                 // The lists of boards and scenes have no files to choose or mark.
-                if matches!(self.browser.scope, crate::library::Scope::Boards | crate::library::Scope::Scenes) {
+                if matches!(self.browser.scope(), crate::library::Scope::Boards | crate::library::Scope::Scenes) {
                     let of_files = |row: &Row| {
                         let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
                         let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");

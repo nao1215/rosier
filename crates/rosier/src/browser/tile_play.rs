@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gpui::{Context, RenderImage, Window};
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::prefs::TileMotion;
@@ -254,7 +254,7 @@ impl Rosier {
     /// What a tile that moves is blurred to. In the viewer it is a book in the
     /// row of an empty pane, which is clear.
     fn tile_blur(&self) -> Option<u32> {
-        self.settings.blur().filter(|_| self.screen != super::Screen::Split)
+        self.settings.blur().filter(|_| self.screen != crate::app::Screen::Split)
     }
 
     /// The picture tile `i` shows now while it plays or flips.

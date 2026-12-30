@@ -14,8 +14,9 @@ pub(crate) struct OnScreen {
     side_by_side: bool,
     /// The dialogs and menus that are open.
     open: Open,
-    /// And what else is, over the viewer and the library.
-    others: [bool; 4],
+    details: bool,
+    /// The tags and the kept searches that are.
+    lists: [bool; 3],
     /// The rows of the recently opened.
     recent: usize,
 }
@@ -27,12 +28,8 @@ impl Rosier {
             panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.split_side,
             open: self.shell.open_now(),
-            others: [
-                self.viewer.show_info,
-                self.browser.tagging.open.is_some(),
-                self.browser.tagging.menu.is_some(),
-                self.browser.keeping.open || self.browser.keeping.writing.is_some(),
-            ],
+            details: self.viewer.show_info,
+            lists: self.browser.open_now(),
             recent: self.viewer.recent.as_ref().map_or(0, |row| row.items.len()),
         }
     }

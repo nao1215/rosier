@@ -258,7 +258,7 @@ impl Harness {
     }
 
     fn selected_name(&mut self) -> String {
-        let i = self.read(|r| r.browser.selected);
+        let i = self.read(|r| r.browser.selected());
         self.name(i)
     }
 
@@ -458,8 +458,8 @@ fn a_paused_video_asks_for_no_redraw() {
 
 #[test]
 fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
-    assert_eq!(crate::app::tile_play::flip_pages(3), vec![0, 1, 2]);
-    let picks = crate::app::tile_play::flip_pages(100);
+    assert_eq!(crate::browser::tile_play::flip_pages(3), vec![0, 1, 2]);
+    let picks = crate::browser::tile_play::flip_pages(100);
     assert_eq!(picks.len(), 12);
     assert_eq!((picks[0], picks[11]), (0, 99));
     assert!(picks.windows(2).all(|w| w[0] < w[1]));

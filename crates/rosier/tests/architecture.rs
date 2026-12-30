@@ -20,10 +20,11 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 23] = [
+const SCREEN: [&str; 24] = [
     "src/app.rs",
     "src/assets.rs",
     "src/boards.rs",
+    "src/browser.rs",
     "src/color_scheme.rs",
     "src/ingest.rs",
     "src/input.rs",
@@ -225,7 +226,7 @@ const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "w
 
 /// The file with the state of `owner`.
 fn file_of(owner: &str) -> String {
-    let folder = if ["browser", "viewer"].contains(&owner) { "app/" } else { "" };
+    let folder = if owner == "viewer" { "app/" } else { "" };
     format!("{folder}{owner}.rs")
 }
 
@@ -255,7 +256,7 @@ fn the_owners_do_not_know_each_other() {
 /// The methods that take `Self` apart to have it follow a change. Each has to name every field,
 /// so that a new one does not compile until it is settled what becomes of it.
 const NAME_EVERY_FIELD: [(&str, &str); 6] = [
-    ("app/browser.rs", "follow"),
+    ("browser.rs", "follow"),
     ("pictures.rs", "follow"),
     ("app/viewer.rs", "follow"),
     ("pane/follow.rs", "follow"),
@@ -339,7 +340,7 @@ fn shipped_lines() -> Vec<String> {
 
 /// How many methods `Rosier` has. One that needs a single owner belongs to that owner. Lower it
 /// when it falls.
-const METHODS_OF_THE_MAIN_OBJECT: usize = 774;
+const METHODS_OF_THE_MAIN_OBJECT: usize = 757;
 
 #[test]
 fn the_main_object_gets_no_more_methods() {

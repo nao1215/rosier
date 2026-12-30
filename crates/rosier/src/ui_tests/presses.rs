@@ -36,8 +36,8 @@ fn under(h: &mut Harness) -> Under {
         held: r.viewer.panes.iter().map(|p| p.drag.is_some()).collect(),
         shown: r.viewer.panes.iter().map(|p| p.current()).collect(),
         magnified: r.viewer.loupe.is_some(),
-        selected: r.browser.selected,
-        scope: r.browser.scope.clone(),
+        selected: r.browser.selected(),
+        scope: r.browser.scope().clone(),
     })
 }
 
@@ -92,7 +92,7 @@ fn zoomed_panes(h: &mut Harness, n: usize) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_split(n, cx));
-    let shown = h.read(|r| r.browser.shown.clone());
+    let shown = h.read(|r| r.browser.shown().to_vec());
     for ix in 0..n {
         h.update(|r, cx| r.play_in_pane(ix, shown[ix + 1], cx));
         assert!(h.wait_frame(ix));
@@ -240,21 +240,21 @@ fn a_press_on_or_beside_a_menu_of_the_library_leaves_the_tiles(cx: &mut TestAppC
     press_all_that_floats(&mut h, "the library", |h| h.settle());
     assert!(h.read(|r| r.menu_open()), "a press on it keeps it open");
     let before = under(&mut h);
-    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!((under(&mut h), h.read(|r| r.menu_open())), (before, false));
     // Nor does the wheel with Ctrl over a menu resize them.
     open_color_menu(&mut h);
     let (_, menu) = floating().into_iter().find(|(name, _)| name == "folder-menu").expect("the menu");
     let over_tiles = point(menu.right() - px(8.0), menu.bottom() - px(8.0));
-    let size = h.read(|r| (r.browser.tile_size, r.browser.sidebar.shown_width));
+    let size = h.read(|r| (r.browser.tile_size(), r.browser.sidebar().shown_width));
     assert!(over_tiles.x > px(size.1), "the colors lie over the tiles");
     h.cx.simulate_mouse_move(over_tiles, None, Modifiers::none());
     wheel(&mut h, over_tiles, 2.0, shortcut_mods());
-    assert_eq!(h.read(|r| r.browser.tile_size), size.0);
+    assert_eq!(h.read(|r| r.browser.tile_size()), size.0);
     h.keys("escape");
     // With no menu the same press opens a file.
-    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     press(&mut h, tile, 1);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
 }
@@ -270,7 +270,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
         press(h, at, 2);
     };
     // A tile: it opens, and the pane that came up is not made full screen.
-    let tile = h.read(|r| point(px(r.browser.sidebar.shown_width + 300.0), px(r.window.titlebar_h() + 150.0)));
+    let tile = h.read(|r| point(px(r.browser.sidebar().shown_width + 300.0), px(r.window.titlebar_h() + 150.0)));
     twice(&mut h, tile);
     assert_eq!(h.read(|r| r.screen), Screen::Split);
     assert!(!full(&mut h), "the tile's double click");
@@ -320,14 +320,14 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
 fn a_press_anywhere_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let has_keys = |h: &mut Harness| {
-        let search = h.read(|r| r.browser.search.clone());
+        let search = h.read(|r| r.browser.search().clone());
         h.cx.update(|window, cx| search.read(cx).is_focused(window))
     };
-    let i = h.read(|r| r.browser.shown[0]);
+    let i = h.read(|r| r.browser.shown()[0]);
     h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
     h.settle();
     let heart = floating().into_iter().find(|(name, _)| name.starts_with("tile-fav")).expect("a heart").1;
-    let bar = h.read(|r| point(px(r.browser.sidebar.shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
+    let bar = h.read(|r| point(px(r.browser.sidebar().shown_width + 90.0), px(r.window.titlebar_h() + 150.0)));
     for at in [heart.center(), bar] {
         h.keys("ctrl-f");
         assert!(has_keys(&mut h));

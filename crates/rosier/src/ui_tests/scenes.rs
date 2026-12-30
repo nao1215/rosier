@@ -64,7 +64,7 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
         let mut s = r.session();
         (s.scope, s.settings.scenes) = (Scope::Scenes, crate::prefs::ScenesOf::None);
         r.apply_view(&s);
-        assert_eq!(r.browser.scope, Scope::All);
+        assert_eq!(*r.browser.scope(), Scope::All);
         r.settings.scenes = crate::prefs::ScenesOf::Both;
         r.count_narrowed();
     });
@@ -79,13 +79,14 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| {
         r.set_scope(Scope::Scenes, cx);
-        r.browser.kind = crate::library::KindFilter::Photos;
+        r.browser.filter_kind(crate::library::KindFilter::Photos);
         r.recompute_shown();
     });
     assert_eq!(h.read(|r| r.scene_count()), 0, "pictures have none");
     h.update(|r, _| {
-        r.browser.kind = crate::library::KindFilter::All;
-        (r.settings.scenes, r.browser.scope) = (crate::prefs::ScenesOf::None, Scope::All);
+        r.browser.filter_kind(crate::library::KindFilter::All);
+        r.settings.scenes = crate::prefs::ScenesOf::None;
+        r.browser.list(Scope::All);
         r.recompute_shown();
     });
     assert_eq!(h.read(row), None);
@@ -494,7 +495,7 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     });
     h.click("settings-reset");
     assert!(h.read(|r| r.settings.scenes == crate::prefs::ScenesOf::None
-        && r.browser.scope == Scope::All
+        && *r.browser.scope() == Scope::All
         && r.scene_count() == 0));
     // Pressed again, it is as it was.
     h.click("settings-reset");

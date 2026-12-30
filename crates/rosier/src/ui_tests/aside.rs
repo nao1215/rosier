@@ -270,7 +270,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
 #[gpui::test]
 fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.browser.shown[1]);
+    let i = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| {
         r.toggle_favorite(i, cx);
         r.toggle_favorite(i + 1, cx);
@@ -298,7 +298,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.browser.shown[1]);
+    let i = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| {
         (0..4).for_each(|k| r.toggle_favorite(i + k, cx));
         r.set_scope(Scope::Favorites, cx);
@@ -732,7 +732,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
 fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let i = r.browser.shown[0];
+        let i = r.browser.shown()[0];
         r.lib.toggle_favorite(i);
         r.set_scope(Scope::Favorites, cx);
         let _ = r.lib.toggle_hidden(i);

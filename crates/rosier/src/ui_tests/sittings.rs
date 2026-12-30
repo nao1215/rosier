@@ -135,7 +135,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
 fn a_jpeg_that_comes_after_its_raw_takes_its_place(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at)]);
-    h.update(|r, cx| r.open(r.browser.shown[0], cx));
+    h.update(|r, cx| r.open(r.browser.shown()[0], cx));
     h.settle();
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     for (name, list) in [("b.JPG", &["a.JPG", "b.JPG"][..]), ("c.JPG", &["a.JPG", "b.JPG", "c.JPG"])] {
@@ -191,11 +191,13 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.toggle_search_prompts(cx));
     assert_eq!(found(&mut h, "saffron"), ["01.png", "02.png"]);
-    h.update(|r, cx| r.open(r.browser.shown[1], cx));
+    h.update(|r, cx| r.open(r.browser.shown()[1], cx));
     prompted(&src.join("03.png"), "saffron again");
     prompted(&src.join("04.png"), "a whale");
     read_again(&mut h);
-    assert!(h.wait_for(|r| (r.ingest.prompts_left().is_none() && r.browser.shown.len() == 3).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.ingest.prompts_left().is_none() && r.browser.shown().len() == 3).then_some(())).is_some()
+    );
     h.settle();
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["01.png", "02.png", "03.png"]);
 }
@@ -219,9 +221,9 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
             .collect();
         pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
         r.set_scope(Scope::Favorites, cx);
-        r.browser.kind = KindFilter::Photos;
+        r.browser.filter_kind(KindFilter::Photos);
         r.recompute_shown();
-        r.open(r.browser.shown[1], cx);
+        r.open(r.browser.shown()[1], cx);
         r.set_split(2, cx);
         r.toggle_favorite(video, cx);
     });
@@ -247,12 +249,12 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.toggle_favorite(wide, cx);
         r.set_scope(Scope::Favorites, cx);
-        r.browser.orientation = crate::library::Orientation::Wide;
+        r.browser.filter_orientation(crate::library::Orientation::Wide);
         r.recompute_shown();
         r.read_shapes(cx);
     });
     // Once its shape is read.
-    let listed = |r: &Rosier| (r.browser.shown == [wide] && !r.ingest.reads("picture sizes")).then_some(());
+    let listed = |r: &Rosier| (r.browser.shown() == [wide] && !r.ingest.reads("picture sizes")).then_some(());
     assert!(h.wait_for(listed).is_some());
     h.settle();
     h.update(|r, cx| r.open(wide, cx));
@@ -404,7 +406,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.settings.stack_bursts = false;
         r.reshow();
-        r.open(r.browser.shown[1], cx);
+        r.open(r.browser.shown()[1], cx);
     });
     h.settle();
     let src = h.read(|r| r.lib.sources()[0].path.clone());
@@ -507,7 +509,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.settings.stack_bursts = false;
         r.reshow();
-        r.open(r.browser.shown[0], cx);
+        r.open(r.browser.shown()[0], cx);
     });
     let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
@@ -532,7 +534,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     let at = "2025:03:01 10:00:00";
     let mut h = taken(cx, &[("a.CR2", at)]);
     h.update(|r, cx| {
-        r.open(r.browser.shown[0], cx);
+        r.open(r.browser.shown()[0], cx);
         r.set_split(2, cx);
         r.set_focus(0);
     });
@@ -679,7 +681,7 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
             r.toggle_favorite(r.lib.find(&r.lib.sources()[0].path.join(f)).unwrap(), cx);
         }
         r.set_scope(Scope::Favorites, cx);
-        r.open(r.browser.shown[0], cx);
+        r.open(r.browser.shown()[0], cx);
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
@@ -740,7 +742,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.settings.stack_bursts = false;
         r.reshow();
-        r.open(r.browser.shown[0], cx);
+        r.open(r.browser.shown()[0], cx);
         r.set_layout(0, column(), cx);
     });
     h.settle();

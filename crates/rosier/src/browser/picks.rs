@@ -1,11 +1,12 @@
 //! Tiles picked with Ctrl or Shift, and what is done to all of them.
 
+use crate::library::Library;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 
 /// The tiles picked, by their files. They are dragged to the board together.
@@ -23,50 +24,48 @@ impl Picks {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// The files of the tiles picked that are shown, in their order.
-    pub(crate) fn picked_tiles(&self) -> Vec<std::path::PathBuf> {
-        self.picked_shown().into_iter().filter_map(|i| self.lib.path(i)).map(Path::to_path_buf).collect()
+    pub(crate) fn picked_tiles(&self, lib: &Library) -> Vec<std::path::PathBuf> {
+        self.picked_shown(lib).into_iter().filter_map(|i| lib.path(i)).map(Path::to_path_buf).collect()
     }
 
-    fn picked_shown(&self) -> Vec<EntryIx> {
-        let picked = |i: &EntryIx| self.lib.path(*i).is_some_and(|p| self.browser.picks.files.contains(p));
-        if self.browser.picks.files.is_empty() {
-            Vec::new()
-        } else {
-            self.browser.shown.iter().copied().filter(picked).collect()
-        }
+    fn picked_shown(&self, lib: &Library) -> Vec<EntryIx> {
+        let picked = |i: &EntryIx| lib.path(*i).is_some_and(|p| self.picks.files.contains(p));
+        if self.picks.files.is_empty() { Vec::new() } else { self.shown.iter().copied().filter(picked).collect() }
     }
 
     /// The places in the list of the tiles picked.
     #[cfg(test)]
-    pub(crate) fn picked_shown_at(&self) -> Vec<usize> {
-        let picked = self.picked_shown();
-        (0..self.browser.shown.len()).filter(|&k| picked.contains(&self.browser.shown[k])).collect()
+    pub(crate) fn picked_shown_at(&self, lib: &Library) -> Vec<usize> {
+        let picked = self.picked_shown(lib);
+        (0..self.shown.len()).filter(|&k| picked.contains(&self.shown[k])).collect()
     }
 
     /// The tiles that stars, favorites and the like go to. They are those picked, or
     /// with none the selected one.
-    pub(crate) fn tiles_to_mark(&self) -> Vec<EntryIx> {
-        let picked = self.picked_shown();
-        if picked.is_empty() { self.browser.selected.into_iter().collect() } else { picked }
-    }
-
-    /// Makes the tiles picked favorites, or takes them out once all are.
-    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Self>) {
-        let tiles = self.tiles_to_mark();
-        let on = !tiles.iter().all(|&i| self.lib.is_favorite(i));
-        self.set_favorites(&tiles, on, cx);
+    pub(crate) fn tiles_to_mark(&self, lib: &Library) -> Vec<EntryIx> {
+        let picked = self.picked_shown(lib);
+        if picked.is_empty() { self.selected.into_iter().collect() } else { picked }
     }
 
     /// What is dragged with the tile of `file`, which is all picked when it is one of
     /// them. It is the first, which goes where it is let go of, and the others come in the
     /// order of the library.
-    pub(crate) fn dragged_with(&self, file: &Path) -> Vec<std::path::PathBuf> {
-        let mut all = if self.browser.picks.files.contains(file) { self.picked_tiles() } else { Vec::new() };
+    pub(crate) fn dragged_with(&self, lib: &Library, file: &Path) -> Vec<std::path::PathBuf> {
+        let mut all = if self.picks.files.contains(file) { self.picked_tiles(lib) } else { Vec::new() };
         all.retain(|p| p != file);
         all.insert(0, file.to_path_buf());
         all
+    }
+}
+
+impl Rosier {
+    /// Makes the tiles picked favorites, or takes them out once all are.
+    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Self>) {
+        let tiles = self.browser.tiles_to_mark(&self.lib);
+        let on = !tiles.iter().all(|&i| self.lib.is_favorite(i));
+        self.set_favorites(&tiles, on, cx);
     }
 
     /// Handles a click on the tile of `file` with `m` held. Ctrl adds or removes the tile, and

@@ -177,7 +177,7 @@ impl Rosier {
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
     pub(crate) fn leave_gone_folder(&mut self) {
-        let Scope::Folder(dir) = &self.browser.scope else { return };
+        let Scope::Folder(dir) = self.browser.scope() else { return };
         // While the library is being read its list is not whole yet.
         if !self.ingest.loaded || self.lib.holds_folder(dir) {
             return;
@@ -214,7 +214,7 @@ impl Rosier {
             db_path: self.saver.db_path().clone(),
             add,
             own: self.ingest.private_files.added().to_vec(),
-            own_tags: self.browser.tagging.private.clone(),
+            own_tags: self.browser.private_tags().to_vec(),
             files: files.clone(),
             looked: self.ingest.looked.clone(),
         };
@@ -349,7 +349,7 @@ impl Rosier {
             Ok((mut snapshot, looked, stamp)) => {
                 // One made or renamed here while it was read is not another rosier's.
                 let others = std::mem::take(&mut snapshot.private_tags);
-                snapshot.tags.retain(|name, _| !others.contains(name) || self.browser.tagging.private.contains(name));
+                snapshot.tags.retain(|name, _| !others.contains(name) || self.browser.private_tags().contains(name));
                 self.ingest.index.is_as_of(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane

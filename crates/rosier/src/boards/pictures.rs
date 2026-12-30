@@ -76,7 +76,7 @@ impl Rosier {
         let Some(was) = self.boards.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: media::canonical_or_original(path), page: was.page };
         // One from elsewhere is kept as a new one is.
-        let own = self.boards.folder().filter(|_| !self.may_go_on_board(&source.path));
+        let own = self.boards.folder().filter(|_| !self.boards.may_go_on_board(&self.lib, &source.path));
         if !self.boards.private() && self.in_private_source(&source.path) {
             return self.board_note("board.only-private", cx);
         }

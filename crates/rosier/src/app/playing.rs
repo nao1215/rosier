@@ -6,12 +6,8 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
+use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
-
-/// See `Rosier::list_shown`.
-pub(crate) type ListShown =
-    (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<crate::library::Dir>, crate::query::Query);
 
 impl Rosier {
     pub(crate) fn current_path(&self, p: &Pane) -> Option<PathBuf> {
@@ -116,7 +112,7 @@ impl Rosier {
         // being read, does not take the pane when it is.
         self.ingest.chosen_in(ix, from_outside);
         // The favorites leave out one that is hidden or only looked at.
-        let picked = !from_outside && self.browser.scope == Scope::Favorites && self.lib.is_favorite(i);
+        let picked = !from_outside && *self.browser.scope() == Scope::Favorites && self.lib.is_favorite(i);
         let source = if picked && self.lib.favorite_entries().contains(&i) {
             PaneSource::Favorites
         } else {
@@ -130,11 +126,11 @@ impl Rosier {
         // next picture is the next tile. The favorites too: with only photos
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
-        let from_grid = !from_outside && self.screen == Screen::Browse && self.browser.shown.contains(&i);
+        let from_grid = !from_outside && self.screen == Screen::Browse && self.browser.shows(i);
         let own_list = from_grid || several.is_some();
         let mut items = match several {
             Some(given) => given,
-            None if from_grid => self.browser.stacks.opened(&self.browser.shown),
+            None if from_grid => self.browser.files_listed(),
             None => self.lib.items_for(&source),
         };
         let mut asked = None;
@@ -150,7 +146,7 @@ impl Rosier {
         }
         let pos = items.iter().position(|&k| k == i).unwrap_or(0);
         // What was hidden from the list before does not come back into this one.
-        if let Some(hidden) = &mut self.browser.just_hidden {
+        if let Some(hidden) = &mut self.viewer.just_hidden {
             hidden.leave(self.viewer.panes[ix].place);
         }
         // The folder's remembered book view, if it has one; else the pane
@@ -162,9 +158,9 @@ impl Rosier {
         }
         let only = if from_grid {
             crate::library::Only {
-                kind: self.browser.kind,
-                orientation: self.browser.orientation,
-                query: self.browser.query.clone(),
+                kind: self.browser.kind(),
+                orientation: self.browser.orientation(),
+                query: self.browser.query().clone(),
             }
         } else {
             crate::library::Only::default()
@@ -208,21 +204,13 @@ impl Rosier {
     /// Opens entry `i` from the grid: into the pane being picked for, or the
     /// focused pane.
     pub(crate) fn open(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let as_left =
-            |(id, list): &(i64, ListShown)| self.lib.entries()[i].id == *id && self.browser.list_shown() == *list;
         // Picture in picture may have gone on to another file since.
-        let there = self
-            .viewer
-            .panes
-            .get(self.viewer.focused)
-            .and_then(|p| p.current())
-            .map(|k| self.browser.stacks.tile_of(k))
-            == Some(i);
+        let there =
+            self.viewer.panes.get(self.viewer.focused).and_then(|p| p.current()).map(|k| self.browser.tile_of(k))
+                == Some(i);
         // Nor is a file in it that was hidden since and is gone from the library.
         let hidden = |p: &crate::pane::Pane| {
-            p.items
-                .iter()
-                .any(|&k| self.lib.is_hidden(k) && !self.browser.shown.contains(&self.browser.stacks.tile_of(k)))
+            p.items.iter().any(|&k| self.lib.is_hidden(k) && !self.browser.listed_tile_of(k).is_some())
         };
         let there = there && !self.viewer.panes.iter().any(|p| p.listed && hidden(p));
         // Nor one that left the list since (its stars, say), which the pane still goes through.
@@ -235,7 +223,7 @@ impl Rosier {
         if there
             && self.viewer.pip.is_none()
             && !self.viewer.pick_asked
-            && self.browser.left_at.as_ref().is_some_and(as_left)
+            && self.browser.was_left_at(self.lib.entries()[i].id)
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
             self.ingest.chosen_in(self.viewer.focused, false);
@@ -251,17 +239,5 @@ impl crate::app::Viewer {
     /// The pane loading or showing `generation`'s item, wherever it is now.
     pub(crate) fn pane_of(&self, generation: u64) -> Option<usize> {
         self.panes.iter().position(|p| p.generation == generation)
-    }
-}
-
-impl crate::app::Browser {
-    /// Whether pane `p` goes through what the library lists now.
-    fn goes_through_shown(&self, p: &Pane) -> bool {
-        p.goes_through(&self.stacks.opened(&self.shown))
-    }
-
-    /// What picks and orders the tiles of the library now.
-    pub(crate) fn list_shown(&self) -> ListShown {
-        (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
     }
 }

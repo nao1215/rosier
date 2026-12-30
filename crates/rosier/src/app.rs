@@ -10,13 +10,11 @@ use std::time::Duration;
 
 use gpui::{Context, MouseButton, Window, div, prelude::*, px};
 
-mod browser;
 #[cfg(feature = "devtools")]
 mod busy;
 mod clock;
 mod controls;
 mod details;
-pub(crate) mod folder_colors;
 mod follow;
 mod frames;
 mod gates;
@@ -25,26 +23,20 @@ mod little_window;
 pub(crate) mod marks;
 mod menus;
 mod names;
-mod picks;
 mod playing;
 pub(crate) mod presses;
 mod recent;
 mod restore;
-pub(crate) mod saved;
-pub(crate) mod sidebar;
 mod split;
-pub(crate) mod tags;
-pub(crate) mod tile_play;
-mod tiles;
 mod viewer;
 
+pub(crate) use crate::browser::Browser;
 pub(crate) use crate::ingest::{Dropped, Ingest};
 pub(crate) use crate::input::Input;
 pub(crate) use crate::pictures::Pictures;
 pub(crate) use crate::saver::{Order, Saver};
 pub(crate) use crate::shell::Shell;
 pub(crate) use crate::window::MainWindow;
-pub(crate) use browser::Browser;
 pub(crate) use viewer::Viewer;
 
 #[cfg(feature = "devtools")]
@@ -125,7 +117,7 @@ pub(crate) fn no_backdrop() -> bool {
 ///
 /// It is registered on the app, not the view, so it runs even when the view is
 /// gone. Not in tests, whose background tasks only run between steps.
-fn wait_at_quit<T: 'static>(
+pub(crate) fn wait_at_quit<T: 'static>(
     given: async_channel::Sender<T>,
     done: std::sync::mpsc::Receiver<()>,
     cx: &mut Context<Rosier>,
@@ -258,7 +250,7 @@ impl Rosier {
             hold_rescans: false,
             #[cfg(test)]
             hold_glides: false,
-            browser: Browser::new(search, folder_colors::Colors::new(Self::start_color_writer(cx))),
+            browser: Browser::new(search, crate::browser::Colors::new(Self::start_color_writer(cx))),
             viewer: Viewer::new(early),
             pictures: Pictures::new(pool, thumbs_made),
             shell: Shell::new(),
@@ -369,7 +361,7 @@ impl Rosier {
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
         let covered = self.shell.dialog_open();
-        self.browser.search.update(cx, |s, _| {
+        self.browser.search().update(cx, |s, _| {
             s.set_placeholder(i18n::t("search.placeholder").into());
             s.set_enabled(!covered);
         });
@@ -423,16 +415,11 @@ impl Rosier {
             // Asked of the list, not of the grid's rows: a rescan while the
             // viewer was open moved the entries, and the rows are rebuilt
             // (revealing the selection) only when the grid draws again.
-            self.browser.left_at = None;
+            self.browser.forget_left();
             let last = self.viewer.panes.get(self.viewer.focused).and_then(|p| p.current());
-            if let Some(i) = last.map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i)) {
+            if let Some(i) = last.and_then(|i| self.browser.listed_tile_of(i)) {
                 self.browser.select(i);
-                // The window may have another height now, which is known once it is drawn.
-                self.browser.reveal_again = true;
-                self.browser.left_at = Some((self.lib.entries()[i].id, self.browser.list_shown()));
-                // Where the grid was when a rescan came is not where to go
-                // back to: the rebuild reveals the file chosen here.
-                self.browser.packing.let_go();
+                self.browser.come_back_to(self.lib.entries()[i].id);
             }
         }
         // Back from a file looked at with nothing in the library yet, the
@@ -537,7 +524,7 @@ impl Rosier {
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
-        if self.screen != Screen::Browse && self.browser.search.read(cx).is_focused(window) {
+        if self.screen != Screen::Browse && self.browser.search_has_keys(window, cx) {
             window.focus(self.window.focus(), cx);
         }
         // Nor has the board beside the library the keys where it is not on screen, or
@@ -599,7 +586,7 @@ impl Render for Rosier {
         let confirm = self.render_confirm_remove(cx);
         let alert = self.save_alert();
         // One hidden last from the viewer, which has come back to the library.
-        let hidden = (browse && self.browser.just_hidden.is_some())
+        let hidden = (browse && self.viewer.just_hidden.is_some())
             .then(|| self.hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]

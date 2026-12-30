@@ -1,5 +1,5 @@
 use super::place_in;
-use super::tiles::Packing;
+use crate::browser::Packing;
 use crate::entries::nr;
 
 /// Both anchors follow the list, or go with their file.

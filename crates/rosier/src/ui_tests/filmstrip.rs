@@ -111,8 +111,8 @@ fn the_filmstrip_lets_go_of_the_pointer_when_it_goes(cx: &mut TestAppContext) {
 fn a_large_filmstrip_does_not_enlarge_small_thumbnails(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        r.browser.tile_size = crate::theme::TILE_MIN;
-        r.browser.packing.dirty = true;
+        r.browser.set_tile_size(crate::theme::TILE_MIN);
+        r.browser.packing_mut().dirty = true;
         cx.notify();
     });
     h.settle();
@@ -218,10 +218,10 @@ fn a_large_filmstrip_does_not_enlarge_a_tall_thumbnail(cx: &mut TestAppContext) 
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| {
-        r.browser.tile_size = 200.0;
-        r.browser.justified = true;
+        r.browser.set_tile_size(200.0);
+        r.browser.set_justified(true);
         r.settings.filmstrip_size = 100;
-        r.browser.packing.dirty = true;
+        r.browser.packing_mut().dirty = true;
         cx.notify();
     });
     open_named(&mut h, "p1.jpg");

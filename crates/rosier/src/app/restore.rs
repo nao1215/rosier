@@ -37,20 +37,21 @@ impl Rosier {
                 Some(PaneState { source: p.source.clone()?, file, listed: p.listed, preferences: p.preferences() })
             })
             .collect();
-        let scope = self.saver.public_scope().unwrap_or(&self.browser.scope);
+        let scope = self.saver.public_scope().unwrap_or(self.browser.scope());
         let private = matches!(scope, Scope::Folder(d) if self.in_private_source(d));
+        let (sidebar, sidebar_w) = self.browser.sidebar_look();
         let (board, board_side) = self.board_places();
         Session {
             scope: if private { Scope::All } else { scope.clone() },
-            kind: self.browser.kind,
-            orientation: self.browser.orientation,
-            sort: self.browser.sort,
-            sort_dir: self.browser.sort_dir,
-            tile_size: self.browser.tile_size,
-            justified: self.browser.justified,
-            sidebar: self.browser.sidebar.visible,
+            kind: self.browser.kind(),
+            orientation: self.browser.orientation(),
+            sort: self.browser.sort(),
+            sort_dir: self.browser.sort_dir(),
+            tile_size: self.browser.tile_size(),
+            justified: self.browser.is_justified(),
+            sidebar,
             light: self.window.scheme(),
-            sidebar_w: self.browser.sidebar.width,
+            sidebar_w,
             fade: self.viewer.fade,
             sync_view: self.viewer.sync_view,
             sync_settings: self.viewer.sync_settings,
@@ -86,7 +87,7 @@ impl Rosier {
         if self.saver.private() {
             self.saver.leave_private();
         } else {
-            self.saver.go_private(&self.browser.scope);
+            self.saver.go_private(self.browser.scope());
         }
         // Their lists are not for private mode.
         self.count_narrowed();
@@ -94,7 +95,7 @@ impl Rosier {
         if !self.saver.private() {
             self.ingest.forget_given();
             // The search box has what was typed there too.
-            let search = self.browser.search.clone();
+            let search = self.browser.search().clone();
             cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
         }
         // What is looked at in private mode leaves no thumbnail on disk.
@@ -206,7 +207,7 @@ impl Rosier {
         self.window.choose_scheme(s.light);
         self.settings = s.settings;
         // Turned off in private mode, where the list noted before stays noted.
-        if self.browser.scope == Scope::Scenes && self.settings.scenes == ScenesOf::None {
+        if *self.browser.scope() == Scope::Scenes && self.settings.scenes == ScenesOf::None {
             self.browser.list(Scope::All);
         }
         self.tell_memory();
@@ -217,13 +218,13 @@ impl Rosier {
     /// file it showed if that file is still there.
     pub(crate) fn restore_panes(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.ingest.take_last_session() else { return };
-        if let Scope::Folder(p) = &self.browser.scope
+        if let Scope::Folder(p) = self.browser.scope()
             && !self.lib.sources().iter().any(|src| p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
             self.recompute_shown();
         }
-        if let Scope::Folder(dir) = self.browser.scope.clone() {
+        if let Scope::Folder(dir) = self.browser.scope().clone() {
             self.reveal_folder(&dir);
         }
         // Back in the viewer only if a file it showed is still there: one
@@ -246,13 +247,13 @@ impl Rosier {
             let at = |items: &[EntryIx]| {
                 file.and_then(|i| {
                     let jpeg = || self.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
-                    place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.stacks.tile_of(i)))
+                    place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tile_of(i)))
                 })
             };
-            let opened = self.browser.stacks.opened(&self.browser.shown);
+            let opened = self.browser.files_listed();
             // The favorites, with the library on something else since, are their own
             // list again.
-            let of_it = (state.source == PaneSource::Favorites) == (self.browser.scope == Scope::Favorites);
+            let of_it = (state.source == PaneSource::Favorites) == (*self.browser.scope() == Scope::Favorites);
             let listed = state.listed && of_it && at(&opened).is_some();
             let mut source = state.source;
             let mut items = if listed { opened } else { self.lib.items_for(&source) };
@@ -273,7 +274,7 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.viewer.panes[ix];
-            let (kind, orientation) = (self.browser.kind, self.browser.orientation);
+            let (kind, orientation) = (self.browser.kind(), self.browser.orientation());
             pane.open_again(
                 source,
                 items,

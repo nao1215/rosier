@@ -101,7 +101,7 @@ fn a_rescan_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![lib.clone()]);
     // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
     let root = h.read(|r| r.lib.sources()[0].path.clone());
-    h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
+    h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 12, offset_in_item: px(30.0) }));
     h.settle();
     let before = h.read(|r| r.browser.scroll_top());
     assert!(before > 0.0);
@@ -166,20 +166,23 @@ fn the_grid_leaves_a_folder_that_is_gone(cx: &mut TestAppContext) {
     std::fs::rename(src.join("trip/day2"), src.join("trip/day3")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg"))).is_some());
-    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.browser.shown.len())), (Scope::Folder(src.join("trip/day3")), 1));
+    assert_eq!(
+        h.read(|r| (r.browser.scope().clone(), r.browser.shown().len())),
+        (Scope::Folder(src.join("trip/day3")), 1)
+    );
     std::fs::remove_dir_all(src.join("trip/day3")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/day3/late.jpg")).is_none().then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.browser.shown.len())), (Scope::Folder(src.join("trip")), 6));
+    assert_eq!(h.read(|r| (r.browser.scope().clone(), r.browser.shown().len())), (Scope::Folder(src.join("trip")), 6));
     // The next one up has files only in its folders: shown with "own files
     // only", as the folder left was, it would be empty.
-    h.update(|r, _| r.browser.subfolders = Subfolders::Excluded);
+    h.update(|r, _| r.browser.list_subfolders(Subfolders::Excluded));
     std::fs::remove_dir_all(src.join("trip")).unwrap();
     std::fs::remove_file(src.join("broken.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("trip/img_1.jpg")).is_none().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.browser.scope.clone()), Scope::Folder(src));
-    assert_eq!(h.read(|r| r.browser.shown.len()), 3);
+    assert_eq!(h.read(|r| r.browser.scope().clone()), Scope::Folder(src));
+    assert_eq!(h.read(|r| r.browser.shown().len()), 3);
 }
 
 /// When the file shown is deleted with one before it, the next one shows, not
@@ -256,11 +259,11 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     let first = h.wait_for(|r| r.lib.taken(id)).unwrap();
     assert!(h.wait_for(|r| r.lib.taken(mid_id)).is_some());
     h.update(|r, _| {
-        r.browser.sort = crate::library::SortBy::Taken;
+        r.browser.set_sort(crate::library::SortBy::Taken);
         r.recompute_shown();
     });
     let order = |r: &Rosier, a: &std::path::Path, b: &std::path::Path| {
-        let at = |p: &std::path::Path| r.browser.shown.iter().position(|&k| r.lib.entries()[k].path == p);
+        let at = |p: &std::path::Path| r.browser.shown().iter().position(|&k| r.lib.entries()[k].path == p);
         at(a) < at(b)
     };
     let before = h.read(|r| order(r, &path, &mid));
@@ -427,11 +430,11 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
         r.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
         r.hover_tile(Some(nr(0)), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
-        assert!(r.browser.pointed.tile.is_none());
+        assert!(r.browser.pointed().tile.is_none());
     });
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
-    assert!(h.read(|r| r.browser.pointed.play.is_none()));
+    assert!(h.read(|r| r.browser.pointed().play.is_none()));
 }
 
 #[gpui::test]
@@ -726,15 +729,15 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
         r.browser.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
         let left = r.lib.entries().iter().skip(1).cloned().collect::<Vec<_>>();
         relist(r, left, cx);
-        let anchor = r.browser.packing.anchor.expect("a tile to keep in place");
+        let anchor = r.browser.packing().anchor.expect("a tile to keep in place");
         assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
         // The tile itself gone: the view stays where it was scrolled.
         r.browser.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
-        let at = r.browser.packing.anchor.unwrap().0;
+        let at = r.browser.packing().anchor.unwrap().0;
         let mut left = r.lib.entries().to_vec();
         left.remove(at.row());
         relist(r, left, cx);
-        assert!(r.browser.packing.anchor.is_none() && r.browser.packing.scroll_keep.is_some());
+        assert!(r.browser.packing().anchor.is_none() && r.browser.packing().scroll_keep.is_some());
     });
 }
 
@@ -743,20 +746,20 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
 #[gpui::test]
 fn the_grid_goes_by_the_last_of_two_lists(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown.len() > 5).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown().len() > 5).then_some(())).is_some());
     let without_first = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
         let left = r.lib.entries().iter().skip(1).cloned().collect::<Vec<_>>();
         relist(r, left, cx);
     };
     h.update(|r, cx| {
-        r.browser.selected = r.browser.shown.get(2).copied();
-        let next = r.lib.path(r.browser.shown[3]).unwrap().to_path_buf();
+        r.browser.start_on(r.browser.shown().get(2).copied());
+        let next = r.lib.path(r.browser.shown()[3]).unwrap().to_path_buf();
         // The tile at the top goes, both times.
         without_first(r, cx);
         without_first(r, cx);
-        assert!(r.browser.packing.anchor.is_none() && r.browser.packing.scroll_keep.is_some());
+        assert!(r.browser.packing().anchor.is_none() && r.browser.packing().scroll_keep.is_some());
         r.step_selection(1);
-        assert_eq!(r.browser.selected.and_then(|i| r.lib.path(i)), Some(next.as_path()));
+        assert_eq!(r.browser.selected().and_then(|i| r.lib.path(i)), Some(next.as_path()));
     });
 }
 
@@ -1042,13 +1045,13 @@ fn a_folder_another_rosier_took_out_is_left(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).is_some());
     h.update(|r, cx| r.folders_picked(vec![secret.join("Keep")], cx));
     h.settle();
-    assert!(h.read(|r| !r.in_private_source(&photo) && r.browser.scope == Scope::Folder(secret.clone())));
+    assert!(h.read(|r| !r.in_private_source(&photo) && *r.browser.scope() == Scope::Folder(secret.clone())));
     let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
     let id = crate::db::sources(&conn).unwrap().iter().find(|s| s.path == secret).unwrap().id;
     crate::db::remove_source(&conn, id).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| (r.lib.sources().len() == 1 && !r.ingest.is_reading()).then_some(())).is_some());
-    assert!(h.read(|r| r.browser.scope == Scope::All && r.lib.find(&photo).is_none()));
+    assert!(h.read(|r| *r.browser.scope() == Scope::All && r.lib.find(&photo).is_none()));
     assert!(h.read(|r| r.in_private_source(&photo)), "private again when it is dropped again");
 }
 
@@ -1147,7 +1150,7 @@ fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
     h.cx.simulate_click(at, Modifiers::none());
     h.settle();
     let clicked =
-        h.read(|r| r.browser.selected.and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).expect("a tile is there");
+        h.read(|r| r.browser.selected().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).expect("a tile is there");
     h.update(|r, cx| r.go_browse(None, cx));
     let (first, place) = h.read(|r| (r.lib.entries()[nr(0)].id, r.lib.find(&clicked).unwrap()));
     assert!(place > nr(0), "a file is listed before it");
@@ -1358,9 +1361,9 @@ fn a_new_file_joins_the_list_opened_from_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_file_leaves_a_list_the_library_left_alone(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "left-list");
-    h.update(|r, cx| r.browser.search.update(cx, |s, cx| s.set_text("p", cx)));
+    h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text("p", cx)));
     let before = way_of(&mut h);
-    h.update(|r, cx| r.browser.search.update(cx, |s, cx| s.set_text("p1", cx)));
+    h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text("p1", cx)));
     picture(&src.join("p10.png"), 20, 20, 9);
     read_again(&mut h, 6);
     assert_eq!(way_of(&mut h), before);
@@ -1419,7 +1422,7 @@ fn a_new_file_leaves_a_list_of_favorites_alone(cx: &mut TestAppContext) {
         }
         r.go_browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
-        r.open(r.browser.shown[0], cx);
+        r.open(r.browser.shown()[0], cx);
         r.go_browse(None, cx);
         r.set_scope(Scope::All, cx);
     });
@@ -1441,16 +1444,16 @@ fn a_new_file_joins_a_filtered_list_with_its_shape(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     h.update(|r, cx| {
-        r.browser.orientation = Orientation::Wide;
+        r.browser.filter_orientation(Orientation::Wide);
         r.read_shapes(cx);
     });
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 3).then_some(())).is_some());
-    h.update(|r, cx| r.open(r.browser.shown[0], cx));
+    assert!(h.wait_for(|r| (r.browser.shown().len() == 3).then_some(())).is_some());
+    h.update(|r, cx| r.open(r.browser.shown()[0], cx));
     assert_eq!(way_of(&mut h).len(), 3);
     picture(&src.join("p2b.png"), 60, 20, 9);
     picture(&src.join("tall.png"), 20, 60, 9);
     read_again(&mut h, 5);
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 4).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.browser.shown().len() == 4).then_some(())).is_some());
     h.settle();
     assert_eq!(way_of(&mut h), ["p1.png", "p2.png", "p2b.png", "p3.png"]);
 }

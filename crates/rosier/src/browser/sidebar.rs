@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::library::{Scope, SideFolder};
+use crate::library::{Library, Scope, SideFolder};
 use crate::theme;
 
 /// A row of the sidebar the keys can move to.
@@ -151,6 +151,41 @@ impl Sidebar {
     }
 }
 
+impl crate::browser::Browser {
+    /// How many files are hidden, for the row at the foot of the sidebar. None
+    /// when it has none and does not list them.
+    pub(crate) fn side_hidden_files(&self, lib: &Library) -> Option<usize> {
+        let n = match &self.narrowed {
+            Some(n) => n.lists.hidden,
+            None => lib.list_counts(self.kind).hidden,
+        };
+        (n > 0 || self.scope == Scope::Hidden).then_some(n)
+    }
+
+    /// The folders listed under the library folder `si`, with their index
+    /// among its folders. It lists none while the folder is closed.
+    pub(crate) fn tree_rows<'a>(&self, lib: &'a Library, si: usize) -> Vec<(usize, &'a SideFolder)> {
+        match lib.sources().get(si) {
+            Some(src) if self.sidebar.source_open(&src.path) => lib.listed_folders(si, &self.sidebar.open),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the sidebar has a row for the folder `dir`, as `side_rows` lists
+    /// them, without counting the lists above them.
+    pub(crate) fn side_lists_folder(&self, lib: &Library, dir: &Path) -> bool {
+        lib.sources()
+            .iter()
+            .enumerate()
+            .any(|(si, src)| src.path == dir || self.tree_rows(lib, si).iter().any(|(_, f)| f.path == dir))
+    }
+
+    /// Whether the folders in the sidebar folder `dir` are listed under it.
+    fn folder_open(&self, lib: &Library, dir: &Path) -> bool {
+        if lib.is_source(dir) { self.sidebar.source_open(dir) } else { self.sidebar.open.contains(dir) }
+    }
+}
+
 impl Rosier {
     /// The lists at the top of the sidebar, with the id, icon, label and count
     /// of each.
@@ -183,16 +218,6 @@ impl Rosier {
             .collect()
     }
 
-    /// How many files are hidden, for the row at the foot of the sidebar. None
-    /// when it has none and does not list them.
-    pub(crate) fn side_hidden_files(&self) -> Option<usize> {
-        let n = match &self.browser.narrowed {
-            Some(n) => n.lists.hidden,
-            None => self.lib.list_counts(self.browser.kind).hidden,
-        };
-        (n > 0 || self.browser.scope == Scope::Hidden).then_some(n)
-    }
-
     /// The rows the sidebar shows, top to bottom.
     pub(crate) fn side_rows(&self) -> Vec<SideRow> {
         let mut rows: Vec<SideRow> = self
@@ -201,7 +226,7 @@ impl Rosier {
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
         for (si, src) in self.lib.sources().iter().enumerate() {
-            let folders = self.tree_rows(si);
+            let folders = self.browser.tree_rows(&self.lib, si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
@@ -216,45 +241,15 @@ impl Rosier {
             }));
         }
         let tags = self.browser.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
-        let hidden = self.side_hidden_files().map(|_| Scope::Hidden);
+        let hidden = self.browser.side_hidden_files(&self.lib).map(|_| Scope::Hidden);
         let lists = tags.chain(hidden);
         rows.extend(lists.map(|scope| SideRow { scope, depth: 0, has_subfolders: false, open: false }));
         rows
     }
 
-    /// The folders listed under the library folder `si`, with their index
-    /// among its folders. It lists none while the folder is closed.
-    pub(crate) fn tree_rows(&self, si: usize) -> Vec<(usize, &SideFolder)> {
-        match self.lib.sources().get(si) {
-            Some(src) if self.browser.sidebar.source_open(&src.path) => {
-                self.lib.listed_folders(si, &self.browser.sidebar.open)
-            }
-            _ => Vec::new(),
-        }
-    }
-
     /// Whether the library folder `si` has folders in it to list.
     pub(crate) fn source_has_folders(&self, si: usize) -> bool {
         self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
-    }
-
-    /// Whether the sidebar has a row for the folder `dir`, as `side_rows` lists
-    /// them, without counting the lists above them.
-    pub(crate) fn side_lists_folder(&self, dir: &Path) -> bool {
-        self.lib
-            .sources()
-            .iter()
-            .enumerate()
-            .any(|(si, src)| src.path == dir || self.tree_rows(si).iter().any(|(_, f)| f.path == dir))
-    }
-
-    /// Whether the folders in the sidebar folder `dir` are listed under it.
-    fn folder_open(&self, dir: &Path) -> bool {
-        if self.lib.is_source(dir) {
-            self.browser.sidebar.source_open(dir)
-        } else {
-            self.browser.sidebar.open.contains(dir)
-        }
     }
 
     /// Lists the folders in the sidebar folder `dir` under it, or stops
@@ -274,7 +269,7 @@ impl Rosier {
 
     /// Opens or closes a sidebar folder with its arrow.
     pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {
-        self.set_folder_open(dir, !self.folder_open(dir));
+        self.set_folder_open(dir, !self.browser.folder_open(&self.lib, dir));
     }
 
     /// Tab in the library gives the keys to the sidebar, starting on the

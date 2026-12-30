@@ -90,13 +90,15 @@ impl Rosier {
         if renamed.is_empty() {
             return;
         }
-        for scope in std::iter::once(&mut self.browser.scope).chain(self.saver.public_scope_mut()) {
+        let rename = |scope: &mut Scope| {
             if let Scope::Folder(dir) = scope
                 && let Some(now) = folder_now(dir, renamed)
             {
                 *dir = now;
             }
-        }
+        };
+        self.browser.rename_scope(rename);
+        self.saver.public_scope_mut().into_iter().for_each(rename);
         for source in self.viewer.panes.iter_mut().chain(self.viewer.set_aside.values_mut().map(|a| &mut a.pane)) {
             if let Some(PaneSource::Folder(dir)) = &mut source.source
                 && let Some(now) = folder_now(dir, renamed)
@@ -104,7 +106,7 @@ impl Rosier {
                 *dir = now;
             }
         }
-        if let Some(hidden) = &mut self.browser.just_hidden {
+        if let Some(hidden) = &mut self.viewer.just_hidden {
             hidden.folders_renamed(|dir| folder_now(dir, renamed));
         }
     }
@@ -115,15 +117,15 @@ impl Rosier {
         if !self.viewer.panes.iter().any(|p| p.listed) && self.viewer.set_aside.is_empty() {
             return Following::default();
         }
-        let list = self.browser.stacks.opened(&self.browser.shown);
+        let list = self.browser.files_listed();
         // The favorites stay that, whatever lists the same files.
-        let favorites = self.browser.scope == Scope::Favorites;
+        let favorites = *self.browser.scope() == Scope::Favorites;
         let of_it = |p: &Pane| (p.source == Some(PaneSource::Favorites)) == favorites && p.goes_through(&list);
         let panes = (0..self.viewer.panes.len()).filter(|&ix| of_it(&self.viewer.panes[ix])).collect();
         let aside = self.viewer.set_aside.iter().filter(|(_, a)| of_it(&a.pane)).map(|(place, _)| *place).collect();
         let all = self.viewer.panes.iter().chain(self.viewer.set_aside.values().map(|a| &a.pane));
         let in_order = all.filter(|p| p.queue.is_in_order_of(&list)).map(|p| p.place).collect();
-        Following { scope: Some(self.browser.scope.clone()), panes, aside, in_order }
+        Following { scope: Some(self.browser.scope().clone()), panes, aside, in_order }
     }
 
     /// Whether pane `ix` is on the first picture of those it shows side by side. A
@@ -138,10 +140,10 @@ impl Rosier {
     /// to it. What each shows stays.
     pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
         // Its folder went, and the library lists another.
-        if following.scope.as_ref() != Some(&self.browser.scope) {
+        if following.scope.as_ref() != Some(self.browser.scope()) {
             return;
         }
-        let list = self.browser.stacks.opened(&self.browser.shown);
+        let list = self.browser.files_listed();
         // A camera's JPEG that came after its RAW file stands for it now.
         let listed: HashSet<EntryIx> = list.iter().copied().collect();
         let gives_way =
@@ -158,7 +160,7 @@ impl Rosier {
                 if following.in_order.contains(&aside.pane.place) {
                     aside.pane.queue.order_as(&list);
                 }
-                if let Some(hidden) = &mut self.browser.just_hidden {
+                if let Some(hidden) = &mut self.viewer.just_hidden {
                     hidden.took_in(place, &before, &order_of(&aside.pane));
                 }
             }
@@ -178,11 +180,11 @@ impl Rosier {
             }
             let p = &self.viewer.panes[ix];
             let (pair, files) = (self.pair_shown(ix), p.items.len());
-            let before = self.browser.just_hidden.is_some().then(|| order_of(p));
+            let before = self.viewer.just_hidden.is_some().then(|| order_of(p));
             let p = &mut self.viewer.panes[ix];
             p.queue.take_in(&list);
             let moved = following.in_order.contains(&p.place) && p.queue.order_as(&list);
-            if let (Some(hidden), Some(before)) = (&mut self.browser.just_hidden, before) {
+            if let (Some(hidden), Some(before)) = (&mut self.viewer.just_hidden, before) {
                 hidden.took_in(p.place, &before, &order_of(p));
             }
             if self.viewer.panes[ix].items.len() == files && !moved || self.pair_again(ix, pair, cx) {

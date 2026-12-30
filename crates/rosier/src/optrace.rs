@@ -283,8 +283,8 @@ fn settled(r: &Rosier) -> bool {
         return false;
     }
     if r.screen == Screen::Browse
-        && (r.browser.packing.dirty
-            || (!r.browser.shown.is_empty() && r.pictures.grid().visible.is_empty())
+        && (r.browser.is_to_pack()
+            || (!r.browser.shown().is_empty() && r.pictures.grid().visible.is_empty())
             || r.pictures.grid().visible.iter().any(|&i| r.pictures.grid().needs(i)))
     {
         return false;

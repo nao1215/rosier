@@ -37,11 +37,11 @@ impl Rosier {
     /// The list of them stays, as the session is written once more after this
     /// and leaves them out.
     pub(crate) fn forget_private_sources(&mut self) {
-        let any = !self.ingest.private_files.added().is_empty() || !self.browser.tagging.private.is_empty();
+        let any = !self.ingest.private_files.added().is_empty() || !self.browser.private_tags().is_empty();
         if any && self.ingest.private_files.forget() {
             self.saver.order(Order::ForgetPrivate(
                 self.ingest.private_files.added().to_vec(),
-                self.browser.tagging.private.clone(),
+                self.browser.private_tags().to_vec(),
             ));
         }
     }
@@ -99,7 +99,7 @@ impl Rosier {
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
         if let Some(src) = self.lib.source(id)
-            && matches!(&self.browser.scope, Scope::Folder(p) if p.starts_with(&src.path))
+            && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
         }

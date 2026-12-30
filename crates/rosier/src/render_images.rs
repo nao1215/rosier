@@ -1,5 +1,6 @@
 //! Conversion to renderer images and release of uploaded images.
 
+use crate::app::Rosier;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -153,7 +154,7 @@ const RELEASE_ANYWAY: std::time::Duration = std::time::Duration::from_secs(5);
 /// one), or any window if it is gone.
 fn main_window(cx: &gpui::App) -> Option<gpui::AnyWindowHandle> {
     let windows = cx.windows();
-    windows.iter().copied().find(|w| w.downcast::<crate::app::Rosier>().is_some()).or_else(|| windows.first().copied())
+    windows.iter().copied().find(|w| w.downcast::<Rosier>().is_some()).or_else(|| windows.first().copied())
 }
 
 /// Frees the images in `pending` in every window, the first time it is called.

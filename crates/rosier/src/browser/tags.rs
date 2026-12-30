@@ -2,10 +2,10 @@
 
 use gpui::{Context, Entity, Pixels, Point, Window, prelude::*};
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::search::{SearchEvent, SearchInput};
 use crate::tags::{Change, named};
 
@@ -93,15 +93,25 @@ impl Tagging {
     }
 }
 
+impl crate::browser::Browser {
+    /// The counts as they are now.
+    pub(crate) fn tag_counts(&self, lib: &Library) -> Vec<(Option<String>, usize)> {
+        lib.count_tags(self.kind, self.orientation)
+    }
+
+    /// The files the open list of tags is for.
+    fn files_to_tag(&self, lib: &Library) -> Vec<EntryIx> {
+        match &self.tagging.open {
+            Some(TagsOf::Pane(_, path)) => lib.find(path).into_iter().collect(),
+            _ => self.tiles_to_mark(lib),
+        }
+    }
+}
+
 impl Rosier {
     /// Counts the files of every tag anew, under the filters.
     pub(crate) fn count_tags(&mut self) {
-        self.browser.tagging.counts = self.tag_counts();
-    }
-
-    /// The counts as they are now.
-    pub(crate) fn tag_counts(&self) -> Vec<(Option<String>, usize)> {
-        self.lib.count_tags(self.browser.kind, self.browser.orientation)
+        self.browser.tagging.counts = self.browser.tag_counts(&self.lib);
     }
 
     /// How many of the tiles chosen have the tag `name`, as all, some or none.
@@ -139,14 +149,6 @@ impl Rosier {
             self.write_tag(Writes::ForChosen, window, cx);
         }
         cx.notify();
-    }
-
-    /// The files the open list of tags is for.
-    fn files_to_tag(&self) -> Vec<EntryIx> {
-        match &self.browser.tagging.open {
-            Some(TagsOf::Pane(_, path)) => self.lib.find(path).into_iter().collect(),
-            _ => self.tiles_to_mark(),
-        }
     }
 
     /// Has the name of a tag be written.
@@ -234,8 +236,9 @@ impl Rosier {
 
     /// Puts the tag `name` on all files the list is for, or takes it off them.
     pub(crate) fn tag_chosen(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
-        let mut files = self.files_to_tag();
-        let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(i)).collect();
+        let mut files = self.browser.files_to_tag(&self.lib);
+        let raws: Vec<EntryIx> =
+            files.iter().flat_map(|&i| self.browser.raws_with(&self.lib, &self.settings, i)).collect();
         files.extend(raws);
         for i in files {
             let Some(id) = self.lib.entries().get(i).map(|e| e.id) else { continue };
@@ -317,7 +320,7 @@ impl Rosier {
     pub(crate) fn pick_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         // Another rosier may have deleted it since the list was drawn.
         if self.lib.tags().has(name) {
-            let on = self.tag_on_chosen(&self.files_to_tag(), name) != Some(true);
+            let on = self.tag_on_chosen(&self.browser.files_to_tag(&self.lib), name) != Some(true);
             self.tag_chosen(name, on, cx);
         }
     }

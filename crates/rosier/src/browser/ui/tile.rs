@@ -310,7 +310,7 @@ impl Rosier {
         let own = file.clone();
         d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
             let dragged = view.update(app, |this, cx| {
-                let all = this.dragged_with(&tile.own);
+                let all = this.browser.dragged_with(&this.lib, &tile.own);
                 let many = all.len();
                 this.boards.drag(all, image.clone());
                 cx.notify();

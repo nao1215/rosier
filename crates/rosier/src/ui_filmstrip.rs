@@ -360,7 +360,7 @@ impl Rosier {
         let blur = pane.blur_under_bars();
         self.viewer.strip.slots = slots;
         // The note about a hidden file has its place meanwhile.
-        let visible = self.bar_visible(ix) && self.browser.just_hidden.is_none();
+        let visible = self.bar_visible(ix) && self.viewer.just_hidden.is_none();
 
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;

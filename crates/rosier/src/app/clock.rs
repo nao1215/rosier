@@ -7,7 +7,7 @@ use gpui::Context;
 
 use super::marks::plays_listed;
 use super::recent::RecentRow;
-use super::{FULL_KEPT, Rosier, Screen, controls_idle, now_secs, tags};
+use super::{FULL_KEPT, Rosier, Screen, controls_idle, now_secs};
 use crate::jobs;
 use crate::pane::Pane;
 
@@ -156,7 +156,7 @@ impl Rosier {
         }
         // A tile preview stops once the library is left.
         let on_row = self.viewer.recent.as_ref().is_some_and(RecentRow::flipping);
-        if self.screen != Screen::Browse && self.browser.pointed.play.is_some() && !on_row {
+        if self.screen != Screen::Browse && self.browser.plays_pointed() && !on_row {
             self.hover_tile(None, (0, 0), cx);
         }
         let now = now_secs();
@@ -174,12 +174,12 @@ impl Rosier {
             p.count_slide_anew();
         }
         // So does the one whose tags are open, which would close with it.
-        if let Some(tags::TagsOf::Pane(ix, _)) = &self.browser.tagging.open
-            && let Some(p) = self.viewer.panes.get_mut(*ix)
+        if let Some(ix) = self.browser.pane_with_tags()
+            && let Some(p) = self.viewer.panes.get_mut(ix)
         {
             p.count_slide_anew();
         }
-        if let Some(generation) = self.browser.tagging.ended.take_if(|_| self.browser.tagging.open.is_none()) {
+        if let Some(generation) = self.browser.take_ended() {
             self.on_video(generation, rosier_media::video::Msg::Ended, cx);
         }
         // A picture still loading is not skipped: its time starts when it shows.

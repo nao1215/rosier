@@ -268,10 +268,10 @@ impl Rosier {
         self.viewer.let_go_of_strip();
         let at = Instant::now();
         let files = files.into_iter().map(|k| self.lib.entries()[k].path.clone()).collect();
-        self.browser.just_hidden = Some(JustHidden { files, queues, place, at });
+        self.viewer.just_hidden = Some(JustHidden { files, queues, place, at });
         jobs::later(cx, undo_time(), move |this, cx| {
-            if this.browser.just_hidden.as_ref().is_some_and(|h| h.at == at) {
-                this.browser.just_hidden = None;
+            if this.viewer.just_hidden.as_ref().is_some_and(|h| h.at == at) {
+                this.viewer.just_hidden = None;
                 cx.notify();
             }
         });
@@ -315,13 +315,13 @@ impl Rosier {
 
     /// The pane the file hidden last was on screen in.
     pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.viewer.pane_with(self.browser.just_hidden.as_ref()?.queues.first()?)
+        self.viewer.pane_with(self.viewer.just_hidden.as_ref()?.queues.first()?)
     }
 
     /// Shows what was hidden last again, in the lists and places it had. In the
     /// library it is selected.
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Self>) {
-        let Some(last) = self.browser.just_hidden.take() else { return };
+        let Some(last) = self.viewer.just_hidden.take() else { return };
         // One shown again by other means meanwhile is left as it is.
         let files: Vec<Option<EntryIx>> =
             last.files.iter().map(|f| self.lib.find(f).filter(|&i| self.lib.is_hidden(i))).collect();
@@ -329,7 +329,7 @@ impl Rosier {
             self.show_again(i);
         }
         self.reshow();
-        let tile = files[0].map(|i| self.browser.stacks.tile_of(i)).filter(|i| self.browser.shown.contains(i));
+        let tile = files[0].and_then(|i| self.browser.listed_tile_of(i));
         if let Some(i) = tile.filter(|_| self.screen == Screen::Browse) {
             self.browser.select(i);
         }

@@ -217,7 +217,7 @@ impl BoardView {
         if !over || r.boards.board.locked || self.drag.is_some() {
             return None;
         }
-        let (page, pages, rtl) = r.board_book(id)?;
+        let (page, pages, rtl) = r.boards.board_book(&r.lib, &r.settings, id)?;
         if self.covered(id, (x + w / 2.0 - 60.0, y + h - 36.0, 120.0, 28.0), cx) {
             return None;
         }

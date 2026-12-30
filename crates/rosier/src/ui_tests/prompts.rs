@@ -25,11 +25,15 @@ pub(super) fn prompted(path: &Path, prompt: &str) {
 
 /// Searches for `text` and returns the names shown once nothing is read.
 pub(super) fn found(h: &mut Harness, text: &str) -> Vec<String> {
-    h.update(|r, cx| r.browser.search.update(cx, |s, cx| s.set_text(text, cx)));
+    h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text(text, cx)));
     let idle = |r: &Rosier| r.ingest.prompts_left().is_none().then_some(());
     assert!(h.wait_for(idle).is_some());
     h.read(|r| {
-        r.browser.shown.iter().map(|&i| r.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into()).collect()
+        r.browser
+            .shown()
+            .iter()
+            .map(|&i| r.lib.entries()[i].path.file_name().unwrap().to_string_lossy().into())
+            .collect()
     })
 }
 
@@ -81,7 +85,7 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     let (shown, busy) = h.update(|r, cx| {
         r.toggle_search_prompts(cx);
-        (r.browser.shown.len(), r.ingest.prompts_left().is_some())
+        (r.browser.shown().len(), r.ingest.prompts_left().is_some())
     });
     assert_eq!((shown, busy), (0, true), "gone while the database is still at it");
     turn(&mut h, true);
@@ -93,7 +97,7 @@ fn turning_the_prompts_off_and_on_while_they_are_read(cx: &mut TestAppContext) {
         r.toggle_search_prompts(cx);
         r.toggle_search_prompts(cx);
         r.toggle_search_prompts(cx);
-        r.browser.shown.len()
+        r.browser.shown().len()
     });
     assert_eq!(shown, 0);
     assert!(found(&mut h, "fox").is_empty());
@@ -160,7 +164,9 @@ fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.lib.entries().len() == 5).then_some(())).is_some());
     assert_eq!(found(&mut h, "steps:15"), ["steps 15.png"], "off at first");
     turn(&mut h, true);
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 2 && r.ingest.prompts_left().is_none()).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.browser.shown().len() == 2 && r.ingest.prompts_left().is_none()).then_some(())).is_some()
+    );
     assert_eq!(found(&mut h, "steps:10-20"), ["001.png", "002.png"]);
     assert_eq!(found(&mut h, "steps:10-20 -fox"), ["002.png"]);
     assert_eq!(found(&mut h, "model:owl"), ["clip.webm"], "a video too");
@@ -168,7 +174,7 @@ fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
     assert_eq!(found(&mut h, "model:").len(), 5, "nothing to look for yet");
     assert_eq!(found(&mut h, "steps:15").len(), 2);
     turn(&mut h, false);
-    assert_eq!(h.read(|r| r.browser.shown.len()), 1);
+    assert_eq!(h.read(|r| r.browser.shown().len()), 1);
 }
 
 /// The info panel of a video says how it was made, and a video that says nothing
@@ -226,7 +232,9 @@ fn a_picture_that_could_not_be_opened_is_looked_in_again(cx: &mut TestAppContext
     assert!(found(&mut h, "fox").is_empty());
     may_read(0o644);
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.browser.shown.len() == 1 && r.ingest.prompts_left().is_none()).then_some(())).is_some());
+    assert!(
+        h.wait_for(|r| (r.browser.shown().len() == 1 && r.ingest.prompts_left().is_none()).then_some(())).is_some()
+    );
     assert_eq!(found(&mut h, "fox"), ["001.png"]);
     assert_eq!(kept(&mut h), 3);
 }

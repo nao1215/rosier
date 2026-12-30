@@ -55,7 +55,7 @@ fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) 
 #[gpui::test]
 fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.browser.shown[1]);
+    let first = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     assert!(h.wait_frame(0));
     assert_eq!(h.read(|r| r.mark_target(0)), h.read(|r| r.viewer.panes[0].current()));
@@ -275,7 +275,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter 2");
     assert!(h.wait_frame(0));
-    let second = h.read(|r| r.browser.shown[2]);
+    let second = h.read(|r| r.browser.shown()[2]);
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
@@ -779,7 +779,7 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
 fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let last_png = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_2.png")).unwrap());
-    let after = h.read(|r| r.browser.shown[r.browser.shown.iter().position(|&i| i == last_png).unwrap() + 1]);
+    let after = h.read(|r| r.browser.shown()[r.browser.shown().iter().position(|&i| i == last_png).unwrap() + 1]);
     assert_ne!(
         h.read(|r| r.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
         h.read(|r| r.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
@@ -1386,7 +1386,7 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.browser.shown[5], r.browser.shown[7]));
+    let (a, b) = h.read(|r| (r.browser.shown()[5], r.browser.shown()[7]));
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(1, b, cx);
@@ -1655,7 +1655,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
         let i = h.read(|r| r.lib.find(&path).unwrap());
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.settle();
