@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tag you rename after private mode is still the open list after a restart.
 - A comic taken off Continue watching on a tall last page is marked finished once you scroll to its end.
 - Opening two very large TIFF or JPEG XL pictures side by side no longer risks leaving them, and pictures opened after them, loading forever.
+- Rosier keeps your place in a book or video while new files come into the library. Before, a book could open at an earlier page after a restart.
 
 ## [0.27.0] - 2026-12-30
 
