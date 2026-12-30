@@ -1,0 +1,19 @@
+q | filter menu: true > false | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+? | filter menu: true > false | help: false > true
+escape | filter menu: true > false
+f11 | filter menu: true > false | full screen: false > true
+shift-q | filter menu: true > false | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+shift-/ | filter menu: true > false | help: false > true
+shift-? | filter menu: true > false | help: false > true
+shift-escape | filter menu: true > false
+shift-f11 | filter menu: true > false | full screen: false > true
+secondary-? | filter menu: true > false | help: false > true
+secondary-escape | filter menu: true > false
+secondary-f11 | filter menu: true > false | full screen: false > true
+secondary-shift-/ | filter menu: true > false | help: false > true
+secondary-shift-? | filter menu: true > false | help: false > true
+secondary-shift-escape | filter menu: true > false
+secondary-shift-f11 | filter menu: true > false | full screen: false > true
+alt-? | filter menu: true > false | help: false > true
+alt-escape | filter menu: true > false
+alt-f11 | filter menu: true > false | full screen: false > true

@@ -1,0 +1,23 @@
+q | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop | pane menu: Some((0, Fit)) > None
+0 | pane 0 view: Contain zoom 1 lock false > Contain zoom 0.037037037 lock false
+? | help: false > true | pane menu: Some((0, Fit)) > None
+escape | pane menu: Some((0, Fit)) > None
+f11 | full screen: false > true | pane menu: Some((0, Fit)) > None
+shift-h | turned: [false] > [true]
+shift-q | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop | pane menu: Some((0, Fit)) > None
+shift-/ | help: false > true | pane menu: Some((0, Fit)) > None
+shift-? | help: false > true | pane menu: Some((0, Fit)) > None
+shift-escape | pane menu: Some((0, Fit)) > None
+shift-f11 | full screen: false > true | pane menu: Some((0, Fit)) > None
+secondary-r | turned: [false] > [true]
+secondary-? | help: false > true | pane menu: Some((0, Fit)) > None
+secondary-escape | pane menu: Some((0, Fit)) > None
+secondary-f11 | full screen: false > true | pane menu: Some((0, Fit)) > None
+secondary-shift-r | turned: [false] > [true]
+secondary-shift-/ | help: false > true | pane menu: Some((0, Fit)) > None
+secondary-shift-? | help: false > true | pane menu: Some((0, Fit)) > None
+secondary-shift-escape | pane menu: Some((0, Fit)) > None
+secondary-shift-f11 | full screen: false > true | pane menu: Some((0, Fit)) > None
+alt-? | help: false > true | pane menu: Some((0, Fit)) > None
+alt-escape | pane menu: Some((0, Fit)) > None
+alt-f11 | full screen: false > true | pane menu: Some((0, Fit)) > None

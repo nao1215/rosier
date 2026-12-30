@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Move a paused video back to its very start, and it begins there the next time. It went on from the earlier place before.
+- Undoing a hide no longer saves the place where you left a video in private mode.
+- When another file replaces the video that is open, the preview over the seek bar no longer shows frames of the new file. If you leave a scene of that video, the new file starts from its beginning.
+- Rosier keeps your place again in a file that replaced a video or book you had taken off Continue watching.
+- When you open a folder again, a picture renamed since comes in its new order.
+- Renaming a comic while you compare one of its pages no longer makes Rosier note that page as the place where you stopped reading.
+- End goes to the last page even after you looked at a skipped page.
+- Switching between single pages and spreads keeps the half of a wide page you were reading on screen.
+- Pressing Shift + B twice on the cover or a wide page puts the pairs back.
+- Shift + G in vertical scroll puts both pictures of a row on the board.
+
 ## [0.27.0] - 2026-12-30
 
 ### Added

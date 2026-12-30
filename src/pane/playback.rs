@@ -8,7 +8,7 @@ use gpui::RenderImage;
 use super::parts::PreviewOf;
 use super::{MAX_VOLUME, Pane, PlayOrder, SPEEDS};
 
-/// Up to this second a video is at its start.
+/// A video counts as at its start up to this second.
 pub const START: f64 = 0.5;
 
 impl Pane {

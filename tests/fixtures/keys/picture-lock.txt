@@ -1,0 +1,7 @@
+q | locked: true > false
+f11 | full screen: false > true
+shift-q | locked: true > false
+shift-f11 | full screen: false > true
+secondary-f11 | full screen: false > true
+secondary-shift-f11 | full screen: false > true
+alt-f11 | full screen: false > true

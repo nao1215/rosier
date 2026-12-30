@@ -1,0 +1,29 @@
+q | folder menu: Some((true, false, None)) > None | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+? | folder menu: Some((true, false, None)) > None | help: false > true
+escape | folder menu: Some((true, false, None)) > None
+up | folder menu: Some((true, false, None)) > Some((true, false, Some(1)))
+down | folder menu: Some((true, false, None)) > Some((true, false, Some(0)))
+f11 | folder menu: Some((true, false, None)) > None | full screen: false > true
+shift-q | folder menu: Some((true, false, None)) > None | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+shift-/ | folder menu: Some((true, false, None)) > None | help: false > true
+shift-? | folder menu: Some((true, false, None)) > None | help: false > true
+shift-escape | folder menu: Some((true, false, None)) > None
+shift-up | folder menu: Some((true, false, None)) > Some((true, false, Some(1)))
+shift-down | folder menu: Some((true, false, None)) > Some((true, false, Some(0)))
+shift-f11 | folder menu: Some((true, false, None)) > None | full screen: false > true
+secondary-? | folder menu: Some((true, false, None)) > None | help: false > true
+secondary-escape | folder menu: Some((true, false, None)) > None
+secondary-up | folder menu: Some((true, false, None)) > Some((true, false, Some(1)))
+secondary-down | folder menu: Some((true, false, None)) > Some((true, false, Some(0)))
+secondary-f11 | folder menu: Some((true, false, None)) > None | full screen: false > true
+secondary-shift-/ | folder menu: Some((true, false, None)) > None | help: false > true
+secondary-shift-? | folder menu: Some((true, false, None)) > None | help: false > true
+secondary-shift-escape | folder menu: Some((true, false, None)) > None
+secondary-shift-up | folder menu: Some((true, false, None)) > Some((true, false, Some(1)))
+secondary-shift-down | folder menu: Some((true, false, None)) > Some((true, false, Some(0)))
+secondary-shift-f11 | folder menu: Some((true, false, None)) > None | full screen: false > true
+alt-? | folder menu: Some((true, false, None)) > None | help: false > true
+alt-escape | folder menu: Some((true, false, None)) > None
+alt-up | folder menu: Some((true, false, None)) > Some((true, false, Some(1)))
+alt-down | folder menu: Some((true, false, None)) > Some((true, false, Some(0)))
+alt-f11 | folder menu: Some((true, false, None)) > None | full screen: false > true

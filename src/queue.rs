@@ -296,14 +296,14 @@ impl Queue {
         }
     }
 
-    /// Whether these are the files of `list` in its order. In a random order, the order
-    /// from before counts.
+    /// Whether these are the files of `list` in the same order. For a shuffled queue, the
+    /// order from before the shuffle counts.
     pub fn is_in_order_of(&self, list: &[usize]) -> bool {
         self.unshuffled.as_deref().unwrap_or(&self.items) == list
     }
 
-    /// Puts the files in the order of `list`, which has the same. The item on screen and the
-    /// way shuffle took stay. Returns whether the way through them is another now.
+    /// Takes the order of `list`, which has the same files. The item on screen and the shuffle
+    /// history stay. Returns whether the order changed.
     pub fn order_as(&mut self, list: &[usize]) -> bool {
         if self.is_in_order_of(list) || !self.is_of(list) {
             return false;

@@ -1,0 +1,112 @@
+b | pane 0 layout: Some((true, false)) > Some((false, false))
+e | in sync: false settings false > false settings true | pane 0 says:  > Settings in sync
+f | favorites: 0 > 1
+g | board: false > true | screen: Split > Browse | selected: late.jpg > vol.cbz
+h | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+i | info: false clipping false > true clipping false
+l | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+m | pane 0 sound: 80 muted false > 80 muted true
+o | info: false clipping false > false clipping true
+p | little window: false > true
+q | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+r | pane 0 plays: paused false slideshow false order Loop > paused false slideshow false order InOrder
+s | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+t | tags: false false > true false
+x | magnifier: false > true
+y | in sync: false settings false > true settings false
+z | pane 0 view: Contain zoom 1 lock false > Contain zoom 1 lock true
+0 | pane 0 view: Contain zoom 1 lock false > Contain zoom 0.041666668 lock false
+2 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 2 side by side false | turned: [false] > [false, false]
+4 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | pane 2 goes through: - >  | pane 2 layout: - > None | pane 2 plays: - > paused false slideshow false order Loop | pane 2 says: - >  | pane 2 shows: - > - page 0 | pane 2 sound: - > 80 muted false | pane 2 speed: - > 1 interval 5s | pane 2 sphere: - > false | pane 2 view: - > Contain zoom 1 lock false | pane 3 goes through: - >  | pane 3 layout: - > None | pane 3 plays: - > paused false slideshow false order Loop | pane 3 says: - >  | pane 3 shows: - > - page 0 | pane 3 sound: - > 80 muted false | pane 3 speed: - > 1 interval 5s | pane 3 sphere: - > false | pane 3 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 4 side by side false | turned: [false] > [false, false, false, false]
+< | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+> | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+- | pane 0 speed: 1 interval 5s > 1 interval 4s
+= | pane 0 speed: 1 interval 5s > 1 interval 6s
++ | pane 0 speed: 1 interval 5s > 1 interval 6s
+? | help: false > true
+space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+escape | screen: Split > Browse | selected: late.jpg > vol.cbz
+home | pane 0 shows: vol.cbz page 3 > vol.cbz page 0
+end | pane 0 shows: vol.cbz page 3 > vol.cbz page 7
+pageup | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+pagedown | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+left | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+right | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+f11 | full screen: false > true
+shift-g | board: false > true | on the board: 0 > 1
+shift-i | info: false clipping false > true clipping false
+shift-l | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+shift-m | pane 0 sound: 80 muted false > 80 muted true
+shift-p | little window: false > true
+shift-q | locked: false > true | pane 0 plays: paused false slideshow false order Loop > paused true slideshow false order Loop
+shift-r | pane 0 plays: paused false slideshow false order Loop > paused false slideshow false order InOrder
+shift-s | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+shift-y | in sync: false settings false > true settings false
+shift-z | pane 0 view: Contain zoom 1 lock false > Contain zoom 1 lock true
+shift-0 | pane 0 view: Contain zoom 1 lock false > Contain zoom 0.041666668 lock false
+shift-2 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 2 side by side false | turned: [false] > [false, false]
+shift-4 | focused pane: 0 > 1 | pane 1 goes through: - >  | pane 1 layout: - > None | pane 1 plays: - > paused false slideshow false order Loop | pane 1 says: - >  | pane 1 shows: - > - page 0 | pane 1 sound: - > 80 muted false | pane 1 speed: - > 1 interval 5s | pane 1 sphere: - > false | pane 1 view: - > Contain zoom 1 lock false | pane 2 goes through: - >  | pane 2 layout: - > None | pane 2 plays: - > paused false slideshow false order Loop | pane 2 says: - >  | pane 2 shows: - > - page 0 | pane 2 sound: - > 80 muted false | pane 2 speed: - > 1 interval 5s | pane 2 sphere: - > false | pane 2 view: - > Contain zoom 1 lock false | pane 3 goes through: - >  | pane 3 layout: - > None | pane 3 plays: - > paused false slideshow false order Loop | pane 3 says: - >  | pane 3 shows: - > - page 0 | pane 3 sound: - > 80 muted false | pane 3 speed: - > 1 interval 5s | pane 3 sphere: - > false | pane 3 view: - > Contain zoom 1 lock false | panes: 1 side by side false > 4 side by side false | turned: [false] > [false, false, false, false]
+shift-, | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+shift-. | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+shift-< | pane 0 speed: 1 interval 5s > 0.75 interval 5s
+shift-> | pane 0 speed: 1 interval 5s > 1.25 interval 5s
+shift-- | pane 0 speed: 1 interval 5s > 1 interval 4s
+shift-= | pane 0 speed: 1 interval 5s > 1 interval 6s
+shift-+ | pane 0 speed: 1 interval 5s > 1 interval 6s
+shift-/ | help: false > true
+shift-? | help: false > true
+shift-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+shift-escape | screen: Split > Browse | selected: late.jpg > vol.cbz
+shift-home | pane 0 shows: vol.cbz page 3 > vol.cbz page 0
+shift-end | pane 0 shows: vol.cbz page 3 > vol.cbz page 7
+shift-pageup | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+shift-pagedown | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+shift-left | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+shift-right | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+shift-f11 | full screen: false > true
+secondary-b | sidebar: true cursor false > false cursor false
+secondary-1 | ratings: 0 > 1
+secondary-2 | ratings: 0 > 2
+secondary-3 | ratings: 0 > 3
+secondary-4 | ratings: 0 > 4
+secondary-5 | ratings: 0 > 5
+secondary-, | settings: false > true
+secondary-? | help: false > true
+secondary-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+secondary-escape | screen: Split > Browse | selected: late.jpg > vol.cbz
+secondary-home | pane 0 shows: vol.cbz page 3 > vol.cbz page 0
+secondary-end | pane 0 shows: vol.cbz page 3 > vol.cbz page 7
+secondary-pageup | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+secondary-pagedown | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+secondary-left | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+secondary-right | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+secondary-f11 | full screen: false > true
+secondary-shift-b | sidebar: true cursor false > false cursor false
+secondary-shift-n | pane 0 says:  > Private mode on: rosier keeps no history | private: false > true
+secondary-shift-1 | ratings: 0 > 1
+secondary-shift-2 | ratings: 0 > 2
+secondary-shift-3 | ratings: 0 > 3
+secondary-shift-4 | ratings: 0 > 4
+secondary-shift-5 | ratings: 0 > 5
+secondary-shift-, | settings: false > true
+secondary-shift-/ | help: false > true
+secondary-shift-? | help: false > true
+secondary-shift-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+secondary-shift-escape | screen: Split > Browse | selected: late.jpg > vol.cbz
+secondary-shift-home | pane 0 shows: vol.cbz page 3 > vol.cbz page 0
+secondary-shift-end | pane 0 shows: vol.cbz page 3 > vol.cbz page 7
+secondary-shift-pageup | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+secondary-shift-pagedown | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+secondary-shift-left | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+secondary-shift-right | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+secondary-shift-f11 | full screen: false > true
+alt-? | help: false > true
+alt-space | pane 0 plays: paused false slideshow false order Loop > paused false slideshow true order Loop
+alt-escape | screen: Split > Browse | selected: late.jpg > vol.cbz
+alt-home | pane 0 shows: vol.cbz page 3 > vol.cbz page 0
+alt-end | pane 0 shows: vol.cbz page 3 > vol.cbz page 7
+alt-pageup | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+alt-pagedown | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+alt-left | pane 0 shows: vol.cbz page 3 > vol.cbz page 5
+alt-right | pane 0 shows: vol.cbz page 3 > vol.cbz page 1
+alt-f11 | full screen: false > true

@@ -35,7 +35,7 @@ impl Lent {
 
 /// A pane taken away, with its pictures and its video closed.
 pub(crate) struct SetAside {
-    pub(super) pane: Pane,
+    pub(crate) pane: Pane,
     /// Set when its file went and it is on the next one, which it never showed.
     pub(super) moved_on: bool,
 }

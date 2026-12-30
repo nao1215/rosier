@@ -1,0 +1,10 @@
+one before renamed to the end | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > c.jpg d.jpg e.jpg f.jpg z.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > c.jpg d.jpg e.jpg f.jpg z.jpg
+the one on renamed to the end | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg d.jpg e.jpg f.jpg z.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg d.jpg e.jpg f.jpg z.jpg | pane 0 shows: c.jpg page 0 > z.jpg page 0 | selected: c.jpg > z.jpg
+the one on renamed in case | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg C.jpg d.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg C.jpg d.jpg e.jpg f.jpg | pane 0 shows: c.jpg page 0 > C.jpg page 0 | selected: c.jpg > C.jpg
+one before deleted | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > c.jpg d.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > c.jpg d.jpg e.jpg f.jpg
+the one on deleted | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg d.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg d.jpg e.jpg f.jpg | pane 0 shows: c.jpg page 0 > d.jpg page 0 | selected: c.jpg > -
+the one after deleted | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg c.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg c.jpg e.jpg f.jpg
+the last ones deleted | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg | pane 0 shows: c.jpg page 0 > a.jpg page 0 | selected: c.jpg > -
+one new before all | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > 0.jpg a.jpg c.jpg d.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > 0.jpg a.jpg c.jpg d.jpg e.jpg f.jpg
+one new after it | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg c.jpg c2.jpg d.jpg e.jpg f.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg > a.jpg c.jpg c2.jpg d.jpg e.jpg f.jpg
+the folder deleted | hidden: 1 > 0 | lists: a.jpg c.jpg d.jpg e.jpg f.jpg > broken.jpg shot_0.png shot_1.png shot_2.png late.jpg img_0.jpg img_1.jpg img_2.jpg img_3.jpg img_4.jpg img_5.jpg | pane 0 goes through: a.jpg c.jpg d.jpg e.jpg f.jpg >  | pane 0 shows: c.jpg page 0 > - page 0 | screen: Split > Browse | selected: c.jpg > broken.jpg
