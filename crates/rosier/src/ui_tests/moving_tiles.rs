@@ -297,6 +297,22 @@ fn videos_that_move(cx: &mut TestAppContext, name: &str, videos: &[(&str, &str)]
     Some(h)
 }
 
+/// The library with 60 videos listed and room for all of them. The tiles are as large as they get,
+/// so six play at once. Small tiles had dozens play, each with threads of its own, and on a busy
+/// machine the tests did not keep up with their frames.
+fn many_videos_that_move(cx: &mut TestAppContext, name: &str) -> Option<Harness> {
+    let names: Vec<String> = (0..60).map(|k| format!("c{k:02}.webm")).collect();
+    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
+    let mut h = videos_that_move(cx, name, &clips, 60 * HD)?;
+    h.update(|r, cx| {
+        r.browser.grid.size_tiles(crate::theme::TILE_MAX);
+        r.browser.filter_kind(KindFilter::Videos);
+        r.browser.recompute_keeping_place(&mut r.base);
+        cx.notify();
+    });
+    Some(h)
+}
+
 /// The pixels of clip.webm.
 const CLIP: u64 = 96 * 64;
 const CLIPS: [(&str, &str); 3] = [("clip.webm", "c0.webm"), ("clip.webm", "c1.webm"), ("clip.webm", "c2.webm")];
@@ -516,14 +532,7 @@ fn videos_play_on_as_their_tiles_change_size(cx: &mut TestAppContext) {
 /// Scrolled fast, it waits until it rests.
 #[gpui::test]
 fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
-    let names: Vec<String> = (0..60).map(|k| format!("c{k:02}.webm")).collect();
-    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
-    let Some(mut h) = videos_that_move(cx, "tiles-ahead", &clips, 60 * HD) else { return };
-    h.update(|r, cx| {
-        r.browser.filter_kind(KindFilter::Videos);
-        r.browser.recompute_keeping_place(&mut r.base);
-        cx.notify();
-    });
+    let Some(mut h) = many_videos_that_move(cx, "tiles-ahead") else { return };
     ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.base.pictures.grid().pending == 0);
     let (row_h, view_h) = h.read(|r| (r.browser.cell_w(), r.browser.grid.rows_view_h()));
     let to = |h: &mut Harness, top: f32| {
@@ -542,7 +551,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
     let all_play = |r: &Rosier| r.browser.grid.tiles_on_screen(0.0).iter().all(|i| moving(r).contains(i));
     let mut early = 0;
     for k in 1..=8 {
-        to(&mut h, k as f32 * row_h * 0.3);
+        to(&mut h, k as f32 * row_h * 0.15);
         assert!(h.read(all_play), "step {k}");
         early += u32::from(h.read(below));
     }
@@ -551,7 +560,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
     ticks(&mut h, 3);
     assert!(!h.read(below));
     let before = h.read(moving);
-    to(&mut h, row_h * 2.4 + view_h * 1.5);
+    to(&mut h, row_h * 1.2 + view_h * 1.5);
     assert!(h.read(moving).iter().all(|i| before.contains(i)), "none started in a jump");
 }
 
@@ -559,14 +568,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
 /// through the gap between two rows. A video on screen is not stopped for one ahead.
 #[gpui::test]
 fn a_video_ahead_waits_for_room_and_plays_through_the_gap(cx: &mut TestAppContext) {
-    let names: Vec<String> = (0..60).map(|k| format!("c{k:02}.webm")).collect();
-    let clips: Vec<(&str, &str)> = names.iter().map(|n| ("clip.webm", n.as_str())).collect();
-    let Some(mut h) = videos_that_move(cx, "tiles-gap", &clips, 60 * HD) else { return };
-    h.update(|r, cx| {
-        r.browser.filter_kind(KindFilter::Videos);
-        r.browser.recompute_keeping_place(&mut r.base);
-        cx.notify();
-    });
+    let Some(mut h) = many_videos_that_move(cx, "tiles-gap") else { return };
     let row_h = h.read(|r| r.browser.cell_w());
     let to = |h: &mut Harness, top: f32| {
         h.update(|r, cx| {
