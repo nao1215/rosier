@@ -104,6 +104,24 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
     check_when(cx, table, When::Running, open);
 }
 
+/// Opens rosier on files that changed while it was closed.
+///
+/// What it shows depends on what is known first. A pane whose file is gone moves on at once
+/// unless the scan has found the file under its new name. Here it is always the same order,
+/// with the files of the last session first, then the library and its scan, then the pictures.
+fn open_after_a_change(cx: &mut TestAppContext, dir: TempDir) -> Harness {
+    let (open_library, library) = async_channel::bounded::<()>(1);
+    let (open_pictures, pictures) = async_channel::bounded::<()>(1);
+    crate::app::GATES_AT_START.set([("library", library), ("every picture", pictures)].into());
+    let mut h = Harness::begin_in(cx, dir, Vec::new());
+    h.cx.run_until_parked();
+    drop(open_library);
+    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    h.update(|r, _| r.test_gates.clear());
+    drop(open_pictures);
+    h
+}
+
 fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&mut Harness, &Path)) {
     let mut lines = String::new();
     for (what, change) in CHANGES {
@@ -131,7 +149,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         if when == When::Closed {
             let dir = h.close();
             change(&trip);
-            h = Harness::open_in(cx, dir, Vec::new());
+            h = open_after_a_change(cx, dir);
         } else {
             h.update(|r, _| r.hold_rescans = true);
             change(&trip);
