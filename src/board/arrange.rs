@@ -70,7 +70,7 @@ impl Board {
         // One that is there twice has one place.
         let mut once = HashSet::new();
         let new = pictures.iter().filter(|p| self.find(&p.source).is_none() && once.insert(&p.source));
-        let shapes: Vec<f32> = new.map(|p| shape_of(crate::turn::size(p.pixels, p.turn))).collect();
+        let shapes: Vec<f32> = new.map(|p| shape_of(rosier_media::turn::size(p.pixels, p.turn))).collect();
         if shapes.len() < 2 {
             return None;
         }

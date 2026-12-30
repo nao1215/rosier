@@ -68,7 +68,7 @@ if [ "$mpv" = 1 ]; then
   # Each line of $tmp/queue is "<bundled name> <original path>". Every
   # library lands flat in Frameworks/ and refers to the others through
   # @loader_path, so the copies only ever load each other. rosier opens
-  # Frameworks/libmpv.2.dylib by path (src/mpv.rs), not through the linker.
+  # Frameworks/libmpv.2.dylib by path (crates/rosier-media/src/mpv.rs), not through the linker.
   queue=$tmp/queue
   seen=$tmp/seen
   : > "$seen"

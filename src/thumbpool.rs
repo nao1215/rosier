@@ -13,9 +13,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::entries::EntryIx;
-use crate::media::Entry;
-use crate::pixels::Bgra;
 use crate::thumb;
+use rosier_media::media::Entry;
+use rosier_media::pixels::Bgra;
 
 /// The fewest heavy workers, for machines with few cores.
 const MIN_HEAVY_WORKERS: usize = 4;
@@ -28,7 +28,7 @@ const FEW: usize = 4;
 /// A heavy thumbnail reads its whole file before the gate in `thumb` counts its
 /// pixels, so a page of 100 MB TIFFs would otherwise hold a file per worker.
 const READ_BUDGET: u64 = 512 << 20;
-static READS: crate::picture::Gate = crate::picture::Gate::new(READ_BUDGET);
+static READS: rosier_media::picture::Gate = rosier_media::picture::Gate::new(READ_BUDGET);
 
 /// Makes the thumbnail of a heavy job, once its file fits in `READ_BUDGET`
 /// beside the files the other heavy workers hold.
@@ -43,12 +43,12 @@ fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
 /// That is so for a picture, and for a PDF book, read whole when it opens.
 /// Videos and the pictures mpv decodes are read by mpv, a frame at a time, and
 /// other books a page at a time. Most TIFFs are not held either, which their
-/// first bytes say (`crate::picture::tiff_rows`).
+/// first bytes say (`rosier_media::picture::tiff_rows`).
 fn reads_whole(e: &Entry) -> bool {
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
     match e.kind {
         Kind::Image => !e.decoded_by_mpv(),
-        Kind::Book => crate::media::ext_lower(&e.path).is_some_and(|x| x == "pdf"),
+        Kind::Book => rosier_media::media::ext_lower(&e.path).is_some_and(|x| x == "pdf"),
         Kind::Video => false,
     }
 }
@@ -293,7 +293,7 @@ fn serial() -> bool {
 /// Returns false when the screen moved on while it waited for its turn. The job
 /// is then done with, and the rows on screen now need not wait for its read.
 fn read_ahead(shared: &Shared, job: &Job) -> bool {
-    if job.entry.kind != crate::media::Kind::Image {
+    if job.entry.kind != rosier_media::media::Kind::Image {
         return true;
     }
     let Some(line) = crate::disk::line_of(&job.entry.path) else { return true };
@@ -325,7 +325,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool, k: usi
         let key = job.key();
         let done = |image: Option<Bgra>| {
             let image = match job.blur {
-                Some(side) => image.map(|b| crate::glass::blurred(&b, side, (b.width, b.height))),
+                Some(side) => image.map(|b| rosier_media::glass::blurred(&b, side, (b.width, b.height))),
                 None => image,
             };
             Done { i: job.i, side: job.side, epoch: job.epoch, image }
@@ -357,7 +357,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool, k: usi
         }
         let image = if heavy
             && reads_whole(&job.entry)
-            && crate::picture::tiff_rows(&job.entry, crate::thumb::px(job.side)).is_none()
+            && rosier_media::picture::tiff_rows(&job.entry, crate::thumb::px(job.side)).is_none()
         {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
@@ -379,7 +379,7 @@ mod tests {
         let entry = Entry {
             id: i.row() as i64,
             path: format!("/p/{i}.png").into(),
-            kind: crate::media::Kind::Image,
+            kind: rosier_media::media::Kind::Image,
             size: 0,
             mtime: 0,
             mtime_ns: 0,
@@ -511,12 +511,12 @@ mod tests {
     fn a_pdf_books_tile_waits_for_room_in_the_budget() {
         let mut e = job(nr(0)).entry;
         e.path = "/p/scan.pdf".into();
-        e.kind = crate::media::Kind::Book;
+        e.kind = rosier_media::media::Kind::Book;
         assert!(reads_whole(&e), "a PDF book");
         e.path = "/p/comic.cbz".into();
         assert!(!reads_whole(&e), "a ZIP reads a page at a time");
         e.path = "/p/a.png".into();
-        e.kind = crate::media::Kind::Image;
+        e.kind = rosier_media::media::Kind::Image;
         assert!(reads_whole(&e));
     }
 

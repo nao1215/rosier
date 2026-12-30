@@ -7,7 +7,7 @@ use anyhow::Result;
 use rusqlite::{Connection, params};
 
 use super::{bookmarks, crops, now, turns};
-use crate::media::Entry;
+use rosier_media::media::Entry;
 
 /// The files the user has marked in any way.
 pub struct Marked {

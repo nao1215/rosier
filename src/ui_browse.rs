@@ -258,7 +258,7 @@ impl Rosier {
     fn load_after_drawing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let vp = window.viewport_size();
         let scale = window.scale_factor();
-        let backdrop_size = crate::glass::target_size(
+        let backdrop_size = rosier_media::glass::target_size(
             // Sized to the library under the title bar; stretched over both.
             (f32::from(vp.width) * scale, (f32::from(vp.height) - self.window.titlebar_h).max(1.0) * scale),
             (4096, 4096),

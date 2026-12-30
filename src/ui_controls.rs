@@ -10,9 +10,9 @@ use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::clock;
 use crate::i18n::{t, tf};
-use crate::mpv::TrackKind;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
+use rosier_media::mpv::TrackKind;
 
 mod seek;
 mod slider;

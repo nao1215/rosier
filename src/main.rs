@@ -1,108 +1,62 @@
 //! rosier: a fast viewer for large picture and video libraries.
 
-mod ai_meta;
-mod anim;
 mod app;
-mod archive;
-mod artcnn;
 mod assets;
 #[cfg(feature = "devtools")]
 mod bench;
 mod board;
 mod board_files;
-mod book;
-mod by_path;
-mod bytes;
-mod camera;
 mod cli;
-mod clip_text;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod color_scheme;
-mod comic_info;
 mod command;
-mod contents;
 #[cfg(test)]
 mod corrupt_tests;
-mod crop;
 mod db;
-mod decoder;
 mod desktop;
 mod dirs;
 mod disk;
 mod edit_text;
 mod entries;
-mod exif_block;
-mod exts;
 mod fan;
-mod files;
 mod filters;
 mod folder_colors;
-mod formats;
 mod frames;
-mod glass;
 #[cfg(target_os = "linux")]
 mod graphics;
 mod grid;
-mod heif;
 mod i18n;
-mod icc;
 mod jobs;
-mod jpeg_parts;
-mod jxl;
 mod keys;
-mod layered;
 mod library;
 mod licenses;
-mod linear;
 mod lock;
-mod loose_page;
-mod media;
-mod memory;
-mod meta;
-mod motion;
-mod mpv;
 mod open_book;
 #[cfg(feature = "devtools")]
 mod optrace;
-mod orient;
 mod page_shift;
 mod pane;
-mod picture;
 mod pip;
-mod pixels;
-mod pngfast;
-mod pngscale;
 mod pointer;
 mod prefs;
 mod privacy;
+mod prompts;
 mod query;
 mod queue;
-mod rarset;
 mod recent;
 mod reel;
 mod render_images;
-mod resize;
 mod saved;
 mod scenes;
 mod search;
 mod session;
-mod solid;
-mod sphere;
 mod stacks;
 mod strip;
 mod tags;
-#[cfg(test)]
-mod test_dir;
-#[cfg(test)]
-mod test_tiff;
 mod theme;
 mod thumb;
 mod thumbcache;
 mod thumbpool;
-mod tiffrows;
-mod tones;
-mod turbo;
-mod turn;
 mod turns;
 mod ui;
 mod ui_app_menu;
@@ -129,12 +83,8 @@ mod ui_split;
 mod ui_tags;
 #[cfg(test)]
 mod ui_tests;
-mod video;
 mod viewer;
-#[cfg(feature = "devtools")]
-mod vtrace;
 mod watch;
-mod xml;
 
 use std::path::PathBuf;
 
@@ -241,8 +191,8 @@ fn close_own_console() {
 
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() == 1 && args[0] == mpv::helper::ARG {
-        return if mpv::helper::run().is_ok() {
+    if args.len() == 1 && args[0] == rosier_media::mpv::helper::ARG {
+        return if rosier_media::mpv::helper::run().is_ok() {
             std::process::ExitCode::SUCCESS
         } else {
             std::process::ExitCode::FAILURE
@@ -279,7 +229,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
         #[cfg(feature = "devtools")]
         Command::Bench(cmd, args) => {
             optrace::init()?;
-            memory::trim();
+            rosier_media::memory::trim();
             return bench::run_command(&cmd, args).map(|()| 0);
         }
         Command::Cli(command) => return Ok(cli::run(&command)),
@@ -290,7 +240,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     let _db_lock = cli::viewer_lock(&db_path);
     #[cfg(feature = "devtools")]
     optrace::init()?;
-    memory::trim();
+    rosier_media::memory::trim();
     #[cfg(target_os = "linux")]
     let vulkan = graphics::look_for_vulkan();
 
@@ -301,7 +251,7 @@ fn start(args: Vec<std::ffi::OsString>) -> anyhow::Result<u8> {
     std::thread::spawn(desktop::refresh);
     std::thread::spawn(|| {
         thumb::remove_old_cache();
-        loose_page::forget_left();
+        rosier_media::loose_page::forget_left();
     });
     let platform = gpui_platform::current_platform(false);
     // By default gpui leaves the app running on macOS after its last window

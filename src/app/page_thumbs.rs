@@ -7,8 +7,8 @@ use gpui::{Context, RenderImage};
 
 use super::Rosier;
 use crate::jobs;
-use crate::media::Entry;
 use crate::render_images::{drop_images, to_render_image};
+use rosier_media::media::Entry;
 
 /// Pages decoded at once. Turning a page reads the same archive, and must
 /// not wait behind a strip full of them.
@@ -106,18 +106,20 @@ impl PageThumbs {
 }
 
 fn page_of(book: &Entry, name: &str) -> Page {
-    (name.to_owned(), crate::turn::of(&book.path.join(name)))
+    (name.to_owned(), rosier_media::turn::of(&book.path.join(name)))
 }
 
 /// Makes the page's picture, `long` pixels on its longer side.
 ///
 /// None also for a book that is unpacked from its start again for every page,
 /// because a strip of them would hold up the page being read for minutes.
-fn make(book: &Entry, name: &str, long: u32) -> Option<crate::pixels::Bgra> {
-    if crate::book::starts_over(&book.path, name) {
+fn make(book: &Entry, name: &str, long: u32) -> Option<rosier_media::pixels::Bgra> {
+    if rosier_media::book::starts_over(&book.path, name) {
         return None;
     }
-    crate::picture::decode_first_for_tile(&crate::book::page_entry(book, name), long).ok().map(|d| d.image)
+    rosier_media::picture::decode_first_for_tile(&rosier_media::book::page_entry(book, name), long)
+        .ok()
+        .map(|d| d.image)
 }
 
 impl Rosier {
@@ -192,7 +194,7 @@ mod tests {
     }
 
     fn strip_of_a_book() -> PageThumbs {
-        let kind = crate::media::Kind::Book;
+        let kind = rosier_media::media::Kind::Book;
         let book = Entry { id: 1, path: "/b.cbz".into(), kind, size: 1, mtime: 1, mtime_ns: 0 };
         PageThumbs { of: Some((book, 140)), ..Default::default() }
     }
@@ -238,8 +240,8 @@ mod tests {
     #[ignore = "a measurement, requires ROSIER_STRIP_BOOK"]
     fn time_of_a_strip() {
         let path = std::path::PathBuf::from(std::env::var("ROSIER_STRIP_BOOK").unwrap());
-        let book = Entry { id: 1, path, kind: crate::media::Kind::Book, size: 1, mtime: 1, mtime_ns: 0 };
-        let names = crate::book::pages(&book.path).unwrap();
+        let book = Entry { id: 1, path, kind: rosier_media::media::Kind::Book, size: 1, mtime: 1, mtime_ns: 0 };
+        let names = rosier_media::book::pages(&book.path).unwrap();
         for long in [140, 280] {
             let from = std::time::Instant::now();
             let made = names[90..107].iter().filter(|n| make(&book, n, long).is_some()).count();

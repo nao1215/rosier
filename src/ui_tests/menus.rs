@@ -2,8 +2,8 @@
 
 use super::pointer::{middle, over_pane};
 use super::*;
-use crate::book::Layout;
 use crate::ui::drawn_bounds;
+use rosier_media::book::Layout;
 
 /// Pane 0 with its comic of six pages, and its bars up.
 fn over_the_comic(cx: &mut TestAppContext) -> Harness {

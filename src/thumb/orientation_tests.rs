@@ -1,41 +1,41 @@
 use super::*;
 use crate::library::tests::entry;
-use crate::orient;
-use crate::picture::{
+use rosier_media::orient;
+use rosier_media::picture::{
     DecodeFor, Gate, MAX_DECODED_BYTES, decode_first, decode_generic, decode_image, decode_still_data, header_shape,
 };
-use crate::resize::fit;
+use rosier_media::resize::fit;
 
 #[test]
 fn tiled_planar_tiff_is_unreadable_instead_of_a_panic() {
     let dir = cache_root().join("planar-tiff");
     fs::create_dir_all(&dir).unwrap();
     for bits in [8, 16] {
-        let data = crate::test_tiff::tiled_planar(bits);
+        let data = rosier_media::test_tiff::tiled_planar(bits);
         let path = dir.join(format!("{bits}.tif"));
         fs::write(&path, &data).unwrap();
         // The generated fixture exercises the actual upstream assertion.
-        let error = crate::decoder::guard(&path, || decode_generic(&data, None)).err().unwrap();
-        assert!(error.is::<crate::decoder::DecoderPanic>(), "{error}");
+        let error = rosier_media::decoder::guard(&path, || decode_generic(&data, None)).err().unwrap();
+        assert!(error.is::<rosier_media::decoder::DecoderPanic>(), "{error}");
         let e = entry(1, path.to_str().unwrap(), Kind::Image, data.len() as u64, 1);
         for decode in [decode_image, decode_first] {
             let error = decode(&e, 9).err().expect("an unreadable file, not a crash");
-            assert!(error.is::<crate::decoder::DecoderPanic>(), "{error}");
+            assert!(error.is::<rosier_media::decoder::DecoderPanic>(), "{error}");
         }
         assert!(make(&e, 9).is_err());
         // A page inside a book is unreadable the same way, and the
         // archive stays usable for its other pages.
         let book = dir.join(format!("{bits}.cbz"));
-        crate::book::tests::zip_of(&book, &[("page.tif", &data), ("next.txt", b"still readable")]);
+        rosier_media::book::tests::zip_of(&book, &[("page.tif", &data), ("next.txt", b"still readable")]);
         let page = entry(2, book.join("page.tif").to_str().unwrap(), Kind::Image, 0, 0);
-        assert!(decode_image(&page, 9).err().unwrap().is::<crate::decoder::DecoderPanic>());
-        assert_eq!(crate::book::read(&book.join("next.txt")).unwrap(), b"still readable");
+        assert!(decode_image(&page, 9).err().unwrap().is::<rosier_media::decoder::DecoderPanic>());
+        assert_eq!(rosier_media::book::read(&book.join("next.txt")).unwrap(), b"still readable");
     }
 }
 
 #[test]
 fn characterization_viewer_and_square_keep_distinct_decode_sizes() {
-    let dir = crate::test_dir::TempDir::new("decode-sizes");
+    let dir = rosier_media::test_dir::TempDir::new("decode-sizes");
     fs::create_dir_all(&dir).unwrap();
     for (w, h) in [(80, 40), (40, 80)] {
         for ext in ["jpg", "png"] {
@@ -47,7 +47,7 @@ fn characterization_viewer_and_square_keep_distinct_decode_sizes() {
             assert_eq!((d.image.width, d.image.height), if w > h { (17, 9) } else { (9, 17) });
             assert!(d.frames.is_empty() && !d.more);
             let b = decode_for_square(&e, 17).unwrap();
-            // A PNG is shrunk while read (crate::pngscale), as a JPEG is
+            // A PNG is shrunk while read (rosier_media::pngscale), as a JPEG is
             // decoded at a smaller scale.
             let expected = if w > h { (40, 20) } else { (20, 40) };
             assert_eq!((b.width, b.height), expected, "{ext}: {w}x{h}");
@@ -61,10 +61,10 @@ fn characterization_viewer_and_square_keep_distinct_decode_sizes() {
 
 #[test]
 fn characterization_malformed_jpeg_falls_back_to_generic() {
-    let dir = crate::test_dir::TempDir::new("jpeg-fallback");
+    let dir = rosier_media::test_dir::TempDir::new("jpeg-fallback");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("broken.jpg");
-    let mut data = crate::formats::tests::jpeg(80, 40);
+    let mut data = rosier_media::formats::tests::jpeg(80, 40);
     // Stray bytes after the first segment: TurboJPEG's header
     // warning rejects the fast path, but the generic decoder can read it.
     let next = 4 + u16::from_be_bytes([data[4], data[5]]) as usize;
@@ -85,10 +85,10 @@ fn characterization_malformed_jpeg_falls_back_to_generic() {
 #[test]
 fn regression_still_webp_is_upright_in_viewer_and_thumbnail() {
     use image::ImageEncoder;
-    let dir = crate::test_dir::TempDir::new("webp-orient");
+    let dir = rosier_media::test_dir::TempDir::new("webp-orient");
     let path = dir.join("portrait.webp");
     let img = image::RgbImage::from_fn(64, 32, |x, _| image::Rgb([if x < 32 { 0 } else { 255 }; 3]));
-    let exif = crate::orient::tests::exif_jpeg(6, true);
+    let exif = rosier_media::orient::tests::exif_jpeg(6, true);
     let start = exif.windows(6).position(|p| p == b"Exif\0\0").unwrap() + 6;
     let mut data = Vec::new();
     let mut encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut data);
@@ -125,11 +125,11 @@ fn a_webp_waits_for_room_in_the_heavy_gate() {
 
 #[test]
 fn regression_raw_full_size_survives_reduced_decode() {
-    let dir = crate::test_dir::TempDir::new("raw-size");
+    let dir = rosier_media::test_dir::TempDir::new("raw-size");
     let path = dir.join("portrait.nef");
     let b = Bgra { width: 800, height: 400, pixels: vec![255; 800 * 400 * 4] };
     let jpeg = turbo::encode(&b, 90).unwrap();
-    let raw = crate::formats::tests::tiff(
+    let raw = rosier_media::formats::tests::tiff(
         &[(0x0112, 3, 1, 6), (0x0201, 4, 1, u32::MAX), (0x0202, 4, 1, jpeg.len() as u32)],
         &[],
         &[jpeg],
@@ -148,7 +148,7 @@ fn rotated_jpeg(path: &Path, w: u32, h: u32, o: u16) {
     let img = image::RgbImage::from_fn(w, h, |x, _| image::Rgb([if x < w / 2 { 0 } else { 255 }; 3]));
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
-    let exif = crate::orient::tests::exif_jpeg(o, true);
+    let exif = rosier_media::orient::tests::exif_jpeg(o, true);
     // Splice the EXIF segment (after its fake SOI and APP0) in after SOI.
     let app1 = exif.windows(2).position(|p| p == [0xFF, 0xE1]).unwrap();
     let sos = exif.windows(2).position(|p| p == [0xFF, 0xDA]).unwrap();
@@ -160,7 +160,7 @@ fn rotated_jpeg(path: &Path, w: u32, h: u32, o: u16) {
 
 #[test]
 fn portrait_photos_stand_upright_in_the_viewer_and_the_grid() {
-    let dir = crate::test_dir::TempDir::new("orient");
+    let dir = rosier_media::test_dir::TempDir::new("orient");
     let path = dir.join("phone.jpg");
     // Stored 64x32 landscape, tagged "turn 90° clockwise".
     rotated_jpeg(&path, 64, 32, 6);
@@ -183,7 +183,7 @@ fn portrait_photos_stand_upright_in_the_viewer_and_the_grid() {
     assert_eq!(header_shape(&entry(2, png.to_str().unwrap(), Kind::Image, 1, 1)), Some((90, 30)));
     // A PNG whose eXIf chunk says "turn 90°": read standing.
     let turned_png = dir.join("turned.png");
-    std::fs::write(&turned_png, crate::orient::tests::turned_png(90, 30)).unwrap();
+    std::fs::write(&turned_png, rosier_media::orient::tests::turned_png(90, 30)).unwrap();
     assert_eq!(header_shape(&entry(4, turned_png.to_str().unwrap(), Kind::Image, 1, 1)), Some((30, 90)));
     // TIFF may carry its own orientation: left to its thumbnail.
     let tif = dir.join("wide.tif");
@@ -193,7 +193,7 @@ fn portrait_photos_stand_upright_in_the_viewer_and_the_grid() {
 
 #[test]
 fn avif_and_heic_decode_through_libmpv() {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -218,7 +218,7 @@ fn avif_and_heic_decode_through_libmpv() {
 
 #[test]
 fn netpbm_pictures_decode_by_their_first_bytes() {
-    let dir = crate::test_dir::TempDir::new("netpbm");
+    let dir = rosier_media::test_dir::TempDir::new("netpbm");
     fs::create_dir_all(&dir).unwrap();
     let pam = b"P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
     let files: [(&str, Vec<u8>, [u8; 3]); 5] = [
@@ -235,7 +235,7 @@ fn netpbm_pictures_decode_by_their_first_bytes() {
     for (name, bytes, first) in files {
         let path = dir.join(name);
         fs::write(&path, bytes).unwrap();
-        assert_eq!(crate::media::kind_of(&path), Some(Kind::Image), "{name}");
+        assert_eq!(rosier_media::media::kind_of(&path), Some(Kind::Image), "{name}");
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
         assert!(!e.decoded_by_mpv(), "{name}");
         let d = decode_image(&e, 100).unwrap();
@@ -272,7 +272,7 @@ fn dxt1_dds(c: u16) -> Vec<u8> {
 #[test]
 fn tga_ico_qoi_and_dds_pictures_decode() {
     use image::{ImageFormat, Rgba, RgbaImage};
-    let dir = crate::test_dir::TempDir::new("more-formats");
+    let dir = rosier_media::test_dir::TempDir::new("more-formats");
     fs::create_dir_all(&dir).unwrap();
     // Red then blue, 2 x 1. BGRA comes back, so the first pixel is [0, 0, 255].
     let mut two = RgbaImage::new(2, 1);
@@ -293,7 +293,7 @@ fn tga_ico_qoi_and_dds_pictures_decode() {
     for (name, bytes, size) in files {
         let path = dir.join(name);
         fs::write(&path, bytes).unwrap();
-        assert_eq!(crate::media::kind_of(&path), Some(Kind::Image), "{name}");
+        assert_eq!(rosier_media::media::kind_of(&path), Some(Kind::Image), "{name}");
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
         assert!(!e.decoded_by_mpv(), "{name}");
         let d = decode_image(&e, 100).unwrap();
@@ -333,7 +333,7 @@ fn exr_hdr_and_jpeg_2000_pictures_decode() {
     assert!(px(&sun.image, 20, 110) > 60, "{}", px(&sun.image, 20, 110));
     // Red, yellow, green and blue bars, BGRA.
     let path = lib.join("g-bars.jp2");
-    assert_eq!(crate::media::kind_of(&path), Some(Kind::Image));
+    assert_eq!(rosier_media::media::kind_of(&path), Some(Kind::Image));
     let bars = decode_image(&entry(3, path.to_str().unwrap(), Kind::Image, 1, 1), 1000).unwrap();
     assert_eq!(bars.full, (160, 120));
     let at = |x: u32| &bars.image.pixels[((60 * 160 + x) * 4) as usize..][..3];
@@ -363,11 +363,13 @@ fn jpeg_xl_decodes_without_libmpv() {
     assert_eq!((t.width, t.height), (16, 16));
     // Lossless grays from 0 to 255 come back as they are. libmpv made the
     // dark ones up to 14 lighter.
-    let ramp = crate::jxl::decode(&fs::read(fixtures.join("gray_ramp.jxl")).unwrap(), 1, MAX_DECODED_BYTES).unwrap();
+    let ramp =
+        rosier_media::jxl::decode(&fs::read(fixtures.join("gray_ramp.jxl")).unwrap(), 1, MAX_DECODED_BYTES).unwrap();
     assert!((0u8..=255).zip(ramp.pixels.as_chunks::<4>().0).all(|(v, p)| *p == [v, v, v, 255]));
-    assert!(crate::jxl::decode(&fs::read(&e.path).unwrap(), 1, 1000).is_err(), "too large");
+    assert!(rosier_media::jxl::decode(&fs::read(&e.path).unwrap(), 1, 1000).is_err(), "too large");
     // PQ: the ramp keeps its steps, with little of it white.
-    let hdr = crate::jxl::decode(&fs::read(fixtures.join("hdr_ramp.jxl")).unwrap(), 4, MAX_DECODED_BYTES).unwrap();
+    let hdr =
+        rosier_media::jxl::decode(&fs::read(fixtures.join("hdr_ramp.jxl")).unwrap(), 4, MAX_DECODED_BYTES).unwrap();
     let row = &hdr.pixels[hdr.pixels.len() / 2..][..hdr.width as usize * 4];
     let white = row.as_chunks::<4>().0.iter().filter(|p| p[1] >= 250).count();
     assert!(white * 100 < hdr.width as usize * 20, "{white} of {} white", hdr.width);
@@ -377,41 +379,41 @@ fn jpeg_xl_decodes_without_libmpv() {
 /// their own, for the viewer, a tile and half of a page.
 #[test]
 fn pages_of_a_book_decode_through_libmpv() {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let dir = crate::test_dir::TempDir::new("book-mpv");
+    let dir = rosier_media::test_dir::TempDir::new("book-mpv");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("b.cbz");
     let (avif, jxl) = (fs::read(fixtures.join("still.avif")).unwrap(), fs::read(fixtures.join("still.jxl")).unwrap());
-    crate::book::tests::zip_of(&path, &[("1.avif", &avif), ("2.JXL", &jxl), ("3.avif", b"broken")]);
+    rosier_media::book::tests::zip_of(&path, &[("1.avif", &avif), ("2.JXL", &jxl), ("3.avif", b"broken")]);
     let book = entry(1, path.to_str().unwrap(), Kind::Book, 1, 1);
-    let names = crate::book::pages(&path).unwrap();
+    let names = rosier_media::book::pages(&path).unwrap();
     assert_eq!(names, ["1.avif", "2.JXL", "3.avif"]);
     for (name, alone) in [("1.avif", "still.avif"), ("2.JXL", "still.jxl")] {
-        let page = decode_image(&crate::book::page_entry(&book, name), 4000).unwrap();
+        let page = decode_image(&rosier_media::book::page_entry(&book, name), 4000).unwrap();
         let file = entry(1, fixtures.join(alone).to_str().unwrap(), Kind::Image, 1, 1);
         let file = decode_image(&file, 4000).unwrap();
         assert!(page.full == file.full && page.image.pixels == file.image.pixels, "{name}");
-        let half = decode_image(&crate::book::page_entry(&book, &format!("#left/{name}")), 4000).unwrap();
+        let half = decode_image(&rosier_media::book::page_entry(&book, &format!("#left/{name}")), 4000).unwrap();
         let (w, across) = (page.image.width as usize, page.full.0.div_ceil(2));
         assert_eq!((half.full, half.image.width), ((across, page.full.1), across), "{name}");
         let left = page.image.pixels.chunks_exact(w * 4).flat_map(|row| &row[..across as usize * 4]);
         assert!(half.image.pixels.iter().eq(left), "{name}: the left columns");
     }
-    assert!(decode_image(&crate::book::page_entry(&book, "3.avif"), 100).is_err());
+    assert!(decode_image(&rosier_media::book::page_entry(&book, "3.avif"), 100).is_err());
     assert_eq!(generate(&book, 32).unwrap().width, 32, "the cover on its tile");
 }
 
 #[test]
 fn pfm_pictures_decode_through_libmpv() {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
-    let dir = crate::test_dir::TempDir::new("pfm");
+    let dir = rosier_media::test_dir::TempDir::new("pfm");
     fs::create_dir_all(&dir).unwrap();
     // Colour, 4 x 2, little endian (a negative scale), every sample 0.5.
     let mut bytes = b"PF\n4 2\n-1.0\n".to_vec();
@@ -448,11 +450,11 @@ fn svg_psd_and_raw_previews_match_the_reference_picture() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     // A raw file around a JPEG of the reference, turned a quarter by
     // the raw file's orientation tag (as cameras record portraits).
-    let dir = crate::test_dir::TempDir::new("formats");
+    let dir = rosier_media::test_dir::TempDir::new("formats");
     let reference = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap(), None).unwrap();
     let turned = orient::apply(reference, 8);
     let jpeg = turbo::encode(&turned, 95).unwrap();
-    let raw = crate::formats::tests::tiff(
+    let raw = rosier_media::formats::tests::tiff(
         &[(0x0112, 3, 1, 6), (0x0201, 4, 1, u32::MAX), (0x0202, 4, 1, jpeg.len() as u32)],
         &[],
         &[jpeg],
@@ -473,10 +475,10 @@ fn svg_psd_and_raw_previews_match_the_reference_picture() {
 /// A Krita file shows its flattened picture.
 #[test]
 fn a_krita_file_shows_its_flattened_picture() {
-    let dir = crate::test_dir::TempDir::new("krita");
+    let dir = rosier_media::test_dir::TempDir::new("krita");
     let png = include_bytes!("../../tests/fixtures/still.png");
     let kra = dir.join("still.kra");
-    crate::book::tests::zip_of(&kra, &[("mimetype", b"application/x-krita"), ("mergedimage.png", png)]);
+    rosier_media::book::tests::zip_of(&kra, &[("mimetype", b"application/x-krita"), ("mergedimage.png", png)]);
     let e = entry(1, kra.to_str().unwrap(), Kind::Image, 1, 1);
     let d = decode_image(&e, 96).unwrap();
     assert_eq!((d.full, off_reference(&d.image)), ((96, 64), 0.0));
@@ -486,9 +488,9 @@ fn a_krita_file_shows_its_flattened_picture() {
 
 #[test]
 fn animated_gifs_keep_every_frame() {
-    let dir = crate::test_dir::TempDir::new("anim");
+    let dir = rosier_media::test_dir::TempDir::new("anim");
     let path = dir.join("loop.gif");
-    std::fs::write(&path, crate::anim::tests::gif(4, 60, 30, 8)).unwrap();
+    std::fs::write(&path, rosier_media::anim::tests::gif(4, 60, 30, 8)).unwrap();
     let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
     let d = decode_image(&e, 30).unwrap();
     assert_eq!((d.frames.len(), d.full), (4, (60, 30)));
@@ -499,7 +501,7 @@ fn animated_gifs_keep_every_frame() {
 
 #[test]
 fn other_formats_decode_upright_too() {
-    let dir = crate::test_dir::TempDir::new("orient-png");
+    let dir = rosier_media::test_dir::TempDir::new("orient-png");
     let path = dir.join("plain.png");
     image::RgbImage::new(40, 20).save(&path).unwrap();
     let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);

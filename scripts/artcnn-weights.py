@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes the weights of ArtCNN C4F16 as src/artcnn.rs reads them.
+"""Writes the weights of ArtCNN C4F16 as crates/rosier-media/src/artcnn.rs reads them.
 
-    scripts/artcnn-weights.py ArtCNN_C4F16.onnx assets/models/artcnn-c4f16.bin
+    scripts/artcnn-weights.py ArtCNN_C4F16.onnx crates/rosier-media/assets/artcnn-c4f16.bin
 
 The model is ONNX/ArtCNN_C4F16.onnx of https://github.com/Artoriuz/ArtCNN (MIT)
 at commit 30f83c014603e5a9b9f630ca17529d24c873418c. The output has, for each of the seven convolutions in turn,

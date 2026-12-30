@@ -481,10 +481,10 @@ fn pictures_are_turned_where_they_lie() {
     let note = b.item(2).unwrap().middle();
     assert!(note.0 > now.middle().0 && note.1 < now.middle().1, "it is at the upper right");
     assert_eq!(b.stuck_on(&one(1)), one(2));
-    assert!(b.turn(&one(1), crate::turn::MIRROR) && b.item(2).unwrap().middle().0 < now.middle().0);
+    assert!(b.turn(&one(1), rosier_media::turn::MIRROR) && b.item(2).unwrap().middle().0 < now.middle().0);
     assert!(b.undo() && b.undo());
     assert_eq!(b.items(), was);
-    for by in [1, 1, crate::turn::MIRROR, 1, crate::turn::MIRROR, 3] {
+    for by in [1, 1, rosier_media::turn::MIRROR, 1, rosier_media::turn::MIRROR, 3] {
         assert!(b.turn(&one(1), by));
     }
     assert_eq!(b.item(1).unwrap().turn, 0);
@@ -517,7 +517,7 @@ fn notes_go_with_a_picture_from_its_edge() {
     b.add_note("a", (i.x - 20.0, i.y + 4.0, 40.0, 20.0), 0).unwrap();
     let was = b.items().to_vec();
     for _ in 0..2 {
-        assert!(b.turn(&one(1), crate::turn::MIRROR));
+        assert!(b.turn(&one(1), rosier_media::turn::MIRROR));
         assert_eq!(b.stuck_on(&one(1)), one(2));
     }
     for (a, b) in b.items().iter().zip(&was) {
@@ -735,7 +735,7 @@ fn the_laws_of_a_board_hold() {
                         // unless a note came to lie on another picture.
                         if b.stuck().collect::<Vec<_>>() == on {
                             let mut back = b.clone();
-                            back.turn(&some, crate::turn::between(by, 0));
+                            back.turn(&some, rosier_media::turn::between(by, 0));
                             assert!(same_places(&back.items, &before, 0.05), "{seed} turn {by} {done:?}");
                         }
                     }
@@ -787,7 +787,7 @@ fn the_laws_of_a_board_hold() {
             for i in &b.items {
                 assert!([i.x, i.y, i.w, i.h].iter().all(|n| n.is_finite()), "{seed} {i:?} {done:?}");
                 let Some(s) = &i.source else { continue };
-                let shape = shape_of(crate::turn::size(pixels_of(s), i.turn));
+                let shape = shape_of(rosier_media::turn::size(pixels_of(s), i.turn));
                 assert!((i.w / i.h / shape - 1.0).abs() < 0.03, "{seed} {i:?} is not of shape {shape} {done:?}");
                 assert!(i.w.max(i.h) >= 4.0 && i.w.max(i.h) <= MOST * 1.01, "{seed} {i:?} {done:?}");
             }

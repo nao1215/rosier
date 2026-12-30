@@ -408,7 +408,7 @@ impl Rosier {
             return;
         }
         let picture = crate::lock::builtin_small(crate::prefs::Background::Mist).map(|p| match blur {
-            Some(side) => crate::glass::blurred(&p, side, (p.width, p.height)),
+            Some(side) => rosier_media::glass::blurred(&p, side, (p.width, p.height)),
             None => p,
         });
         let new = picture.and_then(crate::render_images::to_render_image).map(|p| (blur, p));

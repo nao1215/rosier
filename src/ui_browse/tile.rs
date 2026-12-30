@@ -10,10 +10,10 @@ use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
-use crate::media::Kind;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
 use crate::ui_board::{TileDrag, TileGhost};
+use rosier_media::media::Kind;
 
 /// A round button at the top of the tile of `file`. Unless it `stays`, it shows
 /// while the pointer is on the tile.

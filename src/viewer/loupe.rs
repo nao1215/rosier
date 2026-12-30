@@ -11,9 +11,9 @@ use gpui::{Context, RenderImage};
 use super::decode::decode_pages_zoomed;
 use crate::app::{Rosier, Screen};
 use crate::jobs;
-use crate::media::Entry;
-use crate::pixels::Bgra;
 use crate::render_images::{clear_image, swap_image, to_render_image};
+use rosier_media::media::Entry;
+use rosier_media::pixels::Bgra;
 
 /// Its share of the pane's width, unless the settings make it larger or smaller. `WIDTHS` is the least and most that makes in
 /// layout pixels.
@@ -102,7 +102,7 @@ impl From {
     fn name(&self) -> String {
         let file = |e: &Entry| {
             let version = (e.size, e.mtime, e.mtime_ns);
-            format!("{:?} {version:?} {}", e.path, crate::turn::of(&e.path))
+            format!("{:?} {version:?} {}", e.path, rosier_media::turn::of(&e.path))
         };
         match self {
             From::File(e) => file(e),
@@ -122,7 +122,7 @@ impl From {
 
     fn read(&self, long: u32) -> anyhow::Result<Arc<RenderImage>> {
         match self {
-            From::File(e) => to_render_image(crate::picture::decode_zoomed(e, long)?.image)
+            From::File(e) => to_render_image(rosier_media::picture::decode_zoomed(e, long)?.image)
                 .ok_or_else(|| anyhow::anyhow!("cannot draw the picture")),
             From::View { pages, rtl, crop } => {
                 let view = decode_pages_zoomed(pages, *rtl, long, *crop)?;
@@ -188,7 +188,7 @@ fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bg
         let Some((n, (x, y, w, h))) = piece(*rect, area, size) else { continue };
         let of = image.size(0);
         let of = (i32::from(of.width) as u32, i32::from(of.height) as u32);
-        let Some(Ok(cut)) = image.as_bytes(0).map(|b| crate::resize::cut_from(of, b, n, (w, h), false)) else {
+        let Some(Ok(cut)) = image.as_bytes(0).map(|b| rosier_media::resize::cut_from(of, b, n, (w, h), false)) else {
             continue;
         };
         let row = w as usize * 4;
@@ -497,19 +497,19 @@ mod tests {
 
     #[test]
     fn a_spread_is_read_whole_and_a_half_page_at_its_own_size() {
-        let dir = crate::test_dir::TempDir::new("loupe-read");
+        let dir = rosier_media::test_dir::TempDir::new("loupe-read");
         let pdf = dir.join("wide.pdf");
-        crate::book::tests::pdf_sized(&pdf, 2, (1000, 500));
-        let page = |name: &str| crate::media::Entry {
+        rosier_media::book::tests::pdf_sized(&pdf, 2, (1000, 500));
+        let page = |name: &str| rosier_media::media::Entry {
             id: 1,
             path: pdf.join(name),
-            kind: crate::media::Kind::Image,
+            kind: rosier_media::media::Kind::Image,
             size: 1,
             mtime: 1,
             mtime_ns: 0,
         };
         let size = |i: Arc<RenderImage>| (i32::from(i.size(0).width), i32::from(i.size(0).height));
-        let half = From::File(Box::new(page(&format!("{}/0001.bmp", crate::book::HALVES[0]))));
+        let half = From::File(Box::new(page(&format!("{}/0001.bmp", rosier_media::book::HALVES[0]))));
         assert_eq!(size(half.read(3000).unwrap()), (3000, 3000), "half of a page drawn 6000 long");
         let view = |second: &str| {
             From::View { pages: vec![page("0001.bmp"), page(second)], rtl: false, crop: false }.read(1000)
@@ -524,7 +524,7 @@ mod tests {
     #[ignore = "a measurement"]
     fn bench_reading_and_cutting() {
         let path = std::path::PathBuf::from(std::env::var_os("LOUPE_BENCH").unwrap());
-        let e = crate::media::entry(path.clone(), || path.metadata().ok()).unwrap();
+        let e = rosier_media::media::entry(path.clone(), || path.metadata().ok()).unwrap();
         for long in [2700, 5400] {
             let from = From::File(Box::new(e.clone()));
             let t = std::time::Instant::now();

@@ -8,7 +8,7 @@ use super::VISIT_IDS;
 use crate::db::Source;
 use crate::entries::{Entries, EntryIx};
 use crate::filters::KindFilter;
-use crate::media::{self, Entry, Kind};
+use rosier_media::media::{self, Entry, Kind};
 
 /// How many files a sidebar row holds, all of them and the pictures, videos and
 /// books among them, so the counts follow the kind filter.
@@ -106,7 +106,7 @@ pub struct Looked {
 /// the user hid (`hidden`). Those are looked at.
 pub fn held_by(sources: &[Source], hidden: &[PathBuf], path: &Path) -> bool {
     !hidden.iter().any(|x| path.starts_with(x))
-        && sources.iter().any(|s| path.starts_with(&s.path) && !crate::media::scan_leaves_out(&s.path, path))
+        && sources.iter().any(|s| path.starts_with(&s.path) && !crate::dirs::scan_leaves_out(&s.path, path))
 }
 
 /// Gives the files of a folder looked at their ids (see `with_visit`).

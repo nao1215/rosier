@@ -14,8 +14,8 @@ use gpui::Context;
 
 use super::{Mark, Rosier};
 use crate::library::{KindFilter, SortBy};
-use crate::media::{Entry, Kind, Version};
 use crate::{db, thumb};
+use rosier_media::media::{Entry, Kind, Version};
 
 /// Videos whose length is read at once (each in a helper process).
 const PROBE_WORKERS: usize = 3;
@@ -118,7 +118,7 @@ async fn prompts_of(
     read_and_keep(
         db_path,
         batch,
-        |e| (!not_here(e)).then(|| crate::ai_meta::searched(&e.path)).flatten(),
+        |e| (!not_here(e)).then(|| crate::prompts::searched(&e.path)).flatten(),
         |conn, e, text| match text {
             Some(text) if keep.contains(&e.id) && wanted() => db::set_prompt_if_unchanged(conn, e, text),
             _ => Ok(false),
@@ -143,7 +143,7 @@ fn not_here(e: &Entry) -> bool {
     if ONLINE.with_borrow(|online| online.contains(&e.path)) {
         return true;
     }
-    crate::files::only_online(&e.path)
+    rosier_media::files::only_online(&e.path)
 }
 
 // What `not_here` says is only online, for the tests.
@@ -302,7 +302,7 @@ impl Rosier {
                 .spawn(async move {
                     // libmpv is loaded only once there are videos to measure,
                     // and here: loading it takes the main thread tens of ms.
-                    if !crate::mpv::can_load() {
+                    if !rosier_media::mpv::can_load() {
                         return;
                     }
                     loop {
@@ -317,7 +317,7 @@ impl Rosier {
                         after_the_thumbnails(&e.path).await;
                         let d = probe_with_retry(
                             || {
-                                crate::mpv::probe_duration(&e.path)
+                                rosier_media::mpv::probe_duration(&e.path)
                                     .inspect_err(|err| {
                                         log::warn!("could not read the length of {}: {err:#}", e.path.display());
                                     })
@@ -376,7 +376,7 @@ impl Rosier {
                 this.ingest.reading.lengths = false;
                 // Files that arrived while reading get their turn (libmpv
                 // is loaded by now, or known to be missing).
-                if crate::mpv::can_load() {
+                if rosier_media::mpv::can_load() {
                     this.probe_durations(cx);
                 }
             });
@@ -423,7 +423,7 @@ impl Rosier {
                     cx,
                     &path,
                     batch,
-                    |e| told(e, || crate::camera::taken(&e.path), 0),
+                    |e| told(e, || rosier_media::camera::taken(&e.path), 0),
                     |conn, e, at| at.map_or(Ok(false), |at| db::set_taken_if_unchanged(conn, e, at)),
                 )
                 .await;
@@ -691,7 +691,7 @@ impl Rosier {
                     cx,
                     &path,
                     batch,
-                    |e| told(e, || crate::picture::header_shape(e), (0, 0)),
+                    |e| told(e, || rosier_media::picture::header_shape(e), (0, 0)),
                     |conn, e, wh| wh.map_or(Ok(false), |wh| db::set_shape_if_unchanged(conn, e, wh)),
                 )
                 .await;
@@ -775,7 +775,7 @@ impl Rosier {
                 cx,
                 &path,
                 todo,
-                |e| crate::book::pages(&e.path).map(|pages| pages.len()).map_err(|_| away(e)),
+                |e| rosier_media::book::pages(&e.path).map(|pages| pages.len()).map_err(|_| away(e)),
                 move |conn, e, n| match n {
                     Ok(n) if keep => db::set_duration_if_unchanged(conn, e, *n as f64),
                     _ => Ok(false),
@@ -981,7 +981,7 @@ mod tests {
 
     #[test]
     fn a_batch_read_before_the_search_in_prompts_went_off_is_not_kept() {
-        let dir = crate::test_dir::TempDir::new("prompts-late");
+        let dir = rosier_media::test_dir::TempDir::new("prompts-late");
         let picture = dir.join("fox.png");
         std::fs::write(&picture, include_bytes!("../../tests/screens/ai/generated.png")).unwrap();
         let path = dir.join("rosier.db");

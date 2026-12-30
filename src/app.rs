@@ -229,7 +229,7 @@ pub(crate) enum Mark {
 }
 
 /// A mark to save, with the file it was given to as that was then.
-type Given = (Mark, Option<(PathBuf, crate::media::Version)>);
+type Given = (Mark, Option<(PathBuf, rosier_media::media::Version)>);
 
 /// What the wheel or the touchpad scrolls by whole notches, by the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

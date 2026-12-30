@@ -9,10 +9,10 @@ use super::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::library::PaneSource;
-use crate::media::Entry;
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
 use crate::render_images::drop_images;
+use rosier_media::media::Entry;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
 /// devtools build it is ROSIER_UNDO_MS, for a screenshot test to find it there
@@ -290,10 +290,10 @@ impl Rosier {
     }
 
     /// The same, as the files are now.
-    pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
+    pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<rosier_media::media::Entry>> {
         let p = &self.viewer.panes[ix];
         let kind = |i: EntryIx| self.lib.entries.get(i).map(|e| e.kind);
-        let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
+        let picture = p.current().and_then(kind) == Some(rosier_media::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
         let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
         Some(pages)

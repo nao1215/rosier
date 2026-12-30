@@ -34,22 +34,22 @@ use crate::app::{FADE, PaneMenu, Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::i18n;
 use crate::jobs;
-use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
 use crate::pane::{Pane, PaneError, Ready};
 use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
-use crate::video::Video;
+use rosier_media::media::{Entry, Kind};
+use rosier_media::video::Video;
 
 /// Why `path` cannot be shown, as said under "Can't open this file".
 ///
 /// It is gone, not readable, a video with no libmpv to play it, or its contents
 /// could not be read (damaged, or a format rosier does not read).
 pub(crate) fn cannot_open(path: &Path) -> PaneError {
-    let video = crate::media::kind_of(path) == Some(Kind::Video);
+    let video = rosier_media::media::kind_of(path) == Some(Kind::Video);
     let reason = match std::fs::File::open(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "pane.reason_missing",
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "pane.reason_permission",
-        _ if video && !crate::mpv::can_load() => "pane.reason_mpv",
+        _ if video && !rosier_media::mpv::can_load() => "pane.reason_mpv",
         _ => "pane.reason_format",
     };
     PaneError { reason, name: path.file_name().map(|n| n.to_string_lossy().into_owned()) }
@@ -107,7 +107,10 @@ impl Rosier {
         self.run_for_pane(
             ix,
             cx,
-            async move { crate::motion::find(&path).and_then(|c| crate::motion::playable(&path, &c, keep)) },
+            async move {
+                rosier_media::motion::find(&path)
+                    .and_then(|c| rosier_media::motion::playable(&path, &c, &crate::dirs::motion_clips(), keep))
+            },
             move |this, ix, clip, cx| {
                 let p = &mut this.viewer.panes[ix];
                 let Some(clip) = clip else { return };
@@ -119,7 +122,7 @@ impl Rosier {
                 this.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
                     let p = &mut this.viewer.panes[ix];
                     match msg {
-                        crate::video::Msg::Frame { image: b, .. } => {
+                        rosier_media::video::Msg::Frame { image: b, .. } => {
                             if let Some(image) = to_render_image(b) {
                                 swap_image(&mut p.motion.frame, image, cx);
                             }
@@ -236,10 +239,10 @@ impl Rosier {
                     Some(rx) => rx.recv().await.ok(),
                     None => None,
                 };
-                listed.unwrap_or_else(|| crate::book::pages(&work_path)).map(|pages| {
-                    let (wide, unread) = crate::book::wide_pages(&work_path, &pages, upto);
-                    let comic = crate::book::comic_info(&work_path, pages.first().map(String::as_str));
-                    let says = crate::book::says(&work_path, comic.as_ref());
+                listed.unwrap_or_else(|| rosier_media::book::pages(&work_path)).map(|pages| {
+                    let (wide, unread) = rosier_media::book::wide_pages(&work_path, &pages, upto);
+                    let comic = rosier_media::book::comic_info(&work_path, pages.first().map(String::as_str));
+                    let says = rosier_media::book::says(&work_path, comic.as_ref());
                     (pages, wide, unread, says, comic)
                 })
             })),
@@ -258,7 +261,7 @@ impl Rosier {
                         let pages = book.own_pages().clone();
                         p.show_pages_of(book);
                         if comic.is_some() {
-                            p.tell(entry_ix, crate::camera::Info { comic, ..Default::default() });
+                            p.tell(entry_ix, rosier_media::camera::Info { comic, ..Default::default() });
                         }
                         this.split_book(ix);
                         // Same item: keep the generation, show it now.
@@ -568,7 +571,7 @@ impl Rosier {
             return;
         }
         self.viewer.panes[ix].turned(entry.path.clone());
-        let q = crate::turn::turn(&entry.path, by);
+        let q = rosier_media::turn::turn(&entry.path, by);
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
         self.save(crate::app::Mark::Turn(entry.path.clone(), q));

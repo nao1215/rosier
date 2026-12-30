@@ -108,7 +108,7 @@ fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppCo
     use crate::db::Source;
     use crate::library::Index;
     use crate::library::tests::entry;
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
     let mut h = Harness::open(cx, true);
     let (s, year, trip) = (PathBuf::from("/s"), PathBuf::from("/s/2024"), PathBuf::from("/s/2024/trip"));
     h.update(|r, cx| {

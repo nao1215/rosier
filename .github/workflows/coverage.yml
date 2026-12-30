@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "crates/**"
       - "locales/**"
       - "build.rs"
       - "Cargo.toml"
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - "src/**"
+      - "crates/**"
       - "locales/**"
       - "build.rs"
       - "Cargo.toml"
@@ -129,7 +131,7 @@ jobs:
           cargo llvm-cov clean --workspace
           # At level 1, as rust.yml builds it for the tests.
           build=(--release --locked --features "devtools,vendored-turbojpeg" --config profile.release.package.rosier.opt-level=1)
-          cargo test "${build[@]}" --no-run
+          cargo test --workspace "${build[@]}" --no-run
           bash scripts/test-apart.sh "${build[@]}"
           ROSIER_BIN="$(realpath "${CARGO_TARGET_DIR:-target}/release/rosier")"
           export ROSIER_BIN

@@ -7,8 +7,8 @@ use gpui::{Context, KeyDownEvent, Modifiers, Window};
 use crate::app::{Over, Rosier, Screen};
 use crate::command::{self, Command, Press, Viewing};
 use crate::i18n;
-use crate::mpv::TrackKind;
 use crate::viewer::loupe::HeldBy;
+use rosier_media::mpv::TrackKind;
 
 /// How far Up and Down move a vertical scroll, as a part of the pane's height.
 const ARROW_SCROLL: f32 = 0.15;
@@ -416,7 +416,7 @@ impl Rosier {
             Command::NextPane => self.set_focus((f + 1) % self.viewer.panes.len()),
             // A book read right to left turns its pages the other way.
             Command::Step { right } => self.step_by_hand(f, self.screen_step(f, right), cx),
-            Command::Mirror => self.turn_picture(f, crate::turn::MIRROR, cx),
+            Command::Mirror => self.turn_picture(f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
             Command::Turn { back } => self.turn_picture(f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
@@ -499,7 +499,7 @@ impl Rosier {
                 // chapter was taken for one a chapter further.
                 let now = v.chapter().unwrap_or(0) as isize;
                 // Back from well into a chapter is to its start.
-                let into = |start: &f64| v.status().0 - start > crate::video::INTO_CHAPTER;
+                let into = |start: &f64| v.status().0 - start > rosier_media::video::INTO_CHAPTER;
                 let to_start = delta < 0 && usize::try_from(now).is_ok_and(|k| chapters.get(k).is_some_and(into));
                 let to = if to_start { now } else { now + delta };
                 v.step_chapter(delta as i32);

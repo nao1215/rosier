@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
-use crate::media;
+use rosier_media::media;
 
 /// What is to be written.
 pub enum What<'a> {

@@ -193,7 +193,7 @@ impl Rosier {
         self.run_for_pane(
             ix,
             cx,
-            gate.hold(async move { crate::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
+            gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
             move |this, ix, grabbed, cx| {
                 let p = &mut this.viewer.panes[ix];
                 p.seek_preview.end();
@@ -217,7 +217,7 @@ impl Rosier {
     pub(crate) fn set_track(
         &mut self,
         ix: usize,
-        kind: crate::mpv::TrackKind,
+        kind: rosier_media::mpv::TrackKind,
         id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
@@ -236,8 +236,8 @@ impl Rosier {
 
     /// Goes to the next subtitle (then none) or audio track of the video in
     /// pane `ix` (C or A), and says its name over the pane.
-    pub(crate) fn cycle_track(&mut self, ix: usize, kind: crate::mpv::TrackKind, cx: &mut Context<Self>) {
-        use crate::mpv::TrackKind;
+    pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Self>) {
+        use rosier_media::mpv::TrackKind;
         let Some(p) = self.viewer.panes.get(ix) else { return };
         let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
         if kind == TrackKind::Sub {

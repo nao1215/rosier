@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use notify::event::{MetadataKind, ModifyKind};
 use notify::{EventKind, RecursiveMode, Watcher as _};
 
-use crate::files::device;
+use rosier_media::files::device;
 
 /// How long the folders must be quiet before a rescan.
 const QUIET: Duration = Duration::from_millis(400);
@@ -263,7 +263,7 @@ fn register(
     dirs: &[PathBuf],
     unwatched: &Arc<Mutex<Vec<Unwatched>>>,
 ) -> Option<notify::RecommendedWatcher> {
-    let own = crate::media::own_dirs();
+    let own = crate::dirs::own_dirs();
     let (started, all, ended) = (Instant::now(), dirs.to_vec(), unwatched.clone());
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let e = match res {
@@ -326,7 +326,7 @@ fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
     if e.need_rescan() {
         return true;
     }
-    if !e.paths.is_empty() && e.paths.iter().all(|p| crate::media::in_own_dirs(p, own)) {
+    if !e.paths.is_empty() && e.paths.iter().all(|p| crate::dirs::in_own_dirs(p, own)) {
         return false;
     }
     match e.kind {
@@ -336,7 +336,7 @@ fn relevant(e: &notify::Event, own: &[PathBuf]) -> bool {
         // up (an importer making an album and its pictures at once) report
         // nothing, so the scan finds them.
         EventKind::Create(notify::event::CreateKind::Folder) => true,
-        _ => e.paths.iter().any(|p| crate::media::kind_of(p).is_some()),
+        _ => e.paths.iter().any(|p| rosier_media::media::kind_of(p).is_some()),
     }
 }
 
@@ -517,7 +517,7 @@ mod tests {
 
     #[test]
     fn a_folder_missing_at_start_is_noticed_when_it_comes() {
-        let temp = crate::test_dir::TempDir::new("watch-later");
+        let temp = rosier_media::test_dir::TempDir::new("watch-later");
         let dir = temp.join("drive");
         let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_folder_gone_while_watched_is_noticed_when_it_is_back() {
-        let temp = crate::test_dir::TempDir::new("watch-again");
+        let temp = rosier_media::test_dir::TempDir::new("watch-again");
         let dir = temp.0.clone();
         let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
@@ -541,7 +541,7 @@ mod tests {
 
     #[test]
     fn a_folder_a_scan_found_gone_is_noticed_when_it_is_back() {
-        let temp = crate::test_dir::TempDir::new("watch-lost");
+        let temp = rosier_media::test_dir::TempDir::new("watch-lost");
         let dir = temp.0.clone();
         let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err());
@@ -555,7 +555,7 @@ mod tests {
     /// waits to be on another device, as when the drive is back.
     #[test]
     fn a_drive_taken_out_of_its_mount_point_waits_to_be_back() {
-        let temp = crate::test_dir::TempDir::new("watch-device");
+        let temp = rosier_media::test_dir::TempDir::new("watch-device");
         let dir = temp.0.clone();
         let dirs = std::slice::from_ref(&dir);
         let unwatched = Mutex::new(Vec::new());
@@ -572,7 +572,7 @@ mod tests {
     /// again (another source came back) stays away.
     #[test]
     fn a_folder_away_stays_away_when_the_watch_starts_again() {
-        let temp = crate::test_dir::TempDir::new("watch-away");
+        let temp = rosier_media::test_dir::TempDir::new("watch-away");
         let dir = temp.0.clone();
         let (w, _rx, _tagged) = Watch::start(vec![dir.clone()], vec![dir.clone()]);
         assert!(w.ready().recv_blocking().is_err());
@@ -583,7 +583,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_new_finder_tag_on_a_folder_is_reported() {
-        let temp = crate::test_dir::TempDir::new("watch-tags");
+        let temp = rosier_media::test_dir::TempDir::new("watch-tags");
         let dir = temp.0.clone();
         std::fs::create_dir_all(dir.join("Series")).unwrap();
         let (w, _rx, tagged) = Watch::start(vec![dir.clone()], Vec::new());
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn new_files_are_reported() {
-        let temp = crate::test_dir::TempDir::new("watch");
+        let temp = rosier_media::test_dir::TempDir::new("watch");
         let dir = temp.0.clone();
         let (w, rx, _tagged) = Watch::start(vec![dir.clone()], Vec::new());
         assert!(w.ready().recv_blocking().is_err(), "ready closes once registered");

@@ -329,7 +329,7 @@ impl Value {
     fn cell(&self) -> String {
         match self {
             Self::String(s) => escape(s, false),
-            Self::Path(p) => escape(&crate::media::shown(p), false),
+            Self::Path(p) => escape(&rosier_media::media::shown(p), false),
             Self::Null => "-".into(),
             _ => self.json(),
         }
@@ -470,7 +470,7 @@ fn info(path: &Path) -> Result<Output> {
     let (files, bytes) = cache_usage(&cache)?;
     put("cache_files", Value::Number(files));
     put("cache_bytes", Value::Number(bytes));
-    put("libmpv_loadable", Value::Bool(crate::mpv::can_load()));
+    put("libmpv_loadable", Value::Bool(rosier_media::mpv::can_load()));
     put("gui_running", Value::Bool(gui_running(path)?));
     Ok(out)
 }
@@ -490,8 +490,9 @@ fn targets(conn: &rusqlite::Connection, paths: &[PathBuf]) -> Result<Vec<db::Sou
         // On Windows they are stored in the verbatim form, and `list` shows them
         // as people write them.
         let written = path.display().to_string();
-        let source = if let Some(source) =
-            sources.iter().find(|s| s.path == *path || (cfg!(windows) && crate::media::shown(&s.path) == written))
+        let source = if let Some(source) = sources
+            .iter()
+            .find(|s| s.path == *path || (cfg!(windows) && rosier_media::media::shown(&s.path) == written))
         {
             source
         } else {
@@ -538,7 +539,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
             .paths
             .iter()
             .map(|p| {
-                let name = || escape(&crate::media::shown(p), false);
+                let name = || escape(&rosier_media::media::shown(p), false);
                 anyhow::ensure!(p.metadata().with_context(name)?.is_dir(), "not a directory: {}", name());
                 p.canonicalize().with_context(name)
             })
@@ -602,7 +603,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                         if stats.unreadable > 0 {
                             eprintln!(
                                 "rosier: {}: could not read {} folders or files; their items were left as they were",
-                                escape(&crate::media::shown(&s.path), false),
+                                escape(&rosier_media::media::shown(&s.path), false),
                                 stats.unreadable
                             );
                         }
@@ -619,7 +620,7 @@ fn execute(command: &Command, path: &Path) -> Result<Output> {
                         out.code = out.code.max(exit_code(&e));
                         eprintln!(
                             "rosier: {}: {}",
-                            escape(&crate::media::shown(&s.path), false),
+                            escape(&rosier_media::media::shown(&s.path), false),
                             escape(&format!("{e:#}"), false)
                         );
                         out.rows.push(vec![
@@ -676,7 +677,7 @@ mod tests {
 
     #[test]
     fn an_old_library_an_older_viewer_has_open_is_not_copied() {
-        let root = crate::test_dir::TempDir::new("copy-lock");
+        let root = rosier_media::test_dir::TempDir::new("copy-lock");
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(&old).unwrap();
         crate::db::add_source(&crate::db::open(&old.join("rosier.db")).unwrap(), &root.join("Pictures")).unwrap();
@@ -760,7 +761,7 @@ mod tests {
     #[test]
     fn scan_deletes_the_thumbnail_of_a_file_written_over() {
         use std::time::{Duration, UNIX_EPOCH};
-        let root = crate::test_dir::TempDir::new("cli-scan-thumb");
+        let root = rosier_media::test_dir::TempDir::new("cli-scan-thumb");
         let (db, dir) = (root.join("rosier.db"), root.join("photos"));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.bmp");
@@ -783,7 +784,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangling_database_symlink_keeps_the_same_lock_after_creation() {
-        let root = crate::test_dir::TempDir::new("dangling-lock");
+        let root = rosier_media::test_dir::TempDir::new("dangling-lock");
         let db = root.join("library.db");
         let alias = root.join("alias.db");
         std::os::unix::fs::symlink("library.db", &alias).unwrap();
@@ -798,7 +799,7 @@ mod tests {
 
     #[test]
     fn the_viewer_waits_for_a_writing_command_then_shares_the_lock() {
-        let root = crate::test_dir::TempDir::new("viewer-lock");
+        let root = rosier_media::test_dir::TempDir::new("viewer-lock");
         let db = root.join("library.db");
         let writer = database_lock(&db).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -820,7 +821,7 @@ mod tests {
 
     #[test]
     fn only_the_first_viewer_forgets_a_private_folder_left_behind() {
-        let root = crate::test_dir::TempDir::new("viewer-private");
+        let root = rosier_media::test_dir::TempDir::new("viewer-private");
         let db = root.join("rosier.db");
         std::fs::create_dir_all(root.join("secret")).unwrap();
         let conn = crate::db::open(&db).unwrap();

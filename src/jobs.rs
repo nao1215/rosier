@@ -10,7 +10,7 @@ use gpui::{AsyncApp, Context, Task, WeakEntity};
 
 use crate::app::Rosier;
 use crate::entries::EntryIx;
-use crate::media::Entry;
+use rosier_media::media::Entry;
 
 /// Does `work` off the main thread, then `then` with what it gives.
 pub fn run<V: 'static, T: Send + 'static>(

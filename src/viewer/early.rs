@@ -6,8 +6,8 @@ use std::time::Instant;
 use super::decode::{self, decode_ready};
 use super::{PRESS_HELD, view_long};
 use crate::db;
-use crate::media::{Entry, Kind};
 use crate::pane::{Pane, Ready};
+use rosier_media::media::{Entry, Kind};
 
 /// Long side the early picture decodes at, a full HD screen's.
 const EARLY_LONG: u32 = 1920;
@@ -54,8 +54,8 @@ impl Early {
     /// picture after it shows and decodes a page itself.
     pub(crate) fn start(args: &[PathBuf], db_path: &std::path::Path) -> Option<Self> {
         let path = args.iter().find(|p| p.is_file())?;
-        let path = crate::media::canonical_or_original(path);
-        let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
+        let path = rosier_media::media::canonical_or_original(path);
+        let entry = rosier_media::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
         let early = entry.clone();
         let long = view_long(&Pane::empty()).max(EARLY_LONG);
         let db_path = db_path.to_path_buf();
@@ -63,7 +63,7 @@ impl Early {
         // are read here, before the library is.
         let load_turns = |conn: &rusqlite::Connection| {
             if let Ok(turns) = db::turns(conn) {
-                crate::turn::add_read(turns);
+                rosier_media::turn::add_read(turns);
             }
         };
         let what = match entry.kind {
@@ -96,18 +96,18 @@ impl Early {
                 });
                 let book = path;
                 std::thread::spawn(move || {
-                    let list = crate::book::pages(&book);
+                    let list = rosier_media::book::pages(&book);
                     let name = list.as_ref().ok().and_then(|v| v.first().cloned());
                     if let Some(name) = &name {
                         let _ = tell_page.send_blocking(book.join(name));
                     }
                     // Has a solid 7z unpacked from its first page on.
                     if let Ok(list) = &list {
-                        crate::book::wide_pages(&book, list, 1);
+                        rosier_media::book::wide_pages(&book, list, 1);
                     }
                     let _ = tell_pages.send_blocking(list);
                     let (Some(name), Ok(entry)) = (name, known.join()) else { return };
-                    let page = crate::book::page_entry(&entry, &name);
+                    let page = rosier_media::book::page_entry(&entry, &name);
                     let ready = decode::decode_pages(std::slice::from_ref(&page), true, long, false);
                     let _ = tell_first.send_blocking(ready);
                 });
@@ -142,7 +142,7 @@ impl EarlyPage {
     /// The page, if it is the one of `view`, which shows it alone and
     /// uncropped at `long` or less. Another page, as of a book read before,
     /// does not wait for this one.
-    pub(super) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
+    pub(super) async fn take(self, view: &[rosier_media::media::Entry], long: u32, crop: bool) -> Option<Ready> {
         let [page] = view else { return None };
         if crop || self.page.recv().await.ok()? != page.path {
             return None;

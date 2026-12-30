@@ -66,7 +66,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     assert_eq!(h.read(drawn), None);
     h.update(|r, cx| r.toggle_sharp(true, cx));
     assert!(h.wait_for(drawn).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let sharp = |r: &Rosier| {
         let strip = &r.viewer.panes[0].column.pages;
@@ -107,7 +107,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
         r.set_layout(0, Some(vertical), cx);
         r.toggle_sharp(true, cx);

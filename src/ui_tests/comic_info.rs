@@ -3,7 +3,7 @@
 
 use super::book_strip::open_archive;
 use super::*;
-use crate::book::Layout;
+use rosier_media::book::Layout;
 
 /// Opens a comic of six pages whose ComicInfo.xml says `manga`, never set to
 /// a layout unless `chosen`.
@@ -15,7 +15,7 @@ fn open_comic(h: &mut Harness, name: &str, manga: Option<&str>, chosen: Option<L
         format!("<ComicInfo><Series>S</Series><Number>3</Number><Title>T</Title><Manga>{m}</Manga></ComicInfo>")
     });
     files.extend(xml.as_ref().map(|x| ("ComicInfo.xml", x.as_bytes())));
-    open_archive(h, name, chosen, |path| crate::book::tests::zip_of(path, &files));
+    open_archive(h, name, chosen, |path| rosier_media::book::tests::zip_of(path, &files));
     h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf())
 }
 
@@ -82,7 +82,7 @@ fn a_double_page_stands_alone_until_the_user_pairs_it(cx: &mut TestAppContext) {
     let xml = r#"<ComicInfo><Manga>No</Manga><Pages><Page Image="0" Type="FrontCover"/><Page Image="3" DoublePage="true"/></Pages></ComicInfo>"#;
     let mut files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     files.push(("ComicInfo.xml", xml.as_bytes()));
-    open_archive(&mut h, "double.cbz", None, |path| crate::book::tests::zip_of(path, &files));
+    open_archive(&mut h, "double.cbz", None, |path| rosier_media::book::tests::zip_of(path, &files));
     let views = |h: &mut Harness| {
         h.keys("home");
         let mut out = Vec::new();
@@ -149,7 +149,7 @@ fn shift_b_twice_leaves_the_pages_a_comic_has_alone_as_they_were(cx: &mut TestAp
         let xml = format!("<ComicInfo><Manga>No</Manga><Pages>{pages}</Pages></ComicInfo>");
         let mut files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
         files.push(("ComicInfo.xml", xml.as_bytes()));
-        open_archive(&mut h, name, None, |path| crate::book::tests::zip_of(path, &files));
+        open_archive(&mut h, name, None, |path| rosier_media::book::tests::zip_of(path, &files));
         assert_eq!(h.read(pairs), before, "{name} as it says");
         h.update(|r, cx| r.go_to_page(0, at, cx));
         for want in [&after, &before, &after] {
@@ -167,7 +167,7 @@ fn shift_b_moves_the_halves_of_a_double_page(cx: &mut TestAppContext) {
     let xml = r#"<ComicInfo><Manga>No</Manga><Pages><Page Image="3" DoublePage="true"/></Pages></ComicInfo>"#;
     let mut files: Vec<(&str, &[u8])> = names.iter().map(String::as_str).zip(pages.iter().map(Vec::as_slice)).collect();
     files.push(("ComicInfo.xml", xml.as_bytes()));
-    open_archive(&mut h, "halves.cbz", None, |path| crate::book::tests::zip_of(path, &files));
+    open_archive(&mut h, "halves.cbz", None, |path| rosier_media::book::tests::zip_of(path, &files));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.settle();
     assert!(h.wait_for(|r| (r.viewer.panes[0].book.as_ref()?.len() == 7).then_some(())).is_some(), "cut in two");
@@ -189,7 +189,7 @@ fn an_epub_opens_knowing_its_first_two_pages(cx: &mut TestAppContext) {
     let page = png(60, 90, 80);
     for (name, want) in [("two.EPUB", 2), ("one.cbz", 1)] {
         open_archive(&mut h, name, None, |path| {
-            crate::book::tests::zip_of(path, &[("0.png", &page), ("1.png", &page)]);
+            rosier_media::book::tests::zip_of(path, &[("0.png", &page), ("1.png", &page)]);
         });
         let sizes = h.read(|r| r.sizes_to_open(0, r.viewer.panes[0].current().unwrap()));
         assert_eq!(sizes, want, "{name}");

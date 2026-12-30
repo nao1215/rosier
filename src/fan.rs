@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 
-use crate::pixels::Bgra;
-use crate::resize;
+use rosier_media::pixels::Bgra;
+use rosier_media::resize;
 
 /// A card's width and height, and the fan's, for a card 1 high.
 pub const CARD_W: f32 = 0.76;

@@ -181,7 +181,7 @@ fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     let list = h.read(|r| r.viewer.panes[0].items.clone());
-    let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.keys("r r");
     assert_eq!(h.read(|r| r.viewer.panes[0].unshuffled.clone()).as_ref(), Some(&list));
@@ -304,7 +304,7 @@ fn undo_leaves_a_list_opened_since_alone(cx: &mut TestAppContext) {
 fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
     let of = h.read(|r| r.browser.shown.clone());
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(0, of[1], cx);
@@ -325,7 +325,7 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
 fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
     let of = h.read(|r| r.browser.shown.clone());
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(0, of[0], cx);
@@ -348,7 +348,7 @@ fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
 fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"], &[]);
     let of = h.read(|r| r.browser.shown.clone());
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(0, of[4], cx);
@@ -396,7 +396,7 @@ fn delete_waits_for_the_picture_in_a_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| r.strip_at(0).and(r.mark_target(0))).is_some());
     let seen = h.update(|r, _| {
@@ -415,7 +415,7 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
     h.keys("enter");
     let a = h.wait_for(|r| r.mark_target(0)).unwrap();
     h.update(|r, _| {
-        let full = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
+        let full = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
         r.viewer.panes[0].sharp.whole = Some((a, std::sync::Arc::new(full)));
         r.viewer.panes[0].sharp.busy = true;
     });

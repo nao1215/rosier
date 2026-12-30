@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use argon2::{Algorithm, Argon2, Params, Version};
 
-use crate::pixels::Bgra;
 use crate::prefs::Background;
+use rosier_media::pixels::Bgra;
 
 /// How long a password may be.
 pub const MIN_LEN: usize = 4;
@@ -160,7 +160,7 @@ pub fn read_again(db_path: &Path, known: Option<Password>) -> Option<Password> {
 pub fn write(db_path: &Path, password: Option<&Password>) -> Result<()> {
     let path = file(db_path);
     match password {
-        Some(p) => crate::files::write_whole(&path, p.to_text().as_bytes(), true)?,
+        Some(p) => rosier_media::files::write_whole(&path, p.to_text().as_bytes(), true)?,
         None => match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
@@ -219,7 +219,7 @@ pub fn origin_gone(db_path: &Path) -> bool {
 
 /// The drive the folder of `from` is on, as it is kept.
 fn device_of(from: &Path) -> String {
-    from.parent().and_then(crate::files::device).map_or_else(String::new, |d| d.to_string())
+    from.parent().and_then(rosier_media::files::device).map_or_else(String::new, |d| d.to_string())
 }
 
 #[cfg(unix)]
@@ -244,18 +244,18 @@ pub fn picture_of(from: &Path) -> Result<Vec<u8>> {
 
 /// The picture at `from`, no longer than `long` on a side.
 pub fn small(from: &Path, long: u32) -> Result<Bgra> {
-    let entry = crate::media::entry(from.to_path_buf(), || from.metadata().ok())
-        .filter(|e| e.kind == crate::media::Kind::Image)
+    let entry = rosier_media::media::entry(from.to_path_buf(), || from.metadata().ok())
+        .filter(|e| e.kind == rosier_media::media::Kind::Image)
         .context("not a picture")?;
-    Ok(crate::picture::decode_first(&entry, long)?.image)
+    Ok(rosier_media::picture::decode_first(&entry, long)?.image)
 }
 
 /// Keeps what `picture_of` made of `from` for the lock screen.
 pub fn keep_picture(db_path: &Path, jpeg: &[u8], from: &Path) -> Result<()> {
-    crate::files::write_whole(&picture_file(db_path), jpeg, true)?;
+    rosier_media::files::write_whole(&picture_file(db_path), jpeg, true)?;
     // UTF-8 on Windows, and the bytes the system has elsewhere.
     let kept = [device_of(from).as_bytes(), b"\n", from.as_os_str().as_encoded_bytes()].concat();
-    crate::files::write_whole(&origin_file(db_path), &kept, true)?;
+    rosier_media::files::write_whole(&origin_file(db_path), &kept, true)?;
     Ok(())
 }
 

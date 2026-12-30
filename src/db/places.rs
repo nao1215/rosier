@@ -170,7 +170,7 @@ pub fn turns(conn: &Connection) -> Result<HashMap<PathBuf, u8>> {
     let mut out = HashMap::new();
     for row in st.query_map([], |r| Ok((blob_path(r.get(0)?), r.get::<_, i64>(1)?)))? {
         let (path, q) = row?;
-        out.insert(path, (q.rem_euclid(i64::from(crate::turn::ALL))) as u8);
+        out.insert(path, (q.rem_euclid(i64::from(rosier_media::turn::ALL))) as u8);
     }
     Ok(out)
 }

@@ -2,7 +2,7 @@
 
 use super::aside::{at, beside_a_film, ticked, write_over};
 use super::*;
-use crate::book::Layout;
+use rosier_media::book::Layout;
 
 /// Opens a comic with a page of each of `widths`, all as tall, in pane 0, laid out as `layout`.
 fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {

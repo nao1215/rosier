@@ -8,7 +8,7 @@ pub(crate) struct Play {
     /// Tells it from an earlier one of the same picture.
     pub(super) number: u64,
     pub(super) source: Source,
-    pub(crate) video: Option<crate::video::Video>,
+    pub(crate) video: Option<rosier_media::video::Video>,
     pub(crate) frame: Option<Arc<RenderImage>>,
     pub(crate) paused: bool,
     pub(crate) muted: bool,
@@ -85,7 +85,7 @@ impl Rosier {
         self.end_board_plays(|p| old.contains(&p.number), cx);
         jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which would hold up the window.
-            let start = move || crate::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
+            let start = move || rosier_media::video::Video::start(&path, true, true, 100.0, 1.0, 0.0);
             let started = cx.background_executor().spawn(async move { start() }).await;
             let of = |this: &mut Self| this.boards.plays.iter().position(|p| p.number == number);
             let Ok((video, rx)) = started else {
@@ -109,12 +109,13 @@ impl Rosier {
                 // A large frame takes a moment to turn, which would hold up the window.
                 let turn = this.read_with(cx, |this, _| this.boards.board.item(id).map_or(0, |i| i.turn)).unwrap_or(0);
                 let msg = match msg {
-                    crate::video::Msg::Frame { image, .. } => {
-                        let work =
-                            async move { crate::render_images::to_render_image(crate::turn::apply(image, turn)) };
+                    rosier_media::video::Msg::Frame { image, .. } => {
+                        let work = async move {
+                            crate::render_images::to_render_image(rosier_media::turn::apply(image, turn))
+                        };
                         Some(if turn == 0 { work.await } else { cx.background_executor().spawn(work).await })
                     }
-                    crate::video::Msg::Ended | crate::video::Msg::Failed => None,
+                    rosier_media::video::Msg::Ended | rosier_media::video::Msg::Failed => None,
                 };
                 let goes_on = this.update(cx, |this, cx| {
                     let Some(at) = of(this) else { return false };

@@ -118,7 +118,9 @@ impl Rosier {
             self.save_session();
             // A book left open keeps its drive from being ejected.
             let shown = self.books_on_screen();
-            cx.background_executor().spawn(async move { crate::book::close_unused(Instant::now(), &shown) }).detach();
+            cx.background_executor()
+                .spawn(async move { rosier_media::book::close_unused(Instant::now(), &shown) })
+                .detach();
         }
         if self.window.ticks.is_multiple_of(150) {
             self.look_for_missed_source(cx);
@@ -179,7 +181,7 @@ impl Rosier {
             p.count_slide_anew();
         }
         if let Some(generation) = self.browser.tagging.ended.take_if(|_| self.browser.tagging.open.is_none()) {
-            self.on_video(generation, crate::video::Msg::Ended, cx);
+            self.on_video(generation, rosier_media::video::Msg::Ended, cx);
         }
         // A picture still loading is not skipped: its time starts when it shows.
         let due: Vec<usize> =

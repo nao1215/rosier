@@ -7,8 +7,8 @@ use gpui::Context;
 use super::{Rosier, Screen};
 use crate::jobs;
 use crate::library::{Index, Looked, Scope, Snapshot, Subfolders};
-use crate::media::Kind;
 use crate::{db, i18n, watch};
+use rosier_media::media::Kind;
 
 /// What a picture waiting to open shows with, which is the sources, their index,
 /// the favorites, the hidden folders, and the folder looked at it is in.
@@ -33,7 +33,7 @@ impl Reading {
     fn read(mut self, first: async_channel::Sender<Early>) -> anyhow::Result<(Snapshot, Looked, db::Stamp)> {
         let conn = db::open(&self.db_path)?;
         for p in &self.add {
-            let private = self.own.contains(&crate::media::canonical_or_original(p));
+            let private = self.own.contains(&rosier_media::media::canonical_or_original(p));
             db::add_source_in(&conn, p, private)?;
         }
         // Not those another rosier shows in private mode.
@@ -99,23 +99,23 @@ impl Reading {
     ) -> anyhow::Result<bool> {
         if crate::library::held_by(sources, hidden, f) {
             if db::add_file(conn, f)? {
-                crate::turn::forget(f);
+                rosier_media::turn::forget(f);
             }
             return Ok(true);
         }
-        let now = |f: &Path| crate::media::entry(f.to_path_buf(), || std::fs::metadata(f).ok());
-        let as_it_was = |e: &crate::media::Entry| now(f).is_some_and(|now| now.same_version(e));
+        let now = |f: &Path| rosier_media::media::entry(f.to_path_buf(), || std::fs::metadata(f).ok());
+        let as_it_was = |e: &rosier_media::media::Entry| now(f).is_some_and(|now| now.same_version(e));
         let Some(dir) = f.parent().filter(|_| !self.looked.find(f).is_some_and(as_it_was)) else {
             return Ok(false);
         };
-        let mut files = crate::media::scan_folder(dir).entries;
+        let mut files = rosier_media::media::scan_folder(dir).entries;
         // The files asked for, even if the folder's list missed them (a folder
         // that cannot be listed), and those asked for before, which a pane may
         // still show.
         let before = self.looked.entries().iter().map(|e| &e.path);
         let asked: Vec<_> = self.files.iter().flatten().chain(before).filter(|p| p.parent() == Some(dir)).collect();
         for file in asked {
-            if let Err(at) = files.binary_search_by(|e| crate::media::natural_cmp(&e.path, file))
+            if let Err(at) = files.binary_search_by(|e| rosier_media::media::natural_cmp(&e.path, file))
                 && let Some(e) = now(file)
             {
                 files.insert(at, e);
@@ -204,7 +204,7 @@ impl Rosier {
         let files: Vec<Vec<PathBuf>> =
             self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
-        self.ingest.index.added.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
+        self.ingest.index.added.extend(add.iter().map(|p| rosier_media::media::canonical_or_original(p)));
         self.ingest.begin_read();
         self.ingest.index.begun += 1;
         let load = self.ingest.index.begun;

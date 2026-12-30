@@ -9,10 +9,10 @@ use std::collections::HashMap;
 
 use async_channel::Receiver;
 
-use crate::media::{Entry, Version};
-use crate::mpv::TrackKind;
 use crate::scenes::{Reel, Scene};
-use crate::video::{Msg, Video};
+use rosier_media::media::{Entry, Version};
+use rosier_media::mpv::TrackKind;
+use rosier_media::video::{Msg, Video};
 
 /// A player that waits at the first frame of a scene.
 pub struct Ahead {

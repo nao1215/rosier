@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use gpui::{ImageId, RenderImage};
 
 use crate::entries::EntryIx;
-use crate::pixels::Bgra;
-use crate::sphere;
-use crate::video::Video;
+use rosier_media::pixels::Bgra;
+use rosier_media::sphere;
+use rosier_media::video::Video;
 
 /// Looking around in a 360° or 180° picture or video.
 #[derive(Default)]
@@ -77,7 +77,7 @@ pub struct StripPage {
     pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
-    pub glass: crate::pixels::Bgra,
+    pub glass: rosier_media::pixels::Bgra,
     pub full: (u32, u32),
     /// Its file is an animation, shown here by its first frame.
     pub animated: bool,

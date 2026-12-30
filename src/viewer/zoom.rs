@@ -7,9 +7,9 @@ use gpui::Context;
 use super::decode::decode_pages_zoomed;
 use super::{page_long, view_long};
 use crate::app::Rosier;
-use crate::glass;
 use crate::pane::Fit;
 use crate::render_images::{clear_image, render_shown, swap_image, to_render_image};
+use rosier_media::glass;
 
 impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
@@ -31,7 +31,11 @@ impl Rosier {
     ///
     /// The first call starts decoding it, and the cut-out (zoomed in) or the
     /// sphere's view (V) that wanted it follows when it is done.
-    pub(super) fn full_picture(&mut self, ix: usize, cx: &mut Context<Self>) -> Option<Arc<crate::pixels::Bgra>> {
+    pub(super) fn full_picture(
+        &mut self,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<rosier_media::pixels::Bgra>> {
         let pane = self.viewer.panes.get_mut(ix)?;
         let entry = pane.shown?;
         match &pane.sharp.whole {
@@ -49,7 +53,7 @@ impl Rosier {
                     self.run_for_pane(
                         ix,
                         cx,
-                        gate.hold(async move { crate::picture::decode_image(&e, long).map(|d| d.image) }),
+                        gate.hold(async move { rosier_media::picture::decode_image(&e, long).map(|d| d.image) }),
                         move |this, ix, res, cx| {
                             // A rescan may have moved the file in the list.
                             let Some(entry) = this.lib.same_file(&read_from) else { return };
@@ -102,7 +106,7 @@ impl Rosier {
         pane.sharp.begin();
         let gate = self.gate_once("detail");
         let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
-        let cut = gate.hold(async move { crate::resize::cut(&full, n, size, nearest) });
+        let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         self.run_for_pane(ix, cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
             let entry = this.lib.unchanged(&read_from);
@@ -203,7 +207,7 @@ impl Rosier {
             async move {
                 match pages {
                     Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
-                    None => crate::picture::decode_zoomed(&entry, need)
+                    None => rosier_media::picture::decode_zoomed(&entry, need)
                         .and_then(|d| render_shown(d, need).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
                 }
             },

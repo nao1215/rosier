@@ -12,9 +12,9 @@ use gpui::{Context, ImageId, RenderImage};
 
 use crate::app::Rosier;
 use crate::jobs;
-use crate::media::Entry;
-use crate::pixels::Bgra;
 use crate::render_images::{drop_images, to_render_image};
+use rosier_media::media::Entry;
+use rosier_media::pixels::Bgra;
 
 /// A picture shown this many times its size is worth it.
 const FROM: f32 = 1.05;
@@ -66,7 +66,7 @@ fn size_of(image: &RenderImage) -> (f32, f32) {
 fn make(want: &Want, wanted: &(dyn Fn() -> bool + Sync)) -> anyhow::Result<Option<Bgra>> {
     let long = want.size.0.max(want.size.1);
     let small = match &want.again {
-        Some(Again::Picture(e)) => crate::picture::decode_image(e, long)?.image,
+        Some(Again::Picture(e)) => rosier_media::picture::decode_image(e, long)?.image,
         Some(Again::Pages { pages, rtl, crop }) => super::decode::read_pages(pages, *rtl, long, *crop)?,
         None => {
             let (w, h) = size_of(&want.of);
@@ -86,14 +86,14 @@ fn enlarge(
     wanted: &(dyn Fn() -> bool + Sync),
 ) -> anyhow::Result<Option<Bgra>> {
     if !lines || u64::from(small.width) * u64::from(small.height) > MOST_LINES {
-        return crate::resize::to(small, size).map(Some);
+        return rosier_media::resize::to(small, size).map(Some);
     }
-    let smooth = crate::resize::to(small, (small.width * 2, small.height * 2))?;
-    let Some(double) = crate::artcnn::double(small, smooth, wanted) else { return Ok(None) };
+    let smooth = rosier_media::resize::to(small, (small.width * 2, small.height * 2))?;
+    let Some(double) = rosier_media::artcnn::double(small, smooth, wanted) else { return Ok(None) };
     if (double.width, double.height) == size {
         return Ok(Some(double));
     }
-    crate::resize::to(&double, size).map(Some)
+    rosier_media::resize::to(&double, size).map(Some)
 }
 
 impl Rosier {

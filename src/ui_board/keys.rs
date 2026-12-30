@@ -80,7 +80,7 @@ impl BoardView {
             "a" if !looking => self.tidy(window, cx),
             "space" => self.play_picked(cx),
             "r" if !looking => self.turn(if m.shift { 3 } else { 1 }, cx),
-            "h" if m.shift && !looking => self.turn(crate::turn::MIRROR, cx),
+            "h" if m.shift && !looking => self.turn(rosier_media::turn::MIRROR, cx),
             "b" if !looking => self.toggle_gray(cx),
             "tab" if !looking => self.pick_next(!m.shift, cx),
             "enter" if !looking => {

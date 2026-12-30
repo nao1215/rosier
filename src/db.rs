@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use rayon::slice::ParallelSliceMut as _;
 use rusqlite::{Connection, OptionalExtension as _, params};
 
-use crate::media::{self, Entry, Kind, Version};
+use rosier_media::media::{self, Entry, Kind, Version};
 
 pub mod boards;
 mod learned;
@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS prompt (
     item_id INTEGER PRIMARY KEY REFERENCES item(id) ON DELETE CASCADE,
     text    TEXT NOT NULL
 );
--- Book view per folder or book (crate::book::Layout as bits). A folder
+-- Book view per folder or book (rosier_media::book::Layout as bits). A folder
 -- without a row is shown one item at a time.
 CREATE TABLE IF NOT EXISTS book_layout (
     path BLOB PRIMARY KEY,
@@ -545,7 +545,7 @@ pub fn add_source(conn: &Connection, path: &Path) -> Result<()> {
 /// private mode is the library's from then on. The folder and its mark are
 /// saved together or not at all.
 pub fn add_source_in(conn: &Connection, path: &Path, private: bool) -> Result<()> {
-    let path = crate::media::canonical_or_original(path);
+    let path = rosier_media::media::canonical_or_original(path);
     let tx = conn.unchecked_transaction()?;
     let mut existing = sources(&tx)?;
     if cfg!(any(windows, target_os = "macos")) {

@@ -9,9 +9,9 @@ use std::time::Instant;
 use anyhow::Result;
 use rayon::prelude::*;
 
-use crate::media::{self, Entry, Kind};
-use crate::pixels::Bgra;
 use crate::thumb;
+use rosier_media::media::{self, Entry, Kind};
+use rosier_media::pixels::Bgra;
 
 fn sample(v: &[Entry], n: usize) -> Vec<Entry> {
     if v.len() <= n {
@@ -22,16 +22,19 @@ fn sample(v: &[Entry], n: usize) -> Vec<Entry> {
 }
 
 fn generic(e: &Entry) -> Result<()> {
-    crate::decoder::guard(&e.path, || {
+    rosier_media::decoder::guard(&e.path, || {
         let img = image::open(&e.path)?.into_rgba8();
         let (w, h) = img.dimensions();
-        crate::resize::fit(crate::pixels::Bgra { width: w, height: h, pixels: img.into_raw() }, THUMB_PX)?;
+        rosier_media::resize::fit(
+            rosier_media::pixels::Bgra { width: w, height: h, pixels: img.into_raw() },
+            THUMB_PX,
+        )?;
         Ok(())
     })
 }
 
 fn turbo_path(e: &Entry) -> Result<()> {
-    crate::picture::decode_image(e, THUMB_PX)?;
+    rosier_media::picture::decode_image(e, THUMB_PX)?;
     Ok(())
 }
 
@@ -42,7 +45,7 @@ fn cores() -> usize {
 
 fn bench(root: &Path, n: usize) -> Result<()> {
     let t = Instant::now();
-    let entries = media::scan(root).entries;
+    let entries = crate::dirs::scan(root).entries;
     let imgs: Vec<_> = entries.iter().filter(|e| e.kind == Kind::Image && e.is_jpeg()).cloned().collect();
     println!("scan: {} entries ({} jpeg) in {:.0} ms", entries.len(), imgs.len(), t.elapsed().as_secs_f64() * 1e3);
     let min_mp: f64 = std::env::var("ROSIER_MIN_MP").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -52,13 +55,13 @@ fn bench(root: &Path, n: usize) -> Result<()> {
             min_mp == 0.0
                 || std::fs::read(&e.path)
                     .ok()
-                    .and_then(|d| crate::decoder::guard(&e.path, || crate::turbo::dimensions(&d)).ok())
+                    .and_then(|d| rosier_media::decoder::guard(&e.path, || rosier_media::turbo::dimensions(&d)).ok())
                     .is_some_and(|(w, h)| (f64::from(w) * f64::from(h)) / 1e6 >= min_mp)
         })
         .collect();
     let s = sample(&imgs, n);
     fn viewer(e: &Entry) -> Result<()> {
-        crate::picture::decode_image(e, 2560)?;
+        rosier_media::picture::decode_image(e, 2560)?;
         Ok(())
     }
     for (name, f) in [
@@ -70,7 +73,7 @@ fn bench(root: &Path, n: usize) -> Result<()> {
         let ok = s.iter().filter(|e| f(e).is_ok()).count();
         let one = t.elapsed().as_secs_f64();
         let t = Instant::now();
-        crate::files::side_by_side(s.iter().collect(), cores(), |e| _ = f(e));
+        rosier_media::files::side_by_side(s.iter().collect(), cores(), |e| _ = f(e));
         let all = t.elapsed().as_secs_f64();
         println!(
             "{name:22} 1 thread: {:6.2} ms/img ({ok}/{} ok) | all cores: {:6.0} img/s",
@@ -86,13 +89,13 @@ fn bench(root: &Path, n: usize) -> Result<()> {
 fn warm(root: &Path) -> Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     let t = Instant::now();
-    let entries = media::scan(root).entries;
+    let entries = crate::dirs::scan(root).entries;
     println!("scan: {} entries in {:.0} ms", entries.len(), t.elapsed().as_secs_f64() * 1e3);
     for kind in [Kind::Image, Kind::Video, Kind::Book] {
         let list: Vec<_> = entries.iter().filter(|e| e.kind == kind).collect();
         let (cached, generated, failed) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
         let t = Instant::now();
-        crate::files::side_by_side(list.iter().collect(), cores(), |e| match load(e, thumb::SQUARE_PX) {
+        rosier_media::files::side_by_side(list.iter().collect(), cores(), |e| match load(e, thumb::SQUARE_PX) {
             Ok((_, Origin::Cache)) => _ = cached.fetch_add(1, Relaxed),
             Ok((_, Origin::Generated)) => _ = generated.fetch_add(1, Relaxed),
             Err(_) => _ = failed.fetch_add(1, Relaxed),
@@ -112,8 +115,8 @@ fn warm(root: &Path) -> Result<()> {
 
 /// Groups thumbnail errors by message (`rosier failures <dir>`).
 fn failures(root: &Path) -> Result<()> {
-    let entries = media::scan(root).entries;
-    let errs = crate::files::map_side_by_side(entries.iter().collect(), cores(), |e| {
+    let entries = crate::dirs::scan(root).entries;
+    let errs = rosier_media::files::map_side_by_side(entries.iter().collect(), cores(), |e| {
         load(e, thumb::SQUARE_PX).err().map(|err| format!("{:?} ext={:?}: {err:#}", e.kind, e.path.extension()))
     });
     let errs = errs.into_iter().flatten();
@@ -139,22 +142,22 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
         let d = match kind {
             // A video's frame as the player draws it, 1 s in.
             Kind::Video => {
-                let (image, full) = crate::mpv::grab(path, "1", long, true)?;
-                crate::picture::Decoded { image, full, frames: Vec::new(), more: false }
+                let (image, full) = rosier_media::mpv::grab(path, "1", long, true)?;
+                rosier_media::picture::Decoded { image, full, frames: Vec::new(), more: false }
             }
             // What the viewer shows first: an animation's first frame.
-            Kind::Image => crate::picture::decode_first(&e, long)?,
+            Kind::Image => rosier_media::picture::decode_first(&e, long)?,
             // A book: its cover.
             Kind::Book => {
-                let pages = crate::book::pages(path)?;
-                crate::picture::decode_image(&crate::book::page_entry(&e, &pages[0]), long)?
+                let pages = rosier_media::book::pages(path)?;
+                rosier_media::picture::decode_image(&rosier_media::book::page_entry(&e, &pages[0]), long)?
             }
         };
         let view = t.elapsed();
         // ROSIER_DECODE_OUT: also save what the viewer would show, as PNG.
         if let Some(dir) = std::env::var_os("ROSIER_DECODE_OUT") {
             let mut rgba = d.image.pixels.clone();
-            crate::pixels::swap_red_blue(&mut rgba);
+            rosier_media::pixels::swap_red_blue(&mut rgba);
             let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
             image::RgbaImage::from_raw(d.image.width, d.image.height, rgba)
                 .map(|img| img.save(Path::new(&dir).join(format!("{name}.png"))));
@@ -182,8 +185,8 @@ fn decode(long: u32, files: &[String]) -> Result<()> {
 /// and reports the delivered frame rate and CPU use (`rosier play <dir> [panes]
 /// [secs] [WxH]`). No window is opened.
 fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
-    use crate::video::{Msg, Video};
-    let mut vids: Vec<_> = media::scan(root).entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
+    use rosier_media::video::{Msg, Video};
+    let mut vids: Vec<_> = crate::dirs::scan(root).entries.into_iter().filter(|e| e.kind == Kind::Video).collect();
     vids.sort_by_key(|e| std::cmp::Reverse(e.size));
     let picked: Vec<_> = vids.into_iter().take(panes).collect();
     let mut handles = Vec::new();

@@ -4,7 +4,7 @@ use super::*;
 use crate::entries::{nr, nrs};
 
 fn ready(entry: EntryIx) -> Ready {
-    let strip = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
+    let strip = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
     Ready {
         sphere: None,
         entry: Some(entry),
@@ -745,7 +745,8 @@ fn showing(frame: (u32, u32), full: (u32, u32)) -> Pane {
     p.shown = Some(nr(0));
     p.decoded_long = frame.0.max(frame.1);
     let pixels = vec![0; (frame.0 * frame.1 * 4) as usize];
-    p.frame = crate::render_images::to_render_image(crate::pixels::Bgra { width: frame.0, height: frame.1, pixels });
+    p.frame =
+        crate::render_images::to_render_image(rosier_media::pixels::Bgra { width: frame.0, height: frame.1, pixels });
     p
 }
 
@@ -770,7 +771,7 @@ fn cut_outs_are_drawn_only_when_the_file_has_more_to_show() {
     p.shown = None;
     assert!(!p.wants_detail(), "the next picture is still being read");
     let mut p = zoomed_in((800, 400), (4000, 2000), 4.0);
-    p.around.mode = Some(crate::sphere::MODES[0]);
+    p.around.mode = Some(rosier_media::sphere::MODES[0]);
     assert!(!p.wants_detail(), "a panorama");
     assert!(!Pane { zoom: 4.0, ..animated((800, 400), (4000, 2000)) }.wants_detail(), "an animation");
 }

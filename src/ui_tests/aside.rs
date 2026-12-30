@@ -3,7 +3,7 @@
 use super::*;
 use crate::entries::nr;
 use crate::library::PaneSource;
-use crate::mpv::TrackKind;
+use rosier_media::mpv::TrackKind;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(name)
@@ -12,7 +12,7 @@ fn fixture(name: &str) -> PathBuf {
 /// A picture in pane 0, which has the focus, and a film of 30 s with its
 /// tracks read in pane 1, paused at 10 s. None without libmpv.
 pub(super) fn beside_a_film(cx: &mut TestAppContext) -> Option<(Harness, PathBuf)> {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
     }
@@ -242,7 +242,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     let (tall, wide) = (png(60, 90, 90), png(120, 90, 90));
     let path = dir.join("w.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -252,7 +252,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
         r.play_in_pane(1, i, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(1, Some(single), cx));
     h.update(|r, cx| r.toggle_split_wide(cx));
     for page in 0..4 {
@@ -494,7 +494,10 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/ads.cbz");
     let page = png(60, 90, 90);
-    crate::book::tests::zip_of(&path, &["1.png", "2.png", "3.png", "4.png", "5.png", "6.png"].map(|n| (n, &page[..])));
+    rosier_media::book::tests::zip_of(
+        &path,
+        &["1.png", "2.png", "3.png", "4.png", "5.png", "6.png"].map(|n| (n, &page[..])),
+    );
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -521,7 +524,7 @@ fn pages_skipped_in_two_windows_are_all_kept(cx: &mut TestAppContext) {
 #[gpui::test]
 fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
     let Some((mut h, _)) = beside_a_film(cx) else { return };
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| {
         r.set_focus(1);
         r.set_layout(1, Some(spread), cx);
@@ -569,7 +572,7 @@ fn shuffle_leaves_the_film_on_screen_as_it_is(cx: &mut TestAppContext) {
 /// a loop that is off.
 #[gpui::test]
 fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -607,7 +610,7 @@ fn a_film_copied_while_the_library_shows_keeps_its_place(cx: &mut TestAppContext
 /// What there is of a film that may still grow is known after its pane moved, too.
 #[gpui::test]
 fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -632,7 +635,7 @@ fn a_growing_film_is_followed_in_the_pane_kept_from_a_split(cx: &mut TestAppCont
 /// all of it is there. One written over with another keeps neither.
 #[gpui::test]
 fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -683,7 +686,7 @@ fn a_film_opened_while_it_was_copied_keeps_its_place(cx: &mut TestAppContext) {
 fn the_finished_mark_goes_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/book.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &png(60, 90, 90)[..])]);
     h.update(|r, cx| r.rescan(cx));
     // Read to the end, as what that finds takes the place of the marks here.
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?).filter(|_| !r.ingest.indexing)).unwrap();
@@ -705,7 +708,7 @@ fn a_page_shown_again_elsewhere_is_in_the_open_book(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/ads.cbz");
     let page = png(60, 90, 90);
-    crate::book::tests::zip_of(&path, &["1.png", "2.png", "3.png", "4.png"].map(|n| (n, &page[..])));
+    rosier_media::book::tests::zip_of(&path, &["1.png", "2.png", "3.png", "4.png"].map(|n| (n, &page[..])));
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));

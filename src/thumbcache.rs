@@ -327,7 +327,7 @@ mod tests {
     use super::*;
     use crate::entries::nr;
     use crate::library::tests::entry;
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
 
     fn entries(n: usize) -> Entries {
         Entries::new((0..n).map(|i| entry(i as i64, &format!("/x/{i}.jpg"), Kind::Image, 1, 1)).collect())

@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 
 use super::key_table::{compare, state};
 use super::*;
-use crate::book::Layout;
 use crate::entries::nr;
 use crate::library::{Dir, Scope, SortBy};
+use rosier_media::book::Layout;
 
 /// The files are a.jpg to f.jpg, each filled with its own gray.
 const NAMES: [&str; 6] = ["a", "b", "c", "d", "e", "f"];

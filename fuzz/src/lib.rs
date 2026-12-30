@@ -2,55 +2,55 @@
 
 #![allow(dead_code)]
 
-#[path = "../../src/bytes.rs"]
+#[path = "../../crates/rosier-media/src/bytes.rs"]
 pub mod bytes;
 
-#[path = "../../src/meta.rs"]
+#[path = "../../crates/rosier-media/src/meta.rs"]
 pub mod meta;
 
-#[path = "../../src/pixels.rs"]
+#[path = "../../crates/rosier-media/src/pixels.rs"]
 pub mod pixels;
 
-#[path = "../../src/formats.rs"]
+#[path = "../../crates/rosier-media/src/formats.rs"]
 pub mod formats;
 
-#[path = "../../src/icc.rs"]
+#[path = "../../crates/rosier-media/src/icc.rs"]
 pub mod icc;
 
-#[path = "../../src/heif.rs"]
+#[path = "../../crates/rosier-media/src/heif.rs"]
 pub mod heif;
 
-#[path = "../../src/anim.rs"]
+#[path = "../../crates/rosier-media/src/anim.rs"]
 pub mod anim;
 
-#[path = "../../src/crop.rs"]
+#[path = "../../crates/rosier-media/src/crop.rs"]
 pub mod crop;
 
-#[path = "../../src/exif_block.rs"]
+#[path = "../../crates/rosier-media/src/exif_block.rs"]
 pub mod exif_block;
 
-#[path = "../../src/jxl.rs"]
+#[path = "../../crates/rosier-media/src/jxl.rs"]
 pub mod jxl;
 
-#[path = "../../src/linear.rs"]
+#[path = "../../crates/rosier-media/src/linear.rs"]
 pub mod linear;
 
-#[path = "../../src/orient.rs"]
+#[path = "../../crates/rosier-media/src/orient.rs"]
 pub mod orient;
 
-#[path = "../../src/pngfast.rs"]
+#[path = "../../crates/rosier-media/src/pngfast.rs"]
 pub mod pngfast;
 
-#[path = "../../src/pngscale.rs"]
+#[path = "../../crates/rosier-media/src/pngscale.rs"]
 pub mod pngscale;
 
 #[path = "../../src/query.rs"]
 pub mod query;
 
-#[path = "../../src/resize.rs"]
+#[path = "../../crates/rosier-media/src/resize.rs"]
 pub mod resize;
 
-#[path = "../../src/tiffrows.rs"]
+#[path = "../../crates/rosier-media/src/tiffrows.rs"]
 pub mod tiffrows;
 
 /// The Exif block of `data`, found as the app finds it, and read.

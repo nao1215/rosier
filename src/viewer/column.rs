@@ -9,11 +9,11 @@ use gpui::{Context, RenderImage};
 
 use super::cannot_open;
 use crate::app::Rosier;
-use crate::book::Rows;
-use crate::glass;
-use crate::media::{Entry, Kind};
 use crate::pane::{Pane, StripPage};
 use crate::render_images::{drop_images, to_render_image};
+use rosier_media::book::Rows;
+use rosier_media::glass;
+use rosier_media::media::{Entry, Kind};
 
 /// A page of a column on screen, as its left, top, width and height, and its
 /// picture once decoded.
@@ -51,7 +51,7 @@ impl Rosier {
     pub(super) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
         let p = &self.viewer.panes[ix];
         match &p.book {
-            Some(b) => Some(crate::book::page_entry(&self.lib.entries[b.entry], b.pages().get(k)?)),
+            Some(b) => Some(rosier_media::book::page_entry(&self.lib.entries[b.entry], b.pages().get(k)?)),
             None => self.lib.entries.get(*p.items.get(k)?).cloned(),
         }
     }
@@ -71,7 +71,7 @@ impl Rosier {
     }
 
     /// The column's usual width in a `w`x`h` pane, and a page's width in it.
-    fn strip_base(layout: crate::book::Layout, w: f32, h: f32) -> (f32, f32) {
+    fn strip_base(layout: rosier_media::book::Layout, w: f32, h: f32) -> (f32, f32) {
         // Two pages side by side: a wider column, each page half of it.
         if layout.spread {
             let cw = w.min(h * 1.5).max(1.0);
@@ -118,7 +118,7 @@ impl Rosier {
         let pos = crate::strip::Pos { top: row, offset: self.viewer.panes[ix].column.scroll };
         let mut pos = crate::strip::rescale(
             pos,
-            rows.len(),
+            rows.count(),
             h,
             |r| self.row_height(ix, rows.start(r), pw * now),
             |r| self.row_height(ix, rows.start(r), pw * to),
@@ -186,8 +186,8 @@ impl Rosier {
     pub(super) fn strip_to_end(&mut self, ix: usize, private: bool, cx: &mut Context<Self>) {
         let Some((rows, _, _, pw)) = self.strip_rows(ix) else { return };
         let end =
-            crate::strip::end(rows.len(), self.viewer.panes[ix].rect.3, |r| self.row_height(ix, rows.start(r), pw));
-        let last = rows.len().saturating_sub(1);
+            crate::strip::end(rows.count(), self.viewer.panes[ix].rect.3, |r| self.row_height(ix, rows.start(r), pw));
+        let last = rows.count().saturating_sub(1);
         let opens = self.last_that_opens(ix, &rows, end.top..last);
         let (top, offset) = opens.map_or((end.top, end.offset), |r| (r + 1, 0.0));
         let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.column.scroll)));
@@ -252,7 +252,7 @@ impl Rosier {
         let layout = p.layout?;
         let (_, _, w, h) = p.rect;
         let pos = crate::strip::Pos { top: row, offset: p.column.scroll };
-        let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
+        let shown = crate::strip::visible(pos, rows.count(), h, |r| self.row_height(ix, rows.start(r), pw));
         let mut pages = Vec::new();
         for (r, y, _) in shown {
             let in_row = layout.row_pages_in(rows.start(r), n, &self.alone(ix));
@@ -275,7 +275,7 @@ impl Rosier {
         let p = &self.viewer.panes[ix];
         let pos = crate::strip::Pos { top: row, offset: p.column.scroll };
         let (after, stopped) =
-            crate::strip::scroll(pos, 1.0, rows.len(), p.rect.3, |r| self.row_height(ix, rows.start(r), pw));
+            crate::strip::scroll(pos, 1.0, rows.count(), p.rect.3, |r| self.row_height(ix, rows.start(r), pw));
         stopped && after.top == pos.top && after.offset <= pos.offset
     }
 
@@ -286,7 +286,7 @@ impl Rosier {
         let h = self.viewer.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.viewer.panes[ix].column.scroll };
         let (mut pos, stopped) =
-            crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
+            crate::strip::scroll(pos, dy, rows.count(), h, |r| self.row_height(ix, rows.start(r), pw));
         // The end of a column whose last picture is short has the item before at
         // the top. A video or a book there would open in place of the column.
         if dy >= 0.0
@@ -421,7 +421,7 @@ impl Rosier {
         let layout = self.viewer.panes[ix].layout.unwrap_or_default();
         let h = self.viewer.panes[ix].rect.3;
         let pos = crate::strip::Pos { top: row, offset: self.viewer.panes[ix].column.scroll };
-        let last = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw))
+        let last = crate::strip::visible(pos, rows.count(), h, |r| self.row_height(ix, rows.start(r), pw))
             .last()
             .map_or(row, |v| v.0);
         // One ahead while memory comes before speed, as a row would come up
@@ -429,7 +429,7 @@ impl Rosier {
         let (behind, ahead) =
             if self.settings.save_memory { (0, 1) } else { (crate::strip::BEHIND, crate::strip::AHEAD) };
         let lo = row.saturating_sub(behind);
-        let hi = (last + ahead).min(rows.len().saturating_sub(1));
+        let hi = (last + ahead).min(rows.count().saturating_sub(1));
         // The top row, the rest on screen, then ahead; the top row's first page
         // in reading order first of all.
         let alone = self.alone(ix);
@@ -475,21 +475,21 @@ impl Rosier {
         }
         let gate = self.gate("strip");
         let read = e.clone();
-        let turn = crate::turn::of(&e.path);
+        let turn = rosier_media::turn::of(&e.path);
         self.run_for_pane(
             ix,
             cx,
             gate.hold(async move {
-                let d = crate::picture::decode_image(&e, long)?;
+                let d = rosier_media::picture::decode_image(&e, long)?;
                 let glass = glass::strip(&d.image);
                 let (full, animated) = (d.full, d.more || !d.frames.is_empty());
-                let image = to_render_image(crate::resize::roomy(d.image, d.full, long))
+                let image = to_render_image(rosier_media::resize::roomy(d.image, d.full, long))
                     .ok_or_else(|| anyhow::anyhow!("cannot draw the page"))?;
                 anyhow::Ok(StripPage { path: e.path, long, image, glass, full, animated })
             }),
             move |this, ix, page, cx| {
                 // Turned while it was read, it is read again as it is now.
-                if turn != crate::turn::of(&read.path) {
+                if turn != rosier_media::turn::of(&read.path) {
                     drop_images(page.into_iter().map(|page| page.image).collect(), cx);
                     this.viewer.panes[ix].column.loading.retain(|q| *q != read.path);
                     this.fill_strip(ix, cx);

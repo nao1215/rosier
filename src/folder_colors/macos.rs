@@ -227,8 +227,8 @@ mod tests {
         0x00, 0x00, 0x00, 0x00, 0x18,
     ];
 
-    fn scratch(name: &str) -> crate::test_dir::TempDir {
-        crate::test_dir::TempDir::new(name)
+    fn scratch(name: &str) -> rosier_media::test_dir::TempDir {
+        rosier_media::test_dir::TempDir::new(name)
     }
 
     fn stored_tags(dir: &Path) -> Vec<String> {

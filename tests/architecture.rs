@@ -6,6 +6,9 @@
 //! starts with `ui` or it is listed in `SCREEN`, so one that draws has to be
 //! named as what it is.
 //!
+//! Below them all is the crate in `crates/rosier-media`, which reads pictures, videos and books. It is
+//! for other programs too, so the compiler keeps it from everything here.
+//!
 //! Tests may use anything, so the rules look at a copy of `src` without them.
 
 #![cfg(target_os = "linux")]
@@ -59,7 +62,9 @@ static SHIPPED: LazyLock<PathBuf> = LazyLock::new(|| {
         std::fs::write(to.join(&file), whole_module(&from.join(&file))).unwrap();
     }
     std::fs::write(to.join("src/main.rs"), main).unwrap();
-    for file in ["Cargo.toml", "Cargo.lock"] {
+    std::fs::create_dir_all(to.join("crates/rosier-media/src")).unwrap();
+    std::fs::write(to.join("crates/rosier-media/src/lib.rs"), "").unwrap();
+    for file in ["Cargo.toml", "Cargo.lock", "crates/rosier-media/Cargo.toml"] {
         std::fs::copy(from.join(file), to.join(file)).unwrap();
     }
     to
@@ -413,17 +418,58 @@ fn background_work_comes_back_one_way() {
     assert_eq!(count("pane_of("), lookups.map(|(name, n)| (name.to_string(), n)));
 }
 
+/// The compiler says nothing of a function that a library offers and nobody calls. What another
+/// program needs is opened when it comes.
+#[test]
+fn what_the_shared_crate_offers_is_used() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let users = [every_file(root.join("src")), every_file(root.join("fuzz/fuzz_targets"))].concat();
+    let users: String = users.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    let open = std::fs::read_to_string(root.join("crates/rosier-media/src/lib.rs")).unwrap();
+    let word = |c: char| c == '_' || c.is_alphanumeric();
+    let used: std::collections::HashSet<&str> = users.split(|c| !word(c)).collect();
+    let mut unused = Vec::new();
+    let mut offered = 0;
+    let test = r#"#[cfg(any(test, feature = "testing"))]"#;
+    for file in files_under(root.join("crates/rosier-media/src")) {
+        let module = file.strip_prefix(root.join("crates/rosier-media/src")).unwrap().with_extension("");
+        let module = module.components().next().unwrap().as_os_str().to_str().unwrap().to_string();
+        // In a private one the compiler does say so.
+        if !open.contains(&format!("pub mod {module};")) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap().replace(test, "#[cfg(test)]");
+        for line in without_tests(&text).lines().filter_map(|l| l.trim_start().strip_prefix("pub ")) {
+            let kinds = ["fn ", "const ", "static ", "async fn ", "unsafe fn ", "const fn "];
+            let Some(name) = kinds.iter().rev().find_map(|kind| line.strip_prefix(kind)) else { continue };
+            let name = name.split(|c| !word(c)).next().unwrap();
+            offered += 1;
+            if !used.contains(name) {
+                unused.push(format!("{}: {name}", file.strip_prefix(root).unwrap().display()));
+            }
+        }
+    }
+    assert!(offered > 200 && unused.is_empty(), "{offered} {unused:#?}");
+}
+
 /// The files under `src` that are no tests.
 fn source_files() -> Vec<PathBuf> {
-    let (mut dirs, mut files) = (vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")], Vec::new());
+    files_under(Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+}
+
+/// The files under `dir` that are no tests.
+fn files_under(dir: PathBuf) -> Vec<PathBuf> {
+    let tests = ["tests", "ui_tests"];
+    let mut files = every_file(dir);
+    files.retain(|f| !f.with_extension("").components().any(|c| tests.contains(&c.as_os_str().to_str().unwrap())));
+    files
+}
+
+fn every_file(dir: PathBuf) -> Vec<PathBuf> {
+    let (mut dirs, mut files) = (vec![dir], Vec::new());
     while let Some(dir) = dirs.pop() {
         for path in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
-            let tests = path.file_stem().is_some_and(|name| name == "tests" || name == "ui_tests");
-            match path.is_dir() {
-                _ if tests => {}
-                true => dirs.push(path),
-                false => files.push(path),
-            }
+            if path.is_dir() { dirs.push(path) } else { files.push(path) }
         }
     }
     files

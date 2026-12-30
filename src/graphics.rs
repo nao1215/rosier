@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn finds_render_nodes() {
-        let dir = crate::test_dir::TempDir::new("dri");
+        let dir = rosier_media::test_dir::TempDir::new("dri");
         assert!(!has_render_node(&dir));
         std::fs::write(dir.join("card0"), b"").unwrap();
         assert!(!has_render_node(&dir));

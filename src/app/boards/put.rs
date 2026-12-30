@@ -79,12 +79,12 @@ impl Rosier {
                 };
                 let (copied, there): (Vec<_>, Vec<_>) =
                     sorted.go.into_iter().enumerate().partition(|(_, i)| !matches!(i, Incoming::There(_)));
-                crate::files::side_by_side(there, LOOKS, one);
+                rosier_media::files::side_by_side(there, LOOKS, one);
                 if let Some(own) = known.own.as_ref().filter(|_| !copied.is_empty()) {
                     crate::board_files::tidy_folder(own);
                 }
                 // A few at a time, as a disk reads one after another fastest.
-                crate::files::side_by_side(copied, COPIES, one);
+                rosier_media::files::side_by_side(copied, COPIES, one);
                 (all, sorted.private, sorted.left_out, sorted.unread)
             }),
             move |this, (all, private, left_out, unread), cx| {

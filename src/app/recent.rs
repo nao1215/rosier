@@ -10,9 +10,9 @@ use gpui::{Context, RenderImage};
 
 use super::{Mark, Rosier, Screen};
 use crate::entries::EntryIx;
-use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
+use rosier_media::media::Kind;
 
 /// The row an empty pane shows while it is the chosen one.
 pub(crate) struct RecentRow {

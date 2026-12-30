@@ -187,7 +187,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     open(&mut h, "a.cbz");
     let mut pressed = press_all_that_floats(&mut h, "a book", |h| show_bars(h, 0));
     assert!(pressed.contains("ribbon"), "{pressed:?}");
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: videos skipped");
         return;
     }

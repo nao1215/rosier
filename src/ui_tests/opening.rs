@@ -831,7 +831,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     // The backdrop covers the library under the title bar (drawn by rosier
     // on some platforms), at the 2x test scale.
     let titlebar = h.read(|r| r.window.titlebar_h);
-    let want = crate::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
+    let want = rosier_media::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
     assert!(
         h.wait_for(|r| {
             let image = r.window.backdrop.image.as_ref()?;
@@ -861,7 +861,7 @@ fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppCont
     let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
-    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: true };
+    let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     h.settle();
     let dir = h.close();
@@ -1223,7 +1223,7 @@ fn files_given_are_not_in_the_next_start(cx: &mut TestAppContext) {
 fn a_pair_follows_its_second_picture(cx: &mut TestAppContext) {
     let (mut h, src) = four_pictures(cx, "pair-second");
     h.update(|r, cx| r.open(r.lib.find(&src.join("a.png")).unwrap(), cx));
-    let two = crate::book::Layout { spread: true, cover: false, ..Default::default() };
+    let two = rosier_media::book::Layout { spread: true, cover: false, ..Default::default() };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     h.settle();
     let drawn = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].generation, r.viewer.panes[0].full));

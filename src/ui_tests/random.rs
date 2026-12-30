@@ -7,9 +7,9 @@
 use super::*;
 use crate::entries::nr;
 use crate::library::PaneSource;
-use crate::media::Kind;
 use crate::queue::Rng;
 use crate::session::Session;
+use rosier_media::media::Kind;
 
 const KEYS: [&str; 68] = [
     "delete",
@@ -114,7 +114,8 @@ fn check(r: &Rosier) {
         assert!(told || p.source.is_some() != p.items.is_empty(), "pane {ix} has a source or files, not both");
         // One no scan lists is there only when asked for.
         let asked = |f: &Path| p.given || p.asked.as_deref() == Some(f);
-        let dotted = p.items.iter().filter_map(|&i| r.lib.path(i)).find(|f| crate::media::dot_name(f) && !asked(f));
+        let dotted =
+            p.items.iter().filter_map(|&i| r.lib.path(i)).find(|f| rosier_media::media::dot_name(f) && !asked(f));
         assert!(dotted.is_none(), "pane {ix} lists {dotted:?}");
         assert!(p.shown.is_none_or(|i| i < nr(files)), "pane {ix} shows a file past the library's");
         assert!(p.book.as_ref().is_none_or(|b| Some(b.entry) == p.current()), "pane {ix} is in another file's book");
@@ -276,9 +277,9 @@ fn right_pictures(h: &mut Harness) {
             let e = r.lib.entries.get(p.current()?)?;
             let whole = p.video.is_none() && p.error.is_none() && p.around.mode.is_none() && !p.partial;
             let plain = p.layout.is_none_or(|l| !l.vertical) && p.fade_from.is_none();
-            let here = |e: &crate::media::Entry| {
+            let here = |e: &rosier_media::media::Entry| {
                 std::fs::metadata(&e.path).is_ok_and(|m| {
-                    crate::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e))
+                    rosier_media::media::entry(e.path.clone(), || Some(m)).is_some_and(|now| now.same_version(e))
                 })
             };
             if !whole || !plain || !here(e) || (p.book.is_none() && p.shown != p.current()) {
@@ -286,7 +287,7 @@ fn right_pictures(h: &mut Harness) {
             }
             let (pages, rtl) = match (r.book_view(ix), &p.book) {
                 (Some(view), _) => view,
-                (None, Some(b)) => (vec![crate::book::page_entry(e, b.pages().get(p.page)?)], false),
+                (None, Some(b)) => (vec![rosier_media::book::page_entry(e, b.pages().get(p.page)?)], false),
                 _ if e.kind == Kind::Image => (vec![e.clone()], false),
                 _ => return None,
             };
@@ -337,7 +338,7 @@ fn right_columns(h: &mut Harness) {
                     .and_then(|i| r.lib.entries.get(i))
                     .filter(|_| r.viewer.panes[ix].book.is_some());
                 let file = file.unwrap_or(&e);
-                let now = crate::media::entry(file.path.clone(), || std::fs::metadata(&file.path).ok());
+                let now = rosier_media::media::entry(file.path.clone(), || std::fs::metadata(&file.path).ok());
                 if now.is_some_and(|now| now.same_version(file))
                     && let Some(s) = r.viewer.panes[ix].column.pages.iter().find(|s| s.path == e.path)
                 {
@@ -348,7 +349,7 @@ fn right_columns(h: &mut Harness) {
         pages
     });
     for (ix, e, long, image) in pages {
-        let Ok(d) = crate::picture::decode_image(&e, long) else { continue };
+        let Ok(d) = rosier_media::picture::decode_image(&e, long) else { continue };
         let want = colors(&d.image.pixels, d.image.width as usize, d.image.height as usize);
         let size = image.size(0);
         let now = colors(image.as_bytes(0).unwrap(), i32::from(size.width) as usize, i32::from(size.height) as usize);
@@ -569,7 +570,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
             h.update(|r, cx| {
                 r.have_board();
                 let ids: HashSet<u64> = r.boards.board.items().iter().map(|i| i.id).filter(|i| i % 3 == 0).collect();
-                let by = [1, 3, crate::turn::MIRROR, 0][pick];
+                let by = [1, 3, rosier_media::turn::MIRROR, 0][pick];
                 r.on_board(|b| if by > 0 { b.board.turn(&ids, by) } else { b.board.toggle_gray(&ids) }, cx);
                 r.look_after_board(cx);
             });
@@ -856,7 +857,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         10 => {
             let layout = [(true, false), (false, true), (false, true)][rng.below(3)];
-            let layout = crate::book::Layout { spread: layout.0, vertical: layout.1, ..Default::default() };
+            let layout = rosier_media::book::Layout { spread: layout.0, vertical: layout.1, ..Default::default() };
             h.update(|r, cx| {
                 if r.viewer.panes[r.viewer.focused].current().is_some() {
                     r.set_layout(r.viewer.focused, Some(layout), cx);
@@ -894,7 +895,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let Some((path, kind)) = file else { return "nothing to write over".into() };
             *made += 1;
             match kind {
-                Kind::Image if crate::exts::ext_lower(&path).is_some_and(|e| e == "png") => {
+                Kind::Image if rosier_media::exts::ext_lower(&path).is_some_and(|e| e == "png") => {
                     picture(&path, 30 + *made as u32 % 50, 40, *made as u8);
                 }
                 Kind::Book => comic(&path, (0..=*made % 4).map(|k| png(40, 60, (*made * 7 + k * 40) as u8))),
@@ -1322,14 +1323,14 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
     comic(&src.join("books/one.cbz"), (1..=4).map(|k| png(40, 60, k * 25)).chain([page.clone()]));
     comic(&src.join("books/two.cbz"), [page].into_iter().chain((1..=2).map(|k| png(40, 60, 255 - k * 25))));
-    std::fs::write(src.join("trip/moving.gif"), crate::anim::tests::gif(5, 40, 30, 4)).unwrap();
+    std::fs::write(src.join("trip/moving.gif"), rosier_media::anim::tests::gif(5, 40, 30, 4)).unwrap();
     // Every kind of file, one after the other.
     for i in [0u8, 3, 6, 9] {
         picture(&src.join(format!("mixed/{i}.png")), 50, 30 + u32::from(i), i);
     }
-    std::fs::write(src.join("mixed/2.gif"), crate::anim::tests::gif(3, 40, 30, 4)).unwrap();
+    std::fs::write(src.join("mixed/2.gif"), rosier_media::anim::tests::gif(3, 40, 30, 4)).unwrap();
     comic(&src.join("mixed/5.cbz"), (0..4).map(|k| png(40, 60, k)));
-    if crate::mpv::can_load() {
+    if rosier_media::mpv::can_load() {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         std::fs::create_dir_all(src.join("clips")).unwrap();
         std::fs::copy(&clip, src.join("clips/a.webm")).unwrap();
@@ -1357,7 +1358,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         picture(&hushed.join(name), 30, 20, k as u8 * 60);
     }
     comic(&hushed.join("c.cbz"), (0..4).map(|k| png(40, 60, k * 50)));
-    if crate::mpv::can_load() {
+    if rosier_media::mpv::can_load() {
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
         std::fs::copy(&clip, hushed.join("d.webm")).unwrap();
     }

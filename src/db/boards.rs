@@ -38,7 +38,7 @@ pub fn hold(db: &Path) -> Option<Held> {
     });
     let open = || -> Result<File> {
         // One database may go by several names.
-        let db = std::path::absolute(crate::media::canonical_or_original(db))?;
+        let db = std::path::absolute(rosier_media::media::canonical_or_original(db))?;
         let dir = db.parent().context("the database has no folder")?;
         std::fs::create_dir_all(dir)?;
         let path = dir.join("boards.lock");
@@ -189,7 +189,7 @@ pub fn load(conn: &Connection, id: i64) -> Result<Option<Board>> {
                 h: r.get(9)?,
                 note: r.get(10)?,
                 color: r.get(11)?,
-                turn: r.get::<_, u8>(12)? % crate::turn::ALL,
+                turn: r.get::<_, u8>(12)? % rosier_media::turn::ALL,
                 gray: r.get(13)?,
                 on: Some(r.get::<_, i64>(14)? as u64).filter(|on| *on > 0),
             }))

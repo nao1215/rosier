@@ -3,9 +3,10 @@
 //! key.
 
 use super::*;
-use crate::prefs::{FirstBook, FirstView, Settings, TileMotion};
+use crate::prefs::{Settings, TileMotion};
 use crate::ui::drawn_bounds;
 use crate::ui_settings::{Page, STORE_REVIEW_URL};
+use rosier_media::book::{FirstBook, FirstView};
 
 fn page(h: &mut Harness) -> Option<Page> {
     h.read(|r| r.shell.settings_window.as_ref().map(|w| w.page))
@@ -238,7 +239,7 @@ fn memory_can_come_before_speed(cx: &mut TestAppContext) {
 fn memory_before_speed_keeps_fewer_rows_of_a_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_2.jpg");
-    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = |h: &mut Harness| {
         let idle =
@@ -413,7 +414,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     let page = png(60, 90, 9);
     let info = b"<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>";
     let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("ComicInfo.xml", info)];
-    crate::book::tests::zip_of(&src.join("books/says.cbz"), &files);
+    rosier_media::book::tests::zip_of(&src.join("books/says.cbz"), &files);
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let layout = |h: &mut Harness| h.read(|r| r.viewer.panes[0].layout.map(|l| (l.spread, l.rtl, l.vertical)));
 

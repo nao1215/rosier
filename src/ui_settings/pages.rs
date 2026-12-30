@@ -7,11 +7,12 @@ use crate::app::Rosier;
 use crate::app::Slider;
 use crate::assets::Icon;
 use crate::i18n::{self, t, tf};
-use crate::media::Kind;
-use crate::prefs::{FirstBook, FirstView, ScenesOf, TileMotion};
+use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
 use crate::ui_menus::menu_row;
+use rosier_media::book::{FirstBook, FirstView};
+use rosier_media::media::Kind;
 
 /// A quiet button in a row.
 pub(super) fn small_button(id: &'static str, label: impl Into<gpui::SharedString>) -> Stateful<Div> {
@@ -41,11 +42,11 @@ const SWITCH_W: f32 = 38.0;
 /// How long their sliders are.
 const SIZE_W: f32 = 110.0;
 /// The picture of the drawings as it is when it was small and is enlarged.
-pub(super) fn soft_sample() -> Option<crate::pixels::Bgra> {
+pub(super) fn soft_sample() -> Option<rosier_media::pixels::Bgra> {
     let whole = crate::lock::builtin_small(crate::prefs::Background::Mist)?;
     let all = [0.0, 0.0, 1.0, 1.0];
-    let tiny = crate::resize::cut(&whole, all, (whole.width / 9, whole.height / 9), false).ok()?;
-    crate::resize::cut(&tiny, all, (whole.width, whole.height), false).ok()
+    let tiny = rosier_media::resize::cut(&whole, all, (whole.width / 9, whole.height / 9), false).ok()?;
+    rosier_media::resize::cut(&tiny, all, (whole.width, whole.height), false).ok()
 }
 
 /// Three folders of the sidebar, by their names or by number.

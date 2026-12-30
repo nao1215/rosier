@@ -32,7 +32,7 @@ fn info_row(label: &'static str, value: impl IntoElement) -> gpui::Div {
 }
 
 /// What a comic says about itself, as the lines of the info panel it has.
-fn comic_rows(comic: crate::comic_info::ComicInfo) -> Vec<gpui::Div> {
+fn comic_rows(comic: rosier_media::comic_info::ComicInfo) -> Vec<gpui::Div> {
     let series = comic.series.map(|series| match (comic.number, comic.volume) {
         (Some(number), _) => tf("info.series.number", &[("series", series), ("number", number)]),
         (None, Some(volume)) => tf("info.series.volume", &[("series", series), ("volume", volume)]),
@@ -79,7 +79,7 @@ impl Rosier {
         let e = self.lib.entries.get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
-        let folder = e.path.parent().map(crate::media::shown);
+        let folder = e.path.parent().map(rosier_media::media::shown);
         let (fw, fh) = pane.full;
         let size = if fw > 0 {
             format!("{fw} × {fh}  ·  {}", crate::i18n::human_size(e.size))
@@ -148,7 +148,7 @@ impl Rosier {
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
                 .children(folder.map(|f| {
                     let line = div().text_xs().text_color(gpui::rgba(0xffffff90)).child(f);
-                    self.copied_by_click(format!("info-path-{ix}"), crate::media::shown(&e.path), line, cx)
+                    self.copied_by_click(format!("info-path-{ix}"), rosier_media::media::shown(&e.path), line, cx)
                 }))
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 // The same for every picture down to here, so that nothing moves
@@ -263,9 +263,9 @@ impl Rosier {
                 let Some(h) = worked_out else { return };
                 // The end bins (clipped pixels pile up there) would flatten
                 // the rest: the scale is set by the bins between them.
-                let top = h.channels.iter().flat_map(|c| c[1..crate::tones::BINS - 1].iter()).copied().max();
+                let top = h.channels.iter().flat_map(|c| c[1..rosier_media::tones::BINS - 1].iter()).copied().max();
                 let top = top.unwrap_or(0).max(1) as f32;
-                let bw = f32::from(bounds.size.width) / crate::tones::BINS as f32;
+                let bw = f32::from(bounds.size.width) / rosier_media::tones::BINS as f32;
                 let bh = f32::from(bounds.size.height);
                 // Drawn as light adds up, as photo editors draw it: where
                 // all three channels reach, white; where two do, yellow,
@@ -356,10 +356,10 @@ impl Rosier {
     ///
     /// It says the prompt and the negative prompt (a few lines of each, while a
     /// click copies all of it), the settings a line each, and which generator.
-    fn generation_rows(&self, ix: usize, g: crate::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
+    fn generation_rows(&self, ix: usize, g: rosier_media::ai_meta::Generation, cx: &mut Context<Self>) -> AnyElement {
         let dim = gpui::rgba(0xffffff90);
         let text_block = |key: &'static str, text: String, lines: usize| {
-            let shown = crate::ai_meta::shown(&text);
+            let shown = rosier_media::ai_meta::shown(&text);
             let block = div()
                 .flex()
                 .flex_col()
@@ -394,7 +394,7 @@ impl Rosier {
             // The others, a few lines of them. A click copies all the settings as
             // they are written.
             .children(rest.zip(g.settings).map(|(rest, all)| {
-                let line = div().text_xs().text_color(dim).line_clamp(2).child(crate::ai_meta::shown(&rest));
+                let line = div().text_xs().text_color(dim).line_clamp(2).child(rosier_media::ai_meta::shown(&rest));
                 self.copied_by_click(format!("info-settings-{ix}"), all, line, cx)
             }))
             .into_any_element()

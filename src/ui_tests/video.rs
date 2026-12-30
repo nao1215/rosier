@@ -25,7 +25,7 @@ fn picture_in_picture_takes_space_and_the_arrows(cx: &mut TestAppContext) {
 /// interval and goes on to the next file.
 #[gpui::test]
 fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -41,7 +41,7 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
         p.slideshow = true;
         p.interval = Duration::from_secs(3600);
         let playing = p.generation;
-        r.on_video(playing, crate::video::Msg::Failed, cx);
+        r.on_video(playing, rosier_media::video::Msg::Failed, cx);
         let p = &mut r.viewer.panes[0];
         assert_eq!(p.error.as_ref().and_then(|e| e.name.as_deref()), Some("a_clip.mp4"));
         assert!(!p.slide_due(), "the error stays for the interval");
@@ -67,7 +67,7 @@ fn the_last_change_before_quitting_is_kept(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -76,7 +76,7 @@ fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) 
     std::fs::create_dir_all(&dir).unwrap();
     let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
     let path = dir.join("PXL_20240101_120000.MP.jpg");
-    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     let path = path.canonicalize().unwrap();
     image::RgbImage::new(8, 8).save(dir.join("PXL_20240101_120001.jpg")).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -173,14 +173,14 @@ fn faded_out_pip_buttons_take_no_press(cx: &mut TestAppContext) {
 /// on it plays the motion and nothing else.
 #[gpui::test]
 fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
     let mut h = Harness::open(cx, true);
     let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
     let path = h.read(|r| r.lib.sources[0].path.join("PXL_live.MP.jpg"));
-    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -209,7 +209,7 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
 /// Its first row lay under the layout button, which opened over it.
 #[gpui::test]
 fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -286,7 +286,7 @@ fn p_and_esc_close_picture_in_picture(cx: &mut TestAppContext) {
 /// which are not noted.
 #[gpui::test]
 fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -315,7 +315,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
 /// it was.
 #[gpui::test]
 fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -496,7 +496,7 @@ fn frames_go_while_only_pip_draws(cx: &mut TestAppContext) {
 /// video), and the button again takes the loop away.
 #[gpui::test]
 fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -581,7 +581,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
 /// and after a restart. One set in private mode is not.
 #[gpui::test]
 fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -658,7 +658,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -708,14 +708,14 @@ fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     let generation = h.read(|r| r.viewer.panes[0].generation);
     h.update(|r, cx| {
         r.viewer.controls.slider = Some(crate::app::Slider::Seek(0));
-        r.on_video(generation, crate::video::Msg::Ended, cx);
+        r.on_video(generation, rosier_media::video::Msg::Ended, cx);
     });
     assert_eq!(h.read(|r| r.viewer.controls.slider), None);
 }
 
 #[gpui::test]
 fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -840,7 +840,7 @@ fn every_pane_keeps_its_sound_until_muted(cx: &mut TestAppContext) {
 /// batches, and still known after a restart without reading them again.
 #[gpui::test]
 fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -900,7 +900,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     // Down goes to the chapter at 10 s, inside the loop. rosier guessed
     // the chapter playing from the time plus half a second, took the jump
     // for one to 20 s, and turned the loop off.
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -950,7 +950,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
 /// put its old place back. Played on, it is back on the list.
 #[gpui::test]
 fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1004,7 +1004,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
 /// mode nothing is marked.
 #[gpui::test]
 fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1063,7 +1063,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
 
 #[gpui::test]
 fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1210,7 +1210,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1223,7 +1223,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&clip));
     let i = i.unwrap();
     // A picture tile does nothing.
-    let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
+    let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == rosier_media::media::Kind::Image)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(nr(pic)), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
@@ -1333,7 +1333,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
         r.test_gates.insert("seek", rx);
         r.lib.set_index(crate::library::Index::build(
             &[],
-            vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
+            vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)],
         ));
         r.viewer.panes[0].queue.items = vec![nr(0)];
         r.viewer.panes[0].time = (0.0, 60.0);
@@ -1348,7 +1348,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
 
 #[gpui::test]
 fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1370,7 +1370,7 @@ fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1411,7 +1411,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             assert!(r.viewer.panes[0].video.is_some());
             let position = r.lib.resume_at(b);
             let b_time = r.viewer.panes[0].time;
-            assert!(!r.on_video(old, crate::video::Msg::Ended, cx));
+            assert!(!r.on_video(old, rosier_media::video::Msg::Ended, cx));
             assert_eq!(r.lib.resume_at(b), position);
             assert_eq!(r.viewer.panes[0].time, b_time);
             assert_eq!(r.viewer.panes[0].current(), Some(b));
@@ -1423,7 +1423,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
 /// next one paused, so it does not start playing behind the library.
 #[gpui::test]
 fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1441,7 +1441,7 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
         r.go_browse(None, cx);
         remove_from_library(r, &src.join("a.webm"), cx);
         assert!(
-            r.viewer.panes[0].video.as_ref().is_some_and(crate::video::Video::is_paused),
+            r.viewer.panes[0].video.as_ref().is_some_and(rosier_media::video::Video::is_paused),
             "paused behind the library"
         );
         r.go_split(cx);
@@ -1454,7 +1454,7 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
 /// file's.
 #[gpui::test]
 fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_file(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1506,7 +1506,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
 /// mpv played on from the start, with its sound, also behind the lock.
 #[gpui::test]
 fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1543,7 +1543,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
 /// A minute-long video named `name` in the library, playing in pane 0. None
 /// without libmpv.
 pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harness, PathBuf)> {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
     }
@@ -1639,7 +1639,7 @@ fn a_video_renamed_in_case_has_its_place_kept(cx: &mut TestAppContext) {
             |lib| {
                 let mut entries = lib.entries.to_vec();
                 entries.iter_mut().filter(|e| e.path == film).for_each(|e| e.path.clone_from(&renamed));
-                entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
+                entries.sort_by(|a, b| rosier_media::media::natural_cmp(&a.path, &b.path));
                 lib.set_index(crate::library::Index::build(&lib.sources, entries));
             },
             cx,
@@ -1657,7 +1657,7 @@ fn a_video_renamed_in_case_has_its_place_kept(cx: &mut TestAppContext) {
 /// Page Up a few seconds into a chapter goes back to its start, and says so.
 #[gpui::test]
 fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }

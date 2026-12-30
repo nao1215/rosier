@@ -78,7 +78,7 @@ jobs:
             esac
           }
           mkdir -p mutants
-          mutate --shard "${{ matrix.shard }}/12" -o mutants/first -- --bin rosier -- \
+          mutate --shard "${{ matrix.shard }}/12" -o mutants/first --test-workspace true -- --lib --bins -- \
             library:: pane:: session:: anim:: grid:: thumbcache:: media:: orient::
           missed="$(python3 scripts/mutation_score.py mutants/first/mutants.out --missed-regex)"
           if [ -n "${missed}" ]; then

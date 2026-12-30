@@ -11,13 +11,13 @@ use super::page_long;
 use crate::app::{PaneMenu, Rosier};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneError};
 use crate::render_images::drop_images;
+use rosier_media::media::{Entry, Kind};
 
 /// What a decoded book view shows, as its pages, direction, size and whether
 /// its margins are cut.
-pub(crate) fn book_key(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> crate::pane::BookKey {
+pub(crate) fn book_key(pages: &[rosier_media::media::Entry], rtl: bool, long: u32, crop: bool) -> crate::pane::BookKey {
     (pages.iter().map(|e| e.path.clone()).collect(), rtl, long, crop)
 }
 
@@ -118,7 +118,8 @@ impl Rosier {
         let list = pages.to_vec();
         drop(pages);
         let work = (path.clone(), open.clone());
-        let read = async move { crate::book::wide_pages_rest(&work.0, &list, &known, &|| work.1.strong_count() > 0) };
+        let read =
+            async move { rosier_media::book::wide_pages_rest(&work.0, &list, &known, &|| work.1.strong_count() > 0) };
         jobs::run(cx, read, move |this: &mut Self, wide, cx| {
             let (Some(wide), Some(pages)) = (wide, open.upgrade()) else { return };
             // The pane with that book's list: another book, or the same
@@ -464,7 +465,7 @@ impl Rosier {
     fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
         let Some(book) = self.viewer.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
-        let entry = crate::book::page_entry(&self.lib.entries[book.entry], name);
+        let entry = rosier_media::book::page_entry(&self.lib.entries[book.entry], name);
         if !self.wants_page_picture(&entry.path, cx) {
             return;
         }
@@ -511,7 +512,7 @@ impl Rosier {
     /// Reads the table of contents of the book at `path`, open with its own
     /// `pages`, in the background. The first page does not wait for it.
     pub(super) fn read_contents(&mut self, path: PathBuf, pages: Arc<Vec<String>>, cx: &mut Context<Self>) {
-        jobs::run(cx, async move { crate::book::contents(&path) }, move |this: &mut Self, found, cx| {
+        jobs::run(cx, async move { rosier_media::book::contents(&path) }, move |this: &mut Self, found, cx| {
             if found.is_empty() {
                 return;
             }
@@ -552,7 +553,7 @@ impl Rosier {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;
-                    let page = crate::book::page_entry(this.lib.entries.get(book.entry)?, name);
+                    let page = rosier_media::book::page_entry(this.lib.entries.get(book.entry)?, name);
                     Some(this.wants_page_picture(&page.path, cx).then_some(page))
                 });
                 let page = match next {
@@ -634,14 +635,14 @@ impl Rosier {
 
     /// The view the book at `path` was left in, or else the one it opens in the
     /// first time. `says` is what the book says about it.
-    fn book_layout(&self, path: &std::path::Path, says: &crate::book::Says) -> crate::book::Layout {
+    fn book_layout(&self, path: &std::path::Path, says: &rosier_media::book::Says) -> rosier_media::book::Layout {
         let chosen = self.lib.layouts.get(path).copied();
-        chosen.unwrap_or_else(|| crate::book::Layout::of_book(says, self.settings.first_book))
+        chosen.unwrap_or_else(|| rosier_media::book::Layout::of_book(says, self.settings.first_book))
     }
 
     /// Sets how books open that were never set to another view. One on screen
     /// goes over to it.
-    pub(crate) fn set_first_book(&mut self, first: crate::prefs::FirstBook, cx: &mut Context<Self>) {
+    pub(crate) fn set_first_book(&mut self, first: rosier_media::book::FirstBook, cx: &mut Context<Self>) {
         self.settings.first_book = first;
         for ix in 0..self.viewer.panes.len() {
             let p = &self.viewer.panes[ix];
@@ -773,7 +774,7 @@ impl Rosier {
             let pics = layout
                 .view_in(start, book.len(), &self.alone(ix))
                 .into_iter()
-                .map(|k| crate::book::page_entry(entry, &book.pages()[k]));
+                .map(|k| rosier_media::book::page_entry(entry, &book.pages()[k]));
             return Some((pics.collect(), layout.rtl));
         }
         // A shuffled folder still stepping at random (not yet put in a
@@ -825,7 +826,7 @@ impl Rosier {
             return;
         }
         let read = pages.clone();
-        let turns = |pages: &[Entry]| pages.iter().map(|e| crate::turn::of(&e.path)).collect::<Vec<_>>();
+        let turns = |pages: &[Entry]| pages.iter().map(|e| rosier_media::turn::of(&e.path)).collect::<Vec<_>>();
         let turned = turns(&pages);
         let gate = self.gate_once("prefetch pages");
         let work = gate.hold(async move { decode_pages(&read, rtl, long, crop) });
@@ -844,7 +845,7 @@ impl Rosier {
 
     /// Turns book view on or off for the folder or book in pane `ix`, or gives
     /// it another layout. It is remembered for that folder or book.
-    pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<crate::book::Layout>, cx: &mut Context<Self>) {
+    pub(crate) fn set_layout(&mut self, ix: usize, layout: Option<rosier_media::book::Layout>, cx: &mut Context<Self>) {
         if let Some(compared) = self.viewer.panes.get_mut(ix).and_then(|p| p.compared.as_mut()) {
             compared.alone = false;
         }
@@ -857,7 +858,12 @@ impl Rosier {
         };
         // A book is always read as a book: "off" is one page at a time.
         let layout = if in_book {
-            Some(layout.unwrap_or(crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true }))
+            Some(layout.unwrap_or(rosier_media::book::Layout {
+                spread: false,
+                rtl: true,
+                vertical: false,
+                cover: true,
+            }))
         } else {
             layout
         };
@@ -873,7 +879,7 @@ impl Rosier {
             self.split_book(ix);
             self.viewer.panes[ix].turn_back_to(at);
         }
-        let bits = layout.map(crate::book::Layout::to_bits);
+        let bits = layout.map(rosier_media::book::Layout::to_bits);
         // Not of a folder only looked at, though one of the library's is around
         // it.
         if crate::library::kept(self.lib.entries[i].id) {
@@ -889,13 +895,15 @@ impl Rosier {
     pub(crate) fn toggle_book(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get(ix) else { return };
         let next = match (p.book.is_some(), p.layout) {
-            (true, Some(l)) => Some(crate::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l }),
+            (true, Some(l)) => {
+                Some(rosier_media::book::Layout { spread: !l.spread || l.vertical, vertical: false, ..l })
+            }
             (_, Some(_)) => None,
             // A folder of pictures: two at a time from the first (a book
             // keeps its cover alone).
             (_, None) => {
                 let rtl = self.settings.first_book.rtl;
-                Some(crate::book::Layout { cover: false, rtl, ..Default::default() })
+                Some(rosier_media::book::Layout { cover: false, rtl, ..Default::default() })
             }
         };
         self.set_layout(ix, next, cx);

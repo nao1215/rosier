@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::media::{self, Entry};
+use rosier_media::media::{self, Entry};
 
 /// The place of a file in `Entries`.
 #[derive(Clone, Copy, Debug)]
@@ -208,7 +208,7 @@ impl std::ops::Index<EntryIx> for Entries {
 mod tests {
     use super::*;
     use crate::library::tests::entry;
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
 
     fn list(names: &[&str]) -> Entries {
         Entries::new(names.iter().map(|n| entry(1, n, Kind::Image, 1, 1)).collect())

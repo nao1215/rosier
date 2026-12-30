@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_file_is_read_to_its_end_and_a_missing_one_is_none() {
-        let dir = crate::test_dir::TempDir::new("disk");
+        let dir = rosier_media::test_dir::TempDir::new("disk");
         let file = dir.join("a.jpg");
         std::fs::write(&file, vec![1; (3 << 20) + 5]).unwrap();
         assert_eq!(into_cache(&file), (3 << 20) + 5);
@@ -421,7 +421,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_partition_spins_as_its_disk_does() {
-        let dir = crate::test_dir::TempDir::new("sys-block");
+        let dir = rosier_media::test_dir::TempDir::new("sys-block");
         for (disk, said) in [("sda", "1\n"), ("nvme0n1", "0\n")] {
             std::fs::create_dir_all(dir.join(disk).join("queue")).unwrap();
             std::fs::create_dir_all(dir.join(disk).join("part")).unwrap();

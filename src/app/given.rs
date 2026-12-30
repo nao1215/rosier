@@ -38,15 +38,15 @@ pub(crate) struct Dropped {
     /// Whether several files were given, also when one is left of them.
     several: bool,
     /// The files as they are now.
-    now: Vec<crate::media::Entry>,
+    now: Vec<rosier_media::media::Entry>,
 }
 
 /// The pictures, videos and books among `paths`, by the path the library keeps them
 /// by and in its order.
 fn given_files(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let files = paths.iter().filter(|p| p.is_file() && crate::media::kind_of(p).is_some());
-    let mut files: Vec<PathBuf> = files.map(|f| crate::media::canonical_or_original(f)).collect();
-    files.sort_by(|a, b| crate::media::natural_cmp(a, b));
+    let files = paths.iter().filter(|p| p.is_file() && rosier_media::media::kind_of(p).is_some());
+    let mut files: Vec<PathBuf> = files.map(|f| rosier_media::media::canonical_or_original(f)).collect();
+    files.sort_by(|a, b| rosier_media::media::natural_cmp(a, b));
     files.dedup();
     files
 }
@@ -74,11 +74,12 @@ impl Opening {
 impl Dropped {
     pub(super) fn look(paths: &[PathBuf]) -> Self {
         let folders_as_given: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
-        let dirs = folders_as_given.iter().map(|p| crate::media::canonical_or_original(p)).collect();
+        let dirs = folders_as_given.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect();
         let files = given_files(paths);
-        let entry = |f: &PathBuf| crate::media::entry(f.clone(), || std::fs::metadata(f).ok());
+        let entry = |f: &PathBuf| rosier_media::media::entry(f.clone(), || std::fs::metadata(f).ok());
         let now = files.iter().filter_map(entry).collect();
-        let several = paths.iter().filter(|p| crate::media::kind_of(p).is_some() && !folders_as_given.contains(p));
+        let several =
+            paths.iter().filter(|p| rosier_media::media::kind_of(p).is_some() && !folders_as_given.contains(p));
         Dropped { dirs, several: several.count() > 1, folders_as_given, files, now }
     }
 }
@@ -159,7 +160,9 @@ impl Rosier {
 
     /// Shows `file`, waiting to open, as the only one there is.
     fn show_alone(&mut self, file: &std::path::Path, cx: &mut Context<Self>) {
-        let Some(entry) = crate::media::entry(file.to_path_buf(), || std::fs::metadata(file).ok()) else { return };
+        let Some(entry) = rosier_media::media::entry(file.to_path_buf(), || std::fs::metadata(file).ok()) else {
+            return;
+        };
         let index = crate::library::Index::build(&[], crate::library::visit_entries(vec![entry]));
         self.replace_library(|lib| lib.set_index(index), cx);
     }

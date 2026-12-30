@@ -9,11 +9,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::by_path::ByPath;
 use crate::db::{Source, Watch};
 use crate::entries::{Entries, EntryIx};
 use crate::folder_colors::Color;
-use crate::media::{self, Entry, Kind};
+use rosier_media::by_path::ByPath;
+use rosier_media::media::{self, Entry, Kind};
 
 /// What part of the library the grid shows.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -154,7 +154,7 @@ pub struct Library {
     /// Book view per folder or book, as the user left it. A folder with no
     /// entry is shown one item at a time, and a book with none as a spread,
     /// read right to left unless it says otherwise.
-    pub layouts: ByPath<crate::book::Layout>,
+    pub layouts: ByPath<rosier_media::book::Layout>,
     /// Whether a book's margins are cropped, where the user said so for that
     /// book.
     pub crops: ByPath<bool>,
@@ -288,7 +288,7 @@ impl Library {
                 self.shifts.read_began(),
                 self.tags.read_began(),
                 self.searches.read_began(),
-                crate::turn::read_began(),
+                rosier_media::turn::read_began(),
             ]
             .contains(&true)
     }
@@ -368,12 +368,12 @@ impl Library {
         self.searches.take_read(s.searches, self.reads == 0);
         s.hidden.extend(self.hidden.iter().copied().filter(|&id| !kept(id)));
         s.favorites.extend(self.favorites.iter().copied().filter(|&id| !kept(id)));
-        let layouts = s.layouts.into_iter().map(|(p, b)| (p, crate::book::Layout::from_bits(b))).collect();
+        let layouts = s.layouts.into_iter().map(|(p, b)| (p, rosier_media::book::Layout::from_bits(b))).collect();
         self.layouts.take_read(layouts, outside);
         self.shifts.take_read(s.shifts, outside);
         self.bookmarks.take_read(s.bookmarks, outside);
         self.crops.take_read(s.crops, outside);
-        crate::turn::add_read(s.turns);
+        rosier_media::turn::add_read(s.turns);
         self.recent.merge(s.recent);
         // Before the index: it leaves them out of the counts.
         self.hidden = s.hidden;
@@ -417,7 +417,7 @@ impl Library {
     pub fn apply_sync(&mut self, stats: &crate::db::SyncStats) {
         // A file moved to where a deleted one was has only its own.
         for p in &stats.moved_onto {
-            crate::turn::forget(p);
+            rosier_media::turn::forget(p);
             self.bookmarks.set(p, None);
             self.crops.set(p, None);
             self.layouts.set(p, None);
@@ -428,7 +428,7 @@ impl Library {
         // A large folder may be what was renamed.
         let opened: HashSet<PathBuf> = self.recent.paths().map(PathBuf::from).collect();
         for (from, to) in &stats.renamed {
-            crate::turn::rename(from, to);
+            rosier_media::turn::rename(from, to);
             if opened.contains(from) {
                 self.recent.rename(from, to);
             }
@@ -443,7 +443,7 @@ impl Library {
             self.layouts.rename(from, to);
         }
         for p in &stats.replaced {
-            crate::turn::forget(p);
+            rosier_media::turn::forget(p);
             self.bookmarks.set(p, None);
             self.crops.set(p, None);
         }
@@ -579,7 +579,7 @@ impl Library {
     /// The JPEG a camera saved with the RAW file at `i`, of the same name in the
     /// same folder.
     pub fn jpeg_beside(&self, i: EntryIx) -> Option<EntryIx> {
-        self.beside(i.row(), self.path(i)?, &crate::formats::RAW, &media::JPEG).next()
+        self.beside(i.row(), self.path(i)?, &rosier_media::formats::RAW, &media::JPEG).next()
     }
 
     /// The RAW files saved with the JPEG at `i`. There are two when a camera's
@@ -588,7 +588,7 @@ impl Library {
     /// With both a .jpg and a .jpeg of the name, they are the first one's.
     pub fn raws_beside(&self, i: EntryIx) -> Vec<EntryIx> {
         let Some(jpeg) = self.path(i) else { return Vec::new() };
-        let raws = self.beside(i.row(), jpeg, &media::JPEG, &crate::formats::RAW);
+        let raws = self.beside(i.row(), jpeg, &media::JPEG, &rosier_media::formats::RAW);
         raws.filter(|&raw| self.jpeg_beside(raw) == Some(i)).collect()
     }
 
@@ -664,7 +664,7 @@ impl Library {
         self.moved(old, i).or_else(|| {
             let jpeg = &old.get(i)?.path;
             let at = self.entries.before(jpeg);
-            self.beside(at, jpeg, &media::JPEG, &crate::formats::RAW)
+            self.beside(at, jpeg, &media::JPEG, &rosier_media::formats::RAW)
                 .find(|&raw| self.listed(raw) && self.jpeg_beside(raw).is_none())
         })
     }
@@ -709,7 +709,7 @@ impl Library {
 
     /// Takes the prompts kept in the database. One of a file written over since
     /// is left out, and one read here meanwhile is newer.
-    pub fn take_prompts(&mut self, kept: HashMap<i64, (crate::media::Version, Box<str>)>) {
+    pub fn take_prompts(&mut self, kept: HashMap<i64, (rosier_media::media::Version, Box<str>)>) {
         for (id, (version, text)) in kept {
             let here = self.find_id(id).and_then(|i| self.entries.get(i));
             if here.is_some_and(|e| e.version().same_as(version)) {
@@ -720,8 +720,9 @@ impl Library {
 
     /// Pictures and videos that can hold a prompt and have not been looked in yet.
     pub fn without_prompt(&self) -> Vec<Entry> {
-        let new =
-            |e: &&Entry| e.kind != Kind::Book && !self.prompts.contains_key(&e.id) && crate::ai_meta::may_have(&e.path);
+        let new = |e: &&Entry| {
+            e.kind != Kind::Book && !self.prompts.contains_key(&e.id) && rosier_media::ai_meta::may_have(&e.path)
+        };
         self.entries.iter().filter(new).cloned().collect()
     }
 
@@ -737,7 +738,7 @@ impl Library {
         match self.shapes.get(&e.id) {
             Some(&(w, h)) if w > 0 && h > 0 => {
                 // A quarter turn by the user swaps the sides.
-                if crate::turn::of(&e.path) % 2 == 1 { h as f32 / w as f32 } else { w as f32 / h as f32 }
+                if rosier_media::turn::of(&e.path) % 2 == 1 { h as f32 / w as f32 } else { w as f32 / h as f32 }
             }
             _ => match e.kind {
                 Kind::Video => 16.0 / 9.0,
@@ -752,7 +753,7 @@ impl Library {
     pub fn learn_shape(&mut self, i: EntryIx, wh: (u32, u32)) -> bool {
         let Some(e) = self.entries.get(i) else { return false };
         // Kept as the file has it: the thumbnail is turned as the user turned it.
-        let wh = if crate::turn::of(&e.path) % 2 == 1 { (wh.1, wh.0) } else { wh };
+        let wh = if rosier_media::turn::of(&e.path) % 2 == 1 { (wh.1, wh.0) } else { wh };
         if e.id == 0 || wh.0 == 0 || wh.1 == 0 || self.shapes.get(&e.id).is_some_and(|&(w, h)| w > 0 && h > 0) {
             return false;
         }

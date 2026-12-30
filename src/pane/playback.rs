@@ -7,10 +7,10 @@ use gpui::RenderImage;
 
 use super::parts::PreviewOf;
 use super::{MAX_VOLUME, Pane, PanePreferences, PlayOrder, SPEEDS};
-use crate::media::{Entry, Tail};
-use crate::mpv::TrackKind;
-use crate::sphere;
-use crate::video::Video;
+use rosier_media::media::{Entry, Tail};
+use rosier_media::mpv::TrackKind;
+use rosier_media::sphere;
+use rosier_media::video::Video;
 
 /// A video counts as at its start up to this second.
 pub const START: f64 = 0.5;

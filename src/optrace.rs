@@ -11,8 +11,8 @@ use std::time::Instant;
 use gpui::{Context, DispatchPhase, IntoElement, Styled, Window};
 
 use crate::app::{Rosier, Screen};
-use crate::media::Kind;
 use crate::pane::{BookKey, Pane, Ready};
+use rosier_media::media::Kind;
 
 thread_local! { static TRACE: RefCell<Option<Trace>> = const { RefCell::new(None) }; }
 struct Operation {
@@ -44,7 +44,7 @@ pub fn init() -> std::io::Result<()> {
             held: 0,
         });
     });
-    crate::vtrace::ON.store(true, SeqCst);
+    rosier_media::vtrace::ON.store(true, SeqCst);
     Ok(())
 }
 
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn old_picture_and_requested_sharpen_are_not_ready() {
         let mut p = Pane::empty();
-        p.frame = crate::render_images::to_render_image(crate::pixels::Bgra {
+        p.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
             width: 800,
             height: 600,
             pixels: vec![0; 800 * 600 * 4],
@@ -386,8 +386,11 @@ mod tests {
     #[test]
     fn a_spread_must_match_every_page_and_direction() {
         let mut p = Pane::empty();
-        p.frame =
-            crate::render_images::to_render_image(crate::pixels::Bgra { width: 2, height: 1, pixels: vec![0; 8] });
+        p.frame = crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+            width: 2,
+            height: 1,
+            pixels: vec![0; 8],
+        });
         let key = (vec!["one.jpg".into(), "two.jpg".into()], true, 800, false);
         p.trace.book = Some(key.clone());
         p.trace.long = 800;

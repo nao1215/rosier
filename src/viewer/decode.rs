@@ -1,58 +1,65 @@
 //! Synchronous pixel preparation for the viewer.
 
-use crate::glass;
 use crate::pane::Ready;
 use crate::render_images::{render_shown, to_render_image};
+use rosier_media::glass;
 
 /// Decodes `e` for the viewer, with its glass strip. An animation comes
 /// as its first frame (`partial`), and `show_ready` decodes the rest.
-pub(super) fn decode_ready(e: &crate::media::Entry, long: u32) -> anyhow::Result<Ready> {
-    let d = crate::picture::decode_first(e, long)?;
+pub(super) fn decode_ready(e: &rosier_media::media::Entry, long: u32) -> anyhow::Result<Ready> {
+    let d = rosier_media::picture::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
     // Only 2:1 pictures are read for it.
-    let sphere = (full.0 == full.1 * 2).then(|| crate::sphere::detect(&e.path, false)).flatten();
+    let sphere = (full.0 == full.1 * 2).then(|| rosier_media::sphere::detect(&e.path, false)).flatten();
     let image = render_shown(d, long).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
     Ok(Ready { entry: None, long, image, strip, full, partial, complete: true, first_missing: false, sphere })
 }
 
 /// Decodes the pages of a book view and puts them side by side, each
 /// without its margins when `crop`.
-pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, crop: bool) -> anyhow::Result<Ready> {
-    decode_pages_with(pages, rtl, long, crop, crate::picture::decode_image)
-}
-
-/// `decode_pages` for pages zoomed in on. A PDF's are drawn anew at `long`.
-pub(super) fn decode_pages_zoomed(
-    pages: &[crate::media::Entry],
+pub(crate) fn decode_pages(
+    pages: &[rosier_media::media::Entry],
     rtl: bool,
     long: u32,
     crop: bool,
 ) -> anyhow::Result<Ready> {
-    decode_pages_with(pages, rtl, long, crop, crate::picture::decode_zoomed)
+    decode_pages_with(pages, rtl, long, crop, rosier_media::picture::decode_image)
 }
 
-fn decode_pages_with(
-    pages: &[crate::media::Entry],
+/// `decode_pages` for pages zoomed in on. A PDF's are drawn anew at `long`.
+pub(super) fn decode_pages_zoomed(
+    pages: &[rosier_media::media::Entry],
     rtl: bool,
     long: u32,
     crop: bool,
-    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<crate::picture::Decoded>,
+) -> anyhow::Result<Ready> {
+    decode_pages_with(pages, rtl, long, crop, rosier_media::picture::decode_zoomed)
+}
+
+fn decode_pages_with(
+    pages: &[rosier_media::media::Entry],
+    rtl: bool,
+    long: u32,
+    crop: bool,
+    decode: fn(&rosier_media::media::Entry, u32) -> anyhow::Result<rosier_media::picture::Decoded>,
 ) -> anyhow::Result<Ready> {
     join_decoded_pages(read_all(pages, long, crop, decode), rtl, long)
 }
 
 fn read_all(
-    pages: &[crate::media::Entry],
+    pages: &[rosier_media::media::Entry],
     long: u32,
     crop: bool,
-    decode: fn(&crate::media::Entry, u32) -> anyhow::Result<crate::picture::Decoded>,
-) -> Vec<anyhow::Result<crate::picture::Decoded>> {
+    decode: fn(&rosier_media::media::Entry, u32) -> anyhow::Result<rosier_media::picture::Decoded>,
+) -> Vec<anyhow::Result<rosier_media::picture::Decoded>> {
     // The pages of a spread decode side by side. A page that cannot be read leaves the other
     // shown, and only when none can is it an error. Not on rayon's threads (see `Gate::enter_as`).
-    let mut results = crate::files::map_side_by_side(pages.iter().collect(), pages.len(), |e| decode(e, long));
+    let mut results = rosier_media::files::map_side_by_side(pages.iter().collect(), pages.len(), |e| decode(e, long));
     if crop {
-        crate::crop::trim(&mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>());
+        rosier_media::crop::trim(
+            &mut results.iter_mut().flatten().map(|d| (&mut d.image, &mut d.full)).collect::<Vec<_>>(),
+        );
     }
     results
 }
@@ -60,25 +67,25 @@ fn read_all(
 /// The pages of a book view side by side, at no more than their own size. An
 /// error when one of them cannot be read.
 pub(super) fn read_pages(
-    pages: &[crate::media::Entry],
+    pages: &[rosier_media::media::Entry],
     rtl: bool,
     long: u32,
     crop: bool,
-) -> anyhow::Result<crate::pixels::Bgra> {
-    let (image, _, complete) = join(read_all(pages, long, crop, crate::picture::decode_image), rtl)?;
+) -> anyhow::Result<rosier_media::pixels::Bgra> {
+    let (image, _, complete) = join(read_all(pages, long, crop, rosier_media::picture::decode_image), rtl)?;
     anyhow::ensure!(complete, "a page cannot be read");
     Ok(image)
 }
 
 fn join_decoded_pages(
-    results: Vec<anyhow::Result<crate::picture::Decoded>>,
+    results: Vec<anyhow::Result<rosier_media::picture::Decoded>>,
     rtl: bool,
     long: u32,
 ) -> anyhow::Result<Ready> {
     let first_missing = results.first().is_some_and(Result::is_err);
     let (image, full, complete) = join(results, rtl)?;
     let strip = glass::strip(&image);
-    let image = to_render_image(crate::resize::roomy(image, full, long))
+    let image = to_render_image(rosier_media::resize::roomy(image, full, long))
         .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
     Ok(Ready { entry: None, long, image, strip, full, partial: false, complete, first_missing, sphere: None })
 }
@@ -86,9 +93,9 @@ fn join_decoded_pages(
 /// The pages in `results` side by side, how large they are at full size, and
 /// whether all of them are there.
 fn join(
-    results: Vec<anyhow::Result<crate::picture::Decoded>>,
+    results: Vec<anyhow::Result<rosier_media::picture::Decoded>>,
     rtl: bool,
-) -> anyhow::Result<(crate::pixels::Bgra, (u32, u32), bool)> {
+) -> anyhow::Result<(rosier_media::pixels::Bgra, (u32, u32), bool)> {
     let mut decoded = Vec::with_capacity(results.len());
     let mut first_error = None;
     let mut full = (0u32, 0u32);
@@ -115,15 +122,15 @@ fn join(
     if decoded.is_empty() {
         return Err(first_error.unwrap_or_else(|| anyhow::anyhow!("no pages")));
     }
-    Ok((crate::book::join_pages(decoded, rtl), full, first_error.is_none()))
+    Ok((rosier_media::book::join_pages(decoded, rtl), full, first_error.is_none()))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn page(full: (u32, u32)) -> anyhow::Result<crate::picture::Decoded> {
-        Ok(crate::picture::Decoded {
-            image: crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] },
+    fn page(full: (u32, u32)) -> anyhow::Result<rosier_media::picture::Decoded> {
+        Ok(rosier_media::picture::Decoded {
+            image: rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] },
             full,
             frames: Vec::new(),
             more: false,
@@ -131,23 +138,23 @@ mod tests {
     }
 
     /// A white 200x300 page with `block` dark, as a file.
-    fn page_file(dir: &std::path::Path, name: &str, block: [u32; 4]) -> crate::media::Entry {
+    fn page_file(dir: &std::path::Path, name: &str, block: [u32; 4]) -> rosier_media::media::Entry {
         let img = image::RgbImage::from_fn(200, 300, |x, y| {
             let inside = (block[0]..block[2]).contains(&x) && (block[1]..block[3]).contains(&y);
             image::Rgb(if inside { [30, 30, 60] } else { [250, 250, 250] })
         });
         let path = dir.join(name);
         img.save(&path).unwrap();
-        crate::media::entry(path.clone(), || path.metadata().ok()).unwrap()
+        rosier_media::media::entry(path.clone(), || path.metadata().ok()).unwrap()
     }
 
     /// A spread read again to be made sharp has both pages or is left as it is.
     #[test]
     fn half_a_spread_is_not_read_again() {
-        let dir = crate::test_dir::TempDir::new("read-pages");
+        let dir = rosier_media::test_dir::TempDir::new("read-pages");
         let whole = page_file(&dir, "a.png", [0, 0, 9, 9]);
         let broken = page_file(&dir, "b.png", [0, 0, 9, 9]);
-        let read = |pages: &[crate::media::Entry]| read_pages(pages, false, 600, false);
+        let read = |pages: &[rosier_media::media::Entry]| read_pages(pages, false, 600, false);
         assert_eq!(read(&[whole.clone(), broken.clone()]).unwrap().width, 400);
         std::fs::write(&broken.path, b"gone").unwrap();
         assert!(read(&[whole, broken]).is_err());
@@ -157,7 +164,7 @@ mod tests {
     /// on it was drawn larger than the one beside it.
     #[test]
     fn a_cropped_spread_keeps_its_pages_at_one_scale() {
-        let dir = crate::test_dir::TempDir::new("crop-spread");
+        let dir = rosier_media::test_dir::TempDir::new("crop-spread");
         let left = page_file(&dir, "1.png", [20, 30, 180, 270]);
         let right = page_file(&dir, "2.png", [20, 60, 180, 220]);
         let long = 300;

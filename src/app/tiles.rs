@@ -411,7 +411,7 @@ impl Rosier {
         let small = self.settings.save_memory;
         (self.pictures.thumbs.small, self.pictures.strip_thumbs.small) = (small, small);
         self.pictures.pool.set_few(small);
-        crate::mpv::keep_none(small);
+        rosier_media::mpv::keep_none(small);
     }
 
     /// Does so once the setting was changed, and writes it down.

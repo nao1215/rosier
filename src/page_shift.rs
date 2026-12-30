@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::media::Entry;
+use rosier_media::media::Entry;
 
 /// Pages of a book the user set alone in a spread.
 ///
@@ -47,7 +47,7 @@ impl BookShift {
 mod tests {
     use super::*;
     use crate::library::tests::entry;
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
 
     #[test]
     fn the_last_page_left_is_not_skipped() {

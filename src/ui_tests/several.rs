@@ -375,7 +375,7 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     let at = h.read(|r| r.viewer.panes[0].pos);
     h.update(|r, cx| {
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, crate::video::Msg::Ended, cx);
+        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         r.tick(cx);
     });
     h.settle();

@@ -70,7 +70,7 @@ fn a_session_with_no_file_reopens_the_viewer(cx: &mut TestAppContext) {
         }
     }
     // As the library keeps it (canonical: /private/var on macOS, \\?\ on Windows).
-    let folder = crate::media::canonical_or_original(&src);
+    let folder = rosier_media::media::canonical_or_original(&src);
     std::fs::write(crate::session::file(&db_path), format!("player 1\npane-folder {}\n", folder.display())).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(h.wait_for(|r| (!r.ingest.indexing && r.ingest.restore.is_none()).then_some(())).is_some());
@@ -279,7 +279,7 @@ fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
 fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     four_panes(&mut h);
-    let spread = crate::book::Layout { spread: true, vertical: false, ..Default::default() };
+    let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
         r.viewer.panes[1].order = PlayOrder::Shuffle;
         r.set_layout(1, Some(spread), cx);
@@ -303,7 +303,8 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
         r.set_focus(1);
         r.set_split(1, cx);
     });
-    let path = h.read(|r| r.lib.entries.iter().find(|e| e.kind == crate::media::Kind::Book).unwrap().path.clone());
+    let path =
+        h.read(|r| r.lib.entries.iter().find(|e| e.kind == rosier_media::media::Kind::Book).unwrap().path.clone());
     let other = path.with_file_name("zz_next.cbz");
     comic(&other, (1..=5).map(|k| png(50, 70, k * 20)));
     std::fs::remove_file(&path).unwrap();

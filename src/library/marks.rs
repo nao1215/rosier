@@ -6,7 +6,7 @@ use super::index::kept;
 use super::{HEAT_BINS, Library, RESUME_MARGIN, note_end};
 use crate::db::Watch;
 use crate::entries::EntryIx;
-use crate::media::Kind;
+use rosier_media::media::Kind;
 
 /// Whether a video of `dur` seconds is watched to its end at `pos`. The credits
 /// need not be.

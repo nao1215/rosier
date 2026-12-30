@@ -104,7 +104,7 @@ impl Open {
 
     /// The folder of the test, as the library names it. On macOS that is another path.
     pub(super) fn root(&self) -> PathBuf {
-        crate::media::canonical_or_original(&self.h._dir.0)
+        rosier_media::media::canonical_or_original(&self.h._dir.0)
     }
 
     pub(super) fn keys(&mut self, keys: &str) {
@@ -682,7 +682,7 @@ fn pages_of_a_book_lie_side_by_side(cx: &mut TestAppContext) {
     let mut b = open(cx);
     let book = b.h.read(|r| r.lib.sources[0].path.join("pages.cbz"));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
-    crate::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
+    rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
     b.h.update(|r, cx| r.rescan(cx));
     assert!(b.h.wait_for(|r| r.lib.find(&book).filter(|_| !r.ingest.indexing)).is_some());
     let page = |page| Source { path: book.clone(), page: Some(page) };
@@ -832,7 +832,7 @@ fn a_file_is_chosen_while_the_board_moves(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_file_chosen_last_takes_the_place(cx: &mut TestAppContext) {
     let mut b = open(cx);
-    let dir = crate::media::canonical_or_original(&b.root().join("Pictures"));
+    let dir = rosier_media::media::canonical_or_original(&b.root().join("Pictures"));
     let [file, first, last] = ["gone.png", "first.png", "last.png"].map(|name| dir.join(name));
     for (k, f) in [&file, &first, &last].into_iter().enumerate() {
         picture(f, 40, 30, k as u8);
@@ -1026,7 +1026,7 @@ pub(super) fn more(b: &mut Open) {
 pub(super) fn put_pages(b: &mut Open, name: &str, pages: &[usize]) -> std::path::PathBuf {
     let book = b.h.read(|r| r.lib.sources[0].path.join(name));
     let names: Vec<String> = (0..30).map(|k| format!("{k:02}.pgm")).collect();
-    crate::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
+    rosier_media::book::tests::zip_of(&book, &names.iter().map(|n| (n.as_str(), PAGE)).collect::<Vec<_>>());
     b.h.update(|r, cx| r.rescan(cx));
     assert!(b.h.wait_for(|r| r.lib.find(&book).filter(|_| !r.ingest.indexing)).is_some());
     let sources: Vec<Source> = pages.iter().map(|&p| Source { path: book.clone(), page: Some(p) }).collect();
@@ -1486,7 +1486,7 @@ fn show_in_library_finds_the_tile_of_a_burst(cx: &mut TestAppContext) {
 /// A video compared to its end is where it was left in the library, and not finished.
 #[gpui::test]
 fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         return;
     }
     let mut b = open(cx);
@@ -1523,7 +1523,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
 /// it is paused.
 #[gpui::test]
 fn a_video_on_the_board_puts_the_lock_off(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         return;
     }
     let mut b = open(cx);
@@ -1829,7 +1829,7 @@ fn adding_moves_nothing_on_screen(cx: &mut TestAppContext) {
 /// A video plays where it lies, muted at first, and stops as it goes from sight.
 #[gpui::test]
 fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         return;
     }
     let mut b = open(cx);
@@ -2192,7 +2192,7 @@ fn a_file_given_leaves_the_boards_window_for_later(cx: &mut TestAppContext) {
 /// and has no button where another picture lies over that.
 #[gpui::test]
 fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         return;
     }
     let mut h = docked(cx);
@@ -2203,7 +2203,7 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.plays_on_board(1).then_some(())).is_some());
     h.update(|r, cx| r.play_on_board(1, cx));
     assert!(h.wait_for(|r| r.board_play(1).filter(|p| p.frame.is_some()).map(|_| ())).is_some());
-    let rests = |r: &Rosier| r.board_play(1).and_then(|p| p.video.as_ref()).map(crate::video::Video::is_paused);
+    let rests = |r: &Rosier| r.board_play(1).and_then(|p| p.video.as_ref()).map(rosier_media::video::Video::is_paused);
     assert_eq!(h.read(rests), Some(false));
     let tile = pictures_shown(&mut h)[0];
     h.cx.simulate_click(middle(&format!("tile-{tile}")), Modifiers::none());
@@ -2368,9 +2368,9 @@ fn pictures_are_turned_and_gray_on_the_board(cx: &mut TestAppContext) {
     assert_eq!(b.h.wait_for(shown), Some((1, false, false)));
     b.keys("shift-h b");
     b.draw();
-    assert_eq!(b.h.wait_for(shown), Some((1 | crate::turn::MIRROR, false, false)));
+    assert_eq!(b.h.wait_for(shown), Some((1 | rosier_media::turn::MIRROR, false, false)));
     assert!(b.items()[0].gray && !b.items()[1].gray);
-    assert_eq!(crate::turn::of(&file), 0, "the viewer has it as before");
+    assert_eq!(rosier_media::turn::of(&file), 0, "the viewer has it as before");
     b.keys("ctrl-z ctrl-z");
     b.draw();
     assert_eq!(b.h.wait_for(shown), Some((1, false, false)));
@@ -2398,7 +2398,7 @@ fn pictures_are_turned_and_gray_on_the_board(cx: &mut TestAppContext) {
 /// A video on the board is turned while it plays and while it is paused.
 #[gpui::test]
 fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         return;
     }
     let mut b = open(cx);
@@ -2456,7 +2456,7 @@ fn the_viewers_turn_and_the_boards_are_two(cx: &mut TestAppContext) {
     b.keys("shift-r");
     b.draw();
     assert_eq!(b.h.wait_for(shown), Some((0, true, true)));
-    assert_eq!(crate::turn::of(&file), 2);
+    assert_eq!(rosier_media::turn::of(&file), 2);
 }
 
 /// The "…" menu has the keys while it is open, and what is behind it stays.

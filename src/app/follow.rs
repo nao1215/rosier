@@ -10,9 +10,9 @@ use super::hide::order_of;
 use super::{Rosier, Screen};
 use crate::entries::{Entries, EntryIx};
 use crate::library::{Library, Replaced, Scope};
-use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource};
 use crate::render_images::drop_images;
+use rosier_media::media::{Entry, Kind};
 
 /// Which panes go through what the library lists (see `Rosier::following`).
 #[derive(Default)]
@@ -276,7 +276,7 @@ impl Rosier {
         if super::now_secs() - file.mtime as i64 > 600 {
             return;
         }
-        let read = async move { crate::media::tail(&file.path, file.size) };
+        let read = async move { rosier_media::media::tail(&file.path, file.size) };
         self.run_for_pane(ix, cx, read, |this, ix, tail, cx| {
             this.viewer.panes[ix].keep_tail(tail);
             // It may have grown by now, and a rescan found it.
@@ -300,18 +300,23 @@ impl Rosier {
         }
         let now = now.clone();
         let path = now.path.clone();
-        self.run_for_pane(ix, cx, async move { crate::media::tail(&path, tail.size) }, move |this, ix, same, _| {
-            let p = &mut this.viewer.panes[ix];
-            if same != Some(tail) {
-                p.forget_ab_marks();
-                return;
-            }
-            p.video_grew(now);
-            // The scan let go of the loop and the place noted before. In the
-            // library nothing notes them again.
-            this.keep_loop(ix);
-            this.note_video_place(ix, super::now_secs());
-        });
+        self.run_for_pane(
+            ix,
+            cx,
+            async move { rosier_media::media::tail(&path, tail.size) },
+            move |this, ix, same, _| {
+                let p = &mut this.viewer.panes[ix];
+                if same != Some(tail) {
+                    p.forget_ab_marks();
+                    return;
+                }
+                p.video_grew(now);
+                // The scan let go of the loop and the place noted before. In the
+                // library nothing notes them again.
+                this.keep_loop(ix);
+                this.note_video_place(ix, super::now_secs());
+            },
+        );
     }
 
     /// Whether the picture pane `ix` shows by itself is in a folder that was set to be read as

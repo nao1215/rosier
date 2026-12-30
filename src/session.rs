@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::library::PaneSource;
 use crate::library::{Dir, KindFilter, Orientation, Scope, SortBy};
-use crate::prefs::{
-    Background, FirstView, Fit, MAX_VOLUME, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval,
-};
+use crate::prefs::{Background, Fit, PanePreferences, PlayOrder, ScenesOf, Settings, TileMotion, clamp_interval};
+use rosier_media::book::FirstView;
+use rosier_media::video::MAX_VOLUME;
 
 /// What rosier starts with the next time, one line each in the session file.
 #[derive(Clone, Debug, PartialEq)]
@@ -151,7 +151,7 @@ pub fn write(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     // For this user alone: it names the files last opened.
-    crate::files::write_whole(path, text.as_bytes(), true)
+    rosier_media::files::write_whole(path, text.as_bytes(), true)
 }
 
 /// Where the session is kept: beside the library database.
@@ -517,7 +517,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::prefs::FirstBook;
+    use rosier_media::book::FirstBook;
 
     fn base() -> Session {
         Session {
@@ -814,7 +814,7 @@ mod tests {
 
     #[test]
     fn a_session_is_written_whole_with_no_file_left_beside_it() {
-        let dir = crate::test_dir::TempDir::new("session-write");
+        let dir = rosier_media::test_dir::TempDir::new("session-write");
         let path = dir.join("session");
         super::write(&path, "scope all\n").unwrap();
         super::write(&path, "scope favorites\n").unwrap();

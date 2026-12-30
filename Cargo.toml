@@ -1,112 +1,45 @@
-[package]
-name = "rosier"
+[workspace]
+members = ["crates/*"]
+# With compilers and a lock file of its own.
+exclude = ["fuzz"]
+
+[workspace.package]
+# The version of both crates. The dependency on rosier-media below has it too.
 version = "0.27.0"
 edition = "2024"
-description = "A fast viewer for huge folders of pictures, videos and comics"
-homepage = "https://rosierviewer.com/"
 license = "MIT"
 repository = "https://github.com/nao1215/rosier"
-readme = "README.md"
-keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
-categories = ["multimedia::images", "multimedia::video", "gui"]
-# What `cargo package` ships: the sources and what they embed. The README
-# images (docs/images) stay on GitHub; they would exceed crates.io's size limit.
-include = [
-    "/src/**",
-    "/locales/**",
-    "/assets/**",
-    "/build.rs",
-    "/docs/privacy/index.html",
-    "/README.md",
-    "/CHANGELOG.md",
-    "/LICENSE",
-    "/third_party/**",
-]
 
-[dependencies]
+# What both crates use.
+[workspace.dependencies]
 anyhow = "1.0.105"
 async-channel = "2.5.0"
 env_logger = "0.11.12"
-# Every picture here is four bytes a pixel.
-fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
-fluent-bundle = "0.16.0"
-gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 # All its formats but AVIF, which is only an encoder there (mpv reads AVIF),
 # with 31 crates of its own on Linux.
 image = { version = "0.25.10", default-features = false, features = [
     "rayon", "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp",
 ] }
-jwalk = "0.9.0"
 libloading = "0.9.1"
 log = "0.4.35"
-mimalloc = "0.1.52"
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 rayon = "1.12.0"
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks", "serialize"] }
-sys-locale = "0.3.2"
-# As the image crate has it: read by strips in tiffrows.
-tiff = "0.11.3"
-# Only with the `vendored-turbojpeg` feature: CI and the release build
-# libjpeg-turbo from source (cmake + nasm) and link it statically, so the
-# shipped binaries need no libturbojpeg on the user's system.
-turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
 libc = "0.2.189"
-notify = "9"
-resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
-libwebp-sys = "0.14"
-kamadak-exif = "0.6"
-moxcms = "0.9"
-# Comic archives and picture EPUBs: reading only, deflate only.
-zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-# Comic archives and PDFs read as books: RAR (CBR), 7z (CB7), TAR (CBT)
-# and PDF.
-# rars with "parallel": the last page of a solid 68-page CBR comes in
-# 30 ms with it, 200 ms without.
-rars = { version = "0.13.4", default-features = false, features = ["parallel", "cjk-names"] }
-# The names in a ZIP without a mark for UTF-8 are in the packer's code page.
-# Both are already built for rars, which does the same for RAR.
-chardetng = "1"
-encoding_rs = "0.8"
-sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
-# Already built for sevenz-rust2. It starts inside a 7z's block (see
-# src/solid/sevenz.rs).
-lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "optimization"] }
-tar = { version = "0.4.47", default-features = false }
-hayro = "0.10"
-# JPEG 2000 pictures, through the image crate (hayro already has it for PDFs).
-hayro-jpeg2000 = "0.6"
-# The prompt AI image generators write into a PNG (text chunks, a JSON
-# graph): both are already built for the image crate and gpui.
-png = "0.18"
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-# Both inflate PNGs (see src/pngfast.rs): the first in one piece, the second,
-# which the png crate has already, as it is read.
+# It inflates a PNG in one piece (see pngfast.rs in rosier-media).
 libdeflater = "1"
-fdeflate = "0.3"
 serde_json = "1"
-# The search box steps over whole characters (emoji, combining marks).
-unicode-segmentation = "1.13"
-# The search composes names written decomposed (macOS: "が" as "か" and a
-# combining mark), so they match the words typed.
-unicode-normalization = "0.1"
-# JPEG XL, by the format's own project (Chrome and Firefox use it). libmpv
-# read it before, but Homebrew's FFmpeg, in the macOS app, has no JPEG XL.
-jxl = "0.8"
-bytemuck = "1.25.2"
-argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
-getrandom = "0.4"
 
 # What clippy checks beyond its default set; CI fails on any of it. Each one
 # is here because it finds something worth knowing: an unsafe block nobody
 # justified, a check switched off without a word, work done for nothing.
-[lints.rust]
+[workspace.lints.rust]
 # cargo-llvm-cov sets it.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 unused_lifetimes = "warn"
 unused_macro_rules = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 # Unsafe code and silenced checks say why.
 undocumented_unsafe_blocks = "warn"
 unnecessary_safety_comment = "warn"
@@ -128,6 +61,62 @@ semicolon_if_nothing_returned = "warn"
 uninlined_format_args = "warn"
 map_unwrap_or = "warn"
 wildcard_imports = "warn"
+
+[package]
+name = "rosier"
+version.workspace = true
+edition.workspace = true
+description = "A fast viewer for huge folders of pictures, videos and comics"
+homepage = "https://rosierviewer.com/"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
+categories = ["multimedia::images", "multimedia::video", "gui"]
+# What `cargo package` ships: the sources and what they embed. The README
+# images (docs/images) stay on GitHub; they would exceed crates.io's size limit.
+include = [
+    "/src/**",
+    "/locales/**",
+    "/assets/**",
+    "/build.rs",
+    "/docs/privacy/index.html",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/third_party/**",
+]
+
+[dependencies]
+rosier-media = { path = "crates/rosier-media", version = "=0.27.0" }
+anyhow.workspace = true
+async-channel.workspace = true
+env_logger.workspace = true
+fluent-bundle = "0.16.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+image.workspace = true
+libloading.workspace = true
+log.workspace = true
+mimalloc = "0.1.52"
+libmimalloc-sys.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+sys-locale = "0.3.2"
+libc.workspace = true
+notify = "9"
+libdeflater.workspace = true
+serde_json.workspace = true
+# The search box steps over whole characters (emoji, combining marks).
+unicode-segmentation = "1.13"
+# The search composes names written decomposed (macOS: "が" as "か" and a
+# combining mark), so they match the words typed.
+unicode-normalization = "0.1"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+
+[lints]
+workspace = true
 
 # packaging/linux/rpm.sh: `cargo generate-rpm` packs the files it staged
 # under target/rpmroot.
@@ -162,17 +151,20 @@ auto-req = "builtin"
 mpv-libs = "*"
 
 [features]
-# Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
-vendored-turbojpeg = ["dep:turbojpeg-sys"]
+# Without it, crates/rosier-media/src/turbo.rs links the system libturbojpeg (2.x or 3.x).
+vendored-turbojpeg = ["rosier-media/vendored-turbojpeg"]
 # Measuring subcommands (bench, warm, failures, index, play) for development.
-devtools = []
+devtools = ["rosier-media/devtools"]
 
 [build-dependencies]
 winresource = { version = "0.1.34", default-features = false }
 
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
-# Writing the RAR and 7z books the tests read.
+rosier-media = { path = "crates/rosier-media", features = ["testing"] }
+# Writing the pictures and books the tests read.
+png = "0.18"
+tiff = "0.11.3"
 rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "deflate"] }
 

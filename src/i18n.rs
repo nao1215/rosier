@@ -241,7 +241,7 @@ pub fn clock(secs: f64) -> String {
 
 /// The year and month of `at`, in seconds since 1970 on the clock to show.
 pub fn month(at: i64) -> String {
-    let (year, month) = crate::camera::year_and_month(at);
+    let (year, month) = rosier_media::camera::year_and_month(at);
     let name = t("grid.months").split(' ').nth(month as usize - 1).unwrap_or_default();
     tf("grid.month", &[("month", name.to_string()), ("year", year.to_string())])
 }
@@ -386,7 +386,9 @@ mod tests {
             }
         }
         let mut files = Vec::new();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        for sources in ["src", "crates/rosier-media/src"] {
+            walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(sources), &mut files);
+        }
         files.retain(|f| !f.components().any(|c| c.as_os_str() == "ui_tests"));
         files.into_iter().map(|f| (f.display().to_string(), std::fs::read_to_string(&f).unwrap())).collect()
     }
@@ -444,7 +446,7 @@ mod tests {
             for lit in text.split('"').skip(1).step_by(2) {
                 // A file name in a test ("book.cbz") looks like a key.
                 let path = std::path::Path::new(lit);
-                let file_name = crate::media::kind_of(path).is_some() || lit.ends_with(".txt");
+                let file_name = rosier_media::media::kind_of(path).is_some() || lit.ends_with(".txt");
                 if !file_name && is_key(lit) && lit.split('.').next().is_some_and(|p| prefixes.contains(p)) {
                     keys.push((lit.to_string(), file.clone()));
                 }

@@ -77,13 +77,14 @@ jobs:
           # Asked of GitHub, as a checkout took most of this job's time and
           # the heavy jobs wait for it. A file moved counts by both names.
           # Cargo.toml and Cargo.lock do not count when only the version of
-          # rosier changes in them, as in a release. main checks that one.
+          # rosier changes in them, as in a release. main checks that one. A crate from
+          # crates.io changes its checksum too.
           paths=$(gh api --paginate "${PULL}/files?per_page=100" --jq '.[]
             | select(((.filename | test("^Cargo[.](toml|lock)$"))
-              and (.patch // "" | test("\n name = \"rosier\"\n-version = \"[^\"]+\"\n[+]version = \"[^\"]+\"\n")
-                and ([scan("\n[+-]")] | length) == 2)) | not)
+              and ([.patch // "" | split("\n")[] | select(test("^[+-]"))] | length > 0
+                and all(test("^[+-](version = \"[^\"]+\"|rosier-media = [{] path = \"crates/rosier-media\", version = \"=[^\"]+\" [}])$")))) | not)
             | .filename, .previous_filename // empty')
-          if grep -qE '^(src/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light|date-samples|install-mpv-macos)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
+          if grep -qE '^(src/|crates/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|packaging/windows/fetch-libmpv\.sh|tests/screens/|scripts/screens/(pick-specs|light-specs|kago-retry|check-light|date-samples|install-mpv-macos)\.sh|tests/fixtures/|\.github/workflows/screens(-run)?\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"

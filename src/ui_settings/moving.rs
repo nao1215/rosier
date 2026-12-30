@@ -9,9 +9,9 @@ use gpui::{Bounds, Canvas, Context, PathBuilder, Pixels, Rgba, Styled, Window, c
 
 use crate::app::Rosier;
 use crate::jobs;
-use crate::media::Kind;
 use crate::prefs::{ScenesOf, TileMotion};
 use crate::theme::{self, Sketch};
+use rosier_media::media::Kind;
 
 /// The size of a drawing.
 pub(super) const DRAWING: (f32, f32) = (100.0, 56.0);

@@ -82,7 +82,7 @@ pub fn path_of_url(url: &str) -> Option<std::path::PathBuf> {
     let rest = url.strip_prefix("file://")?;
     // After the host, which is empty or "localhost".
     let path = &rest[rest.find('/')?..];
-    Some(crate::book::percent_decode(path).into())
+    Some(rosier_media::book::percent_decode(path).into())
 }
 
 /// Whether rosier was added before (so a moved binary can be fixed up).
@@ -258,7 +258,7 @@ mod imp {
 
         #[test]
         fn writes_icons_and_an_entry_that_goes_stale_when_the_program_moves() {
-            let data = crate::test_dir::TempDir::new("desktop");
+            let data = rosier_media::test_dir::TempDir::new("desktop");
             let exe = data.join("bin/rosier");
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
             std::fs::write(&exe, b"").unwrap();
@@ -281,7 +281,7 @@ mod imp {
         /// already names. One for a program that is gone points at this one.
         #[test]
         fn an_entry_written_by_an_older_rosier_is_rewritten() {
-            let data = crate::test_dir::TempDir::new("desktop-old");
+            let data = rosier_media::test_dir::TempDir::new("desktop-old");
             let (exe, running) = (data.join("bin/rosier"), data.join("dev/rosier"));
             for p in [&exe, &running] {
                 std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -344,7 +344,7 @@ fn open_with_values(exe: &std::path::Path, description: &str) -> Vec<(String, St
         v(capabilities.into(), "ApplicationDescription", description.into()),
         v(r"Software\RegisteredApplications".into(), "Rosier", capabilities.into()),
     ];
-    for ext in crate::media::open_with_extensions() {
+    for ext in rosier_media::media::open_with_extensions() {
         values.push(v(format!(r"{classes}\.{ext}\OpenWithProgids"), PROG_ID, String::new()));
         values.push(v(format!(r"{classes}\Applications\{app}\SupportedTypes"), &format!(".{ext}"), String::new()));
         values.push(v(format!(r"{capabilities}\FileAssociations"), &format!(".{ext}"), PROG_ID.into()));
@@ -454,7 +454,7 @@ mod imp {
     #[cfg(test)]
     #[test]
     fn the_shortcut_opens_this_program_from_its_own_folder() {
-        let dir = crate::test_dir::TempDir::new("it's a menu");
+        let dir = rosier_media::test_dir::TempDir::new("it's a menu");
         let exe = dir.join("rosier.exe");
         std::fs::write(&exe, b"").unwrap();
         let lnk = write_shortcut_at(dir.join("Rosier.lnk"), &exe).unwrap();
@@ -711,7 +711,7 @@ mod finder_tests {
     #[test]
     fn the_mac_app_names_every_file_rosier_opens() {
         let plist = include_str!("../packaging/macos/Info.plist");
-        let missing: Vec<_> = crate::media::open_with_extensions()
+        let missing: Vec<_> = rosier_media::media::open_with_extensions()
             .into_iter()
             .filter(|ext| !plist.contains(&format!("<string>{ext}</string>")))
             .collect();

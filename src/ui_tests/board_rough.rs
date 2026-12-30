@@ -870,7 +870,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let dir = TempDir::new("rough");
         let src = library(&dir.0);
         comic(&src.join("book.cbz"), (1..=5).map(|k| png(40, 40 + 9 * k, k as u8 * 25)));
-        if crate::mpv::can_load() {
+        if rosier_media::mpv::can_load() {
             let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm");
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }

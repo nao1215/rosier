@@ -62,6 +62,8 @@ jobs:
               - src/ui_tests
               - src/corrupt_tests.rs
               - src/lock/tests.rs
+              - crates/rosier-media/src/book/tests.rs
+              - crates/rosier-media/src/mpv/tests.rs
               - tests
               - fuzz
         env:

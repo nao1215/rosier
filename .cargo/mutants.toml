@@ -9,11 +9,11 @@ examine_globs = [
   "src/library.rs",
   "src/pane.rs",
   "src/session.rs",
-  "src/anim.rs",
   "src/grid.rs",
   "src/thumbcache.rs",
-  "src/media.rs",
-  "src/orient.rs",
+  "crates/rosier-media/src/anim.rs",
+  "crates/rosier-media/src/media.rs",
+  "crates/rosier-media/src/orient.rs",
 ]
 
 # As in CI: libjpeg-turbo built from source (TURBOJPEG_* in the workflow).

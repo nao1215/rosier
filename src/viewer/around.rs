@@ -26,8 +26,8 @@ impl Rosier {
     pub(crate) fn apply_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         if let Some(v) = &p.video {
-            let (w, h) = crate::sphere::view_size(p.px_size);
-            let filter = p.around.mode.map(|m| crate::sphere::video_filter(m, p.around.view, w, h));
+            let (w, h) = rosier_media::sphere::view_size(p.px_size);
+            let filter = p.around.mode.map(|m| rosier_media::sphere::video_filter(m, p.around.view, w, h));
             v.set_sphere(filter.as_deref());
             return;
         }
@@ -76,11 +76,11 @@ impl Rosier {
         // turn.
         p.around.view.keep_in(mode.cover, p.rect.2, p.rect.3);
         if let Some(v) = &p.video {
-            let (w, h) = crate::sphere::view_size(p.px_size);
+            let (w, h) = rosier_media::sphere::view_size(p.px_size);
             // The whole filter is set again: v360 takes its angles as
             // commands one at a time, each turning from where the last left
             // the camera, so absolute angles sent as commands do not add up.
-            v.set_sphere(Some(&crate::sphere::video_filter(mode, p.around.view, w, h)));
+            v.set_sphere(Some(&rosier_media::sphere::video_filter(mode, p.around.view, w, h)));
             return;
         }
         self.update_sphere(ix, cx);
@@ -97,12 +97,12 @@ impl Rosier {
         if pane.around.waits() {
             return;
         }
-        let (view, size) = (pane.around.view, crate::sphere::view_size(pane.px_size));
+        let (view, size) = (pane.around.view, rosier_media::sphere::view_size(pane.px_size));
         pane.around.begin();
         self.run_for_pane(
             ix,
             cx,
-            async move { to_render_image(crate::sphere::project(&full, mode, view, size)) },
+            async move { to_render_image(rosier_media::sphere::project(&full, mode, view, size)) },
             move |this, ix, image, cx| {
                 let p = &mut this.viewer.panes[ix];
                 p.around.end();
