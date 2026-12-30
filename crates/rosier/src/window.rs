@@ -28,6 +28,8 @@ pub(crate) struct MainWindow {
     backdrop: backdrop::Backdrop,
     ticks: u32,
     focus: FocusHandle,
+    /// A box that had the keys is gone, so they go back to the window.
+    keys_back: bool,
 }
 
 impl MainWindow {
@@ -50,6 +52,7 @@ impl MainWindow {
             backdrop: Default::default(),
             ticks: 0,
             focus,
+            keys_back: false,
         }
     }
 
@@ -103,6 +106,16 @@ impl MainWindow {
     /// What has the keys when no text box or menu does.
     pub(crate) fn focus(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    /// Gives the keys back to the window at the next frame.
+    pub(crate) fn give_keys_back(&mut self) {
+        self.keys_back = true;
+    }
+
+    /// Whether the window gets the keys back now.
+    pub(crate) fn take_keys_back(&mut self) -> bool {
+        std::mem::take(&mut self.keys_back)
     }
 
     /// Tells the system that the window is called `name`, if it was not told so already.

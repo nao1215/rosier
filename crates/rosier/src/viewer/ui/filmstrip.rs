@@ -420,7 +420,7 @@ impl crate::viewer::Viewer {
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.shell.open_pane_menu(ix, PaneMenu::Page);
+                    this.shell.menus.open_pane_menu(ix, PaneMenu::Page);
                     this.viewer.menu_page = (own, f32::from(ev.position.x) - origin_x);
                     cx.stop_propagation();
                     cx.notify();
@@ -621,7 +621,7 @@ impl Rosier {
                     .overflow_hidden()
                     .child(div().relative().left(z(-4.0)).size_full().children(items)),
             )
-            .children(self.shell.menu_of(ix, PaneMenu::Page).then(|| {
+            .children(self.shell.menus.menu_of(ix, PaneMenu::Page).then(|| {
                 // Above the page as large as it gets.
                 let left = self.viewer.menu_page.1 - glass_left * zoom - PAGE_MENU_W / 2.0;
                 let left = left.clamp(0.0, (glass_w * zoom - PAGE_MENU_W).max(0.0));

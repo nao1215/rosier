@@ -710,7 +710,7 @@ fn the_speed_menu_does_not_come_back(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     let moves = |r: &Rosier| r.viewer.panes()[0].is_animation().then_some(());
     assert!(h.wait_for(moves).is_some());
-    h.update(|r, _| r.shell.open_pane_menu(0, PaneMenu::Speed));
+    h.update(|r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Speed));
     h.settle();
     assert!(h.read(|r| r.menu_open()));
     h.update(|r, cx| r.advance(0, 1, cx));

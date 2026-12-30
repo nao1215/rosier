@@ -122,7 +122,7 @@ impl crate::viewer::Viewer {
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
+                    this.shell.menus.close_pane_menu();
                     this.go_to_orig_page(ix, page, cx);
                 }))
                 .into_any_element()
@@ -175,8 +175,8 @@ impl Rosier {
             d.right(px(48.0)).bottom(px(theme::PILL_H + 8.0))
         };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-            this.shell.menu_closed_by(ev, menu.id());
-            this.shell.close_pane_menu_if(|at, open| (at, open) == (ix, menu));
+            this.shell.menus.menu_closed_by(ev, menu.id());
+            this.shell.menus.close_pane_menu_if(|at, open| (at, open) == (ix, menu));
             cx.notify();
         }))
     }
@@ -242,7 +242,7 @@ impl Rosier {
             let on = self.viewer.book_shifted(&self.base.lib, ix);
             drawn_menu_row(format!("book.shift-{ix}").into(), Icon::PageShift, "book.shift", on).on_click(cx.listener(
                 move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
+                    this.shell.menus.close_pane_menu();
                     this.shift_pages(ix, cx);
                 },
             ))
@@ -257,7 +257,7 @@ impl Rosier {
                 self.viewer.crops(&self.base.lib, ix),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.close_pane_menu();
+                this.shell.menus.close_pane_menu();
                 this.crop_book(ix, cx);
             }))
         });
@@ -266,7 +266,7 @@ impl Rosier {
         let split = (pane.book.is_some() && cur.is_some_and(|l| !l.vertical)).then(|| {
             drawn_menu_row(format!("book.split-{ix}").into(), Icon::PageHalves, "book.split", self.viewer.split_wide)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
+                    this.shell.menus.close_pane_menu();
                     this.toggle_split_wide(cx);
                 }))
         });
@@ -274,7 +274,7 @@ impl Rosier {
             .children(rows.into_iter().map(|(ic, key, on, layout)| {
                 drawn_menu_row(format!("{key}-{ix}").into(), ic, key, on).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.shell.close_pane_menu();
+                        this.shell.menus.close_pane_menu();
                         this.set_layout(ix, layout, cx);
                     },
                 ))
@@ -346,7 +346,7 @@ impl Rosier {
                 )
                 .child(div().flex_none().text_color(theme::text_faint()).child(number(page).to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.shell.close_pane_menu();
+                    this.shell.menus.close_pane_menu();
                     this.go_to_orig_page(ix, page, cx);
                 }))
         });
@@ -381,7 +381,7 @@ impl Rosier {
             .child(icon(mark, 15.0, theme::text_dim()))
             .child(div().flex_grow_1().min_w_0().truncate().child(t(label)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.shell.close_pane_menu();
+                this.shell.menus.close_pane_menu();
                 this.toggle_skip(ix, page, cx);
             }));
         self.menu_panel(PaneMenu::Page, ix, PAGE_MENU_W, cx).right_auto().child(row)
@@ -397,7 +397,7 @@ impl Rosier {
             .children(pane::SPEEDS.into_iter().enumerate().map(|(k, s)| {
                 menu_row(format!("speed-{ix}-{k}").into(), crate::i18n::times(s), s == current).on_click(cx.listener(
                     move |this, _, _, cx| {
-                        this.shell.close_pane_menu();
+                        this.shell.menus.close_pane_menu();
                         if let Some(p) = this.viewer.panes.get_mut(ix) {
                             p.set_speed(s);
                         }

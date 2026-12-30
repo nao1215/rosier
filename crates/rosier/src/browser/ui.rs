@@ -82,7 +82,7 @@ impl crate::browser::Browser {
             if since.is_none() {
                 // Again in what is left of it since the last move.
                 jobs::repeat(cx, STAYS, |this: &mut crate::app::Rosier, cx| {
-                    let held = this.shell.held_bar(Bar::Library).is_some();
+                    let held = this.shell.bars.held(Bar::Library).is_some();
                     let since = this.browser.month_shown.1?.elapsed();
                     let left = if held { STAYS } else { STAYS.saturating_sub(since) };
                     if left.is_zero() {
@@ -460,7 +460,7 @@ impl Rosier {
         grid::Scrollbar::new(1.0, view, content, 0.0)?;
         let top = self.browser.scroll_top();
         let list = self.browser.list.clone();
-        let bar = self.shell.scrollbar_for(
+        let bar = self.shell.bars.draw(
             Bar::Library,
             move || (view, content, top),
             cx,

@@ -138,7 +138,7 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl crate::shell::Shell {
+impl crate::shell::Menus {
     /// The menu of an item, where it was right-clicked.
     fn recent_menu_el(&self, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         let (path, at) = self.recent_menu()?;
@@ -148,8 +148,8 @@ impl crate::shell::Shell {
         let menu =
             crate::ui::menu_surface().id("recent-menu").occlude().w(px(240.0)).p_1().child(forget).on_mouse_down_out(
                 cx.listener(|this, ev, _, cx| {
-                    this.shell.menu_closed_by(ev, "recent-menu");
-                    this.shell.close_recent_menu();
+                    this.shell.menus.menu_closed_by(ev, "recent-menu");
+                    this.shell.menus.close_recent_menu();
                     cx.notify();
                 }),
             );
@@ -240,7 +240,7 @@ impl crate::browser::Browser {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                            this.shell.open_recent_menu(menu.clone(), ev.position);
+                            this.shell.menus.open_recent_menu(menu.clone(), ev.position);
                             cx.notify();
                         }),
                     ),
@@ -351,7 +351,7 @@ impl Rosier {
                 .h(px(rh))
                 .child(view)
                 .children(name)
-                .children(self.shell.recent_menu_el(cx))
+                .children(self.shell.menus.recent_menu_el(cx))
                 .into_any_element(),
         )
     }

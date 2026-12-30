@@ -227,7 +227,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.shell.open_pane_menu(0, PaneMenu::Speed);
+        r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
         cx.notify();
     });
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
@@ -238,7 +238,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     let middle = point(px(x), px(top + y0 + ph / 2.0));
     h.cx.simulate_mouse_move(middle, None, Modifiers::none());
     wheel(&mut h, middle, 50.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.shell.pane_menu()), Some((0, PaneMenu::Speed)));
+    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), Some((0, PaneMenu::Speed)));
     let row = (0..40).map(|k| 4.0 + 6.0 * k as f32).find(|y| {
         let at = point(px(x), px(top + y0 + y));
         if to_board(at) {
@@ -247,12 +247,12 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
         assert!(
-            !h.read(|r| r.shell.layouts_open() && r.shell.pane_menu().is_some() && *y > 56.0),
+            !h.read(|r| r.shell.menus.layouts_open() && r.shell.menus.pane_menu().is_some() && *y > 56.0),
             "the layout over the speeds"
         );
         h.update(|r, cx| {
-            r.shell.close_layouts();
-            r.shell.open_pane_menu(0, PaneMenu::Speed);
+            r.shell.menus.close_layouts();
+            r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
             cx.notify();
         });
         press(&mut h, at, 1);
@@ -1251,7 +1251,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
 fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| {
-        r.shell.open_pane_menu(0, PaneMenu::Speed);
+        r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
         r.viewer.panes_mut()[0].set_speed(1.5);
     });
     assert_eq!(h.read(|r| r.viewer.panes()[0].speed), 1.5);

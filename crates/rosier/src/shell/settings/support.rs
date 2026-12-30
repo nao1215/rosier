@@ -111,29 +111,26 @@ fn fade_out(b: &mut Bgra) {
     }
 }
 
-impl crate::shell::Shell {
+impl Support {
     /// Lets the pictures of the page go.
-    pub(super) fn leave_support(&mut self, cx: &mut Context<Rosier>) {
-        if let Some(pictures) = self.settings_window.as_mut().and_then(|w| w.support.pictures.take()) {
+    pub(super) fn leave(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(pictures) = self.pictures.take() {
             drop_images(pictures.into(), cx);
         }
     }
-}
 
-impl crate::shell::Shell {
     /// Reads the pictures of the page in the background.
-    pub(super) fn load_support(&mut self, cx: &mut Context<Rosier>) {
-        let Some(support) = self.settings_window.as_mut().map(|w| &mut w.support) else { return };
-        if support.loading {
+    pub(super) fn load(&mut self, cx: &mut Context<Rosier>) {
+        if self.loading {
             return;
         }
-        support.loading = true;
+        self.loading = true;
         let read = async {
             let mut picture = read(PICTURE)?;
             fade_out(&mut picture);
             Some([to_render_image(picture)?, to_render_image(read(ICON)?)?])
         };
-        jobs::run(cx, read, move |this, pictures, cx| {
+        jobs::run(cx, read, move |this: &mut Rosier, pictures, cx| {
             let Some(window) = &mut this.shell.settings_window else { return };
             window.support.loading = false;
             if window.page == super::Page::Support {
@@ -144,12 +141,10 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
+impl super::SettingsWindow {
     /// The page, `width` wide.
-    pub(super) fn render_support(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
-        let Some(support) = self.shell.settings_window.as_ref().map(|w| &w.support) else {
-            return div().into_any_element();
-        };
+    pub(super) fn render_support(&self, width: f32, cx: &mut Context<Rosier>) -> AnyElement {
+        let support = &self.support;
         let [picture, maintainer] = support.pictures.clone().map_or([None, None], |p| p.map(Some));
         let height = width * PICTURE_SHAPE.1 / PICTURE_SHAPE.0;
         let rows = support_rows(support.from_store).into_iter().map(|row| {
@@ -212,7 +207,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .child(
-                self.shell.settings_scroll().child(top.child(shade)).child(
+                self.scrolls().child(top.child(shade)).child(
                     div()
                         .pt(px(18.0))
                         .px(px(PAD))
@@ -230,7 +225,7 @@ impl Rosier {
                     .absolute()
                     .top(px(18.0))
                     .right(px(20.0))
-                    .child(self.settings_close(gpui::rgb(0xffffff), cx).hover(|s| s.bg(theme::scrim_light()))),
+                    .child(super::close_button(gpui::rgb(0xffffff), cx).hover(|s| s.bg(theme::scrim_light()))),
             )
             .into_any_element()
     }

@@ -9,7 +9,8 @@ use gpui::{
     px,
 };
 
-use super::{PAD, group, link_row, name_and_about};
+use super::super::Shell;
+use super::{PAD, SettingsWindow, group, header, link_row, name_and_about};
 use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{self, LANGS, t, tf, thousands};
@@ -19,6 +20,7 @@ use crate::privacy::{Piece, policy};
 use crate::search::{SearchEvent, SearchInput};
 use crate::theme;
 use crate::ui::{icon, identified};
+use crate::ui_scrollbar::Bars;
 
 pub(super) const REPO_URL: &str = "https://github.com/nao1215/rosier";
 /// The copyright line, as in LICENSE.
@@ -104,26 +106,17 @@ impl LicenseList {
     }
 }
 
-impl crate::shell::Shell {
-    /// Opens the privacy policy over the About page.
-    fn open_policy(&mut self, cx: &mut Context<Rosier>) {
-        let Some(window) = &mut self.settings_window else { return };
-        window.policy = true;
-        window.scroll.set_offset(gpui::Point::default());
-        cx.notify();
-    }
-
+impl LicenseList {
     /// Opens the license of the `i`th library.
-    fn open_license(&mut self, i: usize, cx: &mut Context<Rosier>) {
-        let Some(licenses) = self.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
-        let Some(all) = &licenses.all else { return };
+    fn open(&mut self, i: usize, cx: &mut Context<Rosier>) {
+        let Some(all) = &self.all else { return };
         let Some(library) = all.libraries.get(i) else { return };
         let lines: Vec<SharedString> = all.lines(library).into_iter().map(Into::into).collect();
         let about = match library.version.as_str() {
             "" => library.license.clone(),
             version => format!("{version} · {}", library.license),
         };
-        licenses.text = Some(LicenseText {
+        self.text = Some(LicenseText {
             name: library.name.clone().into(),
             about: about.into(),
             list: ListState::new(lines.len(), ListAlignment::Top, px(OVERDRAW)).measure_all(),
@@ -133,17 +126,31 @@ impl crate::shell::Shell {
     }
 }
 
-impl crate::shell::Shell {
+impl Shell {
+    fn licenses_mut(&mut self) -> Option<&mut LicenseList> {
+        self.settings_window.as_mut()?.licenses.as_mut()
+    }
+}
+
+impl SettingsWindow {
+    /// Opens the privacy policy over the About page.
+    fn open_policy(&mut self, cx: &mut Context<Rosier>) {
+        self.policy = true;
+        self.scroll.set_offset(gpui::Point::default());
+        cx.notify();
+    }
+
     /// Opens the licenses over the About page. They are unpacked in the
-    /// background.
-    fn open_licenses(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        let back = base.window.focus().clone();
-        let Some(window) = self.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
+    /// background. `back` gets the keys the search box lets go of.
+    fn open_licenses(&mut self, back: gpui::FocusHandle, cx: &mut Context<Rosier>) {
+        if self.licenses.is_some() {
+            return;
+        }
         let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
         cx.subscribe(&search, |this, search, ev, cx| match ev {
             SearchEvent::Changed => {
                 let words = search.read(cx).text();
-                if let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) {
+                if let Some(licenses) = this.shell.licenses_mut() {
                     licenses.show(&words);
                     cx.notify();
                 }
@@ -152,7 +159,7 @@ impl crate::shell::Shell {
             _ => {}
         })
         .detach();
-        window.licenses = Some(LicenseList {
+        self.licenses = Some(LicenseList {
             all: None,
             search,
             lines: Rc::default(),
@@ -160,9 +167,7 @@ impl crate::shell::Shell {
             text: None,
         });
         jobs::run(cx, async { Licenses::load() }, move |this, all, cx| {
-            let Some(licenses) = this.shell.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else {
-                return;
-            };
+            let Some(licenses) = this.shell.licenses_mut() else { return };
             licenses.all = all.map(Arc::new);
             let words = licenses.search.read(cx).text();
             licenses.show(&words);
@@ -172,51 +177,8 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
-    pub(super) fn about_page(&self, cx: &mut Context<Self>) -> Div {
-        // The icon says whether a row opens the browser or the next page.
-        let row = |id, label, goes| {
-            link_row(id).child(name_and_about(label, None)).child(icon(goes, 16.0, theme::text_faint()))
-        };
-        let rows = [
-            row("about-source", t("about.source"), Icon::External)
-                .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_URL))),
-            row("about-privacy", t("about.privacy"), Icon::Chevron)
-                .on_click(cx.listener(|this, _, _, cx| this.shell.open_policy(cx))),
-            row("about-licenses", t("about.licenses"), Icon::Chevron)
-                .on_click(cx.listener(|this, _, _, cx| this.shell.open_licenses(&mut this.base, cx))),
-        ];
-        div()
-            .child(
-                div()
-                    .pb(px(18.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(16.0))
-                    .children(crate::ui::app_icon(128).map(|i| img(i).size(px(60.0)).flex_none()))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(17.0))
-                                    .line_height(px(25.0))
-                                    .child(concat!("Rosier ", env!("CARGO_PKG_VERSION"))),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .line_height(px(18.0))
-                                    .text_color(theme::text_faint())
-                                    .child(format!("{COPYRIGHT} · {}", t("about.mit"))),
-                            ),
-                    ),
-            )
-            .child(group(rows.into()))
-    }
-
-    pub(super) fn render_policy(&self, cx: &mut Context<Self>) -> AnyElement {
+impl SettingsWindow {
+    pub(super) fn render_policy(&self, bars: &Bars, cx: &mut Context<Rosier>) -> AnyElement {
         let pieces = policy(LANGS[i18n::current()].0).into_iter().map(|piece| match piece {
             Piece::Heading(text) => div().pt(px(10.0)).font_weight(gpui::FontWeight::MEDIUM).child(text),
             Piece::Text(text) => div().text_color(theme::text_dim()).child(text),
@@ -233,23 +195,22 @@ impl Rosier {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.settings_header(t("about.privacy").into(), Some("policy-back"), cx))
-            .child(self.shell.settings_scrolled(body, cx))
+            .child(header(t("about.privacy").into(), Some("policy-back"), None, cx))
+            .child(self.scrolled(body, bars, cx))
             .into_any_element()
     }
+}
 
-    pub(super) fn render_licenses(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(licenses) = self.shell.settings_window.as_ref().and_then(|w| w.licenses.as_ref()) else {
-            return div().into_any_element();
-        };
+impl LicenseList {
+    pub(super) fn render(&self, bars: &Bars, cx: &mut Context<Rosier>) -> AnyElement {
         let page = div().size_full().flex().flex_col();
-        if let Some(text) = &licenses.text {
+        if let Some(text) = &self.text {
             let lines = text.lines.clone();
             let body = list(text.list.clone(), move |k, _, _| {
                 div().px(px(14.0)).min_h(px(20.0)).child(lines.get(k).cloned().unwrap_or_default()).into_any_element()
             });
             return page
-                .child(self.settings_header(text.name.clone(), Some("license-back"), cx).pb(px(6.0)))
+                .child(header(text.name.clone(), Some("license-back"), None, cx).pb(px(6.0)))
                 .child(
                     div().px(px(PAD)).pb(px(10.0)).text_xs().text_color(theme::text_faint()).child(text.about.clone()),
                 )
@@ -269,13 +230,13 @@ impl Rosier {
                         .text_color(theme::text_dim())
                         .relative()
                         .child(body.size_full())
-                        .child(self.shell.list_scrollbar(&text.list, cx).top(px(6.0)).bottom(px(6.0)).right(px(1.0))),
+                        .child(bars.beside_list(&text.list, cx).top(px(6.0)).bottom(px(6.0)).right(px(1.0))),
                 )
                 .into_any_element();
         }
-        let (all, lines) = (licenses.all.clone(), licenses.lines.clone());
+        let (all, lines) = (self.all.clone(), self.lines.clone());
         let view = cx.entity().downgrade();
-        let body = list(licenses.list.clone(), move |k, _, _| {
+        let body = list(self.list.clone(), move |k, _, _| {
             let line = lines.get(k).cloned().unwrap_or(Line::Nothing);
             let library = |i: usize| all.as_ref().and_then(|all| all.libraries.get(i));
             let line = match line {
@@ -320,7 +281,11 @@ impl Rosier {
                         .child(faint(library.license.clone()).max_w(gpui::relative(0.45)).truncate())
                         .child(icon(Icon::Chevron, 14.0, theme::text_faint()))
                         .on_click(move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| this.shell.open_license(i, cx));
+                            let _ = view.update(cx, |this, cx| {
+                                if let Some(licenses) = this.shell.licenses_mut() {
+                                    licenses.open(i, cx);
+                                }
+                            });
                         })
                         .into_any_element()
                 }
@@ -330,8 +295,8 @@ impl Rosier {
             };
             div().px(px(PAD)).child(line).into_any_element()
         });
-        page.child(self.settings_header(t("about.licenses").into(), Some("licenses-back"), cx))
-            .child(div().px(px(PAD)).pb(px(4.0)).child(licenses.search.clone()))
+        page.child(header(t("about.licenses").into(), Some("licenses-back"), None, cx))
+            .child(div().px(px(PAD)).pb(px(4.0)).child(self.search.clone()))
             .child(
                 div()
                     .relative()
@@ -339,10 +304,58 @@ impl Rosier {
                     .min_h_0()
                     .pb(px(PAD))
                     .child(body.size_full())
-                    .child(self.shell.list_scrollbar(&licenses.list, cx).top_0().bottom(px(PAD)).right(px(5.0))),
+                    .child(bars.beside_list(&self.list, cx).top_0().bottom(px(PAD)).right(px(5.0))),
             )
             .into_any_element()
     }
+}
+
+pub(super) fn about_page(cx: &mut Context<Rosier>) -> Div {
+    // The icon says whether a row opens the browser or the next page.
+    let row =
+        |id, label, goes| link_row(id).child(name_and_about(label, None)).child(icon(goes, 16.0, theme::text_faint()));
+    let rows = [
+        row("about-source", t("about.source"), Icon::External)
+            .on_click(cx.listener(|_, _, _, cx| cx.open_url(REPO_URL))),
+        row("about-privacy", t("about.privacy"), Icon::Chevron).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(settings) = &mut this.shell.settings_window {
+                settings.open_policy(cx);
+            }
+        })),
+        row("about-licenses", t("about.licenses"), Icon::Chevron).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(settings) = &mut this.shell.settings_window {
+                settings.open_licenses(this.base.window.focus().clone(), cx);
+            }
+        })),
+    ];
+    div()
+        .child(
+            div()
+                .pb(px(18.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(16.0))
+                .children(crate::ui::app_icon(128).map(|i| img(i).size(px(60.0)).flex_none()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(17.0))
+                                .line_height(px(25.0))
+                                .child(concat!("Rosier ", env!("CARGO_PKG_VERSION"))),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .line_height(px(18.0))
+                                .text_color(theme::text_faint())
+                                .child(format!("{COPYRIGHT} · {}", t("about.mit"))),
+                        ),
+                ),
+        )
+        .child(group(rows.into()))
 }
 
 fn faint(text: String) -> Div {

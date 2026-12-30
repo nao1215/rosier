@@ -11,7 +11,7 @@ fn drawn(name: &str) -> bool {
 }
 
 fn locked(h: &mut Harness) -> bool {
-    h.read(|r| r.shell.is_locked())
+    h.read(|r| r.shell.lock.is_locked())
 }
 
 fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
@@ -21,7 +21,7 @@ fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
 
 fn with_password(h: &mut Harness, password: &str) {
     let password = Password::new(password).unwrap();
-    h.update(|r, _| r.shell.set_password(&mut r.base, Some(password)).unwrap());
+    h.update(|r, _| r.shell.lock.set_password(r.base.saver.db_path(), Some(password)).unwrap());
 }
 
 /// Types `text` a key at a time.
@@ -130,19 +130,19 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     let room = (text.left() - px(11.0) - panel.left(), panel.right() - px(5.0) - arrow.right());
     assert_eq!(room.0, room.1);
     // It shakes at nothing given, and at the wrong one.
-    let shaken = |r: &Rosier, cx: &gpui::App| r.shell.lock()?.ask.as_ref().map(|a| a.input.read(cx).refused);
+    let shaken = |r: &Rosier, cx: &gpui::App| r.shell.lock.screen()?.ask.as_ref().map(|a| a.input.read(cx).refused);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(0));
     h.keys("enter");
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(1));
     type_in(&mut h, "fox-2");
     h.keys("enter");
-    waits_for(&mut h, "wrong", |r| r.shell.lock().unwrap().ask.as_ref().unwrap().wrong);
+    waits_for(&mut h, "wrong", |r| r.shell.lock.screen().unwrap().ask.as_ref().unwrap().wrong);
     assert_eq!(h.read(|r| crate::lock::read(r.base.saver.db_path()).unwrap().wait(0)), 0);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(2));
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
     h.keys("enter");
-    waits_for(&mut h, "unlocked", |r| !r.shell.is_locked());
+    waits_for(&mut h, "unlocked", |r| !r.shell.lock.is_locked());
     assert!(drawn("side-settings"));
     h.keys("?");
     assert!(h.read(|r| r.shell.help_open()), "the keys are the window's again");
@@ -157,7 +157,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     h.keys("space");
     type_in(&mut h, "fox-1");
     h.click("lock-go");
-    waits_for(&mut h, "unlocked", |r| !r.shell.is_locked());
+    waits_for(&mut h, "unlocked", |r| !r.shell.lock.is_locked());
 }
 
 #[gpui::test]
@@ -170,17 +170,17 @@ fn after_five_wrong_ones_the_right_one_waits_too(cx: &mut TestAppContext) {
         type_in(&mut h, "9999");
         h.keys("enter");
         waits_for(&mut h, "looked at", |r| {
-            let ask = r.shell.lock().unwrap().ask.as_ref().unwrap();
+            let ask = r.shell.lock.screen().unwrap().ask.as_ref().unwrap();
             ask.wrong
         });
-        assert_eq!(h.read(|r| r.shell.lock_wait() > 0), k == 5, "{k}");
+        assert_eq!(h.read(|r| r.shell.lock.wait() > 0), k == 5, "{k}");
     }
     type_in(&mut h, "1234");
     h.keys("enter");
     assert!(locked(&mut h));
     // Starting again does not get around it.
     let mut h = h.restart(cx);
-    assert!(locked(&mut h) && h.read(|r| r.shell.lock_wait() > 0));
+    assert!(locked(&mut h) && h.read(|r| r.shell.lock.wait() > 0));
 }
 
 /// With a password a start is locked before anything shows, also one with a
@@ -199,7 +199,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
     h2.keys("q");
     type_in(&mut h2, "1234");
     h2.keys("enter");
-    waits_for(&mut h2, "unlocked", |r| !r.shell.is_locked());
+    waits_for(&mut h2, "unlocked", |r| !r.shell.lock.is_locked());
     h2.update(|r, _| std::fs::remove_file(crate::lock::file(r.base.saver.db_path())).unwrap());
     let mut h3 = h2.restart(cx);
     assert!(!locked(&mut h3));
@@ -214,7 +214,8 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     let is = |h: &mut Harness, p: &str| {
         let p = p.to_string();
         h.read(move |r| {
-            r.shell.password().is_some_and(|q| q.is(&p)) && crate::lock::read(r.base.saver.db_path()).unwrap().is(&p)
+            r.shell.lock.password().is_some_and(|q| q.is(&p))
+                && crate::lock::read(r.base.saver.db_path()).unwrap().is(&p)
         })
     };
     assert!(!drawn("lock-change"));
@@ -225,14 +226,14 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     h.keys("enter");
     type_in(&mut h, "abc");
     h.keys("enter");
-    assert!(drawn("password-dialog") && h.read(|r| !r.shell.has_password()));
+    assert!(drawn("password-dialog") && h.read(|r| !r.shell.lock.has_password()));
     // The two differ.
     type_in(&mut h, "d");
     h.keys("enter enter");
-    assert!(drawn("password-dialog") && h.read(|r| !r.shell.has_password()));
+    assert!(drawn("password-dialog") && h.read(|r| !r.shell.lock.has_password()));
     type_in(&mut h, "d");
     h.click("password-ok");
-    waits_for(&mut h, "set", |r| r.shell.has_password());
+    waits_for(&mut h, "set", |r| r.shell.lock.has_password());
     assert!(is(&mut h, "abcd") && !drawn("password-dialog") && drawn("lock-change"));
 
     // Another, with the one in use first.
@@ -243,22 +244,22 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     h.keys("tab");
     type_in(&mut h, "Fox!2");
     h.keys("enter");
-    waits_for(&mut h, "asked", |r| r.shell.password().is_some_and(|p| p.wait(u64::MAX) == 0 && !p.is("Fox!2")));
+    waits_for(&mut h, "asked", |r| r.shell.lock.password().is_some_and(|p| p.wait(u64::MAX) == 0 && !p.is("Fox!2")));
     assert!(drawn("password-dialog") && is(&mut h, "abcd"));
     type_in(&mut h, "abcd");
     h.click("password-ok");
-    waits_for(&mut h, "changed", |r| r.shell.password().is_some_and(|p| p.is("Fox!2")));
+    waits_for(&mut h, "changed", |r| r.shell.lock.password().is_some_and(|p| p.is("Fox!2")));
     assert!(is(&mut h, "Fox!2"));
 
     // Off. Esc leaves it on.
     h.click("lock-password");
     assert!(drawn("password-0") && !drawn("password-1"));
     h.keys("escape");
-    assert!(!drawn("password-dialog") && drawn("settings-window") && h.read(|r| r.shell.has_password()));
+    assert!(!drawn("password-dialog") && drawn("settings-window") && h.read(|r| r.shell.lock.has_password()));
     h.click("lock-password");
     type_in(&mut h, "Fox!2");
     h.keys("enter");
-    waits_for(&mut h, "off", |r| !r.shell.has_password());
+    waits_for(&mut h, "off", |r| !r.shell.lock.has_password());
     assert!(h.read(|r| !crate::lock::file(r.base.saver.db_path()).exists()));
     h.keys("escape");
     assert!(!drawn("settings-window"));
@@ -338,7 +339,7 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.viewer.pip().is_none()));
     h.keys("q");
-    waits_for(&mut h, "it is back", |r| r.viewer.pip().is_some() && !r.shell.is_locked());
+    waits_for(&mut h, "it is back", |r| r.viewer.pip().is_some() && !r.shell.lock.is_locked());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
@@ -351,13 +352,14 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     h.click("lock-password");
     type_in(&mut h, "1234");
     h.update(|r, cx| {
-        r.change_password(cx);
-        r.shell.close_password_dialog(cx);
-        r.shell.open_password_dialog(crate::shell::settings::Change::Another, cx);
+        let (settings, base) = (r.shell.settings_mut().unwrap(), &mut r.base);
+        settings.lock.dialog.as_mut().unwrap().go(base.saver.db_path(), cx);
+        settings.lock.close_dialog(&mut base.window, cx);
+        settings.lock.open_dialog(crate::shell::settings::Change::Another, cx);
     });
     h.settle();
     h.settle();
-    assert!(h.read(|r| r.shell.has_password()), "it is still on");
+    assert!(h.read(|r| r.shell.lock.has_password()), "it is still on");
     assert!(drawn("password-2"), "and the other dialog is open");
 }
 
@@ -371,7 +373,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     let mine = from.clone();
     let shown = |h: &mut Harness| {
         h.keys("q");
-        let size = h.read(|r| r.shell.lock().unwrap().picture_size());
+        let size = h.read(|r| r.shell.lock.screen().unwrap().picture_size());
         h.keys("q");
         size
     };
@@ -381,11 +383,11 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     waits_for(&mut h, "read", ready);
     assert_eq!(h.read(|r| r.shell.settings().unwrap().lock.previews.len()), 5);
     assert!(!drawn("lock-screen-own"));
-    h.update(|r, cx| r.shell.lock_picture_picked(from, cx));
+    h.update(|r, cx| r.shell.lock.take_picture(from, cx));
     let previews = |r: &Rosier| r.shell.settings().unwrap().lock.previews.len();
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     assert!(drawn("lock-screen-own"));
-    h.update(|r, cx| r.shell.lock_picture_picked("/no/such.png".into(), cx));
+    h.update(|r, cx| r.shell.lock.take_picture("/no/such.png".into(), cx));
     waits_for(&mut h, "not taken", |r| r.shell.settings().unwrap().lock.bad_picture);
     waits_for(&mut h, "the one before stays", |r| previews(r) == 6);
     assert_eq!(shown(&mut h), Some((72, 48)));
@@ -403,17 +405,17 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     // Deleted on the disk, it goes the next time the window is locked.
     let gone = mine.with_file_name("gone.jpg");
     std::fs::copy(&mine, &gone).unwrap();
-    h.update(|r, cx| r.shell.lock_picture_picked(gone.clone(), cx));
+    h.update(|r, cx| r.shell.lock.take_picture(gone.clone(), cx));
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     std::fs::remove_file(&gone).unwrap();
     h.keys("q");
     waits_for(&mut h, "gone", |r| !crate::lock::picture_file(r.base.saver.db_path()).exists());
-    assert_eq!(h.read(|r| r.shell.lock().unwrap().picture_size()), OURS);
+    assert_eq!(h.read(|r| r.shell.lock.screen().unwrap().picture_size()), OURS);
     h.keys("q");
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
     let from = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
-    h.update(|r, cx| r.shell.lock_picture_picked(from, cx));
+    h.update(|r, cx| r.shell.lock.take_picture(from, cx));
     h.click("lock-screen-dunes");
     h.settle();
     assert!(h.read(|r| !r.base.settings.own_background));
@@ -559,9 +561,9 @@ fn a_password_set_in_another_window_is_known(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     with_password(&mut h, "fox4321");
     // As this window was before the other set it.
-    h.update(|r, _| r.shell.keep_password(None));
+    h.update(|r, _| r.shell.lock.keep_password(None));
     open_privacy(&mut h);
-    assert!(h.read(|r| r.shell.has_password()));
+    assert!(h.read(|r| r.shell.lock.has_password()));
 }
 
 /// As if nobody had used rosier for `minutes`.

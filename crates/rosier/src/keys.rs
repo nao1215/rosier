@@ -114,7 +114,7 @@ impl Rosier {
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ev = &KeyDownEvent { is_held: self.base.input.repeats_now(), ..ev.clone() };
-        if self.shell.is_locked() {
+        if self.shell.lock.is_locked() {
             return self.locked_key(ev, window, cx);
         }
         let press = press_of(ev);
@@ -210,7 +210,9 @@ impl Rosier {
         }
         match asked {
             Some(Command::Fullscreen) => self.run(Command::Fullscreen, window, cx),
-            Some(Command::Close) if window.is_fullscreen() && over == Over::Nothing && !self.shell.layouts_open() => {
+            Some(Command::Close)
+                if window.is_fullscreen() && over == Over::Nothing && !self.shell.menus.layouts_open() =>
+            {
                 self.run(Command::Fullscreen, window, cx);
             }
             Some(Command::Help) => self.run(Command::Help, window, cx),
@@ -227,7 +229,7 @@ impl Rosier {
             _ if over == Over::Folder => self.folder_menu_key(press.key, cx),
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
             // The fit menu shows the keys of some of its rows.
-            _ if over == Over::Menu && !(self.shell.fit_menu_open() && command::is_in_fit_menu(press)) => {}
+            _ if over == Over::Menu && !(self.shell.menus.fit_menu_open() && command::is_in_fit_menu(press)) => {}
             Some(Command::Settings) => self.run(Command::Settings, window, cx),
             _ => return false,
         }

@@ -699,7 +699,7 @@ impl Rosier {
             for k in near {
                 let next = this.update(cx, |this, cx| {
                     let book = this.viewer.panes.get(ix)?.book.as_ref()?;
-                    if !this.shell.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
+                    if !this.shell.menus.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;
@@ -794,7 +794,9 @@ impl Rosier {
                 p.close_book();
                 p.read_as(None);
                 // Its menus were of the book before.
-                self.shell.close_pane_menu_if(|k, menu| k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
+                self.shell
+                    .menus
+                    .close_pane_menu_if(|k, menu| k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
                 return false;
             };
             let says = book.says().clone();

@@ -326,7 +326,7 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
         r.set_split(4, cx);
-        r.shell.open_pane_menu(3, PaneMenu::Fit);
+        r.shell.menus.open_pane_menu(3, PaneMenu::Fit);
         r.viewer.controls_mut().stars = Some(3);
         r.viewer.controls_mut().volume = Some(3);
         r.viewer.set_picking_for(Some(3));
@@ -334,7 +334,7 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
         r.set_split(1, cx);
         assert!(
             [
-                r.shell.pane_menu().map(|m| m.0),
+                r.shell.menus.pane_menu().map(|m| m.0),
                 r.viewer.controls().stars,
                 r.viewer.controls().volume,
                 r.viewer.picking_for(),

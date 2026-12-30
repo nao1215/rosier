@@ -121,13 +121,13 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("help", r.shell.help_open().to_string());
         put("settings", r.shell.settings_open().to_string());
         put("remove dialog", r.shell.asks_to_remove().to_string());
-        put("folder menu", format!("{:?}", r.shell.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
-        put("filter menu", r.shell.filter_menu().is_some().to_string());
+        put("folder menu", format!("{:?}", r.shell.menus.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
+        put("filter menu", r.shell.menus.filter_menu().is_some().to_string());
         put("tags", format!("{} {}", r.browser.tagging().open.is_some(), r.browser.tagging().menu.is_some()));
-        put("pane menu", format!("{:?}", r.shell.pane_menu()));
-        put("layout menu", r.shell.layouts_open().to_string());
-        put("more menu", r.shell.more_open().to_string());
-        put("locked", r.shell.is_locked().to_string());
+        put("pane menu", format!("{:?}", r.shell.menus.pane_menu()));
+        put("layout menu", r.shell.menus.layouts_open().to_string());
+        put("more menu", r.shell.menus.more_open().to_string());
+        put("locked", r.shell.lock.is_locked().to_string());
         put("private", r.base.saver.private().to_string());
         put("info", format!("{} clipping {}", r.viewer.show_info(), r.viewer.show_clipping()));
         put("in sync", format!("{} settings {}", r.viewer.sync_view(), r.viewer.sync_settings()));
@@ -327,12 +327,12 @@ under! {
         let dir = r.base.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
-    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::shell::Filter::Kind);
+    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.menus.open_filter_menu(crate::shell::Filter::Kind);
     keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
     keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.shell.open_pane_menu(0, PaneMenu::Fit);
-    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.shell.open_pane_menu(0, PaneMenu::Book);
-    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.open_layouts();
+    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
+    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Book);
+    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.menus.open_layouts();
     keys_under_the_lock, "picture-lock", viewer_open, |r, cx| r.lock(cx);
 }

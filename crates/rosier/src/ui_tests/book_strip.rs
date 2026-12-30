@@ -332,14 +332,14 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     h.cx.simulate_click(at("contents-button"), Modifiers::none());
     h.settle();
     assert_eq!(
-        h.read(|r| (r.shell.pane_menu(), r.viewer.chapter_shown(&r.base.lib, 0))),
+        h.read(|r| (r.shell.menus.pane_menu(), r.viewer.chapter_shown(&r.base.lib, 0))),
         (Some((0, PaneMenu::Contents)), Some(0))
     );
     assert!(h.wait_for(|r| r.viewer.bookmark_thumb(&r.base.lib, 0, 8)).is_some(), "the pages' pictures");
     h.cx.simulate_click(at("chapter-1"), Modifiers::none());
     h.settle();
     assert_eq!(
-        h.read(|r| (r.viewer.panes()[0].page, r.shell.pane_menu(), r.viewer.chapter_shown(&r.base.lib, 0))),
+        h.read(|r| (r.viewer.panes()[0].page, r.shell.menus.pane_menu(), r.viewer.chapter_shown(&r.base.lib, 0))),
         (2, None, Some(1))
     );
     // Between two chapters it is the one before.
@@ -380,11 +380,11 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
         h.cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
         h.cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
         h.settle();
-        assert_eq!(h.read(|r| (r.shell.pane_menu(), r.viewer.menu_page().0)), (Some((0, PaneMenu::Page)), k));
+        assert_eq!(h.read(|r| (r.shell.menus.pane_menu(), r.viewer.menu_page().0)), (Some((0, PaneMenu::Page)), k));
         let row = drawn_bounds("page-skip").expect("the menu is drawn").center();
         h.cx.simulate_click(row, Modifiers::none());
         h.settle();
-        assert_eq!(h.read(|r| r.shell.pane_menu()), None);
+        assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
     };
     let turned = |h: &mut Harness| {
         h.keys("home");
@@ -543,7 +543,7 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     let with_menu = |h: &mut Harness| {
         show_bars(h);
         h.update(|r, cx| {
-            r.shell.open_pane_menu(0, PaneMenu::Page);
+            r.shell.menus.open_pane_menu(0, PaneMenu::Page);
             cx.notify();
         });
         h.settle();
@@ -551,14 +551,14 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     };
     with_menu(&mut h);
     open(&mut h, nr(b.row()));
-    assert_eq!(h.read(|r| r.shell.pane_menu()), None);
+    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
     with_menu(&mut h);
     h.update(|r, cx| {
         r.base.settings.filmstrip = false;
         cx.notify();
     });
     h.settle();
-    assert!(h.read(|r| r.shell.pane_menu().is_none() && !r.menu_open()));
+    assert!(h.read(|r| r.shell.menus.pane_menu().is_none() && !r.menu_open()));
 }
 
 /// The page before the last is skipped in private mode, in a comic opened before

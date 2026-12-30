@@ -517,7 +517,7 @@ impl crate::shell::Shell {
     fn tiles_move(&self, base: &Base) -> bool {
         base.screen == Screen::Browse
             && base.window.visible()
-            && !self.is_locked()
+            && !self.lock.is_locked()
             && !self.dialog_open()
             && (base.moves_by_itself(Kind::Video) || base.moves_by_itself(Kind::Book))
     }

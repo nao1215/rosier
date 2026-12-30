@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::bar_toggle;
-use super::slider::SliderStyle;
+use super::slider::{SliderStyle, slider_along};
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::pane::MAX_VOLUME;
@@ -49,7 +49,7 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Not under an open menu of the bar, which would cover it.
-                let menu = this.shell.pane_menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
+                let menu = this.shell.menus.pane_menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
                 if *hovered && !menu && this.viewer.controls.volume != Some(ix) {
                     this.viewer.controls.volume = Some(ix);
                     cx.notify();
@@ -101,7 +101,7 @@ impl Rosier {
             .flex()
             .justify_center()
             .on_scroll(cx.listener(move |this, ev, _, cx| this.viewer.wheel_volume(&mut this.base, ix, ev, cx)))
-            .child(self.slider_along(
+            .child(slider_along(
                 Slider::Volume(ix),
                 self.viewer.panes[ix].volume / MAX_VOLUME,
                 0.0,

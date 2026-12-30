@@ -40,7 +40,7 @@ impl FolderMenu {
     }
 }
 
-impl super::Shell {
+impl super::Menus {
     /// The menu of a sidebar folder, while it is open.
     pub(crate) fn folder_menu(&self) -> Option<&FolderMenu> {
         self.folder_menu.as_ref()
@@ -49,9 +49,6 @@ impl super::Shell {
     pub(crate) fn close_folder_menu(&mut self) {
         self.folder_menu = None;
     }
-}
-
-impl crate::shell::Shell {
     /// Shows the colors beside "Color ▸" when the pointer went onto it (`on`),
     /// and closes them when it went onto "Open in".
     pub(crate) fn hover_folder_menu_color(&mut self, on: bool, cx: &mut Context<Rosier>) {
@@ -76,7 +73,7 @@ impl Rosier {
     /// Opens the menu of the folder `dir` where a right-click asked for it.
     pub(crate) fn open_folder_menu(&mut self, dir: PathBuf, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.close_menus();
-        self.shell.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
+        self.shell.menus.folder_menu = Some(FolderMenu { dir, at: Some(at), top: true, colors: false, cursor: None });
         cx.notify();
     }
 
@@ -84,7 +81,7 @@ impl Rosier {
     /// start on the first color.
     pub(crate) fn open_color_menu(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.close_menus();
-        self.shell.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
+        self.shell.menus.folder_menu = Some(FolderMenu { dir, at: None, top: false, colors: true, cursor: Some(0) });
         cx.notify();
     }
 
@@ -93,7 +90,7 @@ impl Rosier {
     /// Up and Down move through the rows shown last, and Enter picks the one
     /// they are on. Right goes into the colors and Left back out of them.
     pub(crate) fn folder_menu_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(menu) = &mut self.shell.folder_menu else { return };
+        let Some(menu) = &mut self.shell.menus.folder_menu else { return };
         let last = if menu.colors { FolderMenu::REMOVE_ALL } else { FolderMenu::COLOR };
         match (key, menu.cursor) {
             ("down", at) => menu.cursor = Some(at.map_or(0, |row| (row + 1).min(last))),
@@ -106,7 +103,7 @@ impl Rosier {
                 menu.colors = false;
                 menu.cursor = Some(FolderMenu::COLOR);
             }
-            ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.shell.open_folder_in_file_manager(cx),
+            ("enter", Some(FolderMenu::OPEN)) if !menu.colors => self.shell.menus.open_folder_in_file_manager(cx),
             ("enter", Some(row)) => self.pick_color_menu_row(row, cx),
             _ => return,
         }
@@ -116,7 +113,7 @@ impl Rosier {
     /// Closes the folder menu and does to its folder what the color row
     /// `row` says.
     pub(crate) fn pick_color_menu_row(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(menu) = self.shell.folder_menu.take() else { return };
+        let Some(menu) = self.shell.menus.folder_menu.take() else { return };
         let change = FolderMenu::picked(row);
         self.browser.change_folder_colors(&mut self.base, menu.dir, change, cx);
         cx.notify();

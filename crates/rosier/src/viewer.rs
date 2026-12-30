@@ -36,6 +36,7 @@ pub(crate) mod ui;
 mod work;
 mod zoom;
 
+pub(crate) use asked::Look;
 #[cfg(test)]
 pub(crate) use clock::video_moved;
 pub(crate) use controls::Slider;
