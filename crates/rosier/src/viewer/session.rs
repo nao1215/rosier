@@ -4,9 +4,9 @@ use gpui::Context;
 
 use crate::app::{Base, Rosier, Screen};
 use crate::entries::EntryIx;
-use crate::library::Scope;
+use crate::library::{ListOf, Scope};
 use crate::pane::PaneSource;
-use crate::session::{PaneState, Session};
+use crate::session::{KeptList, PaneState, Session};
 
 impl super::Viewer {
     /// Has the videos note no place until they moved on from where they are, if `on`.
@@ -18,6 +18,11 @@ impl super::Viewer {
                 p.noted_mut().quiet(None);
             }
         }
+    }
+
+    /// Forgets which files the panes came back on, once every folder was read again.
+    pub(crate) fn is_as_on_disk(&mut self) {
+        self.came_back_on.clear();
     }
 
     /// Notes that no pane of the last session comes back, as files given open in their place.
@@ -43,7 +48,19 @@ impl crate::viewer::Viewer {
                 {
                     return None;
                 }
-                Some(PaneState { source: p.source.clone()?, file, listed: p.listed, preferences: p.preferences() })
+                // Nor the list of a folder that only private mode knows of.
+                let known = |list: &&ListOf| match &list.scope {
+                    Scope::Folder(d) => !base.ingest.in_private_source(&base.lib, d),
+                    _ => true,
+                };
+                let list = p.list().filter(known).map(KeptList::from_list);
+                Some(PaneState {
+                    source: p.source.clone()?,
+                    file,
+                    listed: p.listed,
+                    list,
+                    preferences: p.preferences(),
+                })
             })
             .collect()
     }
@@ -128,13 +145,21 @@ impl Rosier {
                     place(items, i).or_else(jpeg).or_else(|| place(items, self.browser.tile_of(i)))
                 })
             };
-            let opened = self.browser.files_listed();
-            // The favorites, with the library on something else since, are their own
-            // list again.
-            let of_it = (state.source == PaneSource::Favorites) == (*self.browser.scope() == Scope::Favorites);
-            let listed = state.listed && of_it && at(&opened).is_some();
+            // Its own list, whatever the library shows. A session of an older version has the
+            // library's, but for the favorites with something else there.
+            let shown = self.browser.list_shown();
+            let of_it = (state.source == PaneSource::Favorites) == (shown.scope == Scope::Favorites);
+            let prompts = self.base.settings.search_prompts;
+            let list = state.list.map(|list| list.into_list(prompts)).or_else(|| of_it.then_some(shown));
+            let list = list.filter(|_| state.listed).map(|list| {
+                let files = self.browser.files_of_list(&self.base.lib, &self.base.settings, &list);
+                (list, files)
+            });
+            let list = list.filter(|(_, files)| at(files).is_some());
             let mut source = state.source;
-            let mut items = if listed { opened } else { self.base.lib.items_for(&source) };
+            let (list, files) = list.unzip();
+            let listed = files.is_some();
+            let mut items = files.unwrap_or_else(|| self.base.lib.items_for(&source));
             // Without that list, a file it reached in another folder than the
             // one it began in is in its own folder.
             if !listed
@@ -152,17 +177,14 @@ impl Rosier {
             }
             let pos = at(&items).unwrap_or(0);
             let pane = &mut self.viewer.panes[ix];
-            let (kind, orientation) = (self.browser.kind(), self.browser.orientation());
-            pane.open_again(
-                source,
-                items,
-                pos,
-                listed.then(|| crate::library::Only { kind, orientation, ..Default::default() }),
-            );
+            pane.open_again(source, items, pos, list);
             pane.restore_preferences(state.preferences);
             // What was playing comes back paused: a video starting by itself
             // on launch is a surprise.
             pane.open_paused(true);
+            if let Some(file) = state.file {
+                self.viewer.came_back_on.insert(self.viewer.panes[ix].place, file);
+            }
         }
         if s.in_player && still_there && self.viewer.panes.iter().any(|p| p.source.is_some()) {
             self.base.screen = Screen::Split;

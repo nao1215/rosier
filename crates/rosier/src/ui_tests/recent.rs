@@ -352,3 +352,40 @@ fn no_row_without_room_or_history(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h._dir.0.join("data/rosier.db")).unwrap();
     assert!(crate::db::recent(&conn).unwrap().is_empty());
 }
+
+/// The item the keys are on is in sight as the pane gets narrower.
+#[gpui::test]
+fn the_chosen_item_stays_in_sight_in_a_narrower_pane(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-narrow");
+    h.cx.simulate_resize(gpui::size(px(2400.0), px(800.0)));
+    h.settle();
+    h.keys("end");
+    let last = h.read(|r| r.viewer.recent().as_ref().unwrap().chosen).unwrap();
+    assert_eq!(h.read(|r| r.viewer.recent().as_ref().unwrap().scroll), 0.0, "all of them have room");
+    h.cx.simulate_resize(gpui::size(px(700.0), px(800.0)));
+    h.settle();
+    let (scroll, wanted) = h.read(|r| {
+        let row = r.viewer.recent();
+        let row = row.as_ref().unwrap();
+        (row.scroll, row.track.showing(last, row.scroll))
+    });
+    assert!(scroll > 0.0 && scroll == wanted, "{scroll} for {wanted}");
+}
+
+/// The pages of a comic flip again under a pointer that moves on, once a new file came.
+#[gpui::test]
+fn the_pages_flip_again_after_a_new_file(cx: &mut TestAppContext) {
+    let mut h = opened_all(cx, "recent-again");
+    hover(&mut h, item(0));
+    h.cx.executor().advance_clock(Duration::from_millis(600));
+    assert!(h.wait_for(|r| r.browser.pointed().play.is_some().then_some(())).is_some());
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    picture(&src.join("f1/new.png"), 32, 32, 9);
+    h.update(|r, cx| r.base.rescan(cx));
+    assert!(h.wait_for(|r| r.base.lib.find(&src.join("f1/new.png"))).is_some());
+    h.settle();
+    let at = item(0);
+    hover(&mut h, gpui::point(at.x + px(3.0), at.y));
+    h.cx.executor().advance_clock(Duration::from_millis(600));
+    assert!(h.wait_for(|r| r.browser.pointed().play.is_some().then_some(())).is_some());
+}

@@ -468,6 +468,9 @@ impl Rosier {
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
         self.base.screen = self.library_screen();
+        if self.viewer.has_pip() {
+            self.aim_pip_at_waiting(cx);
+        }
         self.viewer.leave_bar();
         cx.notify();
     }

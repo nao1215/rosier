@@ -461,17 +461,22 @@ impl crate::viewer::Viewer {
                 let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                 let Some(k) = at else { return };
-                if this.viewer.panes[ix].pos != k {
-                    // A jump by the user, like a key: shown at once, no fade.
-                    this.viewer.panes[ix].jump(k);
-                    this.load_current(ix, cx);
-                    this.note_opened(ix);
-                }
+                this.pick_in_strip(ix, k, cx);
             }))
     }
 }
 
 impl Rosier {
+    /// Shows the `k`th file of pane `ix`'s list, which was clicked in its filmstrip.
+    pub(crate) fn pick_in_strip(&mut self, ix: usize, k: usize, cx: &mut Context<Self>) {
+        if self.viewer.panes[ix].pos != k {
+            // A jump by the user, like a key: shown at once, no fade.
+            self.viewer.panes[ix].jump_by_hand(k);
+            self.load_current(ix, cx);
+            self.note_opened(ix);
+        }
+    }
+
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
     /// wide starting at window x `origin_x`.
     ///

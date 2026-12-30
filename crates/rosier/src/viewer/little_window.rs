@@ -61,6 +61,17 @@ impl Rosier {
             return;
         }
         self.viewer.open_pip(None, cx);
+        // Nothing opens with nothing to show, and the pane that waits goes on waiting.
+        if self.viewer.pip_opening {
+            self.aim_pip_at_waiting(cx);
+        }
+    }
+
+    /// The empty pane that waits for a picture is the one picture in picture points at.
+    pub(crate) fn aim_pip_at_waiting(&mut self, cx: &mut Context<Self>) {
+        if let Some(ix) = self.viewer.picking_for() {
+            self.aim_pip(ix, cx);
+        }
     }
 
     /// Has the next picture chosen open in pane `ix`, shown by picture in

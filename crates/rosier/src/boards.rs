@@ -76,6 +76,8 @@ pub(crate) struct Picture {
     read: u64,
     /// How many pages the book has.
     pages: usize,
+    /// Whether the book says that it is read right to left.
+    rtl: Option<bool>,
     /// The turn of the image. The item may be turned on since, and the image follows.
     pub(crate) turn: u8,
 }
@@ -91,6 +93,7 @@ impl Picture {
             seen: None,
             read: 0,
             pages: 0,
+            rtl: None,
             turn: 0,
         }
     }
@@ -112,6 +115,8 @@ const TINY: usize = 12;
 pub(crate) struct Draft {
     /// None is a new one.
     pub id: Option<u64>,
+    /// The picture a new one was begun on, if one was picked.
+    pub on: Option<u64>,
     pub at: crate::board::Rect,
     pub color: u8,
     pub text: String,
@@ -758,13 +763,13 @@ impl Rosier {
     /// Puts the note that is being written on the board. All that takes the board or its
     /// window away does it first, so that no text is lost.
     pub(crate) fn keep_draft(&mut self, cx: &mut Context<Self>) {
-        let Some(Draft { id, at: (x, y, w, h), color, text, tall }) = self.boards.draft.take() else { return };
+        let Some(Draft { id, on, at: (x, y, w, h), color, text, tall }) = self.boards.draft.take() else { return };
         self.on_board(
             |b| match id {
                 Some(id) => b.board.set_note(id, &text, tall),
                 None => {
-                    let h = if color == crate::board::CLEAR { tall } else { h.max(tall) };
-                    let new = b.board.add_note(&text, (x, y, w, h), color);
+                    let tall = if color == crate::board::CLEAR { tall } else { h.max(tall) };
+                    let new = b.board.add_grown_note(&text, (x, y, w, h), tall, color, on);
                     b.picked = new.into_iter().collect();
                     new.is_some()
                 }

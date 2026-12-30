@@ -24,13 +24,10 @@ use std::time::Instant;
 use gpui::{Entity, ListAlignment, ListState, RenderImage, px};
 
 use crate::entries::EntryIx;
-use crate::library::{Dir, KindFilter, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
+use crate::library::{KindFilter, ListOf, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::query::Query;
 use crate::session::Session;
 use crate::{grid, theme};
-
-/// See `Browser::list_shown`.
-type ListShown = (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<Dir>, Query);
 
 pub(crate) struct Browser {
     scope: Scope,
@@ -86,7 +83,7 @@ pub(crate) struct Browser {
     keeping: saved::Keeping,
     /// The tile the player was left at, and the list it is in. Opened again from
     /// there, the panes go on as they were.
-    left_at: Option<(i64, ListShown)>,
+    left_at: Option<(i64, ListOf)>,
     pointed: tile_play::PointedTile,
     /// The tiles that play or flip without the pointer.
     moving_tiles: tile_play::MovingTiles,
@@ -105,8 +102,16 @@ impl Browser {
     }
 
     /// What picks and orders the tiles of the library now.
-    pub(crate) fn list_shown(&self) -> ListShown {
-        (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
+    pub(crate) fn list_shown(&self) -> ListOf {
+        ListOf {
+            scope: self.scope.clone(),
+            subfolders: self.subfolders,
+            kind: self.kind,
+            orientation: self.orientation,
+            sort: self.sort,
+            dir: self.sort_dir,
+            query: self.query.clone(),
+        }
     }
 
     /// Changes what is listed, before the list is made again.

@@ -11,8 +11,9 @@ impl crate::viewer::Viewer {
     /// stepping through the kinds files come in and back to flat.
     pub(crate) fn cycle_sphere(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        // Pages of a book are never spheres.
-        if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
+        // Pages of a book are never spheres. A video in a folder read as pages is by itself.
+        let pages = p.book.is_some() || (p.layout.is_some() && p.video.is_none());
+        if (p.shown.is_none() && p.video.is_none()) || pages {
             return;
         }
         p.around_mut().next_mode();

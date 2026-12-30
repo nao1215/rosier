@@ -1,5 +1,6 @@
 //! Delete in the viewer hides the file on screen, and Ctrl+Z brings it back.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -8,7 +9,7 @@ use gpui::Context;
 use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::{Library, PaneSource};
+use crate::library::{Library, PaneSource, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
 use crate::render_images::drop_images;
@@ -81,6 +82,8 @@ struct Queue {
     emptied: bool,
     /// The pane was given another list since, if of the same folder.
     left: bool,
+    /// The pane was away, as pictures of the board had its place.
+    lent: bool,
     /// What it showed, and what it went to as it was paired anew.
     paired: Option<(PathBuf, PathBuf)>,
     /// The scenes it played.
@@ -101,20 +104,21 @@ impl Queue {
     }
 }
 
-/// `places` in a list that was `before` and took new files in since, as `after`.
+/// `places` in a list that was `before` and took files in or let some go since, as `after`.
 /// Each stays behind the file it was behind.
 fn moved_along(places: &mut [(usize, usize)], before: &[EntryIx], after: &[EntryIx]) {
     for (n, (place, _)) in places.iter_mut().enumerate() {
         // Those hidden with it came before it and are not in the lists.
         let rest = place.saturating_sub(n);
-        let behind = rest.checked_sub(1).and_then(|k| before.get(k));
-        let at = behind.and_then(|file| after.iter().position(|k| k == file)).map_or(0, |k| k + 1);
+        // The one right before it may be gone, and then it is the next one up.
+        let behind = before.iter().take(rest).rev().find_map(|file| after.iter().position(|k| k == file));
+        let at = behind.map_or(0, |k| k + 1);
         *place = at + n;
     }
 }
 
 impl JustHidden {
-    /// Takes note that the pane at `place` took new files in. Its list, and the
+    /// Takes note that the pane at `place` took files in or let some go. Its list, and the
     /// order from before a shuffle, went from `before` to `after`.
     pub(crate) fn took_in(&mut self, place: usize, before: &Order, after: &Order) {
         for queue in self.queues.iter_mut().filter(|q| q.place == place) {
@@ -164,10 +168,11 @@ fn take_out(p: &mut Pane, files: &[EntryIx]) -> Option<Queue> {
         unshuffled: p.unshuffled.as_deref().map(|order| places(order, files)),
         emptied: items.is_empty(),
         left: false,
+        lent: false,
         paired: None,
         reel: p.reel.as_ref().map(Playing::parked),
         private: p.opened_private,
-        quiet_at: None,
+        quiet_at: p.noted.quiet_at,
         places: places_in,
     };
     // Those before it that go too bring the next one forward.
@@ -225,6 +230,21 @@ impl crate::viewer::Viewer {
 }
 
 impl Rosier {
+    /// Has the panes go past the files hidden in the library, once its list is without them. The
+    /// one on screen stays, and a pane that goes through the hidden files keeps them.
+    pub(crate) fn panes_leave_out_hidden(&mut self, cx: &mut Context<Self>) {
+        let lib = &self.base.lib;
+        let hidden = |p: &Pane| -> HashSet<EntryIx> {
+            if p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden) {
+                return HashSet::new();
+            }
+            p.items.iter().copied().filter(|&i| lib.is_hidden(i) && p.current() != Some(i)).collect()
+        };
+        let aside = self.viewer.set_aside.iter().map(|(key, a)| (*key, hidden(&a.pane))).collect();
+        let panes = self.viewer.panes.iter().enumerate().map(|(ix, p)| (ix, hidden(p))).collect();
+        self.panes_let_go(aside, panes, cx);
+    }
+
     /// Hides the picture or video on screen in pane `ix`, which goes on to the
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
@@ -273,11 +293,12 @@ impl Rosier {
             }
             queues.push(queue);
         }
-        for aside in self.viewer.set_aside.values_mut() {
+        for (key, aside) in &mut self.viewer.set_aside {
             let was = aside.pane.current();
             let Some(mut queue) = take_out(&mut aside.pane, &files) else { continue };
             // It keeps its source while it is away.
             queue.emptied = false;
+            queue.lent = *key != aside.pane.place;
             if aside.pane.current() != was {
                 aside.pane.forget_place();
                 aside.moved_on = true;
@@ -342,9 +363,11 @@ impl Rosier {
             // One taken out of the favorites meanwhile is in their list no more.
             let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.base.lib.is_favorite(*i);
             let files: Vec<Option<EntryIx>> = files.iter().map(|f| f.filter(of_it)).collect();
-            let Some(ix) = self.viewer.pane_with(queue) else {
+            // Another pane of the same list may have its place while it is lent.
+            let away = queue.lent && self.viewer.lent_from(queue.place).is_some_and(|p| queue.is_of(p));
+            let Some(ix) = self.viewer.pane_with(queue).filter(|_| !away) else {
                 // Set aside since, it has the list it comes back with.
-                if let Some(aside) = self.viewer.aside_from(queue.place, |p| queue.is_of(p)) {
+                if let Some(aside) = self.viewer.aside_from(queue.place, queue.lent, |p| queue.is_of(p)) {
                     let p = &mut aside.pane;
                     let (items, order) = with_back(p, queue, &files);
                     let at = p.current().and_then(|i| items.iter().position(|&k| k == i));

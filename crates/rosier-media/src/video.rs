@@ -5,7 +5,7 @@
 //! buffers to the UI through a channel that keeps only the newest frame.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -90,6 +90,8 @@ struct Shared {
     soft: bool,
     /// It was started to cost little (see `LIGHT`).
     light: bool,
+    /// The turn its frames are given out with (see `turn`).
+    turn: AtomicU8,
     /// Whether the controls are up, so each frame needs its blurred strip.
     glass: AtomicBool,
     filters: Mutex<Filters>,
@@ -206,6 +208,7 @@ impl Video {
             target: AtomicU64::new((u64::from(target.0) << 32) | u64::from(target.1)),
             soft,
             light,
+            turn: AtomicU8::new(0),
             glass: AtomicBool::new(true),
             filters: Mutex::default(),
             moves: Moves::default(),
@@ -337,6 +340,11 @@ impl Video {
         let (a, b) = ab.map_or(("no".to_string(), "no".to_string()), |(a, b)| (format!("{a:.3}"), format!("{b:.3}")));
         let _ = self.player.set("ab-loop-a", &a);
         let _ = self.player.set("ab-loop-b", &b);
+    }
+
+    /// Has its frames turned as a picture is (see `crate::turn`), as that of a motion photo is.
+    pub fn set_turn(&self, turn: u8) {
+        self.shared.turn.store(turn, Relaxed);
     }
 
     /// Shows the video as a sphere looked around in (see `crate::sphere`),
@@ -526,7 +534,7 @@ fn run(
     tx: &async_channel::Sender<Msg>,
     #[cfg(feature = "devtools")] trace: &crate::vtrace::VideoTrace,
 ) {
-    let Shared { stop, target, soft, light, glass, filters, moves, from } = shared;
+    let Shared { stop, target, soft, light, turn, glass, filters, moves, from } = shared;
     let mut hdr = Hdr::Unchecked;
     // The first frame always brings its strip: a video that starts paused
     // draws no other, and its controls would show without the glass.
@@ -600,7 +608,8 @@ fn run(
                 let _ = player.set("hwdec", crate::mpv::HWDEC_COPY);
             }
             let rotation = player.rotation();
-            let (vw, vh) = crate::mpv::stored_shape(stored, rotation);
+            let turn = turn.load(Relaxed);
+            let (vw, vh) = crate::turn::size(crate::mpv::stored_shape(stored, rotation), turn);
             let t = target.load(Relaxed);
             drawn_for = t;
             let (tw, th) = ((t >> 32) as u32, (t & 0xffff_ffff) as u32);
@@ -610,8 +619,9 @@ fn run(
             let scale = if *light && !*soft { across.max(down).min(1.0) } else { across.min(down) };
             let (w, h) =
                 (((f64::from(vw) * scale).round() as u32).max(2), ((f64::from(vh) * scale).round() as u32).max(2));
-            let (w, h) = crate::mpv::stored_shape((w, h), rotation);
-            match player.render(w, h).map(|frame| crate::mpv::upright(frame, rotation)) {
+            let (w, h) = crate::mpv::stored_shape(crate::turn::size((w, h), turn), rotation);
+            let upright = |frame| crate::turn::apply(crate::mpv::upright(frame, rotation), turn);
+            match player.render(w, h).map(upright) {
                 // force_send drops the oldest frame if the UI is behind.
                 Ok(frame) => {
                     let frame = if *soft { crate::glass::softened(frame) } else { frame };

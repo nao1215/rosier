@@ -55,6 +55,15 @@ impl Rosier {
         self.shell.close_pane_menu_if(|ix, menu| {
             menu == PaneMenu::More && !self.viewer.pane(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
         });
+        // Nor does one of a speed or a track come back with the next video.
+        self.shell.close_pane_menu_if(|ix, menu| {
+            let on_screen = self.viewer.pane(ix).filter(|p| p.on_screen());
+            on_screen.is_some_and(|p| match menu {
+                PaneMenu::Speed => p.video.is_none() && !p.is_animation(),
+                PaneMenu::Tracks => p.video.is_none(),
+                _ => false,
+            })
+        });
         if self.base.screen != Screen::Split || width >= crate::viewer::ui::NARROW_W {
             self.shell.close_top_more();
         }

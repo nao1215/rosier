@@ -268,9 +268,10 @@ impl SeekPreview {
 pub struct Noted {
     /// The place in the video, and whether it was finished by then.
     pub place: Option<(f64, bool)>,
-    /// The page where reading stopped, and whether the book was read to its end and finished by
-    /// then. Another pane may have the same book open, so an unchanged page is not noted again.
-    pub page: Option<(usize, bool, bool)>,
+    /// The place where reading stopped (see `BackAt`), and whether the book was read to its end
+    /// and finished by then. Another pane may have the same book open, so an unchanged place is
+    /// not noted again.
+    pub page: Option<(f64, bool, bool)>,
     /// Whether the user sought to the very start. A video that is about to resume reads 0 too,
     /// and that place must not be saved.
     pub sought_start: bool,

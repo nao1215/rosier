@@ -9,7 +9,7 @@ use gpui::RenderImage;
 
 use super::{BackAt, Compared, Note, Pane, PaneError, PaneSource, Ready};
 use crate::entries::EntryIx;
-use crate::library::Only;
+use crate::library::ListOf;
 use crate::open_book::OpenBook;
 use rosier_media::book::Layout;
 use rosier_media::camera::Info;
@@ -23,7 +23,7 @@ pub struct Opened {
     pub pos: usize,
     pub listed: bool,
     pub given: bool,
-    pub only: Only,
+    pub opened_from: Option<ListOf>,
     pub asked: Option<PathBuf>,
     pub compared: Option<Compared>,
     pub reel: Option<crate::reel::Playing>,
@@ -31,23 +31,22 @@ pub struct Opened {
 
 impl Pane {
     pub fn open(&mut self, opened: Opened) {
-        let Opened { source, items, pos, listed, given, only, asked, compared, reel } = opened;
+        let Opened { source, items, pos, listed, given, opened_from, asked, compared, reel } = opened;
         self.state.queue.open(items, pos);
-        (self.state.source, self.state.listed, self.state.given, self.state.only) = (Some(source), listed, given, only);
+        (self.state.source, self.state.listed, self.state.given) = (Some(source), listed, given);
+        self.state.opened_from = opened_from;
         (self.state.asked, self.state.compared, self.state.reel) = (asked, compared, reel);
         self.forget_begun();
         self.jump(pos);
     }
 
-    /// Goes through `items` of `source` again, as in the last session. `narrowed` is what the
-    /// library lists when they are its list.
-    pub fn open_again(&mut self, source: PaneSource, items: Vec<EntryIx>, pos: usize, narrowed: Option<Only>) {
+    /// Goes through `items` of `source` again, as in the last session, or of the library's list
+    /// `opened_from`.
+    pub fn open_again(&mut self, source: PaneSource, items: Vec<EntryIx>, pos: usize, opened_from: Option<ListOf>) {
         self.state.queue.open(items, pos);
         self.state.source = Some(source);
-        self.state.listed = narrowed.is_some();
-        if let Some(only) = narrowed {
-            (self.state.only.kind, self.state.only.orientation) = (only.kind, only.orientation);
-        }
+        self.state.listed = opened_from.is_some();
+        self.state.opened_from = opened_from;
     }
 
     /// Says where its list is from, for `replace_items`.
@@ -208,8 +207,8 @@ impl Pane {
     /// Goes to where the book just entered is to open, once.
     ///
     /// That is the page `asked` for, or where the pane was in it, or for one entered at its
-    /// start the page `left` says that reading stopped at.
-    pub fn enter_book(&mut self, asked: Option<usize>, left: impl FnOnce() -> Option<usize>) {
+    /// start the place `left` says that reading stopped at.
+    pub fn enter_book(&mut self, asked: Option<usize>, left: impl FnOnce() -> Option<f64>) {
         if self.resumed {
             return;
         }
@@ -222,9 +221,9 @@ impl Pane {
             self.stand_at(self.page_back_at(back.at), back.scroll);
             self.state.end_seen = back.end_seen;
         } else if self.page == 0
-            && let Some(page) = left().filter(|&page| page < self.orig_count())
+            && let Some(at) = left().filter(|&at| at < self.orig_count() as f64)
         {
-            self.stand_at(self.shown_page(page), 0.0);
+            self.stand_at(self.page_back_at(at), 0.0);
             self.state.end_seen = false;
         } else {
             self.state.end_seen = self.page != 0;
@@ -265,7 +264,7 @@ impl Pane {
         if self.book.is_some() {
             self.state.page = to;
         } else {
-            self.go_to(to);
+            self.state.queue.go_by_hand(to, self.shuffled());
             self.state.page = 0;
         }
     }

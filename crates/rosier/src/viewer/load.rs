@@ -189,6 +189,7 @@ impl crate::viewer::Viewer {
             return;
         }
         let path = entry.path.clone();
+        let turn = rosier_media::turn::of(&path);
         let keep = !base.saver.private() && !p.opened_private && !base.ingest.in_private_source(&base.lib, &path);
         self.run_for_pane(
             ix,
@@ -203,6 +204,7 @@ impl crate::viewer::Viewer {
                 p.motion_mut().found();
                 let Ok((video, rx)) = Video::start(&clip, true, false, p.volume, 1.0, 0.0) else { return };
                 video.set_target(p.px_size.0, p.px_size.1);
+                video.set_turn(turn);
                 p.motion_mut().play(video);
                 cx.notify();
                 this.viewer.listen_for_pane(ix, cx, rx, |this, ix, msg, cx| {
@@ -373,10 +375,12 @@ impl Rosier {
         let pane = &mut self.viewer.panes[ix];
         let Some(entry_ix) = pane.current() else { return };
         let entry = self.base.lib.entries()[entry_ix].clone();
+        let opened = self.open_book(ix, entry_ix);
+        // After the book view is known, as the pane then goes to the first of the two pictures.
         if self.viewer.show_info {
             self.viewer.read_info(&self.base.lib, ix, cx);
         }
-        if !self.open_book(ix, entry_ix) {
+        if !opened {
             self.viewer.read_book(&mut self.base, ix, entry_ix, entry, cx);
             cx.notify();
             return;
@@ -487,11 +491,18 @@ impl Rosier {
     /// pane's list, with the rest of its folder if that went too, and the next
     /// file shows at once instead of after a rescan. With nothing left in any
     /// pane the library opens. For a file still there the pane says it cannot
-    /// show it.
+    /// show it, and also for one it came back on from the last session, until the
+    /// rescan tells whether it was renamed.
     pub(crate) fn load_failed(&mut self, ix: usize, path: &Path, failure: Failure, cx: &mut Context<Self>) -> bool {
         let Failure { error, gone, folder_gone } = failure;
         if !gone {
             self.viewer.panes[ix].fail(error);
+            return false;
+        }
+        let place = self.viewer.panes[ix].place;
+        if self.viewer.came_back_on.remove(&place).is_some_and(|file| file == path) {
+            self.viewer.panes[ix].fail(error);
+            self.base.rescan(cx);
             return false;
         }
         let lib = &self.base.lib;

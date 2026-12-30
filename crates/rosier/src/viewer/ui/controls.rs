@@ -165,6 +165,10 @@ impl crate::viewer::Viewer {
             .child(t("motion.live"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
+                    // The motion is drawn over the whole picture, not over a part of it.
+                    this.viewer.panes[ix].reset_view();
+                    this.viewer.update_detail(&mut this.base, ix, cx);
+                    this.viewer.mirror_view(&mut this.base, ix, cx);
                     this.viewer.start_motion(&mut this.base, ix, cx);
                 }
             }));

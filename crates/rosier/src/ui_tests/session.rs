@@ -376,6 +376,57 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes()[1].current())), (Screen::Browse, cur));
 }
 
+/// A picture renamed while rosier was closed is still the one its pane comes back on. Its old
+/// name fails to open before the folders are read again.
+#[gpui::test]
+fn a_file_renamed_while_closed_comes_back_in_its_pane(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let [left, right] =
+        ["pngs/shot_1.png", "trip/img_3.jpg"].map(|f| h.read(|r| r.base.lib.find(&src.join(f)).unwrap()));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, left, cx);
+        r.play_in_pane(1, right, cx);
+    });
+    assert!(h.wait_frame(1));
+    h.update(|r, _| r.save_session());
+    let dir = h.close();
+    std::fs::rename(src.join("trip/img_3.jpg"), src.join("trip/best.jpg")).unwrap();
+    let mut h = Harness::begin_in(cx, dir, Vec::new());
+    h.update(|r, _| r.base.hold_rescans = true);
+    assert!(h.wait_for(|r| r.viewer.panes().get(1)?.error.as_ref().map(|_| ())).is_some(), "it waits for the scan");
+    h.update(|r, cx| {
+        r.base.hold_rescans = false;
+        r.base.rescan(cx);
+    });
+    let on = |r: &Rosier| r.viewer.panes()[1].current().and_then(|i| r.base.lib.path(i).map(Path::to_path_buf));
+    let back = h.wait_for(|r| (on(r)? == src.join("trip/best.jpg") && r.viewer.panes()[1].on_screen()).then_some(()));
+    assert!(back.is_some(), "the pane is on {:?}", h.read(on));
+}
+
+/// One deleted while rosier was closed gives way to the next file of its folder.
+#[gpui::test]
+fn a_file_deleted_while_closed_gives_way_to_the_next(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.base.lib.sources()[0].path.clone());
+    let [left, right] =
+        ["pngs/shot_1.png", "trip/img_3.jpg"].map(|f| h.read(|r| r.base.lib.find(&src.join(f)).unwrap()));
+    h.keys("2");
+    h.update(|r, cx| {
+        r.play_in_pane(0, left, cx);
+        r.play_in_pane(1, right, cx);
+    });
+    assert!(h.wait_frame(1));
+    h.update(|r, _| r.save_session());
+    let dir = h.close();
+    std::fs::remove_file(src.join("trip/img_3.jpg")).unwrap();
+    let mut h = Harness::open_in(cx, dir, Vec::new());
+    assert!(h.wait_frame(1));
+    let cur = h.read(|r| r.viewer.panes()[1].current());
+    assert_eq!(h.name(cur), "img_4.jpg");
+}
+
 #[gpui::test]
 fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -418,9 +469,20 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
     assert_eq!(h.read(|r| (r.base.screen, r.browser.selected())), (Screen::Browse, now));
 }
 
+/// Starts rosier again with a session of an older version, which kept no list of a pane.
+fn restart_from_an_older_version(h: Harness, cx: &mut TestAppContext) -> Harness {
+    let dir = h.close();
+    let file = dir.0.join("data/session");
+    let session = std::fs::read_to_string(&file).unwrap();
+    assert!(session.contains("\npane-scope "));
+    let without: Vec<&str> = session.lines().filter(|line| !line.starts_with("pane-scope ")).collect();
+    std::fs::write(&file, without.join("\n")).unwrap();
+    Harness::open_in(cx, dir, Vec::new())
+}
+
 /// A pane went on from the library's list to a file in another folder than the
-/// one it began in, and the library lists something else now. Started again it
-/// is on that file, not on one of the folder it began in.
+/// one it began in, and the library lists something else now. Started again after
+/// a version that kept no list, it is on that file, not on one of the folder it began in.
 #[gpui::test]
 fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
@@ -443,7 +505,7 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
-    let mut h = h.restart(cx);
+    let mut h = restart_from_an_older_version(h, cx);
     h.wait_for(|r| r.viewer.panes()[0].source.is_some().then_some(()));
     assert_eq!(h.read(on), Some(file.clone()));
     // It goes on through the folder of that file.
@@ -475,7 +537,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
-    let mut h = h.restart(cx);
+    let mut h = restart_from_an_older_version(h, cx);
     h.wait_for(|r| r.viewer.panes()[0].source.is_some().then_some(()));
     let on = h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(path));

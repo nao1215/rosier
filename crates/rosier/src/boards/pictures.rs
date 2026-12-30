@@ -29,15 +29,16 @@ pub(crate) struct Read {
     shows: Shows,
     seen: Option<Stamp>,
     pages: usize,
+    rtl: Option<bool>,
 }
 
 pub(crate) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -> Read {
     let Ok(md) = std::fs::metadata(&source.path) else {
-        return Read { image: None, shows: Shows::Missing, seen: None, pages: 0 };
+        return Read { image: None, shows: Shows::Missing, seen: None, pages: 0, rtl: None };
     };
     let file = media::entry(source.path.clone(), || Some(md));
     let seen = file.as_ref().map(stamp_of);
-    let nothing = |shows| Read { image: None, shows, seen, pages: 0 };
+    let nothing = |shows| Read { image: None, shows, seen, pages: 0, rtl: None };
     let Some(file) = file else { return nothing(Shows::Broken) };
     if !stamp.is_none_or(|was| same_stamp(was, stamp_of(&file))) {
         return nothing(Shows::Another);
@@ -58,7 +59,9 @@ pub(crate) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
     let by = rosier_media::turn::between(has, turn);
     let image = image.and_then(|i| if by == 0 { Some(i) } else { crate::render_images::turned(&i, by) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
-    Read { image, shows, seen, pages }
+    let says = || rosier_media::book::says(&source.path, rosier_media::book::comic_info(&source.path, None).as_ref());
+    let rtl = (pages > 1).then(says).and_then(|says| says.rtl);
+    Read { image, shows, seen, pages, rtl }
 }
 
 impl Boards {
@@ -228,7 +231,7 @@ impl crate::boards::Boards {
                 let Some(p) = this.boards.pictures.get_mut(&id).filter(for_it) else { return };
                 let old = std::mem::replace(&mut p.image, done.image);
                 (p.long, p.shows, p.seen, p.reading, p.read) = (long, done.shows, done.seen, None, this_one);
-                (p.pages, p.turn) = (done.pages, turn);
+                (p.pages, p.rtl, p.turn) = (done.pages, done.rtl, turn);
                 let plays = done.shows == Shows::Picture;
                 // A page turned to has a shape of its own.
                 let shape = p.image.as_ref().filter(|_| p.of.0.page.is_some()).map(|i| i.size(0));

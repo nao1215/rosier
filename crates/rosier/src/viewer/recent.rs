@@ -58,6 +58,12 @@ impl RecentRow {
         self.chosen.or_else(|| self.pointed())
     }
 
+    /// Takes note that the pages under the pointer stopped, so that its next move starts them
+    /// again.
+    pub(crate) fn flips_stopped(&mut self) {
+        self.flips = None;
+    }
+
     pub(crate) fn sliding(&self) -> bool {
         self.edge.0 != 0
     }
@@ -139,9 +145,13 @@ impl Rosier {
             drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
             return false;
         }
-        row.track = Track::new(w, row.items.len());
+        let was = std::mem::replace(&mut row.track, Track::new(w, row.items.len()));
         row.scroll = row.scroll.clamp(0.0, row.track.max);
         row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
+        // The one the keys are on stays in sight as the pane gets narrower.
+        if let Some(k) = row.chosen.filter(|_| was != row.track) {
+            row.scroll = row.track.showing(k, row.scroll);
+        }
         self.viewer.show_recent(row);
         true
     }

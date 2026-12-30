@@ -215,14 +215,7 @@ impl Rosier {
                 if there.is_some_and(|there| there != from) {
                     return self.flash_note(i18n::tf("tag.taken", &[("name", name)]), cx);
                 }
-                if self.browser.scope == Scope::Tag(Some(from.clone())) {
-                    self.browser.list(Scope::Tag(Some(name.clone())));
-                }
-                if self.browser.sidebar.cursor == Some(Scope::Tag(Some(from.clone()))) {
-                    self.browser.sidebar.put_cursor(Scope::Tag(Some(name.clone())));
-                }
-                self.browser.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&name));
-                self.change_tag(Change::Rename { from, to: name });
+                self.rename_tag(from, name);
             }
         }
         self.browser.count_tags(&self.base.lib);
@@ -233,6 +226,22 @@ impl Rosier {
             self.browser.tagging.private.push(name.into());
         }
         self.change_tag(Change::New { name: name.into(), private: self.base.saver.private() });
+    }
+
+    /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
+    pub(crate) fn rename_tag(&mut self, from: String, to: String) {
+        let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
+        if self.browser.scope == was {
+            self.browser.list(now.clone());
+        }
+        if self.browser.sidebar.cursor.as_ref() == Some(&was) {
+            self.browser.sidebar.put_cursor(now.clone());
+        }
+        let public = self.base.saver.public_scope_mut();
+        let of_panes = self.viewer.all_panes_mut().filter_map(|p| Some(&mut p.list_mut()?.scope));
+        public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
+        self.browser.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
+        self.change_tag(Change::Rename { from, to });
     }
 
     pub(crate) fn change_tag(&mut self, change: Change) {
@@ -274,13 +283,13 @@ impl Rosier {
 
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Self>) {
         self.change_tag(Change::Delete(name.into()));
-        self.leave_gone_tag();
+        self.leave_gone_tag(cx);
         self.browser.count_tags(&self.base.lib);
         self.tags_changed(cx);
     }
 
     /// Leaves the list of a tag that is no more, here or by another rosier.
-    pub(crate) fn leave_gone_tag(&mut self) {
+    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Self>) {
         let gone = |scope: &Scope| match scope {
             Scope::Tag(Some(name)) => !self.base.lib.tags().has(name),
             Scope::Tag(None) => self.base.lib.tags().is_empty(),
@@ -297,6 +306,7 @@ impl Rosier {
         if list {
             self.browser.list(to);
             self.base.lib.settle_hidden();
+            self.panes_leave_out_hidden(cx);
             self.browser.deselect();
             self.recompute_shown();
         }

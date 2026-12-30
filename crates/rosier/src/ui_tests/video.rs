@@ -1561,7 +1561,7 @@ pub(super) fn stand_at(h: &mut Harness, ix: usize, to: f64) {
         p.state_mut().paused = true;
         let v = p.video.as_ref().unwrap();
         v.set_paused(true);
-        v.seek(to - v.status().0);
+        v.seek_to(to);
     });
     let there = h.wait_for(|r| ((r.viewer.panes()[ix].video.as_ref()?.status().0 - to).abs() < 1.5).then_some(()));
     assert!(there.is_some(), "it never gets to {to} s");

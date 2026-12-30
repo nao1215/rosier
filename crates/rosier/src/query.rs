@@ -383,12 +383,23 @@ fn number(s: &str) -> Option<f64> {
 const MAX_WORDS: usize = 16;
 
 /// What was typed, split into words, of each of which one alternative has to be there.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Query {
     words: Vec<Either>,
     /// Those typed after a hyphen, of which none may be there.
     without: Vec<Either>,
+    /// The text it was read from, with one space between words.
+    typed: String,
 }
+
+/// Two are the same when they find the same, however they were typed.
+impl PartialEq for Query {
+    fn eq(&self, other: &Self) -> bool {
+        self.words == other.words && self.without == other.without
+    }
+}
+
+impl Eq for Query {}
 
 impl Query {
     /// Reads what was typed. A word typed twice is looked for once. Past
@@ -408,7 +419,13 @@ impl Query {
                 list.push(word);
             }
         }
+        query.typed = text.split_whitespace().collect::<Vec<_>>().join(" ");
         query
+    }
+
+    /// The text it was read from, on one line.
+    pub fn typed(&self) -> &str {
+        &self.typed
     }
 
     pub fn is_empty(&self) -> bool {

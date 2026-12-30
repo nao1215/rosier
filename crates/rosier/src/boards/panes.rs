@@ -117,7 +117,8 @@ impl Rosier {
         if !self.browser.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
             self.browser.filter_orientation(crate::library::Orientation::All);
-            self.set_scope(Scope::All, cx);
+            let hidden = self.base.lib.is_hidden(i);
+            self.set_scope(if hidden { Scope::Hidden } else { Scope::All }, cx);
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));

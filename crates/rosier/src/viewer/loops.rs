@@ -36,11 +36,9 @@ impl crate::viewer::Viewer {
     /// on to its end.
     fn enter_loop(&mut self, ix: usize, cx: &mut Context<Rosier>) {
         let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
-        if let Some(video) = &self.panes[ix].video {
-            let t = video.status().0;
-            if t < a || t > b {
-                video.seek_to(a);
-            }
+        let now = self.panes[ix].video.as_ref().map(|v| v.status().0);
+        if now.is_some_and(|t| t < a || t > b) {
+            self.panes[ix].go_to_loop(a);
         }
         let text = i18n::tf("note.ab_loop", &[("a", i18n::clock(a)), ("b", i18n::clock(b))]);
         self.note_key(ix, text, cx);

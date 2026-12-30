@@ -264,6 +264,33 @@ fn a_sticky_note_is_written_on_a_picture(cx: &mut TestAppContext) {
     assert_eq!(b.items(), was);
 }
 
+/// A long note written on a picture goes with it, though most of it hangs out below.
+#[gpui::test]
+fn a_long_note_goes_with_its_picture(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    b.put(&["trip/img_0.jpg"]);
+    b.keys("n");
+    for _ in 0..25 {
+        b.board.simulate_input("line");
+        b.keys("enter");
+    }
+    b.keys("escape");
+    let (picture, note) = (b.items()[0].clone(), b.items()[1].clone());
+    assert!(note.y + note.h / 2.0 > picture.y + picture.h, "{note:?} is not long enough for {picture:?}");
+    b.h.update(|r, cx| {
+        r.boards.board_mut().view.show((picture.x, picture.y, picture.w, picture.h), (800.0, 500.0));
+        cx.notify();
+    });
+    b.settle();
+    let size = b.h.read(|r| r.boards.board().view.zoom) * picture.w;
+    let at = b.at(1) - point(px(size * 0.4), px(0.0));
+    b.drag(at, (60.0, 0.0));
+    let now = b.items();
+    let by = |id: u64, was: &crate::board::Item| now.iter().find(|i| i.id == id).unwrap().x - was.x;
+    assert!(by(1, &picture) > 1.0);
+    assert!(close(by(1, &picture), by(2, &note)), "{} {}", by(1, &picture), by(2, &note));
+}
+
 /// A note grows with its text, by its corner it takes any shape, and Shift+N hides all.
 #[gpui::test]
 fn a_sticky_note_grows_and_hides(cx: &mut TestAppContext) {

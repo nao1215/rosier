@@ -137,12 +137,12 @@ impl SetAside {
         self.pane.pause();
     }
 
-    /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
-    /// screen.
+    /// Puts file `i`, made a favorite, at the end of the list, as in a pane on
+    /// screen. One taken out and put back meanwhile is still in it.
     pub(crate) fn made_favorite(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
-            p.queue_mut().add(i);
+            p.queue_mut().put_last(i);
         }
     }
 }
@@ -342,9 +342,16 @@ impl Rosier {
 }
 
 impl crate::viewer::Viewer {
-    /// The pane set aside from `place`, lent or not, that `is` the one looked for.
-    pub(crate) fn aside_from(&mut self, place: usize, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
-        let key = [place, place + LENT].into_iter().find(|k| self.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;
+    /// The pane of `place` that waits while pictures of the board have the panes.
+    pub(crate) fn lent_from(&self, place: usize) -> Option<&Pane> {
+        self.set_aside.get(&(place + LENT)).map(|a| &a.pane)
+    }
+
+    /// The pane set aside from `place` that `is` the one looked for. It was `lent` when it was
+    /// last seen, and another may stand in its place meanwhile.
+    pub(crate) fn aside_from(&mut self, place: usize, lent: bool, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
+        let keys = if lent { [place + LENT, place] } else { [place, place + LENT] };
+        let key = keys.into_iter().find(|k| self.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;
         self.set_aside.get_mut(&key)
     }
 }

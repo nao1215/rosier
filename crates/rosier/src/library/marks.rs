@@ -164,21 +164,21 @@ impl Library {
 
     /// The page to open book entry `i` at, which is where reading stopped,
     /// unless that was the first page or the book was read to its end.
-    pub fn resume_page(&self, i: EntryIx) -> Option<usize> {
+    pub fn resume_book_at(&self, i: EntryIx) -> Option<f64> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
-        (w.position >= 1.0).then_some(w.position as usize)
+        (w.position >= 1.0).then_some(w.position)
     }
 
-    /// Notes that book entry `i` of `pages` pages is open at `page`. `last` says that this is its
-    /// last view. Returns the item id and what to save if that changed.
+    /// Notes that book entry `i` of `pages` pages is open at `at` (see `BackAt`). `last` says
+    /// that this is its last view. Returns the item id and what to save if that changed.
     ///
     /// On the first page nothing is kept, and on the last view it opens at its
     /// start next time. `finished` marks it as read to its end, for good (what to
     /// save says it as in `record`).
-    pub fn record_page(
+    pub fn record_in_book(
         &mut self,
         i: EntryIx,
-        page: usize,
+        at: f64,
         pages: usize,
         last: bool,
         finished: bool,
@@ -189,7 +189,7 @@ impl Library {
         }
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
-        let position = if last { 0.0 } else { page as f64 };
+        let position = if last || at < 1.0 { 0.0 } else { at };
         w.finished |= finished;
         let ended = note_end(&mut self.ended, id, finished);
         if w.position == position && !ended && (position == 0.0 || w.duration == Some(pages as f64)) {

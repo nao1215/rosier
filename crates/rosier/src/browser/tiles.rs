@@ -446,6 +446,7 @@ impl Rosier {
             }
             // Files hidden or shown again on the last list leave it now.
             self.base.lib.settle_hidden();
+            self.panes_leave_out_hidden(cx);
             self.recompute_shown();
             // The month was the last list's.
             self.browser.month_shown = (None, None);

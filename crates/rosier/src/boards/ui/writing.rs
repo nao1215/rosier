@@ -75,12 +75,12 @@ impl BoardView {
     fn draft(what: &Writes, input: &Entity<NoteInput>, zoom: f32, cx: &App) -> Option<Draft> {
         let input = input.read(cx);
         let (text, tall) = (input.written().to_owned(), input.height() / note_zoom(zoom) + 2.0 * NOTE_PAD);
-        let (id, at, color) = match *what {
-            Writes::Note(id) => (Some(id), Rect::default(), 0),
-            Writes::New(at, color) => (None, at, color),
+        let (id, on, at, color) = match *what {
+            Writes::Note(id) => (Some(id), None, Rect::default(), 0),
+            Writes::New(at, color, on) => (None, on, at, color),
             Writes::Name => return None,
         };
-        Some(Draft { id, at, color, text, tall })
+        Some(Draft { id, on, at, color, text, tall })
     }
 
     /// Tells rosier what is written so far, which outlives this view.
@@ -135,16 +135,18 @@ impl BoardView {
         let what = match picked {
             Some(i) if i.source.is_none() => Writes::Note(i.id),
             Some(i) => {
-                // At its lower right, and so that most of it is still seen.
+                // At its lower right, and so that most of it is still seen. On a small one its
+                // middle is over that of the picture, to be stuck on it.
                 let (w, h) = ((i.w * 0.5).clamp(90.0, w.max(90.0)), (i.h * 0.32).clamp(44.0, h));
-                Writes::New((i.x + i.w * 0.95 - w, i.y + i.h * 0.95 - h, w, h), b.color)
+                let at = |from: f32, long: f32, note: f32| from + (long * 0.95 - note).max((long - note) / 2.0);
+                Writes::New((at(i.x, i.w, w), at(i.y, i.h, h), w, h), b.color, Some(i.id))
             }
             None => {
                 let plane = self.plane(window);
                 let (x, y) = b.board.view.on_board((plane.0 / 2.0, plane.1 / 2.0));
                 // Written at 100% or larger it can be read.
                 let by = 1.0 / b.board.view.zoom.min(1.0);
-                Writes::New((x - w * by / 2.0, y - h * by / 2.0, w * by, h * by), b.color)
+                Writes::New((x - w * by / 2.0, y - h * by / 2.0, w * by, h * by), b.color, None)
             }
         };
         self.write(what, window, cx);
@@ -152,7 +154,7 @@ impl BoardView {
 
     /// Gives the note that is written, or those picked, `color`. The next one has it too.
     pub(super) fn color_notes(&mut self, color: u8, window: &Window, cx: &mut Context<Self>) {
-        if let Some((Writes::New(_, of), _)) = &mut self.writing {
+        if let Some((Writes::New(_, of, _), _)) = &mut self.writing {
             *of = color;
         }
         self.note_draft(cx);
