@@ -9,7 +9,7 @@ use std::path::Path;
 use super::Rosier;
 use crate::db::Source;
 use crate::i18n::tf;
-use crate::media::Entry;
+use rosier_media::media::Entry;
 
 fn numbered(n: usize) -> String {
     tf("names.folder", &[("n", n.to_string())])
@@ -46,7 +46,7 @@ impl Rosier {
     pub(crate) fn source_words(&self, source: &Source) -> (String, Option<String>) {
         match self.folder_alias(&source.path) {
             Some(number) => (number, None),
-            None => (crate::library::source_name(source), Some(crate::media::shown(&source.path))),
+            None => (crate::library::source_name(source), Some(rosier_media::media::shown(&source.path))),
         }
     }
 

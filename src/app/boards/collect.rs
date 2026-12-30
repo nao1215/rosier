@@ -51,7 +51,7 @@ fn files_in(text: &str) -> Vec<Incoming> {
         text.lines().map(str::trim).filter(|l| !matches!(*l, "" | "copy" | "cut" | "x-special/nautilus-clipboard"));
     for line in lines {
         let path = match line.strip_prefix("file://") {
-            Some(rest) => PathBuf::from(crate::book::percent_decode(rest)),
+            Some(rest) => PathBuf::from(rosier_media::book::percent_decode(rest)),
             None => PathBuf::from(line),
         };
         // Whether it is there is looked at later, as the drive may be slow.
@@ -122,7 +122,7 @@ impl Known {
                         self.sort(Source { path, page }, &mut out);
                         continue;
                     }
-                    let scan = media::scan(&path);
+                    let scan = crate::dirs::scan(&path);
                     out.unread |= !scan.unreadable.is_empty();
                     let mut files = scan.entries;
                     // One that is hidden is not brought back by its folder.
@@ -180,7 +180,7 @@ impl Incoming {
                 let new = super::measured(source)?;
                 let from = &new.source.path;
                 let name = from.file_name().unwrap_or_default().to_string_lossy();
-                let later = crate::rarset::later_files(from);
+                let later = rosier_media::rarset::later_files(from);
                 let kept = if later.is_empty() {
                     std::fs::metadata(from).and_then(|md| keep_in(dir, &name, &What::File(from, md.len())))
                 } else {
@@ -265,7 +265,7 @@ impl Rosier {
 mod tests {
     use super::*;
     use crate::board_files::tidy_folder;
-    use crate::test_dir::TempDir;
+    use rosier_media::test_dir::TempDir;
 
     fn text(s: &str) -> Vec<Incoming> {
         from_clipboard(ClipboardItem::new_string(s.into()))
@@ -335,17 +335,21 @@ mod tests {
     fn a_set_of_volumes_is_kept_whole() {
         let dir = TempDir::new("kept-set");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
-        crate::rarset::tests::write(&dir.0, &names, crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true));
+        rosier_media::rarset::tests::write(
+            &dir.0,
+            &names,
+            rosier_media::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true),
+        );
         let (first, own) = (dir.0.join(names[0]), dir.0.join("own"));
-        let was = crate::book::pages(&first).unwrap();
-        let later = crate::rarset::later_files(&first);
+        let was = rosier_media::book::pages(&first).unwrap();
+        let later = rosier_media::rarset::later_files(&first);
         assert_eq!(later.len(), 2);
         let kept = keep_set(&own, &first, &later).unwrap();
         assert_eq!(kept, own.join("story part1").join(names[0]));
         assert_eq!(keep_set(&own, &first, &later).unwrap(), kept);
         assert_eq!(std::fs::read_dir(&own).unwrap().count(), 1);
         names.iter().for_each(|n| std::fs::remove_file(dir.0.join(n)).unwrap());
-        assert_eq!(crate::book::pages(&kept).unwrap(), was);
+        assert_eq!(rosier_media::book::pages(&kept).unwrap(), was);
     }
 
     /// Copied several times at once, a set of volumes is there once too.
@@ -353,9 +357,13 @@ mod tests {
     fn a_set_of_volumes_copied_twice_at_once_is_kept_once() {
         let dir = TempDir::new("kept-set-twice");
         let names = ["story.part1.rar", "story.part2.rar", "story.part3.rar"];
-        crate::rarset::tests::write(&dir.0, &names, crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true));
+        rosier_media::rarset::tests::write(
+            &dir.0,
+            &names,
+            rosier_media::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true),
+        );
         let first = dir.0.join(names[0]);
-        let later = crate::rarset::later_files(&first);
+        let later = rosier_media::rarset::later_files(&first);
         for k in 0..20 {
             let (own, start) = (dir.0.join(format!("own{k}")), std::sync::Barrier::new(4));
             let copy = || {

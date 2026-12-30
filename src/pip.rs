@@ -616,7 +616,9 @@ fn pin_on_kde(title: &'static str, on: bool) {
         // Give the compositor a moment to map the window.
         std::thread::sleep(std::time::Duration::from_millis(400));
         // KWin runs what the file holds, so nobody else may write it.
-        let Ok(script) = crate::loose_page::LoosePage::new(kwin_script(title, on).as_bytes(), "js") else { return };
+        let Ok(script) = rosier_media::loose_page::LoosePage::new(kwin_script(title, on).as_bytes(), "js") else {
+            return;
+        };
         let call = |object: &str, method: &str, args: &[&str]| {
             std::process::Command::new("gdbus")
                 .args(["call", "--session", "--dest", "org.kde.KWin", "--object-path", object, "--method", method])

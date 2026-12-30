@@ -1,14 +1,14 @@
 //! The library's tiles, with moving over them, searching, sorting and marking.
 
 use super::*;
-use crate::media::Kind;
 use crate::ui::drawn_bounds;
+use rosier_media::media::Kind;
 
 #[gpui::test]
 fn tiled_planar_tiff_opened_directly_finishes(cx: &mut TestAppContext) {
     let dir = TempDir::new("planar-tiff-open");
     let path = dir.0.join("image.tif");
-    std::fs::write(&path, crate::test_tiff::tiled_planar(8)).unwrap();
+    std::fs::write(&path, rosier_media::test_tiff::tiled_planar(8)).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![path]);
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].frame.is_some() || r.viewer.panes[0].error.is_some()).then_some(()))
@@ -21,7 +21,7 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
     let dir = TempDir::new("planar-tiff");
     let src = dir.0.join("Pictures");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("a.tif"), crate::test_tiff::tiled_planar(8)).unwrap();
+    std::fs::write(src.join("a.tif"), rosier_media::test_tiff::tiled_planar(8)).unwrap();
     picture(&src.join("b.png"), 32, 32, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.pictures.thumbs.pending == 0).then_some(())).is_some());
@@ -427,7 +427,7 @@ fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
         let (tx, rx) = async_channel::unbounded();
         r.pictures.thumbs_made = rx;
         for i in 0..40 {
-            let image = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![255; 4] };
+            let image = rosier_media::pixels::Bgra { width: 1, height: 1, pixels: vec![255; 4] };
             tx.try_send(crate::thumbpool::Done { i: nr(i), side, epoch, image: Some(image) }).ok().unwrap();
         }
         tx
@@ -890,7 +890,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
         ("b_first.jpg", "2019:01:01 08:00:00"),
         ("c_middle.jpg", "2021:07:15 18:30:00"),
     ] {
-        std::fs::write(dir.join(name), crate::camera::tests::jpeg_taken_at(stamp)).unwrap();
+        std::fs::write(dir.join(name), rosier_media::camera::tests::jpeg_taken_at(stamp)).unwrap();
     }
     let dir = dir.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -976,10 +976,10 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
     std::fs::create_dir_all(&dir).unwrap();
     let book = dir.canonicalize().unwrap().join("comic.cbz");
     let page = {
-        let b = crate::pixels::Bgra { width: 40, height: 60, pixels: vec![200; 40 * 60 * 4] };
-        crate::turbo::encode(&b, 90).unwrap()
+        let b = rosier_media::pixels::Bgra { width: 40, height: 60, pixels: vec![200; 40 * 60 * 4] };
+        rosier_media::turbo::encode(&b, 90).unwrap()
     };
-    crate::book::tests::zip_of(&book, &[("0.jpg", &page), ("1.jpg", &page)]);
+    rosier_media::book::tests::zip_of(&book, &[("0.jpg", &page), ("1.jpg", &page)]);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| {
@@ -1070,7 +1070,7 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     let dir = TempDir::new("dates-drive-out");
     let (drive, out) = (dir.0.join("drive"), dir.0.join("out"));
     std::fs::create_dir_all(&drive).unwrap();
-    std::fs::write(drive.join("a.jpg"), crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::write(drive.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     std::fs::create_dir_all(dir.0.join("data")).unwrap();
     {
         let mut conn = crate::db::open(&dir.0.join("data/rosier.db")).unwrap();
@@ -1098,7 +1098,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     let dir = h.read(|r| r.lib.sources[0].path.join("trip"));
     let mut files = vec![dir.join("0.cbz")];
     comic(&files[0], (0..3).map(|_| png(60, 90, 80)));
-    if crate::mpv::can_load() {
+    if rosier_media::mpv::can_load() {
         files.push(dir.join("0.mp4"));
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4"), &files[1]).unwrap();
     }

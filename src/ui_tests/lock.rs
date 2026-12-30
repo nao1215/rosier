@@ -88,7 +88,7 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
 /// carries its name.
 #[gpui::test]
 fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -670,7 +670,7 @@ fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
 /// stays at its end.
 #[gpui::test]
 fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }

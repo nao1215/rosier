@@ -37,7 +37,7 @@ pub(super) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::P
 
 /// The first page of the last spread or page of a book of `n` pages laid
 /// out as `l` (with the pages `alone` says stand alone).
-fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+fn book_last(l: rosier_media::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
     l.view_start_in(n.saturating_sub(1), alone)
 }
 
@@ -386,7 +386,7 @@ impl Rosier {
             this.save_session();
             this.forget_private_sources();
             this.forget_prompts_at_quit();
-            crate::loose_page::forget_ours();
+            rosier_media::loose_page::forget_ours();
             async {}
         })
         .detach();

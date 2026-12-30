@@ -1,4 +1,6 @@
-use crate::picture::{Gate, HEAVY_BUDGET, HEAVY_SLOTS, Turn, decode_cost, decode_generic, half, half_cut, tiff_rows};
+use rosier_media::picture::{
+    Gate, HEAVY_BUDGET, HEAVY_SLOTS, Turn, decode_cost, decode_generic, half, half_cut, tiff_rows,
+};
 
 /// Runs `costs` through `gate` at once and gives the most that were in at
 /// the same time.
@@ -32,19 +34,19 @@ fn most_at_once(gate: &'static Gate, costs: &[u64], expect: usize) -> usize {
 #[test]
 fn a_big_png_thumbnail_is_shrunk_while_read_and_looks_the_same() {
     use crate::library::tests::entry;
-    let dir = crate::test_dir::TempDir::new("pngthumb");
+    let dir = rosier_media::test_dir::TempDir::new("pngthumb");
     let path = dir.join("big.png");
     let img = image::RgbImage::from_fn(1800, 1200, |x, y| {
         image::Rgb([(x / 6 % 256) as u8, (y / 4 % 256) as u8, ((x + y) / 9 % 256) as u8])
     });
     img.save(&path).unwrap();
-    let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
-    let before = crate::pngscale::SHRUNK.with(|n| n.get());
+    let e = entry(1, path.to_str().unwrap(), rosier_media::media::Kind::Image, 0, 0);
+    let before = rosier_media::pngscale::SHRUNK.with(|n| n.get());
     let fast = super::generate(&e, super::SQUARE_PX).unwrap();
-    assert_eq!(crate::pngscale::SHRUNK.with(|n| n.get()), before + 1, "the thumbnail took the whole decode");
+    assert_eq!(rosier_media::pngscale::SHRUNK.with(|n| n.get()), before + 1, "the thumbnail took the whole decode");
     // The old way decodes the whole picture, then cuts and shrinks it.
     let whole = decode_generic(&std::fs::read(&path).unwrap(), Some("png")).unwrap();
-    let slow = crate::resize::square(whole, super::px(super::SQUARE_PX)).unwrap();
+    let slow = rosier_media::resize::square(whole, super::px(super::SQUARE_PX)).unwrap();
     assert_eq!((fast.width, fast.height), (slow.width, slow.height));
     let diff: u64 = fast.pixels.iter().zip(&slow.pixels).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
     let mean = diff as f64 / fast.pixels.len() as f64;
@@ -56,17 +58,18 @@ fn a_big_png_thumbnail_is_shrunk_while_read_and_looks_the_same() {
 #[test]
 fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
     use crate::library::tests::entry;
-    let temp = crate::test_dir::TempDir::new("tiffrows");
+    let temp = rosier_media::test_dir::TempDir::new("tiffrows");
     let path = temp.join("file.tiff");
-    std::fs::write(&path, crate::tiffrows::tests::strips::<tiff::encoder::colortype::Gray8>(|v| v as u8, 6)).unwrap();
-    let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
+    std::fs::write(&path, rosier_media::tiffrows::tests::strips::<tiff::encoder::colortype::Gray8>(|v| v as u8, 6))
+        .unwrap();
+    let e = entry(1, path.to_str().unwrap(), rosier_media::media::Kind::Image, 0, 0);
     assert!(tiff_rows(&e, 320).is_none() && tiff_rows(&e, 100).is_none());
     assert!(tiff_rows(&e, 60).is_some() && tiff_rows(&e, 60).is_some());
-    let before = crate::tiffrows::SHRUNK.with(|n| n.get());
+    let before = rosier_media::tiffrows::SHRUNK.with(|n| n.get());
     // 203x151 lying on its side.
     let b = super::generate(&e, 60 | super::WHOLE).unwrap();
     assert!(b.height == 60 && b.width < 60, "{}x{}", b.width, b.height);
-    assert_eq!(crate::tiffrows::SHRUNK.with(|n| n.get()), before + 1);
+    assert_eq!(rosier_media::tiffrows::SHRUNK.with(|n| n.get()), before + 1);
     assert!(super::generate(&e, 320).is_ok());
 }
 
@@ -171,7 +174,7 @@ fn a_flipping_page_fills_a_narrow_tile() {
 /// is made, the old picture is not kept under the name both have.
 #[test]
 fn a_thumbnail_of_a_file_written_over_is_not_kept() {
-    let dir = crate::test_dir::TempDir::new("over");
+    let dir = rosier_media::test_dir::TempDir::new("over");
     let path = dir.join("a.jpg");
     image::RgbImage::new(40, 20).save(&path).unwrap();
     let at = |ns: u32| std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, ns);
@@ -179,7 +182,7 @@ fn a_thumbnail_of_a_file_written_over_is_not_kept() {
         std::fs::File::options().write(true).open(p).unwrap().set_modified(at(ns)).unwrap();
     };
     touch(&path, 100_000_000);
-    let e = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok()).unwrap();
+    let e = rosier_media::media::entry(path.clone(), || std::fs::metadata(&path).ok()).unwrap();
     if e.mtime_ns == 0 {
         return; // a file system that keeps whole seconds
     }
@@ -194,19 +197,19 @@ fn a_thumbnail_of_a_file_written_over_is_not_kept() {
 #[test]
 fn a_thumbnail_turned_while_made_is_not_kept() {
     use crate::library::tests::entry;
-    let dir = crate::test_dir::TempDir::new("turn-while");
+    let dir = rosier_media::test_dir::TempDir::new("turn-while");
     let path = dir.join("a.jpg");
     image::RgbImage::new(40, 20).save(&path).unwrap();
-    let mut e = entry(1, "", crate::media::Kind::Image, std::fs::metadata(&path).unwrap().len(), 77);
+    let mut e = entry(1, "", rosier_media::media::Kind::Image, std::fs::metadata(&path).unwrap().len(), 77);
     e.path = path.clone();
-    super::MADE.set(Some(Box::new(move || _ = crate::turn::turn(&path, 1))));
+    super::MADE.set(Some(Box::new(move || _ = rosier_media::turn::turn(&path, 1))));
     super::make(&e, 16).unwrap();
     for q in [0, 1] {
         assert!(!super::cache_path_turned(&e, 16, q).exists(), "kept under turn {q}");
     }
     super::make(&e, 16).unwrap();
     assert!(super::cache_path_turned(&e, 16, 1).exists());
-    crate::turn::forget(&e.path);
+    rosier_media::turn::forget(&e.path);
 }
 
 /// Tiles of 160 pixels and less hold half of the 320 on the disk, the
@@ -215,7 +218,7 @@ fn a_thumbnail_turned_while_made_is_not_kept() {
 #[test]
 fn small_tiles_hold_half_of_what_is_on_the_disk() {
     assert_eq!((side_for(110.0), side_for(160.0), side_for(161.0)), (160, 160, 320));
-    let dir = crate::test_dir::TempDir::new("smallthumb");
+    let dir = rosier_media::test_dir::TempDir::new("smallthumb");
     fs::create_dir_all(&dir).unwrap();
     let picture = |name: &str, w: u32, h: u32| {
         let pixels = (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 90, 255]).collect();
@@ -247,7 +250,7 @@ fn small_tiles_hold_half_of_what_is_on_the_disk() {
 /// that one. The file is not read, and here it is gone.
 #[test]
 fn a_smaller_thumbnail_comes_from_a_larger_one() {
-    let dir = crate::test_dir::TempDir::new("fromlarger");
+    let dir = rosier_media::test_dir::TempDir::new("fromlarger");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.jpg");
     let pixels = (0..900 * 700u32).flat_map(|i| [(i % 900 / 4) as u8, (i / 900 / 3) as u8, 50, 255]).collect();
@@ -273,7 +276,7 @@ fn a_smaller_thumbnail_comes_from_a_larger_one() {
 
 #[test]
 fn a_thumbnail_made_in_private_mode_leaves_no_file() {
-    let dir = crate::test_dir::TempDir::new("privthumb");
+    let dir = rosier_media::test_dir::TempDir::new("privthumb");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("secret.jpg");
     let b = Bgra { width: 40, height: 30, pixels: vec![120; 40 * 30 * 4] };
@@ -293,8 +296,9 @@ fn halves_keep_the_middle_column_and_need_a_book() {
     let b = Bgra { width: 3, height: 1, pixels: vec![1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255] };
     assert_eq!(half_cut(b.clone(), false).pixels, [1, 1, 1, 255, 2, 2, 2, 255]);
     assert_eq!(half_cut(b, true).pixels, [2, 2, 2, 255, 3, 3, 3, 255]);
-    let dir = crate::test_dir::TempDir::new("halves");
-    let entry = |path: PathBuf| Entry { id: 0, path, kind: crate::media::Kind::Image, size: 0, mtime: 0, mtime_ns: 0 };
+    let dir = rosier_media::test_dir::TempDir::new("halves");
+    let entry =
+        |path: PathBuf| Entry { id: 0, path, kind: rosier_media::media::Kind::Image, size: 0, mtime: 0, mtime_ns: 0 };
     // A real folder named like the marker holds whole pictures.
     std::fs::create_dir_all(dir.join("#left")).unwrap();
     assert_eq!(half(&entry(dir.join("#left/p.jpg"))), None);
@@ -333,14 +337,14 @@ fn test_cache_is_removed_on_process_exit() {
 /// what is under the clear parts.
 #[test]
 fn a_transparent_cover_is_the_same_from_the_cache() {
-    let dir = crate::test_dir::TempDir::new("clear-cover");
+    let dir = rosier_media::test_dir::TempDir::new("clear-cover");
     let white = |clear: bool| image::Rgba([255, 255, 255, if clear { 0 } else { 255 }]);
     let cover = image::RgbaImage::from_fn(320, 320, |x, y| white(x < 80 || y < 80));
     let mut png = Vec::new();
     cover.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     let book = dir.join("logo.cbz");
-    crate::book::tests::zip_of(&book, &[("1.png", &png)]);
-    let e = crate::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
+    rosier_media::book::tests::zip_of(&book, &[("1.png", &png)]);
+    let e = rosier_media::media::entry(book.clone(), || std::fs::metadata(&book).ok()).unwrap();
     let made = make(&e, SQUARE_PX).unwrap();
     for (what, b) in [("made", made), ("cached", cached(&e, SQUARE_PX).unwrap())] {
         let at = |x: u32, y: u32| b.pixels[((y * b.width + x) * 4) as usize];
@@ -418,9 +422,9 @@ fn a_turned_picture_has_a_thumbnail_of_its_own_turn() {
     let e = crate::library::tests::entry(1, "/p/turned-thumb.jpg", Kind::Image, 10, 20);
     let name = |e: &Entry| cache_path(e, SQUARE_PX);
     let plain = name(&e);
-    crate::turn::turn(&e.path, 1);
+    rosier_media::turn::turn(&e.path, 1);
     let turned = name(&e);
-    crate::turn::turn(&e.path, 3);
+    rosier_media::turn::turn(&e.path, 3);
     assert_ne!(plain, turned);
     assert_eq!(name(&e), plain, "turned back, the plain one again");
 }
@@ -446,4 +450,33 @@ fn whole_pictures_keep_their_shape_up_to_three_to_one() {
     // Their cache is apart from the squares'.
     assert_ne!(cache_dir(320), cache_dir(320 | WHOLE));
     assert_eq!(px(512 | WHOLE), 512);
+}
+
+#[test]
+fn pdf_viewer_and_cover_match_the_bmp_without_writing_it() {
+    use rosier_media::archive::BMP_WRITES;
+    use rosier_media::book::{page_entry, read, tests::pdf_of};
+    use rosier_media::media::Kind;
+    let dir = rosier_media::test_dir::TempDir::new("pdf-cover");
+    let pdf = dir.join("comic.pdf");
+    pdf_of(&pdf, 2);
+    let book = crate::library::tests::entry(1, pdf.to_str().unwrap(), Kind::Book, 0, 0);
+    let page = page_entry(&book, "0002.bmp");
+    let bmp = dir.join("reference.bmp");
+    std::fs::write(&bmp, read(&page.path).unwrap()).unwrap();
+    let reference = crate::library::tests::entry(2, bmp.to_str().unwrap(), Kind::Image, 0, 0);
+    let expected = rosier_media::picture::decode_first(&reference, 317).unwrap();
+    let tile = super::make(&reference, 129).unwrap();
+    let writes = BMP_WRITES.get();
+    let actual = rosier_media::picture::decode_first(&page, 317).unwrap();
+    let cover = super::make(&book, 129).unwrap();
+    assert_eq!(actual.full, expected.full);
+    assert_eq!((actual.image.width, actual.image.height), (expected.image.width, expected.image.height));
+    assert!(actual.image.pixels == expected.image.pixels);
+    // The cover is drawn at the tile's size rather than scaled down from
+    // the viewer's: the same size, and nearly the same pixels.
+    assert_eq!((cover.width, cover.height), (tile.width, tile.height));
+    let diff: u64 = cover.pixels.iter().zip(&tile.pixels).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+    assert!(diff / (cover.pixels.len() as u64) < 8, "mean difference {}", diff / cover.pixels.len() as u64);
+    assert_eq!(BMP_WRITES.get() - writes, 0);
 }

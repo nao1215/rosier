@@ -7,7 +7,7 @@ edition = "2024"
 [package.metadata]
 cargo-fuzz = true
 
-# The parsers rosier runs on untrusted bytes, compiled from src/ as they are.
+# The parsers rosier runs on untrusted bytes, compiled from src/ and crates/rosier-media/src/ as they are.
 [dependencies]
 libfuzzer-sys = "0.4"
 anyhow = "1.0.105"
@@ -25,6 +25,11 @@ libdeflater = "1"
 fdeflate = "0.3"
 tiff = "0.11.3"
 unicode-normalization = "0.1"
+
+# Asked for by the sources of the shared crate.
+[features]
+testing = []
+devtools = []
 
 [lib]
 path = "src/lib.rs"

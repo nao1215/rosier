@@ -7,10 +7,10 @@ use gpui::Context;
 use super::decode::decode_ready;
 use super::view_long;
 use crate::app::Rosier;
-use crate::media::Kind;
 use crate::pane::Pane;
 use crate::prefs::PlayOrder;
 use crate::render_images::drop_images;
+use rosier_media::media::Kind;
 
 impl Rosier {
     /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
@@ -321,13 +321,13 @@ impl Rosier {
         let current = pane.current().and_then(|i| self.lib.path(i)).map(std::path::Path::to_path_buf);
         let entry = entry.clone();
         let read = entry.clone();
-        let turn = crate::turn::of(&entry.path);
+        let turn = rosier_media::turn::of(&entry.path);
         let gate = self.gate_once("prefetch");
         let work = gate.hold(async move { decode_ready(&read, long) });
         self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
             if let Ok(mut r) = res
                     && !this.settings.save_memory
-                    && crate::turn::of(&entry.path) == turn
+                    && rosier_media::turn::of(&entry.path) == turn
                     && this.viewer.panes[ix].current().and_then(|i| this.lib.path(i)) == current.as_deref()
                     // Written over meanwhile, it is not what the file holds.
                     && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.viewer.panes[ix].items.contains(i))

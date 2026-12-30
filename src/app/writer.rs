@@ -108,7 +108,7 @@ impl Writer {
         wrong
     }
 
-    fn save_one(&mut self, mark: &Mark, file: Option<&(PathBuf, crate::media::Version)>) -> anyhow::Result<()> {
+    fn save_one(&mut self, mark: &Mark, file: Option<&(PathBuf, rosier_media::media::Version)>) -> anyhow::Result<()> {
         if self.conn.is_none() {
             self.conn = Some(db::open(&self.db_path)?);
         }
@@ -187,7 +187,7 @@ fn passes(e: &anyhow::Error) -> bool {
 mod tests {
     use super::*;
     use crate::page_shift::BookShift;
-    use crate::test_dir::TempDir;
+    use rosier_media::test_dir::TempDir;
 
     /// A view that is saved does not hide that what lies on the board was not.
     #[test]
@@ -252,7 +252,7 @@ mod tests {
             [db::watch(c).unwrap().len(), db::heat(c).unwrap().len(), db::loops(c).unwrap().len()]
         };
         let mut writer = Writer::new(db_path);
-        let other = crate::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
+        let other = rosier_media::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
         for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
             marks().into_iter().for_each(|m| writer.give((m, Some((e.path.clone(), version)))));
             assert_eq!(writer.save(), Vec::<String>::new());

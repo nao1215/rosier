@@ -60,7 +60,7 @@ impl Source {
     }
 
     pub fn is_video(&self) -> bool {
-        self.page.is_none() && crate::media::kind_of(&self.path) == Some(crate::media::Kind::Video)
+        self.page.is_none() && rosier_media::media::kind_of(&self.path) == Some(rosier_media::media::Kind::Video)
     }
 }
 
@@ -116,7 +116,7 @@ impl Item {
     /// Takes the shape of a file of `pixels`, turned as it is here, around its middle and as
     /// large as before. Returns whether it had another.
     fn take_shape(&mut self, pixels: (u32, u32)) -> bool {
-        let shape = shape_of(crate::turn::size(pixels, self.turn));
+        let shape = shape_of(rosier_media::turn::size(pixels, self.turn));
         let ill = (self.w / self.h / shape - 1.0).abs() > 0.02;
         if ill {
             let (mx, my) = self.middle();
@@ -272,7 +272,7 @@ impl Board {
                 ids.push(id);
                 continue;
             }
-            let (mut w, mut h) = sides(area, shape_of(crate::turn::size(pixels, turn)));
+            let (mut w, mut h) = sides(area, shape_of(rosier_media::turn::size(pixels, turn)));
             let ring = out_to.entry((w.to_bits(), h.to_bits())).or_default();
             // Smaller where that finds one alone a place among the others. Once there is
             // no more room in sight for many, the rest goes around.
@@ -573,7 +573,7 @@ impl Board {
                 let Some(i) = items.iter_mut().find(|i| i.id == id) else { continue };
                 let i = Arc::make_mut(i);
                 let (mx, my) = i.middle();
-                i.turn = crate::turn::then(i.turn, by);
+                i.turn = rosier_media::turn::then(i.turn, by);
                 if by % 2 == 1 {
                     (i.w, i.h) = (i.h, i.w);
                     (i.x, i.y) = (mx - i.w / 2.0, my - i.h / 2.0);
@@ -585,7 +585,7 @@ impl Board {
                     for _ in 0..by % 4 {
                         (dx, dy) = (-dy, dx);
                     }
-                    if by & crate::turn::MIRROR != 0 {
+                    if by & rosier_media::turn::MIRROR != 0 {
                         dx = -dx;
                     }
                     (n.x, n.y) = (mx + dx - n.w / 2.0, my + dy - n.h / 2.0);

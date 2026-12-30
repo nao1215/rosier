@@ -336,7 +336,7 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
 /// moment it was let go. A move made later closes it as ever.
 #[gpui::test]
 fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -553,7 +553,7 @@ fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
 /// bent. Paused or not, the frame after the first shows it so.
 #[gpui::test]
 fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -567,7 +567,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
     }
     let dir = dir.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
-    use crate::sphere::Cover;
+    use rosier_media::sphere::Cover;
     for paused in [false, true] {
         for (name, cover) in [
             ("DASH_360.webm", None),
@@ -614,7 +614,7 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     // A 180° view (V steps 360°, 180° 3D, 360° 3D, then 180°), turned
     // right: a turn further right stops at the filmed half's edge.
     h.keys("v v v v");
-    assert_eq!(h.read(|r| r.viewer.panes[0].around.mode.map(|m| m.cover)), Some(crate::sphere::Cover::Half));
+    assert_eq!(h.read(|r| r.viewer.panes[0].around.mode.map(|m| m.cover)), Some(rosier_media::sphere::Cover::Half));
     h.update(|r, cx| {
         r.viewer.panes[0].around.view.yaw = 20.0;
         cx.notify();
@@ -661,7 +661,7 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     let short = h.read(|r| r.viewer.panes[0].around.view.pitch);
     h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    let mut whole = crate::sphere::View::default();
+    let mut whole = rosier_media::sphere::View::default();
     whole.drag(0.0, -150.0, w);
     let pitch = h.read(|r| r.viewer.panes[0].around.view.pitch);
     assert!(
@@ -874,7 +874,7 @@ fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/anim/big.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -894,7 +894,7 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, crate::anim::tests::gif(4, 40, 20, 8)).unwrap();
+    std::fs::write(&path, rosier_media::anim::tests::gif(4, 40, 20, 8)).unwrap();
     h.update(|r, cx| r.rescan(cx));
     // The library keeps canonical paths (/private/var on macOS), and the
     // rescan runs in the background.
@@ -1191,7 +1191,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
             r.shell.pane_menu = Some((0, menu));
-            r.on_video(r.viewer.panes[0].generation, crate::video::Msg::Ended, cx);
+            r.on_video(r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
             assert_eq!(r.shell.pane_menu, None);
         });
     }
@@ -1200,7 +1200,7 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
         r.viewer.controls.volume = Some(0);
         r.viewer.controls.slider = Some(crate::app::Slider::Volume(0));
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, crate::video::Msg::Ended, cx);
+        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         assert!(
             r.shell.pane_menu.is_none() && r.viewer.controls.volume.is_none() && r.viewer.controls.slider.is_none()
         );
@@ -1238,7 +1238,7 @@ fn the_window_is_named_after_the_file_shown(cx: &mut TestAppContext) {
 fn open_gif(h: &mut Harness, frames: u8, cs: u16) {
     let path = h._dir.0.join("Pictures/anim/loop.gif");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, crate::anim::tests::gif(frames, 40, 20, cs)).unwrap();
+    std::fs::write(&path, rosier_media::anim::tests::gif(frames, 40, 20, cs)).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -1409,7 +1409,7 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
         })
     };
     let before = behind(&mut h);
-    let path = h.read(|r| crate::media::shown(r.lib.path(b).unwrap()));
+    let path = h.read(|r| rosier_media::media::shown(r.lib.path(b).unwrap()));
     let name = std::path::Path::new(&path).file_name().unwrap().to_string_lossy().into_owned();
     for (line, text) in [("info-path-1", path), ("info-name-1", name)] {
         let at = crate::ui::drawn_bounds(line).unwrap().center();
@@ -1674,7 +1674,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.keys("shift-h");
     let mirrored = (!was.0, was.1);
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == mirrored)), Some(mirrored));
-    assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
+    assert_eq!(rosier_media::turn::of(&path), rosier_media::turn::MIRROR);
     let mut h = h.restart(cx);
     open(&mut h);
     assert_eq!(h.wait_for(ends), Some(mirrored));
@@ -1682,11 +1682,13 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     h.update(|r, _| r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit)));
     h.settle();
     h.update(|r, cx| {
-        r.turn_picture(0, crate::turn::MIRROR, cx);
+        r.turn_picture(0, rosier_media::turn::MIRROR, cx);
         r.toggle_gray(0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
-    assert!(h.read(|r| r.shell.pane_menu.is_some() && r.viewer.panes[0].gray.is_some() && crate::turn::of(&path) == 0));
+    assert!(h.read(|r| r.shell.pane_menu.is_some()
+        && r.viewer.panes[0].gray.is_some()
+        && rosier_media::turn::of(&path) == 0));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     // Until the next picture is there the one before stays as it was.
     h.keys("escape");
@@ -1736,7 +1738,7 @@ fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
         h.cx.simulate_event(gpui::KeyDownEvent { keystroke, is_held, prefer_character_input: false });
         h.settle();
     }
-    assert_eq!(crate::turn::of(&path), crate::turn::MIRROR);
+    assert_eq!(rosier_media::turn::of(&path), rosier_media::turn::MIRROR);
 }
 
 /// A slideshow that stops at the last picture leaves it in black and white. A picture that

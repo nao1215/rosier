@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::Context;
 
 use super::Rosier;
-use crate::media::Kind;
+use rosier_media::media::Kind;
 
 impl Rosier {
     /// Opens or closes the info panel in every pane (I).
@@ -82,9 +82,13 @@ impl Rosier {
                     // Read where it lies: a copy on the UI thread cost a
                     // frame's time on a large picture.
                     let bytes = picture.as_bytes(0).unwrap_or_default();
-                    let histogram = crate::tones::histogram(bytes);
-                    let mask = need_mask.then(|| crate::tones::clip_mask(bytes)).flatten().and_then(|m| {
-                        crate::render_images::to_render_image(crate::pixels::Bgra { width: w, height: h, pixels: m })
+                    let histogram = rosier_media::tones::histogram(bytes);
+                    let mask = need_mask.then(|| rosier_media::tones::clip_mask(bytes)).flatten().and_then(|m| {
+                        crate::render_images::to_render_image(rosier_media::pixels::Bgra {
+                            width: w,
+                            height: h,
+                            pixels: m,
+                        })
                     });
                     (histogram, mask)
                 },
@@ -133,16 +137,16 @@ impl Rosier {
             cx,
             async move {
                 if kind == Kind::Book {
-                    let comic = crate::book::comic_info(&path, None);
-                    return crate::camera::Info { comic, ..Default::default() };
+                    let comic = rosier_media::book::comic_info(&path, None);
+                    return rosier_media::camera::Info { comic, ..Default::default() };
                 }
-                let generation = crate::ai_meta::read(&path);
+                let generation = rosier_media::ai_meta::read(&path);
                 if kind == Kind::Video {
-                    return crate::camera::Info { generation, ..Default::default() };
+                    return rosier_media::camera::Info { generation, ..Default::default() };
                 }
-                let mut info = crate::camera::info(&path);
+                let mut info = rosier_media::camera::info(&path);
                 info.generation = generation;
-                info.canvas = crate::layered::larger_canvas(&path);
+                info.canvas = rosier_media::layered::larger_canvas(&path);
                 info
             },
             move |this, ix, info, cx| {

@@ -244,9 +244,9 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/camera");
     std::fs::create_dir_all(&dir).unwrap();
     let shot = dir.join("shot.jpg");
-    std::fs::write(&shot, crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::write(&shot, rosier_media::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     // Another picture between the old date and the new one.
-    std::fs::write(dir.join("mid.jpg"), crate::camera::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
+    std::fs::write(dir.join("mid.jpg"), rosier_media::camera::tests::jpeg_taken_at("2018:05:05 05:05:05")).unwrap();
     let path = shot.canonicalize().unwrap();
     let mid = dir.join("mid.jpg").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -265,7 +265,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     };
     let before = h.read(|r| order(r, &path, &mid));
     // Another program sets another date (and the file's size changes).
-    let mut edited = crate::camera::tests::jpeg_taken_at("2020:07:08 09:10:11");
+    let mut edited = rosier_media::camera::tests::jpeg_taken_at("2020:07:08 09:10:11");
     edited.extend_from_slice(&[0u8; 16]);
     std::fs::write(&shot, edited).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -354,7 +354,7 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
         r.set_split(2, cx);
         r.load_current(1, cx);
         assert_ne!(old, r.viewer.panes[1].generation);
-        assert!(!r.on_video(old, crate::video::Msg::Failed, cx));
+        assert!(!r.on_video(old, rosier_media::video::Msg::Failed, cx));
         assert!(r.viewer.panes[1].error.is_none());
     });
 }
@@ -412,13 +412,13 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     tx.close();
     assert!(h.wait_for(|r| (at_gate(r, "prefetch").1 > completed).then_some(())).is_some());
     h.keys("right");
-    let read = crate::picture::decode_image(
-        &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
+    let read = rosier_media::picture::decode_image(
+        &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), rosier_media::media::Kind::Image, 1, 1),
         1280,
     )
     .unwrap();
     assert!(h.wait_for(|r| (r.viewer.panes[0].shown == Some(nr(1))).then_some(())).is_some());
-    let expected = crate::resize::roomy(read.image, read.full, h.read(|r| r.viewer.panes[0].decoded_long));
+    let expected = rosier_media::resize::roomy(read.image, read.full, h.read(|r| r.viewer.panes[0].decoded_long));
     assert_eq!(h.read(|r| r.viewer.panes[0].frame.as_ref().unwrap().as_bytes(0).unwrap().to_vec()), expected.pixels);
 }
 
@@ -429,7 +429,7 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
         r.screen = Screen::Browse;
         r.lib.set_index(crate::library::Index::build(
             &[],
-            vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
+            vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)],
         ));
         r.hover_tile(Some(nr(0)), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
@@ -488,7 +488,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         prepare_detail(p, 0);
         p.sharp.whole = Some((
             nr(0),
-            std::sync::Arc::new(crate::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
+            std::sync::Arc::new(rosier_media::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
         ));
         r.update_detail(1, cx);
         assert!(r.viewer.panes[1].sharp.busy);
@@ -694,12 +694,12 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
     let compared = h.update(|r, cx| {
         let model = r.lib.entries[at].clone();
         let mut entries = r.lib.entries.to_vec();
-        entries.extend((0..2000).map(|k| crate::media::Entry {
+        entries.extend((0..2000).map(|k| rosier_media::media::Entry {
             id: 10_000 + k,
             path: img.with_file_name(format!("z{k:04}.jpg")),
             ..model.clone()
         }));
-        entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
+        entries.sort_by(|a, b| rosier_media::media::natural_cmp(&a.path, &b.path));
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, entries.clone())), cx);
         let p = &mut r.viewer.panes[0];
         p.queue.items = r.lib.entries.numbers().rev().collect();
@@ -707,9 +707,9 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
         p.queue.pos = p.items.iter().position(|&i| r.lib.entries[i].path == img).unwrap();
         // One file at the front goes: every place moves up.
         let index = crate::library::Index::build(&r.lib.sources, entries[1..].to_vec());
-        crate::media::COMPARES.set(0);
+        rosier_media::media::COMPARES.set(0);
         r.replace_library(|lib| lib.set_index(index), cx);
-        crate::media::COMPARES.get()
+        rosier_media::media::COMPARES.get()
     });
     let (shown, order) = h.read(|r| {
         let p = &r.viewer.panes[0];
@@ -801,7 +801,7 @@ fn a_new_folder_shows_before_the_others_are_read_again(cx: &mut TestAppContext) 
     h.update(|r, _| r.test_gates.insert("folders", gate));
     picture(&late, 20, 20, 1);
     h.update(|r, cx| r.folders_picked(vec![new.clone()], cx));
-    let new = crate::media::canonical_or_original(&new).join("new.jpg");
+    let new = rosier_media::media::canonical_or_original(&new).join("new.jpg");
     assert!(h.wait_for(|r| r.lib.find(&new)).is_some(), "it waits for the other folder");
     assert!(h.read(|r| r.ingest.indexing && r.lib.find(&late).is_none()));
     drop(open);
@@ -860,7 +860,7 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     let mut h = Harness::open(cx, true);
     let dir = h.read(|r| r.lib.sources[0].path.clone());
     let (old, new) = (dir.join("Comic.cbz"), dir.join("COMIC.cbz"));
-    crate::book::tests::zip_of(&old, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&old, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&old).filter(|_| !r.ingest.indexing)).is_some());
     h.update(|r, _| {
@@ -918,7 +918,7 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
     let page = h.read(|r| r.viewer.panes[0].page);
     // Windows renames no folder with an open file in it.
     let renamed = h.wait_for(|_| {
-        crate::book::close_in(&old);
+        rosier_media::book::close_in(&old);
         std::fs::rename(&old, &new).ok()
     });
     assert!(renamed.is_some());
@@ -1070,7 +1070,7 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
     let dir = h.read(|r| r.lib.sources[0].path.clone());
     let (book, film, renamed) = (dir.join("new.cbz"), dir.join("Film.cbz"), dir.join("FILM.cbz"));
     for f in [&book, &film] {
-        crate::book::tests::zip_of(f, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+        rosier_media::book::tests::zip_of(f, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     }
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.ingest.indexing && r.lib.find(&book).is_some())).unwrap();
@@ -1083,9 +1083,9 @@ fn a_file_another_rosier_found_made_anew_has_no_old_marks(cx: &mut TestAppContex
     let mut other = crate::db::open(&db).unwrap();
     std::fs::remove_file(&book).unwrap();
     crate::db::sync_source_with(&mut other, &source, true).unwrap();
-    crate::book::tests::zip_of(&book, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&book, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
     std::fs::remove_file(&film).unwrap();
-    crate::book::tests::zip_of(&renamed, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&renamed, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
     crate::db::sync_source_with(&mut other, &source, true).unwrap();
     h.update(|r, cx| {
         r.hold_rescans = false;
@@ -1137,7 +1137,7 @@ fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) 
     let db = h.read(|r| r.saver.db_path.clone());
     crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
     h.update(|r, cx| {
-        let old = r.lib.entries.iter().map(|e| crate::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
+        let old = r.lib.entries.iter().map(|e| rosier_media::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, old)), cx);
     });
     h.update(|r, cx| r.rescan(cx));
@@ -1465,12 +1465,12 @@ fn a_new_file_joins_a_filtered_list_with_its_shape(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_file_moves_the_pairs_along(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "pairs-list");
-    let two = crate::book::Layout { spread: true, ..Default::default() };
+    let two = rosier_media::book::Layout { spread: true, ..Default::default() };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     let pair = |h: &mut Harness| {
         assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h.read(|r| {
-            let name = |e: &crate::media::Entry| e.path.file_name().unwrap().to_string_lossy().into_owned();
+            let name = |e: &rosier_media::media::Entry| e.path.file_name().unwrap().to_string_lossy().into_owned();
             r.book_view(0).unwrap().0.iter().map(name).collect::<Vec<_>>()
         })
     };

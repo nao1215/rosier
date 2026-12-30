@@ -6,7 +6,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use super::path_blob;
-use crate::media::{Entry, Version};
+use rosier_media::media::{Entry, Version};
 #[cfg(test)]
 use rusqlite::params;
 

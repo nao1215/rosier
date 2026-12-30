@@ -10,10 +10,10 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
-use crate::pixels::Bgra;
 use crate::render_images::{drop_images, to_render_image};
 use crate::theme;
 use crate::ui::icon;
+use rosier_media::pixels::Bgra;
 
 const SPONSOR_URL: &str = "https://github.com/sponsors/nao1215";
 /// Opens the Store on Windows, on the page to review rosier.

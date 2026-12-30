@@ -27,11 +27,11 @@ use crate::board::{Board, New, Source, Stamp};
 use crate::db::boards::{self, Listed};
 use crate::jobs;
 use crate::library::Scope;
-use crate::media::{self, Entry, Kind};
 use crate::pane::Compared;
 use crate::render_images::{drop_images, render_shown};
 use crate::ui_board::{self, BoardView};
 use crate::{db, i18n, thumb};
+use rosier_media::media::{self, Entry, Kind};
 
 /// How long a deleted board can be brought back.
 pub(crate) const REGRET: Duration = Duration::from_secs(8);
@@ -353,8 +353,8 @@ fn stamp_of(e: &Entry) -> Stamp {
 fn entry_of(source: &Source, file: Entry) -> Option<(Entry, usize)> {
     match source.page {
         Some(page) if file.kind == Kind::Book => {
-            let pages = crate::book::pages(&source.path).ok()?;
-            Some((crate::book::page_entry(&file, pages.get(page)?), pages.len()))
+            let pages = rosier_media::book::pages(&source.path).ok()?;
+            Some((rosier_media::book::page_entry(&file, pages.get(page)?), pages.len()))
         }
         _ => Some((file, 0)),
     }
@@ -362,7 +362,7 @@ fn entry_of(source: &Source, file: Entry) -> Option<(Entry, usize)> {
 
 /// The turn that what is read of `e` has already.
 fn viewer_turn(e: &Entry) -> u8 {
-    if e.kind == Kind::Video { 0 } else { crate::turn::of(&e.path) }
+    if e.kind == Kind::Video { 0 } else { rosier_media::turn::of(&e.path) }
 }
 
 /// `source` as something to put on a board, with its shape. None when it is no
@@ -381,7 +381,7 @@ fn measured(mut source: Source) -> Option<New> {
         let still = thumb::make_kept(&e, SMALL | thumb::WHOLE, false).ok()?;
         (still.width, still.height)
     } else {
-        crate::picture::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
+        rosier_media::picture::header_shape(&e).or_else(|| thumb::decoded_shape(&e).ok())?
     };
     Some(New { source, pixels, turn: viewer_turn(&e), stamp: Some(stamp) })
 }

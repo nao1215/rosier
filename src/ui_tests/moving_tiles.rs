@@ -228,7 +228,7 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-still", 2);
     let src = h.read(|r| r.lib.sources[0].path.clone());
     comic(&src.join("0one.cbz"), std::iter::once(png(60, 90, 9)));
-    crate::book::tests::zip_of(&src.join("0bad.cbz"), &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
+    rosier_media::book::tests::zip_of(&src.join("0bad.cbz"), &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.rescan(cx));
     let named = |r: &Rosier, name: &str| r.lib.entries.named(name);
     let one = h.wait_for(|r| named(r, "0one.cbz")).unwrap();
@@ -277,7 +277,7 @@ fn no_tile_moves_by_itself_unless_set_to(cx: &mut TestAppContext) {
 /// A library of videos alone, set to move by themselves within `pixels`.
 /// Each is a fixture under another name. None without libmpv.
 fn videos_that_move(cx: &mut TestAppContext, name: &str, videos: &[(&str, &str)], pixels: u64) -> Option<Harness> {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
     }
@@ -403,7 +403,7 @@ fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
 fn a_solid_book_takes_more_of_the_room(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-solid", 3);
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    let (_made, book) = crate::book::tests::solid_book("tiles-solid-7z", 5, 4000);
+    let (_made, book) = rosier_media::book::tests::solid_book("tiles-solid-7z", 5, 4000);
     std::fs::copy(book, src.join("0solid.cb7")).unwrap();
     h.update(|r, cx| {
         r.browser.moving_tiles.room.books = 4;
@@ -448,7 +448,7 @@ fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
     });
     let frames = |r: &Rosier| r.browser.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
     ticks_until(&mut h, "all four move", |r| frames(r) == 4);
-    let book = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Book)).unwrap();
+    let book = h.read(|r| r.lib.entries.iter().position(|e| e.kind == rosier_media::media::Kind::Book)).unwrap();
     let sharp = h.read(|r| sharpest(r.tile_frame(nr(book)).unwrap()));
     assert!(sharp > 200, "{sharp}");
     h.update(|r, cx| {

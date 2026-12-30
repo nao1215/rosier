@@ -14,13 +14,13 @@ use gpui::{Context, RenderImage, Window};
 use super::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::media::Kind;
-use crate::pixels::Bgra;
 use crate::prefs::TileMotion;
 use crate::render_images::{drop_images, swap_image, to_render_image};
 use crate::turns::{self, Moving, Room, Waiting};
-use crate::video::{Msg, Video};
 use crate::{theme, thumb};
+use rosier_media::media::Kind;
+use rosier_media::pixels::Bgra;
+use rosier_media::video::{Msg, Video};
 
 /// How long the pointer rests on a video or book tile before it starts
 /// playing or flipping.
@@ -77,7 +77,7 @@ impl TilePlay {
     fn made_at(&self) -> (u32, u32) {
         let (w, h) = self.px;
         let (w, h) = match self.blur {
-            Some(side) => crate::pixels::fit_size(w, h, side),
+            Some(side) => rosier_media::pixels::fit_size(w, h, side),
             None => (w, h),
         };
         (w.max(2), h.max(2))
@@ -153,7 +153,7 @@ impl Default for MovingTiles {
             ids: 0,
             room: Room::on(
                 std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
-                crate::memory::installed(),
+                rosier_media::memory::installed(),
             ),
             reads,
         }
@@ -213,10 +213,10 @@ pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
 }
 
 /// The page `page` of a book, whole in a tile `w`x`h`, blurred if `soft`.
-fn tile_page(page: &crate::media::Entry, (w, h): (u32, u32), soft: bool) -> Option<Bgra> {
-    let d = crate::picture::decode_first_for_tile(page, w.max(h)).ok()?;
+fn tile_page(page: &rosier_media::media::Entry, (w, h): (u32, u32), soft: bool) -> Option<Bgra> {
+    let d = rosier_media::picture::decode_first_for_tile(page, w.max(h)).ok()?;
     let page = thumb::on_tile(&d.image, w, h).ok()?;
-    Some(if soft { crate::glass::softened(page) } else { page })
+    Some(if soft { rosier_media::glass::softened(page) } else { page })
 }
 
 /// How long each page of a flipping book tile shows. It is `TILE_FLIP_PAGE`, or
@@ -662,13 +662,13 @@ impl Rosier {
             let names = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut names = crate::book::pages(&path)?;
+                    let mut names = rosier_media::book::pages(&path)?;
                     let mut solid = false;
                     // The cover is read first: the cheap pages are those its
                     // read leaves decoded, by name (the order stored, not the
                     // pages' order), and the cover itself.
                     if let Some(first) = names.first().cloned()
-                        && let Some(cheap) = crate::book::cheap_pages(&path, &first)
+                        && let Some(cheap) = rosier_media::book::cheap_pages(&path, &first)
                     {
                         names.retain(|n| *n == first || cheap.contains(n));
                         solid = true;
@@ -697,12 +697,14 @@ impl Rosier {
                 if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                     return;
                 }
-                let pages: Vec<_> = picks.iter().map(|&p| crate::book::page_entry(&book, &names[p])).collect();
+                let pages: Vec<_> = picks.iter().map(|&p| rosier_media::book::page_entry(&book, &names[p])).collect();
                 let path = book.path.clone();
                 let made = cx
                     .background_executor()
                     .spawn(async move {
-                        crate::book::hold(&path, || pages.iter().map(|p| tile_page(p, size, soft)).collect::<Vec<_>>())
+                        rosier_media::book::hold(&path, || {
+                            pages.iter().map(|p| tile_page(p, size, soft)).collect::<Vec<_>>()
+                        })
                     })
                     .await;
                 drop(reading);
@@ -737,7 +739,7 @@ impl Rosier {
                         if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
                             return;
                         }
-                        let page = crate::book::page_entry(&book, &names[picks[k]]);
+                        let page = rosier_media::book::page_entry(&book, &names[picks[k]]);
                         let made = cx.background_executor().spawn(async move { tile_page(&page, size, soft) }).await;
                         drop(reading);
                         let Some(made) = made else {

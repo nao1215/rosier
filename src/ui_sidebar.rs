@@ -374,7 +374,7 @@ impl Rosier {
             active: self.browser.scope == Scope::Folder(path.clone()),
             indent: 0.0,
             group: Some("side-src"),
-            path: Some(crate::media::shown(&src.path)),
+            path: Some(rosier_media::media::shown(&src.path)),
             tips: self.shell.folder_menu.is_none(),
         }
         .draw()
@@ -504,7 +504,7 @@ impl Rosier {
             active: self.browser.scope == Scope::Folder(p.clone()),
             indent,
             group: Some("side-sub"),
-            path: Some(crate::media::shown(&f.path)),
+            path: Some(rosier_media::media::shown(&f.path)),
             tips: self.shell.folder_menu.is_none(),
         }
         .draw()

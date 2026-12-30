@@ -8,13 +8,13 @@ use std::time::Instant;
 use gpui::RenderImage;
 
 use super::{BackAt, Compared, Note, Pane, PaneError, PaneSource, Ready};
-use crate::book::Layout;
-use crate::camera::Info;
 use crate::entries::EntryIx;
 use crate::library::Only;
-use crate::media::{Kind, kind_of};
 use crate::open_book::OpenBook;
-use crate::pixels::Bgra;
+use rosier_media::book::Layout;
+use rosier_media::camera::Info;
+use rosier_media::media::{Kind, kind_of};
+use rosier_media::pixels::Bgra;
 
 /// The list a pane is opened with. The fields are those of `Pane`.
 pub struct Opened {

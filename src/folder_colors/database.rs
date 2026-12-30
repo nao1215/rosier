@@ -49,8 +49,8 @@ mod tests {
     use crate::db;
 
     /// A database in a folder of its own, removed when dropped.
-    fn scratch(name: &str) -> (crate::test_dir::TempDir, Connection) {
-        let dir = crate::test_dir::TempDir::new(name);
+    fn scratch(name: &str) -> (rosier_media::test_dir::TempDir, Connection) {
+        let dir = rosier_media::test_dir::TempDir::new(name);
         let conn = db::open(&dir.join("t.db")).unwrap();
         (dir, conn)
     }

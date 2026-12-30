@@ -1,0 +1,82 @@
+[package]
+name = "rosier-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads pictures, videos and comics for the viewer Rosier"
+homepage = "https://rosierviewer.com/"
+readme = "README.md"
+categories = ["multimedia::images", "multimedia::video"]
+
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+# Every picture here is four bytes a pixel.
+fast_image_resize = { version = "6.2.0", features = ["only_u8x4"] }
+image.workspace = true
+jwalk = "0.9.0"
+libloading.workspace = true
+log.workspace = true
+libmimalloc-sys.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+# As the image crate has it: read by strips in tiffrows.
+tiff = "0.11.3"
+# Only with the `vendored-turbojpeg` feature: CI and the release build
+# libjpeg-turbo from source (cmake + nasm) and link it statically, so the
+# shipped binaries need no libturbojpeg on the user's system.
+turbojpeg-sys = { version = "1.2.0", default-features = false, features = ["cmake", "pkg-config"], optional = true }
+libc.workspace = true
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
+libwebp-sys = "0.14"
+kamadak-exif = "0.6"
+moxcms = "0.9"
+# Comic archives and picture EPUBs: reading only, deflate only.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Comic archives and PDFs read as books: RAR (CBR), 7z (CB7), TAR (CBT)
+# and PDF.
+# rars with "parallel": the last page of a solid 68-page CBR comes in
+# 30 ms with it, 200 ms without.
+rars = { version = "0.13.4", default-features = false, features = ["parallel", "cjk-names"] }
+# The names in a ZIP without a mark for UTF-8 are in the packer's code page.
+# Both are already built for rars, which does the same for RAR.
+chardetng = "1"
+encoding_rs = "0.8"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+# Already built for sevenz-rust2. It starts inside a 7z's block (see
+# src/solid/sevenz.rs).
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "optimization"] }
+tar = { version = "0.4.47", default-features = false }
+hayro = "0.10"
+# JPEG 2000 pictures, through the image crate (hayro already has it for PDFs).
+hayro-jpeg2000 = "0.6"
+# The prompt AI image generators write into a PNG (text chunks, a JSON
+# graph): both are already built for the image crate and gpui.
+png = "0.18"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+libdeflater.workspace = true
+# It inflates a PNG as it is read. The png crate has it already.
+fdeflate = "0.3"
+serde_json.workspace = true
+# JPEG XL, by the format's own project (Chrome and Firefox use it). libmpv
+# read it before, but Homebrew's FFmpeg, in the macOS app, has no JPEG XL.
+jxl = "0.8"
+bytemuck = "1.25.2"
+
+[features]
+# Without it, src/turbo.rs links the system libturbojpeg (2.x or 3.x).
+vendored-turbojpeg = ["dep:turbojpeg-sys"]
+# Counts and times for the measuring tools of rosier.
+devtools = []
+# What the tests of this crate and of rosier share, such as writers of small pictures and books.
+testing = ["rars/write", "sevenz-rust2/compress"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+env_logger.workspace = true
+# Writing the RAR and 7z books the tests read.
+rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "deflate"] }

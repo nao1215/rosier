@@ -7,10 +7,10 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
 use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
-use crate::mpv::{Track, TrackKind};
 use crate::pane;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
+use rosier_media::mpv::{Track, TrackKind};
 
 /// How wide the menu of a page of the filmstrip is.
 pub(crate) const PAGE_MENU_W: f32 = 220.0;
@@ -58,7 +58,9 @@ impl Rosier {
                     drawn_menu_row(format!("mirror-{ix}").into(), Icon::Mirror, "fit.mirror", false)
                         .child(crate::ui::keycap("Shift"))
                         .child(crate::ui::keycap("H"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.turn_picture(ix, crate::turn::MIRROR, cx))),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.turn_picture(ix, rosier_media::turn::MIRROR, cx)),
+                        ),
                 )
             })
             .child(
@@ -125,7 +127,7 @@ impl Rosier {
     /// two, vertical scroll and which way the pages read, and moves the pairs,
     /// crops margins and splits wide pages.
     pub(crate) fn book_menu_el(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        use crate::book::Layout;
+        use rosier_media::book::Layout;
         let Some(pane) = self.viewer.panes.get(ix) else { return div().into_any_element() };
         let cur = pane.layout;
         let first = Layout { rtl: self.settings.first_book.rtl, ..Layout::default() };

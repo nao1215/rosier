@@ -59,7 +59,7 @@ fn regression_picture_scrolled_to_in_private_mode_stays_out_of_the_session(cx: &
     h.update(|r, cx| r.set_scope(Scope::Folder(root.join("trip")), cx));
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some(), "a column of pictures");
     let start = h.read(|r| r.viewer.panes[0].current());
@@ -103,7 +103,7 @@ fn a_book_counted_in_private_mode_is_not_kept(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("private.cbz");
-    crate::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(2.0));
@@ -123,7 +123,7 @@ fn a_book_opened_in_private_keeps_out_of_the_session_when_its_view_changes(cx: &
     let page = png(60, 90, 80);
     let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &files);
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
@@ -145,7 +145,7 @@ fn private_mode_keeps_no_history(cx: &mut TestAppContext) {
     let page = png(60, 90, 80);
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &files);
+    rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &files);
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     let session = h.read(|r| crate::session::file(&r.saver.db_path));
@@ -207,7 +207,7 @@ fn a_pane_opened_in_private_mode_stays_private(cx: &mut TestAppContext) {
     let page = png(60, 90, 80);
     let names: Vec<String> = (1..=12).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
-    crate::book::tests::zip_of(&dir.join("secret.cbz"), &files);
+    rosier_media::book::tests::zip_of(&dir.join("secret.cbz"), &files);
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("secret.cbz").canonicalize().ok()?)).unwrap();
     h.keys("ctrl-shift-n");
@@ -345,8 +345,8 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
     let secret = h._dir.0.join("secret");
     picture(&secret.join("a.png"), 20, 20, 1);
     picture(&secret.join("Keep/b.png"), 20, 20, 1);
-    crate::book::tests::zip_of(&secret.join("Keep/c.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
-    crate::book::tests::zip_of(&secret.join("d.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&secret.join("Keep/c.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&secret.join("d.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let secret = secret.canonicalize().unwrap();
     let (photo, book) = (secret.join("Keep/b.png"), secret.join("Keep/c.cbz"));
     h.update(|r, cx| r.toggle_private(cx));
@@ -443,7 +443,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     let mut h = Harness::open(cx, true);
     let secret = h._dir.0.join("secret");
     std::fs::create_dir_all(&secret).unwrap();
-    crate::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let book = secret.canonicalize().unwrap().join("a.cbz");
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
@@ -466,7 +466,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let out = h._dir.0.join("Comics");
     std::fs::create_dir_all(&out).unwrap();
-    crate::book::tests::zip_of(&out.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&out.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let book = out.canonicalize().unwrap().join("a.cbz");
     h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
     assert!(h.wait_for(|r| r.lib.find(&book).filter(|_| !r.ingest.indexing)).is_some());
@@ -499,7 +499,7 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
     let mut h = Harness::open(cx, true);
     let secret = h._dir.0.join("secret");
     std::fs::create_dir_all(&secret).unwrap();
-    crate::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&secret.join("a.cbz"), &[("01.pgm", PAGE), ("02.pgm", PAGE)]);
     let book = secret.canonicalize().unwrap().join("a.cbz");
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.dropped(std::slice::from_ref(&secret), None, cx));
@@ -578,10 +578,10 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.lib.sources[0].path.join("private-marks.cbz"));
     let page = {
-        let b = crate::pixels::Bgra { width: 40, height: 60, pixels: vec![90; 40 * 60 * 4] };
-        crate::turbo::encode(&b, 90).unwrap()
+        let b = rosier_media::pixels::Bgra { width: 40, height: 60, pixels: vec![90; 40 * 60 * 4] };
+        rosier_media::turbo::encode(&b, 90).unwrap()
     };
-    crate::book::tests::zip_of(&path, &[("0.jpg", &page), ("1.jpg", &page)]);
+    rosier_media::book::tests::zip_of(&path, &[("0.jpg", &page), ("1.jpg", &page)]);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {
@@ -598,7 +598,7 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
         h.wait_for(|r| r.viewer.bookmark_thumbs.values().any(Option::is_some).then_some(())).is_some(),
         "it is drawn"
     );
-    let entry = h.read(|r| crate::book::page_entry(&r.lib.entries[r.lib.find(&path).unwrap()], "0.jpg"));
+    let entry = h.read(|r| rosier_media::book::page_entry(&r.lib.entries[r.lib.find(&path).unwrap()], "0.jpg"));
     assert!(crate::thumb::cached(&entry, 96).is_none(), "and not kept");
 }
 
@@ -609,7 +609,7 @@ fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext
     let mut h = Harness::open(cx, true);
     let mp4 = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/motion.mp4")).unwrap();
     let path = h.read(|r| r.lib.sources[0].path.join("PXL_private.MP.jpg"));
-    std::fs::write(&path, crate::motion::tests::pixel_motion_photo(&mp4)).unwrap();
+    std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {
@@ -618,9 +618,14 @@ fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext
     });
     assert!(h.wait_frame(0));
     h.settle();
-    let clip = crate::motion::find(&path).unwrap();
-    assert_eq!(crate::motion::playable(&path, &clip, false), None, "no copy was made");
-    crate::motion::playable(&path, &clip, true).expect("one is made outside private mode");
+    let clip = rosier_media::motion::find(&path).unwrap();
+    assert_eq!(
+        rosier_media::motion::playable(&path, &clip, &crate::dirs::motion_clips(), false),
+        None,
+        "no copy was made"
+    );
+    rosier_media::motion::playable(&path, &clip, &crate::dirs::motion_clips(), true)
+        .expect("one is made outside private mode");
 }
 
 /// A picture zoomed to in private mode stays out of the session, as one
@@ -707,7 +712,7 @@ fn a_book_scrolled_in_private_mode_keeps_its_page_from_before(cx: &mut TestAppCo
     let a = h.wait_for(|r| r.lib.find(&dir.join("a.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let down_to = |h: &mut Harness, page: usize| {
         for _ in 0..800 {
@@ -771,7 +776,7 @@ fn a_column_that_moves_by_itself_stays_private(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.update(|r, cx| r.go_to_page(0, 3, cx));
     h.settle();
@@ -798,7 +803,7 @@ fn a_page_finished_after_private_mode_is_finished(cx: &mut TestAppContext) {
     let a = h.wait_for(|r| r.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     for _ in 0..200 {
         if h.read(|r| r.viewer.panes[0].page) == 1 {
@@ -829,7 +834,7 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.update(|r, cx| r.go_to_page(0, 1, cx));
     h.settle();

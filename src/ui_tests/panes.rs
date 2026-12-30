@@ -508,7 +508,7 @@ fn the_info_panel_reads_what_the_camera_recorded(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/camera");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("shot.jpg"), crate::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
+    std::fs::write(dir.join("shot.jpg"), rosier_media::camera::tests::jpeg_taken_at("2016:02:03 10:33:36")).unwrap();
     let path = dir.join("shot.jpg").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();

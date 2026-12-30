@@ -2,6 +2,7 @@
 //! for each pane. The player bar and the settings window change them. Nothing
 //! here draws.
 
+use rosier_media::book::FirstBook;
 use std::time::Duration;
 
 /// What the play order button steps through: in order stopping after the last,
@@ -29,14 +30,6 @@ pub struct PanePreferences {
     pub volume: f64,
     pub speed: f64,
 }
-
-/// The loudest a video plays. 100 is as recorded, and above it quiet videos are
-/// boosted.
-///
-/// mpv's volume is cubic, so 150 is about +10.6 dB. Measured on the sample
-/// films, quiet scenes then clip on 0.002% of samples or fewer (at 200, about
-/// 0.1%). Loud scenes clip even at 120, but need no boost.
-pub const MAX_VOLUME: f64 = 150.0;
 
 impl Default for PanePreferences {
     fn default() -> Self {
@@ -268,47 +261,6 @@ impl TileMotion {
 
     pub fn from_key(k: &str) -> Option<TileMotion> {
         TileMotion::ALL.into_iter().find(|m| m.key() == k)
-    }
-}
-
-/// How a book opens that was never set to another view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FirstBook {
-    /// Read right to left. What the book itself says comes first.
-    pub rtl: bool,
-    pub view: FirstView,
-}
-
-impl Default for FirstBook {
-    fn default() -> Self {
-        Self { rtl: true, view: FirstView::Spread }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FirstView {
-    /// One page at a time.
-    Single,
-    /// Two pages side by side, the cover alone.
-    Spread,
-    /// The pages one under another.
-    Vertical,
-}
-
-impl FirstView {
-    const ALL: [FirstView; 3] = [FirstView::Single, FirstView::Spread, FirstView::Vertical];
-
-    /// The word in the session file.
-    pub fn key(self) -> &'static str {
-        match self {
-            FirstView::Single => "single",
-            FirstView::Spread => "spread",
-            FirstView::Vertical => "vertical",
-        }
-    }
-
-    pub fn from_key(k: &str) -> Option<FirstView> {
-        FirstView::ALL.into_iter().find(|v| v.key() == k)
     }
 }
 

@@ -213,9 +213,9 @@ fn the_fit_menus_keys_work_in_it(cx: &mut TestAppContext) {
     let path = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
     h.update(|r, _| r.shell.pane_menu = Some((0, PaneMenu::Fit)));
     h.keys("ctrl-r");
-    assert_eq!(crate::turn::of(&path), 1);
+    assert_eq!(rosier_media::turn::of(&path), 1);
     h.keys("shift-h");
-    assert_eq!(crate::turn::of(&path) & crate::turn::MIRROR, crate::turn::MIRROR);
+    assert_eq!(rosier_media::turn::of(&path) & rosier_media::turn::MIRROR, rosier_media::turn::MIRROR);
     let on = h.read(|r| r.viewer.panes[0].current());
     h.keys("right");
     assert_eq!(h.read(|r| r.viewer.panes[0].current()), on, "the others stay with the menu");
@@ -248,7 +248,7 @@ fn the_only_page_of_the_only_comic_keeps_its_zoom(cx: &mut TestAppContext) {
     assert!(
         h.wait_for(|r| (r.viewer.panes[0].book.is_some() && r.viewer.panes[0].on_screen()).then_some(())).is_some()
     );
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| r.zoom_pane(0, 3.0, (0.0, 0.0), cx));

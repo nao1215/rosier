@@ -76,7 +76,9 @@ impl Rosier {
             }
             cx.notify();
         } else {
-            self.ingest.private_files.keep(paths.iter().map(|p| crate::media::canonical_or_original(p)).collect());
+            self.ingest
+                .private_files
+                .keep(paths.iter().map(|p| rosier_media::media::canonical_or_original(p)).collect());
             self.load_library(paths, cx);
         }
     }
@@ -108,14 +110,14 @@ impl Rosier {
         }
         let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
         let dir_asked = dir.clone();
-        let gone = move |this: &mut Self, files: Vec<crate::media::Entry>| {
+        let gone = move |this: &mut Self, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();
             crate::thumb::forget_all(files);
             this.lib.source_removed(&ids);
             if let Some(dir) = &dir {
                 this.forget_recent_under(dir);
                 if this.ingest.private_files.added().contains(dir) {
-                    crate::turn::forget_in(dir);
+                    rosier_media::turn::forget_in(dir);
                 }
                 this.ingest.private_files.retain_kept(|k| !k.starts_with(dir));
             }

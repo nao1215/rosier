@@ -78,7 +78,7 @@ fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
         r.play_in_pane(1, a, cx);
     });
     assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
-    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.settle();
     h.update(|r, cx| {
@@ -139,7 +139,7 @@ fn a_jpeg_that_comes_after_its_raw_takes_its_place(cx: &mut TestAppContext) {
     h.settle();
     let src = h.read(|r| r.lib.sources[0].path.clone());
     for (name, list) in [("b.JPG", &["a.JPG", "b.JPG"][..]), ("c.JPG", &["a.JPG", "b.JPG", "c.JPG"])] {
-        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+        std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
         assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), list, "after {name}");
     }
@@ -161,14 +161,14 @@ fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
     });
     let both = |r: &Rosier| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(());
     assert!(h.wait_for(both).is_some());
-    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.settle();
     let pages =
         |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.book.as_ref().unwrap().len()).collect::<Vec<_>>());
     assert_eq!(pages(&mut h), [5, 5]);
-    h.update(|r, cx| r.set_layout(1, Some(crate::book::Layout { vertical: true, ..one }), cx));
+    h.update(|r, cx| r.set_layout(1, Some(rosier_media::book::Layout { vertical: true, ..one }), cx));
     h.settle();
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
@@ -210,8 +210,13 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     read_again(&mut h);
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| {
-        let pictures: Vec<EntryIx> =
-            r.lib.entries.numbers().filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image).take(2).collect();
+        let pictures: Vec<EntryIx> = r
+            .lib
+            .entries
+            .numbers()
+            .filter(|&i| r.lib.entries[i].kind == rosier_media::media::Kind::Image)
+            .take(2)
+            .collect();
         pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.browser.kind = KindFilter::Photos;
@@ -368,7 +373,7 @@ fn one_page_shows_the_new_picture_when_it_is_written_over(cx: &mut TestAppContex
     let mut h = Harness::open(cx, true);
     let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
     h.update(|r, cx| r.play_in_pane(0, r.lib.find(&file).unwrap(), cx));
-    let one = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(one), cx));
     h.settle();
     let before = h.read(|r| r.viewer.panes[0].full);
@@ -404,7 +409,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
     h.settle();
     let src = h.read(|r| r.lib.sources[0].path.clone());
     for name in ["b.JPG", "c.JPG"] {
-        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+        std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
     }
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.JPG", "b.JPG", "c.JPG"]);
@@ -504,7 +509,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
         r.reshow();
         r.open(r.browser.shown[0], cx);
     });
-    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     h.settle();
     let pair = |h: &mut Harness| -> Vec<String> {
@@ -514,7 +519,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     assert_eq!(pair(&mut h), ["a.jpg", "b.CR2"]);
     let src = h.read(|r| r.lib.sources[0].path.clone());
     let loads = h.read(|r| r.test_loads);
-    std::fs::write(src.join("b.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(pair(&mut h), ["a.jpg", "b.jpg"]);
     assert!(h.read(|r| r.test_loads) > loads, "the spread was not read again");
@@ -541,7 +546,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     });
     h.settle();
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    std::fs::write(src.join("a.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    std::fs::write(src.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg"]);
     let loads = h.read(|r| r.test_loads);
@@ -614,13 +619,13 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("ctrl-r");
     h.settle();
-    assert_eq!(crate::turn::of(&file), 1);
+    assert_eq!(rosier_media::turn::of(&file), 1);
     std::fs::remove_file(&file).unwrap();
     read_again(&mut h);
     picture(&file, 90, 40, 8);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
     h.settle();
-    assert_eq!(crate::turn::of(&file), 0);
+    assert_eq!(rosier_media::turn::of(&file), 0);
     assert!(h.wait_for(|r| (r.viewer.panes[0].full == (90, 40)).then_some(())).is_some());
 }
 
@@ -640,7 +645,7 @@ fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
         r.play_in_pane(2, first, cx);
         r.play_in_pane(0, r.lib.find(&file).unwrap(), cx);
     });
-    let layout = |spread, vertical| Some(crate::book::Layout { spread, vertical, rtl: false, cover: false });
+    let layout = |spread, vertical| Some(rosier_media::book::Layout { spread, vertical, rtl: false, cover: false });
     h.update(|r, cx| {
         r.set_layout(1, layout(false, true), cx);
         r.set_layout(2, layout(true, false), cx);
@@ -694,8 +699,8 @@ fn column_is_whole(h: &mut Harness, ix: usize) -> bool {
     })
 }
 
-fn column() -> Option<crate::book::Layout> {
-    Some(crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false })
+fn column() -> Option<rosier_media::book::Layout> {
+    Some(rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false })
 }
 
 /// A picture hidden in one pane, and shown again, with the same folder as a column in
@@ -739,7 +744,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     h.settle();
     assert!(column_is_whole(&mut h, 0));
     let src = h.read(|r| r.lib.sources[0].path.clone());
-    std::fs::write(src.join("b.jpg"), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+    std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
     assert!(column_is_whole(&mut h, 0));
@@ -762,7 +767,7 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
         r.set_layout(0, column(), cx);
         r.set_scope(Scope::Favorites, cx);
         r.play_in_pane(1, i[0], cx);
-        r.set_layout(1, Some(crate::book::Layout { vertical: false, spread: true, ..column().unwrap() }), cx);
+        r.set_layout(1, Some(rosier_media::book::Layout { vertical: false, spread: true, ..column().unwrap() }), cx);
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source == Some(PaneSource::Favorites))));

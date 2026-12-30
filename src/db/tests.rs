@@ -4,7 +4,7 @@ use super::removal::{give_numbers_again, set_private};
 use super::scan::sync_source_with;
 use super::*;
 use crate::page_shift::BookShift;
-use crate::test_dir::TempDir;
+use rosier_media::test_dir::TempDir;
 
 /// The bytes older versions wrote for a Windows path, half a surrogate
 /// pair in it or not, read back as the same UTF-16.
@@ -172,7 +172,7 @@ fn a_private_folder_left_by_a_crash_is_forgotten_at_the_next_start() {
     }
     set_private(&c, &private, true).unwrap();
     // The files are kept by the path the folder is scanned under.
-    let inside = crate::media::canonical_or_original(&private);
+    let inside = rosier_media::media::canonical_or_original(&private);
     let book = inside.join("comic.cbz");
     set_turn(&c, &inside.join("a.jpg"), 1).unwrap();
     set_bookmark(&c, &book, 3, true).unwrap();
@@ -180,7 +180,7 @@ fn a_private_folder_left_by_a_crash_is_forgotten_at_the_next_start() {
     // The next start.
     forget_private_sources(&c).unwrap();
     let left: Vec<PathBuf> = sources(&c).unwrap().into_iter().map(|s| s.path).collect();
-    assert_eq!(left, vec![crate::media::canonical_or_original(&kept)]);
+    assert_eq!(left, vec![rosier_media::media::canonical_or_original(&kept)]);
     assert!(turns(&c).unwrap().is_empty() && bookmarks(&c).unwrap().is_empty() && layouts(&c).unwrap().is_empty());
     // Added again outside private mode, a folder is the library's.
     add_source(&c, &private).unwrap();
@@ -195,7 +195,7 @@ fn a_private_folder_left_by_a_crash_is_forgotten_at_the_next_start() {
 #[test]
 fn a_kept_folder_renamed_in_case_is_kept() {
     let (d, mut c) = tmpdb();
-    let secret = crate::media::canonical_or_original(&d.0).join("secret");
+    let secret = rosier_media::media::canonical_or_original(&d.0).join("secret");
     std::fs::create_dir_all(secret.join("Keep")).unwrap();
     std::fs::write(secret.join("Keep/a.jpg"), b"x").unwrap();
     add_source_in(&c, &secret, true).unwrap();
@@ -218,7 +218,7 @@ fn a_kept_folder_renamed_in_case_is_kept() {
 #[test]
 fn a_private_folder_taken_out_takes_nothing_later() {
     let (d, c) = tmpdb();
-    let outer = crate::media::canonical_or_original(&d.0).join("secret");
+    let outer = rosier_media::media::canonical_or_original(&d.0).join("secret");
     let (sub, keep) = (outer.join("sub"), outer.join("sub/Keep"));
     std::fs::create_dir_all(&keep).unwrap();
     add_source_in(&c, &sub, true).unwrap();
@@ -340,7 +340,7 @@ fn a_private_folder_around_the_librarys_takes_nothing_with_it() {
     add_source_in(&c, &around, true).unwrap();
     forget_private_sources(&c).unwrap();
     // What the rosier that tried to add it does as it quits.
-    forget_private_source(&c, &crate::media::canonical_or_original(&around)).unwrap();
+    forget_private_source(&c, &rosier_media::media::canonical_or_original(&around)).unwrap();
     assert!(bookmarks(&c).unwrap().contains_key(&book));
     assert_eq!(sources(&c).unwrap().iter().map(|s| s.id).collect::<Vec<_>>(), vec![src.id]);
     assert_eq!(ratings(&c).unwrap().get(&id), Some(&5));
@@ -352,7 +352,7 @@ fn a_private_folder_made_the_librarys_elsewhere_stays() {
     let (d, c) = tmpdb();
     let folder = d.0.join("secret");
     std::fs::create_dir_all(&folder).unwrap();
-    let stored = crate::media::canonical_or_original(&folder);
+    let stored = rosier_media::media::canonical_or_original(&folder);
     add_source_in(&c, &folder, true).unwrap();
     assert_eq!(private_elsewhere(&c, &[]).unwrap(), vec![stored.clone()]);
     assert!(private_elsewhere(&c, std::slice::from_ref(&stored)).unwrap().is_empty());
@@ -370,7 +370,7 @@ fn a_private_folder_leaves_no_view_of_its_own() {
     let folder = d.0.join("secret");
     std::fs::create_dir_all(&folder).unwrap();
     add_source_in(&c, &folder, true).unwrap();
-    let stored = crate::media::canonical_or_original(&folder);
+    let stored = rosier_media::media::canonical_or_original(&folder);
     let beside = stored.with_file_name("secrets");
     for p in [&stored, &stored.join("a.cbz"), &beside] {
         set_layout(&c, p, Some(1)).unwrap();
@@ -426,7 +426,7 @@ fn a_private_folder_half_forgotten_is_forgotten_at_the_next_start() {
     let private = d.0.join("secret");
     std::fs::create_dir_all(&private).unwrap();
     add_source_in(&c, &private, true).unwrap();
-    let book = crate::media::canonical_or_original(&private).join("comic.cbz");
+    let book = rosier_media::media::canonical_or_original(&private).join("comic.cbz");
     set_bookmark(&c, &book, 3, true).unwrap();
     c.execute_batch("CREATE TRIGGER full BEFORE DELETE ON bookmark BEGIN SELECT RAISE(ABORT, 'disk full'); END;")
         .unwrap();

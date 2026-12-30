@@ -9,7 +9,7 @@ use super::marks::{only_looked_into, plays_listed};
 use super::menus::PaneMenu;
 use super::{Rosier, now_secs};
 use crate::render_images::{swap_image, to_render_image};
-use crate::video::Msg;
+use rosier_media::video::Msg;
 
 impl Rosier {
     /// Calls `show_waiting_frame` once the drawing under way is done.

@@ -6,8 +6,8 @@ use std::time::Duration;
 use gpui::px;
 
 use super::{Rosier, Screen, no_backdrop, place_in};
-use crate::media::Kind;
 use crate::viewer::loupe::HeldBy;
+use rosier_media::media::Kind;
 
 /// Keeps ROSIER_BUSY_FILE saying "busy" or "idle" for the screenshot tests
 /// (tests/screens), so a step can wait until rosier has settled.

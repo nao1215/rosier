@@ -7,7 +7,7 @@ use super::index::kept;
 use super::{Library, Only, PaneSource, RATED_MIN, Scope, Subfolders, is_square};
 use crate::entries::EntryIx;
 use crate::filters::{KindFilter, Orientation};
-use crate::media::{self, Kind};
+use rosier_media::media::{self, Kind};
 
 /// The numbers next to the lists at the top of the sidebar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -422,7 +422,7 @@ impl Library {
             .get(&e.id)
             .copied()
             .filter(|&t| t != 0)
-            .unwrap_or_else(|| crate::camera::on_local_clock(e.mtime as i64))
+            .unwrap_or_else(|| rosier_media::camera::on_local_clock(e.mtime as i64))
     }
 
     /// The time entry `i` is sorted by, as a clock where it happened showed it.
@@ -430,7 +430,7 @@ impl Library {
     pub fn dated(&self, i: EntryIx, sort: SortBy) -> Option<i64> {
         match sort {
             SortBy::Taken => Some(self.taken_or_modified(i)),
-            SortBy::Date => Some(crate::camera::on_local_clock(self.entries[i].mtime as i64)),
+            SortBy::Date => Some(rosier_media::camera::on_local_clock(self.entries[i].mtime as i64)),
             SortBy::Name | SortBy::Size => None,
         }
     }

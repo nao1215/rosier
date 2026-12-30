@@ -47,7 +47,7 @@ fn a_comic_archive_reads_as_a_book_two_pages_at_a_time(cx: &mut TestAppContext) 
     assert!(h.wait_frame(0));
     assert_eq!(
         h.read(|r| (r.viewer.panes[0].page, r.viewer.panes[0].layout)),
-        (0, Some(crate::book::Layout::default()))
+        (0, Some(rosier_media::book::Layout::default()))
     );
     assert_eq!(h.read(|r| r.viewer.panes[0].full), (60, 90), "the cover alone");
     let frame = |h: &mut Harness| {
@@ -90,7 +90,7 @@ fn a_book_page_count_is_kept_in_the_library(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("kept.cbz");
-    crate::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
+    rosier_media::book::tests::zip_of(&path, &[("01.pgm", PAGE), ("02.pgm", PAGE), ("03.pgm", PAGE)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert_eq!(h.wait_for(|r| r.lib.find(&path).and_then(|i| r.lib.duration(i))), Some(3.0));
@@ -106,7 +106,7 @@ fn only_books_on_screen_are_counted(cx: &mut TestAppContext) {
     let src = dir.0.join("Books");
     std::fs::create_dir_all(&src).unwrap();
     for k in 0..150 {
-        crate::book::tests::zip_of(&src.join(format!("b{k:03}.cbz")), &[("01.pgm", PAGE)]);
+        rosier_media::book::tests::zip_of(&src.join(format!("b{k:03}.cbz")), &[("01.pgm", PAGE)]);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let counted =
@@ -171,7 +171,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     });
     assert_eq!(saved, Some(()));
     // In a column of spreads: the cover alone, then pages side by side.
-    let column = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
+    let column = rosier_media::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
     h.update(|r, _| r.viewer.panes[0].page = 0);
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = h.read(|r| {
@@ -227,7 +227,7 @@ fn d_marks_no_page_before_it_shows(cx: &mut TestAppContext) {
     let names: Vec<String> = (1..=30).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     let path = dir.join("long.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    rosier_media::book::tests::zip_of(&path, &files);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -255,7 +255,7 @@ fn d_bookmarks_a_page_and_the_list_goes_back_to_it(cx: &mut TestAppContext) {
     let names: Vec<String> = (1..=6).map(|k| format!("{k:02}.png")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), page.as_slice())).collect();
     let path = dir.join("vol.cbz");
-    crate::book::tests::zip_of(&path, &files);
+    rosier_media::book::tests::zip_of(&path, &files);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -302,7 +302,7 @@ fn a_broken_page_leaves_the_other_page_of_its_spread(cx: &mut TestAppContext) {
     let page = png(60, 90, 80);
     let files: [(&str, &[u8]); 4] =
         [("01.png", &page), ("02.png", b"not a picture"), ("03.png", &page), ("04.png", &page)];
-    crate::book::tests::zip_of(&dir.join("vol.cbz"), &files);
+    rosier_media::book::tests::zip_of(&dir.join("vol.cbz"), &files);
     h.update(|r, cx| r.rescan(cx));
     let b = h.wait_for(|r| r.lib.find(&dir.join("vol.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, b, cx));
@@ -325,14 +325,14 @@ fn an_open_book_follows_its_file_when_the_library_changes(cx: &mut TestAppContex
     let page = png(120, 60, 80);
     let files: [(&str, &[u8]); 3] = [("01.png", &page), ("02.png", &page), ("03.png", &page)];
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("zz.cbz"), &files);
+    rosier_media::book::tests::zip_of(&dir.join("zz.cbz"), &files);
     picture(&dir.join("a.jpg"), 40, 40, 1);
     let book = dir.join("zz.cbz").canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let b = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, b, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     // Files before it in the library go: every entry after them moves.
     std::fs::remove_file(dir.join("a.jpg")).unwrap();
@@ -356,12 +356,12 @@ fn a_tall_last_page_is_read_through_only_at_its_end(cx: &mut TestAppContext) {
     let png = |w: u32, ht: u32| png(w, ht, 90);
     let (short, tall) = (png(60, 90), png(60, 1200));
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("t.cbz"), &[("01.png", &short), ("02.png", &short), ("03.png", &tall)]);
+    rosier_media::book::tests::zip_of(&dir.join("t.cbz"), &[("01.png", &short), ("02.png", &short), ("03.png", &tall)]);
     h.update(|r, cx| r.rescan(cx));
     let a = h.wait_for(|r| r.lib.find(&dir.join("t.cbz").canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     // Down a little at a time until the tall page's top is at the top.
     for _ in 0..400 {
@@ -552,7 +552,7 @@ fn stepping_back_into_a_book_from_a_picture_lands_on_its_end(cx: &mut TestAppCon
         h.wait_for(move |r| r.lib.find(&p.canonicalize().ok()?)).unwrap()
     };
     let (book, photo) = (find(&mut h, "1.cbz"), find(&mut h, "2.png"));
-    let spread = crate::book::Layout { spread: true, ..Default::default() };
+    let spread = rosier_media::book::Layout { spread: true, ..Default::default() };
     for (shuffled, layout) in [(false, None), (true, None), (false, Some(spread))] {
         h.update(|r, cx| {
             r.play_in_pane(0, book, cx);
@@ -593,7 +593,7 @@ fn going_up_a_column_into_a_book_lands_on_its_end(cx: &mut TestAppContext) {
     let book = h.read(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
-        r.set_layout(0, Some(crate::book::Layout { vertical: true, ..Default::default() }), cx);
+        r.set_layout(0, Some(rosier_media::book::Layout { vertical: true, ..Default::default() }), cx);
     });
     assert!(
         h.wait_for(|r| (r.strip_at(0).is_some() && !r.viewer.panes[0].column.pages.is_empty()).then_some(())).is_some()
@@ -674,14 +674,14 @@ fn split_wide_pages_shows_halves_and_keeps_bookmarks(cx: &mut TestAppContext) {
     let png = |w: u32, h: u32| png(w, h, 90);
     let (tall, wide) = (png(60, 90), png(120, 90));
     let path = dir.join("w.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall), ("4.png", &tall)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &wide), ("3.png", &tall), ("4.png", &tall)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let pages = |h: &mut Harness| h.read(|r| r.viewer.panes[0].book.as_ref().map(|b| b.len()));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
+    let single = rosier_media::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     assert_eq!(pages(&mut h), Some(4));
     h.update(|r, cx| r.toggle_split_wide(cx));
@@ -717,13 +717,13 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     let png = |w: u32, h: u32| png(w, h, 90);
     let (tall, wide) = (png(60, 90), png(120, 90));
     let path = dir.join("end.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &tall), ("3.png", &wide)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &tall), ("2.png", &tall), ("3.png", &wide)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     h.update(|r, cx| r.toggle_split_wide(cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].book.as_ref().map(|b| b.len())), Some(4));
@@ -755,7 +755,7 @@ fn crop_margins_shows_pages_without_their_border(cx: &mut TestAppContext) {
     let mut page = Vec::new();
     img.write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Png).unwrap();
     let path = dir.join("one.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &page)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &page)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -876,13 +876,13 @@ fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut Te
         .write_to(&mut std::io::Cursor::new(&mut page), image::ImageFormat::Jpeg)
         .unwrap();
     let path = dir.join("tall.cbz");
-    crate::book::tests::zip_of(&path, &[("1.jpg", &page)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.jpg", &page)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let need = |r: &Rosier| {
         let (_, shown) = r.strip_visible(0)?;
@@ -981,7 +981,7 @@ fn ctrl_plus_makes_a_column_of_pages_wider(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| (r.viewer.panes[0].column.pages.len() >= 2).then_some(())).is_some());
     let width = |r: &Rosier| r.strip_visible(0).unwrap().0;
@@ -1151,7 +1151,7 @@ fn a_page_at_actual_size_is_sharp(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     for spread in [false, true] {
-        let layout = crate::book::Layout { spread, rtl: false, vertical: false, cover: false };
+        let layout = rosier_media::book::Layout { spread, rtl: false, vertical: false, cover: false };
         h.update(|r, cx| {
             r.set_fit(0, crate::pane::Fit::Contain, cx);
             r.set_layout(0, Some(layout), cx);
@@ -1176,7 +1176,7 @@ fn a_zoomed_spread_is_sharp_in_a_larger_window(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.zoom_pane(0, 2.0, (0.0, 0.0), cx));
@@ -1208,7 +1208,7 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert_eq!(h.read(|r| r.strip_at(0)), Some((0, 8)));
     // The pages on screen and the ones after them are decoded, and the
@@ -1283,14 +1283,14 @@ fn vertical_scroll_reads_a_book_as_one_column(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.strip_at(0), r.viewer.panes[0].column.pages.len())), (None, 0));
     assert_eq!(
         h.read(|r| r.lib.layouts.get(&path).copied()),
-        Some(crate::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
+        Some(rosier_media::book::Layout { spread: true, rtl: true, vertical: false, cover: true })
     );
     // Two pages a row in the column too, but these pages are wide (spreads
     // scanned as one): each stands alone in its row, as wide as two pages,
     // in the middle.
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let spreads = crate::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
+    let spreads = rosier_media::book::Layout { spread: true, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spreads), cx));
     assert!(h.wait_for(|r| (r.viewer.panes[0].column.pages.len() >= 3).then_some(())).is_some());
     let (cw, shown) = h.read(|r| r.strip_visible(0)).unwrap();
@@ -1345,7 +1345,7 @@ fn the_shortcuts_are_those_of_the_view(cx: &mut TestAppContext) {
     assert_eq!(has(&labels(&mut h), &changing), [false, false, true, true, false, false], "a picture");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let layout = |spread, vertical| crate::book::Layout { spread, vertical, ..Default::default() };
+    let layout = |spread, vertical| rosier_media::book::Layout { spread, vertical, ..Default::default() };
     h.update(|r, cx| r.set_layout(0, Some(layout(true, false)), cx));
     assert!(h.wait_frame(0));
     assert_eq!(has(&labels(&mut h), &changing), [false, false, true, false, true, true], "two pages");
@@ -1393,7 +1393,7 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
     pinch(&mut h, at, -0.01);
     let zoom = h.read(|r| r.viewer.panes[0].zoom);
     assert!((0.95..=1.0).contains(&zoom), "{zoom}");
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     h.settle();
     let narrow = h.read(|r| r.strip_scale(0));
@@ -1433,7 +1433,7 @@ fn one_book_in_two_panes_is_left_at_the_page_turned_last(cx: &mut TestAppContext
     let src = dir.0.join("Pictures");
     comic(&src.join("vol.cbz"), (0..6).map(|k| png(60, 90, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let single = crate::book::Layout { vertical: false, ..COLUMN };
+    let single = rosier_media::book::Layout { vertical: false, ..COLUMN };
     open_named(&mut h, "vol.cbz");
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     h.keys("2");
@@ -1512,12 +1512,15 @@ fn a_book_is_finished_once_its_last_page_shows(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
     let page = png(60, 90, 90);
-    crate::book::tests::zip_of(&dir.join("bad.cbz"), &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")]);
+    rosier_media::book::tests::zip_of(
+        &dir.join("bad.cbz"),
+        &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")],
+    );
     comic(&dir.join("good.cbz"), (0..3).map(|_| page.clone()));
     h.update(|r, cx| r.rescan(cx));
     let dir = dir.canonicalize().unwrap();
     let bad = h.wait_for(|r| r.lib.find(&dir.join("bad.cbz"))).unwrap();
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.play_in_pane(0, bad, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
@@ -1540,12 +1543,12 @@ fn a_book_is_finished_once_its_last_page_shows(cx: &mut TestAppContext) {
 /// beside it shows, or the ones above it in a column.
 #[gpui::test]
 fn a_book_is_not_finished_with_its_last_page_missing(cx: &mut TestAppContext) {
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     for layout in [spread, COLUMN] {
         let mut h = Harness::open(cx, true);
         let path = h._dir.0.join("Pictures/bad.cbz");
         let page = png(60, 90, 90);
-        crate::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")]);
+        rosier_media::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", b"no picture")]);
         h.update(|r, cx| r.rescan(cx));
         let bad = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, bad, cx));
@@ -1594,7 +1597,7 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
     });
     for vertical in [false, true] {
         h.update(|r, cx| {
-            r.set_layout(0, Some(crate::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
+            r.set_layout(0, Some(rosier_media::book::Layout { spread: false, rtl: false, vertical, cover: true }), cx);
             r.viewer.panes[0].queue.open(list.clone(), 0);
             (r.viewer.panes[0].paused, r.viewer.panes[0].order) = (false, PlayOrder::InOrder);
             r.load_current(0, cx);
@@ -1636,7 +1639,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     assert!(crate::ui::drawn_bounds("filter-kind-3").is_none(), "no book, no filter for them");
     h.keys("escape");
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::zip_of(&dir.join("a.cbz"), &[("1.png", &png), ("2.png", &png), ("3.png", &png)]);
+    rosier_media::book::tests::zip_of(&dir.join("a.cbz"), &[("1.png", &png), ("2.png", &png), ("3.png", &png)]);
     h.update(|r, cx| r.rescan(cx));
     let path = dir.canonicalize().unwrap().join("a.cbz");
     let a = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -1707,16 +1710,16 @@ fn the_right_button_magnifies_a_page_while_held(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&dir).unwrap();
     let page = striped_page();
     let path = dir.join("one.cbz");
-    crate::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", &page)]);
+    rosier_media::book::tests::zip_of(&path, &[("1.png", &page), ("2.png", &page), ("3.png", &page)]);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     let at_page = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].page, r.viewer.panes[0].zoom, r.viewer.panes[0].pan));
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
-    let spread = crate::book::Layout { spread: true, ..single };
-    let column = crate::book::Layout { vertical: true, ..single };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: true };
+    let spread = rosier_media::book::Layout { spread: true, ..single };
+    let column = rosier_media::book::Layout { vertical: true, ..single };
     for (name, layout) in [("a page", single), ("two pages", spread), ("a column", column)] {
         h.update(|r, cx| {
             r.set_layout(0, Some(layout), cx);
@@ -1764,7 +1767,7 @@ fn the_right_button_magnifies_a_page_while_held(cx: &mut TestAppContext) {
 fn the_magnifier_reads_the_page_again_for_its_size(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h._dir.0.join("Pictures/slides.pdf");
-    crate::book::tests::pdf_of(&path, 2);
+    rosier_media::book::tests::pdf_of(&path, 2);
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -1844,7 +1847,7 @@ fn a_column_comes_back_where_it_was_scrolled(cx: &mut TestAppContext) {
 /// panes in sync with it still go on.
 #[gpui::test]
 fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext) {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return;
     }
@@ -1893,7 +1896,7 @@ fn a_book_waits_only_for_the_sizes_it_shows_first(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.viewer.panes[0].book.as_ref()?.is_wide(3).then_some(())).is_some());
     h.update(|r, cx| {
         r.go_to_page(0, 3, cx);
-        let layout = crate::book::Layout { cover: false, ..r.viewer.panes[0].layout.unwrap() };
+        let layout = rosier_media::book::Layout { cover: false, ..r.viewer.panes[0].layout.unwrap() };
         r.set_layout(0, Some(layout), cx);
     });
     h.settle();
@@ -1912,7 +1915,7 @@ fn book_view_carries_on_into_the_next_folder(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.select(first_png));
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(spread), cx));
     // On past the folder's three pictures, into trip/.
     for _ in 0..4 {
@@ -1939,7 +1942,7 @@ fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) 
     picture(&dir.join("a.jpg"), 40, 60, 1);
     let page = png(60, 90, 90);
     let book = dir.join("b.cbz");
-    crate::book::tests::zip_of(&book, &[("01.png", &page), ("02.png", &page)]);
+    rosier_media::book::tests::zip_of(&book, &[("01.png", &page), ("02.png", &page)]);
     picture(&dir.join("c.jpg"), 40, 60, 2);
     picture(&dir.join("d.jpg"), 40, 60, 3);
     let (a, book) = (dir.join("a.jpg").canonicalize().unwrap(), book.canonicalize().unwrap());
@@ -1950,7 +1953,7 @@ fn two_pages_in_a_folder_leave_a_book_among_them_alone(cx: &mut TestAppContext) 
     h.update(|r, _| r.screen = Screen::Split);
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_frame(0));
-    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     assert_eq!(h.read(|r| r.book_view(0).map(|v| v.0.len())), Some(1), "the picture before the book alone");
     assert_eq!(h.read(|r| r.counter(0)), "1 / 4");
@@ -1970,7 +1973,7 @@ fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/shots");
     std::fs::create_dir_all(&dir).unwrap();
     for (k, day) in ["01", "02", "03"].iter().enumerate() {
-        let jpeg = crate::camera::tests::jpeg_taken_at(&format!("2016:02:{day} 10:33:36"));
+        let jpeg = rosier_media::camera::tests::jpeg_taken_at(&format!("2016:02:{day} 10:33:36"));
         std::fs::write(dir.join(format!("{k}.jpg")), jpeg).unwrap();
     }
     let first = dir.join("0.jpg").canonicalize().unwrap();
@@ -1978,7 +1981,7 @@ fn the_info_panel_follows_a_scrolled_column(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&first)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.read(|r| r.strip_at(0)).is_some());
     h.update(|r, cx| r.toggle_info(cx));
@@ -2007,12 +2010,12 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
             for _ in 0..40 * 60 {
                 px.extend_from_slice(&[bgr[0], bgr[1], bgr[2], 255]);
             }
-            let b = crate::pixels::Bgra { width: 40, height: 60, pixels: px };
-            (format!("{k}.jpg"), crate::turbo::encode(&b, 95).unwrap())
+            let b = rosier_media::pixels::Bgra { width: 40, height: 60, pixels: px };
+            (format!("{k}.jpg"), rosier_media::turbo::encode(&b, 95).unwrap())
         })
         .collect();
     let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    crate::book::tests::zip_of(&book, &files);
+    rosier_media::book::tests::zip_of(&book, &files);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
@@ -2069,10 +2072,10 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
         for _ in 0..40 * 60 {
             px.extend_from_slice(&[bgr[0], bgr[1], bgr[2], 255]);
         }
-        crate::turbo::encode(&crate::pixels::Bgra { width: 40, height: 60, pixels: px }, 95).unwrap()
+        rosier_media::turbo::encode(&rosier_media::pixels::Bgra { width: 40, height: 60, pixels: px }, 95).unwrap()
     };
     let (p0, p1) = (page([0, 0, 200]), page([0, 200, 0]));
-    crate::book::tests::zip_of(&book, &[("0.jpg", &p0), ("1.jpg", &p1)]);
+    rosier_media::book::tests::zip_of(&book, &[("0.jpg", &p0), ("1.jpg", &p1)]);
     let mut h = Harness::open_in(cx, dir, vec![lib]);
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let i = h.wait_for(|r| r.lib.find(&root.join("0-book.cbz"))).unwrap();
@@ -2103,7 +2106,7 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     let dir = h._dir.0.join("Pictures/books");
     std::fs::create_dir_all(&dir).unwrap();
     let book = dir.canonicalize().unwrap().join("broken.cbz");
-    crate::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
+    rosier_media::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
@@ -2135,7 +2138,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: true, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.wait_for(|r| (r.viewer.panes[0].column.pages.len() >= 2).then_some(())).is_some());
     // Frames would keep it gliding between the steps here (the harness
@@ -2202,7 +2205,7 @@ fn regression_pending_book_follows_its_path(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&src).unwrap();
     picture(&src.join("a.png"), 8, 8, 1);
     let page = std::fs::read(src.join("a.png")).unwrap();
-    crate::book::tests::zip_of(&src.join("z.cbz"), &[("1.png", &page)]);
+    rosier_media::book::tests::zip_of(&src.join("z.cbz"), &[("1.png", &page)]);
     // The library keeps canonical paths (/private/var on macOS, \\?\ on Windows).
     let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
@@ -2242,7 +2245,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                 r.browser.scope = Scope::Favorites;
             }
             r.play_in_pane(0, nr(i), cx);
-            r.set_layout(0, Some(crate::book::Layout::default()), cx);
+            r.set_layout(0, Some(rosier_media::book::Layout::default()), cx);
         });
         assert!(h.wait_frame(0));
         let old = h.read(|r| r.viewer.panes[0].generation);
@@ -2256,7 +2259,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                 remove_from_library(r, &path, cx);
             }
             assert_ne!(r.viewer.panes[0].generation, old, "a displaced book must reload");
-            assert!(!r.on_video(old, crate::video::Msg::Ended, cx));
+            assert!(!r.on_video(old, rosier_media::video::Msg::Ended, cx));
         });
     }
 }
@@ -2328,7 +2331,7 @@ fn regression_budget_limited_strip_stops_after_one_redecode(cx: &mut TestAppCont
     let dir = TempDir::new("strip-budget");
     let src = dir.0.join("pictures");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::write(src.join("tall.gif"), crate::anim::tests::gif(60, 150, 450, 10)).unwrap();
+    std::fs::write(src.join("tall.gif"), rosier_media::anim::tests::gif(60, 150, 450, 10)).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // The library read and the first rescans end before the strip is
     // filled: one landing in between refreshes the pane and its strip.
@@ -2395,7 +2398,7 @@ fn shuffle_in_vertical_scroll_keeps_the_pages_in_a_random_order(cx: &mut TestApp
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let vertical = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     assert!(h.read(|r| r.strip_at(0)).is_some(), "a column of pages");
     let (list, on_screen) = h.read(|r| (r.viewer.panes[0].items.clone(), r.viewer.panes[0].current()));
@@ -2440,7 +2443,7 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
             let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.indexing)).unwrap();
             h.update(|r, cx| r.play_in_pane(0, i, cx));
             assert!(h.wait_frame(0));
-            let layout = crate::book::Layout { spread: false, ..Default::default() };
+            let layout = rosier_media::book::Layout { spread: false, ..Default::default() };
             h.update(|r, cx| {
                 r.set_layout(0, Some(layout), cx);
                 r.go_to_page(0, left_at, cx);
@@ -2486,7 +2489,7 @@ fn a_rewritten_picture_in_a_column_shows_anew(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
     h.keys("enter");
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let full = |r: &Rosier| Some(r.viewer.panes[0].column.pages.iter().find(|s| s.path.ends_with("1.png"))?.full);
     assert_eq!(h.wait_for(full), Some((200, 300)));
@@ -2510,7 +2513,7 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
     let named = |r: &Rosier| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().file_name().unwrap().to_owned();
     h.update(|r, cx| r.play_in_pane(0, nr(1), cx));
     assert!(h.wait_frame(0));
-    let two = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let two = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
         r.viewer.panes[0].order = PlayOrder::Shuffle;
         r.set_layout(0, Some(two), cx);
@@ -2540,7 +2543,7 @@ fn a_book_written_over_by_a_shorter_one_lists_its_pages_again(cx: &mut TestAppCo
         let path = h.read(|r| r.lib.path(a).unwrap().to_path_buf());
         h.update(|r, cx| r.play_in_pane(0, a, cx));
         assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-        let single = crate::book::Layout { spread: false, rtl: false, vertical, cover: false };
+        let single = rosier_media::book::Layout { spread: false, rtl: false, vertical, cover: false };
         h.update(|r, cx| r.set_layout(0, Some(single), cx));
         h.update(|r, cx| r.go_to_page(0, 4, cx));
         h.settle();
@@ -2567,7 +2570,7 @@ fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppCont
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.canonicalize().unwrap()), cx));
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     for _ in 0..400 {
         h.update(|r, cx| r.scroll_strip(0, 50.0, cx));
@@ -2631,7 +2634,7 @@ fn a_column_shows_the_new_pages_of_a_book_written_over(cx: &mut TestAppContext) 
     let path = h.read(|r| r.lib.path(a).unwrap().to_path_buf());
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let first = |r: &Rosier| {
         let (_, pages) = r.strip_visible(0)?;
@@ -2657,7 +2660,7 @@ fn a_book_written_over_stays_on_the_half_of_its_page(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
-    let single = crate::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
+    let single = rosier_media::book::Layout { spread: false, rtl: true, vertical: false, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     h.update(|r, cx| r.toggle_split_wide(cx));
     for page in [4, 2, 3] {
@@ -2815,7 +2818,7 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
     let (open, gate) = async_channel::bounded::<()>(1);
     h.update(|r, cx| {
         r.test_gates.insert("prefetch pages", gate);
-        r.set_layout(0, Some(crate::book::Layout { spread: false, ..Default::default() }), cx);
+        r.set_layout(0, Some(rosier_media::book::Layout { spread: false, ..Default::default() }), cx);
     });
     // Decoded as it was, and held before it is taken in.
     assert!(h.wait_for(|r| (at_gate(r, "prefetch pages").0 > 0).then_some(())).is_some());
@@ -2842,7 +2845,7 @@ fn a_picture_that_cannot_be_read_takes_no_stars_in_a_pair(cx: &mut TestAppContex
     std::fs::write(src.join("01.png"), b"not a picture").unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.join("02.png")]);
     assert!(h.wait_frame(0));
-    let two = crate::book::Layout { spread: true, cover: false, ..Default::default() };
+    let two = rosier_media::book::Layout { spread: true, cover: false, ..Default::default() };
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     let shows = |h: &mut Harness| assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     shows(&mut h);
@@ -2875,7 +2878,7 @@ fn shift_b_moves_the_pairs_of_a_column(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path.canonicalize().ok()?)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let column = crate::book::Layout { spread: true, rtl: false, vertical: true, cover: true };
+    let column = rosier_media::book::Layout { spread: true, rtl: false, vertical: true, cover: true };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     let rows = |h: &mut Harness| h.read(|r| column.rows_in(5, &r.alone(0)).to_vec());
     assert_eq!(rows(&mut h), [0, 1, 3]);
@@ -2894,7 +2897,7 @@ fn a_short_last_picture_below_a_book_can_be_reached(cx: &mut TestAppContext) {
     picture(&src.join("2.png"), 300, 60, 9);
     let mut h = Harness::open_in(cx, dir, vec![src.join("2.png")]);
     assert!(h.wait_frame(0));
-    let column = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(column), cx));
     assert!(h.wait_for(|r| (!r.viewer.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     let last = h.read(|r| r.viewer.panes[0].items.last().copied());
@@ -2923,7 +2926,7 @@ fn back_from_a_skipped_page_goes_to_the_end_of_the_book_before(cx: &mut TestAppC
     let dir = dir.canonicalize().unwrap();
     let two = h.wait_for(|r| r.lib.find(&dir.join("2.cbz"))).unwrap();
     let one = h.read(|r| r.lib.find(&dir.join("1.cbz"))).unwrap();
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     let on = |h: &mut Harness, i: EntryIx| {
         h.wait_for(|r| r.viewer.panes[0].book.as_ref().is_some_and(|b| b.entry == i).then_some(())).is_some()
     };
@@ -2950,7 +2953,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
             .shown
             .iter()
             .copied()
-            .filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image)
+            .filter(|&i| r.lib.entries[i].kind == rosier_media::media::Kind::Image)
             .take(4)
             .collect()
     });
@@ -2999,7 +3002,7 @@ fn a_whole_book_is_gray(cx: &mut TestAppContext) {
     assert!(h.read(|r| !r.viewer.panes[0].draws_gray()));
     // In vertical scroll the pages are drawn one by one.
     h.update(|r, cx| r.toggle_gray(0, cx));
-    let vertical = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+    let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let pages = |r: &Rosier| {
         let (pages, column) = r.pane_layers(0, 800.0, 600.0);
@@ -3020,7 +3023,7 @@ fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let there = |r: &Rosier| r.viewer.panes[0].on_screen().then_some(());
-    let spread = crate::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
+    let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(spread), cx));
     assert!(h.wait_for(there).is_some());
     h.update(|r, cx| r.toggle_gray(0, cx));
@@ -3050,7 +3053,7 @@ fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestApp
     assert!(h.wait_for(|r| (r.lib.entries.len() == 2 && !r.ingest.indexing).then_some(())).is_some());
     h.update(|r, cx| r.play_in_pane(0, nr(1), cx));
     assert!(h.wait_frame(0));
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| {
         r.set_layout(0, Some(single), cx);
         r.toggle_skip(0, 1, cx);

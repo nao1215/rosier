@@ -11,9 +11,9 @@ use gpui::{Entity, ListOffset, Modifiers, TestAppContext, VisualTestContext, poi
 
 use crate::app::{PaneMenu, Rosier, Screen};
 use crate::library::{KindFilter, Scope, SortBy, Subfolders};
-use crate::mpv::TrackKind;
 use crate::prefs::PlayOrder;
-use crate::test_dir::TempDir;
+use rosier_media::mpv::TrackKind;
+use rosier_media::test_dir::TempDir;
 
 mod aside;
 mod board;
@@ -80,7 +80,7 @@ fn comic(path: &Path, pages: impl Iterator<Item = Vec<u8>>) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let pages: Vec<(String, Vec<u8>)> = pages.enumerate().map(|(k, d)| (format!("{:02}.png", k + 1), d)).collect();
     let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    crate::book::tests::zip_of(path, &files);
+    rosier_media::book::tests::zip_of(path, &files);
 }
 
 /// Makes a library folder with JPEGs in `trip/`, one in `trip/day2/`, PNGs in
@@ -303,7 +303,8 @@ fn open_named(h: &mut Harness, name: &str) {
     assert!(h.wait_frame(f), "{name}");
 }
 
-const COLUMN: crate::book::Layout = crate::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
+const COLUMN: rosier_media::book::Layout =
+    rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
 
 /// The left button pressed and let go at `at`, the `count`th time in a row.
 fn press(h: &mut Harness, at: gpui::Point<gpui::Pixels>, count: usize) {
@@ -462,9 +463,9 @@ fn a_long_book_flips_through_twelve_pages_from_the_cover_to_the_last() {
     assert!(picks.windows(2).all(|w| w[0] < w[1]));
 }
 
-fn video_frame(width: u32) -> crate::video::Msg {
-    crate::video::Msg::Frame {
-        image: crate::pixels::Bgra { width, height: 4, pixels: vec![40; width as usize * 16] },
+fn video_frame(width: u32) -> rosier_media::video::Msg {
+    rosier_media::video::Msg::Frame {
+        image: rosier_media::pixels::Bgra { width, height: 4, pixels: vec![40; width as usize * 16] },
         strip: None,
         #[cfg(feature = "devtools")]
         epoch: 0,
@@ -482,7 +483,7 @@ fn remove_from_library(r: &mut Rosier, path: &Path, cx: &mut gpui::Context<Rosie
 }
 
 fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
-    let b = crate::pixels::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
+    let b = rosier_media::pixels::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
     crate::pane::Ready {
         sphere: None,
         entry: Some(nr(entry)),
@@ -508,7 +509,7 @@ fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
 
 fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
     p.queue.items = vec![nr(entry)];
-    p.layout = Some(crate::book::Layout { spread: false, vertical: true, ..Default::default() });
+    p.layout = Some(rosier_media::book::Layout { spread: false, vertical: true, ..Default::default() });
     p.rect = (0.0, 0.0, 600.0, 900.0);
     (p.px_size, p.laid_out) = ((600, 900), true);
 }

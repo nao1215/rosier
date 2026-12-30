@@ -7,7 +7,7 @@ use crate::library::Scope;
 /// A library with a video in each of two folders, one with a loop in it and the other
 /// with two. Its scenes are on in the settings. None without libmpv.
 fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
-    if !crate::mpv::can_load() {
+    if !rosier_media::mpv::can_load() {
         eprintln!("libmpv not found: skipped");
         return None;
     }
@@ -344,7 +344,7 @@ fn the_seek_bar_goes_before_the_next_scene(cx: &mut TestAppContext) {
         r.viewer.controls.slider = Some(crate::app::Slider::Seek(0));
         r.viewer.seek_pane(0, 0.9);
         let playing = r.viewer.panes[0].generation;
-        r.on_video(playing, crate::video::Msg::Ended, cx);
+        r.on_video(playing, rosier_media::video::Msg::Ended, cx);
     });
     let place = |r: &Rosier| r.viewer.panes[0].bar_time().0;
     assert!((h.read(place) - 2.7).abs() < 0.01, "{}", h.read(place));
@@ -390,12 +390,12 @@ fn a_track_picked_stays_with_its_video(cx: &mut TestAppContext) {
         r.viewer.panes[0].play_pause();
     });
     let audio = |r: &Rosier| {
-        let of = |t: &&crate::mpv::Track| t.kind == crate::mpv::TrackKind::Audio;
+        let of = |t: &&rosier_media::mpv::Track| t.kind == rosier_media::mpv::TrackKind::Audio;
         r.viewer.panes[0].tracks.iter().filter(of).map(|t| (t.id, t.selected)).collect::<Vec<_>>()
     };
     let first = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     let other = first.iter().find(|t| !t.1).unwrap().0;
-    h.update(|r, cx| r.set_track(0, crate::mpv::TrackKind::Audio, Some(other), cx));
+    h.update(|r, cx| r.set_track(0, rosier_media::mpv::TrackKind::Audio, Some(other), cx));
     h.keys("pagedown");
     let then = ticked(&mut h, |r| Some(audio(r)).filter(|a| a.iter().any(|t| t.1))).unwrap();
     assert!(then.contains(&(other, true)), "{then:?}");

@@ -1,7 +1,7 @@
 //! The password as it is kept and answered, and the picture of the lock screen.
 
 use super::*;
-use crate::test_dir::TempDir;
+use rosier_media::test_dir::TempDir;
 
 #[test]
 fn letters_digits_and_symbols_make_a_password() {
@@ -155,7 +155,7 @@ fn every_background_that_comes_with_rosier_opens() {
         let small = builtin_small(b).unwrap();
         assert_eq!((small.width, small.height), (240, 150), "{b:?}");
         // The same picture, by its middle.
-        let middle = |p: &crate::pixels::Bgra| {
+        let middle = |p: &rosier_media::pixels::Bgra| {
             let k = ((p.height / 2 * p.width + p.width / 2) * 4) as usize;
             [p.pixels[k], p.pixels[k + 1], p.pixels[k + 2]]
         };
@@ -172,7 +172,7 @@ fn every_background_that_comes_with_rosier_opens() {
 
 #[test]
 fn a_password_that_cannot_be_read_now_is_still_known() {
-    let dir = crate::test_dir::TempDir::new("lock-unread");
+    let dir = rosier_media::test_dir::TempDir::new("lock-unread");
     let db = dir.join("rosier.db");
     let known = Password::new("fox4321").unwrap();
     assert!(read_again(&db, Some(known.clone())).is_none(), "turned off elsewhere");

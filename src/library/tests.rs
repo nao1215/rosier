@@ -2,9 +2,7 @@ use super::shown::{ListCounts, SORT_KEYS};
 use super::*;
 use crate::entries::{Entries, nr, nrs};
 
-pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
-    Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
-}
+pub use rosier_media::test_dir::entry;
 
 #[test]
 fn a_file_looked_at_twice_keeps_its_id() {
@@ -46,12 +44,12 @@ fn a_shape_comes_from_the_file_and_follows_the_turn() {
     assert!(!lib.learn_shape(nr(3), (300, 300)), "a square looks as it did");
     assert_eq!(lib.shapes.get(&4), Some(&(300, 300)));
     // Turned by the user, the sides swap, and a thumbnail comes turned.
-    crate::turn::turn(Path::new("/shapes/1.jpg"), 1);
+    rosier_media::turn::turn(Path::new("/shapes/1.jpg"), 1);
     assert!((lib.shape(nr(0)) - 200.0 / 300.0).abs() < 1e-6);
     lib.shapes.remove(&1);
     assert!(lib.learn_shape(nr(0), (200, 300)));
     assert_eq!(lib.shapes.get(&1), Some(&(300, 200)), "kept as the file has it");
-    crate::turn::forget(Path::new("/shapes/1.jpg"));
+    rosier_media::turn::forget(Path::new("/shapes/1.jpg"));
     lib.shapes.insert(1, (300, 100));
     assert_eq!(lib.shape(nr(0)), 3.0);
 }
@@ -171,7 +169,7 @@ fn a_reload_keeps_what_was_noted_for_files_looked_at() {
     for p in [&inside, &outside] {
         lib.bookmarks.extend([(p.clone(), [3].into())]);
         lib.shifts.extend([(p.clone(), Default::default())]);
-        lib.layouts.extend([(p.clone(), crate::book::Layout::from_bits(1))]);
+        lib.layouts.extend([(p.clone(), rosier_media::book::Layout::from_bits(1))]);
     }
     lib.apply(snapshot(&sources, items));
     fn only<K: Clone + Ord, V>(m: &HashMap<K, V>) -> Vec<K> {
@@ -239,8 +237,8 @@ fn a_scans_changes_reach_what_is_kept_in_memory() {
     let path = |n: &str| PathBuf::from(format!("/scan-changes/{n}"));
     for n in ["gone.cbz", "old.cbz", "same.cbz"] {
         lib.bookmarks.extend([(path(n), Default::default())]);
-        lib.layouts.extend([(path(n), crate::book::Layout::from_bits(1))]);
-        crate::turn::turn(&path(n), 1);
+        lib.layouts.extend([(path(n), rosier_media::book::Layout::from_bits(1))]);
+        rosier_media::turn::turn(&path(n), 1);
     }
     lib.apply_sync(&crate::db::SyncStats {
         changed_ids: vec![1],
@@ -264,28 +262,29 @@ fn a_scans_changes_reach_what_is_kept_in_memory() {
     assert_eq!(kept(2), ([false; 3], [false; 4]), "replaced");
     assert_eq!(kept(3), ([true; 3], [true; 4]), "untouched");
     assert_eq!(lib.favorites, vec![1, 3]);
-    let of =
-        |n: &str| (lib.bookmarks.contains_key(&path(n)), lib.layouts.contains_key(&path(n)), crate::turn::of(&path(n)));
+    let of = |n: &str| {
+        (lib.bookmarks.contains_key(&path(n)), lib.layouts.contains_key(&path(n)), rosier_media::turn::of(&path(n)))
+    };
     assert!(!of("gone.cbz").0 && of("gone.cbz").2 == 0, "replaced");
     assert_eq!(of("old.cbz"), (false, false, 0));
     assert_eq!(of("Old.cbz"), (true, true, 1), "renamed");
     assert_eq!(of("same.cbz"), (true, true, 1));
     for n in ["Old.cbz", "same.cbz"] {
-        crate::turn::forget(&path(n));
+        rosier_media::turn::forget(&path(n));
     }
     // One moved to where another was, deleted before, has nothing of that.
     lib.bookmarks.extend([(path("there.cbz"), Default::default())]);
-    lib.layouts.extend([(path("there.cbz"), crate::book::Layout::from_bits(1))]);
-    crate::turn::turn(&path("there.cbz"), 1);
-    crate::turn::turn(&path("moves.cbz"), 2);
+    lib.layouts.extend([(path("there.cbz"), rosier_media::book::Layout::from_bits(1))]);
+    rosier_media::turn::turn(&path("there.cbz"), 1);
+    rosier_media::turn::turn(&path("moves.cbz"), 2);
     lib.apply_sync(&crate::db::SyncStats {
         moved_onto: vec![path("there.cbz")],
         renamed: vec![(path("moves.cbz"), path("there.cbz"))],
         ..Default::default()
     });
     assert!(!lib.bookmarks.contains_key(&path("there.cbz")) && !lib.layouts.contains_key(&path("there.cbz")));
-    assert_eq!(crate::turn::of(&path("there.cbz")), 2, "its own");
-    crate::turn::forget(&path("there.cbz"));
+    assert_eq!(rosier_media::turn::of(&path("there.cbz")), 2, "its own");
+    rosier_media::turn::forget(&path("there.cbz"));
     // Another file came under a deleted one's name in another case. It is renamed and
     // then replaced, and has nothing of the deleted one.
     lib.bookmarks.extend([(path("Case.cbz"), Default::default())]);
@@ -472,19 +471,19 @@ fn what_is_kept_by_path_and_set_while_the_library_was_read_stays() {
     lib.bookmarks.set(book, Some([3].into()));
     lib.crops.set(book, Some(true));
     lib.shifts.set(book, Some(BookShift::default()));
-    lib.layouts.set(book, Some(crate::book::Layout::from_bits(1)));
-    crate::turn::turn(book, 1);
+    lib.layouts.set(book, Some(rosier_media::book::Layout::from_bits(1)));
+    rosier_media::turn::turn(book, 1);
     lib.apply(before);
     let kept = |lib: &Library| {
         let maps = [lib.bookmarks.len(), lib.crops.len(), lib.shifts.len(), lib.layouts.len()];
-        (maps, crate::turn::of(book))
+        (maps, rosier_media::turn::of(book))
     };
     assert_eq!(kept(&lib), ([1; 4], 1));
     // The database has none of them at the next read.
     assert!(lib.read_started(), "it waits until they are saved");
     lib.apply(snapshot(&sources, vec![]));
     assert_eq!(kept(&lib).0, [0; 4]);
-    crate::turn::forget(book);
+    rosier_media::turn::forget(book);
 }
 
 #[test]
@@ -525,7 +524,7 @@ fn a_folder_looked_at_goes_in_path_order_and_stays_out_of_the_library_lists() {
 
 #[test]
 fn a_source_issue_comes_from_the_folder_and_the_scan() {
-    let dir = crate::test_dir::TempDir::new("issue");
+    let dir = rosier_media::test_dir::TempDir::new("issue");
     assert_eq!(SourceIssue::of(&dir, 0), None);
     assert_eq!(SourceIssue::of(&dir, 3), Some(SourceIssue::Unreadable(3)));
     assert_eq!(SourceIssue::of(&dir.join("gone"), 0), Some(SourceIssue::Missing));
@@ -793,7 +792,7 @@ fn a_word_may_be_in_the_name_or_the_prompt() {
 fn a_prompt_kept_for_a_file_edited_since_is_not_taken() {
     let mut lib = sample();
     let (a, b) = (lib.entries[nr(0)].clone(), lib.entries[nr(1)].clone());
-    let edited = crate::media::Version { size: b.size + 1, ..b.version() };
+    let edited = rosier_media::media::Version { size: b.size + 1, ..b.version() };
     lib.take_prompts(HashMap::from([(a.id, (a.version(), "fox".into())), (b.id, (edited, "bear".into()))]));
     assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![a.id]);
     // What was read here meanwhile stays.
@@ -1011,7 +1010,7 @@ fn sorting_by_date_taken_falls_back_to_the_file_time() {
     let mut lib = sample();
     // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
     // no date (0) and sorts by its mtime.
-    let clock = crate::camera::on_local_clock;
+    let clock = rosier_media::camera::on_local_clock;
     lib.taken = HashMap::from([(1, clock(100)), (2, clock(900)), (4, 0)]);
     let order = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None);
     assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);

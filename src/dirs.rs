@@ -8,6 +8,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// `$XDG_DATA_HOME`, or `~/.local/share` when it is unset or empty (where
 /// the desktop entry goes on Linux).
@@ -35,6 +37,11 @@ pub fn cache_root() -> PathBuf {
     return test_cache_root().join("rosier");
     #[cfg(not(test))]
     rosier_cache()
+}
+
+/// Where the moving parts of motion photos are kept.
+pub fn motion_clips() -> PathBuf {
+    cache_root().join("motion")
 }
 
 /// The cache folder of a test run, shared by test threads and background
@@ -186,6 +193,57 @@ pub fn library_in(old: &[PathBuf], new: &Path) -> PathBuf {
     old_library(old, new).unwrap_or_else(|| new.to_path_buf())
 }
 
+/// The pictures, videos and books under `root`, without rosier's own folders.
+pub fn scan(root: &Path) -> rosier_media::media::Scan {
+    rosier_media::media::scan(root, &own_dirs())
+}
+
+/// rosier's own folders.
+///
+/// Its thumbnails are JPEGs, and on Windows they sit in the user's profile, so
+/// a library that holds the profile would take them in as photos and make
+/// thumbnails of them in turn.
+pub fn own_dirs() -> Vec<PathBuf> {
+    [rosier_data(), rosier_cache()].iter().map(|d| canonical_once_there(d)).collect()
+}
+
+/// The canonical form `path` has, or gets once it is made.
+fn canonical_once_there(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| match (path.parent(), path.file_name()) {
+        (Some(dir), Some(name)) if !dir.as_os_str().is_empty() => canonical_once_there(dir).join(name),
+        _ => path.to_path_buf(),
+    })
+}
+
+/// [`own_dirs`] as the system said them a moment ago. A board asks for each of its pictures
+/// every time it is drawn.
+fn own_dirs_lately() -> Arc<Vec<PathBuf>> {
+    type Lately = Option<(Instant, Arc<Vec<PathBuf>>)>;
+    static LATELY: Mutex<Lately> = Mutex::new(None);
+    let mut lately = LATELY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match &*lately {
+        Some((at, own)) if at.elapsed() < Duration::from_secs(2) => own.clone(),
+        _ => {
+            let own = Arc::new(own_dirs());
+            *lately = Some((Instant::now(), own.clone()));
+            own
+        }
+    }
+}
+
+/// Whether [`scan`] of `root` leaves `path` out.
+pub fn scan_leaves_out(root: &Path, path: &Path) -> bool {
+    rosier_media::media::hidden_below(root, path) || {
+        let own = own_dirs_lately();
+        in_own_dirs(path, &own) && !in_own_dirs(root, &own)
+    }
+}
+
+/// Whether `path` lies in one of `own` (see [`own_dirs`]).
+pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
+    own.iter().any(|d| path.starts_with(d))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,7 +285,7 @@ mod tests {
 
     #[test]
     fn the_library_is_copied_once_from_an_old_folder_with_what_is_in_its_log() {
-        let root = crate::test_dir::TempDir::new("move");
+        let root = rosier_media::test_dir::TempDir::new("move");
         let (old, new) = (root.join("old"), root.join("new"));
         std::fs::create_dir_all(old.join("thumbs")).unwrap();
         // A library with a rating still in the write-ahead log: the
@@ -299,5 +357,23 @@ mod tests {
         assert!(rosier_data().ends_with("rosier"));
         let cache = rosier_cache();
         assert!(cache.ends_with("rosier") || cache.ends_with("rosier/cache"), "{}", cache.display());
+    }
+
+    #[test]
+    fn a_scan_leaves_hidden_folders_and_rosiers_own_out() {
+        let root = Path::new("/photos/.album");
+        assert!(!super::scan_leaves_out(root, Path::new("/photos/.album/trip/1.jpg")), "the root itself was chosen");
+        assert!(super::scan_leaves_out(root, Path::new("/photos/.album/.cache/1.jpg")));
+        assert!(super::scan_leaves_out(root, Path::new("/photos/.album/trip/.1.jpg")));
+        let own = super::own_dirs();
+        assert_eq!(own.len(), 2);
+        for dir in &own {
+            assert!(dir.is_absolute());
+            // From above, rosier's folder is left out. Chosen itself, it is
+            // read. (On Windows the cache lies in the data folder.)
+            let above = dir.ancestors().find(|d| !super::in_own_dirs(d, &own)).unwrap();
+            assert!(super::scan_leaves_out(above, &dir.join("thumb.jpg")));
+            assert!(!super::scan_leaves_out(dir, &dir.join("thumb.jpg")));
+        }
     }
 }

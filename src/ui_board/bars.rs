@@ -491,7 +491,7 @@ impl BoardView {
                         Icon::Mirror,
                         ("fit.mirror", "Shift+H"),
                         can(open),
-                        |this, _, cx| this.turn(crate::turn::MIRROR, cx),
+                        |this, _, cx| this.turn(rosier_media::turn::MIRROR, cx),
                         cx,
                     ))
                     .child(self.tool(

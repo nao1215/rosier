@@ -9,7 +9,7 @@ pub(super) fn taken(cx: &mut TestAppContext, files: &[(&str, &str)]) -> Harness 
     let src = dir.0.join("Pictures");
     std::fs::create_dir_all(&src).unwrap();
     for (name, at) in files {
-        std::fs::write(src.join(name), crate::camera::tests::jpeg_taken_at(at)).unwrap();
+        std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let n = files.len();

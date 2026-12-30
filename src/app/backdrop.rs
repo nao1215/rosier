@@ -8,7 +8,8 @@ use super::{Rosier, no_backdrop};
 use crate::entries::EntryIx;
 use crate::jobs;
 use crate::render_images::{clear_image, swap_image, to_render_image};
-use crate::{glass, thumb};
+use crate::thumb;
+use rosier_media::glass;
 
 /// The latest backdrop and the file it was made from.
 #[derive(Default)]
@@ -16,7 +17,7 @@ pub(crate) struct Backdrop {
     /// Drawn behind the glass panels.
     pub(crate) image: Option<Arc<RenderImage>>,
     /// The id and version of that file.
-    of: Option<(i64, crate::media::Version)>,
+    of: Option<(i64, rosier_media::media::Version)>,
     size: (u32, u32),
     /// Whether the one for `of` is being made.
     making: bool,

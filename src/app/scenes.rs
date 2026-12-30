@@ -9,9 +9,9 @@ use gpui::Context;
 use super::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{KindFilter, Scope};
-use crate::media::Kind;
 use crate::reel::Playing;
 use crate::scenes::{Reel, Scene};
+use rosier_media::media::Kind;
 
 /// Scenes that play one after another.
 #[derive(Clone, Debug, PartialEq)]

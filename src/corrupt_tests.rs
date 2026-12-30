@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::library::tests::entry;
-use crate::media::Kind;
-use crate::pixels::Bgra;
 use crate::thumb;
+use rosier_media::media::Kind;
+use rosier_media::pixels::Bgra;
 
 /// Slower than this for one broken file means a decoder loops or reads a
 /// made-up size. A good file of the same kind decodes in milliseconds.
@@ -67,7 +67,7 @@ fn animated_gif() -> Vec<u8> {
 fn seeds() -> Vec<(String, Vec<u8>)> {
     let jpeg = {
         let img = picture(67, 45);
-        crate::turbo::encode(&Bgra::from_rgba(67, 45, img.into_raw()), 85).unwrap()
+        rosier_media::turbo::encode(&Bgra::from_rgba(67, 45, img.into_raw()), 85).unwrap()
     };
     // Raw files around that JPEG, as RAF names it in its header, RW2 in tag
     // 0x002E, and CR3 not at all (found by looking through the file).
@@ -80,8 +80,11 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
         f
     };
     let rw2 = {
-        let mut f =
-            crate::formats::tests::tiff(&[(0x002E, 7, jpeg.len() as u32, u32::MAX)], &[], std::slice::from_ref(&jpeg));
+        let mut f = rosier_media::formats::tests::tiff(
+            &[(0x002E, 7, jpeg.len() as u32, u32::MAX)],
+            &[],
+            std::slice::from_ref(&jpeg),
+        );
         f[2..4].copy_from_slice(b"U\0");
         f
     };
@@ -108,7 +111,7 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     }
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut names = vec!["still.png", "still.psd", "still.svg"];
-    if crate::mpv::can_load() {
+    if rosier_media::mpv::can_load() {
         names.extend(["still.avif", "still.heic", "still.jxl", "heif/color_grid_alpha_grid_tile_shared_in_dimg.avif"]);
     } else {
         eprintln!("libmpv not found: AVIF, HEIC and JPEG XL skipped");
@@ -182,17 +185,17 @@ fn variants(data: &[u8], flips: u64) -> Vec<(String, Vec<u8>)> {
 /// Runs every decode path on `path` and returns what went wrong, if anything.
 fn check(id: i64, path: &Path) -> Option<String> {
     let e = entry(id, path.to_str().unwrap(), Kind::Image, std::fs::metadata(path).map_or(0, |m| m.len()), 1);
-    let panicked = |r: &anyhow::Error| r.downcast_ref::<crate::decoder::DecoderPanic>().map(ToString::to_string);
+    let panicked = |r: &anyhow::Error| r.downcast_ref::<rosier_media::decoder::DecoderPanic>().map(ToString::to_string);
     // A helper that stops responding is killed after a second, not 15 s.
-    crate::mpv::helper::TEST_DEADLINE.set(Some(Duration::from_secs(1)));
+    rosier_media::mpv::helper::TEST_DEADLINE.set(Some(Duration::from_secs(1)));
     let started = Instant::now();
     let mut problems = Vec::new();
-    if let Err(err) = crate::picture::decode_first(&e, 256)
+    if let Err(err) = rosier_media::picture::decode_first(&e, 256)
         && let Some(p) = panicked(&err)
     {
         problems.push(format!("viewer first frame: {p}"));
     }
-    if let Err(err) = crate::picture::decode_image(&e, 256)
+    if let Err(err) = rosier_media::picture::decode_image(&e, 256)
         && let Some(p) = panicked(&err)
     {
         problems.push(format!("viewer: {p}"));
@@ -226,7 +229,7 @@ fn broken_pictures_are_refused_without_a_panic_or_a_hang() {
     // Hung decoders deliberately occupy these workers until the helper
     // deadline. Keep them off Rayon's global pool, where the pictures of
     // concurrent viewer tests decode.
-    let failures = crate::files::map_side_by_side(files.iter().enumerate().collect(), 4, |(i, path)| {
+    let failures = rosier_media::files::map_side_by_side(files.iter().enumerate().collect(), 4, |(i, path)| {
         check(i as i64 + 1, path).map(|p| format!("{}: {p}", path.display()))
     });
     let failures: Vec<String> = failures.into_iter().flatten().collect();
@@ -277,12 +280,12 @@ fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
                 let started = Instant::now();
                 let first = dir.join(&names[0]);
                 let run = std::panic::catch_unwind(|| {
-                    let shown: Vec<PathBuf> = crate::media::scan(&dir).entries.into_iter().map(|e| e.path).collect();
+                    let shown: Vec<PathBuf> = crate::dirs::scan(&dir).entries.into_iter().map(|e| e.path).collect();
                     let mut problems = Vec::new();
                     if !shown.contains(&first) {
                         problems.push(format!("the first volume is not shown: {shown:?}"));
                     }
-                    match crate::archive::Archive::open(&first) {
+                    match rosier_media::archive::Archive::open(&first) {
                         Ok(mut a) => {
                             for name in a.names() {
                                 let _ = a.read(&name, u64::MAX);
@@ -295,7 +298,7 @@ fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
                         Err(e) if broken > 0 => problems.push(format!("the book does not open: {e:#}")),
                         Err(_) => {}
                     }
-                    let _ = crate::book::pages(&first);
+                    let _ = rosier_media::book::pages(&first);
                     problems
                 });
                 match run {
@@ -321,7 +324,7 @@ fn broken_rar_volumes_are_refused_without_a_panic_or_a_hang() {
 /// error.
 #[test]
 fn broken_books_are_refused_without_a_panic_or_a_hang() {
-    use crate::book::tests::{pdf_of, sevenz_of, tar_of, zip_of};
+    use rosier_media::book::tests::{pdf_of, sevenz_of, tar_of, zip_of};
     let dir: PathBuf = crate::dirs::cache_root().join("corrupt-books");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -334,7 +337,7 @@ fn broken_books_are_refused_without_a_panic_or_a_hang() {
     let good = |name: &str, make: &dyn Fn(&Path)| {
         let path = dir.join(name);
         make(&path);
-        assert!(!crate::book::pages(&path).unwrap().is_empty(), "{name} opens whole");
+        assert!(!rosier_media::book::pages(&path).unwrap().is_empty(), "{name} opens whole");
         (name.to_string(), std::fs::read(&path).unwrap())
     };
     let seeds = [
@@ -353,31 +356,34 @@ fn broken_books_are_refused_without_a_panic_or_a_hang() {
         .map(|(name, bytes)| (dir.join(name), bytes))
         .collect();
     assert!(cases.len() > 150, "{} broken books", cases.len());
-    let failures = crate::files::map_side_by_side(cases.iter().enumerate().collect(), 4, |(i, (path, bytes))| {
-        std::fs::write(path, bytes).unwrap();
-        let started = Instant::now();
-        let said = |e: anyhow::Error| Some(format!("{e:#}")).filter(|m| m.contains("decoder panic"));
-        let mut problem = None;
-        match crate::book::pages(path) {
-            Ok(names) => {
-                for n in names.iter().take(10) {
-                    problem =
-                        problem.or(crate::book::read_picture_at(&path.join(n), crate::archive::PageSize::Short(64))
-                            .map_err(anyhow::Error::from)
-                            .err()
-                            .and_then(said));
+    let failures =
+        rosier_media::files::map_side_by_side(cases.iter().enumerate().collect(), 4, |(i, (path, bytes))| {
+            std::fs::write(path, bytes).unwrap();
+            let started = Instant::now();
+            let said = |e: anyhow::Error| Some(format!("{e:#}")).filter(|m| m.contains("decoder panic"));
+            let mut problem = None;
+            match rosier_media::book::pages(path) {
+                Ok(names) => {
+                    for n in names.iter().take(10) {
+                        problem = problem.or(rosier_media::book::read_picture_at(
+                            &path.join(n),
+                            rosier_media::archive::PageSize::Short(64),
+                        )
+                        .map_err(anyhow::Error::from)
+                        .err()
+                        .and_then(said));
+                    }
                 }
+                Err(e) => problem = said(e),
             }
-            Err(e) => problem = said(e),
-        }
-        let mut e = entry(i as i64 + 1, "", Kind::Book, bytes.len() as u64, 1);
-        e.path = path.clone();
-        problem = problem.or(thumb::make_kept(&e, thumb::SQUARE_PX, false).err().and_then(said));
-        if started.elapsed() > LIMIT {
-            problem = Some(format!("took {:?}", started.elapsed()));
-        }
-        problem.map(|p| format!("{}: {p}", path.file_name().unwrap().display()))
-    });
+            let mut e = entry(i as i64 + 1, "", Kind::Book, bytes.len() as u64, 1);
+            e.path = path.clone();
+            problem = problem.or(thumb::make_kept(&e, thumb::SQUARE_PX, false).err().and_then(said));
+            if started.elapsed() > LIMIT {
+                problem = Some(format!("took {:?}", started.elapsed()));
+            }
+            problem.map(|p| format!("{}: {p}", path.file_name().unwrap().display()))
+        });
     let failures: Vec<String> = failures.into_iter().flatten().collect();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{} of {} broken books:\n{}", failures.len(), cases.len(), failures.join("\n"));

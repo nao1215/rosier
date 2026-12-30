@@ -12,13 +12,13 @@ fn volume_beside<'a>(current: &Path, items: impl IntoIterator<Item = (usize, &'a
     let folder = current.parent()?;
     let mut best: Option<(usize, &Path)> = None;
     for (k, p) in items {
-        if p.parent() != Some(folder) || crate::media::kind_of(p) != Some(crate::media::Kind::Book) {
+        if p.parent() != Some(folder) || rosier_media::media::kind_of(p) != Some(rosier_media::media::Kind::Book) {
             continue;
         }
-        let order = crate::media::natural_cmp(p, current);
+        let order = rosier_media::media::natural_cmp(p, current);
         let on_side = if fwd { order == Ordering::Greater } else { order == Ordering::Less };
         let closer = best.is_none_or(|(_, b)| {
-            let o = crate::media::natural_cmp(p, b);
+            let o = rosier_media::media::natural_cmp(p, b);
             if fwd { o == Ordering::Less } else { o == Ordering::Greater }
         });
         if on_side && closer {
@@ -41,7 +41,8 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
         return Some((next, false));
     }
     let folder = current.parent();
-    let in_series = |p: &Path| p.parent() == folder && crate::media::kind_of(p) == Some(crate::media::Kind::Book);
+    let in_series =
+        |p: &Path| p.parent() == folder && rosier_media::media::kind_of(p) == Some(rosier_media::media::Kind::Book);
     let n = items.len();
     for k in 1..n {
         let at = if fwd { (pos + k) % n } else { (pos + n - k) % n };
@@ -54,9 +55,9 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
     // going back).
     let ends = listed().filter(|(_, p)| in_series(p));
     let end = if fwd {
-        ends.min_by(|a, b| crate::media::natural_cmp(a.1, b.1))
+        ends.min_by(|a, b| rosier_media::media::natural_cmp(a.1, b.1))
     } else {
-        ends.max_by(|a, b| crate::media::natural_cmp(a.1, b.1))
+        ends.max_by(|a, b| rosier_media::media::natural_cmp(a.1, b.1))
     }?;
     Some((end.0, true))
 }
@@ -65,7 +66,7 @@ pub fn book_step(pos: usize, items: &[&Path], fwd: bool) -> Option<(usize, bool)
 /// volume whose series ends before `from` is passed over with the others of it,
 /// as after it the list would be back there, over and over. None at the end.
 pub fn past_series_behind(from: usize, to: usize, items: &[&Path]) -> Option<usize> {
-    let is_book = |p: &Path| crate::media::kind_of(p) == Some(crate::media::Kind::Book);
+    let is_book = |p: &Path| rosier_media::media::kind_of(p) == Some(rosier_media::media::Kind::Book);
     let volumes = |a: usize, b: usize| is_book(items[a]) && is_book(items[b]) && items[a].parent() == items[b].parent();
     // On in its own series.
     if volumes(from, to) {
@@ -73,7 +74,7 @@ pub fn past_series_behind(from: usize, to: usize, items: &[&Path]) -> Option<usi
     }
     let leads_back = |at: usize| {
         let series = (0..items.len()).filter(|&k| volumes(k, at));
-        series.max_by(|&a, &b| crate::media::natural_cmp(items[a], items[b])).is_some_and(|last| last <= from)
+        series.max_by(|&a, &b| rosier_media::media::natural_cmp(items[a], items[b])).is_some_and(|last| last <= from)
     };
     (to..items.len()).find(|&at| !leads_back(at))
 }

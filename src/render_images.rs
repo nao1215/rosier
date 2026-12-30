@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-use crate::pixels::Bgra;
+use rosier_media::pixels::Bgra;
 
 pub(crate) fn to_render_image(b: Bgra) -> Option<Arc<RenderImage>> {
     let buf = image::RgbaImage::from_raw(b.width, b.height, b.pixels)?;
@@ -21,7 +21,7 @@ pub(crate) fn size_of(image: &RenderImage) -> (f32, f32) {
 
 /// A decoded picture for the renderer, as one frame, or every frame of an
 /// animation with its delay (gpui plays those by itself).
-fn render_decoded(d: crate::picture::Decoded) -> Option<Arc<RenderImage>> {
+fn render_decoded(d: rosier_media::picture::Decoded) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
         return to_render_image(d.image);
     }
@@ -42,14 +42,14 @@ const ROOMY_FRAMES: usize = 64 << 20;
 /// `render_decoded` for a picture shown at `long` on its longer side (see
 /// `resize::roomy`). A long animation is left as it is, as all its frames
 /// are kept.
-pub(crate) fn render_shown(mut d: crate::picture::Decoded, long: u32) -> Option<Arc<RenderImage>> {
+pub(crate) fn render_shown(mut d: rosier_media::picture::Decoded, long: u32) -> Option<Arc<RenderImage>> {
     if d.frames.is_empty() {
-        d.image = crate::resize::roomy(d.image, d.full, long);
+        d.image = rosier_media::resize::roomy(d.image, d.full, long);
     } else {
-        let times = crate::resize::room((d.image.width, d.image.height), d.full, long) as usize;
+        let times = rosier_media::resize::room((d.image.width, d.image.height), d.full, long) as usize;
         let bytes: usize = d.frames.iter().map(|(b, _)| b.pixels.len()).sum();
         if times > 1 && bytes.saturating_mul(times * times) <= ROOMY_FRAMES {
-            let larger = |(b, delay)| (crate::resize::roomy(b, d.full, long), delay);
+            let larger = |(b, delay)| (rosier_media::resize::roomy(b, d.full, long), delay);
             d.frames = d.frames.into_iter().map(larger).collect();
         }
     }
@@ -59,7 +59,7 @@ pub(crate) fn render_shown(mut d: crate::picture::Decoded, long: u32) -> Option<
 /// The first frame of `image` with the turn `by` (see `turn`).
 pub(crate) fn turned(image: &RenderImage, by: u8) -> Option<Arc<RenderImage>> {
     let (w, h) = size_of(image);
-    to_render_image(crate::turn::turned(image.as_bytes(0)?, (w as u32, h as u32), by))
+    to_render_image(rosier_media::turn::turned(image.as_bytes(0)?, (w as u32, h as u32), by))
 }
 
 /// The first frame of `image` blurred as the thumbnails are (see `Settings::blur`).
@@ -67,7 +67,7 @@ pub(crate) fn blurred(image: &RenderImage, side: u32) -> Option<Arc<RenderImage>
     let (w, h) = size_of(image);
     let (width, height) = (w as u32, h as u32);
     let sharp = Bgra { width, height, pixels: image.as_bytes(0)?.to_vec() };
-    to_render_image(crate::glass::blurred(&sharp, side, (width, height)))
+    to_render_image(rosier_media::glass::blurred(&sharp, side, (width, height)))
 }
 
 /// Puts `new` in `slot` and hands the image it replaces back to the renderer.
@@ -191,9 +191,9 @@ mod tests {
     /// one is left, as all its frames stay in memory.
     #[test]
     fn a_small_animation_is_enlarged_unless_it_is_long() {
-        let frame = || crate::pixels::Bgra { width: 100, height: 50, pixels: vec![9; 20_000] };
+        let frame = || rosier_media::pixels::Bgra { width: 100, height: 50, pixels: vec![9; 20_000] };
         for (frames, width) in [(3, 1000), (400, 100)] {
-            let d = crate::picture::Decoded {
+            let d = rosier_media::picture::Decoded {
                 image: frame(),
                 full: (100, 50),
                 frames: (0..frames).map(|_| (frame(), std::time::Duration::from_millis(50))).collect(),

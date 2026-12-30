@@ -1,15 +1,15 @@
 //! The filmstrip over a book, which shows its pages.
 
 use super::*;
-use crate::book::Layout;
 use crate::entries::nr;
 use crate::ui::drawn_bounds;
+use rosier_media::book::Layout;
 
 /// Opens a book of `n` pages, each a shade of its own, read as `layout`.
 fn open_book(h: &mut Harness, n: u8, layout: Layout) {
     let pages: Vec<(String, Vec<u8>)> = (0..n).map(|k| (format!("{k:03}.png"), png(60, 90, k * 5))).collect();
     let files: Vec<(&str, &[u8])> = pages.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-    open_archive(h, "vol.cbz", Some(layout), |path| crate::book::tests::zip_of(path, &files));
+    open_archive(h, "vol.cbz", Some(layout), |path| rosier_media::book::tests::zip_of(path, &files));
 }
 
 /// Opens the archive `write` makes, in `layout` if one was chosen for it.
@@ -148,12 +148,12 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     // The same in a book of two volumes, beside one that reads page by page.
     let dir = h._dir.0.clone();
     huge(&dir.join("inner.cb7"));
-    crate::book::tests::zip_of(&dir.join("small.cbz"), &[("1.png", &png(6, 9, 1))]);
+    rosier_media::book::tests::zip_of(&dir.join("small.cbz"), &[("1.png", &png(6, 9, 1))]);
     let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
     let both = dir.join("both.cbz");
-    crate::book::tests::zip_of(&both, &[("a.cb7", &read("inner.cb7")), ("b.cbz", &read("small.cbz"))]);
-    assert!(crate::book::starts_over(&both, "a.cb7/000.bmp"));
-    assert!(!crate::book::starts_over(&both, "b.cbz/1.png"));
+    rosier_media::book::tests::zip_of(&both, &[("a.cb7", &read("inner.cb7")), ("b.cbz", &read("small.cbz"))]);
+    assert!(rosier_media::book::starts_over(&both, "a.cb7/000.bmp"));
+    assert!(!rosier_media::book::starts_over(&both, "b.cbz/1.png"));
     open_archive(&mut h, "huge.cb7", Some(single), huge);
     show_bars(&mut h);
     assert!(h.wait_for(|r| (!r.pictures.page_thumbs.busy()).then_some(())).is_some());
@@ -318,14 +318,14 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/comics");
     std::fs::create_dir_all(&dir).unwrap();
-    crate::book::tests::pdf_with_contents(&dir.join("a.pdf"));
+    rosier_media::book::tests::pdf_with_contents(&dir.join("a.pdf"));
     comic(&dir.join("b.cbz"), (1..=4).map(|k| png(60, 90, k * 30)));
     h.update(|r, cx| r.rescan(cx));
     let [a, b] =
         ["a.pdf", "b.cbz"].map(|name| h.wait_for(|r| r.lib.find(&dir.join(name).canonicalize().ok()?)).unwrap());
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.has_contents(0).then_some(())).is_some());
-    let single = crate::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
+    let single = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(single), cx));
     show_bars(&mut h);
     let at = |name: &str| crate::ui::drawn_bounds(name).unwrap_or_else(|| panic!("{name} is drawn")).center();
@@ -340,7 +340,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_page(0, 6, cx));
     assert_eq!(h.read(|r| r.chapter_shown(0)), Some(2));
     // Two pages at a time, it is that of the later one.
-    h.update(|r, cx| r.set_layout(0, Some(crate::book::Layout { spread: true, cover: true, ..single }), cx));
+    h.update(|r, cx| r.set_layout(0, Some(rosier_media::book::Layout { spread: true, cover: true, ..single }), cx));
     h.update(|r, cx| r.go_to_page(0, 7, cx));
     assert_eq!(h.read(|r| (r.viewer.panes[0].page, r.chapter_shown(0))), (7, Some(3)));
     // Another book without one closes it.

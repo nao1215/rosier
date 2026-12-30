@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::dirs::cache_root;
-use crate::media::{Entry, Kind};
-use crate::picture::{MPV, checker_under, decode_for_square, may_be_transparent};
-use crate::pixels::Bgra;
-use crate::resize::{cut, square};
-use crate::turbo;
+use rosier_media::media::{Entry, Kind};
+use rosier_media::picture::{MPV, checker_under, decode_for_square, may_be_transparent};
+use rosier_media::pixels::Bgra;
+use rosier_media::resize::{cut, square};
+use rosier_media::turbo;
 
 mod shape;
 
@@ -72,7 +72,7 @@ fn fnv1a(bytes: &[u8], mut h: u64) -> u64 {
 }
 
 fn cache_path(e: &Entry, side: u32) -> PathBuf {
-    cache_path_turned(e, side, crate::turn::of(&e.path))
+    cache_path_turned(e, side, rosier_media::turn::of(&e.path))
 }
 
 /// [`cache_path`] for the picture turned `q` quarters (Ctrl+R).
@@ -91,11 +91,11 @@ fn cache_path_turned(e: &Entry, side: u32, q: u8) -> PathBuf {
     }
     // And those whose color profile was left out before (see `mpv::grab`),
     // or, in a Photoshop file, a saved selection taken for transparency.
-    if crate::media::ext_lower(&e.path).is_some_and(|x| ["heic", "heif", "avif", "psd"].contains(&x.as_str())) {
+    if rosier_media::media::ext_lower(&e.path).is_some_and(|x| ["heic", "heif", "avif", "psd"].contains(&x.as_str())) {
         h = fnv1a(b"profile", h);
     }
     // And those whose transparency was.
-    if crate::media::ext_lower(&e.path).is_some_and(|x| x == "avif") {
+    if rosier_media::media::ext_lower(&e.path).is_some_and(|x| x == "avif") {
         h = fnv1a(b"alpha", h);
     }
     if q != 0 {
@@ -122,14 +122,14 @@ fn generate(e: &Entry, side: u32) -> Result<Bgra> {
         // the short edge above `side` for anything up to 2:1.
         Kind::Video => {
             let _slot = MPV.enter(1);
-            crate::mpv::grab_frame(&e.path, crate::video::STILL_AT, side * 2)
-                .or_else(|_| crate::mpv::grab_frame(&e.path, "0", side * 2))?
+            rosier_media::mpv::grab_frame(&e.path, rosier_media::video::STILL_AT, side * 2)
+                .or_else(|_| rosier_media::mpv::grab_frame(&e.path, "0", side * 2))?
         }
         // A book's tile is its cover.
         // Its page's name and the cover from one opening of the book.
-        Kind::Book => {
-            crate::book::hold(&e.path, || picture(&crate::book::page_entry(e, &crate::book::first_page(&e.path)?)))?
-        }
+        Kind::Book => rosier_media::book::hold(&e.path, || {
+            picture(&rosier_media::book::page_entry(e, &rosier_media::book::first_page(&e.path)?))
+        })?,
     };
     if whole { whole_picture(full, side) } else { square(full, side) }
 }
@@ -175,14 +175,14 @@ fn write_cache(path: &Path, jpeg: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    Ok(crate::files::write_whole(path, jpeg, false)?)
+    Ok(rosier_media::files::write_whole(path, jpeg, false)?)
 }
 
 /// The cached thumbnail, if there is one. This is cheap, one small JPEG decode.
 pub fn cached(e: &Entry, side: u32) -> Option<Bgra> {
     let disk = on_disk(side);
     let data = fs::read(cache_path(e, disk)).ok()?;
-    crate::decoder::guard(&e.path, || {
+    rosier_media::decoder::guard(&e.path, || {
         if side == disk {
             return turbo::decode_scaled(&data, u32::MAX);
         }
@@ -201,7 +201,7 @@ fn larger(e: &Entry, side: u32, q: u8) -> impl Iterator<Item = PathBuf> {
 /// Whether the thumbnail of `e` at `side` is made of a larger one, without
 /// reading the file.
 pub fn has_larger(e: &Entry, side: u32) -> bool {
-    larger(e, on_disk(side), crate::turn::of(&e.path)).any(|p| p.exists())
+    larger(e, on_disk(side), rosier_media::turn::of(&e.path)).any(|p| p.exists())
 }
 
 /// A thumbnail of `e` turned `q` quarters at `side`, from a larger one of the
@@ -209,14 +209,14 @@ pub fn has_larger(e: &Entry, side: u32) -> bool {
 /// itself takes many times longer to read.
 fn from_larger(e: &Entry, side: u32, q: u8) -> Option<Bgra> {
     let data = larger(e, side, q).find_map(|p| fs::read(p).ok())?;
-    crate::decoder::guard(&e.path, || {
+    rosier_media::decoder::guard(&e.path, || {
         let b = turbo::decode_scaled(&data, u32::MAX)?;
         // Made of a small picture, it is no larger than what is wanted.
         if b.height <= px(side) {
             return Ok(b);
         }
         let wide = (u64::from(b.width) * u64::from(px(side)) / u64::from(b.height)).max(1) as u32;
-        crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], (wide, px(side)), false)
+        rosier_media::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], (wide, px(side)), false)
     })
     .ok()
 }
@@ -234,7 +234,7 @@ fn small(w: u32, h: u32) -> Option<(u32, u32)> {
 /// `b` at the size `small` gives.
 fn made_small(b: Bgra) -> Result<Bgra> {
     match small(b.width, b.height) {
-        Some(size) => crate::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], size, false),
+        Some(size) => rosier_media::resize::cut(&b, [0.0, 0.0, 1.0, 1.0], size, false),
         None => Ok(b),
     }
 }
@@ -243,7 +243,7 @@ fn made_small(b: Bgra) -> Result<Bgra> {
 /// size.
 pub fn forget(e: &Entry) {
     for side in [SQUARE_PX, 512, 768] {
-        for q in 0..crate::turn::ALL {
+        for q in 0..rosier_media::turn::ALL {
             let _ = fs::remove_file(cache_path_turned(e, side, q));
             let _ = fs::remove_file(cache_path_turned(e, side | WHOLE, q));
         }
@@ -267,7 +267,7 @@ pub fn make(e: &Entry, side: u32) -> Result<Bgra> {
 /// `make`, with the thumbnail written to the disk cache only when `keep`. What
 /// is looked at in private mode leaves no picture behind.
 pub fn make_kept(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
-    crate::decoder::guard(&e.path, || make_inner(e, side, keep))
+    rosier_media::decoder::guard(&e.path, || make_inner(e, side, keep))
 }
 
 /// Whether the file of `e` was written over since it was listed, within the
@@ -294,7 +294,7 @@ pub static KEPT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new
 fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     // Turned while it was made (Ctrl+R), which of the two turns it has is
     // not known: it is not kept, and is made again under the new one.
-    let q = crate::turn::of(&e.path);
+    let q = rosier_media::turn::of(&e.path);
     let disk = on_disk(side);
     let path = cache_path_turned(e, disk, q);
     let b = match from_larger(e, disk, q) {
@@ -303,7 +303,7 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
     };
     #[cfg(test)]
     MADE.with_borrow_mut(|f| f.take().map(|f| f()));
-    if keep && crate::turn::of(&e.path) == q && !written_over(e) {
+    if keep && rosier_media::turn::of(&e.path) == q && !written_over(e) {
         let jpeg = turbo::encode(&b, 82)?;
         #[cfg(test)]
         KEPT.lock().unwrap().push(e.path.clone());
@@ -316,14 +316,16 @@ fn make_inner(e: &Entry, side: u32, keep: bool) -> Result<Bgra> {
 /// Reads what making the thumbnail of the picture `e` will read, for a hard
 /// disk, where files are read in turn. Returns how many bytes that was.
 pub fn read_ahead(e: &Entry) -> u64 {
-    let raw = crate::media::ext_lower(&e.path).is_some_and(|ext| crate::formats::RAW.contains(&ext.as_str()));
+    let raw =
+        rosier_media::media::ext_lower(&e.path).is_some_and(|ext| rosier_media::formats::RAW.contains(&ext.as_str()));
     if raw
-        && let Ok(Some((preview, _))) = crate::decoder::guard(&e.path, || Ok(crate::formats::raw_preview_in(&e.path)))
+        && let Ok(Some((preview, _))) =
+            rosier_media::decoder::guard(&e.path, || Ok(rosier_media::formats::raw_preview_in(&e.path)))
     {
         return preview.len() as u64;
     }
     // Only a few pieces of it are read, wherever they are.
-    if crate::layered::is_layered(&e.path) {
+    if rosier_media::layered::is_layered(&e.path) {
         return 0;
     }
     crate::disk::into_cache(&e.path)

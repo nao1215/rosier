@@ -434,7 +434,7 @@ fn as_it_was(id: i64, path: PathBuf, was: media::Version) -> Entry {
 /// Whether the book `e`, renamed, is what it was then. The names of a RAR set's
 /// volumes are in its nanoseconds (see `media::entry_in_folder`), and change with its folder's.
 pub fn same_set(was: media::Version, e: &Entry) -> bool {
-    crate::rarset::is_first(&e.path) && (was.size, was.mtime) == (e.size, e.mtime)
+    rosier_media::rarset::is_first(&e.path) && (was.size, was.mtime) == (e.size, e.mtime)
 }
 
 /// `item.missing` of a file deleted while its source folder was there.
@@ -474,7 +474,7 @@ fn own_device(dir: &Path) -> Option<bool> {
 /// [`sync_source`] on a folder whose names ignore case (`ignore_case`) or not.
 pub(crate) fn sync_source_with(conn: &mut Connection, src: &Source, ignore_case: bool) -> Result<SyncStats> {
     let newest = newest_item(conn)?;
-    sync_scan_since(conn, src, ignore_case, newest, media::scan(&src.path), &own_device)
+    sync_scan_since(conn, src, ignore_case, newest, crate::dirs::scan(&src.path), &own_device)
 }
 
 /// The drives seen below `src` by now.
@@ -1143,19 +1143,19 @@ mod tests {
         let src = sources(&c).unwrap().remove(0);
         let mounted = |_: &Path| Some(true);
         let unmounted = |_: &Path| Some(false);
-        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
+        sync_scan(&mut c, &src, false, crate::dirs::scan(&src.path), &mounted).unwrap();
         let id = present_items(&c).unwrap()[0].id;
         set_favorite(&c, id, true).unwrap();
         set_rating(&c, id, 4).unwrap();
         // Unmounted: the folder stays, empty.
         std::fs::rename(&folder, d.0.join("drive")).unwrap();
         std::fs::create_dir(&folder).unwrap();
-        assert_eq!(sync_scan(&mut c, &src, false, media::scan(&src.path), &unmounted).unwrap().missing, 1);
+        assert_eq!(sync_scan(&mut c, &src, false, crate::dirs::scan(&src.path), &unmounted).unwrap().missing, 1);
         // Edited on another computer, then mounted again.
         std::fs::write(d.0.join("drive/photo.jpg"), b"edited elsewhere").unwrap();
         std::fs::remove_dir(&folder).unwrap();
         std::fs::rename(d.0.join("drive"), &folder).unwrap();
-        sync_scan(&mut c, &src, false, media::scan(&src.path), &mounted).unwrap();
+        sync_scan(&mut c, &src, false, crate::dirs::scan(&src.path), &mounted).unwrap();
         assert_eq!(present_items(&c).unwrap()[0].id, id);
         assert_eq!(favorites(&c).unwrap(), vec![id]);
         assert_eq!(ratings(&c).unwrap()[&id], 4);
@@ -1178,7 +1178,7 @@ mod tests {
             let src = sources(&c).unwrap().remove(0);
             let mount = if inside { src.path.join("nas") } else { src.path.clone() };
             let sync = |c: &mut Connection, mounted: bool| {
-                let mut scan = media::scan(&src.path);
+                let mut scan = crate::dirs::scan(&src.path);
                 if mounted && inside {
                     scan.drives = vec![mount.clone()];
                 }
@@ -1228,7 +1228,7 @@ mod tests {
         let sync = |c: &mut Connection, mounted: bool| {
             let src = sources(c).unwrap().remove(0);
             let own = |p: &Path| Some(mounted && p.ends_with("nas"));
-            sync_scan(c, &src, false, media::scan(&src.path), &own).unwrap()
+            sync_scan(c, &src, false, crate::dirs::scan(&src.path), &own).unwrap()
         };
         sync(&mut c, true);
         let id = present_items(&c).unwrap()[0].id;
@@ -1256,7 +1256,7 @@ mod tests {
         std::fs::write(photos.join("a.jpg"), b"x").unwrap();
         add_source(&c, &photos).unwrap();
         let src = sources(&c).unwrap().remove(0);
-        let mut scan = media::scan(&src.path);
+        let mut scan = crate::dirs::scan(&src.path);
         scan.drives = vec![src.path.join("nas")];
         sync_scan(&mut c, &src, false, scan, &|_| None).unwrap();
         let id = present_items(&c).unwrap()[0].id;
@@ -1268,7 +1268,7 @@ mod tests {
             asked.borrow_mut().push(p.to_path_buf());
             Some(false)
         };
-        sync_scan(&mut c, &src, false, media::scan(&src.path), &own).unwrap();
+        sync_scan(&mut c, &src, false, crate::dirs::scan(&src.path), &own).unwrap();
         assert_eq!(asked.into_inner(), [src.path.clone(), src.path.join("nas")]);
     }
 
@@ -1295,7 +1295,7 @@ mod tests {
             let photos = src.path.clone();
             let nas = photos.join("nas");
             let sync = |c: &mut Connection, mounted: bool| {
-                let mut scan = media::scan(&src.path);
+                let mut scan = crate::dirs::scan(&src.path);
                 if mounted {
                     scan.drives = vec![nas.clone()];
                 }
@@ -1729,7 +1729,7 @@ mod tests {
         let folder = d.join("media/manga");
         std::fs::create_dir_all(&folder).unwrap();
         let names: Vec<String> = (1..=3).map(|k| format!("story.part{k}.rar")).collect();
-        for (name, volume) in names.iter().zip(crate::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true)) {
+        for (name, volume) in names.iter().zip(rosier_media::rarset::tests::rar(rars::ArchiveVersion::Rar50, 4, true)) {
             std::fs::write(folder.join(name), volume).unwrap();
         }
         let mut c = open(&d.join("sets.db")).unwrap();
@@ -1748,7 +1748,7 @@ mod tests {
     /// Moved out of the library and back, and opened before the next scan.
     #[test]
     fn a_comic_in_volumes_opened_when_it_is_back_keeps_its_marks() {
-        let d = crate::test_dir::TempDir::new("set-back");
+        let d = rosier_media::test_dir::TempDir::new("set-back");
         let (mut c, src, e) = a_set_read_half_way(&d.0);
         let manga = e.path.parent().unwrap();
         std::fs::create_dir_all(d.0.join("media/other")).unwrap();
@@ -1763,7 +1763,7 @@ mod tests {
 
     #[test]
     fn a_comic_in_volumes_keeps_its_place_when_its_folder_changes_case() {
-        let d = crate::test_dir::TempDir::new("set-case");
+        let d = rosier_media::test_dir::TempDir::new("set-case");
         let (mut c, src, e) = a_set_read_half_way(&d.0);
         std::fs::rename(e.path.parent().unwrap(), d.0.join("media/Manga")).unwrap();
         let stats = sync_source_with(&mut c, &src, true).unwrap();

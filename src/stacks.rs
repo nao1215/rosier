@@ -11,8 +11,8 @@ use std::path::Path;
 
 use crate::entries::EntryIx;
 use crate::library::Library;
-use crate::media::Kind;
 use crate::prefs::Settings;
+use rosier_media::media::Kind;
 
 /// Fewer photos taken in a row are no burst.
 const BURST_MIN: usize = 3;

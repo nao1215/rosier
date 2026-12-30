@@ -1,6 +1,6 @@
 //! What narrows the lists of the library, the kind of file and its orientation.
 
-use crate::media::Kind;
+use rosier_media::media::Kind;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KindFilter {

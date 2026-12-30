@@ -47,14 +47,14 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
         let image = if e.kind == Kind::Video {
             thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
         } else {
-            crate::picture::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
+            rosier_media::picture::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
         };
         // Turned in the viewer meanwhile, it may have either turn.
         if super::viewer_turn(&e) == has {
             break (image, has);
         }
     };
-    let by = crate::turn::between(has, turn);
+    let by = rosier_media::turn::between(has, turn);
     let image = image.and_then(|i| if by == 0 { Some(i) } else { crate::render_images::turned(&i, by) });
     let shows = if image.is_some() { Shows::Picture } else { Shows::Broken };
     Read { image, shows, seen, pages }
@@ -148,7 +148,7 @@ impl Rosier {
                 // Not at every step of a zoom.
                 let differs = |a: u32, b: u32| a.abs_diff(b) * 5 > b;
                 if let Some(v) = p.video.as_ref().filter(|_| differs(now.0, p.width)) {
-                    let (w, h) = crate::turn::size(now, i.turn);
+                    let (w, h) = rosier_media::turn::size(now, i.turn);
                     v.set_target(w, h);
                     p.width = now.0;
                 }
@@ -229,7 +229,7 @@ impl Rosier {
                 if let Some(s) = shape {
                     let pixels = (i32::from(s.width).max(1) as u32, i32::from(s.height).max(1) as u32);
                     // As they are in the file.
-                    let pixels = crate::turn::size(pixels, turn);
+                    let pixels = rosier_media::turn::size(pixels, turn);
                     this.on_board(|b| b.board.shape_as(id, pixels), cx);
                 }
                 if !plays {
@@ -259,7 +259,7 @@ impl Rosier {
         for (id, image, has, to) in old {
             let of = image.id;
             self.boards.turning.insert(of);
-            let by = crate::turn::between(has, to);
+            let by = rosier_media::turn::between(has, to);
             let work = async move { crate::render_images::turned(&image, by) };
             jobs::run(cx, work, move |this, new, cx| {
                 let b = &mut this.boards;

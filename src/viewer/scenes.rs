@@ -14,7 +14,7 @@ use crate::app::Slider;
 use crate::library::Library;
 use crate::pane::{BackAt, Pane};
 use crate::prefs::PlayOrder;
-use crate::video::INTO_CHAPTER;
+use rosier_media::video::INTO_CHAPTER;
 
 /// How long before a scene ends the next one is opened, in seconds.
 const AHEAD: f64 = 6.0;

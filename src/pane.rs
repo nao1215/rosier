@@ -10,7 +10,7 @@ use gpui::RenderImage;
 use crate::entries::EntryIx;
 use crate::prefs::PlayOrder;
 use crate::queue::{Queue, Rng};
-use crate::video::Video;
+use rosier_media::video::Video;
 
 mod fit;
 mod follow;
@@ -57,25 +57,26 @@ pub struct Ready {
     pub long: u32,
     pub image: Arc<RenderImage>,
     /// Its blurred strip for the glass controls.
-    pub strip: crate::pixels::Bgra,
+    pub strip: rosier_media::pixels::Bgra,
     /// The picture's full upright size.
     pub full: (u32, u32),
     /// The first frame of an animation whose other frames are still to be
     /// decoded.
     pub partial: bool,
     /// How it is looked around in, if it says that it is a 360° picture.
-    pub sphere: Option<crate::sphere::Mode>,
+    pub sphere: Option<rosier_media::sphere::Mode>,
 }
 
 pub use crate::library::PaneSource;
-pub use crate::prefs::{Fit, MAX_VOLUME, PanePreferences};
+pub use crate::prefs::{Fit, PanePreferences};
+pub use rosier_media::video::MAX_VOLUME;
 
-/// What `crate::tones` worked out for the picture `of`, which is its histogram,
+/// What `rosier_media::tones` worked out for the picture `of`, which is its histogram,
 /// and its clipping overlay once asked for (`None` inside when nothing is
 /// clipped). Both stay `None` while the work runs.
 pub struct Tones {
     pub of: std::sync::Weak<RenderImage>,
-    pub histogram: Option<crate::tones::Histogram>,
+    pub histogram: Option<rosier_media::tones::Histogram>,
     pub mask: Option<Arc<RenderImage>>,
     /// Whether `mask` was worked out (an empty one is `None` too).
     pub masked: bool,
@@ -110,7 +111,7 @@ pub struct Pane {
     /// Which files the list it was opened from shows.
     pub only: crate::library::Only,
     /// The item loaded last, as it was then.
-    begun: Option<crate::media::Entry>,
+    begun: Option<rosier_media::media::Entry>,
     /// The hidden file it was opened with, which the list of its folder leaves out.
     pub asked: Option<PathBuf>,
     pub slideshow: bool,
@@ -144,15 +145,15 @@ pub struct Pane {
     /// The part of the blurred strip under the glass controls, ready to draw.
     pub glass: Option<Arc<RenderImage>>,
     /// Latest blurred bottom strip of `frame` (small, CPU side).
-    pub glass_src: Option<crate::pixels::Bgra>,
+    pub glass_src: Option<rosier_media::pixels::Bgra>,
     pub video: Option<Video>,
     /// The file `video` plays, as it was when opened. When the file is written
     /// over (a new export under its name), the old one plays on, but where it
     /// is in it is not the new file's.
-    pub video_of: Option<crate::media::Entry>,
+    pub video_of: Option<rosier_media::media::Entry>,
     /// How much of that file there was then and a hash of its end, for one still
     /// being written.
-    pub video_tail: Option<crate::media::Tail>,
+    pub video_tail: Option<rosier_media::media::Tail>,
     /// Playback position and duration in seconds, polled from mpv.
     pub time: (f64, f64),
     /// 0..=100.
@@ -204,7 +205,7 @@ pub struct Pane {
     /// The last step went back, so the next one likely does too.
     pub went_back: bool,
     /// Audio and subtitle tracks of the playing video.
-    pub tracks: Vec<crate::mpv::Track>,
+    pub tracks: Vec<rosier_media::mpv::Track>,
     /// Chapter start times of the playing video, in seconds.
     pub chapters: Vec<f64>,
     /// The picture shown before, and since when it fades out.
@@ -216,14 +217,14 @@ pub struct Pane {
     /// picture is the item.
     pub turning: Option<std::path::PathBuf>,
     /// What the info panel shows for the item on screen, once read.
-    pub info: Option<(EntryIx, crate::camera::Info)>,
+    pub info: Option<(EntryIx, rosier_media::camera::Info)>,
     /// The book view, with pages one or two at a time. None shows one item
     /// at a time, as usual. It is always on for a book, and the user turns
     /// it on for a folder.
-    pub layout: Option<crate::book::Layout>,
+    pub layout: Option<rosier_media::book::Layout>,
     /// The book view this pane reads folders of pictures in, kept while it
     /// steps on across folders (None: the folder's own, if it has one).
-    pub folder_layout: Option<crate::book::Layout>,
+    pub folder_layout: Option<rosier_media::book::Layout>,
     /// The book on screen.
     pub book: Option<crate::open_book::OpenBook>,
     /// First page of the view on screen, in `book`. `usize::MAX` asks for the
@@ -531,13 +532,14 @@ impl Pane {
             }
             // A picture may be in a column. A book still opening has no place.
             (None, None) => {
-                let picture = path.as_deref().and_then(crate::media::kind_of) == Some(crate::media::Kind::Image);
+                let picture =
+                    path.as_deref().and_then(rosier_media::media::kind_of) == Some(rosier_media::media::Kind::Image);
                 (picture && self.back_at.is_none()).then_some(0.0)
             }
         };
         let (path, at) = (path?, at?);
         let picked = |kind| self.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
-        let tracks = [crate::mpv::TrackKind::Audio, crate::mpv::TrackKind::Sub].map(picked);
+        let tracks = [rosier_media::mpv::TrackKind::Audio, rosier_media::mpv::TrackKind::Sub].map(picked);
         // Until it is back there, those it was to come back with: mpv
         // names the tracks before it picks them.
         let tracks = match &self.back_at {
@@ -604,7 +606,7 @@ impl Pane {
     /// Takes note that `item` loads now. Where the one before stood is no longer
     /// known then, but is as the same one loads again (cropped, back from being set
     /// aside).
-    pub fn begin_with(&mut self, item: Option<&crate::media::Entry>) {
+    pub fn begin_with(&mut self, item: Option<&rosier_media::media::Entry>) {
         let same = self.begun.as_ref().zip(item).is_some_and(|(a, b)| {
             // Renamed in case only it is the same file.
             (a.path == b.path || (a.id == b.id && crate::library::kept(a.id))) && a.same_version(b)

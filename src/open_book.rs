@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::book::{Layout, Says};
-use crate::contents::Chapter;
 use crate::entries::EntryIx;
 use crate::page_shift::BookShift;
+use rosier_media::book::{Layout, Says};
+use rosier_media::contents::Chapter;
 
 #[derive(Clone, Debug)]
 pub struct OpenBook {
@@ -95,7 +95,7 @@ impl OpenBook {
         self.skipped.clone_from(skipped);
         let wide;
         if halves && self.own_wide.contains(&true) {
-            let (pages, halved, numbers) = crate::book::split_wide(&self.own, &self.own_wide, rtl);
+            let (pages, halved, numbers) = rosier_media::book::split_wide(&self.own, &self.own_wide, rtl);
             (self.all, wide, self.all_numbers) = (Arc::new(pages), Arc::new(halved), numbers);
         } else {
             (self.all, wide, self.all_numbers) = (self.own.clone(), self.own_wide.clone(), Vec::new());
@@ -189,7 +189,7 @@ impl OpenBook {
     /// Whether page `k` on screen is half of a wide one, and then whether the
     /// right one.
     pub fn half(&self, k: usize) -> Option<bool> {
-        crate::book::half_of(self.pages.get(k)?).map(|(right, _)| right)
+        rosier_media::book::half_of(self.pages.get(k)?).map(|(right, _)| right)
     }
 
     /// Page `k` on screen, among the book's own.

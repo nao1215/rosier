@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::kept;
 use crate::db::{self, Marked, SyncStats};
 use crate::entries::Entries;
-use crate::media::Entry;
+use rosier_media::media::Entry;
 
 /// Adds the files another rosier found written over, made anew or renamed to `total`, the result of
 /// this one's scan. It compares `entries`, the library on screen, with `items`, the database as it
@@ -77,7 +77,7 @@ pub fn add_found_by_another(
 mod tests {
     use super::*;
     use crate::library::tests::entry;
-    use crate::media::Kind;
+    use rosier_media::media::Kind;
 
     /// What the other one found when the files `marked` still have marks.
     fn found(entries: &[Entry], items: &[Entry], marked: &[i64]) -> SyncStats {
