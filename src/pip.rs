@@ -463,7 +463,7 @@ mod native {
 
     /// Puts the window in the topmost band, where it stays above windows
     /// that are not, the main one included.
-    fn topmost(hwnd: isize, on: bool) {
+    pub fn topmost(hwnd: isize, on: bool) {
         // SAFETY: hwnd is a live window gpui just made; the call changes
         // only its place in the z order (no size, no move, no activation).
         unsafe {
@@ -495,7 +495,7 @@ mod native {
     }
 
     /// Raises the window holding `view` to the floating level.
-    fn floating(view: *mut c_void, on: bool) {
+    pub fn floating(view: *mut c_void, on: bool) {
         // SAFETY: view is the NSView gpui just made for this window;
         // objc_msgSend is called through the exact type of each message
         // ([view window] returns an id, [window setLevel:] takes an

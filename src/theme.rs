@@ -46,7 +46,7 @@ pub fn system_light(_: WindowAppearance) -> bool {
 
 /// Whether the system asks for light windows.
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-fn system_light(appearance: WindowAppearance) -> bool {
+pub fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
 }
 

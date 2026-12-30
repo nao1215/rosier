@@ -86,7 +86,7 @@ pub fn path_of_url(url: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Whether rosier was added before (so a moved binary can be fixed up).
-fn installed() -> bool {
+pub fn installed() -> bool {
     imp::installed()
 }
 
@@ -410,7 +410,7 @@ mod imp {
         format!("'{}'", s.replace('\'', "''"))
     }
 
-    fn install() -> anyhow::Result<Vec<PathBuf>> {
+    pub fn install() -> anyhow::Result<Vec<PathBuf>> {
         let exe = std::env::current_exe()?;
         super::install_both(|| write_shortcut(&exe), || register_open_with(&exe))
     }
@@ -480,7 +480,7 @@ mod imp {
         Ok(())
     }
 
-    fn installed() -> bool {
+    pub fn installed() -> bool {
         shortcut_path().is_some_and(|p| p.exists()) || reg::get(super::OPEN_COMMAND_KEY, "").is_some()
     }
 
@@ -489,7 +489,7 @@ mod imp {
     ///
     /// The shortcut is made again then too. Reading where a .lnk points would
     /// need COM, so a missing program is the sign.
-    fn refresh() {
+    pub fn refresh() {
         let Ok(exe) = std::env::current_exe() else { return };
         match reg::get(super::OPEN_COMMAND_KEY, "").as_deref().and_then(super::command_exe) {
             // Registered and there: before an update it may have registered
@@ -554,7 +554,7 @@ mod imp {
         }
 
         /// Sets a string value under HKCU, making the key if needed.
-        fn set(key: &str, name: &str, data: &str) -> std::io::Result<()> {
+        pub fn set(key: &str, name: &str, data: &str) -> std::io::Result<()> {
             let (k, n, d) = (wide(key), wide(name), wide(data));
             let len = u32::try_from(d.len() * 2).map_err(std::io::Error::other)?;
             // SAFETY: every pointer is to a NUL-terminated UTF-16 buffer that
@@ -565,7 +565,7 @@ mod imp {
         }
 
         /// A string value under HKCU, or None when there is none.
-        fn get(key: &str, name: &str) -> Option<String> {
+        pub fn get(key: &str, name: &str) -> Option<String> {
             let (k, n) = (wide(key), wide(name));
             let mut len = 0_u32;
             // SAFETY: the first call only asks for the size; the second gets
@@ -596,7 +596,7 @@ mod imp {
             Some(String::from_utf16_lossy(&buf[..end]))
         }
 
-        fn associations_changed() {
+        pub fn associations_changed() {
             // SAFETY: SHCNE_ASSOCCHANGED takes no items.
             unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, null(), null()) }
         }
@@ -607,15 +607,15 @@ mod imp {
 mod imp {
     use std::path::PathBuf;
 
-    fn install() -> anyhow::Result<Vec<PathBuf>> {
+    pub fn install() -> anyhow::Result<Vec<PathBuf>> {
         anyhow::bail!("on macOS, put Rosier.app in the Applications folder instead")
     }
 
-    fn installed() -> bool {
+    pub fn installed() -> bool {
         false
     }
 
-    fn refresh() {}
+    pub fn refresh() {}
 }
 
 #[cfg(test)]
