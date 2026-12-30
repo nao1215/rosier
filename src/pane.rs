@@ -881,7 +881,7 @@ impl Pane {
     }
 
     /// The position one step forward will go to.
-    pub fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
+    fn peek_next(&mut self, rng: &mut Rng) -> Option<usize> {
         self.queue.next(self.shuffled(), rng)
     }
 

@@ -1,10 +1,10 @@
+use std::io::Write;
+
 use super::epub::package_path;
 use super::wide::{MAX_JOINED_PIXELS, joined_size, upright_size};
 use super::*;
 use crate::test_dir::TempDir;
-use crate::xml::attr;
-use crate::xml::tags;
-use std::io::Write;
+use crate::xml::{attr, tags};
 
 #[test]
 fn wide_pages_split_into_halves_in_reading_order() {

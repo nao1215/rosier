@@ -1,14 +1,13 @@
 //! Taking folders out of the library, with what was kept of their files.
 
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension as _, params};
+
 use super::marks::forget_private_tags;
 use super::{Source, all_or_nothing, blob_path, entry_row, has_column, is_private, now, path_blob, source_of, sources};
 use crate::media::Entry;
-use anyhow::Result;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension as _;
-use rusqlite::params;
-use std::path::Path;
-use std::path::PathBuf;
 
 /// Forgets a source, its files (and their playlist entries) and the colors of
 /// its folders. The folder on disk is untouched.
@@ -36,7 +35,7 @@ pub fn remove_source(conn: &Connection, id: i64) -> Result<Vec<Entry>> {
 /// Marks the source at `path` as added in private mode (`on`), or as the
 /// library's for good.
 #[cfg(test)]
-pub fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
+pub(super) fn set_private(conn: &Connection, path: &Path, on: bool) -> Result<()> {
     let path = crate::media::canonical_or_original(path);
     conn.execute("UPDATE source SET private = ?2 WHERE path = ?1", params![path_blob(&path), i64::from(on)])?;
     Ok(())

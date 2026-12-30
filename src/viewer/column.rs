@@ -24,7 +24,7 @@ pub(super) type PlacedPage = ((f32, f32, f32, f32), usize);
 
 /// The long side to decode a vertical-scroll page at. That is the column's
 /// width in pixels times the page's height-to-width ratio.
-pub(super) fn strip_long(width_px: f32, aspect: f32) -> u32 {
+fn strip_long(width_px: f32, aspect: f32) -> u32 {
     (width_px * aspect).ceil().clamp(256.0, 16384.0) as u32
 }
 
@@ -48,7 +48,7 @@ impl Rosier {
     }
 
     /// Page `k` of pane `ix`'s column.
-    pub(crate) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
+    pub(super) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
         let p = &self.panes[ix];
         match &p.book {
             Some(b) => Some(crate::book::page_entry(&self.lib.entries[b.entry], b.pages().get(k)?)),
@@ -71,7 +71,7 @@ impl Rosier {
     }
 
     /// The column's usual width in a `w`x`h` pane, and a page's width in it.
-    pub(super) fn strip_base(layout: crate::book::Layout, w: f32, h: f32) -> (f32, f32) {
+    fn strip_base(layout: crate::book::Layout, w: f32, h: f32) -> (f32, f32) {
         // Two pages side by side: a wider column, each page half of it.
         if layout.spread {
             let cw = w.min(h * 1.5).max(1.0);
@@ -84,7 +84,7 @@ impl Rosier {
 
     /// The most a column `cw` wide as usual can grow, which is to the pane's
     /// width `w`.
-    pub(super) fn strip_max(w: f32, cw: f32) -> f32 {
+    fn strip_max(w: f32, cw: f32) -> f32 {
         (w / cw).max(crate::strip::MIN_SCALE)
     }
 
@@ -229,7 +229,7 @@ impl Rosier {
 
     /// The height of the row starting at page `start`, which is that of its
     /// tallest page.
-    pub(super) fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
+    fn row_height(&self, ix: usize, start: usize, pw: f32) -> f32 {
         let (layout, n) = (self.panes[ix].layout.unwrap_or_default(), self.strip_at(ix).map_or(0, |s| s.1));
         layout
             .row_pages_in(start, n, &self.alone(ix))
@@ -579,7 +579,7 @@ impl Rosier {
     }
 
     /// Lets go of the pages decoded for vertical scroll.
-    pub(crate) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let gone: Vec<_> =
             std::mem::take(&mut p.column.pages).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();

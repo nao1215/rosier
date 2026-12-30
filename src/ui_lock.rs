@@ -300,7 +300,7 @@ impl Rosier {
         }
     }
 
-    pub(crate) fn try_password(&mut self, cx: &mut Context<Self>) {
+    fn try_password(&mut self, cx: &mut Context<Self>) {
         let Some(ask) = self.locked.as_mut().and_then(|l| l.ask.as_mut()) else { return };
         let given = ask.input.read(cx).text().to_owned();
         if ask.checking {

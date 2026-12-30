@@ -13,7 +13,7 @@ fn color_of(tag: &str) -> Option<Color> {
 }
 
 /// The colors of `tags`, each once, in the tags' order.
-pub fn colors(tags: &[String]) -> Vec<Color> {
+fn colors(tags: &[String]) -> Vec<Color> {
     let mut colors = Vec::new();
     for color in tags.iter().filter_map(|t| color_of(t)) {
         if !colors.contains(&color) {
@@ -26,7 +26,7 @@ pub fn colors(tags: &[String]) -> Vec<Color> {
 /// `tags` after `change`. A color put on is the tag `standard_name` gives
 /// it, unless a tag already has that color. A color taken off takes every
 /// tag of that color, whatever its name. The other tags stay as they are.
-pub fn changed(mut tags: Vec<String>, change: Change, standard_name: impl FnOnce(Color) -> String) -> Vec<String> {
+fn changed(mut tags: Vec<String>, change: Change, standard_name: impl FnOnce(Color) -> String) -> Vec<String> {
     match change {
         Change::Put(color) if tags.iter().any(|t| color_of(t) == Some(color)) => {}
         Change::Put(color) => tags.push(format!("{}\n{}", standard_name(color), color as u8)),
@@ -42,18 +42,18 @@ pub fn changed(mut tags: Vec<String>, change: Change, standard_name: impl FnOnce
 
 /// The label number Finder keeps for `tags`: the color of the last tag
 /// that has one, 0 for none.
-pub fn label_of(tags: &[String]) -> u8 {
+fn label_of(tags: &[String]) -> u8 {
     tags.iter().rev().find_map(|t| color_of(t)).map_or(0, |c| c as u8)
 }
 
 /// The label of the Finder info `info`: a color number, 0 for none.
-pub fn label_in(info: &[u8]) -> u8 {
+fn label_in(info: &[u8]) -> u8 {
     info.get(9).map_or(0, |flags| (flags & 0x0e) >> 1)
 }
 
 /// The Finder info `info` with its label, bits 1 to 3 of byte 9, set to
 /// `label`.
-pub fn with_label(mut info: Vec<u8>, label: u8) -> Vec<u8> {
+fn with_label(mut info: Vec<u8>, label: u8) -> Vec<u8> {
     info.resize(32, 0);
     info[9] = (info[9] & !0x0e) | (label << 1);
     info

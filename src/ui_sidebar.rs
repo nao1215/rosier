@@ -734,7 +734,7 @@ impl Rosier {
 
 /// The button at the right end of a folder's row, seen under the pointer over the
 /// row, which is of the group `row`.
-pub(crate) fn row_button(id: impl Into<gpui::ElementId>, row: &'static str, mark: Icon) -> gpui::Stateful<gpui::Div> {
+fn row_button(id: impl Into<gpui::ElementId>, row: &'static str, mark: Icon) -> gpui::Stateful<gpui::Div> {
     crate::ui::identified(id)
         .absolute()
         .right(px(8.0))

@@ -1,14 +1,13 @@
 //! The folders of the library, added and taken out by the user.
 
-use super::{Mark, Rosier, Screen};
-use crate::db;
-use crate::desktop;
-use crate::i18n;
-use crate::library::Scope;
-use gpui::Context;
-use gpui::PathPromptOptions;
 use std::collections::HashSet;
 use std::path::PathBuf;
+
+use gpui::{Context, PathPromptOptions};
+
+use super::{Mark, Rosier, Screen};
+use crate::library::Scope;
+use crate::{db, desktop, i18n};
 
 impl Rosier {
     /// Whether the library holds the file at `path`, or the book it is a page of.

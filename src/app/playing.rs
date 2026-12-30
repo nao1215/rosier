@@ -1,15 +1,12 @@
 //! Opening files in the panes.
 
-use super::{Rosier, Screen};
-use crate::library::KindFilter;
-use crate::library::Orientation;
-use crate::library::Scope;
-use crate::library::SortBy;
-use crate::library::Subfolders;
-use crate::pane::Pane;
-use crate::pane::PaneSource;
-use gpui::Context;
 use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::{Rosier, Screen};
+use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
+use crate::pane::{Pane, PaneSource};
 
 /// See `Rosier::list_shown`.
 pub(super) type ListShown =
@@ -100,7 +97,7 @@ impl Rosier {
     }
 
     /// Plays `videos` in pane `ix`, a list of their own.
-    pub(crate) fn play_several(&mut self, ix: usize, videos: Vec<usize>, cx: &mut Context<Self>) {
+    pub(super) fn play_several(&mut self, ix: usize, videos: Vec<usize>, cx: &mut Context<Self>) {
         self.play_files(ix, videos, true, cx);
     }
 
@@ -115,7 +112,7 @@ impl Rosier {
         self.play_files(0, vec![i], false, cx);
     }
 
-    pub(super) fn play(&mut self, ix: usize, i: usize, given: Option<(Vec<usize>, bool)>, cx: &mut Context<Self>) {
+    fn play(&mut self, ix: usize, i: usize, given: Option<(Vec<usize>, bool)>, cx: &mut Context<Self>) {
         let from_outside = given.is_some();
         let several = given.filter(|(_, several)| *several).map(|(given, _)| given);
         let is_given = several.is_some();

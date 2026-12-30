@@ -35,7 +35,7 @@ pub(super) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::P
 
 /// The first page of the last spread or page of a book of `n` pages laid
 /// out as `l` (with the pages `alone` says stand alone).
-pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
+fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
     l.view_start_in(n.saturating_sub(1), alone)
 }
 
@@ -44,7 +44,7 @@ pub(super) fn book_last(l: crate::book::Layout, n: usize, alone: &dyn Fn(usize) 
 ///
 /// Its place is not noted again while it does. Once it moved on, it counts
 /// again and the kept place is let go.
-pub(super) fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apart: f64) -> bool {
+fn still_dropped(dropped: &mut HashMap<i64, f64>, id: Option<i64>, at: f64, apart: f64) -> bool {
     let Some(id) = id else { return false };
     let Some(&kept) = dropped.get(&id) else { return false };
     if (at - kept).abs() < apart {
@@ -182,7 +182,7 @@ impl Rosier {
     }
 
     /// Takes note of where the video in pane `ix` is now.
-    pub(crate) fn note_video_place(&mut self, ix: usize, now: i64) {
+    pub(super) fn note_video_place(&mut self, ix: usize, now: i64) {
         let Some(p) = self.panes.get_mut(ix).filter(|_| !self.private) else { return };
         let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
         let noted = note_place(&mut self.lib, &mut self.unsaved.dropped, p, (pos, dur), now);
@@ -571,7 +571,7 @@ impl Rosier {
     }
 
     /// Shows entry `i` again if it is hidden, and nothing with it.
-    pub(crate) fn show_again(&mut self, i: usize) {
+    pub(super) fn show_again(&mut self, i: usize) {
         if self.lib.is_hidden(i)
             && let Some((id, on)) = self.lib.toggle_hidden(i)
         {

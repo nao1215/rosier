@@ -1,14 +1,14 @@
 //! Single frames of videos and the pictures libmpv decodes, and how long and large files are.
 
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, bail};
+
 use super::{
     Event, GRAB_WAIT, HWDEC_COPY, PROBE_WAIT, Player, hdr_still_to_sdr, helper, is_hdr, stored_shape, upright,
 };
 use crate::pixels::Bgra;
-use anyhow::Result;
-use anyhow::bail;
-use std::path::Path;
-use std::time::Duration;
-use std::time::Instant;
 
 /// The player that opens stills and thumbnails one after the other.
 ///
@@ -346,7 +346,7 @@ pub(super) fn probe_duration_inner(kept: &mut Kept, path: &std::path::Path) -> R
 }
 
 /// Opens `path` without playing it and waits until `read` has an answer.
-pub(super) fn probe<T>(kept: &mut Kept, path: &std::path::Path, read: impl Fn(&Player) -> Option<T>) -> Result<T> {
+fn probe<T>(kept: &mut Kept, path: &std::path::Path, read: impl Fn(&Player) -> Option<T>) -> Result<T> {
     let p = kept.take(&[])?;
     p.load_file(path)?;
     let deadline = Instant::now() + PROBE_WAIT;

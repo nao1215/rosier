@@ -148,7 +148,7 @@ impl View {
     }
 
     /// The view's height in degrees, for a pane `w` × `h`.
-    pub fn v_fov(&self, w: u32, h: u32) -> f32 {
+    fn v_fov(&self, w: u32, h: u32) -> f32 {
         let t = (self.fov.to_radians() / 2.0).tan() * h.max(1) as f32 / w.max(1) as f32;
         (2.0 * t.atan()).to_degrees()
     }

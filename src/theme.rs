@@ -46,7 +46,7 @@ pub fn system_light(_: WindowAppearance) -> bool {
 
 /// Whether the system asks for light windows.
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-pub fn system_light(appearance: WindowAppearance) -> bool {
+fn system_light(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Light | WindowAppearance::VibrantLight)
 }
 
@@ -171,7 +171,7 @@ pub fn accent_hover() -> Rgba {
 pub fn media_accent() -> Rgba {
     rgb(0x588fe4)
 }
-pub fn media_accent_hover() -> Rgba {
+fn media_accent_hover() -> Rgba {
     rgb(0x71a4f4)
 }
 /// The heart of a favorite, over pictures and on the bars.

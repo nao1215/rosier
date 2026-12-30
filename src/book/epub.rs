@@ -2,8 +2,7 @@
 
 use super::{Says, is_page, read_text};
 use crate::archive::Archive;
-use crate::xml::attr;
-use crate::xml::tags;
+use crate::xml::{attr, tags};
 
 /// The package document's path in the archive, as container.xml names it.
 pub(super) fn package_path(full_path: &str) -> String {

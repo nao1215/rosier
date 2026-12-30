@@ -370,7 +370,7 @@ impl Rosier {
     /// They are the library's, unless those are blurred or smaller than the
     /// filmstrip draws them. Then the viewer has its own. A file is open there,
     /// and the next is picked by them.
-    pub(crate) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
+    pub(super) fn settle_viewer_thumbs(&mut self, scale: f32, cx: &mut Context<Self>) {
         // It draws the middle square of each, a little larger than its place.
         let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
@@ -410,7 +410,7 @@ impl Rosier {
     /// Pictures and pages are then decoded when they are gone to and not
     /// before, fewer thumbnails are kept and made at once, and the helper that
     /// decodes videos and HEIC ends when it has nothing to do.
-    pub(crate) fn tell_memory(&mut self) {
+    pub(super) fn tell_memory(&mut self) {
         let small = self.settings.save_memory;
         (self.thumbs.small, self.strip_thumbs.small) = (small, small);
         self.pool.set_few(small);
@@ -435,7 +435,7 @@ impl Rosier {
     /// and in turn with the keys, none was taken for a dozen frames while Page
     /// Down was held, though all were made. Then hundreds at once stopped the
     /// window for up to 0.4 s.
-    pub(crate) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn take_thumbs(&mut self, first: Option<thumbpool::Done>, cx: &mut Context<Self>) -> bool {
         let mut next = first.or_else(|| self.thumbs_made.try_recv().ok());
         let (mut any, mut gone) = (false, Vec::new());
         while let Some(d) = next {
@@ -620,7 +620,7 @@ impl Rosier {
         self.select(next);
     }
 
-    pub(super) fn move_rows(&mut self, rows: isize) {
+    fn move_rows(&mut self, rows: isize) {
         let Some(cur) = self.selected.or_else(|| self.rows.order.first().copied()) else { return };
         let next = self.rows.vertical_clamped(cur, rows);
         self.select(next);

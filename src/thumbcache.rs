@@ -286,7 +286,7 @@ impl<T> ThumbCache<T> {
 
     /// `take` for one alone, and the images let go.
     #[cfg(test)]
-    pub fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
+    fn finish(&mut self, i: usize, side: u32, epoch: u64, image: Option<T>) -> (bool, Vec<T>) {
         let (used, old) = self.take(i, side, epoch, image);
         (used, old.into_iter().chain(self.evict()).collect())
     }

@@ -142,7 +142,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// A JPEG of one flat color with `icc` embedded in an APP2 segment.
-    pub fn jpeg_with_profile(rgb: [u8; 3], icc: &[u8]) -> Vec<u8> {
+    fn jpeg_with_profile(rgb: [u8; 3], icc: &[u8]) -> Vec<u8> {
         let mut img = Vec::new();
         image::RgbImage::from_pixel(16, 16, image::Rgb(rgb))
             .write_to(&mut std::io::Cursor::new(&mut img), image::ImageFormat::Jpeg)

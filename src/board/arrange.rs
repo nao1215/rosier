@@ -1,14 +1,15 @@
 //! Finding a place for what is put on a board, and laying it out in rows.
 
-use super::view::Rect;
-use super::{Board, GAP, Item, LEAST, New, USUAL_AREA};
 use std::collections::HashSet;
 use std::sync::Arc;
+
+use super::view::Rect;
+use super::{Board, GAP, Item, LEAST, New, USUAL_AREA};
 
 /// Rows of pictures of `shapes`, each `height` tall, from (0, 0), and how large all of it
 /// is. Of the ways to break them it is the one nearest to 4 : 3 that is no larger than
 /// `most`, if there is one.
-pub(super) fn rows(shapes: &[f32], height: f32, most: (f32, f32)) -> Option<(Vec<Rect>, (f32, f32))> {
+fn rows(shapes: &[f32], height: f32, most: (f32, f32)) -> Option<(Vec<Rect>, (f32, f32))> {
     let broken = |row_w: f32| {
         let (mut x, mut y, mut wide) = (0.0, 0.0, 0.0f32);
         let mut out = Vec::with_capacity(shapes.len());

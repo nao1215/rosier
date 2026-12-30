@@ -9,7 +9,7 @@ const COPIES: usize = 4;
 const LOOKS: usize = 8;
 
 /// The part of a window of `plane` that the bars at its bottom leave free.
-pub(super) fn clear((w, h): (f32, f32)) -> (f32, f32) {
+fn clear((w, h): (f32, f32)) -> (f32, f32) {
     (w, (h - 56.0).max(h / 2.0))
 }
 
@@ -115,7 +115,7 @@ impl Rosier {
 
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
     /// not take the others with it.
-    pub(crate) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
         // More of them may come until all of rosier is gone, and this is asked again then.
         for coming in self.boards.coming.clone() {
             self.came_to_board(&coming, cx);

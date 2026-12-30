@@ -1,20 +1,13 @@
 //! The info panel beside a picture.
 
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, SharedString, div, px};
+
 use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::grid;
-use crate::i18n::t;
-use crate::i18n::tf;
-use crate::theme;
-use crate::ui::DrawnAs as _;
-use crate::ui::FloatsOver as _;
-use crate::ui::icon;
-use gpui::AnyElement;
-use gpui::Context;
-use gpui::SharedString;
-use gpui::div;
-use gpui::prelude::*;
-use gpui::px;
+use crate::i18n::{t, tf};
+use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
+use crate::{grid, theme};
 
 /// A line of the info panel, `value` under its `label`.
 fn info_line(label: SharedString, value: String) -> gpui::Div {

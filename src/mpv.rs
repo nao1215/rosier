@@ -655,7 +655,7 @@ pub const HDR_TO_SDR_CPU: &str = "lavfi=[zscale=t=linear:npl=100,format=gbrpf32l
 /// mapping a 12 MP picture in floats on the thumbnail's one thread took 0.7 s
 /// more. The viewer's picture keeps its size, which mpv reports as the
 /// picture's.
-pub fn hdr_still_to_sdr(shrink: Option<u32>) -> String {
+fn hdr_still_to_sdr(shrink: Option<u32>) -> String {
     let scale = shrink.map_or(String::new(), |l| {
         // Even sides: a 4:2:0 picture scaled to an odd height (5760 x 3840
         // to 640 x 427) made zscale fail on its chroma.

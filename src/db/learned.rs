@@ -1,13 +1,14 @@
 //! What was read from the files once, which is dates, shapes, lengths and prompts.
 
-use super::path_blob;
-use crate::media::Entry;
-use crate::media::Version;
+use std::collections::HashMap;
+
 use anyhow::Result;
 use rusqlite::Connection;
+
+use super::path_blob;
+use crate::media::{Entry, Version};
 #[cfg(test)]
 use rusqlite::params;
-use std::collections::HashMap;
 
 /// When each picture was taken (0 for those without a date), by item id.
 pub fn taken(conn: &Connection) -> Result<HashMap<i64, i64>> {
@@ -108,7 +109,7 @@ pub fn set_duration_if_unchanged(conn: &Connection, read: &Entry, duration: f64)
 }
 
 #[cfg(test)]
-pub fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()> {
+pub(super) fn set_duration(conn: &Connection, item_id: i64, duration: f64) -> Result<()> {
     conn.execute(
         "INSERT INTO watch (item_id, duration) VALUES (?1, ?2)
          ON CONFLICT(item_id) DO UPDATE SET duration = excluded.duration",

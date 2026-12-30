@@ -211,7 +211,7 @@ impl Pane {
 
     /// How far the picture reaches past the pane on either side, across and
     /// down (0 where it fits). Actual size and Fill overflow at zoom 1.
-    pub fn overflow(&self) -> (f32, f32) {
+    pub(super) fn overflow(&self) -> (f32, f32) {
         let (_, _, w, h) = self.rect;
         let (_, _, bw, bh) = self.base(self.full.0 as f32, self.full.1 as f32);
         (((bw * self.zoom - w) / 2.0).max(0.0), ((bh * self.zoom - h) / 2.0).max(0.0))

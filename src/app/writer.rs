@@ -20,7 +20,7 @@ pub(crate) struct Saving {
 }
 
 impl Saving {
-    pub(crate) fn gave(&self) {
+    pub(super) fn gave(&self) {
         self.waiting.fetch_add(1, Ordering::AcqRel);
     }
 
@@ -34,12 +34,12 @@ impl Saving {
     }
 
     /// Whether the last one was given up. What is given next has to have all of it.
-    pub(crate) fn failed(&self) -> bool {
+    pub(super) fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }
 
     /// Whether some are still to be saved.
-    pub(crate) fn owes(&self) -> bool {
+    pub(super) fn owes(&self) -> bool {
         self.waiting.load(Ordering::Acquire) > 0 || self.failed.load(Ordering::Acquire)
     }
 }

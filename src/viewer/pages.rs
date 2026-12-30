@@ -26,7 +26,7 @@ const PAGE_PICTURES: usize = 300;
 impl Rosier {
     /// Shows pane `ix`'s book view, if it is in one, from the views decoded
     /// ahead, or decoded now. Returns whether it was a book view.
-    pub(crate) fn show_book(&mut self, ix: usize, generation: u64, cx: &mut Context<Self>) -> bool {
+    pub(super) fn show_book(&mut self, ix: usize, generation: u64, cx: &mut Context<Self>) -> bool {
         if self.strip_at(ix).is_some() {
             self.panes[ix].shown = None;
             // Stepping back into a book lands on its last page: keep the
@@ -88,7 +88,7 @@ impl Rosier {
     /// Each wide page is cut in two when "Split wide pages" is on (not in
     /// vertical scroll, where a wide page takes the column's width). Otherwise
     /// they are the book's own.
-    pub(crate) fn split_book(&mut self, ix: usize) {
+    pub(super) fn split_book(&mut self, ix: usize) {
         let Some(p) = self.panes.get(ix) else { return };
         let Some(book) = &p.book else { return };
         let at = book.own_page(p.page.min(book.len().saturating_sub(1)));
@@ -159,7 +159,7 @@ impl Rosier {
 
     /// The book's own page numbers (see `OpenBook`) on screen in pane
     /// `ix`, halves of a wide page each counted with their side.
-    pub(super) fn shown_original_pages(&self, ix: usize) -> Vec<(usize, Option<bool>)> {
+    fn shown_original_pages(&self, ix: usize) -> Vec<(usize, Option<bool>)> {
         let p = &self.panes[ix];
         let Some(book) = &p.book else { return Vec::new() };
         let shown = match p.layout {
@@ -274,14 +274,14 @@ impl Rosier {
     }
 
     /// The pages set alone in pane `ix`'s book, if set for this very file.
-    pub(super) fn book_shift(&self, ix: usize) -> Option<&crate::library::BookShift> {
+    fn book_shift(&self, ix: usize) -> Option<&crate::library::BookShift> {
         let e = self.lib.entries.get(self.panes[ix].book.as_ref()?.entry)?;
         self.lib.shifts.get(&e.path).filter(|s| (s.size, s.mtime, s.mtime_ns) == (e.size, e.mtime, e.mtime_ns))
     }
 
     /// The page of pane `ix`'s book a bookmark goes on, which is the first page
     /// of the view or row on screen.
-    pub(crate) fn bookmark_page(&self, ix: usize) -> Option<usize> {
+    fn bookmark_page(&self, ix: usize) -> Option<usize> {
         let p = self.panes.get(ix)?;
         (p.page < p.book.as_ref()?.len()).then_some(p.page)
     }
@@ -395,7 +395,7 @@ impl Rosier {
 
     /// Lists pane `ix`'s pages anew after one was skipped or came back. It stays
     /// on its page, the second half of a wide one too, or goes to the next.
-    pub(crate) fn cut_again(&mut self, ix: usize) {
+    fn cut_again(&mut self, ix: usize) {
         let at = self.panes[ix].book_at();
         self.split_book(ix);
         let p = &mut self.panes[ix];
@@ -487,7 +487,7 @@ impl Rosier {
         }
     }
 
-    pub(super) fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
+    fn make_bookmark_thumb(&mut self, ix: usize, page: usize, cx: &mut Context<Self>) {
         let Some(book) = self.panes.get(ix).and_then(|p| p.book.as_ref()) else { return };
         let Some(name) = book.own_pages().get(page) else { return };
         let entry = crate::book::page_entry(&self.lib.entries[book.entry], name);
@@ -744,7 +744,7 @@ impl Rosier {
     /// sets the book view the folder or book was left in.
     ///
     /// Returns false while a book's pages still have to be listed.
-    pub(crate) fn open_book(&mut self, ix: usize, i: usize) -> bool {
+    pub(super) fn open_book(&mut self, ix: usize, i: usize) -> bool {
         // A skipped page that was looked at goes once another is on screen.
         let p = &mut self.panes[ix];
         let at = p.orig_page(p.page);
@@ -865,7 +865,7 @@ impl Rosier {
 
     /// The pictures of the book view starting at `start` (a page of the
     /// book, or a position in the folder).
-    pub(crate) fn book_view_at(&self, ix: usize, start: usize) -> Option<(Vec<Entry>, bool)> {
+    fn book_view_at(&self, ix: usize, start: usize) -> Option<(Vec<Entry>, bool)> {
         let p = &self.panes[ix];
         let layout = p.layout?;
         if let Some(book) = &p.book {

@@ -47,7 +47,7 @@ pub(crate) struct Fan {
 
 impl RecentRow {
     /// The item under the pointer. None on an end, which slides the row.
-    pub(crate) fn pointed(&self) -> Option<usize> {
+    fn pointed(&self) -> Option<usize> {
         let x = self.x.filter(|&x| self.track.end_at(x, self.scroll) == 0)?;
         self.track.item_at(x, self.scroll, self.items.len())
     }
@@ -62,7 +62,7 @@ impl RecentRow {
     }
 
     /// Whether the pointer rests on a book, or did until its pages stopped.
-    pub(crate) fn flipping(&self) -> bool {
+    pub(super) fn flipping(&self) -> bool {
         self.flips.is_some()
     }
 }
@@ -179,7 +179,7 @@ impl Rosier {
     }
 
     /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(crate) fn recent_flips(&self, i: usize) -> bool {
+    pub(super) fn recent_flips(&self, i: usize) -> bool {
         self.screen == Screen::Split
             && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| self.lib.path(i) == Some(p))
     }

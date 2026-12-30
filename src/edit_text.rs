@@ -20,7 +20,7 @@ pub fn to_utf16(text: &str, at: usize) -> usize {
 }
 
 /// The byte at `at` counted in UTF-16. Within a character it is the end of that.
-pub fn from_utf16(text: &str, at: usize) -> usize {
+fn from_utf16(text: &str, at: usize) -> usize {
     let mut n = 0;
     let start = |(i, c): (usize, char)| {
         let there = n >= at;

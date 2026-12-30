@@ -1,7 +1,8 @@
 //! Wide pages, shown as their two halves, and pages joined into a spread.
 
-use super::{HALVES, PAGE_MAX, WIDE_BUDGET, is_book, is_page, lock, open, wait_decoded};
 use std::path::Path;
+
+use super::{HALVES, PAGE_MAX, WIDE_BUDGET, is_book, is_page, lock, open, wait_decoded};
 
 /// Which half of a page `name` is (false the left, true the right), and the
 /// page's own name. None for a whole page.

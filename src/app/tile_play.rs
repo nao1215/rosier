@@ -220,7 +220,7 @@ fn tile_page(page: &crate::media::Entry, (w, h): (u32, u32), soft: bool) -> Opti
 /// How long each page of a flipping book tile shows. It is `TILE_FLIP_PAGE`, or
 /// in a devtools build ROSIER_TILE_FLIP_MS, which the screenshot tests set long
 /// so the first page holds still for the shot.
-pub fn tile_flip_page() -> Duration {
+fn tile_flip_page() -> Duration {
     #[cfg(feature = "devtools")]
     {
         static PAGE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
@@ -392,7 +392,7 @@ impl Rosier {
     /// Stops the tiles that move without the pointer where they are not to:
     /// out of the library, under a dialog, in a window out of sight, or since
     /// the settings changed.
-    pub(crate) fn stop_unwanted_tiles(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stop_unwanted_tiles(&mut self, cx: &mut Context<Self>) {
         let on = self.tiles_move();
         if !on {
             // A file that could not be read may be there the next time.

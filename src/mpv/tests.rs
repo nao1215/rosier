@@ -1,5 +1,7 @@
-use super::grab::{Take, composes_grids, ffmpeg_major, grab_once};
 use std::time::Instant;
+
+use super::grab::{Take, composes_grids, ffmpeg_major, grab_once};
+
 #[cfg(unix)]
 #[test]
 fn a_file_name_that_is_not_utf8_reaches_mpv_as_it_is() {

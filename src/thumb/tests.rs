@@ -1,5 +1,6 @@
 use super::decode::{decode_generic, half, half_cut};
 use super::gate::{HEAVY_SLOTS, Turn, decode_cost};
+
 /// Runs `costs` through `gate` at once and gives the most that were in at
 /// the same time.
 ///

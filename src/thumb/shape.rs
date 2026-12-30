@@ -1,12 +1,13 @@
 //! How wide and tall a picture is, from its header or its thumbnail.
 
-use super::{SQUARE_PX, WHOLE, cached, generate};
-use crate::media::Entry;
-use crate::media::Kind;
-use crate::orient;
-use anyhow::Result;
 use std::fs;
 use std::path::Path;
+
+use anyhow::Result;
+
+use super::{SQUARE_PX, WHOLE, cached, generate};
+use crate::media::{Entry, Kind};
+use crate::orient;
 
 /// A picture's width and height as shown (Exif orientation applied, the user's
 /// turn not), read from the start of the file without decoding it.

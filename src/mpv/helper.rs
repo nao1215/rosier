@@ -80,7 +80,7 @@ thread_local! {
     pub(crate) static TEST_DEADLINE: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 
-pub(super) fn deadline(probe: bool) -> Duration {
+fn deadline(probe: bool) -> Duration {
     #[cfg(test)]
     if let Some(short) = TEST_DEADLINE.get() {
         return short;

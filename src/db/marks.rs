@@ -1,13 +1,13 @@
 //! What the user marks, which is favorites, stars, tags, kept searches and hidden files.
 
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use anyhow::Result;
+use rusqlite::{Connection, params};
+
 use super::{bookmarks, crops, now, turns};
 use crate::media::Entry;
-use anyhow::Result;
-use rusqlite::Connection;
-use rusqlite::params;
-use std::collections::HashMap;
-use std::collections::HashSet;
-use std::path::PathBuf;
 
 /// The files the user has marked in any way.
 pub struct Marked {
@@ -230,7 +230,7 @@ pub fn forget_private_tag(conn: &Connection, name: &str) -> Result<()> {
 }
 
 /// As `forget_private_tag` for all of them, while no other rosier runs.
-pub fn forget_private_tags(conn: &Connection) -> Result<()> {
+pub(super) fn forget_private_tags(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM tag WHERE private AND NOT EXISTS (SELECT 1 FROM item_tag WHERE tag = name);
          UPDATE tag SET private = 0 WHERE private;",

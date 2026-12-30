@@ -82,13 +82,7 @@ impl Rosier {
 
     /// A menu by the bar it opens from, `w` wide. It closes when a press lands
     /// outside it.
-    pub(crate) fn menu_panel(
-        &self,
-        menu: PaneMenu,
-        ix: usize,
-        w: f32,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    fn menu_panel(&self, menu: PaneMenu, ix: usize, w: f32, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let d = crate::ui::menu_surface().id((menu.id(), ix)).floats_as(|| menu.id().into()).occlude().absolute();
         // Opened from the top bar: hangs below it; from the player bar: above.
         let d = if menu.below_top_bar() {

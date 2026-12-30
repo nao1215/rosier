@@ -1,14 +1,10 @@
 //! What is drawn of one pane, the picture and what lies over it.
 
-use crate::app::Rosier;
-use crate::pane;
-use crate::theme;
-use gpui::AnyElement;
-use gpui::Window;
-use gpui::div;
-use gpui::img;
 use gpui::prelude::*;
-use gpui::px;
+use gpui::{AnyElement, Window, div, img, px};
+
+use crate::app::Rosier;
+use crate::{pane, theme};
 
 /// One thing a pane draws, placed in the pane.
 ///

@@ -1,15 +1,13 @@
 //! Lookups over the files of the library, and the folders of the sidebar.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
 use super::VISIT_IDS;
 use crate::db::Source;
 use crate::filters::KindFilter;
-use crate::media;
-use crate::media::Entry;
-use crate::media::Kind;
-use std::collections::HashMap;
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::Arc;
+use crate::media::{self, Entry, Kind};
 
 /// How many files a sidebar row holds, all of them and the pictures, videos and
 /// books among them, so the counts follow the kind filter.
@@ -148,7 +146,7 @@ pub fn kept(id: i64) -> bool {
 
 /// Files per source, and every folder under each with the files it and its
 /// subfolders hold. A folder that holds only folders gets a row too.
-pub(super) fn sidebar(
+fn sidebar(
     sources: &[Source],
     dirs: &HashMap<PathBuf, Vec<usize>>,
     items: &[Entry],

@@ -163,7 +163,7 @@ pub(crate) struct Reel {
 impl Reel {
     /// The picture or page at place `k`, and also the place of picture or page
     /// `k`.
-    pub(crate) fn flip(&self, k: usize) -> usize {
+    fn flip(&self, k: usize) -> usize {
         if self.rtl { self.n - 1 - k } else { k }
     }
 }
@@ -301,14 +301,14 @@ impl Rosier {
 
     /// The filmstrip's scroll for pane `ix`, in pictures. It is kept while its
     /// picture stays, and 0 otherwise.
-    pub(crate) fn strip_shift(&self, ix: usize) -> f32 {
+    fn strip_shift(&self, ix: usize) -> f32 {
         let (pane, pos, shift) = self.strip.shift;
         if pane == ix && self.reel(ix).is_some_and(|r| r.at == pos) { shift } else { 0.0 }
     }
 
     /// Takes note that the pointer rests on an end of the filmstrip (`edge` -1
     /// or 1), or on neither (0).
-    pub(crate) fn rest_on_strip_edge(&mut self, edge: i8) {
+    fn rest_on_strip_edge(&mut self, edge: i8) {
         if self.strip.edge.0 != edge {
             let now = Instant::now();
             self.strip.edge = (edge, now, now);

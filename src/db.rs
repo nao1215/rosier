@@ -684,7 +684,7 @@ pub fn visible_item(conn: &Connection, path: &Path) -> Result<Option<Entry>> {
 }
 
 /// Folders the user hid from the library.
-pub fn excluded(conn: &Connection) -> Result<Vec<PathBuf>> {
+fn excluded(conn: &Connection) -> Result<Vec<PathBuf>> {
     let mut st = conn.prepare("SELECT path FROM excluded ORDER BY path")?;
     let rows = st.query_map([], |r| Ok(blob_path(r.get(0)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)

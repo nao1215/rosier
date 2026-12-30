@@ -389,49 +389,49 @@ mod lanes {
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn from_bytes(b: u64) -> Lanes {
+    fn from_bytes(b: u64) -> Lanes {
         vreinterpretq_s16_u16(vmovl_u8(vcreate_u8(b)))
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn to_bytes(v: Lanes) -> u64 {
+    fn to_bytes(v: Lanes) -> u64 {
         vget_lane_u64::<0>(vreinterpret_u64_u8(vmovn_u16(vreinterpretq_u16_s16(v))))
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn between(a: Lanes, b: Lanes) -> Lanes {
+    fn between(a: Lanes, b: Lanes) -> Lanes {
         vextq_s16::<4>(a, b)
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn add_byte(a: Lanes, b: Lanes) -> Lanes {
+    fn add_byte(a: Lanes, b: Lanes) -> Lanes {
         vreinterpretq_s16_u8(vaddq_u8(vreinterpretq_u8_s16(a), vreinterpretq_u8_s16(b)))
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn middle(a: Lanes, b: Lanes) -> Lanes {
+    fn middle(a: Lanes, b: Lanes) -> Lanes {
         vhaddq_s16(a, b)
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn and(a: Lanes, b: Lanes) -> Lanes {
+    fn and(a: Lanes, b: Lanes) -> Lanes {
         vandq_s16(a, b)
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn or(a: Lanes, b: Lanes) -> Lanes {
+    fn or(a: Lanes, b: Lanes) -> Lanes {
         vorrq_s16(a, b)
     }
 
     #[inline]
     #[target_feature(enable = "neon")]
-    pub fn paeth(a: Lanes, b: Lanes, c: Lanes) -> Lanes {
+    fn paeth(a: Lanes, b: Lanes, c: Lanes) -> Lanes {
         let at = vsubq_s16(vsubq_s16(vaddq_s16(vaddq_s16(c, c), c), b), a);
         let (low, high) = (vminq_s16(a, b), vmaxq_s16(a, b));
         let inner = vbslq_s16(vcgtq_s16(high, at), c, low);

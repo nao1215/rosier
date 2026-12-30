@@ -1,22 +1,18 @@
 //! Decoding a file for the viewer or a tile.
 
-use super::gate::HEAVY_BUDGET;
-use super::gate::HEAVY_SLOTS;
-use super::gate::Slot;
-use super::gate::Turn;
-use super::gate::decode_cost;
-use super::{HEAVY, MPV, px};
-use crate::archive::PageSize;
-use crate::media::Entry;
-use crate::orient;
-use crate::pixels::Bgra;
-use crate::resize::fit;
-use crate::turbo;
-use anyhow::Result;
-use anyhow::bail;
 use std::fs;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
+
+use anyhow::{Result, bail};
+
+use super::gate::{HEAVY_BUDGET, HEAVY_SLOTS, Slot, Turn, decode_cost};
+use super::{HEAVY, MPV, px};
+use crate::archive::PageSize;
+use crate::media::Entry;
+use crate::pixels::Bgra;
+use crate::resize::fit;
+use crate::{orient, turbo};
 
 /// The most a picture's decoded pixels may take. The image crate checks a
 /// limit like this only in `ImageReader::decode`, and rosier decodes through
@@ -160,7 +156,7 @@ fn decode_with(e: &Entry, max_long: u32, all_frames: bool, page: PageSize) -> Re
 
 /// The picture `e`, one that libmpv decodes, and its full size (see
 /// `mpv::grab`). A page of a book is put in a file of its own for it.
-pub(super) fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
+fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
     if e.path.is_file() {
         return crate::mpv::grab(&e.path, "0", max_long, viewer);
     }
@@ -203,7 +199,7 @@ pub(super) fn half_cut(b: Bgra, right: bool) -> Bgra {
 
 /// `d` cut to the half its page name asks for (see `half`) and turned as the
 /// user turned the picture (Ctrl+R), every frame of it.
-pub(super) fn turned(e: &Entry, mut d: Decoded) -> Decoded {
+fn turned(e: &Entry, mut d: Decoded) -> Decoded {
     let empty = || Bgra { width: 0, height: 0, pixels: Vec::new() };
     if let Some(right) = half(e) {
         d.image = half_cut(std::mem::replace(&mut d.image, empty()), right);

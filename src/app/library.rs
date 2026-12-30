@@ -393,7 +393,7 @@ impl Rosier {
 
     /// Watches the source folders, rescanning when files appear, change or
     /// go away (pictures from an image generator show up as they are saved).
-    pub(super) fn watch_sources(&mut self, cx: &mut Context<Self>) {
+    fn watch_sources(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
         if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;
@@ -403,7 +403,7 @@ impl Rosier {
 
     /// Starts watching the sources afresh. Folders the last watch found
     /// left as empty mount points stay away while they still are.
-    pub(crate) fn watch_again(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn watch_again(&mut self, cx: &mut Context<Self>) {
         let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
         let away = self.watch.take().map_or_default(|w| w.away().dirs());
         if dirs.is_empty() {

@@ -122,7 +122,7 @@ impl JustHidden {
     }
 
     /// Takes note that the pane at `place` goes through another list now.
-    pub(crate) fn leave(&mut self, place: usize) {
+    pub(super) fn leave(&mut self, place: usize) {
         for queue in self.queues.iter_mut().filter(|q| q.place == place) {
             queue.left = true;
         }
