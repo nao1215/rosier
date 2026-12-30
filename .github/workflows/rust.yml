@@ -5,11 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "src/**"
       - "crates/**"
-      - "assets/**"
-      - "locales/**"
-      - "build.rs"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -78,7 +74,7 @@ jobs:
               and ([.patch // "" | split("\n")[] | select(test("^[+-]"))] | length > 0
                 and all(test("^[+-](version = \"[^\"]+\"|rosier-media = [{] path = \"crates/rosier-media\", version = \"=[^\"]+\" [}])$")))) | not)
             | .filename, .previous_filename // empty')
-          if grep -qE '^(src/|crates/|tests/[^/]+\.rs|tests/fixtures/|assets/|locales/|build\.rs|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|\.github/workflows/rust\.yml)' <<< "${paths}"; then
+          if grep -qE '^(crates/|tests/fixtures/|Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/actions/setup-build/|\.github/workflows/rust\.yml)' <<< "${paths}"; then
             echo "code=true" >> "${GITHUB_OUTPUT}"
           else
             echo "code=false" >> "${GITHUB_OUTPUT}"

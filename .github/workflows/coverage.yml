@@ -5,10 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/**"
       - "crates/**"
-      - "locales/**"
-      - "build.rs"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -20,10 +17,7 @@ on:
       - "scripts/test-apart.sh"
   pull_request:
     paths:
-      - "src/**"
       - "crates/**"
-      - "locales/**"
-      - "build.rs"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -141,7 +135,7 @@ jobs:
           kago snapshot update --parallel 8 --artifacts-dir screens "${specs[@]}" || status=$?
           bash scripts/screens/kago-retry.sh screens "${status}" snapshot update -- "${specs[@]}"
           # bench.rs is the devtools measuring command, not part of rosier.
-          ignore='src/bench\.rs$'
+          ignore='crates/rosier/src/bench\.rs$'
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --lcov --output-path lcov.info
           cargo llvm-cov report --release --ignore-filename-regex "${ignore}" --summary-only
 

@@ -6,11 +6,11 @@
 # grid arithmetic, the thumbnail cache, file kinds and orientation. The ui_*
 # modules draw with gpui and are covered by the UI tests instead.
 examine_globs = [
-  "src/library.rs",
-  "src/pane.rs",
-  "src/session.rs",
-  "src/grid.rs",
-  "src/thumbcache.rs",
+  "crates/rosier/src/library.rs",
+  "crates/rosier/src/pane.rs",
+  "crates/rosier/src/session.rs",
+  "crates/rosier/src/grid.rs",
+  "crates/rosier/src/thumbcache.rs",
   "crates/rosier-media/src/anim.rs",
   "crates/rosier-media/src/media.rs",
   "crates/rosier-media/src/orient.rs",

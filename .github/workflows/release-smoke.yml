@@ -26,7 +26,8 @@ on:
     branches: [main]
     paths:
       - "third_party/**"
-      - "build.rs"
+      - "crates/*/build.rs"
+      - "crates/*/Cargo.toml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

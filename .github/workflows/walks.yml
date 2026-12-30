@@ -2,7 +2,7 @@ name: Random walks
 
 # Steps chosen at random through the real view: files, panes, books and videos
 # back and forth, files taken away and put back, rosier closed and started
-# again (src/ui_tests/random.rs). A pull request takes three short walks. Once
+# again (crates/rosier/src/ui_tests/random.rs). A pull request takes three short walks. Once
 # a week this takes many long ones, never the same twice. A failure prints the
 # seed and the steps, and ROSIER_RANDOM_SEEDS=<seed>-<seed + 1> with the same
 # ROSIER_RANDOM_STEPS takes that walk again.

@@ -1,8 +1,17 @@
 # Development
 
+## The crates
+
+| Folder | What it is |
+|:--|:--|
+| `crates/rosier` | the app, with its database, its texts and its pictures |
+| `crates/rosier-media` | what reads pictures, videos and books, for other programs in this repository too |
+
+The compiler keeps `rosier-media` from using anything of an app. Both are on crates.io, since rosier can only be published with what it uses. They share the version in the root `Cargo.toml`, and rosier asks for exactly that version of `rosier-media`.
+
 ## Which modules may use which
 
-`src` has three layers, and `tests/architecture.rs` checks them with [ArchUnitRust](https://github.com/LukasNiessen/ArchUnitRust) on every `cargo test` on Linux.
+`crates/rosier/src` has three layers, and `crates/rosier/tests/architecture.rs` checks them with [ArchUnitRust](https://github.com/LukasNiessen/ArchUnitRust) on every `cargo test` on Linux.
 
 | Layer | Files | May use |
 |:--|:--|:--|
@@ -16,10 +25,10 @@ When the test fails, move the shared code down to a part instead of adding the f
 
 ## Lints
 
-`[lints]` in `Cargo.toml` lists what clippy checks beyond its default set, and the CI runs it on Linux, Windows and macOS with warnings as errors. Say why an `unsafe` block is sound in a `// SAFETY:` comment above it. An `allow`, `expect` or `ignore` needs a `reason`.
+`[workspace.lints]` in `Cargo.toml` lists what clippy checks beyond its default set, and the CI runs it on Linux, Windows and macOS with warnings as errors. Say why an `unsafe` block is sound in a `// SAFETY:` comment above it. An `allow`, `expect` or `ignore` needs a `reason`.
 
 ```sh
-cargo clippy --locked --all-features --all-targets -- -D warnings
+cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
 ```
 
 A test that writes files takes a folder from `test_dir::TempDir`, which removes it when the test ends, also when it fails.
@@ -92,7 +101,7 @@ scripts/screens/spec-times.py /tmp/times
 
 ## Licenses in the app
 
-The settings window lists the licenses of the libraries rosier is built with. They are in `assets/licenses.json.gz`. A test fails when `Cargo.lock` has other crates than that file. Update the file with this script, which needs cargo-about 0.9.2:
+The settings window lists the licenses of the libraries rosier is built with. They are in `crates/rosier/assets/licenses.json.gz`. A test fails when `Cargo.lock` has other crates than that file. Update the file with this script, which needs cargo-about 0.9.2:
 
 ```sh
 python3 packaging/app-licenses.py

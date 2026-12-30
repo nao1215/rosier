@@ -1,0 +1,114 @@
+[package]
+name = "rosier"
+version.workspace = true
+edition.workspace = true
+description = "A fast viewer for huge folders of pictures, videos and comics"
+homepage = "https://rosierviewer.com/"
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["image-viewer", "video-player", "slideshow", "gpui", "gallery"]
+categories = ["multimedia::images", "multimedia::video", "gui"]
+exclude = ["/tests"]
+[dependencies]
+rosier-media.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+env_logger.workspace = true
+fluent-bundle = "0.16.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+image.workspace = true
+libloading.workspace = true
+log.workspace = true
+mimalloc = "0.1.52"
+libmimalloc-sys.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+sys-locale = "0.3.2"
+libc.workspace = true
+notify = "9"
+libdeflater.workspace = true
+serde_json.workspace = true
+# The search box steps over whole characters (emoji, combining marks).
+unicode-segmentation = "1.13"
+# The search composes names written decomposed (macOS: "が" as "か" and a
+# combining mark), so they match the words typed.
+unicode-normalization = "0.1"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+
+[lints]
+workspace = true
+
+# packaging/linux/rpm.sh: `cargo generate-rpm` packs the files it staged
+# under target/rpmroot.
+# `cargo binstall rosier` takes the program from the release. The macOS zip is an
+# app with its libraries beside the program, so there it is built from source.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/rosier-v{ version }-{ target }{ archive-suffix }"
+bin-dir = "rosier-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.generate-rpm]
+name = "rosier"
+summary = "Fast viewer for huge folders of pictures, videos and comics"
+license = "MIT"
+url = "https://rosierviewer.com/"
+assets = [
+    { source = "target/rpmroot/usr/bin/rosier", dest = "/usr/bin/rosier", mode = "755" },
+    { source = "target/rpmroot/usr/share/applications/rosier.desktop", dest = "/usr/share/applications/rosier.desktop", mode = "644" },
+    { source = "target/rpmroot/usr/share/icons/hicolor/*/apps/rosier.*", dest = "/usr/share/icons/hicolor/", mode = "644" },
+    { source = "target/rpmroot/usr/share/doc/rosier/*", dest = "/usr/share/doc/rosier/", mode = "644", doc = true },
+    { source = "target/rpmroot/usr/share/doc/rosier/third_party/**/*", dest = "/usr/share/doc/rosier/third_party/", mode = "644", doc = true },
+]
+auto-req = "builtin"
+
+[package.metadata.generate-rpm.recommends]
+mpv-libs = "*"
+
+[features]
+# Without it, crates/rosier-media/src/turbo.rs links the system libturbojpeg (2.x or 3.x).
+vendored-turbojpeg = ["rosier-media/vendored-turbojpeg"]
+# Measuring subcommands (bench, warm, failures, index, play) for development.
+devtools = ["rosier-media/devtools"]
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
+rosier-media = { workspace = true, features = ["testing"] }
+# Writing the pictures and books the tests read.
+png = "0.18"
+tiff = "0.11.3"
+rars = { version = "0.13.4", default-features = false, features = ["write", "cjk-names"] }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress", "deflate"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+# The desktop's light or dark preference, from the XDG desktop portal; the
+# same versions and features gpui uses.
+ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings"] }
+futures-lite = "2.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14.0", default-features = false }
+
+# The handle of the picture-in-picture window, to keep it above the others.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+raw-window-handle = "0.6.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Finder tags: the property list in a folder's extended attribute.
+core-foundation = "0.10"
+
+# Checks which modules may depend on which (tests/architecture.rs). On one
+# system only, as the answer is the same on all of them.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+archunit = "1.0"

@@ -1,7 +1,7 @@
 """Draws rosier's icon: a glass disc, a camera leaning left and a photo
 leaning right over it. Drawn at 4x and scaled down for clean edges.
 
-    python3 packaging/icon.py assets/rosier-1024.png assets/rosier.ico
+    python3 packaging/icon.py crates/rosier/assets/rosier-1024.png crates/rosier/assets/rosier.ico
 
 Needs Pillow."""
 import sys

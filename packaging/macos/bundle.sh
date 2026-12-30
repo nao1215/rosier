@@ -49,9 +49,9 @@ trap 'rm -rf "$tmp"' EXIT
 set_dir=$tmp/rosier.iconset
 mkdir -p "$set_dir"
 for s in 16 32 128 256 512; do
-  sips -z $s $s assets/rosier-1024.png --out "$set_dir/icon_${s}x${s}.png" >/dev/null
+  sips -z $s $s crates/rosier/assets/rosier-1024.png --out "$set_dir/icon_${s}x${s}.png" >/dev/null
   d=$((s * 2))
-  sips -z $d $d assets/rosier-1024.png --out "$set_dir/icon_${s}x${s}@2x.png" >/dev/null
+  sips -z $d $d crates/rosier/assets/rosier-1024.png --out "$set_dir/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$set_dir" -o "$app/Contents/Resources/rosier.icns"
 

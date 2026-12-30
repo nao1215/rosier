@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds dist/rosier-<tag>-<target>.rpm from a built Linux binary with
-# cargo-generate-rpm (no rpmbuild needed; the file list is in Cargo.toml).
+# cargo-generate-rpm (no rpmbuild needed; the file list is in crates/rosier/Cargo.toml).
 #
 #   packaging/linux/rpm.sh <tag> <target> [binary]
 #
@@ -25,5 +25,5 @@ install -Dm0644 CHANGELOG.md "$doc/CHANGELOG.md"
 
 mkdir -p dist
 out="dist/rosier-${tag}-${target}.rpm"
-cargo generate-rpm --arch "$arch" --set-metadata "version = \"${tag#v}\"" -o "$out" > /dev/null
+cargo generate-rpm --package crates/rosier --arch "$arch" --set-metadata "version = \"${tag#v}\"" -o "$out" > /dev/null
 echo "$out"
