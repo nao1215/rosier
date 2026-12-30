@@ -502,7 +502,7 @@ impl Rosier {
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         p.set_fit(fit);
-        self.shell.pane_menu.take_if(|(_, menu)| *menu == PaneMenu::Fit);
+        self.shell.close_pane_menu_if(|_, menu| menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
         self.sharpen_for_size(ix, cx);

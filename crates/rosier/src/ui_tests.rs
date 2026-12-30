@@ -546,7 +546,8 @@ fn open_color_menu(h: &mut Harness) {
     h.cx.simulate_mouse_down(row, gpui::MouseButton::Right, Modifiers::none());
     h.cx.simulate_mouse_up(row, gpui::MouseButton::Right, Modifiers::none());
     h.settle();
-    let menu = |h: &mut Harness| h.read(|r| r.shell.folder_menu.clone()).map(|menu| (menu.dir, menu.top, menu.colors));
+    let menu =
+        |h: &mut Harness| h.read(|r| r.shell.folder_menu().cloned()).map(|menu| (menu.dir, menu.top, menu.colors));
     assert_eq!(menu(h), Some((src.clone(), true, false)));
     let color = crate::ui::drawn_bounds("folder-menu-color").expect("the Color row").center();
     h.cx.simulate_mouse_move(color, None, Modifiers::none());

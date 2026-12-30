@@ -664,9 +664,7 @@ impl Rosier {
                 p.close_book();
                 p.read_as(None);
                 // Its menus were of the book before.
-                self.shell
-                    .pane_menu
-                    .take_if(|(k, menu)| *k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
+                self.shell.close_pane_menu_if(|k, menu| k == ix && matches!(menu, PaneMenu::Contents | PaneMenu::Page));
                 return false;
             };
             let says = book.says().clone();

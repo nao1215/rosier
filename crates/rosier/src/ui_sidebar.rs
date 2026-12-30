@@ -8,11 +8,12 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use crate::app::{FolderMenu, Rosier};
+use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
 use crate::library::{Scope, SideFolder};
+use crate::shell::FolderMenu;
 use crate::theme;
 use crate::ui::{DrawnAs, button, glass, glass_sheen, icon};
 
@@ -220,7 +221,7 @@ impl Rosier {
     /// show to the right of "Color ▸" while the pointer is on it. C opens the
     /// colors alone, below the folder's row, which is the menu's parent.
     fn render_folder_menu(&self, dir: &Path, cx: &Context<Self>) -> Option<Div> {
-        let menu = self.shell.folder_menu.as_ref().filter(|menu| menu.dir == dir)?;
+        let menu = self.shell.folder_menu().filter(|menu| menu.dir == dir)?;
         let column = |panel: Stateful<Div>| panel.occlude().p_1().flex().flex_col();
         let colors_panel = menu.colors.then(|| {
             let colors = self.lib.colors_of(dir);
@@ -375,7 +376,7 @@ impl Rosier {
             indent: 0.0,
             group: Some("side-src"),
             path: Some(rosier_media::media::shown(&src.path)),
-            tips: self.shell.folder_menu.is_none(),
+            tips: self.shell.folder_menu().is_none(),
         }
         .draw()
         .when(self.source_has_folders(si), |row| row.child(self.source_chevron(si, &src.path, cx)))
@@ -384,7 +385,7 @@ impl Rosier {
             row_button(("side-remove", si), "side-src", Icon::Close)
                 // Not while its dialog is open: the pointer is still
                 // on the ×, and the tooltip would show over the dialog.
-                .when(self.shell.confirm_remove.is_none(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
+                .when(!self.shell.asks_to_remove(), |d| d.tooltip(crate::ui::tip(t("tip.remove-folder"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.shell.ask_to_remove(id);
@@ -505,7 +506,7 @@ impl Rosier {
             indent,
             group: Some("side-sub"),
             path: Some(rosier_media::media::shown(&f.path)),
-            tips: self.shell.folder_menu.is_none(),
+            tips: self.shell.folder_menu().is_none(),
         }
         .draw()
         .children(
@@ -623,7 +624,7 @@ impl Rosier {
                     // when the button was clicked would stay over them
                     // until something repaints, as gpui checks a tooltip
                     // only when it paints the window.
-                    .when(self.shell.settings_window.is_none(), |b| b.tooltip(crate::ui::tip(t("settings.title"))))
+                    .when(!self.shell.settings_open(), |b| b.tooltip(crate::ui::tip(t("settings.title"))))
                     .flex_none()
                     .w(px(theme::CONTROL_H))
                     .px_0()
@@ -644,7 +645,7 @@ impl Rosier {
 
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
-        if let Some(menu) = &self.shell.folder_menu
+        if let Some(menu) = self.shell.folder_menu()
             && !self.side_lists_folder(&menu.dir)
         {
             self.shell.close_folder_menu();

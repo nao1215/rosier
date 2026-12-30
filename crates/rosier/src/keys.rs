@@ -124,7 +124,7 @@ impl Rosier {
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ev = &KeyDownEvent { is_held: self.input.repeats_now(), ..ev.clone() };
-        if self.shell.locked.is_some() {
+        if self.shell.is_locked() {
             return self.locked_key(ev, window, cx);
         }
         let press = press_of(ev);
@@ -135,17 +135,7 @@ impl Rosier {
         // the library after a sidebar click): what could have held them. What is typed
         // into a box, such as a password in the settings, is in no log.
         if self.window.focus().is_focused(window) {
-            log::info!(
-                "key {} on {:?}: help {} settings {} remove {} menus layout {} pane {:?} top {}",
-                press.key,
-                self.screen,
-                self.shell.show_help,
-                self.shell.settings_window.is_some(),
-                self.shell.confirm_remove.is_some(),
-                self.shell.layout_open,
-                self.shell.pane_menu,
-                self.shell.top_more
-            );
+            log::info!("key {} on {:?}: {}", press.key, self.screen, self.shell.in_words());
         }
         // Over whatever is open, but not while a letter goes into a box.
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && self.window.focus().is_focused(window) {
@@ -207,7 +197,7 @@ impl Rosier {
     fn key_over(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let press = press_of(ev);
         let asked = command::over_all(press);
-        if self.shell.settings_window.is_some() && asked != Some(Command::Fullscreen) {
+        if self.shell.settings_open() && asked != Some(Command::Fullscreen) {
             self.settings_key(ev, window, cx);
             return true;
         }
@@ -230,7 +220,7 @@ impl Rosier {
         }
         match asked {
             Some(Command::Fullscreen) => self.run(Command::Fullscreen, window, cx),
-            Some(Command::Close) if window.is_fullscreen() && over == Over::Nothing && !self.shell.layout_open => {
+            Some(Command::Close) if window.is_fullscreen() && over == Over::Nothing && !self.shell.layouts_open() => {
                 self.run(Command::Fullscreen, window, cx);
             }
             Some(Command::Help) => self.run(Command::Help, window, cx),

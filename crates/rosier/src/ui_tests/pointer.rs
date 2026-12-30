@@ -97,7 +97,7 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
 fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources()[0].path.clone());
-    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources().len(), r.shell.confirm_remove.is_some()));
+    let sources = |h: &mut Harness| h.read(|r| (r.lib.sources().len(), r.shell.asks_to_remove()));
     h.click("side-remove-0");
     assert_eq!(sources(&mut h), (1, true), "it asks");
     h.click("remove-source-cancel");
@@ -179,7 +179,7 @@ fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext)
     let open = |h: &mut Harness, menu: PaneMenu| {
         over_pane(h, 1);
         h.update(|r, cx| {
-            r.shell.pane_menu = Some((1, menu));
+            r.shell.open_pane_menu(1, menu);
             cx.notify();
         });
         h.settle();
@@ -219,15 +219,15 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     for open in ["?", "menu"] {
         if open == "menu" {
             h.update(|r, cx| {
-                r.shell.pane_menu = Some((0, PaneMenu::Fit));
+                r.shell.open_pane_menu(0, PaneMenu::Fit);
                 cx.notify();
             });
         } else {
             h.keys(open);
         }
-        assert!(h.read(|r| r.shell.show_help || r.menu_open()), "{open}");
+        assert!(h.read(|r| r.shell.help_open() || r.menu_open()), "{open}");
         h.keys("escape");
-        assert!(!h.read(|r| r.shell.show_help || r.menu_open()), "{open} closed");
+        assert!(!h.read(|r| r.shell.help_open() || r.menu_open()), "{open} closed");
         assert!(full_screen(&mut h), "{open}: still full screen");
     }
     h.keys("escape");
@@ -486,9 +486,9 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit));
+        r.shell.open_pane_menu(0, crate::app::PaneMenu::Fit);
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.shell.pane_menu.is_none(), r.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.pane_menu().is_none(), r.screen)), (true, Screen::Split));
 }

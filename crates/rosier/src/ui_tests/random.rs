@@ -137,7 +137,7 @@ fn check(r: &Rosier) {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
         }
     }
-    for menu in [r.shell.pane_menu.map(|m| m.0), r.viewer.controls.stars, r.viewer.controls.volume] {
+    for menu in [r.shell.pane_menu().map(|m| m.0), r.viewer.controls.stars, r.viewer.controls.volume] {
         assert!(menu.is_none_or(|ix| ix < r.viewer.panes.len()), "the menu of a pane that went");
     }
     assert!(r.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops());
@@ -1071,14 +1071,14 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             assert!(still, "a video plays on behind the lock");
             h.read(|r| {
                 // The first screen has nothing to lock.
-                assert!(r.shell.locked.is_some() || r.screen == Screen::Onboarding, "a key opened the lock");
+                assert!(r.shell.is_locked() || r.screen == Screen::Onboarding, "a key opened the lock");
                 assert_eq!(r.screen, screen, "a key got through the lock");
                 if films == 0 {
                     assert_eq!(on(r), before, "a key got through the lock");
                 }
             });
             h.keys("q");
-            assert!(h.read(|r| r.shell.locked.is_none()), "Q did not open the lock");
+            assert!(h.read(|r| !r.shell.is_locked()), "Q did not open the lock");
             "locked".into()
         }
         37 | 38 => {
@@ -1185,7 +1185,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 let p = &r.viewer.panes[r.viewer.focused];
                 r.screen == Screen::Split
                     && !(p.book.is_none() && p.layout.is_some_and(|l| l.spread))
-                    && r.shell.settings_window.is_none()
+                    && !r.shell.settings_open()
                     && p.current().is_some()
                     && p.error.is_none()
                     && !p.slideshow

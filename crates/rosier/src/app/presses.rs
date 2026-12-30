@@ -3,6 +3,7 @@
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::shell::Open;
 
 /// What a click can take away from under the pointer, or bring there.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -12,8 +13,9 @@ pub(crate) struct OnScreen {
     panes: Vec<bool>,
     side_by_side: bool,
     /// The dialogs and menus that are open.
-    open: [bool; 12],
-    settings: Option<crate::shell::settings::Shown>,
+    open: Open,
+    /// And what else is, over the viewer and the library.
+    others: [bool; 4],
     /// The rows of the recently opened.
     recent: usize,
 }
@@ -24,21 +26,13 @@ impl Rosier {
             screen: self.screen,
             panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.split_side,
-            open: [
-                self.shell.show_help,
-                self.shell.confirm_remove.is_some(),
-                self.shell.folder_menu.is_some(),
-                self.shell.filter_menu.is_some(),
-                self.shell.recent_menu.is_some(),
-                self.shell.layout_open,
-                self.shell.top_more,
-                self.shell.pane_menu.is_some(),
+            open: self.shell.open_now(),
+            others: [
                 self.viewer.show_info,
                 self.browser.tagging.open.is_some(),
                 self.browser.tagging.menu.is_some(),
                 self.browser.keeping.open || self.browser.keeping.writing.is_some(),
             ],
-            settings: self.shell.settings_window.as_ref().map(|w| w.shown()),
             recent: self.viewer.recent.as_ref().map_or(0, |row| row.items.len()),
         }
     }

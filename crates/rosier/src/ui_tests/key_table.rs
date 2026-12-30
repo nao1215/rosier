@@ -118,16 +118,16 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("focused pane", r.viewer.focused.to_string());
         put("panes", format!("{} side by side {}", r.viewer.panes.len(), r.viewer.split_side));
         put("sidebar", format!("{} cursor {}", r.browser.sidebar.visible, r.browser.sidebar.cursor.is_some()));
-        put("help", r.shell.show_help.to_string());
-        put("settings", r.shell.settings_window.is_some().to_string());
-        put("remove dialog", r.shell.confirm_remove.is_some().to_string());
-        put("folder menu", format!("{:?}", r.shell.folder_menu.as_ref().map(|m| (m.top, m.colors, m.cursor))));
-        put("filter menu", r.shell.filter_menu.is_some().to_string());
+        put("help", r.shell.help_open().to_string());
+        put("settings", r.shell.settings_open().to_string());
+        put("remove dialog", r.shell.asks_to_remove().to_string());
+        put("folder menu", format!("{:?}", r.shell.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
+        put("filter menu", r.shell.filter_menu().is_some().to_string());
         put("tags", format!("{} {}", r.browser.tagging.open.is_some(), r.browser.tagging.menu.is_some()));
-        put("pane menu", format!("{:?}", r.shell.pane_menu));
-        put("layout menu", r.shell.layout_open.to_string());
-        put("more menu", r.shell.top_more.to_string());
-        put("locked", r.shell.locked.is_some().to_string());
+        put("pane menu", format!("{:?}", r.shell.pane_menu()));
+        put("layout menu", r.shell.layouts_open().to_string());
+        put("more menu", r.shell.more_open().to_string());
+        put("locked", r.shell.is_locked().to_string());
         put("private", r.saver.private().to_string());
         put("info", format!("{} clipping {}", r.viewer.show_info, r.viewer.show_clipping));
         put("in sync", format!("{} settings {}", r.viewer.sync_view, r.viewer.sync_settings));
@@ -319,17 +319,17 @@ macro_rules! under {
 
 under! {
     keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.confirm_remove = Some(r.lib.sources()[0].id);
+    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.ask_to_remove(r.lib.sources()[0].id);
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
         let dir = r.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
-    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.filter_menu = Some(crate::ui_filter::Filter::Kind);
+    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::ui_filter::Filter::Kind);
     keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
     keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.shell.pane_menu = Some((0, PaneMenu::Fit));
-    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.shell.pane_menu = Some((0, PaneMenu::Book));
-    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.layout_open = true;
+    keys_under_the_fit_menu, "picture-fit-menu", viewer_open, |r, _| r.shell.open_pane_menu(0, PaneMenu::Fit);
+    keys_under_the_book_menu, "picture-book-menu", viewer_open, |r, _| r.shell.open_pane_menu(0, PaneMenu::Book);
+    keys_under_the_layout_menu, "picture-layout-menu", viewer_open, |r, _| r.shell.open_layouts();
     keys_under_the_lock, "picture-lock", viewer_open, |r, cx| r.lock(cx);
 }

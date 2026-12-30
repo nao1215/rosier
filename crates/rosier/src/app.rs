@@ -51,12 +51,10 @@ pub(crate) use viewer::Viewer;
 #[cfg(feature = "devtools")]
 pub(crate) use busy::report_busy;
 
+pub(crate) use crate::shell::{Over, PaneMenu};
 pub(crate) use controls::Slider;
 pub(crate) use marks::plays_listed;
-pub(crate) use menus::{Over, PaneMenu};
 pub(crate) use recent::{Fan, RecentRow};
-
-pub(crate) use folder_colors::FolderMenu;
 
 #[cfg(test)]
 pub(crate) use clock::video_moved;
@@ -275,7 +273,7 @@ impl Rosier {
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
         this.shell.keep_password(crate::lock::read(this.saver.db_path()));
         this.check_lock_picture(cx);
-        if this.shell.password.is_some() {
+        if this.shell.has_password() {
             this.start_locked(cx);
         }
         this.load_library(folders, cx);
@@ -355,11 +353,11 @@ impl Rosier {
             self.viewer.let_go_of_strip();
         }
         self.let_go_with_the_window(window, cx);
-        if std::mem::take(&mut self.shell.keys_back) {
+        if self.shell.take_keys_back() {
             window.focus(self.window.focus(), cx);
         }
         self.stop_unwanted_tiles(cx);
-        if self.shell.locked.is_some() {
+        if self.shell.is_locked() {
             return self.name_window(window);
         }
         self.give_keys_back(window, cx);
@@ -494,7 +492,7 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self.title().filter(|_| !self.saver.private() && self.shell.locked.is_none()) {
+        let name = match self.title().filter(|_| !self.saver.private() && !self.shell.is_locked()) {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),
             None => app.to_string(),
@@ -597,7 +595,7 @@ impl Rosier {
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
         self.settle_keeping(window, cx);
         // What was written just closed with what it was for.
-        if std::mem::take(&mut self.shell.keys_back) {
+        if self.shell.take_keys_back() {
             window.focus(self.window.focus(), cx);
         }
     }
@@ -631,7 +629,7 @@ impl Render for Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
         self.before_drawn(window, cx);
-        if self.shell.locked.is_some() {
+        if self.shell.is_locked() {
             return self.render_locked(window, cx);
         }
         let browse = self.screen == Screen::Browse;
@@ -642,7 +640,7 @@ impl Render for Rosier {
             Screen::Split => self.render_split(window, cx),
         };
         self.after_body_drawn(cx);
-        let help = self.shell.show_help.then(|| self.render_help(f32::from(window.viewport_size().width), cx));
+        let help = self.shell.help_open().then(|| self.render_help(f32::from(window.viewport_size().width), cx));
         let settings = self.render_settings(window, cx);
         let confirm = self.render_confirm_remove(cx);
         let alert = self.save_alert();
@@ -726,14 +724,6 @@ impl crate::app::Viewer {
     /// How many panes the player shows: 1, 2 or 4.
     pub(crate) fn split(&self) -> usize {
         self.panes.len()
-    }
-}
-
-impl crate::app::Shell {
-    /// Whether a dialog covers the window: the shortcuts, the settings or
-    /// the question before a folder is taken out.
-    pub(crate) fn dialog_open(&self) -> bool {
-        self.show_help || self.settings_window.is_some() || self.confirm_remove.is_some()
     }
 }
 

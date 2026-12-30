@@ -1,10 +1,10 @@
 //! The small pictures of the boards, in the menu of the board and in the list that has the
 //! library's place (see `list`).
 
+use super::pictures::read;
 use super::{Arc, Context, Path, RenderImage, Rosier, Source, TINY, Tiny, boards, db, drop_images};
 use crate::board::{Item, around};
 use crate::jobs;
-use super::pictures::read;
 
 /// The items of board `id` as they are in the database.
 pub(crate) fn kept(db_path: &Path, id: i64) -> Option<Vec<Arc<Item>>> {

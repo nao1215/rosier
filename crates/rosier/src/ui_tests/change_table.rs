@@ -212,7 +212,7 @@ fn changes_under_a_picture_with_its_menu(cx: &mut TestAppContext) {
         play(h, 0, &dir.join("c.jpg"));
         h.update(|r, cx| {
             r.toggle_info(cx);
-            r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit));
+            r.shell.open_pane_menu(0, crate::app::PaneMenu::Fit);
         });
     });
 }

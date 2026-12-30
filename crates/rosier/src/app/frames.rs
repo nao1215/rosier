@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
+use super::PaneMenu;
 use super::controls::Slider;
 use super::marks::{only_looked_into, plays_listed};
-use super::menus::PaneMenu;
 use super::{Rosier, now_secs};
 use crate::render_images::{swap_image, to_render_image};
 use rosier_media::video::Msg;
@@ -63,7 +63,7 @@ impl Rosier {
             self.viewer.controls.slider.take_if(|held| *held == Slider::Volume(ix));
             self.viewer.controls.volume.take_if(|open| *open == ix);
             let of_video = [PaneMenu::More, PaneMenu::Speed, PaneMenu::Tracks];
-            self.shell.pane_menu.take_if(|(at, menu)| *at == ix && of_video.contains(menu));
+            self.shell.close_pane_menu_if(|at, menu| at == ix && of_video.contains(&menu));
         }
         match msg {
             Msg::Frame {
@@ -150,7 +150,7 @@ impl Rosier {
     pub(crate) fn resume_videos(&self) {
         for p in &self.viewer.panes {
             if let Some(v) = &p.video {
-                v.set_paused(p.paused || self.shell.locked.is_some());
+                v.set_paused(p.paused || self.shell.is_locked());
             }
         }
     }

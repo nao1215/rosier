@@ -122,7 +122,7 @@ impl Rosier {
             (self.viewer.crisping.is_some(), "sharp enlarging"),
             (self.viewer.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
-            (self.shell.settings_window.as_ref().is_some_and(|w| w.loading()), "settings"),
+            (self.shell.settings_loading(), "settings"),
         ];
         self.ingest.busy_with().into_iter().chain(rest).find_map(|(on, why)| on.then_some(why))
     }

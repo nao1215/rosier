@@ -11,7 +11,7 @@ const HOME: f32 = 160.0;
 impl Rosier {
     /// Opens the board's window, or brings it to the front (G).
     pub(crate) fn open_board(&mut self, cx: &mut Context<Self>) {
-        if self.shell.locked.is_some() || self.boards.opening {
+        if self.shell.is_locked() || self.boards.opening {
             return;
         }
         if let Some(window) = self.boards.window {
@@ -55,7 +55,7 @@ impl Rosier {
                     {
                         cx.defer(move |app| _ = window.update(app, |_, window, _| window.activate_window()));
                     }
-                    if this.shell.locked.is_some() {
+                    if this.shell.is_locked() {
                         this.hide_board(cx);
                     }
                     cx.notify();
@@ -69,7 +69,7 @@ impl Rosier {
     /// was last closed in a window of its own. That window comes back with a start of
     /// rosier and the end of the lock alone.
     pub(crate) fn bring_board(&mut self, cx: &mut Context<Self>) {
-        if self.boards.window.is_none() && !self.boards.opening && self.shell.locked.is_none() {
+        if self.boards.window.is_none() && !self.boards.opening && !self.shell.is_locked() {
             self.boards.apart = false;
         }
         self.open_board(cx);
@@ -77,10 +77,7 @@ impl Rosier {
 
     /// Whether the board is beside the library, also behind the lock.
     pub(crate) fn board_docked(&self) -> bool {
-        !self.boards.apart
-            && (self.boards.dock.is_some()
-                || self.boards.ends_open
-                || self.shell.locked.as_ref().is_some_and(|l| l.board))
+        !self.boards.apart && (self.boards.dock.is_some() || self.boards.ends_open || self.shell.board_is_behind_lock())
     }
 
     /// Shows the board, or puts it away where it is beside the library (G and the button
@@ -173,9 +170,7 @@ impl Rosier {
     }
 
     pub(crate) fn restore_docked_board(&mut self, cx: &mut Context<Self>) {
-        if let Some(locked) = &mut self.shell.locked {
-            locked.board = true;
-        } else {
+        if !self.shell.board_comes_back() {
             self.open_board(cx);
         }
     }
@@ -183,9 +178,7 @@ impl Rosier {
     /// Whether the window is open, or comes back with the end of the lock.
     pub(crate) fn board_shown(&self) -> bool {
         self.boards.apart
-            && (self.boards.window.is_some()
-                || self.boards.ends_open
-                || self.shell.locked.as_ref().is_some_and(|l| l.board))
+            && (self.boards.window.is_some() || self.boards.ends_open || self.shell.board_is_behind_lock())
     }
 
     /// The board's window, to close as rosier ends. It is open again at the next
@@ -210,9 +203,7 @@ impl Rosier {
         if self.board_open() {
             // Asked for before the library was read, it stays where it is.
             self.boards.apart = self.boards.window.is_some();
-        } else if let Some(locked) = &mut self.shell.locked {
-            locked.board = true;
-        } else {
+        } else if !self.shell.board_comes_back() {
             self.open_board(cx);
         }
     }
@@ -241,14 +232,10 @@ impl Rosier {
     pub(crate) fn hide_board(&mut self, cx: &mut Context<Self>) {
         if self.boards.dock.is_some() {
             self.close_dock(cx);
-            if let Some(locked) = &mut self.shell.locked {
-                locked.board = true;
-            }
+            self.shell.board_comes_back();
         }
         let Some(window) = self.boards.window.take() else { return };
-        if let Some(locked) = &mut self.shell.locked {
-            locked.board = true;
-        }
+        self.shell.board_comes_back();
         self.board_leaves_the_screen(cx);
         // It is black from the next frame on. Closed right away, it would hold up the
         // lock's own picture in the main window for as long as closing takes.
