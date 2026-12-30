@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use super::{Mark, Rosier, Screen};
+use super::{Order, Rosier, Screen};
 use crate::jobs;
 use crate::library::Scope;
 use crate::{db, desktop, i18n};
@@ -13,7 +13,7 @@ use crate::{db, desktop, i18n};
 impl Rosier {
     /// Whether the library holds the file at `path`, or the book it is a page of.
     pub(crate) fn held(&self, path: &std::path::Path) -> bool {
-        crate::library::held_by(&self.lib.sources, &self.lib.excluded, path)
+        crate::library::held_by(self.lib.sources(), self.lib.excluded(), path)
     }
 
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
@@ -44,7 +44,7 @@ impl Rosier {
     pub(crate) fn forget_private_sources(&mut self) {
         let any = !self.ingest.private_files.added().is_empty() || !self.browser.tagging.private.is_empty();
         if any && self.ingest.private_files.forget() {
-            self.save(Mark::ForgetPrivate(
+            self.saver.order(Order::ForgetPrivate(
                 self.ingest.private_files.added().to_vec(),
                 self.browser.tagging.private.clone(),
             ));
@@ -103,12 +103,12 @@ impl Rosier {
 
     /// Forgets a source folder (the files on disk are untouched).
     pub(crate) fn remove_source(&mut self, id: i64, cx: &mut Context<Self>) {
-        if let Some(src) = self.lib.sources.iter().find(|s| s.id == id)
+        if let Some(src) = self.lib.source(id)
             && matches!(&self.browser.scope, Scope::Folder(p) if p.starts_with(&src.path))
         {
             self.browser.list(Scope::All);
         }
-        let dir = self.lib.sources.iter().find(|s| s.id == id).map(|s| s.path.clone());
+        let dir = self.lib.source(id).map(|s| s.path.clone());
         let dir_asked = dir.clone();
         let gone = move |this: &mut Self, files: Vec<rosier_media::media::Entry>| {
             let ids: HashSet<i64> = files.iter().map(|e| e.id).collect();

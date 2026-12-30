@@ -290,10 +290,10 @@ impl Rosier {
             cx.notify();
         }
         let by_itself = |this: &Self, i: EntryIx| {
-            this.screen == Screen::Browse && this.lib.entries.get(i).is_some_and(|e| this.moves_by_itself(e.kind))
+            this.screen == Screen::Browse && this.lib.entries().get(i).is_some_and(|e| this.moves_by_itself(e.kind))
         };
         let i = i.filter(|&i| {
-            let kind = self.lib.entries.get(i).map(|e| e.kind);
+            let kind = self.lib.entries().get(i).map(|e| e.kind);
             kind.is_some_and(|kind| self.tile_motion(kind) != TileMotion::Never)
                 && !(by_itself(self, i) && self.browser.moving_tiles.still.contains(&i))
         });
@@ -309,7 +309,7 @@ impl Rosier {
             return;
         }
         let seq = self.browser.pointed.seq;
-        let path = self.lib.entries[i].path.clone();
+        let path = self.lib.entries()[i].path.clone();
         jobs::later(cx, TILE_PLAY_DELAY, move |this, cx| {
             if this.browser.pointed.seq == seq
                 && (this.screen == Screen::Browse || this.recent_flips(i))
@@ -378,7 +378,7 @@ impl Rosier {
             self.browser.moving_tiles.still.clear();
         }
         let wanted = |this: &Self, p: &TilePlay| {
-            on && this.lib.entries.get(p.entry).is_some_and(|e| this.moves_by_itself(e.kind))
+            on && this.lib.entries().get(p.entry).is_some_and(|e| this.moves_by_itself(e.kind))
         };
         self.keep_tiles(wanted, cx);
     }
@@ -476,13 +476,13 @@ impl Rosier {
     fn turn_tiles_of(&mut self, kind: Kind, shown: &[EntryIx], beside: bool, cx: &mut Context<Self>) -> bool {
         let tiles = &self.browser.moving_tiles;
         let (now, pointed) = (self.window.ticks, tiles.pointed);
-        let of_kind = |i: EntryIx| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
+        let of_kind = |i: EntryIx| self.lib.entries().get(i).is_some_and(|e| e.kind == kind);
         let room = if self.settings.save_memory { tiles.room.small() } else { tiles.room };
         let room = if kind == Kind::Book { room.books } else { room.pixels };
         let takes = |i: EntryIx| {
             tiles.takes.get(&i).copied().unwrap_or_else(|| match kind {
                 Kind::Book => 1,
-                _ => turns::pixels_until_known(self.lib.entries[i].size, self.lib.duration(i)),
+                _ => turns::pixels_until_known(self.lib.entries()[i].size, self.lib.duration(i)),
             })
         };
         // Thumbnails still being made come first.
@@ -554,7 +554,7 @@ impl Rosier {
 
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.browser.play_of(id).map(|p| p.entry) else { return };
-        if self.lib.entries[entry].kind == Kind::Book {
+        if self.lib.entries()[entry].kind == Kind::Book {
             self.start_tile_flip(id, cx);
         } else {
             self.start_tile_play(id, cx);
@@ -603,7 +603,7 @@ impl Rosier {
             return;
         };
         let size = if soft { made_at } else { self.tile_pixels(i) };
-        let path = self.lib.entries[i].path.clone();
+        let path = self.lib.entries()[i].path.clone();
         jobs::steps(cx, async move |this, cx| {
             // libmpv takes a while to start, which held up the window.
             let started = cx.background_executor().spawn(async move { Video::start_silent(&path, size, soft) }).await;
@@ -642,7 +642,7 @@ impl Rosier {
         let Some((i, size, soft)) = self.browser.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
             return;
         };
-        let book = self.lib.entries[i].clone();
+        let book = self.lib.entries()[i].clone();
         // The book under the pointer waits for no other.
         let alone = self.browser.pointed.play.as_ref().is_some_and(|p| p.id == id);
         let reads = (!alone).then(|| self.browser.moving_tiles.reads.clone());

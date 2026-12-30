@@ -41,7 +41,7 @@ impl Rosier {
         match &p.book {
             Some(_) => Some(p.place()),
             None => {
-                let first = self.lib.entries.get(*p.items.get(p.pos)?)?;
+                let first = self.lib.entries().get(*p.items.get(p.pos)?)?;
                 (first.kind == Kind::Image).then_some(p.place())
             }
         }
@@ -51,8 +51,8 @@ impl Rosier {
     pub(super) fn strip_entry(&self, ix: usize, k: usize) -> Option<Entry> {
         let p = &self.viewer.panes[ix];
         match &p.book {
-            Some(b) => Some(rosier_media::book::page_entry(&self.lib.entries[b.entry], b.pages().get(k)?)),
-            None => self.lib.entries.get(*p.items.get(k)?).cloned(),
+            Some(b) => Some(rosier_media::book::page_entry(&self.lib.entries()[b.entry], b.pages().get(k)?)),
+            None => self.lib.entries().get(*p.items.get(k)?).cloned(),
         }
     }
 
@@ -206,7 +206,7 @@ impl Rosier {
 
     /// Whether item `k` of pane `ix` is a picture.
     fn is_picture(&self, ix: usize, k: usize) -> bool {
-        let item = self.viewer.panes[ix].items.get(k).and_then(|&i| self.lib.entries.get(i));
+        let item = self.viewer.panes[ix].items.get(k).and_then(|&i| self.lib.entries().get(i));
         item.is_some_and(|e| e.kind == Kind::Image)
     }
 

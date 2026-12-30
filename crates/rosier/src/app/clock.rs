@@ -37,7 +37,7 @@ impl Rosier {
             .panes
             .iter()
             .filter_map(|p| p.book.as_ref())
-            .filter_map(|b| self.lib.entries.get(b.entry))
+            .filter_map(|b| self.lib.entries().get(b.entry))
             .map(|e| e.path.clone())
             .collect()
     }

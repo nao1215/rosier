@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{About, Mark, Rosier, Screen, now_secs};
+use super::{Order, Rosier, Screen, now_secs};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::Scope;
+use crate::library::{Marked, Scope};
 use crate::pane::PaneSource;
 use crate::render_images::drop_images;
 use crate::{db, i18n};
@@ -23,7 +23,7 @@ const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// When the file was written over (a new export under its name), the old one
 /// plays on and its place is not the new file's.
 pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
-    match (&p.video_of, lib.entries.get(i)) {
+    match (&p.video_of, lib.entries().get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
         _ => true,
     }
@@ -78,7 +78,7 @@ pub(super) fn note_place(
     if only_looked_into(lib, p, i) {
         return None;
     }
-    if !p.noted.is_at(pos, finished) || still_dropped(dropped, lib.entries.get(i).map(|e| e.id), pos, 1.0) {
+    if !p.noted.is_at(pos, finished) || still_dropped(dropped, lib.entries().get(i).map(|e| e.id), pos, 1.0) {
         return None;
     }
     lib.record(i, pos, dur, finished, now)
@@ -125,26 +125,22 @@ impl Rosier {
             return false;
         }
         let saved = std::mem::take(&mut self.saver.unsaved.watch);
-        // Files begun or finished move between the lists the sidebar counts.
-        if !saved.is_empty() {
-            self.browser.count_narrowed_again();
-        }
         // Not finished loses the files seen to their end, and the places in
         // the others change nothing in it.
         let listed = match self.browser.scope {
             Scope::Continue => true,
             Scope::Unfinished => {
-                let id = |&i: &EntryIx| self.lib.entries.get(i).map(|e| e.id);
+                let id = |&i: &EntryIx| self.lib.entries().get(i).map(|e| e.id);
                 saved.iter().any(|(k, w)| w.finished && self.browser.shown.iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
         for (id, w) in saved {
-            self.save(Mark::Watch(id, w));
+            self.marked(self.lib.place_to_save(id, w));
         }
         for id in std::mem::take(&mut self.saver.unsaved.heat) {
-            if let Some(bins) = self.lib.heat.get(&id) {
-                self.save(Mark::Heat(id, bins.clone()));
+            if let Some(heat) = self.lib.heat_to_save(id) {
+                self.marked(heat);
             }
         }
         if listed {
@@ -213,7 +209,7 @@ impl Rosier {
             // not read yet though it is the page shown.
             let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
             let (page, n, half) = (p.orig_page(page), p.orig_count(), p.book_at());
-            if still_dropped(&mut self.saver.unsaved.dropped, self.lib.entries.get(b).map(|e| e.id), half, 0.5) {
+            if still_dropped(&mut self.saver.unsaved.dropped, self.lib.entries().get(b).map(|e| e.id), half, 0.5) {
                 continue;
             }
             let seen = self.viewer.panes[ix].stays_at_end(read);
@@ -255,12 +251,12 @@ impl Rosier {
     pub(crate) fn set_ratings(&mut self, files: &[EntryIx], stars: u8, cx: &mut Context<Self>) {
         let mut rated = false;
         for &i in files {
-            let Some((id, stars)) = self.lib.set_rating(i, stars) else { continue };
+            let Some(marked) = self.lib.set_rating(i, stars) else { continue };
             rated = true;
-            self.save(Mark::Rating(id, stars));
+            self.marked(marked);
             for raw in self.raws_with(i) {
-                if let Some((raw, stars)) = self.lib.set_rating(raw, stars) {
-                    self.save(Mark::Rating(raw, stars));
+                if let Some(marked) = self.lib.set_rating(raw, stars) {
+                    self.marked(marked);
                 }
             }
         }
@@ -270,7 +266,6 @@ impl Rosier {
         if self.browser.scope == Scope::Rated {
             self.recompute_keeping_place();
         }
-        self.browser.count_narrowed_again();
         cx.notify();
     }
 
@@ -304,10 +299,8 @@ impl Rosier {
 
     /// Keeps `ab` as the loop of the video at entry `i`, or that it has none.
     pub(crate) fn give_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) {
-        if let Some(id) = self.lib.set_loop(i, ab) {
-            self.save(Mark::Loop(id, ab));
-            // It is a scene.
-            self.browser.count_narrowed_again();
+        if let Some(marked) = self.lib.set_loop(i, ab) {
+            self.marked(marked);
         }
     }
 
@@ -330,8 +323,8 @@ impl Rosier {
     /// change of mind ends with the last one saved. A save that fails says so
     /// in the status bar instead of going unnoticed, and is tried again while the
     /// database is only out of reach (see `Writer`).
-    pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<super::Given> {
-        let (tx, rx) = async_channel::unbounded::<super::Given>();
+    pub(super) fn start_marks(db_path: PathBuf, cx: &mut Context<Self>) -> async_channel::Sender<Order> {
+        let (tx, rx) = async_channel::unbounded::<Order>();
         let (err_tx, err_rx) = async_channel::unbounded::<String>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let timer = cx.background_executor().clone();
@@ -343,7 +336,7 @@ impl Rosier {
                 let mut writer = super::writer::Writer::new(db_path);
                 let mut asked = false;
                 while let Ok(given) = rx.recv().await {
-                    let by_itself = matches!(given.0, Mark::Again);
+                    let by_itself = matches!(given, Order::Again);
                     asked &= !by_itself;
                     writer.give(given);
                     for wrong in writer.save() {
@@ -362,7 +355,7 @@ impl Rosier {
                             .spawn(async move {
                                 wait.await;
                                 if let Some(tx) = again.upgrade() {
-                                    let _ = tx.try_send((Mark::Again, None));
+                                    let _ = tx.try_send(Order::Again);
                                 }
                             })
                             .detach();
@@ -405,32 +398,17 @@ impl Rosier {
         self.flash_note(note, cx);
     }
 
-    /// Saves `mark`, unless it is about a file or folder only looked at
-    /// (opened from outside the library), which leaves nothing behind.
-    pub(crate) fn save(&self, mark: Mark) {
-        // A file in a library folder may be only looked at too, as in a hidden
-        // folder there.
-        let held = |p: &std::path::Path| {
-            let visited = self.lib.find(p).is_some_and(|i| !crate::library::kept(self.lib.entries[i].id));
-            !visited && self.lib.sources.iter().any(|s| p.starts_with(&s.path))
-        };
-        let keep = match mark.about() {
-            About::File(id) | About::Content(id) => crate::library::kept(id),
-            About::Path(p) => held(p),
-            About::Nothing => true,
-        };
-        if keep {
-            let file = mark.id().and_then(|id| self.lib.find_id(id)).and_then(|i| self.lib.entries.get(i));
-            let file = file.map(|e| (e.path.clone(), e.version()));
-            let _ = self.saver.marks.try_send((mark, file));
-        }
+    /// Sends a change of the library on, to be saved and to the parts that list what it is about.
+    pub(crate) fn marked(&mut self, marked: Marked) {
+        self.browser.marked(&marked);
+        self.boards.marked(&marked);
+        self.saver.save(marked);
     }
 
-    /// Tells once all given to be saved until now is.
-    pub(crate) fn saved(&self) -> async_channel::Receiver<()> {
-        let (tell, told) = async_channel::bounded(1);
-        self.save(Mark::Saved(tell));
-        told
+    /// Makes `mark` without the library having it, as if another rosier had.
+    #[cfg(test)]
+    pub(crate) fn save(&mut self, mark: crate::library::Mark) {
+        self.marked(self.lib.as_marked(mark));
     }
 
     pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
@@ -439,33 +417,28 @@ impl Rosier {
 
     /// Makes all of `files` favorites, or takes them out.
     pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Self>) {
-        let mut changed = Vec::new();
+        let (mut changed, mut joining) = (false, Vec::new());
         for &i in files {
-            if self.lib.is_favorite(i) == on {
-                continue;
+            let Some(marked) = self.lib.set_favorite(i, on) else { continue };
+            // Not a file only looked at, nor a hidden one, which the favorites leave out.
+            if on && marked.lasts() && !self.lib.is_hidden(i) {
+                joining.push(i);
             }
-            let Some((id, _)) = self.lib.toggle_favorite(i) else { continue };
-            changed.push((i, id));
+            changed = true;
             // Saved in the order they were added, which is the list's own.
-            self.save(Mark::Favorite(id, on));
+            self.marked(marked);
             for raw in self.raws_with(i) {
-                if self.lib.is_favorite(raw) != on
-                    && let Some((raw, on)) = self.lib.toggle_favorite(raw)
-                {
-                    self.save(Mark::Favorite(raw, on));
+                if let Some(marked) = self.lib.set_favorite(raw, on) {
+                    self.marked(marked);
                 }
             }
         }
-        if changed.is_empty() {
+        if !changed {
             return;
         }
         if self.browser.scope == Scope::Favorites {
             self.recompute_keeping_place();
         }
-        self.browser.count_narrowed_again();
-        // Not a file only looked at, nor a hidden one, which the favorites leave out.
-        let joins = |(i, id): &(EntryIx, i64)| on && crate::library::kept(*id) && !self.lib.is_hidden(*i);
-        let joining: Vec<EntryIx> = changed.iter().filter(|c| joins(c)).map(|(i, _)| *i).collect();
         for &i in &joining {
             for aside in self.viewer.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
@@ -525,23 +498,22 @@ impl Rosier {
     /// Hides tile `i` from the library, or shows it again. The tile stays
     /// where it is until the grid changes list.
     pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
-        self.boards.library += 1;
-        self.save(Mark::Hidden(id, on));
+        let Some(marked) = self.lib.toggle_hidden(i) else { return };
         // A pane it was asked for in while hidden has it as any other now.
-        let path = self.lib.path(i).filter(|_| crate::library::kept(id));
+        let path = self.lib.path(i).filter(|_| marked.lasts());
         let panes = self.viewer.panes.iter_mut().chain(self.viewer.set_aside.values_mut().map(|a| &mut a.pane));
         for p in panes.filter(|p| path.is_some() && p.asked.as_deref() == path) {
             p.no_longer_asked();
         }
+        self.marked(marked);
+        let on = self.lib.is_hidden(i);
         for raw in self.raws_with(i) {
             if self.lib.is_hidden(raw) != on
-                && let Some((raw, on)) = self.lib.toggle_hidden(raw)
+                && let Some(marked) = self.lib.toggle_hidden(raw)
             {
-                self.save(Mark::Hidden(raw, on));
+                self.marked(marked);
             }
         }
-        self.browser.count_narrowed_again();
         cx.notify();
     }
 
@@ -562,10 +534,9 @@ impl Rosier {
     /// Shows entry `i` again if it is hidden, and nothing with it.
     pub(super) fn show_again(&mut self, i: EntryIx) {
         if self.lib.is_hidden(i)
-            && let Some((id, on)) = self.lib.toggle_hidden(i)
+            && let Some(marked) = self.lib.toggle_hidden(i)
         {
-            self.boards.library += 1;
-            self.save(Mark::Hidden(id, on));
+            self.marked(marked);
         }
     }
 
@@ -574,7 +545,6 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, mut w)) = self.lib.forget_place(i) else { return };
         w.finished = self.saver.unsaved.watch.remove(&id).is_some_and(|w| w.finished);
-        self.browser.count_narrowed_again();
         // Where the panes holding it stand, so none of those places is noted again.
         for p in self.viewer.panes.iter_mut().filter(|p| p.current() == Some(i)) {
             p.noted.quiet(p.video.as_ref().map(|v| v.status().0));
@@ -586,7 +556,7 @@ impl Rosier {
         for aside in self.viewer.set_aside.values_mut() {
             aside.dropped(i);
         }
-        self.save(Mark::Watch(id, w));
+        self.marked(self.lib.place_to_save(id, w));
         if self.browser.scope == Scope::Continue {
             self.reshow();
         }
@@ -597,10 +567,13 @@ impl Rosier {
     /// that show it do not put it back until another part of it is seen
     /// there, or it is opened again.
     pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        let Some((id, w)) = self.lib.unfinish(i) else { return };
+        let Some((unfinished, w)) = self.lib.unfinish(i) else { return };
+        let id = self.lib.entries()[i].id;
         // Only a place not saved yet. Another rosier may have saved a later one.
-        let place = self.saver.unsaved.watch.remove(&id).map(|_| Mark::Watch(id, w));
-        self.browser.count_narrowed_again();
+        if self.saver.unsaved.watch.remove(&id).is_some() {
+            self.marked(self.lib.place_to_save(id, w));
+        }
+        self.marked(unfinished);
         for p in self
             .viewer
             .panes
@@ -609,7 +582,6 @@ impl Rosier {
         {
             p.end_was_seen();
         }
-        place.into_iter().chain([Mark::Unfinished(id)]).for_each(|mark| self.save(mark));
         if self.browser.scope == Scope::Unfinished {
             self.reshow();
         }
@@ -626,7 +598,7 @@ impl Rosier {
         let db_path = self.saver.db_path.clone();
         // After the marks made before it. Saved later, one would be back for a
         // folder that was taken out.
-        let saved = self.saved();
+        let saved = self.saver.saved();
         let change = async move {
             let _ = saved.recv().await;
             change(&db::open(&db_path)?)

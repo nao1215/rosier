@@ -304,7 +304,7 @@ fn stars_do_not_move_a_favorite() {
     let items: Vec<Entry> = (1..=5).map(|n| entry(n, &format!("/a/{n}.jpg"), Kind::Image, 1, 1)).collect();
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![1, 2, 3], vec![]);
-    lib.set_rating(nr(0), 5);
+    let _ = lib.set_rating(nr(0), 5);
     lib.toggle_favorite(nr(4));
     lib.toggle_favorite(nr(3));
     lib.toggle_favorite(nr(1));
@@ -372,7 +372,7 @@ fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
     // Read before the changes below, with the third book's pages counted.
     let counted = Watch { duration: Some(8.0), ..Default::default() };
     let read = Snapshot { watch: HashMap::from([(1, done), (3, counted)]), ..snapshot(&sources, items()) };
-    lib.unfinish(nr(0)).unwrap();
+    let _ = lib.unfinish(nr(0)).unwrap();
     lib.record_page(nr(1), 19, 20, true, true, 2).unwrap();
     lib.apply(read);
     assert!(!lib.is_finished(nr(0)), "the mark taken off");
@@ -396,8 +396,8 @@ fn a_change_outlasts_every_read_taken_before_it() {
     lib.apply(read());
     lib.read_started();
     assert!(lib.read_started(), "it waits for what was changed before the first");
-    lib.unfinish(nr(0)).unwrap();
-    lib.set_rating(nr(0), 0);
+    let _ = lib.unfinish(nr(0)).unwrap();
+    let _ = lib.set_rating(nr(0), 0);
     for which in ["first", "second"] {
         lib.apply(read());
         assert!(!lib.is_finished(nr(0)), "{which}");
@@ -450,10 +450,10 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         bookmarks: HashMap::new(),
         turns: HashMap::new(),
     };
-    lib.set_rating(nr(0), 5);
+    let _ = lib.set_rating(nr(0), 5);
     lib.toggle_favorite(nr(0));
-    lib.toggle_hidden(nr(0));
-    lib.set_rating(nr(1), 0);
+    let _ = lib.toggle_hidden(nr(0));
+    let _ = lib.set_rating(nr(1), 0);
     lib.apply(snapshot);
     assert_eq!(lib.ratings.get(&1), Some(&5));
     assert!(lib.favorites.contains(&1) && lib.hidden.contains(&1));
@@ -511,7 +511,7 @@ fn a_folder_looked_at_goes_in_path_order_and_stays_out_of_the_library_lists() {
     let folder = lib.shown(&Scope::Folder("/b".into()), Subfolders::Included, KindFilter::All, SortBy::Name, None);
     assert_eq!(folder.len(), 3, "the folder looked at goes through its files");
     let b = lib.find(Path::new("/b/2.jpg")).unwrap();
-    lib.set_rating(b, 5);
+    let _ = lib.set_rating(b, 5);
     assert!(lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::All, SortBy::Name, None).is_empty());
     // The same file in the library and in the folder looked at (a folder
     // added after it was opened) is the library's.
@@ -649,11 +649,11 @@ fn a_video_watched_to_its_end_leaves_the_unfinished() {
     assert!(lib.is_finished(clip) && !w.finished, "not finished now");
     assert_eq!((list(&lib, KindFilter::All), ids(&lib, &lib.continue_entries())), (vec![3], vec![5]));
     // Hidden, a finished file is not taken off the count twice.
-    lib.toggle_hidden(clip);
+    let _ = lib.toggle_hidden(clip);
     assert_eq!(lib.list_counts(KindFilter::All).unfinished, 1);
-    lib.toggle_hidden(clip);
+    let _ = lib.toggle_hidden(clip);
     assert_eq!(lib.list_counts(KindFilter::All).unfinished, 1);
-    lib.unfinish(clip).unwrap();
+    let _ = lib.unfinish(clip).unwrap();
     assert_eq!(list(&lib, KindFilter::All), vec![3, 5]);
     // Finished from its start on, as a clip shorter than the margin is.
     assert!(lib.record(nr(3), 2.0, 2.0, true, 5).is_some());
@@ -673,15 +673,16 @@ fn a_book_read_to_its_end_is_marked_until_the_mark_is_taken_off() {
     let (one, two) = (0, 1);
     lib.record_page(nr(one), 7, 20, false, false, 1).unwrap();
     assert!(!lib.is_finished(nr(one)), "part way");
-    assert_eq!(lib.unfinish(nr(one)), None);
+    assert!(lib.unfinish(nr(one)).is_none());
     let (_, w) = lib.record_page(nr(one), 19, 20, true, true, 2).unwrap();
     assert!(w.finished && lib.is_finished(nr(one)) && !lib.is_finished(nr(two)));
     assert_eq!(lib.record_page(nr(one), 19, 20, true, true, 3), None, "the last page again: nothing new to save");
     let (_, w) = lib.record_page(nr(one), 4, 20, false, false, 4).unwrap();
     assert!(lib.is_finished(nr(one)) && !w.finished, "read again, not to its end");
     assert_eq!(lib.progress(nr(one)), Some(0.2));
-    let (id, w) = lib.unfinish(nr(one)).unwrap();
-    assert_eq!((id, w.finished, w.position), (6, false, 4.0), "the place stays");
+    let (marked, w) = lib.unfinish(nr(one)).unwrap();
+    assert!(matches!(marked.mark(), Mark::Unfinished(6)));
+    assert_eq!((w.finished, w.position), (false, 4.0), "the place stays");
     assert!(!lib.is_finished(nr(one)));
     // Two pages side by side are the first view and the last.
     let (_, w) = lib.record_page(nr(two), 0, 2, true, true, 5).unwrap();
@@ -922,9 +923,9 @@ fn each_sort_runs_both_ways() {
     assert_eq!(photos(asc), vec![1, 2, 4]);
     let (a, b) = (lib.find(Path::new("/p/a.jpg")).unwrap(), lib.find(Path::new("/p/trip/b.jpg")).unwrap());
     let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
-    lib.set_rating(a, 3);
-    lib.set_rating(b, 5);
-    lib.set_rating(clip, 3);
+    let _ = lib.set_rating(a, 3);
+    let _ = lib.set_rating(b, 5);
+    let _ = lib.set_rating(clip, 3);
     assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, desc), vec![2, 1, 5], "the most stars first");
     assert_eq!(shown(&lib, &Scope::Rated, SortBy::Name, asc), vec![1, 5, 2], "equal stars in path order");
 }
@@ -958,10 +959,10 @@ fn rated_lists_three_stars_and_up_with_the_most_first() {
     let at = |lib: &Library, p: &str| lib.find(Path::new(p)).unwrap();
     let (a, b, d, clip) =
         (at(&lib, "/p/a.jpg"), at(&lib, "/p/trip/b.jpg"), at(&lib, "/p/trip/day2/d.jpg"), at(&lib, "/v/clip.mkv"));
-    assert_eq!(lib.set_rating(a, 3), Some((1, 3)));
-    lib.set_rating(b, 5);
-    lib.set_rating(d, 2);
-    lib.set_rating(clip, 9);
+    assert!(matches!(lib.set_rating(a, 3).unwrap().mark(), Mark::Rating(1, 3)));
+    let _ = lib.set_rating(b, 5);
+    let _ = lib.set_rating(d, 2);
+    let _ = lib.set_rating(clip, 9);
     assert_eq!((lib.rating(a), lib.rating(d), lib.rating(clip)), (3, 2, 5), "capped at 5");
     let rated = lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::All, SortBy::Name, None);
     assert_eq!(ids(&lib, &rated), vec![2, 5, 1], "2 stars are left out; 5 before 3, path order within");
@@ -969,10 +970,10 @@ fn rated_lists_three_stars_and_up_with_the_most_first() {
         ids(&lib, &lib.shown(&Scope::Rated, Subfolders::Included, KindFilter::Photos, SortBy::Name, None)),
         vec![2, 1]
     );
-    assert_eq!(lib.set_rating(b, 0), Some((2, 0)));
+    assert!(matches!(lib.set_rating(b, 0).unwrap().mark(), Mark::Rating(2, 0)));
     assert_eq!(lib.rating(b), 0);
     assert_eq!(ids(&lib, &lib.rated_entries()), vec![1, 5]);
-    assert_eq!(lib.set_rating(nr(99), 3), None);
+    assert!(lib.set_rating(nr(99), 3).is_none());
 }
 
 #[test]
@@ -982,9 +983,9 @@ fn list_counts_match_the_lists() {
     let (a, b, clip) = (at(&lib, "/p/a.jpg"), at(&lib, "/p/trip/b.jpg"), at(&lib, "/v/clip.mkv"));
     lib.toggle_favorite(a);
     lib.toggle_favorite(clip);
-    lib.set_rating(b, 4);
-    lib.set_rating(clip, 3);
-    lib.toggle_hidden(b);
+    let _ = lib.set_rating(b, 4);
+    let _ = lib.set_rating(clip, 3);
+    let _ = lib.toggle_hidden(b);
     // The lists are those opened after it was hidden.
     lib.lingering.clear();
     for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books] {
@@ -1029,12 +1030,12 @@ fn favorites_toggle_and_ignore_files_no_longer_indexed() {
     let mut lib = sample();
     let a = lib.find(Path::new("/p/a.jpg")).unwrap();
     assert!(!lib.is_favorite(a));
-    assert_eq!(lib.toggle_favorite(a), Some((1, true)));
+    assert!(matches!(lib.toggle_favorite(a).unwrap().mark(), Mark::Favorite(1, true)));
     assert!(lib.is_favorite(a));
     assert_eq!(lib.favorites, vec![5, 2, 1]);
-    assert_eq!(lib.toggle_favorite(a), Some((1, false)));
+    assert!(matches!(lib.toggle_favorite(a).unwrap().mark(), Mark::Favorite(1, false)));
     assert_eq!(lib.favorites, vec![5, 2]);
-    assert_eq!(lib.toggle_favorite(nr(99)), None);
+    assert!(lib.toggle_favorite(nr(99)).is_none());
     // id 5 leaves the index: it stays saved but is not shown.
     let kept: Vec<Entry> = lib.entries.iter().filter(|e| e.id != 5).cloned().collect();
     lib.set_index(Index::build(&lib.sources, kept));
@@ -1186,10 +1187,10 @@ fn hiding_a_file_takes_it_off_every_folder_above_it() {
     let d = lib.find(Path::new("/p/trip/day2/d.jpg")).unwrap();
     let alls = |lib: &Library| lib.side_folders[0].iter().map(|f| f.count.all).collect::<Vec<_>>();
     assert_eq!(alls(&lib), vec![3, 1]);
-    lib.toggle_hidden(d);
+    let _ = lib.toggle_hidden(d);
     assert_eq!(alls(&lib), vec![2, 0]);
     assert_eq!(lib.source_counts[0].all, 3);
-    lib.toggle_hidden(d);
+    let _ = lib.toggle_hidden(d);
     assert_eq!(alls(&lib), vec![3, 1]);
 }
 

@@ -147,7 +147,7 @@ fn the_filmstrip_keeps_only_its_own_thumbnails_on_screen(cx: &mut TestAppContext
         picture(&src.join(format!("long/p_{i:02}.jpg")), 32, 24, i.wrapping_mul(4));
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    h.wait_for(|r| (r.lib.entries.len() >= 60).then_some(()));
+    h.wait_for(|r| (r.lib.entries().len() >= 60).then_some(()));
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let n = h.read(|r| r.viewer.panes[0].items.len());

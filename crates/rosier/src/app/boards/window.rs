@@ -22,7 +22,7 @@ impl Rosier {
         }
         // On the first screen there is nothing to put on one, unless it was open
         // before.
-        let no_library = self.lib.sources.is_empty() && self.screen == Screen::Onboarding;
+        let no_library = self.lib.sources().is_empty() && self.screen == Screen::Onboarding;
         if no_library && self.boards.place.is_none() {
             return;
         }

@@ -157,7 +157,7 @@ impl Rosier {
             // After Enter or Down the first match takes the selection, so
             // the arrows and Enter go on from there.
             SearchEvent::Confirm => {
-                let chosen = self.browser.keeping.cursor.and_then(|k| self.lib.searches.all().get(k));
+                let chosen = self.browser.keeping.cursor.and_then(|k| self.lib.searches().get(k));
                 let chosen = chosen.filter(|_| self.browser.keeping.open).map(|s| s.name.clone());
                 self.browser.keeping.close();
                 if let Some(name) = chosen {
@@ -209,7 +209,7 @@ impl Rosier {
                 self.saver.public_scope = None;
             }
             // Files hidden or shown again on the last list leave it now.
-            self.lib.lingering.clear();
+            self.lib.settle_hidden();
             self.recompute_shown();
             // The month was the last list's.
             self.browser.month_shown = (None, None);
@@ -223,8 +223,8 @@ impl Rosier {
     /// Opens the sidebar folders between `dir` and its source, so `dir` is
     /// listed.
     pub(super) fn reveal_folder(&mut self, dir: &Path) {
-        let Some(si) = crate::db::source_of(&self.lib.sources, dir) else { return };
-        self.browser.sidebar.reveal(dir, &self.lib.sources[si].path);
+        let Some(si) = self.lib.source_of(dir) else { return };
+        self.browser.sidebar.reveal(dir, &self.lib.sources()[si].path);
     }
 
     /// Lists the files again after the kind or orientation filter changed.
@@ -289,7 +289,7 @@ impl Rosier {
         self.browser.rows = if self.browser.justified {
             let lib = &self.lib;
             grid::justify(
-                lib.entries.len(),
+                lib.entries().len(),
                 &self.browser.shown,
                 |i| lib.shape(i),
                 self.browser.grid_w,
@@ -297,7 +297,7 @@ impl Rosier {
                 theme::TILE_GAP,
             )
         } else {
-            grid::build(self.lib.entries.len(), &self.browser.shown, self.browser.cols, h)
+            grid::build(self.lib.entries().len(), &self.browser.shown, self.browser.cols, h)
         };
         self.browser.packing.of = key;
         self.browser.packing.dirty = false;
@@ -360,8 +360,8 @@ impl Rosier {
         // runner a tile written over stayed empty while rosier said it was
         // idle.
         log::info!("thumbnails: asking for {:?}", ask.iter().flat_map(|a| &a.tiles).collect::<Vec<_>>());
-        let mut jobs = self.pictures.strip_thumbs.jobs(&ask[0], &self.lib.entries);
-        jobs.extend(self.pictures.thumbs.jobs(&ask[1], &self.lib.entries));
+        let mut jobs = self.pictures.strip_thumbs.jobs(&ask[0], self.lib.entries());
+        jobs.extend(self.pictures.thumbs.jobs(&ask[1], self.lib.entries()));
         for job in &mut jobs {
             job.keep &= !self.in_private_source(&job.entry.path);
         }

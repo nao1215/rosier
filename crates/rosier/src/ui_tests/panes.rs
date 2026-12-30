@@ -7,7 +7,7 @@ use super::*;
 #[gpui::test]
 fn a_pane_opened_from_the_library_follows_its_list_when_files_change(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let first = h.read(|r| r.lib.find(&root.join("trip/img_2.jpg")).unwrap());
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
@@ -70,7 +70,7 @@ fn sharpening_an_empty_pane_leaves_it_settled(cx: &mut TestAppContext) {
 #[gpui::test]
 fn one_pane_keeps_the_focused_one(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (a, b) = h.read(|r| {
         (r.lib.find(&src.join("trip/img_1.jpg")).unwrap(), r.lib.find(&src.join("pngs/shot_1.png")).unwrap())
     });
@@ -467,7 +467,7 @@ fn a_step_in_sync_keeps_the_zoom_in_sync(cx: &mut TestAppContext) {
 #[gpui::test]
 fn synced_panes_zoom_and_pan_together(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let (a, b) = h
         .read(|r| (r.lib.find(&src.join("trip/img_1.jpg")).unwrap(), r.lib.find(&src.join("trip/img_2.jpg")).unwrap()));
     h.keys("2");

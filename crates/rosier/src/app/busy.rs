@@ -103,7 +103,7 @@ impl Rosier {
         // depending on the moment. It flips once the pointer has moved.
         let flip_pending = self.browser.pointed.tile.filter(|_| self.browser.pointed.moved).is_some_and(|i| {
             (self.screen == Screen::Browse || self.recent_flips(i)) && {
-                self.lib.entries.get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
+                self.lib.entries().get(i).is_some_and(|e| e.kind == Kind::Book) && self.tile_frame(i).is_none()
             }
         });
         [

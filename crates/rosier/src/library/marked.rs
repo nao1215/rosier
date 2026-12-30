@@ -1,0 +1,149 @@
+//! What the user changed in the library, on its way to be saved and to the parts that list it.
+
+use std::path::{Path, PathBuf};
+
+use super::index::kept;
+use super::{BookShift, Library};
+use crate::db::Watch;
+use rosier_media::media::Version;
+
+/// A change of what is kept about a file, a folder or the lists.
+#[derive(Clone, Debug)]
+pub enum Mark {
+    Rating(i64, u8),
+    Favorite(i64, bool),
+    Hidden(i64, bool),
+    Tag(crate::tags::Change),
+    Search(crate::saved::Change),
+    /// Where a video stopped, and how long it is.
+    Watch(i64, Watch),
+    /// A video or book is not finished after all.
+    Unfinished(i64),
+    /// Which parts of a video were watched, and for how long.
+    Heat(i64, Vec<f32>),
+    /// The A-B loop of a video, or none any more.
+    Loop(i64, Option<(f64, f64)>),
+    /// A picture turned by the user, in quarters (0: as the file has it).
+    Turn(PathBuf, u8),
+    /// Pages of a book bookmarked (true) or not any more, in one change.
+    Bookmarks(PathBuf, Vec<(usize, bool)>),
+    /// The pages of a book set alone in a spread (Shift+B)
+    /// or skipped, as they were and as they are now.
+    Shift(PathBuf, BookShift, BookShift),
+    /// The book view of a folder or book (None: one item at a time).
+    Layout(PathBuf, Option<i64>),
+    /// Whether the margins of a book are cropped.
+    Crop(PathBuf, bool),
+    /// A folder or book opened, and when in ms since 1970 (None: taken off the
+    /// list).
+    Recent(PathBuf, Option<i64>),
+}
+
+/// What a mark is about.
+enum About<'a> {
+    /// A file of the library, by its number there.
+    File(i64),
+    /// The contents of that file. The mark is dropped if another file was written over it.
+    Content(i64),
+    /// A file or folder, by its path.
+    Path(&'a Path),
+    /// No file. The mark is always saved.
+    Nothing,
+}
+
+impl Mark {
+    /// What the mark is about. The match has no catch-all arm, so a new kind of mark has to be
+    /// placed here.
+    fn about(&self) -> About<'_> {
+        match self {
+            Self::Watch(id, _) | Self::Heat(id, _) | Self::Loop(id, _) => About::Content(*id),
+            Self::Rating(id, _)
+            | Self::Favorite(id, _)
+            | Self::Hidden(id, _)
+            | Self::Unfinished(id)
+            | Self::Tag(crate::tags::Change::Put { id, .. }) => About::File(*id),
+            Self::Turn(p, _)
+            | Self::Bookmarks(p, _)
+            | Self::Shift(p, ..)
+            | Self::Layout(p, _)
+            | Self::Crop(p, _)
+            | Self::Recent(p, _) => About::Path(p),
+            Self::Tag(_) | Self::Search(_) => About::Nothing,
+        }
+    }
+}
+
+/// A mark the library has taken. Only the library makes one, so nothing is saved that it does
+/// not have.
+#[derive(Clone, Debug)]
+#[must_use = "it has to be saved, and the parts that list the file told"]
+pub struct Marked {
+    mark: Mark,
+    /// The file it was given to as that was then, for one kept by the file's number.
+    file: Option<(PathBuf, Version)>,
+    /// It is about something in the library, and is saved. What is only looked at leaves
+    /// nothing behind.
+    lasts: bool,
+}
+
+impl Marked {
+    pub fn mark(&self) -> &Mark {
+        &self.mark
+    }
+
+    pub fn lasts(&self) -> bool {
+        self.lasts
+    }
+
+    /// The number of the file it is about and that file as it was, and whether the mark is of its
+    /// contents.
+    pub fn file(&self) -> Option<(i64, &(PathBuf, Version), bool)> {
+        let (id, content) = match self.mark.about() {
+            About::File(id) => (id, false),
+            About::Content(id) => (id, true),
+            About::Path(_) | About::Nothing => return None,
+        };
+        Some((id, self.file.as_ref()?, content))
+    }
+
+    /// Whether it is about the contents of a file.
+    pub fn of_content(&self) -> bool {
+        matches!(self.mark.about(), About::Content(_))
+    }
+
+    /// The same, kept only while rosier runs.
+    pub(super) fn only_here(self) -> Self {
+        Self { lasts: false, ..self }
+    }
+
+    #[cfg(test)]
+    pub fn of_no_library(mark: Mark, file: Option<(PathBuf, Version)>) -> Self {
+        Self { mark, file, lasts: true }
+    }
+}
+
+impl Library {
+    /// `mark` as it is to be saved.
+    pub(super) fn marked(&self, mark: Mark) -> Marked {
+        // A file in a library folder may be only looked at too, as in a hidden
+        // folder there.
+        let held = |p: &Path| {
+            let visited = self.find(p).is_some_and(|i| !kept(self.entries[i].id));
+            !visited && self.sources.iter().any(|s| p.starts_with(&s.path))
+        };
+        let (lasts, id) = match mark.about() {
+            About::File(id) | About::Content(id) => (kept(id), Some(id)),
+            About::Path(p) => (held(p), None),
+            About::Nothing => (true, None),
+        };
+        let file = id.and_then(|id| self.find_id(id)).and_then(|i| self.entries.get(i));
+        let file = file.map(|e| (e.path.clone(), e.version()));
+        Marked { mark, file, lasts }
+    }
+
+    /// As if the user had made `mark`, for the tests of what is saved.
+    #[cfg(test)]
+    pub fn as_marked(&self, mark: Mark) -> Marked {
+        self.marked(mark)
+    }
+}

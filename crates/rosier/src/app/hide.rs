@@ -206,12 +206,12 @@ impl Rosier {
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(i) = self.mark_target(ix).filter(|_| self.viewer.panes[ix].book.is_none()) else { return };
-        if self.lib.is_hidden(i) || !self.lib.entries.get(i).is_some_and(|e| crate::library::kept(e.id)) {
+        if self.lib.is_hidden(i) || !self.lib.entries().get(i).is_some_and(|e| crate::library::kept(e.id)) {
             return;
         }
         // Where a video stopped is kept with it.
         self.note_video_places();
-        let file = self.lib.entries[i].clone();
+        let file = self.lib.entries()[i].clone();
         // An old video that plays on after its file was written over has its own place.
         let of_it = super::marks::plays_listed(&self.lib, &self.viewer.panes[ix], i);
         let place =
@@ -224,8 +224,7 @@ impl Rosier {
         // They leave the library's lists at once. A tile hidden there stays
         // until another list is chosen, but this one is not on show.
         for &k in &files {
-            let id = self.lib.entries[k].id;
-            self.lib.lingering.remove(&id);
+            self.lib.leaves_now(k);
         }
         self.reshow();
         let mut queues = Vec::new();
@@ -268,7 +267,7 @@ impl Rosier {
         // Gone while the note shows.
         self.viewer.let_go_of_strip();
         let at = Instant::now();
-        let files = files.into_iter().map(|k| self.lib.entries[k].path.clone()).collect();
+        let files = files.into_iter().map(|k| self.lib.entries()[k].path.clone()).collect();
         self.browser.just_hidden = Some(JustHidden { files, queues, place, at });
         jobs::later(cx, undo_time(), move |this, cx| {
             if this.browser.just_hidden.as_ref().is_some_and(|h| h.at == at) {
@@ -292,7 +291,7 @@ impl Rosier {
     /// The same, as the files are now.
     pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<rosier_media::media::Entry>> {
         let p = &self.viewer.panes[ix];
-        let kind = |i: EntryIx| self.lib.entries.get(i).map(|e| e.kind);
+        let kind = |i: EntryIx| self.lib.entries().get(i).map(|e| e.kind);
         let picture = p.current().and_then(kind) == Some(rosier_media::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
         let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
@@ -376,7 +375,7 @@ impl Rosier {
             }
             if back && files[0].is_some() {
                 p.forget_shown();
-                let now = files[0].and_then(|i| self.lib.entries.get(i));
+                let now = files[0].and_then(|i| self.lib.entries().get(i));
                 let place = last.place.as_ref().zip(now).filter(|((was, _), now)| was.same_version(now));
                 p.come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
                 if let (Some(playing), Some(now)) = (&mut p.reel, now) {

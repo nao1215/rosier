@@ -191,7 +191,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
             cx.notify();
         });
         h.settle();
-        let entries = h.read(|r| r.lib.entries.len());
+        let entries = h.read(|r| r.lib.entries().len());
         assert!(!h.cx.update(|w, app| h.view.read(app).boards.dock.clone().unwrap().read(app).has_keys(w, app)));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
@@ -203,7 +203,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         );
         h.keys("escape");
         h.keys("ctrl-z");
-        assert_eq!(h.read(|r| r.lib.entries.len()), entries);
+        assert_eq!(h.read(|r| r.lib.entries().len()), entries);
         h.close();
     }
 }
@@ -850,7 +850,7 @@ impl Rough {
         });
         let opens = self.h.wait_for(|r| r.boards.window).is_some();
         let state = self.h.read(|r| {
-            (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources.len(), r.shell.dialog_open())
+            (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources().len(), r.shell.dialog_open())
         });
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
@@ -877,7 +877,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let mut h = Harness::open_in(cx, dir, vec![src]);
         assert!(h.wait_for(|r| (!r.ingest.indexing && !r.browser.shown.is_empty()).then_some(())).is_some());
         h.keys("g");
-        let dir = h.read(|r| r.lib.sources[0].path.clone());
+        let dir = h.read(|r| r.lib.sources()[0].path.clone());
         let mut b = Rough {
             h,
             dir,

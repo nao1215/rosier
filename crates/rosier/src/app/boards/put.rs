@@ -174,7 +174,7 @@ impl Rosier {
 
     /// The pictures that tile `i` stands for. A burst is all its photos.
     fn sources_of_tile(&self, i: EntryIx) -> Vec<Source> {
-        let of = |i: EntryIx| self.lib.entries.get(i);
+        let of = |i: EntryIx| self.lib.entries().get(i);
         let burst = self.browser.stacks.burst(i).map_or_else(|| vec![i], <[EntryIx]>::to_vec);
         let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
         burst.into_iter().filter_map(of).map(source).collect()
@@ -303,10 +303,10 @@ impl Rosier {
         let Some(p) = self.viewer.panes.get(ix) else { return Vec::new() };
         let Some(now) = p.current() else { return Vec::new() };
         let path = |i: EntryIx| self.lib.path(i).map(Path::to_path_buf);
-        let picture = self.lib.entries[now].kind == Kind::Image;
+        let picture = self.lib.entries()[now].kind == Kind::Image;
         let single = p.book.is_none() && p.layout.is_none();
         if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {
-            let before = p.shown.filter(|&i| self.lib.entries[i].kind != Kind::Book).and_then(path);
+            let before = p.shown.filter(|&i| self.lib.entries()[i].kind != Kind::Book).and_then(path);
             return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
         let Some(path) = path(now) else { return Vec::new() };
@@ -317,7 +317,7 @@ impl Rosier {
             return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
         }
         // Its pages are not read yet, so there is none to put there.
-        if self.lib.entries[now].kind == Kind::Book {
+        if self.lib.entries()[now].kind == Kind::Book {
             return Vec::new();
         }
         // The row at the top of a column of a folder.

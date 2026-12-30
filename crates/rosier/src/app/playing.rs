@@ -67,7 +67,7 @@ impl Rosier {
                 items
             }
         };
-        let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries[k].path == *p));
+        let found = current.as_ref().and_then(|p| items.iter().position(|&k| self.lib.entries()[k].path == *p));
         if let Some(at) = next.filter(|_| found.is_none()).and_then(|n| items.iter().position(|&k| k == n)) {
             self.viewer.panes[ix].go_to(at);
         }
@@ -155,7 +155,7 @@ impl Rosier {
         }
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
-        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.layouts.get(d)).copied();
+        let remembered = self.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.lib.layout_of(d));
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
             pane.read_folders_as(remembered);
@@ -209,7 +209,7 @@ impl Rosier {
     /// focused pane.
     pub(crate) fn open(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let as_left =
-            |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.browser.list_shown() == *list;
+            |(id, list): &(i64, ListShown)| self.lib.entries()[i].id == *id && self.browser.list_shown() == *list;
         // Picture in picture may have gone on to another file since.
         let there = self
             .viewer

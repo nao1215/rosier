@@ -163,7 +163,7 @@ impl Rosier {
         let lib = &self.lib;
         let counted = lib.list_counts(self.browser.kind);
         let n = self.browser.narrowed.as_ref().map_or(&counted, |n| &n.lists);
-        let all = lib.source_counts.iter().map(|c| c.of(self.browser.kind)).sum();
+        let all = lib.count_in_sources(self.browser.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
         let boards = if self.saver.private { 0 } else { self.boards.list.len() };
@@ -200,7 +200,7 @@ impl Rosier {
             .into_iter()
             .map(|(scope, ..)| SideRow { scope, depth: 0, has_subfolders: false, open: false })
             .collect();
-        for (si, src) in self.lib.sources.iter().enumerate() {
+        for (si, src) in self.lib.sources().iter().enumerate() {
             let folders = self.tree_rows(si);
             rows.push(SideRow {
                 scope: Scope::Folder(src.path.clone()),
@@ -225,7 +225,7 @@ impl Rosier {
     /// The folders listed under the library folder `si`, with their index
     /// among its folders. It lists none while the folder is closed.
     pub(crate) fn tree_rows(&self, si: usize) -> Vec<(usize, &SideFolder)> {
-        match self.lib.sources.get(si) {
+        match self.lib.sources().get(si) {
             Some(src) if self.browser.sidebar.source_open(&src.path) => {
                 self.lib.listed_folders(si, &self.browser.sidebar.open)
             }
@@ -235,14 +235,14 @@ impl Rosier {
 
     /// Whether the library folder `si` has folders in it to list.
     pub(crate) fn source_has_folders(&self, si: usize) -> bool {
-        self.lib.side_folders.get(si).is_some_and(|folders| !folders.is_empty())
+        self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
     }
 
     /// Whether the sidebar has a row for the folder `dir`, as `side_rows` lists
     /// them, without counting the lists above them.
     pub(crate) fn side_lists_folder(&self, dir: &Path) -> bool {
         self.lib
-            .sources
+            .sources()
             .iter()
             .enumerate()
             .any(|(si, src)| src.path == dir || self.tree_rows(si).iter().any(|(_, f)| f.path == dir))
@@ -250,7 +250,7 @@ impl Rosier {
 
     /// Whether the folders in the sidebar folder `dir` are listed under it.
     fn folder_open(&self, dir: &Path) -> bool {
-        if self.lib.sources.iter().any(|s| s.path == dir) {
+        if self.lib.is_source(dir) {
             self.browser.sidebar.source_open(dir)
         } else {
             self.browser.sidebar.open.contains(dir)
@@ -261,7 +261,7 @@ impl Rosier {
     /// listing them. Closed, it takes the keys' cursor from a row inside
     /// it, which is no longer listed.
     fn set_folder_open(&mut self, dir: &Path, open: bool) {
-        let source = self.lib.sources.iter().any(|s| s.path == dir);
+        let source = self.lib.is_source(dir);
         self.browser.sidebar.set_open(dir, source, open);
         if !open
             && let Some(Scope::Folder(at)) = &self.browser.sidebar.cursor
@@ -366,8 +366,8 @@ impl Rosier {
         // the first row inside it.
         let shared = rows.iter().position(|r| matches!(&r.scope, Scope::Folder(d) if d.starts_with(p) && d != p));
         if let Some(k) = shared
-            && !self.lib.sources.iter().any(|s| s.path == *p)
-            && !self.lib.side_folders.iter().flatten().any(|f| f.path == *p)
+            && !self.lib.is_source(p)
+            && !self.lib.side_folders().iter().flatten().any(|f| f.path == *p)
         {
             return k;
         }

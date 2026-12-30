@@ -358,11 +358,11 @@ impl Rosier {
 
     /// The row of the `si`th library folder.
     fn source_row(&self, si: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let src = &self.lib.sources[si];
+        let src = &self.lib.sources()[si];
         let (id, path) = (src.id, src.path.clone());
         let count = match &self.browser.narrowed {
             Some(n) => n.source(si),
-            None => self.lib.source_counts.get(si).map_or(0, |c| c.of(self.browser.kind)),
+            None => self.lib.count_in_source(si, self.browser.kind),
         };
         SideRow {
             id: format!("side-src-{si}").into(),
@@ -398,7 +398,7 @@ impl Rosier {
     /// unreadable. It is said under the folder, where the count would otherwise
     /// just look wrong.
     fn source_issue(&self, si: usize, id: i64) -> Option<Stateful<Div>> {
-        let issue = self.lib.source_issues.get(&id)?;
+        let issue = self.lib.source_issues().get(&id)?;
         Some(
             div()
                 .id(("side-issue", si))
@@ -461,7 +461,7 @@ impl Rosier {
         let (true, Some(Scope::Folder(dir))) = (self.browser.sidebar.cursor_moved, &self.browser.sidebar.cursor) else {
             return;
         };
-        let all = self.lib.side_folders.get(si);
+        let all = self.lib.side_folders().get(si);
         let Some(k) = folders.iter().position(|&fi| all.and_then(|all| all.get(fi)).is_some_and(|f| f.path == *dir))
         else {
             return;
@@ -476,7 +476,7 @@ impl Rosier {
     }
 
     fn folder_row_at(&self, si: usize, fi: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let f = self.lib.side_folders.get(si)?.get(fi)?;
+        let f = self.lib.side_folders().get(si)?.get(fi)?;
         let cursor = matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if *d == f.path);
         let row = self.folder_row(si, fi, f, cx).when(cursor, |d| d.border_color(theme::accent()));
         // A margin of its own would be left out.
@@ -563,7 +563,7 @@ impl Rosier {
     /// The row of the hidden folder `x`, the `k`th.
     fn hidden_row(&self, k: usize, x: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = x.to_path_buf();
-        let name = crate::library::folder_title(x, &self.lib.sources);
+        let name = crate::library::folder_title(x, self.lib.sources());
         div()
             .id(("side-hidden", k))
             .group("side-hidden")
@@ -669,7 +669,7 @@ impl Rosier {
         }
         rows.push(section(t("side.sources")).into_any_element());
         let on_folder = |dir: &Path| matches!(&self.browser.sidebar.cursor, Some(Scope::Folder(d)) if d == dir);
-        for (si, src) in self.lib.sources.iter().enumerate() {
+        for (si, src) in self.lib.sources().iter().enumerate() {
             push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
             rows.extend(self.source_issue(si, src.id).map(IntoElement::into_any_element));
             rows.extend(self.folder_rows(si, cx));
@@ -679,9 +679,9 @@ impl Rosier {
             push(&mut rows, row, cursor);
         }
         let files = self.side_hidden_files();
-        if !self.lib.excluded.is_empty() || files.is_some() {
+        if !self.lib.excluded().is_empty() || files.is_some() {
             rows.push(section(t("side.hidden")).into_any_element());
-            for (k, x) in self.lib.excluded.iter().enumerate() {
+            for (k, x) in self.lib.excluded().iter().enumerate() {
                 push(&mut rows, self.hidden_row(k, x, cx), false);
             }
         }

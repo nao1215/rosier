@@ -23,7 +23,7 @@ fn a_place_from_private_mode_is_not_kept_after_the_pane_was_away(cx: &mut TestAp
         r.set_split(2, cx);
         let i = r.lib.find(&film).unwrap();
         r.play_in_pane(1, i, cx);
-        let other = r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).unwrap();
+        let other = r.lib.find(&r.lib.sources()[0].path.join("trip/img_1.jpg")).unwrap();
         r.play_in_pane(0, other, cx);
     });
     assert!(h.wait_frame(1));
@@ -137,7 +137,7 @@ fn a_jpeg_that_comes_after_its_raw_takes_its_place(cx: &mut TestAppContext) {
     let mut h = taken(cx, &[("a.JPG", at), ("b.CR2", at)]);
     h.update(|r, cx| r.open(r.browser.shown[0], cx));
     h.settle();
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     for (name, list) in [("b.JPG", &["a.JPG", "b.JPG"][..]), ("c.JPG", &["a.JPG", "b.JPG", "c.JPG"])] {
         std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
@@ -188,7 +188,7 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
         prompted(&src.join(n), "saffron fields");
     }
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    assert!(h.wait_for(|r| (r.lib.entries.len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.toggle_search_prompts(cx));
     assert_eq!(found(&mut h, "saffron"), ["01.png", "02.png"]);
     h.update(|r, cx| r.open(r.browser.shown[1], cx));
@@ -205,16 +205,16 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
 #[gpui::test]
 fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources[0].path.join("clip.webm"));
+    let clip = h.read(|r| r.lib.sources()[0].path.join("clip.webm"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     read_again(&mut h);
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| {
         let pictures: Vec<EntryIx> = r
             .lib
-            .entries
+            .entries()
             .numbers()
-            .filter(|&i| r.lib.entries[i].kind == rosier_media::media::Kind::Image)
+            .filter(|&i| r.lib.entries()[i].kind == rosier_media::media::Kind::Image)
             .take(2)
             .collect();
         pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
@@ -241,7 +241,7 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
 #[gpui::test]
 fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let find = |h: &mut Harness, name: &str| h.wait_for(|r| r.lib.find(&root.join(name))).unwrap();
     let wide = find(&mut h, "img_1.jpg");
     h.update(|r, cx| {
@@ -271,7 +271,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.read(|r| r.lib.find(&file)).unwrap();
     h.update(|r, cx| {
         r.toggle_tile_hidden(i, cx);
@@ -324,7 +324,7 @@ fn a_pane_put_away_in_private_mode_keeps_the_place_from_before(cx: &mut TestAppC
         r.set_split(2, cx);
         let i = r.lib.find(&film).unwrap();
         r.play_in_pane(1, i, cx);
-        let other = r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg")).unwrap();
+        let other = r.lib.find(&r.lib.sources()[0].path.join("trip/img_1.jpg")).unwrap();
         r.play_in_pane(0, other, cx);
     });
     assert!(h.wait_frame(1));
@@ -352,7 +352,7 @@ fn a_pane_put_away_in_private_mode_keeps_the_place_from_before(cx: &mut TestAppC
 #[gpui::test]
 fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let own = h.read(|r| r.lib.sources[0].path.clone());
+    let own = h.read(|r| r.lib.sources()[0].path.clone());
     let around = own.parent().unwrap().to_path_buf();
     picture(&around.join("loose.png"), 20, 20, 1);
     picture(&own.join(".private/a.png"), 20, 20, 2);
@@ -371,7 +371,7 @@ fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppCo
 #[gpui::test]
 fn one_page_shows_the_new_picture_when_it_is_written_over(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     h.update(|r, cx| r.play_in_pane(0, r.lib.find(&file).unwrap(), cx));
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(one), cx));
@@ -407,7 +407,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
         r.open(r.browser.shown[1], cx);
     });
     h.settle();
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     for name in ["b.JPG", "c.JPG"] {
         std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
@@ -421,7 +421,7 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_given_again_shows_no_old_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let own = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_1.jpg"))).unwrap();
+    let own = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_1.jpg"))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, own, cx));
     assert!(h.wait_frame(0));
     h.settle();
@@ -478,7 +478,7 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.read(|r| r.lib.find(&file)).unwrap();
     h.update(|r, cx| {
         r.toggle_tile_hidden(i, cx);
@@ -517,7 +517,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
         files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect()
     };
     assert_eq!(pair(&mut h), ["a.jpg", "b.CR2"]);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     let loads = h.read(|r| r.test_loads);
     std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
@@ -545,7 +545,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
         r.set_split(1, cx);
     });
     h.settle();
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     std::fs::write(src.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg"]);
@@ -564,7 +564,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_comic_replaced_since_the_start_has_its_new_pages(cx: &mut TestAppContext) {
     let (mut h, _, b) = two_comics(cx);
-    let path = h.read(|r| r.lib.entries[b].path.clone());
+    let path = h.read(|r| r.lib.entries()[b].path.clone());
     let db_path = h._dir.0.join("data/rosier.db");
     let early = crate::viewer::Early::start(std::slice::from_ref(&path), &db_path);
     assert!(early.is_some());
@@ -585,7 +585,7 @@ fn a_comic_replaced_since_the_start_has_its_new_pages(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.play_in_pane(0, r.lib.find(&trip.join("img_1.jpg")).unwrap(), cx));
     assert!(h.wait_frame(0));
     h.settle();
@@ -614,7 +614,7 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let file = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     h.update(|r, cx| r.play_in_pane(0, r.lib.find(&file).unwrap(), cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-r");
@@ -634,7 +634,7 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let file = trip.join("img_3.jpg");
     picture(&file, 80, 30, 3);
     read_again(&mut h);
@@ -674,7 +674,7 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
     let files = ["trip/img_1.jpg", "trip/img_3.jpg"];
     h.update(|r, cx| {
         for f in files {
-            r.toggle_favorite(r.lib.find(&r.lib.sources[0].path.join(f)).unwrap(), cx);
+            r.toggle_favorite(r.lib.find(&r.lib.sources()[0].path.join(f)).unwrap(), cx);
         }
         r.set_scope(Scope::Favorites, cx);
         r.open(r.browser.shown[0], cx);
@@ -708,7 +708,7 @@ fn column() -> Option<rosier_media::book::Layout> {
 #[gpui::test]
 fn a_column_beside_fills_up_when_a_picture_is_hidden(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     for k in 5..12 {
         picture(&trip.join(format!("img_{k:02}.jpg")), 160, 90, k);
     }
@@ -743,7 +743,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     });
     h.settle();
     assert!(column_is_whole(&mut h, 0));
-    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
     std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
@@ -756,7 +756,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
 fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let find = |h: &mut Harness, k: usize| {
-        h.read(|r| r.lib.find(&r.lib.sources[0].path.join(format!("trip/img_{k}.jpg"))).unwrap())
+        h.read(|r| r.lib.find(&r.lib.sources()[0].path.join(format!("trip/img_{k}.jpg"))).unwrap())
     };
     let i: Vec<EntryIx> = (0..5).map(|k| find(&mut h, k)).collect();
     h.update(|r, cx| {

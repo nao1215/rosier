@@ -92,8 +92,8 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<EntryIx>, stacks: &mut Stacks) {
     // It is done at each letter typed in the search box, which took 25 ms with 100,000 photos
     // on one core.
     let photo = |(at, &i): (usize, &EntryIx)| {
-        let e = &lib.entries[i];
-        let taken = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image)?;
+        let e = &lib.entries()[i];
+        let taken = lib.taken(e.id).filter(|_| e.kind == Kind::Image)?;
         // One hidden just now keeps its own tile, for the eye on it to say so.
         Some((camera(&e.path) ^ u64::from(lib.is_hidden(i)), taken, at))
     };
@@ -139,9 +139,9 @@ mod tests {
 
     fn folded(files: &[(&str, i64)], settings: Settings) -> (Vec<String>, Library, Stacks) {
         let lib = photos(files);
-        let mut shown: Vec<EntryIx> = lib.entries.numbers().collect();
+        let mut shown: Vec<EntryIx> = lib.entries().numbers().collect();
         let stacks = fold(&lib, &mut shown, &settings);
-        let names = shown.iter().map(|&i| lib.entries[i].path.display().to_string()).collect();
+        let names = shown.iter().map(|&i| lib.entries()[i].path.display().to_string()).collect();
         (names, lib, stacks)
     }
 
@@ -217,10 +217,10 @@ mod tests {
         assert_eq!(stacks.burst(nr(0)), Some(&[0, 1, 2].map(nr)[..]));
         assert_eq!((stacks.tile_of(nr(2)), stacks.tile_of(nr(3))), (nr(0), nr(3)));
         // The other way round, the last one taken has the tile.
-        let mut shown: Vec<EntryIx> = lib.entries.numbers().rev().collect();
+        let mut shown: Vec<EntryIx> = lib.entries().numbers().rev().collect();
         let stacks = fold(&lib, &mut shown, &Settings::default());
         assert_eq!(stacks.burst(nr(2)), Some(&[2, 1, 0].map(nr)[..]));
-        assert_eq!(stacks.opened(&shown), lib.entries.numbers().rev().collect::<Vec<_>>());
+        assert_eq!(stacks.opened(&shown), lib.entries().numbers().rev().collect::<Vec<_>>());
         let off = Settings { stack_bursts: false, ..Settings::default() };
         assert_eq!(folded(&files, off).0.len(), files.len());
     }
@@ -259,14 +259,14 @@ mod tests {
         ] {
             let mut took: Vec<_> = (0..15)
                 .map(|_| {
-                    let mut shown: Vec<EntryIx> = lib.entries.numbers().collect();
+                    let mut shown: Vec<EntryIx> = lib.entries().numbers().collect();
                     let t = std::time::Instant::now();
                     fold(&lib, &mut shown, &s);
                     t.elapsed()
                 })
                 .collect();
             took.sort_unstable();
-            eprintln!("{what}: {:?} for {} files", took[7], lib.entries.len());
+            eprintln!("{what}: {:?} for {} files", took[7], lib.entries().len());
         }
     }
 }

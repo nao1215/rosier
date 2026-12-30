@@ -49,7 +49,7 @@ impl Rosier {
     pub(crate) fn board_book(&self, id: u64) -> Option<(usize, usize, bool)> {
         let source = self.boards.board.item(id)?.source.as_ref()?;
         let (page, pages) = (source.page?, self.boards.pictures.get(&id)?.pages);
-        let layout = self.lib.layouts.get(&source.path);
+        let layout = self.lib.layout_of(&source.path);
         let rtl = layout.map_or(self.settings.first_book.rtl, |l| l.rtl);
         (pages > 1).then_some((page, pages, rtl))
     }

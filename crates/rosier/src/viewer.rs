@@ -98,7 +98,7 @@ impl Rosier {
     pub(crate) fn start_motion(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
-        let entry = &self.lib.entries[i];
+        let entry = &self.lib.entries()[i];
         if entry.kind != Kind::Image || p.layout.is_some() {
             return;
         }
@@ -171,10 +171,10 @@ impl Rosier {
         let pane = &mut self.viewer.panes[ix];
         scenes::meet_scene(pane, &self.lib);
         pane.come_to(pane.current().and_then(|i| self.lib.path(i)), self.saver.private);
-        let video_next = pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Video);
+        let video_next = pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
         self.viewer.let_go_of_seek_bar(ix);
         let pane = &mut self.viewer.panes[ix];
-        pane.begin_with(pane.current().and_then(|i| self.lib.entries.get(i)).cloned().as_ref());
+        pane.begin_with(pane.current().and_then(|i| self.lib.entries().get(i)).cloned().as_ref());
         let images = pane.begin_item(video_next);
         drop_images(images, cx);
         // In sync, it keeps the view it has with the others: when all of
@@ -184,7 +184,7 @@ impl Rosier {
         // was. A place in another file is not this one's.
         let path = pane.current().and_then(|i| self.lib.path(i));
         pane.back_at.take_if(|b| path != Some(b.path.as_path()));
-        if pane.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
+        if pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
             && let Some(back) = pane.back_at.take()
         {
             pane.column.scroll_to(back.scroll);
@@ -194,7 +194,7 @@ impl Rosier {
         }
         let pane = &mut self.viewer.panes[ix];
         let Some(entry_ix) = pane.current() else { return };
-        let entry = self.lib.entries[entry_ix].clone();
+        let entry = self.lib.entries()[entry_ix].clone();
         if self.viewer.show_info {
             self.read_info(ix, cx);
         }
@@ -250,7 +250,7 @@ impl Rosier {
                 // Written over, it has other pages now. Under its old name it may not have been
                 // read.
                 let Some(res) = res else {
-                    return this.read_book(ix, entry_ix, this.lib.entries[entry_ix].clone(), cx);
+                    return this.read_book(ix, entry_ix, this.lib.entries()[entry_ix].clone(), cx);
                 };
                 let p = &mut this.viewer.panes[ix];
                 match res {
@@ -340,7 +340,7 @@ impl Rosier {
     /// the library. Most of a click is over by the time the button is let go.
     pub(crate) fn press_picture(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
-        let (Some(entry), Some(pane)) = (self.lib.entries.get(i), self.viewer.panes.get(ix)) else { return };
+        let (Some(entry), Some(pane)) = (self.lib.entries().get(i), self.viewer.panes.get(ix)) else { return };
         // The one given on the command line waits for the library to be read.
         if entry.kind != Kind::Image
             || pane.is_ready(i)
@@ -349,7 +349,7 @@ impl Rosier {
             return;
         }
         // Read as pages, it is decoded with the one beside it.
-        if pane.folder_layout.is_some() || entry.path.parent().is_some_and(|d| self.lib.layouts.contains_key(d)) {
+        if pane.folder_layout.is_some() || entry.path.parent().is_some_and(|d| self.lib.layout_of(d).is_some()) {
             return;
         }
         let (tx, rx) = async_channel::bounded(1);
@@ -527,7 +527,7 @@ impl Rosier {
         let Some(p) = self.viewer.panes.get(ix).filter(|p| p.layout.is_none() && p.video.is_none()) else {
             return false;
         };
-        p.current().and_then(|i| self.lib.entries.get(i)).is_some_and(|e| e.kind == Kind::Image)
+        p.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Image)
     }
 
     /// Sets whether zoom and pan are kept for the next picture (Z in the
@@ -562,7 +562,7 @@ impl Rosier {
     pub(crate) fn turn_picture(&mut self, ix: usize, by: u8, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get(ix) else { return };
         let Some(i) = p.current() else { return };
-        let Some(entry) = self.lib.entries.get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
+        let Some(entry) = self.lib.entries().get(i).filter(|e| e.kind == Kind::Image).cloned() else { return };
         // Only the picture on screen: right after a step, the one before
         // still shows while the next loads. The picture being turned is on
         // screen though it loads again: a quick second press turns it on.
@@ -571,10 +571,10 @@ impl Rosier {
             return;
         }
         self.viewer.panes[ix].turned(entry.path.clone());
-        let q = rosier_media::turn::turn(&entry.path, by);
+        let marked = self.lib.turn(i, by);
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
-        self.save(crate::app::Mark::Turn(entry.path.clone(), q));
+        marked.into_iter().for_each(|m| self.marked(m));
         // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.

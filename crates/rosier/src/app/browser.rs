@@ -8,7 +8,7 @@ use gpui::{Entity, ListAlignment, ListState, RenderImage, px};
 use super::playing::ListShown;
 use super::{folder_colors, hide, picks, saved, sidebar, tags, tile_play, tiles};
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, Orientation, Replaced, Scope, SortBy, Subfolders};
+use crate::library::{KindFilter, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::query::Query;
 use crate::session::Session;
 use crate::{grid, theme};
@@ -155,9 +155,21 @@ impl Browser {
         self.selected = None;
     }
 
-    /// Has the narrowed lists counted again, as the marks of a file changed.
-    pub(crate) fn count_narrowed_again(&mut self) {
-        self.narrowed_stale = true;
+    /// Has the narrowed lists counted again if `marked` moves a file from one to another.
+    pub(super) fn marked(&mut self, marked: &Marked) {
+        self.narrowed_stale |= match marked.mark() {
+            Mark::Rating(..) | Mark::Favorite(..) | Mark::Hidden(..) | Mark::Tag(_) => true,
+            // Files begun or finished do, and a loop is a scene.
+            Mark::Watch(..) | Mark::Unfinished(_) | Mark::Loop(..) => true,
+            Mark::Search(_)
+            | Mark::Heat(..)
+            | Mark::Turn(..)
+            | Mark::Bookmarks(..)
+            | Mark::Shift(..)
+            | Mark::Layout(..)
+            | Mark::Crop(..)
+            | Mark::Recent(..) => false,
+        };
     }
 
     pub(super) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {

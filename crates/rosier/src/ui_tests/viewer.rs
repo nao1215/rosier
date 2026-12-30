@@ -11,7 +11,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     // From a picture that shows to the broken one: the reason and its name.
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let broken = h.read(|r| r.lib.entries.named("broken.jpg")).unwrap();
+    let broken = h.read(|r| r.lib.entries().named("broken.jpg")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, broken, cx));
     let error = h.wait_for(|r| r.viewer.panes[0].error.clone()).unwrap();
     assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
@@ -36,7 +36,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("broken.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("broken.jpg"));
     let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].error.is_some().then_some(())).is_some());
@@ -698,17 +698,17 @@ fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
 #[gpui::test]
 fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let src = h.read(|r| r.lib.sources[0].path.clone());
-    let n = h.read(|r| r.lib.entries.len());
+    let src = h.read(|r| r.lib.sources()[0].path.clone());
+    let n = h.read(|r| r.lib.entries().len());
     let other = h._dir.0.join("Other");
     for i in 0..4 {
         picture(&other.join(format!("other_{i}.png")), 30, 30, i);
     }
     h.update(|r, cx| r.folders_picked(vec![other], cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
     h.update(|r, cx| {
         let theirs =
-            |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
+            |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries()[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
         for i in theirs(r) {
             r.toggle_favorite(nr(i), cx);
             r.set_rating(nr(i), 4, cx);
@@ -719,15 +719,15 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     // One of them is gone from the list before the folder is.
     std::fs::remove_file(h._dir.0.join("Other/other_3.png")).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 3 && !r.ingest.indexing).then_some(())).is_some());
-    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path != src).unwrap().id);
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 3 && !r.ingest.indexing).then_some(())).is_some());
+    let id = h.read(|r| r.lib.sources().iter().find(|s| s.path != src).unwrap().id);
     h.update(|r, cx| r.remove_source(id, cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == n && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n && !r.ingest.indexing).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
     }
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n + 4 && !r.ingest.indexing).then_some(())).is_some());
     for i in 0..n + 4 {
         let marks = h.read(|r| (r.lib.is_favorite(nr(i)), r.lib.rating(nr(i)), r.lib.is_hidden(nr(i))));
         assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
@@ -738,7 +738,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (source, item) = h.read(|r| (r.lib.sources[0].id, r.lib.entries[nr(0)].id));
+    let (source, item) = h.read(|r| (r.lib.sources()[0].id, r.lib.entries()[nr(0)].id));
     let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
@@ -752,7 +752,7 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_0.jpg")).unwrap());
+    let first = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
@@ -778,7 +778,7 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let last_png = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("pngs/shot_2.png")).unwrap());
+    let last_png = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("pngs/shot_2.png")).unwrap());
     let after = h.read(|r| r.browser.shown[r.browser.shown.iter().position(|&i| i == last_png).unwrap() + 1]);
     assert_ne!(
         h.read(|r| r.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
@@ -1545,7 +1545,7 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     let file = dir.0.join("Pictures/large.png");
     picture(&file, 5000, 3000, 7);
     let mut h = Harness::open_in(cx, dir, vec![file.parent().unwrap().to_path_buf()]);
-    let i = h.wait_for(|r| r.lib.entries.nth(0)).unwrap();
+    let i = h.wait_for(|r| r.lib.entries().nth(0)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let sharp = |r: &Rosier| {
         let p = &r.viewer.panes[0];
@@ -1574,7 +1574,7 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
     // Before anything is decoded for a larger one.
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries.len() == 2).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries().len() == 2).then_some(())).is_some()
     );
     h.keys("home enter");
     assert!(h.wait_frame(0));
@@ -1605,7 +1605,7 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.cx.simulate_resize(gpui::size(px(800.0), px(600.0)));
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && !r.lib.entries.is_empty()).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && !r.lib.entries().is_empty()).then_some(())).is_some()
     );
     h.keys("home enter");
     assert!(h.wait_frame(0));
@@ -1652,7 +1652,7 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
         assert!(h.wait_for(|r| (!r.ingest.indexing && !r.browser.shown.is_empty()).then_some(())).is_some());
         let i = h.read(|r| r.lib.find(&path).unwrap());
@@ -1728,7 +1728,7 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_held_key_mirrors_once(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
     let i = h.read(|r| r.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1786,7 +1786,7 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.read(|r| r.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1817,7 +1817,7 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("zoomed.png"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("zoomed.png"));
     image::RgbImage::from_pixel(9000, 100, image::Rgb([9, 90, 200])).save(&path).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -1849,7 +1849,7 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     let i = h.read(|r| r.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1872,7 +1872,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.lib.sources[0].path.join("round"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("round"));
     let wide = dir.join("a.jpg");
     picture(&wide, 400, 200, 1);
     picture(&dir.join("b.jpg"), 40, 40, 1);

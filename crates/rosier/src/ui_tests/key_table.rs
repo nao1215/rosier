@@ -135,9 +135,9 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("board", r.board_open().to_string());
         put("on the board", r.boards.board.items().len().to_string());
         put("little window", (r.viewer.pip.is_some() || r.viewer.pip_opening).to_string());
-        put("ratings", r.lib.ratings.values().map(|&n| usize::from(n)).sum::<usize>().to_string());
-        put("favorites", r.lib.favorites.len().to_string());
-        put("hidden", r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
+        put("ratings", r.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
+        put("favorites", r.lib.favorites().len().to_string());
+        put("hidden", r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
         put("turned", format!("{:?}", r.viewer.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
         for (k, p) in r.viewer.panes.iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
@@ -271,7 +271,7 @@ fn keys_on_an_empty_pane(cx: &mut TestAppContext) {
 fn keys_on_a_book(cx: &mut TestAppContext) {
     check(cx, "book", |cx| {
         let mut h = library_open(cx);
-        let path = h.read(|r| r.lib.sources[0].path.join("comics/vol.cbz"));
+        let path = h.read(|r| r.lib.sources()[0].path.join("comics/vol.cbz"));
         comic(&path, (0..9).map(|k| png(60, 90, k * 20)));
         h.update(|r, cx| r.rescan(cx));
         let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
@@ -319,9 +319,9 @@ macro_rules! under {
 
 under! {
     keys_under_the_help, "library-help", library_open, |r, cx| r.toggle_help(cx);
-    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.confirm_remove = Some(r.lib.sources[0].id);
+    keys_under_the_remove_dialog, "library-remove", library_open, |r, _| r.shell.confirm_remove = Some(r.lib.sources()[0].id);
     keys_under_the_folder_menu, "library-folder-menu", library_open, |r, cx| {
-        let dir = r.lib.sources[0].path.clone();
+        let dir = r.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
     keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.filter_menu = Some(crate::ui_filter::Filter::Kind);

@@ -275,7 +275,7 @@ impl Rosier {
     pub(crate) fn cycle_play_order(&mut self, ix: usize, cx: &mut Context<Self>) {
         let video = self.viewer.panes[ix]
             .current()
-            .and_then(|i| self.lib.entries.get(i))
+            .and_then(|i| self.lib.entries().get(i))
             .is_some_and(|e| e.kind == Kind::Video);
         let p = &mut self.viewer.panes[ix];
         let was = p.shuffled();
@@ -314,7 +314,7 @@ impl Rosier {
         let pane = &mut self.viewer.panes[ix];
         let Some(next) = pane.peek(&mut self.viewer.rng).and_then(|p| pane.items.get(p).copied()) else { return };
         let long = view_long(pane);
-        let entry = &self.lib.entries[next];
+        let entry = &self.lib.entries()[next];
         if Some(next) == pane.current() || pane.is_ready(next) || entry.kind != Kind::Image {
             return;
         }

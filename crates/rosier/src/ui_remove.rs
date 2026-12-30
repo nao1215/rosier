@@ -24,7 +24,7 @@ impl Rosier {
 
     pub(crate) fn render_confirm_remove(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = self.shell.confirm_remove?;
-        let src = self.lib.sources.iter().find(|s| s.id == id)?;
+        let src = self.lib.source(id)?;
         let (name, path) = self.source_words(src);
         let title = tf("remove.title", &[("name", name)]);
         Some(

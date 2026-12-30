@@ -6,7 +6,7 @@ use gpui::Context;
 
 use super::{Rosier, Screen};
 use crate::jobs;
-use crate::library::{Index, Looked, Scope, Snapshot, Subfolders};
+use crate::library::{Fresh, Index, Looked, Scope, Snapshot, Subfolders};
 use crate::{db, i18n, watch};
 use rosier_media::media::Kind;
 
@@ -183,15 +183,15 @@ impl Rosier {
             return;
         }
         // The library's own folder stays, empty or not.
-        let Some(si) = db::source_of(&self.lib.sources, dir) else { return };
-        let source = &self.lib.sources[si];
+        let Some(si) = self.lib.source_of(dir) else { return };
+        let source = &self.lib.sources()[si];
         let there = |d: &&Path| *d == source.path || self.lib.holds_folder(d);
         if let Some(to) = dir.ancestors().find(there).map(PathBuf::from)
             && to != *dir
         {
             self.browser.list(Scope::Folder(to));
             self.browser.list_subfolders(Subfolders::Included);
-            self.lib.lingering.clear();
+            self.lib.settle_hidden();
             self.browser.deselect();
         }
     }
@@ -209,7 +209,7 @@ impl Rosier {
         self.ingest.index.begun += 1;
         let load = self.ingest.index.begun;
         let gate = self.gate_once("library");
-        let saved = self.lib.read_started().then(|| self.saved());
+        let saved = self.lib.read_started().then(|| self.saver.saved());
         let read = Reading {
             db_path: self.saver.db_path.clone(),
             add,
@@ -262,7 +262,7 @@ impl Rosier {
         let of_lists =
             self.viewer.panes.iter().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix)).map(|(_, p)| p);
         let of_lists = of_lists.chain(self.viewer.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
-        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries.get(i));
+        let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries().get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
         shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
         // The folder of a file waiting to open stays, read again with the
@@ -287,23 +287,23 @@ impl Rosier {
             && self.viewer.set_aside.is_empty()
             && self.viewer.panes.iter().all(|p| p.source.is_none())
         {
-            self.replace_library(|lib| lib.replace(sources, index, favs, excluded), cx);
+            self.replace_library(Fresh::Early { sources, index, favorites: favs, excluded }, cx);
         }
     }
 
     /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
     pub(super) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
-        let looked_at = self.lib.entries.numbered().filter(|(_, e)| !crate::library::kept(e.id));
+        let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
-            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags.of(e.id)))
+            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags().of(e.id)))
             .collect()
     }
 
     /// Gives the library's own files the `marks` made before they were in it.
     pub(super) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Self>) {
         for (file, stars, favorite, tags) in marks {
-            let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries[i].id)) else {
+            let Some(i) = self.lib.find(&file).filter(|&i| crate::library::kept(self.lib.entries()[i].id)) else {
                 continue;
             };
             if stars > 0 {
@@ -312,7 +312,7 @@ impl Rosier {
             if favorite && !self.lib.is_favorite(i) {
                 self.toggle_favorite(i, cx);
             }
-            let id = self.lib.entries[i].id;
+            let id = self.lib.entries()[i].id;
             for name in tags {
                 self.change_tag(crate::tags::Change::Put { id, name, on: true });
             }
@@ -370,9 +370,9 @@ impl Rosier {
                     self.ingest.forget_last_session();
                 }
                 let early = self.marks_on_looked_at();
-                self.replace_library(|lib| lib.apply(snapshot), cx);
+                self.replace_library(Fresh::Read(Box::new(snapshot)), cx);
                 // Another rosier may have taken the private folder out.
-                self.ingest.private_files.retain_kept(|k| db::source_of(&self.lib.sources, k).is_some());
+                self.ingest.private_files.retain_kept(|k| self.lib.source_of(k).is_some());
                 self.mark_again(early, cx);
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),
@@ -395,7 +395,7 @@ impl Rosier {
     /// Watches the source folders, rescanning when files appear, change or
     /// go away (pictures from an image generator show up as they are saved).
     fn watch_sources(&mut self, cx: &mut Context<Self>) {
-        let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
+        let dirs: Vec<PathBuf> = self.lib.sources().iter().map(|s| s.path.clone()).collect();
         if self.ingest.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
             return;
         }
@@ -405,7 +405,7 @@ impl Rosier {
     /// Starts watching the sources afresh. Folders the last watch found
     /// left as empty mount points stay away while they still are.
     pub(super) fn watch_again(&mut self, cx: &mut Context<Self>) {
-        let dirs: Vec<PathBuf> = self.lib.sources.iter().map(|s| s.path.clone()).collect();
+        let dirs: Vec<PathBuf> = self.lib.sources().iter().map(|s| s.path.clone()).collect();
         let away = self.ingest.watch.take().map_or_default(|w| w.away().dirs());
         if dirs.is_empty() {
             return;

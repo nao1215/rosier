@@ -76,7 +76,7 @@ impl SetAside {
         p.queue.follow(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
         // Written over, it is another video or book.
-        let on = on.filter(|&k| was.is_some_and(|i| lib.entries[k].same_version(&old[i])));
+        let on = on.filter(|&k| was.is_some_and(|i| lib.entries()[k].same_version(&old[i])));
         match (&mut p.back_at, on.and_then(|i| lib.path(i))) {
             // Renamed in case only, it is the same file still.
             (Some(back), Some(path)) => back.path = path.to_path_buf(),

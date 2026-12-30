@@ -55,17 +55,18 @@ fn middle(image: &gpui::RenderImage) -> i32 {
 
 /// Checks that every thumbnail and picture has the gray of the file it is kept for.
 fn is_of_its_file(r: &Rosier) {
-    let file = |i: EntryIx| image::open(&r.lib.entries[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
+    let file =
+        |i: EntryIx| image::open(&r.lib.entries()[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
     let same = |what: &str, i: EntryIx, image: &gpui::RenderImage| {
-        if r.lib.entries[i].path.extension().is_some_and(|e| e == "jpg")
+        if r.lib.entries()[i].path.extension().is_some_and(|e| e == "jpg")
             && let Some(want) = file(i)
         {
             let is = middle(image);
-            assert!((is - want).abs() < 6, "{what} of {:?} is {is}, the file {want}", r.lib.entries[i].path);
+            assert!((is - want).abs() < 6, "{what} of {:?} is {is}, the file {want}", r.lib.entries()[i].path);
         }
     };
-    let ours = |i: &EntryIx| r.lib.entries[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
-    for i in r.lib.entries.numbers().filter(ours) {
+    let ours = |i: &EntryIx| r.lib.entries()[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
+    for i in r.lib.entries().numbers().filter(ours) {
         if let Some(image) = r.pictures.thumbs.get(i) {
             same("the tile", nr(i.row()), image);
         }
@@ -82,10 +83,10 @@ fn is_of_its_file(r: &Rosier) {
 fn state_and_marks(h: &mut Harness) -> BTreeMap<String, String> {
     let mut state = state(h);
     h.read(|r| {
-        for i in r.lib.entries.numbers() {
+        for i in r.lib.entries().numbers() {
             let (stars, favorite) = (r.lib.rating(i), r.lib.is_favorite(i));
             if stars > 0 || favorite {
-                let name = r.lib.entries[i].path.file_name().unwrap().to_string_lossy();
+                let name = r.lib.entries()[i].path.file_name().unwrap().to_string_lossy();
                 state.insert(format!("marks of {name}"), format!("{stars} favorite {favorite}"));
             }
         }
@@ -322,7 +323,9 @@ fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
             std::fs::copy(dir.join(raw).with_extension("jpg"), dir.join(raw)).unwrap();
         }
         h.update(|r, cx| r.rescan(cx));
-        assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.entries.named("c.dng").is_some()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (!r.ingest.indexing && r.lib.entries().named("c.dng").is_some()).then_some(())).is_some()
+        );
         mark(h, dir);
         play(h, 0, &dir.join("c.jpg"));
     });

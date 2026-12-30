@@ -32,7 +32,7 @@ impl Rosier {
         if self.settings.hide_folder_names {
             return numbered(self.folder_number(dir));
         }
-        crate::library::folder_title(dir, &self.lib.sources)
+        crate::library::folder_title(dir, self.lib.sources())
     }
 
     /// What stands for the folder `dir` in the sidebar in place of its name. None
@@ -58,7 +58,7 @@ impl Rosier {
 
     /// The number of the library folder `si`.
     fn first_number(&self, si: usize) -> usize {
-        si + 1 + self.lib.side_folders.iter().take(si).map(Vec::len).sum::<usize>()
+        si + 1 + self.lib.side_folders().iter().take(si).map(Vec::len).sum::<usize>()
     }
 
     /// The number of `dir`, counting every folder of the library from the top of
@@ -67,8 +67,8 @@ impl Rosier {
     /// One the sidebar does not list, as a hidden one, goes on after them.
     fn folder_number(&self, dir: &Path) -> usize {
         self.listed_number(dir).unwrap_or_else(|| {
-            let hidden = self.lib.excluded.iter().position(|x| x == dir).unwrap_or(self.lib.excluded.len());
-            self.first_number(self.lib.sources.len()) + hidden
+            let hidden = self.lib.excluded().iter().position(|x| x == dir).unwrap_or(self.lib.excluded().len());
+            self.first_number(self.lib.sources().len()) + hidden
         })
     }
 
@@ -78,11 +78,11 @@ impl Rosier {
     }
 
     fn listed_number(&self, dir: &Path) -> Option<usize> {
-        self.lib.sources.iter().enumerate().filter(|(_, s)| dir.starts_with(&s.path)).find_map(|(si, source)| {
+        self.lib.sources().iter().enumerate().filter(|(_, s)| dir.starts_with(&s.path)).find_map(|(si, source)| {
             if dir == source.path {
                 return Some(self.first_number(si));
             }
-            let fi = self.lib.side_folders.get(si)?.iter().position(|f| f.path == dir)?;
+            let fi = self.lib.side_folders().get(si)?.iter().position(|f| f.path == dir)?;
             Some(self.first_number(si) + fi + 1)
         })
     }

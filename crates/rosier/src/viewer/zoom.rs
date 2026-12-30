@@ -44,7 +44,7 @@ impl Rosier {
                 // A spread of book pages is shown as one picture with no
                 // entry of its own (usize::MAX) for a moment while it is put
                 // up; there is no one file to decode at full size.
-                let e = self.lib.entries.get(entry)?.clone();
+                let e = self.lib.entries().get(entry)?.clone();
                 if pane.sharp.loading != Some(entry) {
                     pane.sharp.begin_loading(entry);
                     let long = crate::pane::full_res_long(pane.full);
@@ -105,7 +105,7 @@ impl Rosier {
         };
         pane.sharp.begin();
         let gate = self.gate_once("detail");
-        let Some(read_from) = self.lib.entries.get(entry).cloned() else { return };
+        let Some(read_from) = self.lib.entries().get(entry).cloned() else { return };
         let cut = gate.hold(async move { rosier_media::resize::cut(&full, n, size, nearest) });
         self.run_for_pane(ix, cx, cut, move |this, ix, res, cx| {
             let image = res.ok().and_then(to_render_image);
@@ -197,7 +197,7 @@ impl Rosier {
         let Some(i) = p.current() else { return };
         #[cfg(feature = "devtools")]
         crate::optrace::sharpen_started(&mut self.viewer.panes[ix]);
-        let entry = self.lib.entries[i].clone();
+        let entry = self.lib.entries()[i].clone();
         // In book view the pages on screen are decoded again, side by side.
         let pages = self.book_view(ix);
         let crop = self.crops(ix);

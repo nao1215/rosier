@@ -12,7 +12,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
         return None;
     }
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let clip = rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv");
     let videos: Vec<PathBuf> = ["trip/a_one.mkv", "walk/a_two.mkv"].map(|name| root.join(name)).into();
     for video in &videos {
@@ -23,8 +23,8 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
     let known = |r: &Rosier| videos.iter().map(|v| r.lib.find(v)).collect::<Option<Vec<_>>>();
     let at = h.wait_for(|r| known(r).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {
-        r.lib.set_loop(at[0], Some((0.2, 1.7)));
-        r.lib.set_loop(at[1], Some((0.5, 2.0)));
+        let _ = r.lib.set_loop(at[0], Some((0.2, 1.7)));
+        let _ = r.lib.set_loop(at[1], Some((0.5, 2.0)));
         r.settings.scenes = crate::prefs::ScenesOf::Both;
         r.count_narrowed();
         cx.notify();
@@ -114,9 +114,9 @@ fn scenes_play_one_after_another(cx: &mut TestAppContext) {
         assert!((long - 3.0).abs() < 1e-6 && (0.0..=3.0).contains(&pos), "{pos} of {long}");
         assert!(r.counter(0).ends_with(" / 2"));
         for video in &videos {
-            let id = r.lib.entries[r.lib.find(video).unwrap()].id;
-            assert!(!r.lib.heat.contains_key(&id), "a scene does not count as watched");
-            assert!(r.lib.watch.get(&id).is_none_or(|w| w.position == 0.0 && !w.finished));
+            let id = r.lib.entries()[r.lib.find(video).unwrap()].id;
+            assert!(!r.lib.heat().contains_key(&id), "a scene does not count as watched");
+            assert!(r.lib.watch().get(&id).is_none_or(|w| w.position == 0.0 && !w.finished));
         }
     });
 }
@@ -210,9 +210,9 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         for video in &videos {
             let i = r.lib.find(video).unwrap();
-            r.lib.set_loop(i, Some((90.0, 95.0)));
-            let id = r.lib.entries[i].id;
-            r.lib.watch.remove(&id);
+            let _ = r.lib.set_loop(i, Some((90.0, 95.0)));
+            let id = r.lib.entries()[i].id;
+            r.lib.watch_mut().remove(&id);
         }
         r.count_narrowed();
         r.open_scenes(0, cx);
@@ -225,7 +225,7 @@ fn a_scene_past_the_end_of_its_video_is_left_out(cx: &mut TestAppContext) {
     // Once their lengths are known they are not listed either.
     h.update(|r, _| {
         for video in &videos {
-            let id = r.lib.entries[r.lib.find(video).unwrap()].id;
+            let id = r.lib.entries()[r.lib.find(video).unwrap()].id;
             r.lib.set_duration(id, 30.0);
         }
         r.count_narrowed();
@@ -365,20 +365,20 @@ fn end_goes_to_the_last_scene(cx: &mut TestAppContext) {
     let Some((mut h, videos)) = with_scenes(cx) else { return };
     h.update(|r, _| {
         let i = r.lib.find(&videos[1]).unwrap();
-        let id = r.lib.entries[i].id;
+        let id = r.lib.entries()[i].id;
         r.lib.set_duration(id, 30.0);
         let mut watched = vec![0.3; 100];
         watched[60..70].fill(3.0);
-        r.lib.heat.insert(id, watched);
+        r.lib.heat_mut().insert(id, watched);
         r.count_narrowed();
     });
     paused_in_the_first(&mut h);
-    let recent = h.read(|r| format!("{:?}", r.lib.recent));
+    let recent = h.read(|r| format!("{:?}", r.lib.recent_kept()));
     h.update(|r, cx| r.end_by_hand(0, true, cx));
     assert_eq!(h.read(reel), Some((2, 3)));
     h.update(|r, cx| r.end_by_hand(0, false, cx));
     assert_eq!(h.read(reel), Some((0, 3)));
-    assert_eq!(h.read(|r| format!("{:?}", r.lib.recent)), recent, "no folder was opened");
+    assert_eq!(h.read(|r| format!("{:?}", r.lib.recent_kept())), recent, "no folder was opened");
 }
 
 /// A track picked in a scene is there in the next one of that video.
@@ -408,7 +408,7 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let at = videos.iter().map(|v| r.lib.find(v).unwrap()).collect::<Vec<_>>();
         for &i in &at {
-            r.lib.set_loop(i, None);
+            let _ = r.lib.set_loop(i, None);
         }
         r.count_narrowed();
         r.play_in_pane(0, at[0], cx);
@@ -458,7 +458,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {
-        r.lib.set_loop(i, Some((1.0, 2.0)));
+        let _ = r.lib.set_loop(i, Some((1.0, 2.0)));
         r.count_narrowed();
         r.scenes.at = Some(3);
         r.open_scenes(0, cx);
@@ -513,7 +513,7 @@ fn a_video_written_over_starts_anew_after_its_scene(cx: &mut TestAppContext) {
     super::aside::write_over(&videos[1]);
     let size = std::fs::metadata(&videos[1]).unwrap().len();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| r.lib.find(&videos[1]).filter(|&i| r.lib.entries[i].size == size)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&videos[1]).filter(|&i| r.lib.entries()[i].size == size)).is_some());
     h.update(|r, cx| r.leave_scenes(0, cx));
     assert!(h.read(|r| r.viewer.panes[0].reel.is_none()));
     assert!(h.read(|r| r.viewer.panes[0].back_at.as_ref().is_none_or(|b| b.at == 0.0)));

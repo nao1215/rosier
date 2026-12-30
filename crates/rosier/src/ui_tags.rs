@@ -151,7 +151,7 @@ impl Rosier {
     /// The tags to put on the files `chosen`, each with a box that is checked when all have it
     /// and has a line when some do.
     pub(crate) fn tag_list(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> AnyElement {
-        let names = self.lib.tags.names();
+        let names = self.lib.tags().names();
         let last = names.len();
         let keyed = |k: usize| self.browser.tagging.cursor == Some(k);
         let rows: Vec<_> = names

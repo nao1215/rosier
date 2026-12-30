@@ -93,7 +93,7 @@ fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.shown.len()), 0, "nothing is named \"shof\"");
     h.keys("backspace");
     assert_eq!(h.read(|r| r.browser.shown.len()), 3, "shot_0 to shot_2");
-    assert!(h.read(|r| r.lib.favorites.is_empty()));
+    assert!(h.read(|r| r.lib.favorites().is_empty()));
     // A folder's name matches the files below it, and every word has to.
     h.keys("escape");
     assert_eq!(h.read(|r| r.browser.shown.len()), 11, "Esc empties the box");
@@ -103,9 +103,9 @@ fn the_search_box_narrows_the_grid_as_you_type(cx: &mut TestAppContext) {
     h.keys("enter");
     assert_eq!(h.selected_name(), "late.jpg");
     h.keys("f");
-    assert_eq!(h.read(|r| r.lib.favorites.len()), 1, "back on the tiles, F favorites");
+    assert_eq!(h.read(|r| r.lib.favorites().len()), 1, "back on the tiles, F favorites");
     // The search stays while the list changes.
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(Scope::Folder(trip), cx));
     assert_eq!(h.read(|r| r.browser.shown.len()), 1);
     // Text the IME is still composing is not searched for.
@@ -195,7 +195,7 @@ fn the_search_box_keeps_to_the_library_it_narrows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let trip = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     h.update(|r, cx| r.set_scope(Scope::Folder(trip.clone()), cx));
     assert_eq!(h.read(|r| r.browser.shown.len()), 7);
     h.update(|r, _| {
@@ -216,7 +216,7 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     });
     // The sidebar lists the source's folders, each before its subfolders,
     // with their counts.
-    let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| (f.name.clone(), f.count.all)).collect::<Vec<_>>());
+    let folders = h.read(|r| r.lib.side_folders()[0].iter().map(|f| (f.name.clone(), f.count.all)).collect::<Vec<_>>());
     assert_eq!(folders, vec![("pngs".to_string(), 3), ("trip".to_string(), 7), ("day2".to_string(), 1)]);
 }
 
@@ -253,7 +253,7 @@ fn stars_are_given_from_the_grid_and_the_player_and_kept(cx: &mut TestAppContext
 #[gpui::test]
 fn unfavoriting_the_shown_picture_shows_the_next_favorite(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let find = |h: &mut Harness, n: &str| h.read(|r| r.lib.find(&r.lib.sources[0].path.join(n)).unwrap());
+    let find = |h: &mut Harness, n: &str| h.read(|r| r.lib.find(&r.lib.sources()[0].path.join(n)).unwrap());
     let favs = [find(&mut h, "trip/img_0.jpg"), find(&mut h, "trip/img_1.jpg"), find(&mut h, "trip/img_2.jpg")];
     for i in favs {
         h.update(|r, cx| r.toggle_favorite(i, cx));
@@ -461,7 +461,7 @@ fn favorites_toggle_from_the_grid_and_the_player(cx: &mut TestAppContext) {
 #[gpui::test]
 fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let clip = root.join("clips/a.webm");
     std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
@@ -490,7 +490,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_from_the_library_goes_through_its_tiles(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("trip/img_2.jpg")).unwrap());
+    let first = h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_2.jpg")).unwrap());
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert_eq!(h.read(|r| r.screen), Screen::Split);
@@ -750,7 +750,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
 fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let some: Vec<EntryIx> = h.read(|r| {
-        r.browser.shown.iter().copied().filter(|&i| !r.lib.entries[i].path.ends_with("broken.jpg")).take(5).collect()
+        r.browser.shown.iter().copied().filter(|&i| !r.lib.entries()[i].path.ends_with("broken.jpg")).take(5).collect()
     });
     for &i in &some {
         h.update(|r, cx| r.toggle_favorite(i, cx));
@@ -897,9 +897,9 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
     let read = h.wait_for(|r| {
         let ids: Vec<i64> = ["a_last.jpg", "b_first.jpg", "c_middle.jpg"]
             .iter()
-            .filter_map(|n| r.lib.find(&dir.join(n)).map(|i| r.lib.entries[i].id))
+            .filter_map(|n| r.lib.find(&dir.join(n)).map(|i| r.lib.entries()[i].id))
             .collect();
-        (ids.len() == 3 && ids.iter().all(|id| r.lib.taken.get(id).is_some_and(|&t| t > 0))).then_some(())
+        (ids.len() == 3 && ids.iter().all(|id| r.lib.taken(*id).is_some_and(|t| t > 0))).then_some(())
     });
     assert!(read.is_some(), "the dates are read in the background");
     h.update(|r, cx| {
@@ -932,7 +932,7 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| ix(r, "c_wide.tif")).is_some());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
     // Square tiles: no sizes read, every tile as wide as the next.
-    assert!(h.read(|r| r.lib.shapes.is_empty()), "the square grid reads no sizes");
+    assert!(h.read(|r| r.lib.shapes().is_empty()), "the square grid reads no sizes");
     let widths = |h: &mut Harness| {
         h.read(|r| ["a_wide.png", "b_tall.png", "c_wide.tif"].map(|n| r.browser.rows.span(ix(r, n).unwrap()).1))
     };
@@ -947,14 +947,14 @@ fn justified_rows_keep_each_pictures_shape(cx: &mut TestAppContext) {
         (w[0] > 2.0 * w[1] && w[2] > 1.5 * w[1]).then_some(w)
     });
     assert!(shaped.is_some(), "tiles follow the pictures: {:?}", widths(&mut h));
-    let id = h.read(|r| r.lib.entries[ix(r, "a_wide.png").unwrap()].id);
-    assert_eq!(h.read(|r| r.lib.shapes.get(&id).copied()), Some((300, 100)));
+    let id = h.read(|r| r.lib.entries()[ix(r, "a_wide.png").unwrap()].id);
+    assert_eq!(h.read(|r| r.lib.shapes().get(&id).copied()), Some((300, 100)));
     // Kept for the next start: the layout and the sizes read.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.lib.find(&dir.join("a_wide.png"))).is_some());
     assert!(h.read(|r| r.browser.justified));
-    assert_eq!(h.read(|r| r.lib.shapes.get(&id).copied()), Some((300, 100)));
+    assert_eq!(h.read(|r| r.lib.shapes().get(&id).copied()), Some((300, 100)));
     // Square again from the other button.
     h.update(|r, cx| r.set_scope(Scope::Folder(dir.clone()), cx));
     h.update(|r, cx| r.toggle_justified(cx));
@@ -1009,7 +1009,7 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
 #[gpui::test]
 fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.wait_for(|r| r.lib.entries.named("img_0.jpg")).unwrap();
+    let i = h.wait_for(|r| r.lib.entries().named("img_0.jpg")).unwrap();
     h.keys("ctrl-f");
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
@@ -1029,7 +1029,7 @@ fn a_deleted_pictures_thumbnail_goes_from_the_cache(cx: &mut TestAppContext) {
         picture(&src.join(name), 32, 32, i as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let two = h.wait_for(|r| (r.lib.entries.len() == 2).then(|| r.lib.entries.to_vec())).unwrap();
+    let two = h.wait_for(|r| (r.lib.entries().len() == 2).then(|| r.lib.entries().to_vec())).unwrap();
     let side = crate::thumb::SQUARE_PX;
     for e in &two {
         crate::thumb::make(e, side).unwrap();
@@ -1050,13 +1050,13 @@ fn a_folder_taken_out_takes_its_thumbnails_along(cx: &mut TestAppContext) {
         picture(&folder.join("a.png"), 32, 32, i as u8);
     }
     let mut h = Harness::open_in(cx, dir, folders.to_vec());
-    let two = h.wait_for(|r| (r.lib.entries.len() == 2).then(|| r.lib.entries.to_vec())).unwrap();
+    let two = h.wait_for(|r| (r.lib.entries().len() == 2).then(|| r.lib.entries().to_vec())).unwrap();
     let side = crate::thumb::SQUARE_PX;
     for e in &two {
         crate::thumb::make(e, side).unwrap();
     }
     let (out, kept): (Vec<_>, Vec<_>) = two.iter().partition(|e| e.path.ends_with("out/a.png"));
-    let id = h.read(|r| r.lib.sources.iter().find(|s| s.path.ends_with("out")).unwrap().id);
+    let id = h.read(|r| r.lib.sources().iter().find(|s| s.path.ends_with("out")).unwrap().id);
     h.update(|r, cx| r.remove_source(id, cx));
     assert!(h.wait_for(|_| crate::thumb::cached(out[0], side).is_none().then_some(())).is_some());
     assert!(crate::thumb::cached(kept[0], side).is_some());
@@ -1081,12 +1081,12 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     std::fs::rename(&drive, &out).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
     assert!(
-        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries.is_empty()).then_some(())).is_some()
+        h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing && r.lib.entries().is_empty()).then_some(())).is_some()
     );
     let dir = h.close();
     std::fs::rename(&out, &drive).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    let date = |r: &Rosier| r.lib.taken.get(&r.lib.entries.iter().next()?.id).copied();
+    let date = |r: &Rosier| r.lib.taken(r.lib.entries().iter().next()?.id);
     assert!(h.wait_for(date).unwrap() > 0);
 }
 
@@ -1095,7 +1095,7 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let dir = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let dir = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let mut files = vec![dir.join("0.cbz")];
     comic(&files[0], (0..3).map(|_| png(60, 90, 80)));
     if rosier_media::mpv::can_load() {
@@ -1113,8 +1113,8 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     h.update(|r, cx| {
         r.hold_rescans = true;
         for f in &files {
-            let id = r.lib.entries[r.lib.find(f).unwrap()].id;
-            r.lib.watch.remove(&id);
+            let id = r.lib.entries()[r.lib.find(f).unwrap()].id;
+            r.lib.watch_mut().remove(&id);
         }
         r.probe_durations(cx);
         r.count_pages(cx);
@@ -1137,7 +1137,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.settle();
     let i =
-        h.read(|r| r.browser.shown.iter().copied().find(|&i| r.lib.entries[i].path.ends_with("img_0.jpg"))).unwrap();
+        h.read(|r| r.browser.shown.iter().copied().find(|&i| r.lib.entries()[i].path.ends_with("img_0.jpg"))).unwrap();
     let at = drawn_bounds(&format!("tile-{i}")).expect("the tile is drawn").center();
     let left = gpui::MouseButton::Left;
     h.cx.simulate_mouse_down(at, left, Modifiers::none());
@@ -1151,8 +1151,9 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
 
     h.update(|r, cx| r.go_browse(None, cx));
     h.settle();
-    let other =
-        h.read(|r| r.browser.shown.iter().copied().find(|&k| k != i && r.lib.entries[k].kind == Kind::Image)).unwrap();
+    let other = h
+        .read(|r| r.browser.shown.iter().copied().find(|&k| k != i && r.lib.entries()[k].kind == Kind::Image))
+        .unwrap();
     let at = drawn_bounds(&format!("tile-{other}")).expect("the tile is drawn").center();
     h.cx.simulate_mouse_down(at, left, Modifiers::none());
     h.settle();
@@ -1168,7 +1169,7 @@ fn a_picture_is_read_as_the_button_goes_down(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let path = h.read(|r| r.lib.sources[0].path.join("trip/img_0.jpg"));
+    let path = h.read(|r| r.lib.sources()[0].path.join("trip/img_0.jpg"));
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     let (open, gate) = async_channel::bounded(1);
     h.update(|r, _| drop(r.test_gates.insert("picture", gate)));
@@ -1177,7 +1178,7 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
     picture(&path, 77, 33, 200);
     let size = std::fs::metadata(&path).unwrap().len();
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (r.lib.entries[r.lib.find(&path)?].size == size).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries()[r.lib.find(&path)?].size == size).then_some(())).is_some());
     open.try_send(()).unwrap();
     assert_eq!(
         h.wait_for(|r| (r.viewer.panes[0].full == (77, 33)).then_some(())),
@@ -1192,7 +1193,7 @@ fn a_picture_written_over_while_it_is_read_shows_as_it_is_now(cx: &mut TestAppCo
 #[gpui::test]
 fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let [first, second, third] = [1, 2, 3].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| r.open(first, cx));
     assert!(h.wait_frame(0));
@@ -1214,7 +1215,7 @@ fn a_picture_hidden_since_is_not_in_the_list_opened_again(cx: &mut TestAppContex
 #[gpui::test]
 fn a_rated_picture_opened_again_goes_through_the_rated_ones(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
         r.set_rating(a, 5, cx);
@@ -1236,7 +1237,7 @@ fn a_rated_picture_opened_again_goes_through_the_rated_ones(cx: &mut TestAppCont
 #[gpui::test]
 fn a_hidden_favorite_stays_out_of_the_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
         r.toggle_hidden(b, cx);
@@ -1253,7 +1254,7 @@ fn a_hidden_favorite_stays_out_of_the_pane(cx: &mut TestAppContext) {
 #[gpui::test]
 fn favorites_opened_with_a_search_keep_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.join("trip"));
+    let root = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&root.join(name)).unwrap());
     let (a, b, c) = (find(&mut h, "img_1.jpg"), find(&mut h, "img_2.jpg"), find(&mut h, "img_3.jpg"));
     h.update(|r, cx| {

@@ -85,7 +85,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.browser.selected,
                 r.browser.scope.clone(),
                 r.browser.sidebar.visible,
-                r.lib.ratings.len(),
+                r.lib.ratings().len(),
                 r.saver.private,
             );
             (r.screen, r.viewer.panes.len(), shown, library, r.viewer.loupe.is_some(), r.shell.show_help)
@@ -313,7 +313,7 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     std::fs::copy(fixtures.join("clip.webm"), src.join("clip.webm")).unwrap();
     comic(&src.join("a.cbz"), (0..2u8).map(|k| png(60, 90, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries().named(name));
     let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
     let hovered = |h: &mut Harness, i| {
         h.update(|r, cx| {
@@ -436,7 +436,7 @@ fn books_open_as_set_unless_something_else_decides(cx: &mut TestAppContext) {
     h.click("settings-split");
     assert!(h.read(|r| r.viewer.crop_margins && r.viewer.split_wide));
     h.keys("escape");
-    assert_eq!(h.read(|r| r.lib.layouts.len()), 1, "it is chosen for no book");
+    assert_eq!(h.read(|r| r.lib.layouts().len()), 1, "it is chosen for no book");
     open_named(&mut h, "chosen.cbz");
     assert_eq!(layout(&mut h), Some((false, true, false)), "the book's own choice");
     open_named(&mut h, "says.cbz");
@@ -741,7 +741,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let root = h.read(|r| r.lib.sources[0].path.clone());
+    let root = h.read(|r| r.lib.sources()[0].path.clone());
     let trip = root.join("trip");
     let words = |h: &mut Harness| h.read(|r| (r.status_meta().join(" "), r.folder_title(&trip)));
     h.keys("home right");
@@ -758,7 +758,7 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     let after = words(&mut h);
     assert!(!after.0.contains(".jpg") && !after.0.contains(".png"), "{after:?}");
     // The library folder is 1, and those in it follow in the sidebar's order.
-    let folders = h.read(|r| r.lib.side_folders[0].iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+    let folders = h.read(|r| r.lib.side_folders()[0].iter().map(|f| f.path.clone()).collect::<Vec<_>>());
     for (k, dir) in std::iter::once(&root).chain(&folders).enumerate() {
         let n = crate::i18n::tf("names.folder", &[("n", (k + 1).to_string())]);
         assert_eq!(h.read(|r| r.folder_title(dir)), n);
@@ -766,7 +766,7 @@ fn hidden_names_are_nowhere(cx: &mut TestAppContext) {
     }
     // So has the question before one leaves the library.
     let first = crate::i18n::tf("names.folder", &[("n", "1".into())]);
-    assert_eq!(h.read(|r| r.source_words(&r.lib.sources[0])), (first, None));
+    assert_eq!(h.read(|r| r.source_words(&r.lib.sources()[0])), (first, None));
     open_named(&mut h, "img_2.jpg");
     let title = h.read(|r| r.title()).unwrap();
     assert_eq!(title, (h.read(|r| r.counter(0)), None), "the place alone");
@@ -804,7 +804,7 @@ fn the_way_to_a_numbered_folder_has_each_number_once(cx: &mut TestAppContext) {
     let src = dir.0.join("Pictures");
     picture(&src.join("a/b/c/x.png"), 16, 16, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let c = h.wait_for(|r| r.lib.side_folders.first()?.last().map(|f| f.path.clone())).unwrap();
+    let c = h.wait_for(|r| r.lib.side_folders().first()?.last().map(|f| f.path.clone())).unwrap();
     h.update(|r, cx| {
         r.settings.hide_folder_names = true;
         r.set_scope(Scope::Folder(c.clone()), cx);

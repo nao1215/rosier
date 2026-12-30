@@ -93,7 +93,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.indexing)).unwrap();
@@ -369,7 +369,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
 fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     const OURS: Option<(i32, i32)> = Some((2560, 1600));
     let mut h = Harness::open(cx, true);
-    let from = h.read(|r| r.lib.sources[0].path.join("trip/img_1.jpg"));
+    let from = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
     let mine = from.clone();
     let shown = |h: &mut Harness| {
         h.keys("q");
@@ -414,7 +414,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     h.keys("q");
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
-    let from = h.read(|r| r.lib.sources[0].path.join("trip/img_2.jpg"));
+    let from = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
     h.click("lock-screen-dunes");
     h.settle();
@@ -436,14 +436,14 @@ pub(super) fn lines(image: &gpui::RenderImage) -> Option<u64> {
 #[gpui::test]
 fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let name = |r: &Rosier, n: &str| r.lib.entries.named(n).unwrap();
+    let name = |r: &Rosier, n: &str| r.lib.entries().named(n).unwrap();
     // How much neighboring pixels differ across the thumbnail of `n`.
     let detail = |h: &mut Harness, n: &'static str| {
         let i = h.read(|r| name(r, n));
         lines(&h.wait_for(|r| r.pictures.thumbs.get(i).cloned()).unwrap())
     };
     // Black and white columns, which a blur makes gray.
-    let bars = h.read(|r| r.lib.sources[0].path.join("trip/bars.png"));
+    let bars = h.read(|r| r.lib.sources()[0].path.join("trip/bars.png"));
     image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]))
         .save(&bars)
         .unwrap();
@@ -675,7 +675,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
+    let clip = h.read(|r| r.lib.sources()[0].path.join("trip/a_clip.mp4"));
     std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.indexing)).unwrap();

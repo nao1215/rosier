@@ -76,7 +76,7 @@ impl Rosier {
     pub(super) fn info_panel(&self, ix: usize, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pane = &self.viewer.panes[ix];
         let i = pane.current().filter(|_| self.viewer.show_info)?;
-        let e = self.lib.entries.get(i)?;
+        let e = self.lib.entries().get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
         let name = e.path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let folder = e.path.parent().map(rosier_media::media::shown);
@@ -90,7 +90,7 @@ impl Rosier {
         // nothing sits over the picture unasked).
         let source = match &pane.source {
             Some(crate::pane::PaneSource::Favorites) => t("side.favorites").to_string(),
-            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, &self.lib.sources),
+            Some(crate::pane::PaneSource::Folder(p)) => crate::library::folder_title(p, self.lib.sources()),
             None => String::new(),
         };
         let place = if source.is_empty() { self.counter(ix) } else { format!("{source}  ·  {}", self.counter(ix)) };

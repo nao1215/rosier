@@ -38,7 +38,7 @@ fn a_hidden_picture_renamed_in_case_comes_back(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, _| r.hold_rescans = true);
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources[0].clone()));
+    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
@@ -91,7 +91,7 @@ fn delete_held_hides_one_file(cx: &mut TestAppContext) {
 }
 
 fn hidden(h: &mut Harness) -> Vec<EntryIx> {
-    h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).collect())
+    h.read(|r| r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).collect())
 }
 
 /// The last one leaves the pane empty, and rosier goes back to the library with
@@ -207,9 +207,9 @@ fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
         std::fs::copy(src.join("a.jpg"), src.join(raw)).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == 5).then_some(())).is_some());
     // By name: Windows keeps the folder under another path than it was given.
-    let at = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name).unwrap());
+    let at = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries().named(name).unwrap());
     let (jpeg, cr2, dng) = (at(&mut h, "a.jpg"), at(&mut h, "a.cr2"), at(&mut h, "a.dng"));
     h.update(|r, cx| r.toggle_hidden(dng, cx));
     // From a file manager: the folder's list has the RAW files too.
@@ -248,7 +248,7 @@ fn mixed(cx: &mut TestAppContext, names: &[&str], books: &[&str]) -> Harness {
     }
     let n = names.len() + books.len();
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (r.lib.entries.len() == n).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.entries().len() == n).then_some(())).is_some());
     h
 }
 

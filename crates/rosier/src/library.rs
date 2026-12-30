@@ -97,27 +97,27 @@ pub struct Snapshot {
 /// The database has the same.
 #[derive(Default)]
 pub struct Library {
-    pub sources: Vec<Source>,
-    pub entries: Entries,
+    sources: Vec<Source>,
+    entries: Entries,
     id_index: HashMap<i64, EntryIx>,
     dirs: HashMap<PathBuf, Vec<EntryIx>>,
     /// Favorite item ids, in the order they were added.
-    pub favorites: Vec<i64>,
+    favorites: Vec<i64>,
     favorite_set: HashSet<i64>,
     /// Folders hidden from the library (and their subfolders).
-    pub excluded: Vec<PathBuf>,
+    excluded: Vec<PathBuf>,
     /// Files hidden one by one, by item id. They stay in `entries` (the
     /// hidden list shows them) but no other list does.
-    pub hidden: HashSet<i64>,
+    hidden: HashSet<i64>,
     /// Files hidden or shown again since the grid last changed list. They stay
     /// where they are until then, so a tile does not vanish under the pointer.
-    pub lingering: HashSet<i64>,
+    lingering: HashSet<i64>,
     /// Stars (1 to 5) of rated files, by item id.
-    pub ratings: HashMap<i64, u8>,
+    ratings: HashMap<i64, u8>,
     /// The user's own tags, by item id too.
-    pub tags: crate::tags::Tags,
+    tags: crate::tags::Tags,
     /// The searches kept under a name.
-    pub searches: crate::saved::Searches,
+    searches: crate::saved::Searches,
     /// Files whose stars, favorite, hidden state or A-B loop changed since the last
     /// database read arrived. A read taken before the change keeps them as they
     /// are now (see `apply`).
@@ -135,44 +135,44 @@ pub struct Library {
     /// How many database reads are under way.
     reads: usize,
     /// When pictures were taken (0: no date in the file), by item id.
-    pub taken: HashMap<i64, i64>,
+    taken: HashMap<i64, i64>,
     /// What the search compares of each picture's prompt (empty: it has none),
     /// by item id. Read once prompts are searched, not with the library.
-    pub prompts: HashMap<i64, Box<str>>,
+    prompts: HashMap<i64, Box<str>>,
     /// Width and height of pictures as shown, for the justified grid, by item
     /// id. They come from the headers, or from the whole-picture thumbnails.
     /// (0, 0) when a header could not be read.
-    pub shapes: HashMap<i64, (u32, u32)>,
+    shapes: HashMap<i64, (u32, u32)>,
     /// Length and stopping point of videos, and page count and page
     /// reached of books, by item id.
-    pub watch: HashMap<i64, Watch>,
+    watch: HashMap<i64, Watch>,
     /// Seconds watched in each of `HEAT_BINS` stretches of a video, by item id.
     /// Parts watched again stand out.
-    pub heat: HashMap<i64, Vec<f32>>,
+    heat: HashMap<i64, Vec<f32>>,
     /// The A-B loop set in a video, in seconds, by item id.
-    pub loops: HashMap<i64, (f64, f64)>,
+    loops: HashMap<i64, (f64, f64)>,
     /// Book view per folder or book, as the user left it. A folder with no
     /// entry is shown one item at a time, and a book with none as a spread,
     /// read right to left unless it says otherwise.
-    pub layouts: ByPath<rosier_media::book::Layout>,
+    layouts: ByPath<rosier_media::book::Layout>,
     /// Whether a book's margins are cropped, where the user said so for that
     /// book.
-    pub crops: ByPath<bool>,
+    crops: ByPath<bool>,
     /// The folders and books opened last.
-    pub recent: Recent,
+    recent: Recent,
     /// Bookmarked pages, by book.
-    pub bookmarks: ByPath<std::collections::BTreeSet<usize>>,
+    bookmarks: ByPath<std::collections::BTreeSet<usize>>,
     /// Pages set alone in a spread, by book.
-    pub shifts: ByPath<BookShift>,
+    shifts: ByPath<BookShift>,
     /// Files per source, for the sidebar. `side_folders` holds the folders
     /// under each at every depth.
-    pub source_counts: Vec<Counts>,
-    pub side_folders: Vec<Vec<SideFolder>>,
+    source_counts: Vec<Counts>,
+    side_folders: Vec<Vec<SideFolder>>,
     /// Sources the last scan could not read in full, by source id.
-    pub source_issues: HashMap<i64, SourceIssue>,
+    source_issues: HashMap<i64, SourceIssue>,
     /// The colors of each folder the sidebar lists, once they are read. An
     /// empty list is a folder without colors.
-    pub folder_colors: HashMap<PathBuf, Vec<Color>>,
+    folder_colors: HashMap<PathBuf, Vec<Color>>,
     /// Each entry's path as the search compares it.
     keys: Arc<Vec<Box<str>>>,
 }
@@ -182,11 +182,17 @@ pub use crate::page_shift::BookShift;
 use crate::recent::Recent;
 
 mod index;
+mod kept;
+mod learned;
+mod marked;
 mod marks;
 mod names;
 mod others;
+#[cfg(test)]
+mod probe;
 mod shown;
 
+pub use marked::{Mark, Marked};
 pub use marks::at_video_end;
 pub use names::{folder_crumbs, folder_title, source_name};
 pub use others::add_found_by_another;
@@ -246,6 +252,38 @@ fn note_end(ended: &mut HashSet<i64>, id: i64, at_end: bool) -> bool {
         ended.remove(&id);
     }
     at_end && ended.insert(id)
+}
+
+/// A new list of files for the library.
+pub enum Fresh {
+    /// All the database has.
+    Read(Box<Snapshot>),
+    /// What shows until that is read.
+    Early { sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf> },
+    /// The files of the same folders, of which those `excluded` are hidden.
+    Found { index: Index, excluded: Vec<PathBuf> },
+    /// The files of the same folders.
+    Files(Index),
+}
+
+/// The list as it was before another took its place. All that holds the number of a file goes by it
+/// to where the file is now.
+#[must_use = "all that holds the number of a file has to follow"]
+pub struct Before(Entries);
+
+impl Before {
+    /// What `lib`, which has the new list, made of this one.
+    pub fn replaced<'a>(&'a self, lib: &'a Library) -> Replaced<'a> {
+        Replaced { lib, old: &self.0 }
+    }
+}
+
+impl std::ops::Deref for Before {
+    type Target = Entries;
+
+    fn deref(&self) -> &Entries {
+        &self.0
+    }
 }
 
 /// The library whose list was replaced, with the list before.
@@ -317,7 +355,7 @@ impl Library {
     }
 
     /// Takes everything a database read gave.
-    pub fn apply(&mut self, mut s: Snapshot) {
+    fn apply(&mut self, mut s: Snapshot) {
         // The database has nothing about files only looked at (see
         // `with_visit`), nor about books and folders outside every library
         // folder. What was noted for them in memory stays.
@@ -392,7 +430,7 @@ impl Library {
         let mut prompts = std::mem::take(&mut self.prompts);
         prompts.retain(|id, _| same_file(id));
         self.prompts = prompts;
-        self.replace(s.sources, s.index, s.favorites, s.excluded);
+        self.take_list(s.sources, s.index, s.favorites, s.excluded);
         self.watch = s.watch;
         self.ended.retain(|id| self.watch.get(id).is_some_and(|w| w.finished));
         self.heat = s.heat;
@@ -482,15 +520,31 @@ impl Library {
         self.tags.forget(&ids);
     }
 
-    pub fn replace(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
-        self.sources = sources;
-        self.favorites = favorites;
-        self.excluded = excluded;
+    /// Takes a new list of files, and gives the one before. There is no other way to change which
+    /// files the library has.
+    pub fn install(&mut self, fresh: Fresh) -> Before {
+        let before = Before(self.entries.clone());
+        match fresh {
+            Fresh::Read(snapshot) => self.apply(*snapshot),
+            Fresh::Early { sources, index, favorites, excluded } => {
+                self.take_list(sources, index, favorites, excluded);
+            }
+            Fresh::Found { index, excluded } => {
+                self.excluded = excluded;
+                self.set_index(index);
+            }
+            Fresh::Files(index) => self.set_index(index),
+        }
+        before
+    }
+
+    fn take_list(&mut self, sources: Vec<Source>, index: Index, favorites: Vec<i64>, excluded: Vec<PathBuf>) {
+        (self.sources, self.favorites, self.excluded) = (sources, favorites, excluded);
         self.set_index(index);
     }
 
     /// Replaces the file list, keeping sources and favorites.
-    pub fn set_index(&mut self, index: Index) {
+    fn set_index(&mut self, index: Index) {
         let Index { entries, id_index, dirs, source_counts, side_folders, keys } = index;
         self.entries = entries;
         self.keys = keys;
