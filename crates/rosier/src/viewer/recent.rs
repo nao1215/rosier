@@ -113,7 +113,7 @@ impl Rosier {
             row.items.retain(|p| p != path);
             row.chosen = None;
         }
-        self.shell.close_recent_menu();
+        self.shell.menus.close_recent_menu();
         cx.notify();
     }
 
@@ -158,7 +158,7 @@ impl Rosier {
 
     /// Lets the row go, as it is no longer drawn.
     pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
-        self.shell.close_recent_menu();
+        self.shell.menus.close_recent_menu();
         let Some(row) = self.viewer.recent.take() else { return };
         if row.flips.is_some() {
             self.hover_tile(None, (0, 0), cx);

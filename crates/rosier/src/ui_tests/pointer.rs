@@ -179,7 +179,7 @@ fn the_speed_and_the_tracks_are_picked_from_their_menus(cx: &mut TestAppContext)
     let open = |h: &mut Harness, menu: PaneMenu| {
         over_pane(h, 1);
         h.update(|r, cx| {
-            r.shell.open_pane_menu(1, menu);
+            r.shell.menus.open_pane_menu(1, menu);
             cx.notify();
         });
         h.settle();
@@ -219,7 +219,7 @@ fn esc_unwinds_the_full_screen_last(cx: &mut TestAppContext) {
     for open in ["?", "menu"] {
         if open == "menu" {
             h.update(|r, cx| {
-                r.shell.open_pane_menu(0, PaneMenu::Fit);
+                r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
                 cx.notify();
             });
         } else {
@@ -492,9 +492,9 @@ fn escape_held_closes_the_menu_alone(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.shell.open_pane_menu(0, crate::app::PaneMenu::Fit);
+        r.shell.menus.open_pane_menu(0, crate::app::PaneMenu::Fit);
         cx.notify();
     });
     hold(&mut h, "escape");
-    assert_eq!(h.read(|r| (r.shell.pane_menu().is_none(), r.base.screen)), (true, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.menus.pane_menu().is_none(), r.base.screen)), (true, Screen::Split));
 }

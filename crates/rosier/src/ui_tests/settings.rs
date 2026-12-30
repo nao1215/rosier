@@ -543,7 +543,7 @@ fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     assert_eq!(h.read(top).unwrap().0, most, "dragged past the end");
     h.cx.simulate_mouse_up(on(track.bottom()), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.shell.scroll_drag()), None);
+    assert!(h.read(|r| r.shell.bars.none_held()));
     h.cx.simulate_click(on(track.top() + px(1.0)), Modifiers::none());
     h.settle();
     assert_eq!(h.read(top).unwrap().0, 0.0);
@@ -716,7 +716,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
         r.base.settings
     });
     let password = crate::lock::Password::new("fox-1").unwrap();
-    h.update(|r, _| r.shell.set_password(&mut r.base, Some(password)).unwrap());
+    h.update(|r, _| r.shell.lock.set_password(r.base.saver.db_path(), Some(password)).unwrap());
     let usual = crate::prefs::Settings::default();
     for page in [Page::Search, Page::Support, Page::About] {
         h.click(&format!("settings-{page:?}"));
@@ -743,7 +743,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
     }
     assert_eq!(h.read(|r| (r.base.settings.search_prompts, r.base.window.scheme())), (true, None));
     assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.base.settings }), usual);
-    assert!(h.read(|r| r.shell.has_password()));
+    assert!(h.read(|r| r.shell.lock.has_password()));
 }
 
 /// File names off the screen are off it everywhere but in the info panel, and

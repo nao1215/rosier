@@ -258,6 +258,9 @@ const CLOSED: [(&str, &str); 12] = [
     ("window.rs", "MainWindow"),
 ];
 
+/// The parts an owner shows whole, as these keep their own fields to themselves.
+const PARTS_SHOWN: [&str; 3] = ["menus: Menus,", "bars: Bars,", "lock: Lock,"];
+
 /// Nothing outside the folder of an owner sees its fields. The compiler holds everyone to that as
 /// long as no field is opened, so this is all there is to check.
 #[test]
@@ -265,7 +268,8 @@ fn the_owners_show_no_fields() {
     for (file, name) in CLOSED {
         let text = source(file);
         let body = text.split_once(&format!("struct {name} {{\n")).unwrap_or_else(|| panic!("{name}")).1;
-        let shown = |l: &&str| ["pub ", "pub("].iter().any(|start| l.trim_start().starts_with(start));
+        let part = |l: &str| PARTS_SHOWN.iter().any(|part| l.ends_with(part));
+        let shown = |l: &&str| ["pub ", "pub("].iter().any(|start| l.trim_start().starts_with(start)) && !part(l);
         let open = body.split("\n}").next().unwrap().lines().find(shown);
         assert_eq!(open, None, "in {name}");
     }
@@ -373,12 +377,12 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, so these numbers only fall. Under about 20
 /// fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 423),
+    ("app.rs", "Rosier", 5, 395),
     ("viewer.rs", "Viewer", 36, 246),
     ("pane.rs", "Pane", 82, 212),
     ("browser.rs", "Browser", 29, 179),
     ("boards.rs", "Boards", 68, 85),
-    ("shell.rs", "Shell", 16, 114),
+    ("shell.rs", "Shell", 7, 29),
     ("library.rs", "Library", 33, 131),
 ];
 
@@ -419,6 +423,31 @@ fn methods_of(name: &str) -> usize {
 fn the_large_structs_only_get_smaller() {
     let now = SIZES.map(|(file, name, ..)| (file, name, fields_of(file, name), methods_of(name)));
     assert_eq!(now, SIZES);
+}
+
+/// A function outside of it that changes the whole struct is a method by another name, and would
+/// hide from the counts above. Panes are left out, as the viewer hands them to what works on one.
+#[test]
+fn no_free_function_changes_a_large_struct() {
+    for path in source_files() {
+        // The first writes down what the main object does. The second keeps a place in the library
+        // and in the database at once.
+        if path.ends_with("optrace.rs") || path.ends_with("saver/places.rs") {
+            continue;
+        }
+        let text = without_tests(&std::fs::read_to_string(&path).unwrap());
+        for start in text.split("\n").filter(|l| l.starts_with("fn ") || (l.starts_with("pub") && l.contains(" fn "))) {
+            let from = text.find(start).unwrap();
+            let head = text[from..].split_once('{').map_or("", |(head, _)| head);
+            let changed = SIZES.iter().filter(|(_, name, ..)| *name != "Pane").find(|(_, name, ..)| {
+                head.split(": &mut ").skip(1).any(|rest| {
+                    let word = rest.split(|c: char| !(c.is_alphanumeric() || "_:".contains(c))).next();
+                    word.and_then(|word| word.rsplit("::").next()) == Some(name)
+                })
+            });
+            assert_eq!(changed, None, "{} {start}", path.display());
+        }
+    }
 }
 
 /// The ways back to the main thread that are not in `jobs.rs`. They belong to the app or to a

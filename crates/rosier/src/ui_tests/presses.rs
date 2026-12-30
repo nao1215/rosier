@@ -123,10 +123,10 @@ const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
     ("the details", |r, _| r.viewer.set_show_info(true)),
     ("private mode", |r, _| r.base.saver.go_private(&Scope::All)),
-    ("the layouts", |r, _| r.shell.open_layouts()),
-    ("the fit menu", |r, ix| r.shell.open_pane_menu(ix.row(), PaneMenu::Fit)),
-    ("the book menu", |r, ix| r.shell.open_pane_menu(ix.row(), PaneMenu::Book)),
-    ("the more menu", |r, ix| r.shell.open_pane_menu(ix.row(), PaneMenu::More)),
+    ("the layouts", |r, _| r.shell.menus.open_layouts()),
+    ("the fit menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::Fit)),
+    ("the book menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::Book)),
+    ("the more menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::More)),
 ];
 
 #[gpui::test]
@@ -194,8 +194,8 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     open(&mut h, "films/a.mkv");
     let menus: [fn(&mut Rosier); 3] = [
         |r| r.viewer.controls_mut().volume = Some(0),
-        |r| r.shell.open_pane_menu(0, PaneMenu::Speed),
-        |r| r.shell.open_pane_menu(0, PaneMenu::Tracks),
+        |r| r.shell.menus.open_pane_menu(0, PaneMenu::Speed),
+        |r| r.shell.menus.open_pane_menu(0, PaneMenu::Tracks),
     ];
     for open in menus {
         pressed.extend(press_all_that_floats(&mut h, "a video", |h| {
@@ -297,7 +297,7 @@ fn the_second_press_of_a_double_click_is_not_for_what_came_up(cx: &mut TestAppCo
     });
     show_bars(&mut h, 0);
     h.update(|r, cx| {
-        r.shell.open_layouts();
+        r.shell.menus.open_layouts();
         cx.notify();
     });
     h.settle();
@@ -346,22 +346,22 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let before = h.read(|r| r.viewer.panes()[0].current());
     h.update(|r, cx| {
-        r.shell.open_layouts();
+        r.shell.menus.open_layouts();
         cx.notify();
     });
     h.settle();
     h.keys("right");
     assert_ne!(h.read(|r| r.viewer.panes()[0].current()), before, "the arrows step");
     h.update(|r, cx| {
-        r.shell.open_layouts();
+        r.shell.menus.open_layouts();
         r.go_browse(None, cx);
     });
     h.settle();
-    assert!(!h.read(|r| r.shell.layouts_open()));
+    assert!(!h.read(|r| r.shell.menus.layouts_open()));
     // The key shown in the fit menu works with the menu open.
     h.update(|r, cx| r.go_split(cx));
     h.update(|r, cx| {
-        r.shell.open_pane_menu(0, PaneMenu::Fit);
+        r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
         cx.notify();
     });
     let zoom = h.read(|r| r.viewer.panes()[0].zoom);

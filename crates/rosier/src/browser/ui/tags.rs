@@ -95,7 +95,7 @@ impl crate::browser::Browser {
             .child(row("tag-rename", TagMenu::RENAME, "board.rename"))
             .child(row("tag-delete", TagMenu::DELETE, delete).when(menu.sure, |d| d.text_color(theme::danger())))
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.shell.menu_closed_by(ev, "tag-menu");
+                this.shell.menus.menu_closed_by(ev, "tag-menu");
                 this.browser.tagging.close_menu();
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
@@ -184,7 +184,7 @@ impl Rosier {
                         action("chosen-tags", Icon::Tag, "side.tags", open)
                             .when(open, |d| d.bg(theme::raised_active()))
                             .on_click(cx.listener(|this, ev, window, cx| {
-                                if !this.shell.click_closed(ev, "tag-list") {
+                                if !this.shell.menus.click_closed(ev, "tag-list") {
                                     this.open_tags(window, cx);
                                 }
                             })),
@@ -256,7 +256,7 @@ impl Rosier {
             .text_sm()
             .keeps_presses()
             .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
-                this.shell.menu_closed_by(ev, "tag-list");
+                this.shell.menus.menu_closed_by(ev, "tag-list");
                 this.close_tag_list(cx);
                 this.keep_from_tiles(ev, cx);
             }))

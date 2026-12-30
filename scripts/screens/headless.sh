@@ -6,6 +6,8 @@
 export XDG_RUNTIME_DIR="$work/run"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
+# No bus, or a file dialog of rosier would open on the desktop of whoever runs this.
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/no-bus"
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WAYLAND_DISPLAY='' DISPLAY='' \
   labwc -d > "$work/labwc.log" 2>&1 &
 labwc_pid=$!

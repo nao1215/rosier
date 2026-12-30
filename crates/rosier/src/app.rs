@@ -329,10 +329,10 @@ impl Rosier {
         // A folder given is only looked at, unless the library holds it already
         // (see `load_library`).
         let folders: Vec<PathBuf> = initial.iter().filter(|p| p.is_dir()).cloned().collect();
-        this.shell.keep_password(crate::lock::read(this.base.saver.db_path()));
-        this.shell.check_lock_picture(&mut this.base, cx);
-        if this.shell.has_password() {
-            this.shell.start_locked(&mut this.base, cx);
+        this.shell.lock.keep_password(crate::lock::read(this.base.saver.db_path()));
+        this.shell.lock.check_picture(this.base.saver.db_path(), cx);
+        if this.shell.lock.has_password() {
+            this.shell.lock.start(&mut this.base, cx);
         }
         this.load_library(folders, cx);
         this.show_early(cx);
@@ -415,11 +415,11 @@ impl Rosier {
             self.viewer.let_go_of_strip();
         }
         self.viewer.let_go_with_the_window(&mut self.base, window, cx);
-        if self.shell.take_keys_back() {
+        if self.base.window.take_keys_back() {
             window.focus(self.base.window.focus(), cx);
         }
         self.stop_unwanted_tiles(cx);
-        if self.shell.is_locked() {
+        if self.shell.lock.is_locked() {
             return self.name_window(window);
         }
         self.give_keys_back(window, cx);
@@ -516,7 +516,10 @@ impl Rosier {
     /// It is the file shown, but in private mode and locked only rosier.
     fn name_window(&mut self, window: &mut Window) {
         let app = i18n::t("app.title");
-        let name = match self.viewer.title(&self.base).filter(|_| !self.base.saver.private() && !self.shell.is_locked())
+        let name = match self
+            .viewer
+            .title(&self.base)
+            .filter(|_| !self.base.saver.private() && !self.shell.lock.is_locked())
         {
             Some((name, Some(place))) => format!("{name} — {place} — {app}"),
             Some((name, None)) => format!("{name} — {app}"),
@@ -561,7 +564,7 @@ impl Rosier {
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
         self.settle_keeping(window, cx);
         // What was written just closed with what it was for.
-        if self.shell.take_keys_back() {
+        if self.base.window.take_keys_back() {
             window.focus(self.base.window.focus(), cx);
         }
     }
@@ -577,8 +580,8 @@ impl Render for Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::frame(window, cx);
         self.before_drawn(window, cx);
-        if self.shell.is_locked() {
-            return self.render_locked(window, cx);
+        if self.shell.lock.is_locked() {
+            return self.shell.lock.render(self.base.window.focus(), window, cx);
         }
         let browse = self.base.screen == Screen::Browse;
         let csd = ui::own_titlebar(window);

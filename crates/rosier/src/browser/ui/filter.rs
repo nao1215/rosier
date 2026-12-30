@@ -64,7 +64,7 @@ impl Rosier {
     }
 
     fn filter_button(&self, filter: Filter, now: Choice, choices: Vec<Choice>, cx: &Context<Self>) -> AnyElement {
-        let open = self.shell.filter_menu() == Some(filter);
+        let open = self.shell.menus.filter_menu() == Some(filter);
         let (id, name) = match filter {
             Filter::Kind => ("filter-kind", "filter.kind"),
             Filter::Orientation => ("filter-orientation", "filter.orient"),
@@ -89,13 +89,13 @@ impl Rosier {
             .cursor_pointer()
             .hover(|s| s.bg(theme::raised_hover()))
             // Not over its own menu.
-            .when(self.shell.filter_menu().is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
+            .when(self.shell.menus.filter_menu().is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
             .child(icon(now.face().0, 15.0, color))
             .on_click(cx.listener(move |this, ev, _, cx| {
-                let opens = this.shell.click_opens_filter(ev, filter, id);
+                let opens = this.shell.menus.click_opens_filter(ev, filter, id);
                 this.close_menus();
                 if opens {
-                    this.shell.open_filter_menu(filter);
+                    this.shell.menus.open_filter_menu(filter);
                 }
                 cx.notify();
             }));
@@ -111,8 +111,8 @@ impl Rosier {
                 .flex_col()
                 .keeps_presses()
                 .on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
-                    this.shell.menu_closed_by(ev, id);
-                    this.shell.close_filter_menu();
+                    this.shell.menus.menu_closed_by(ev, id);
+                    this.shell.menus.close_filter_menu();
                     // The buttons hear it. The other one opens its own menu.
                     if !this.browser.over_filters {
                         this.keep_from_tiles(ev, cx);
@@ -151,7 +151,7 @@ impl Rosier {
                     Choice::Kind(kind) => this.browser.filter_kind(kind),
                     Choice::Orientation(orientation) => this.browser.filter_orientation(orientation),
                 }
-                this.shell.close_filter_menu();
+                this.shell.menus.close_filter_menu();
                 this.filters_changed(cx);
                 cx.notify();
             }))

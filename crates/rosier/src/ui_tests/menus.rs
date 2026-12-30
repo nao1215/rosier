@@ -17,12 +17,12 @@ fn over_the_comic(cx: &mut TestAppContext) -> Harness {
 /// The row `name` of pane 0's book menu, clicked.
 fn in_book_menu(h: &mut Harness, name: &str) {
     h.update(|r, cx| {
-        r.shell.open_pane_menu(0, PaneMenu::Book);
+        r.shell.menus.open_pane_menu(0, PaneMenu::Book);
         cx.notify();
     });
     h.settle();
     h.click(name);
-    assert!(h.read(|r| r.shell.pane_menu().is_none()), "{name} closes the menu");
+    assert!(h.read(|r| r.shell.menus.pane_menu().is_none()), "{name} closes the menu");
 }
 
 /// The rows of the book menu say how the pages lie, and only that: the book
@@ -85,13 +85,13 @@ fn a_bookmarks_cross_takes_it_away_and_stays_on_the_page(cx: &mut TestAppContext
     };
     assert_eq!((h.read(|r| r.viewer.panes()[0].page), marks(&mut h)), (3, Some(vec![1, 3])));
     h.update(|r, cx| {
-        r.shell.open_pane_menu(0, PaneMenu::Book);
+        r.shell.menus.open_pane_menu(0, PaneMenu::Book);
         cx.notify();
     });
     h.settle();
     h.click("bookmark-remove-0-1");
     assert_eq!((h.read(|r| r.viewer.panes()[0].page), marks(&mut h)), (3, Some(vec![3])));
-    assert!(h.read(|r| r.shell.pane_menu().is_some()), "the menu stays, for the next one");
+    assert!(h.read(|r| r.shell.menus.pane_menu().is_some()), "the menu stays, for the next one");
 }
 
 /// The star of the rating a file has takes the rating away.
@@ -184,10 +184,10 @@ fn the_layout_menu_sets_the_panes(cx: &mut TestAppContext) {
         let button = middle("layout");
         h.cx.simulate_mouse_move(button, None, Modifiers::none());
         h.settle();
-        assert!(h.read(|r| r.shell.layouts_open()), "it opens under the pointer");
+        assert!(h.read(|r| r.shell.menus.layouts_open()), "it opens under the pointer");
         h.click(row);
         assert_eq!(
-            h.read(|r| (r.viewer.split(), r.viewer.split_side(), r.shell.layouts_open())),
+            h.read(|r| (r.viewer.split(), r.viewer.split_side(), r.shell.menus.layouts_open())),
             (panes, side, false),
             "{row}"
         );
@@ -215,7 +215,7 @@ fn the_buttons_in_the_narrow_menu_work(cx: &mut TestAppContext) {
     h.click("split-more");
     h.click("split-sync");
     assert_eq!(h.read(|r| r.viewer.sync_view()), !before.2);
-    if !h.read(|r| r.shell.more_open()) {
+    if !h.read(|r| r.shell.menus.more_open()) {
         h.click("split-more");
     }
     h.click("split-pip");

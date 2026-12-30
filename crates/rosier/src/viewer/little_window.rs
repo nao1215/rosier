@@ -20,7 +20,7 @@ impl crate::viewer::Viewer {
                 me.update(cx, |this, cx| {
                     this.viewer.pip_opening = false;
                     if let Some(handle) = opened
-                        && this.shell.pip_comes_back(at)
+                        && this.shell.lock.pip_comes_back(at)
                     {
                         // Locked while it opened. It opens again with the
                         // window.
@@ -47,7 +47,7 @@ impl Rosier {
     /// Opens picture in picture (the split view in a small, chrome-less window
     /// kept above others), or closes it.
     pub(crate) fn toggle_pip(&mut self, cx: &mut Context<Self>) {
-        if self.viewer.pip_opening || self.shell.is_locked() {
+        if self.viewer.pip_opening || self.shell.lock.is_locked() {
             return;
         }
         // Opening or closing a window from inside this update would make the

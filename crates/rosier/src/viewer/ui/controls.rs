@@ -19,7 +19,7 @@ mod slider;
 mod sound;
 
 use slider::pill_geometry;
-pub(crate) use slider::{SliderStyle, follow_drag};
+pub(crate) use slider::{SliderStyle, follow_drag, slider};
 
 /// How far from the right edge of a pane `w` wide LIVE sits, which is left of
 /// the info panel when that shows. None when that leaves no room for it.
@@ -235,12 +235,13 @@ impl Rosier {
             more.extend(slides);
             more.extend(sound);
         }
-        let more_open = self.shell.menu_of(ix, PaneMenu::More) && !more.is_empty();
+        let more_open = self.shell.menus.menu_of(ix, PaneMenu::More) && !more.is_empty();
         if !more.is_empty() {
             row_items.push(
                 bar_toggle(self.bar_visible(ix), format!("more-{ix}").into(), Icon::More, more_open, Some("tip.more"))
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.shell.toggle_menu(ev, ix, PaneMenu::More, cx);
+                        this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::More);
+                        cx.notify();
                     }))
                     .into_any_element(),
             );
@@ -297,12 +298,13 @@ impl Rosier {
             .child(row)
             .children(self.scene_label(ix, cx))
             .children(
-                (self.shell.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some()).then(|| self.track_menu_el(ix, cx)),
+                (self.shell.menus.menu_of(ix, PaneMenu::Tracks) && pane.video.is_some())
+                    .then(|| self.track_menu_el(ix, cx)),
             )
-            .children((self.shell.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
+            .children((self.shell.menus.menu_of(ix, PaneMenu::Speed) && moves).then(|| self.speed_menu_el(ix, cx)))
             // Over the filmstrip, which is drawn after the bar.
             .children(
-                (self.shell.menu_of(ix, PaneMenu::Contents) && !moves)
+                (self.shell.menus.menu_of(ix, PaneMenu::Contents) && !moves)
                     .then(|| gpui::deferred(self.contents_menu_el(ix, w, cx))),
             )
             .children(more_menu);
@@ -377,14 +379,15 @@ impl Rosier {
     fn speed_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.viewer.panes[ix];
         let shown = self.bar_visible(ix);
-        let open = self.shell.menu_of(ix, PaneMenu::Speed);
+        let open = self.shell.menus.menu_of(ix, PaneMenu::Speed);
         text_button(("speed", ix))
             .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.speed"))))
             .when(open, |d| d.bg(gpui::rgba(0xffffff26)))
             .text_color(if pane.speed != 1.0 { theme::accent_hover() } else { gpui::rgba(0xffffffd0) })
             .child(i18n::times(pane.speed))
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                this.shell.toggle_menu(ev, ix, PaneMenu::Speed, cx);
+                this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::Speed);
+                cx.notify();
             }))
             .into_any_element()
     }
@@ -394,7 +397,7 @@ impl Rosier {
         let shown = self.bar_visible(ix);
         if self.viewer.has_contents(ix) {
             // The page number opens the table of contents.
-            let open = self.shell.menu_of(ix, PaneMenu::Contents);
+            let open = self.shell.menus.menu_of(ix, PaneMenu::Contents);
             return text_button(("contents", ix))
                 .drawn_as(|| "contents-button".into())
                 .when(shown && !open, |d| d.tooltip(crate::ui::tip(t("tip.contents"))))
@@ -405,8 +408,9 @@ impl Rosier {
                 .child(icon(Icon::Contents, 14.0, gpui::rgba(0xffffffd0)))
                 .child(self.viewer.counter(&self.base.lib, ix))
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.shell.toggle_menu(ev, ix, PaneMenu::Contents, cx);
-                    if this.shell.menu_of(ix, PaneMenu::Contents) {
+                    this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::Contents);
+                    cx.notify();
+                    if this.shell.menus.menu_of(ix, PaneMenu::Contents) {
                         this.open_contents(ix, cx);
                     }
                 }))
@@ -502,7 +506,7 @@ impl Rosier {
                         .child(
                             bar_toggle(shown, format!("tags-{ix}").into(), Icon::Tag, open || on, Some("side.tags"))
                                 .on_click(cx.listener(move |this, ev, window, cx| {
-                                    if !this.shell.click_closed(ev, "tag-list") {
+                                    if !this.shell.menus.click_closed(ev, "tag-list") {
                                         this.open_pane_tags(ix, window, cx);
                                     }
                                 })),
@@ -549,10 +553,11 @@ impl Rosier {
     /// Opens the video's sound and subtitle tracks.
     fn tracks_button(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.bar_visible(ix);
-        let open = self.shell.menu_of(ix, PaneMenu::Tracks);
+        let open = self.shell.menus.menu_of(ix, PaneMenu::Tracks);
         bar_toggle(shown, format!("tracks-{ix}").into(), Icon::Captions, open, Some("tip.tracks"))
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                this.shell.toggle_menu(ev, ix, PaneMenu::Tracks, cx);
+                this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::Tracks);
+                cx.notify();
             }))
             .into_any_element()
     }
@@ -631,9 +636,10 @@ impl Rosier {
         };
         let mut v: Vec<AnyElement> = Vec::new();
         v.push(
-            tb("top-fit".into(), Icon::Fit, self.shell.menu_of(ix, PaneMenu::Fit), "tip.fit")
+            tb("top-fit".into(), Icon::Fit, self.shell.menus.menu_of(ix, PaneMenu::Fit), "tip.fit")
                 .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                    this.shell.toggle_menu(ev, ix, PaneMenu::Fit, cx);
+                    this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::Fit);
+                    cx.notify();
                 }))
                 .into_any_element(),
         );
@@ -643,12 +649,13 @@ impl Rosier {
                     .on_click(cx.listener(move |this, _, _, cx| this.viewer.toggle_lock_view(ix, cx)))
                     .into_any_element(),
             );
-            let on = pane.layout.is_some() || self.shell.menu_of(ix, PaneMenu::Book);
+            let on = pane.layout.is_some() || self.shell.menus.menu_of(ix, PaneMenu::Book);
             v.push(
                 tb("top-book".into(), Icon::Book, on, "tip.book")
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        this.shell.toggle_menu(ev, ix, PaneMenu::Book, cx);
-                        if this.shell.menu_of(ix, PaneMenu::Book) {
+                        this.shell.menus.toggle_pane_menu(ev, ix, PaneMenu::Book);
+                        cx.notify();
+                        if this.shell.menus.menu_of(ix, PaneMenu::Book) {
                             this.make_bookmark_thumbs(ix, cx);
                         }
                     }))

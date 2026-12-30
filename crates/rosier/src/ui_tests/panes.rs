@@ -255,11 +255,11 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
                 });
                 h.cx.simulate_click(point(px(*x), px(y)), Modifiers::none());
                 h.settle();
-                h.read(|r| r.shell.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit))
+                h.read(|r| r.shell.menus.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit))
             });
         assert!(opens.is_some(), "pane {ix}: the fit button");
         assert_eq!(
-            h.read(|r| (r.viewer.focused(), r.shell.pane_menu())),
+            h.read(|r| (r.viewer.focused(), r.shell.menus.pane_menu())),
             (ix, Some((ix, PaneMenu::Fit))),
             "the press stays on the bar"
         );
@@ -275,7 +275,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
         assert_eq!(h.read(|r| r.viewer.panes().iter().map(|p| p.current()).collect::<Vec<_>>()), before);
         assert_eq!(h.read(|r| r.viewer.focused()), ix, "the wheel stays on the bar");
         h.update(|r, cx| {
-            r.shell.close_pane_menu();
+            r.shell.menus.close_pane_menu();
             r.viewer.set_show_info(false);
             cx.notify();
         });
@@ -564,16 +564,16 @@ fn the_fit_menu_sets_how_the_picture_fills_the_pane(cx: &mut TestAppContext) {
     h.keys("down down up down");
     assert_eq!(h.read(|r| r.viewer.panes()[0].volume), volume);
     // Esc with the menu open closes the menu and stays in the viewer.
-    h.update(|r, _| r.shell.open_pane_menu(0, PaneMenu::Fit));
+    h.update(|r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Fit));
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.shell.pane_menu(), r.base.screen)), (None, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.menus.pane_menu(), r.base.screen)), (None, Screen::Split));
     // The layout menu too.
-    h.update(|r, _| r.shell.open_layouts());
+    h.update(|r, _| r.shell.menus.open_layouts());
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.shell.layouts_open(), r.base.screen)), (false, Screen::Split));
+    assert_eq!(h.read(|r| (r.shell.menus.layouts_open(), r.base.screen)), (false, Screen::Split));
     // A speed menu left set from a video that ended (a picture shows now) is
     // not open: the keys still work.
-    h.update(|r, _| r.shell.open_pane_menu(0, PaneMenu::Speed));
+    h.update(|r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Speed));
     let before = h.read(|r| r.viewer.panes()[0].current());
     h.keys("right");
     assert_ne!(h.read(|r| r.viewer.panes()[0].current()), before);

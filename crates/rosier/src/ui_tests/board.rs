@@ -28,8 +28,9 @@ pub(super) fn open_of(mut h: Harness, cx: &mut TestAppContext) -> Open {
 
 pub(super) fn of(mut h: Harness, cx: &mut TestAppContext) -> Open {
     let Some(window) = h.wait_for(|r| r.boards.window()) else {
-        let state =
-            |r: &Rosier| (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.is_locked(), r.base.screen);
+        let state = |r: &Rosier| {
+            (r.boards.unread(), r.boards.apart(), r.boards.place(), r.shell.lock.is_locked(), r.base.screen)
+        };
         panic!("the board does not open: {:?}", h.read(state));
     };
     let view = window.root(cx).unwrap();
@@ -751,7 +752,7 @@ fn the_lock_hides_the_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     b.keys("q");
-    assert!(b.h.read(|r| r.shell.is_locked() && r.boards.window().is_none()));
+    assert!(b.h.read(|r| r.shell.lock.is_locked() && r.boards.window().is_none()));
     b.h.keys("g");
     assert!(b.h.read(|r| r.boards.window().is_none()), "G opened it over the lock");
     b.h.keys("q");
@@ -2314,12 +2315,12 @@ fn the_board_is_there_at_once_and_q_locks_from_it(cx: &mut TestAppContext) {
     h.cx.simulate_click(on_plane(200.0, 300.0), Modifiers::none());
     h.settle();
     h.cx.simulate_keystrokes("q");
-    assert!(h.read(|r| r.shell.is_locked()));
+    assert!(h.read(|r| r.shell.lock.is_locked()));
     h.settle();
-    assert!(h.read(|r| r.shell.is_locked()));
+    assert!(h.read(|r| r.shell.lock.is_locked()));
     h.cx.simulate_keystrokes("q");
     h.cx.run_until_parked();
-    assert!(h.read(|r| !r.shell.is_locked() && r.boards.dock().is_some()));
+    assert!(h.read(|r| !r.shell.lock.is_locked() && r.boards.dock().is_some()));
     assert!(shows());
 }
 

@@ -9,6 +9,7 @@ use gpui::{
     canvas, div, img, px,
 };
 
+use super::slider::slider_along;
 use super::{SliderStyle, follow_drag};
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
@@ -174,7 +175,7 @@ impl Rosier {
             .min_w(px(40.0))
             .mx_1()
             .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
-            .child(self.slider_along(
+            .child(slider_along(
                 Slider::Seek(ix),
                 if dur > 0.0 { pos / dur } else { 0.0 },
                 // In a loop, what plays starts at A.
@@ -225,7 +226,7 @@ impl Rosier {
             .flex_grow_1()
             .min_w(px(40.0))
             .mx_1()
-            .child(self.slider_along(
+            .child(slider_along(
                 Slider::Frames(ix),
                 pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
                 0.0,

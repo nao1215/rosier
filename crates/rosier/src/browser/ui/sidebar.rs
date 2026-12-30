@@ -346,7 +346,7 @@ impl crate::browser::Browser {
     }
 }
 
-impl crate::shell::Shell {
+impl crate::shell::Menus {
     /// The menu of the sidebar folder `dir`, if it is open.
     ///
     /// A right-click opens "Open in" and "Color ▸" where it was, and the colors
@@ -380,19 +380,19 @@ impl crate::shell::Shell {
                     .when(keyed(FolderMenu::OPEN), |row| row.bg(theme::raised_hover()))
                     .on_hover(cx.listener(|this, on: &bool, _, cx| {
                         if *on {
-                            this.shell.hover_folder_menu_color(false, cx);
+                            this.shell.menus.hover_folder_menu_color(false, cx);
                         }
                     }))
-                    .on_click(cx.listener(|this, _, _, cx| this.shell.open_folder_in_file_manager(cx)));
+                    .on_click(cx.listener(|this, _, _, cx| this.shell.menus.open_folder_in_file_manager(cx)));
             let color =
                 crate::viewer::ui::menus::menu_row("folder-menu-color".into(), t("folder.color").to_string(), false)
                     .when(keyed(FolderMenu::COLOR) || menu.colors, |row| row.bg(theme::raised_hover()))
                     .on_hover(cx.listener(|this, on: &bool, _, cx| {
                         if *on {
-                            this.shell.hover_folder_menu_color(true, cx);
+                            this.shell.menus.hover_folder_menu_color(true, cx);
                         }
                     }))
-                    .on_click(cx.listener(|this, _, _, cx| this.shell.hover_folder_menu_color(true, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.shell.menus.hover_folder_menu_color(true, cx)))
                     .child(icon(Icon::Chevron, 12.0, theme::text_faint()));
             let top = column(crate::ui::menu_surface().id("folder-menu").w(px(208.0))).child(open).child(color);
             // The colors hang from the "Color ▸" row, one row and the
@@ -406,8 +406,8 @@ impl crate::shell::Shell {
         // it closed the menu before a click on the other picked a color.
         let panel = panel.id("folder-menu-panels").floats_as(|| "folder-menu".into()).occlude().on_mouse_down_out(
             cx.listener(|this, ev, _, cx| {
-                this.shell.menu_closed_by(ev, "folder-menu");
-                this.shell.close_folder_menu();
+                this.shell.menus.menu_closed_by(ev, "folder-menu");
+                this.shell.menus.close_folder_menu();
                 this.keep_from_tiles(ev, cx);
                 cx.notify();
             }),
@@ -432,7 +432,9 @@ impl crate::shell::Shell {
         )
         .children(self.render_folder_menu(lib, dir, cx))
     }
+}
 
+impl crate::shell::Shell {
     /// "Add folder" and the settings at the foot of the sidebar.
     fn sidebar_foot(&self, cx: &mut Context<Rosier>) -> Div {
         div()
@@ -584,11 +586,11 @@ impl Rosier {
             indent: 0.0,
             group: Some("side-src"),
             path: Some(rosier_media::media::shown(&src.path)),
-            tips: self.shell.folder_menu().is_none(),
+            tips: self.shell.menus.folder_menu().is_none(),
         }
         .draw()
         .when(self.base.source_has_folders(si), |row| row.child(self.browser.source_chevron(si, &src.path, cx)))
-        .map(|row| self.shell.with_folder_menu(&self.base.lib, row, &src.path, cx))
+        .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &src.path, cx))
         .child(
             row_button(("side-remove", si), "side-src", Icon::Close)
                 // Not while its dialog is open: the pointer is still
@@ -636,7 +638,7 @@ impl Rosier {
             indent,
             group: Some("side-sub"),
             path: Some(rosier_media::media::shown(&f.path)),
-            tips: self.shell.folder_menu().is_none(),
+            tips: self.shell.menus.folder_menu().is_none(),
         }
         .draw()
         .children(
@@ -645,7 +647,7 @@ impl Rosier {
                 .map(|x| div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())),
         )
         .when(f.has_subfolders, |row| row.child(self.browser.folder_arrow(si, fi, f, indent, cx)))
-        .map(|row| self.shell.with_folder_menu(&self.base.lib, row, &f.path, cx))
+        .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &f.path, cx))
         .child(
             row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)
                 // An eye, as on a tile: open while the folder
@@ -664,10 +666,10 @@ impl Rosier {
 
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
-        if let Some(menu) = self.shell.folder_menu()
+        if let Some(menu) = self.shell.menus.folder_menu()
             && !self.browser.side_lists_folder(&self.base.lib, &menu.dir)
         {
-            self.shell.close_folder_menu();
+            self.shell.menus.close_folder_menu();
         }
         if self.browser.narrowed_stale {
             self.browser.count_narrowed(&mut self.base);

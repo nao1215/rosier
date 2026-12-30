@@ -15,18 +15,44 @@ pub(crate) enum Bar {
     Settings,
 }
 
-impl crate::shell::Shell {
+/// The scrollbar being dragged, and where on its thumb it was grabbed.
+#[derive(Default)]
+pub(crate) struct Bars {
+    held: Option<(Bar, f32)>,
+}
+
+impl Bars {
+    /// Takes hold of the scroll bar `bar`, `grab` below the top of its thumb.
+    fn hold(&mut self, bar: Bar, grab: f32) {
+        self.held = Some((bar, grab));
+    }
+
+    /// How far below the top of its thumb `bar` is held, if it is.
+    pub(crate) fn held(&self, bar: Bar) -> Option<f32> {
+        self.held.filter(|(held, _)| *held == bar).map(|(_, grab)| grab)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn none_held(&self) -> bool {
+        self.held.is_none()
+    }
+
+    /// Lets go of the scroll bar held. Returns whether one was.
+    pub(crate) fn let_go(&mut self) -> bool {
+        self.held.take().is_some()
+    }
+
     /// A scrollbar as tall as where it is put. `measure` gives the heights of
     /// what is seen and of the whole, and how far down it is. It is asked once
     /// both are laid out. `scroll_to` goes to another place.
-    pub(crate) fn scrollbar_for(
+    pub(crate) fn draw(
         &self,
         bar: Bar,
         measure: impl Fn() -> (f32, f32, f32) + 'static,
         cx: &mut Context<Rosier>,
         scroll_to: impl Fn(f32) + Clone + 'static,
     ) -> Div {
-        let dragging = self.held_bar(bar).is_some();
+        let dragging = self.held(bar).is_some();
         let view = cx.entity().downgrade();
         let name = match bar {
             Bar::Library => "library-scrollbar",
@@ -74,7 +100,7 @@ impl crate::shell::Shell {
                                 drag_to(y, grab);
                             }
                             let _ = view.update(app, |this, cx| {
-                                this.shell.hold_bar(bar, grab);
+                                this.shell.bars.hold(bar, grab);
                                 cx.notify();
                             });
                             app.stop_propagation();
@@ -86,14 +112,14 @@ impl crate::shell::Shell {
                             if phase != gpui::DispatchPhase::Bubble {
                                 return;
                             }
-                            let held = view.read_with(app, |this, _| this.shell.held_bar(bar)).ok().flatten();
+                            let held = view.read_with(app, |this, _| this.shell.bars.held(bar)).ok().flatten();
                             let Some(grab) = held else { return };
                             if ev.pressed_button == Some(MouseButton::Left) {
                                 drag_to(f32::from(ev.position.y), grab);
                             }
                             let _ = view.update(app, |this, cx| {
                                 if ev.pressed_button != Some(MouseButton::Left) {
-                                    this.shell.let_go_of_bar();
+                                    this.shell.bars.let_go();
                                 }
                                 cx.notify();
                             });
@@ -102,7 +128,7 @@ impl crate::shell::Shell {
                     window.on_mouse_event(move |ev: &gpui::MouseUpEvent, _, _, app| {
                         if ev.button == MouseButton::Left {
                             let _ = view.update(app, |this, cx| {
-                                if this.shell.let_go_of_bar() {
+                                if this.shell.bars.let_go() {
                                     cx.notify();
                                 }
                             });
@@ -115,14 +141,14 @@ impl crate::shell::Shell {
     }
 
     /// The scrollbar beside a list in the settings.
-    pub(crate) fn list_scrollbar(&self, list: &gpui::ListState, cx: &mut Context<Rosier>) -> Div {
+    pub(crate) fn beside_list(&self, list: &gpui::ListState, cx: &mut Context<Rosier>) -> Div {
         let (list, to) = (list.clone(), list.clone());
         let measure = move || {
             let seen = f32::from(list.viewport_bounds().size.height);
             let most = f32::from(list.max_offset_for_scrollbar().y);
             (seen, seen + most, -f32::from(list.scroll_px_offset_for_scrollbar().y))
         };
-        self.scrollbar_for(Bar::Settings, measure, cx, move |top| {
+        self.draw(Bar::Settings, measure, cx, move |top| {
             to.set_offset_from_scrollbar(point(px(0.0), px(-top)));
         })
     }

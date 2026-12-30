@@ -190,7 +190,7 @@ impl Rosier {
     /// Ends the writing of a tag's name. With `keep` the tag is made or renamed.
     pub(crate) fn finish_tag(&mut self, keep: bool, cx: &mut Context<Self>) {
         let Some((what, input)) = self.browser.tagging.writing.take() else { return };
-        self.shell.give_keys_back();
+        self.base.window.give_keys_back();
         cx.notify();
         let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
             // Nothing else is in a list without tags.
@@ -378,7 +378,7 @@ impl Rosier {
     /// keys back.
     pub(crate) fn drop_tag_list(&mut self) {
         if matches!(self.browser.tagging.writing, Some((Writes::ForChosen, _))) {
-            self.shell.give_keys_back();
+            self.base.window.give_keys_back();
         }
         self.browser.tagging.close();
     }

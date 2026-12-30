@@ -616,7 +616,7 @@ impl Render for BoardView {
         }
         let plane = self.plane(window);
         let r = self.rosier.read(cx);
-        if r.shell.is_locked() {
+        if r.shell.lock.is_locked() {
             // It closes in a moment, and nothing of it shows until then.
             return div().id("board").size_full().bg(gpui::black());
         }

@@ -384,7 +384,7 @@ fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
     pick(&mut h, crate::shell::FolderMenu::REMOVE_ALL, &[]);
     open_color_menu(&mut h);
     h.keys("?");
-    assert!(h.read(|r| r.shell.help_open() && r.shell.folder_menu().is_none()));
+    assert!(h.read(|r| r.shell.help_open() && r.shell.menus.folder_menu().is_none()));
 }
 
 /// C opens the colors menu of the folder the sidebar's keys are on, below
@@ -396,7 +396,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     use crate::shell::FolderMenu;
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.base.lib.sources()[0].path.clone());
-    let cursor = |h: &mut Harness| h.read(|r| r.shell.folder_menu().map(|menu| menu.cursor));
+    let cursor = |h: &mut Harness| h.read(|r| r.shell.menus.folder_menu().map(|menu| menu.cursor));
     h.keys("tab c");
     assert_eq!(cursor(&mut h), None, "a list has no colors");
     for _ in 0..10 {
@@ -407,7 +407,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     }
     h.keys("c");
     assert_eq!(
-        h.read(|r| r.shell.folder_menu().cloned()),
+        h.read(|r| r.shell.menus.folder_menu().cloned()),
         Some(FolderMenu { dir: src.clone(), at: None, top: false, colors: true, cursor: Some(0) })
     );
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row");
@@ -540,7 +540,7 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
         (folder, at)
     });
     h.keys("c");
-    assert_eq!(h.read(|r| r.shell.folder_menu().cloned()).map(|menu| menu.dir), Some(folder));
+    assert_eq!(h.read(|r| r.shell.menus.folder_menu().cloned()).map(|menu| menu.dir), Some(folder));
     let row = crate::ui::drawn_bounds(&format!("side-f-0-{at}")).expect("the folder's row");
     let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
     assert!(first.top() >= row.bottom() && first.top() - row.bottom() < px(16.0), "{first:?} hangs below {row:?}");
@@ -563,18 +563,18 @@ fn the_folder_menu_opens_the_folder_in_the_file_manager(cx: &mut TestAppContext)
     h.cx.simulate_click(open, Modifiers::none());
     h.settle();
     assert_eq!(h.cx.opened_path(), Some(src.clone()));
-    assert!(h.read(|r| r.shell.folder_menu().is_none()));
+    assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
 
     // Down, Down and Right go into the colors, Left back out, Up and Enter
     // open the folder.
     right_click(&mut h);
     h.keys("down down right");
-    let menu = |h: &mut Harness| h.read(|r| r.shell.folder_menu().map(|m| (m.colors, m.cursor)));
+    let menu = |h: &mut Harness| h.read(|r| r.shell.menus.folder_menu().map(|m| (m.colors, m.cursor)));
     assert_eq!(menu(&mut h), Some((true, Some(0))));
     h.keys("left");
     assert_eq!(menu(&mut h), Some((false, Some(crate::shell::FolderMenu::COLOR))));
     h.keys("up enter");
-    assert!(h.read(|r| r.shell.folder_menu().is_none()));
+    assert!(h.read(|r| r.shell.menus.folder_menu().is_none()));
     assert_eq!(h.cx.opened_path(), Some(src));
 }
 

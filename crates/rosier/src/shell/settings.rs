@@ -14,12 +14,13 @@ mod password;
 mod reset;
 mod support;
 
-use crate::app::{Rosier, Screen};
+use super::Lock;
+use crate::app::{Base, Rosier, Screen};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
 use crate::ui::{DrawnAs as _, glass, glass_sheen, icon, identified, modal_backdrop, round_button};
-use crate::ui_scrollbar::Bar;
+use crate::ui_scrollbar::{Bar, Bars};
 
 #[cfg(test)]
 pub(crate) use password::Change;
@@ -106,12 +107,7 @@ pub(crate) struct SettingsWindow {
     /// The privacy policy is open from the About page.
     pub(crate) policy: bool,
     pub(crate) lock: password::LockPage,
-    /// The two pictures the drawings on the Viewer page are made of.
-    samples: Vec<std::sync::Arc<gpui::RenderImage>>,
-    /// The first of them soft, as a small one is when it is enlarged.
-    soft: Option<std::sync::Arc<gpui::RenderImage>>,
-    /// One as the thumbnails are blurred now, and how.
-    blurred: Option<(Option<u32>, std::sync::Arc<gpui::RenderImage>)>,
+    samples: pages::Samples,
     /// How the page was before it was put back to how rosier comes.
     undo: Option<reset::Kept>,
 }
@@ -125,13 +121,8 @@ impl SettingsWindow {
     fn new() -> Self {
         Self {
             page: Page::General,
-            soft: pages::soft_sample().and_then(crate::render_images::to_render_image),
-            blurred: None,
             undo: None,
-            samples: [crate::prefs::Background::Mist, crate::prefs::Background::Dunes]
-                .into_iter()
-                .filter_map(|b| crate::render_images::to_render_image(crate::lock::builtin_small(b)?))
-                .collect(),
+            samples: pages::Samples::new(),
             scroll: ScrollHandle::new(),
             list: None,
             support: support::Support::new(),
@@ -160,151 +151,188 @@ impl SettingsWindow {
     }
 }
 
-impl crate::shell::Shell {
-    pub(crate) fn close_settings(&mut self, cx: &mut Context<Rosier>) {
-        self.leave_support(cx);
-        self.leave_lock_page(cx);
-        // The search box of the licenses may have had the keys.
-        if let Some(window) = self.settings_window.take() {
-            self.give_keys_back();
-            crate::render_images::drop_images(window.samples, cx);
-            crate::render_images::drop_images(window.soft.into_iter().collect(), cx);
-            crate::render_images::drop_images(window.blurred.into_iter().map(|b| b.1).collect(), cx);
-        }
-        cx.notify();
+impl SettingsWindow {
+    /// Frees the pictures it shows.
+    fn close(mut self, cx: &mut Context<Rosier>) {
+        self.support.leave(cx);
+        self.lock.leave(cx);
+        self.samples.leave(cx);
     }
-}
 
-impl crate::shell::Shell {
-    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
-    /// are.
-    pub(crate) fn blur_sample(&mut self, settings: &Settings, cx: &mut Context<Rosier>) {
-        let blur = settings.blur();
-        let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) else { return };
-        if window.blurred.as_ref().is_some_and(|b| b.0 == blur) {
-            return;
-        }
-        let picture = crate::lock::builtin_small(crate::prefs::Background::Mist).map(|p| match blur {
-            Some(side) => rosier_media::glass::blurred(&p, side, (p.width, p.height)),
-            None => p,
-        });
-        let new = picture.and_then(crate::render_images::to_render_image).map(|p| (blur, p));
-        let old = std::mem::replace(&mut window.blurred, new);
-        crate::render_images::drop_images(old.into_iter().map(|b| b.1).collect(), cx);
-    }
-}
-
-impl crate::shell::Shell {
-    /// `body` with room around it, and a scrollbar once it is too tall.
-    fn settings_scrolled(&self, body: Div, cx: &mut Context<Rosier>) -> Div {
-        let area = self.settings_scroll().px(px(PAD)).pb(px(PAD)).child(body);
-        let bar = self.settings_window.as_ref().map(|window| {
-            let (at, to) = (window.scroll.clone(), window.scroll.clone());
-            let measure = move || {
-                let seen = f32::from(at.bounds().size.height);
-                (seen, seen + f32::from(at.max_offset().y), -f32::from(at.offset().y))
-            };
-            let scroll_to = move |top: f32| to.set_offset(gpui::point(px(0.0), px(-top)));
-            self.scrollbar_for(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0))
-        });
-        div().relative().flex_1().min_h_0().flex().flex_col().child(area).children(bar)
-    }
-}
-
-impl crate::shell::Shell {
-    pub(crate) fn show_settings_page(&mut self, base: &mut crate::app::Base, page: Page, cx: &mut Context<Rosier>) {
-        self.leave_support(cx);
-        self.leave_lock_page(cx);
-        if self.settings_window.is_none() {
-            return;
-        }
-        self.give_keys_back();
-        let Some(window) = &mut self.settings_window else { return };
-        window.page = page;
-        window.list = None;
-        window.licenses = None;
-        window.policy = false;
-        window.undo = None;
-        window.moving = matches!(page, Page::Library | Page::Viewer).then(|| moving::Moving::start(cx));
-        window.scroll.set_offset(gpui::Point::default());
+    fn show_page(&mut self, page: Page, base: &mut Base, lock: &mut Lock, cx: &mut Context<Rosier>) {
+        self.support.leave(cx);
+        self.lock.leave(cx);
+        base.window.give_keys_back();
+        self.page = page;
+        self.list = None;
+        self.licenses = None;
+        self.policy = false;
+        self.undo = None;
+        self.moving = matches!(page, Page::Library | Page::Viewer).then(|| moving::Moving::start(cx));
+        self.scroll.set_offset(gpui::Point::default());
         match page {
-            Page::Support => self.load_support(cx),
+            Page::Support => self.support.load(cx),
             Page::Privacy => {
-                self.read_password_again(base.saver.db_path());
-                self.load_lock_previews(base, cx);
-                self.check_lock_picture(base, cx);
+                let db_path = base.saver.db_path();
+                lock.read_password_again(db_path);
+                self.lock.load_previews(db_path, lock.pick(), cx);
+                lock.check_picture(db_path, cx);
             }
             _ => {}
         }
         cx.notify();
     }
 
-    /// Goes one step back, which closes the settings from any of their pages.
-    fn settings_back(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        let Some(window) = &mut self.settings_window else { return };
-        if window.lock.dialog.is_some() {
-            self.close_password_dialog(cx);
-        } else if window.list.is_some() {
-            window.list = None;
-        } else if window.policy {
-            self.show_settings_page(base, Page::About, cx);
-        } else if let Some(licenses) = &mut window.licenses {
+    /// Goes one step back. Returns whether that is out of the settings, as from any of their
+    /// pages.
+    fn back(&mut self, base: &mut Base, lock: &mut Lock, cx: &mut Context<Rosier>) -> bool {
+        cx.notify();
+        if self.lock.dialog.is_some() {
+            self.lock.close_dialog(&mut base.window, cx);
+        } else if self.list.is_some() {
+            self.list = None;
+        } else if self.policy {
+            self.show_page(Page::About, base, lock, cx);
+        } else if let Some(licenses) = &mut self.licenses {
             if licenses.text.take().is_none() {
-                window.licenses = None;
+                self.licenses = None;
             }
         } else {
-            self.close_settings(cx);
+            return true;
+        }
+        false
+    }
+
+    /// Handles a key. Returns whether it closes the settings.
+    fn key(
+        &mut self,
+        base: &mut Base,
+        lock: &mut Lock,
+        ev: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Rosier>,
+    ) -> bool {
+        let key = ev.keystroke.key.as_str();
+        let scroll = crate::ui::key_scroll(key, self.view_height());
+        if let Some(licenses) = &self.licenses {
+            // The box has its own keys, all but the page keys.
+            if licenses.search.read(cx).is_focused(window) {
+                if key.starts_with("page") {
+                    licenses.scroll(scroll);
+                    cx.notify();
+                }
+                return false;
+            }
+            if key == "f" && crate::keys::shortcut(&ev.keystroke.modifiers) && licenses.text.is_none() {
+                licenses.search.clone().update(cx, |s, cx| s.focus(window, cx));
+                return false;
+            }
+        }
+        match key {
+            "escape" if ev.is_held => return false,
+            "escape" => return self.back(base, lock, cx),
+            _ if self.lock.dialog.is_some() => return false,
+            "up" | "down" if self.licenses.is_none() && !self.policy => {
+                if self.list.is_none() {
+                    let at = Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0);
+                    let to = if key == "down" { at + 1 } else { at.saturating_sub(1) };
+                    if to != at && to < Page::ALL.len() {
+                        self.show_page(Page::ALL[to], base, lock, cx);
+                    }
+                }
+            }
+            _ => match (&self.licenses, scroll) {
+                (Some(licenses), scroll) => licenses.scroll(scroll),
+                (None, Some(by)) => crate::ui::scroll_by_key(&self.scroll, by),
+                (None, None) => return false,
+            },
         }
         cx.notify();
+        false
+    }
+
+    /// The part of a page that scrolls when the window is too low for it.
+    fn scrolls(&self) -> Stateful<Div> {
+        div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll)
+    }
+
+    /// `body` with room around it, and a scrollbar once it is too tall.
+    fn scrolled(&self, body: Div, bars: &Bars, cx: &mut Context<Rosier>) -> Div {
+        let area = self.scrolls().px(px(PAD)).pb(px(PAD)).child(body);
+        let (at, to) = (self.scroll.clone(), self.scroll.clone());
+        let measure = move || {
+            let seen = f32::from(at.bounds().size.height);
+            (seen, seen + f32::from(at.max_offset().y), -f32::from(at.offset().y))
+        };
+        let scroll_to = move |top: f32| to.set_offset(gpui::point(px(0.0), px(-top)));
+        let bar = bars.draw(Bar::Settings, measure, cx, scroll_to).top_0().bottom(px(8.0)).right(px(5.0));
+        div().relative().flex_1().min_h_0().flex().flex_col().child(area).child(bar)
+    }
+
+    /// The height of what the page keys go through.
+    fn view_height(&self) -> f32 {
+        let bounds = match &self.licenses {
+            Some(licenses) => licenses.list().viewport_bounds(),
+            None => self.scroll.bounds(),
+        };
+        f32::from(bounds.size.height)
+    }
+}
+
+impl super::Shell {
+    pub(crate) fn close_settings(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+        if let Some(window) = self.settings_window.take() {
+            window.close(cx);
+            // The search box of the licenses may have had the keys.
+            base.window.give_keys_back();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn show_settings_page(&mut self, base: &mut Base, page: Page, cx: &mut Context<Rosier>) {
+        if let Some(window) = &mut self.settings_window {
+            window.show_page(page, base, &mut self.lock, cx);
+        }
+    }
+
+    fn settings_back(&mut self, base: &mut Base, cx: &mut Context<Rosier>) {
+        if self.settings_window.as_mut().is_some_and(|w| w.back(base, &mut self.lock, cx)) {
+            self.close_settings(base, cx);
+        }
     }
 
     /// Handles a key while the settings are open. They keep every key but full
     /// screen's.
     pub(crate) fn settings_key(
         &mut self,
-        base: &mut crate::app::Base,
+        base: &mut Base,
         ev: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Rosier>,
     ) {
-        let key = ev.keystroke.key.as_str();
-        let Some(settings) = &self.settings_window else { return };
-        let scroll = crate::ui::key_scroll(key, settings.view_height());
-        if let Some(licenses) = &settings.licenses {
-            let search = licenses.search.clone();
-            // The box has its own keys, all but the page keys.
-            if search.read(cx).is_focused(window) {
-                if key.starts_with("page") {
-                    licenses.scroll(scroll);
-                    cx.notify();
-                }
-                return;
-            }
-            if key == "f" && crate::keys::shortcut(&ev.keystroke.modifiers) && licenses.text.is_none() {
-                search.update(cx, |s, cx| s.focus(window, cx));
-                return;
-            }
+        if self.settings_window.as_mut().is_some_and(|w| w.key(base, &mut self.lock, ev, window, cx)) {
+            self.close_settings(base, cx);
         }
-        match key {
-            "escape" if ev.is_held => return,
-            "escape" => self.settings_back(base, cx),
-            _ if settings.lock.dialog.is_some() => return,
-            "up" | "down" if settings.licenses.is_none() && !settings.policy => {
-                if settings.list.is_none() {
-                    let at = Page::ALL.iter().position(|p| *p == settings.page).unwrap_or(0);
-                    let to = if key == "down" { at + 1 } else { at.saturating_sub(1) };
-                    if to != at && to < Page::ALL.len() {
-                        self.show_settings_page(base, Page::ALL[to], cx);
-                    }
-                }
-            }
-            _ => match (&settings.licenses, scroll) {
-                (Some(licenses), scroll) => licenses.scroll(scroll),
-                (None, Some(by)) => crate::ui::scroll_by_key(&settings.scroll, by),
-                (None, None) => return,
-            },
+    }
+
+    /// Keeps the picture beside the blur on the Privacy page as the thumbnails
+    /// are.
+    pub(crate) fn blur_sample(&mut self, settings: &Settings, cx: &mut Context<Rosier>) {
+        if let Some(window) = self.settings_window.as_mut().filter(|w| w.page == Page::Privacy) {
+            window.samples.blur(settings.blur(), cx);
+        }
+    }
+
+    /// Closes the list open under a button.
+    fn close_list(&mut self, cx: &mut Context<Rosier>) {
+        if let Some(window) = &mut self.settings_window {
+            window.list = None;
         }
         cx.notify();
+    }
+
+    pub(super) fn lock_page_mut(&mut self) -> Option<&mut password::LockPage> {
+        self.settings_window.as_mut().map(|w| &mut w.lock)
     }
 }
 
@@ -312,7 +340,7 @@ impl Rosier {
     /// Opens the settings, from the library or the player.
     pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
         let covered =
-            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.is_locked();
+            self.shell.settings_window.is_some() || self.shell.confirm_remove.is_some() || self.shell.lock.is_locked();
         if covered || self.base.screen == Screen::Onboarding {
             return;
         }
@@ -325,31 +353,32 @@ impl Rosier {
 
     pub(crate) fn render_settings(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = self.shell.settings_window.as_ref()?;
-        let page = settings.page;
+        let (page, base, bars) = (settings.page, &self.base, &self.shell.bars);
+        let reset = settings.reset_button(self.viewer.kept(base), cx);
         let narrow = f32::from(window.viewport_size().width) < NARROW_W;
         let nav_w = if narrow { NAV_ICONS_W } else { NAV_W };
         // Inside the window's margins, the edge and the line beside the pages.
         let content_w = (f32::from(window.viewport_size().width) - 2.0 * MARGIN).min(WIDTH) - nav_w - 2.0;
         let content = match (page, &settings.licenses) {
-            (Page::About, Some(_)) => self.render_licenses(cx),
-            (Page::About, None) if settings.policy => self.render_policy(cx),
-            (Page::Support, _) => self.render_support(content_w, cx),
+            (Page::About, Some(licenses)) => licenses.render(bars, cx),
+            (Page::About, None) if settings.policy => settings.render_policy(bars, cx),
+            (Page::Support, _) => settings.render_support(content_w, cx),
             _ => {
                 let body = match page {
-                    Page::General => self.general_page(cx),
-                    Page::Viewer => self.viewer_page(cx),
-                    Page::Books => self.books_page(cx),
-                    Page::Library => self.library_page(content_w - 2.0 * PAD, cx),
-                    Page::Search => self.search_page(cx),
-                    Page::Privacy => self.privacy_page(cx),
-                    _ => self.about_page(cx),
+                    Page::General => settings.general_page(base, cx),
+                    Page::Viewer => settings.viewer_page(&base.settings, cx),
+                    Page::Books => pages::books_page(&base.settings, self.viewer.look(), cx),
+                    Page::Library => settings.library_page(&base.settings, content_w - 2.0 * PAD, cx),
+                    Page::Search => pages::search_page(&base.settings, cx),
+                    Page::Privacy => settings.privacy_page(base, &self.shell.lock, cx),
+                    _ => about::about_page(cx),
                 };
                 div()
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(self.settings_header(page.name().into(), None, cx))
-                    .child(self.shell.settings_scrolled(body, cx))
+                    .child(header(page.name().into(), None, reset, cx))
+                    .child(settings.scrolled(body, bars, cx))
                     .into_any_element()
             }
         };
@@ -386,7 +415,7 @@ impl Rosier {
             modal_backdrop("settings")
                 .p(px(MARGIN))
                 .overflow_hidden()
-                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base, cx)))
                 .child(
                     glass(theme::R_PANEL)
                         .drawn_as(|| "settings-window".into())
@@ -403,136 +432,122 @@ impl Rosier {
                         .child(glass_sheen(theme::R_PANEL))
                         .child(nav)
                         .child(div().relative().flex_1().min_w_0().h_full().child(content))
-                        .children(self.shell.render_password_dialog(window, cx)),
+                        .children(settings.lock.render_dialog(&self.shell.lock, window, cx)),
                 )
                 .into_any_element(),
         )
     }
-
-    /// A page's name and the button that closes the settings. `back` is the id
-    /// of the arrow before the name on what a page opened.
-    fn settings_header(&self, name: SharedString, back: Option<&'static str>, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex_none()
-            .pt(px(18.0))
-            .pb(px(12.0))
-            .pl(px(PAD))
-            .pr(px(20.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .children(back.map(|id| {
-                round_button(id, 28.0)
-                    .ml(px(-6.0))
-                    .hover(|s| s.bg(theme::raised_hover()))
-                    .child(
-                        icon(Icon::Chevron, 18.0, theme::text_dim())
-                            .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base, cx)))
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(18.0))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .child(name),
-            )
-            // Not over what is opened from a page.
-            .children(back.is_none().then(|| self.reset_button(cx)).flatten())
-            .child(self.settings_close(theme::text_dim(), cx))
-    }
-
-    fn settings_close(&self, color: gpui::Rgba, cx: &mut Context<Self>) -> Stateful<Div> {
-        round_button("settings-close", 28.0)
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(icon(Icon::Close, 18.0, color))
-            .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(cx)))
-    }
-
-    /// The choices of one setting as cards side by side, each with a drawing of
-    /// what it does over its name. `now` is marked.
-    ///
-    /// With `stacked` they are one under another, each with its name beside the
-    /// drawing.
-    fn cards<T: Copy + PartialEq + 'static, D: IntoElement>(
-        &self,
-        (id, now): (&'static str, T),
-        all: &[(T, &'static str)],
-        stacked: bool,
-        cx: &mut Context<Self>,
-        drawing: impl Fn(T, bool) -> D,
-        set: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
-    ) -> Div {
-        let cards = all.iter().enumerate().map(|(k, &(choice, label))| {
-            let on = choice == now;
-            identified(SharedString::from(format!("{id}-{k}")))
-                .min_w_0()
-                .flex()
-                .items_center()
-                .map(|d| {
-                    if stacked {
-                        d.flex_row().gap(px(14.0)).px(px(12.0))
-                    } else {
-                        d.flex_1().flex_col().gap(px(6.0)).py(px(8.0)).text_center()
-                    }
-                })
-                .rounded(px(theme::R_MENU))
-                .border(px(1.5))
-                .border_color(if on { theme::text_dim() } else { theme::line() })
-                .bg(if on { theme::raised_hover() } else { theme::raised() })
-                .text_size(px(13.0))
-                .text_color(if on { theme::text() } else { theme::text_dim() })
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::raised_hover()))
-                .child(drawing(choice, on))
-                .child(div().drawn_as(|| format!("{id}-{k}-name")).min_w_0().child(label))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    set(this, choice, cx);
-                    cx.notify();
-                }))
-        });
-        div().flex().gap(px(if stacked { 6.0 } else { 10.0 })).when(stacked, |d| d.flex_col()).children(cards)
-    }
-
-    /// A switch that `set` turns the other way.
-    fn switch(
-        &self,
-        id: &'static str,
-        on: bool,
-        cx: &mut Context<Self>,
-        set: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-    ) -> Stateful<Div> {
-        identified(id)
-            .flex_none()
-            .w(px(38.0))
-            .h(px(22.0))
-            .p(px(3.0))
-            .rounded_full()
-            .bg(if on { theme::accent() } else { theme::switch_off() })
-            .cursor_pointer()
-            .flex()
-            .when(on, |d| d.justify_end())
-            .child(div().size(px(16.0)).rounded_full().bg(if on { gpui::rgb(0xffffff) } else { theme::switch_knob() }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                set(this, cx);
-                cx.notify();
-            }))
-    }
 }
 
-impl SettingsWindow {
-    /// The height of what the page keys go through.
-    fn view_height(&self) -> f32 {
-        let bounds = match &self.licenses {
-            Some(licenses) => licenses.list().viewport_bounds(),
-            None => self.scroll.bounds(),
-        };
-        f32::from(bounds.size.height)
-    }
+/// A page's name and the button that closes the settings. `back` is the id
+/// of the arrow before the name on what a page opened, and `reset` the button that puts a page
+/// back.
+fn header(
+    name: SharedString,
+    back: Option<&'static str>,
+    reset: Option<Stateful<Div>>,
+    cx: &mut Context<Rosier>,
+) -> Div {
+    div()
+        .flex_none()
+        .pt(px(18.0))
+        .pb(px(12.0))
+        .pl(px(PAD))
+        .pr(px(20.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .children(back.map(|id| {
+            round_button(id, 28.0)
+                .ml(px(-6.0))
+                .hover(|s| s.bg(theme::raised_hover()))
+                .child(
+                    icon(Icon::Chevron, 18.0, theme::text_dim())
+                        .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.shell.settings_back(&mut this.base, cx)))
+        }))
+        .child(
+            div().flex_1().min_w_0().truncate().text_size(px(18.0)).font_weight(gpui::FontWeight::MEDIUM).child(name),
+        )
+        .children(reset)
+        .child(close_button(theme::text_dim(), cx))
+}
+
+fn close_button(color: gpui::Rgba, cx: &mut Context<Rosier>) -> Stateful<Div> {
+    round_button("settings-close", 28.0)
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(icon(Icon::Close, 18.0, color))
+        .on_click(cx.listener(|this, _, _, cx| this.shell.close_settings(&mut this.base, cx)))
+}
+
+/// The choices of one setting as cards side by side, each with a drawing of
+/// what it does over its name. `now` is marked.
+///
+/// With `stacked` they are one under another, each with its name beside the
+/// drawing.
+fn cards<T: Copy + PartialEq + 'static, D: IntoElement>(
+    (id, now): (&'static str, T),
+    all: &[(T, &'static str)],
+    stacked: bool,
+    cx: &mut Context<Rosier>,
+    drawing: impl Fn(T, bool) -> D,
+    set: impl Fn(&mut Rosier, T, &mut Context<Rosier>) + Copy + 'static,
+) -> Div {
+    let cards = all.iter().enumerate().map(|(k, &(choice, label))| {
+        let on = choice == now;
+        identified(SharedString::from(format!("{id}-{k}")))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .map(|d| {
+                if stacked {
+                    d.flex_row().gap(px(14.0)).px(px(12.0))
+                } else {
+                    d.flex_1().flex_col().gap(px(6.0)).py(px(8.0)).text_center()
+                }
+            })
+            .rounded(px(theme::R_MENU))
+            .border(px(1.5))
+            .border_color(if on { theme::text_dim() } else { theme::line() })
+            .bg(if on { theme::raised_hover() } else { theme::raised() })
+            .text_size(px(13.0))
+            .text_color(if on { theme::text() } else { theme::text_dim() })
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(drawing(choice, on))
+            .child(div().drawn_as(|| format!("{id}-{k}-name")).min_w_0().child(label))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                set(this, choice, cx);
+                cx.notify();
+            }))
+    });
+    div().flex().gap(px(if stacked { 6.0 } else { 10.0 })).when(stacked, |d| d.flex_col()).children(cards)
+}
+
+/// A switch that `set` turns the other way.
+fn switch(
+    id: &'static str,
+    on: bool,
+    cx: &mut Context<Rosier>,
+    set: impl Fn(&mut Rosier, &mut Context<Rosier>) + 'static,
+) -> Stateful<Div> {
+    identified(id)
+        .flex_none()
+        .w(px(38.0))
+        .h(px(22.0))
+        .p(px(3.0))
+        .rounded_full()
+        .bg(if on { theme::accent() } else { theme::switch_off() })
+        .cursor_pointer()
+        .flex()
+        .when(on, |d| d.justify_end())
+        .child(div().size(px(16.0)).rounded_full().bg(if on { gpui::rgb(0xffffff) } else { theme::switch_knob() }))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            set(this, cx);
+            cx.notify();
+        }))
 }
 
 fn nav_row(page: Page, on: bool, narrow: bool) -> Stateful<Div> {
@@ -664,15 +679,4 @@ fn name_and_about(name: impl Into<SharedString>, about: Option<SharedString>) ->
         .line_height(px(21.0))
         .child(name.into())
         .children(about.map(|about| div().text_xs().line_height(px(18.0)).text_color(theme::text_faint()).child(about)))
-}
-
-impl crate::app::Shell {
-    /// The part of a page that scrolls when the window is too low for it.
-    fn settings_scroll(&self) -> Stateful<Div> {
-        let area = div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll();
-        match &self.settings_window {
-            Some(window) => area.track_scroll(&window.scroll),
-            None => area,
-        }
-    }
 }

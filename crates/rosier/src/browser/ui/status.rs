@@ -10,6 +10,7 @@ use crate::library::{Scope, SortBy, Subfolders};
 use crate::theme;
 use crate::ui::{icon, segment, segmented};
 use crate::viewer::Slider;
+use crate::viewer::ui::controls::slider;
 
 /// The message key naming a list's own order, the first of the sort buttons. It
 /// is by path for folders, when added for favorites, stars for rated, and most
@@ -229,7 +230,7 @@ impl Rosier {
             .items_center()
             .gap_2()
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
-            .child(div().w(px(96.0)).child(self.slider(
+            .child(div().w(px(96.0)).child(slider(
                 Slider::TileSize,
                 f64::from((self.browser.tile_size - theme::TILE_MIN) / range),
                 cx,

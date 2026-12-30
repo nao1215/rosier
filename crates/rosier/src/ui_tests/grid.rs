@@ -801,21 +801,21 @@ fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.shell.open_more();
+        r.shell.menus.open_more();
         cx.notify();
     });
     h.settle();
     let y = h.read(|r| r.base.window.titlebar_h()) + 81.0;
     let opened = (0..40).map(|k| 100.0 + 8.0 * k as f32).find(|x| {
         h.update(|r, cx| {
-            r.shell.open_more();
+            r.shell.menus.open_more();
             cx.notify();
         });
         press(&mut h, point(px(*x), px(y)), 1);
-        h.read(|r| r.shell.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit))
+        h.read(|r| r.shell.menus.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit))
     });
     assert!(opened.is_some(), "the fit button");
-    assert!(!h.read(|r| r.shell.more_open()));
+    assert!(!h.read(|r| r.shell.menus.more_open()));
 }
 
 /// With a dialog over the library, the wheel with Ctrl, a pinch and a press
@@ -840,7 +840,7 @@ fn the_grid_behind_a_dialog_hears_nothing(cx: &mut TestAppContext) {
     for k in 0..12 {
         let bar = point(size.width - px(8.0 + 2.0 * k as f32), size.height / 2.0);
         h.cx.simulate_mouse_down(bar, gpui::MouseButton::Left, Modifiers::none());
-        assert_eq!(h.read(|r| r.shell.scroll_drag()), None, "{k}");
+        assert!(h.read(|r| r.shell.bars.none_held()), "{k}");
         h.cx.simulate_mouse_up(bar, gpui::MouseButton::Left, Modifiers::none());
         h.update(|r, cx| {
             r.shell.open_help();
@@ -868,9 +868,9 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     for (open, name) in [(true, "bar"), (false, "top")] {
         h.update(|r, cx| {
             if open {
-                r.shell.open_pane_menu(0, PaneMenu::More);
+                r.shell.menus.open_pane_menu(0, PaneMenu::More);
             } else {
-                r.shell.open_more();
+                r.shell.menus.open_more();
             }
             cx.notify();
         });

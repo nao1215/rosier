@@ -65,7 +65,7 @@ impl Kept {
 }
 
 impl crate::viewer::Viewer {
-    fn kept(&self, base: &Base) -> Kept {
+    pub(super) fn kept(&self, base: &Base) -> Kept {
         Kept {
             language: (!base.window.lang_system()).then(i18n::current),
             light: base.window.scheme(),
@@ -87,7 +87,7 @@ impl Rosier {
         }
         self.base.window.choose_scheme(to.light);
         // A picture for the lock screen that is still read is not to come after this.
-        self.shell.pick_lock_picture_anew();
+        self.shell.lock.pick_anew();
         if now.crop_margins != to.crop_margins {
             self.toggle_crop(cx);
         }
@@ -109,14 +109,14 @@ impl Rosier {
         self.hover_tile(None, (0, 0), cx);
         cx.notify();
     }
+}
 
+impl super::SettingsWindow {
     /// The button for the page that is open, if anything on it is not as rosier
     /// comes. Pressed, it takes that back until something else is set.
-    pub(super) fn reset_button(&self, cx: &mut Context<Self>) -> Option<Stateful<gpui::Div>> {
-        let window = self.shell.settings_window.as_ref()?;
-        let now = self.viewer.kept(&self.base);
-        let new = now.as_it_comes(window.page)?;
-        let (label, to, undo) = match window.undo {
+    pub(super) fn reset_button(&self, now: Kept, cx: &mut Context<Rosier>) -> Option<Stateful<gpui::Div>> {
+        let new = now.as_it_comes(self.page)?;
+        let (label, to, undo) = match self.undo {
             _ if new != now => (t("settings.reset"), new, Some(now)),
             Some(before) => (t("settings.undo"), before, None),
             None => return None,
