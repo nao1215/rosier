@@ -3,6 +3,8 @@
 //! All of them do as long as there is room, and take turns past that. Nothing
 //! here plays or draws.
 
+use crate::entries::EntryIx;
+
 /// How long a tile moves before another waiting gets its turn, and how long it
 /// then waits itself, in ticks of the clock (`Rosier::tick`, five a second).
 pub const TURN: u32 = 30;
@@ -57,7 +59,7 @@ impl Room {
 /// A tile that moves.
 #[derive(Clone, Copy, Debug)]
 pub struct Moving {
-    pub entry: usize,
+    pub entry: EntryIx,
     /// The part of the room it takes.
     pub takes: u64,
     /// For how many ticks it has moved.
@@ -67,7 +69,7 @@ pub struct Moving {
 /// A tile that could move.
 #[derive(Clone, Copy, Debug)]
 pub struct Waiting {
-    pub entry: usize,
+    pub entry: EntryIx,
     pub takes: u64,
     /// How many ticks ago its last turn ended. None when it had none yet.
     pub since: Option<u32>,
@@ -76,8 +78,8 @@ pub struct Waiting {
 /// The tiles to stop and the one to start.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Next {
-    pub stop: Vec<usize>,
-    pub start: Option<usize>,
+    pub stop: Vec<EntryIx>,
+    pub start: Option<EntryIx>,
 }
 
 /// What changes now among the tiles that share `room`, the videos or the books.
@@ -85,7 +87,7 @@ pub struct Next {
 ///
 /// `waiting` is in the grid's order. `pointed` is the tile under the pointer,
 /// which starts before the others and is not stopped for them.
-pub fn next(waiting: &[Waiting], moving: &[Moving], pointed: Option<usize>, room: u64) -> Next {
+pub fn next(waiting: &[Waiting], moving: &[Moving], pointed: Option<EntryIx>, room: u64) -> Next {
     let fits = |all: &[&Moving], more: u64| {
         let count = all.len() + usize::from(more > 0);
         count <= 1 || all.iter().map(|m| m.takes).sum::<u64>() + more <= room
@@ -127,17 +129,18 @@ pub fn next(waiting: &[Waiting], moving: &[Moving], pointed: Option<usize>, room
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::nr;
 
     const HD: u64 = 1280 * 720;
     const UHD: u64 = 3840 * 2160;
     const ROOM: u64 = 16_000_000;
 
     fn moving(of: &[(usize, u64, u32)]) -> Vec<Moving> {
-        of.iter().map(|&(entry, takes, ticks)| Moving { entry, takes, ticks }).collect()
+        of.iter().map(|&(entry, takes, ticks)| Moving { entry: nr(entry), takes, ticks }).collect()
     }
 
     fn new(of: &[(usize, u64)]) -> Vec<Waiting> {
-        of.iter().map(|&(entry, takes)| Waiting { entry, takes, since: None }).collect()
+        of.iter().map(|&(entry, takes)| Waiting { entry: nr(entry), takes, since: None }).collect()
     }
 
     /// A tile too large to move beside the one under the pointer does not keep the
@@ -145,7 +148,7 @@ mod tests {
     #[test]
     fn a_small_tile_moves_beside_the_pointed_one_when_a_large_one_cannot() {
         let on = moving(&[(0, UHD, 5)]);
-        assert_eq!(next(&new(&[(1, UHD), (2, HD)]), &on, Some(0), UHD + 2 * HD).start, Some(2));
+        assert_eq!(next(&new(&[(1, UHD), (2, HD)]), &on, Some(nr(0)), UHD + 2 * HD).start, Some(nr(2)));
         assert_eq!(next(&new(&[(1, UHD), (2, HD)]), &on, None, UHD + 2 * HD).start, None, "the large one is next");
     }
 
@@ -158,14 +161,14 @@ mod tests {
         for now in 0..ticks {
             let waiting: Vec<_> = (0..sizes.len())
                 .filter(|i| on.iter().all(|m| m.entry != *i))
-                .map(|i| Waiting { entry: i, takes: sizes[i], since: ended[i].map(|at: u32| now - at) })
+                .map(|i| Waiting { entry: nr(i), takes: sizes[i], since: ended[i].map(|at: u32| now - at) })
                 .collect();
             let n = next(&waiting, &on, None, room);
             on.retain(|m| !n.stop.contains(&m.entry));
-            n.stop.iter().for_each(|&i| ended[i] = Some(now));
+            n.stop.iter().for_each(|&i| ended[i.row()] = Some(now));
             if let Some(i) = n.start {
-                on.push(Moving { entry: i, takes: sizes[i], ticks: 0 });
-                starts[i] += 1;
+                on.push(Moving { entry: i, takes: sizes[i.row()], ticks: 0 });
+                starts[i.row()] += 1;
             }
             assert!(on.len() == 1 || on.iter().map(|m| m.takes).sum::<u64>() <= room, "{on:?}");
             on.iter_mut().for_each(|m| m.ticks += 1);
@@ -220,17 +223,17 @@ mod tests {
     #[test]
     fn the_longest_playing_stop_when_a_video_turns_out_large() {
         let on = moving(&[(0, HD, 9), (1, UHD, 1), (2, UHD, 8), (3, HD, 2)]);
-        assert_eq!(next(&[], &on, None, ROOM), Next { stop: vec![0, 2], start: None });
-        assert_eq!(next(&[], &on, Some(0), ROOM), Next { stop: vec![2], start: None }, "not the pointer's");
+        assert_eq!(next(&[], &on, None, ROOM), Next { stop: vec![nr(0), nr(2)], start: None });
+        assert_eq!(next(&[], &on, Some(nr(0)), ROOM), Next { stop: vec![nr(2)], start: None }, "not the pointer's");
     }
 
     #[test]
     fn the_tile_under_the_pointer_comes_at_once_and_stays() {
         let on = moving(&[(0, HD, 5), (1, UHD, 2), (2, HD, 9), (3, HD, 1)]);
-        let n = next(&new(&[(6, HD), (7, UHD)]), &on, Some(7), ROOM);
-        assert_eq!(n, Next { stop: vec![2, 0, 1], start: Some(7) });
+        let n = next(&new(&[(6, HD), (7, UHD)]), &on, Some(nr(7)), ROOM);
+        assert_eq!(n, Next { stop: vec![nr(2), nr(0), nr(1)], start: Some(nr(7)) });
         let on = moving(&[(7, UHD, 900), (0, HD, 5)]);
-        assert_eq!(next(&new(&[(1, UHD)]), &on, Some(7), ROOM), Next::default());
+        assert_eq!(next(&new(&[(1, UHD)]), &on, Some(nr(7)), ROOM), Next::default());
     }
 
     #[test]

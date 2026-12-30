@@ -1,6 +1,7 @@
 //! Several tiles of the library chosen, and marked together.
 
 use super::*;
+use crate::entries::nr;
 
 /// Clicks tile `n` of those shown.
 fn click(h: &mut Harness, n: usize, with: Modifiers) {
@@ -27,15 +28,15 @@ fn stars_and_favorites_go_to_all_chosen(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let n = h.read(|r| r.shown.len());
     assert!(n >= 5);
-    let of = |chosen: &[usize]| (0..n).map(|k| chosen.contains(&k)).collect::<Vec<_>>();
+    let of = |chosen: &[EntryIx]| (0..n).map(|k| chosen.contains(&nr(k))).collect::<Vec<_>>();
     h.keys("right f");
-    assert_eq!(favorites(&mut h), of(&[1]), "one alone, as before");
+    assert_eq!(favorites(&mut h), of(&[nr(1)]), "one alone, as before");
     for k in [1, 3, 4] {
         click(&mut h, k, shortcut_mods());
     }
     h.keys("ctrl-4 f");
-    assert_eq!(stars(&mut h), of(&[1, 3, 4]).iter().map(|on| if *on { 4 } else { 0 }).collect::<Vec<_>>());
-    assert_eq!(favorites(&mut h), of(&[1, 3, 4]));
+    assert_eq!(stars(&mut h), of(&[nr(1), nr(3), nr(4)]).iter().map(|on| if *on { 4 } else { 0 }).collect::<Vec<_>>());
+    assert_eq!(favorites(&mut h), of(&[nr(1), nr(3), nr(4)]));
     h.keys("f ctrl-0");
     assert_eq!((favorites(&mut h), stars(&mut h)), (of(&[]), vec![0; n]));
     // Escape lets them go. The keys are for the one selected again.
@@ -59,7 +60,7 @@ fn files_that_leave_the_list_are_not_chosen_any_more(cx: &mut TestAppContext) {
     h.keys("f");
     assert_eq!(h.read(|r| (r.shown.len(), r.picks.files.len())), (1, 0));
     h.keys("ctrl-5");
-    let stars: Vec<u8> = h.read(|r| (0..r.lib.entries.len()).map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
+    let stars: Vec<u8> = h.read(|r| r.lib.entries.numbers().map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
     assert_eq!(stars.iter().filter(|s| **s == 3).count(), 2, "{stars:?}");
 }
 
@@ -71,11 +72,11 @@ fn the_marks_of_all_chosen_are_kept(cx: &mut TestAppContext) {
     click(&mut h, 3, Modifiers::shift());
     h.keys("ctrl-4 f");
     h.update(|r, cx| r.set_tiles_hidden(&r.tiles_to_mark(), true, cx));
-    let hidden = |r: &Rosier| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count();
+    let hidden = |r: &Rosier| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count();
     assert_eq!(h.read(hidden), 4);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    let all = |r: &Rosier, f: &dyn Fn(usize) -> bool| (0..r.lib.entries.len()).filter(|&i| f(i)).count();
+    let all = |r: &Rosier, f: &dyn Fn(EntryIx) -> bool| r.lib.entries.numbers().filter(|&i| f(nr(i.row()))).count();
     let marked = h.read(|r| {
         (all(r, &|i| r.lib.rating(i) == 4), all(r, &|i| r.lib.is_favorite(i)), all(r, &|i| r.lib.is_hidden(i)))
     });
@@ -125,7 +126,7 @@ fn the_row_marks_the_tiles_chosen(cx: &mut TestAppContext) {
     press(&mut h, "chosen-star-4", left);
     press(&mut h, "chosen-favorite", left);
     assert!(stars(&mut h).iter().all(|s| *s == 0) && favorites(&mut h).iter().all(|on| !on));
-    let hidden = |r: &Rosier| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count();
+    let hidden = |r: &Rosier| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count();
     press(&mut h, "chosen-hide", left);
     assert_eq!(h.read(|r| (hidden(r), r.picks.files.len())), (3, 3), "they stay to be shown again");
     press(&mut h, "chosen-hide", left);
@@ -384,7 +385,7 @@ fn a_frame_that_moved_by_itself_is_not_chosen(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         for i in [1, 2, 3] {
-            let _ = r.lib.toggle_favorite(i);
+            let _ = r.lib.toggle_favorite(nr(i));
         }
         r.set_scope(Scope::Favorites, cx);
     });

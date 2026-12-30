@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use super::index::kept;
 use super::{HEAT_BINS, Library, RESUME_MARGIN, note_end};
 use crate::db::Watch;
+use crate::entries::EntryIx;
 use crate::media::Kind;
 
 /// Whether a video of `dur` seconds is watched to its end at `pos`. The credits
@@ -20,7 +21,7 @@ impl Library {
     /// Hides entry `i` from the library, or shows it again. It stays where
     /// it is (see `lingering`). Returns its item id and whether it is hidden
     /// now, for the caller to save.
-    pub fn toggle_hidden(&mut self, i: usize) -> Option<(i64, bool)> {
+    pub fn toggle_hidden(&mut self, i: EntryIx) -> Option<(i64, bool)> {
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
         let on = self.hidden.insert(id);
@@ -32,13 +33,13 @@ impl Library {
         Some((id, on))
     }
 
-    pub fn is_favorite(&self, i: usize) -> bool {
+    pub fn is_favorite(&self, i: EntryIx) -> bool {
         self.entries.get(i).is_some_and(|e| self.favorite_set.contains(&e.id))
     }
 
     /// Flips entry `i` in or out of the favorites. Returns its item id and
     /// whether it is a favorite now, for the caller to save.
-    pub fn toggle_favorite(&mut self, i: usize) -> Option<(i64, bool)> {
+    pub fn toggle_favorite(&mut self, i: EntryIx) -> Option<(i64, bool)> {
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
         let on = self.favorite_set.insert(id);
@@ -52,13 +53,13 @@ impl Library {
     }
 
     /// Entry `i`'s stars, 0 when it has none.
-    pub fn rating(&self, i: usize) -> u8 {
+    pub fn rating(&self, i: EntryIx) -> u8 {
         self.entries.get(i).and_then(|e| self.ratings.get(&e.id)).copied().unwrap_or(0)
     }
 
     /// Gives entry `i` `stars` (0 to 5, where 0 takes the rating away). Returns
     /// its item id and the stars, for the caller to save.
-    pub fn set_rating(&mut self, i: usize, stars: u8) -> Option<(i64, u8)> {
+    pub fn set_rating(&mut self, i: EntryIx, stars: u8) -> Option<(i64, u8)> {
         let id = self.entries.get(i)?.id;
         self.touched.insert(id);
         let stars = stars.min(5);
@@ -71,13 +72,13 @@ impl Library {
     }
 
     /// The A-B loop kept for the video at entry `i`.
-    pub fn loop_of(&self, i: usize) -> Option<(f64, f64)> {
+    pub fn loop_of(&self, i: EntryIx) -> Option<(f64, f64)> {
         self.loops.get(&self.entries.get(i)?.id).copied()
     }
 
     /// Keeps the A-B loop of the video at entry `i`, or forgets it (None).
     /// Returns its item id when that changed anything, for the caller to save.
-    pub fn set_loop(&mut self, i: usize, ab: Option<(f64, f64)>) -> Option<i64> {
+    pub fn set_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) -> Option<i64> {
         let id = self.entries.get(i)?.id;
         let before = match ab {
             Some(ab) => self.loops.insert(id, ab),
@@ -88,19 +89,19 @@ impl Library {
     }
 
     /// The video's length in seconds, or the book's page count, once known.
-    pub fn duration(&self, i: usize) -> Option<f64> {
+    pub fn duration(&self, i: EntryIx) -> Option<f64> {
         self.watch.get(&self.entries.get(i)?.id)?.duration
     }
 
     /// Where to start entry `i`, which is where the user stopped, unless that
     /// was at the very start or end.
-    pub fn resume_at(&self, i: usize) -> Option<f64> {
+    pub fn resume_at(&self, i: EntryIx) -> Option<f64> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
         (w.position > 0.0).then_some(w.position)
     }
 
     /// How far into entry `i` the user got, 0 to 1, for the tile's bar.
-    pub fn progress(&self, i: usize) -> Option<f32> {
+    pub fn progress(&self, i: EntryIx) -> Option<f32> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
         let d = w.duration.filter(|d| *d > 0.0)?;
         (w.position > 0.0).then(|| (w.position / d).clamp(0.0, 1.0) as f32)
@@ -113,7 +114,7 @@ impl Library {
     /// starts over next time. `finished` marks it as watched to its end, for
     /// good (see `at_video_end`), and what to save says whether it was now. The
     /// mark from before may have been taken off in another rosier since.
-    pub fn record(&mut self, i: usize, pos: f64, dur: f64, finished: bool, now: i64) -> Option<(i64, Watch)> {
+    pub fn record(&mut self, i: EntryIx, pos: f64, dur: f64, finished: bool, now: i64) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
         if dur > 0.0 {
@@ -137,7 +138,7 @@ impl Library {
     ///
     /// Its length and its watched parts stay. Returns the item id and what to
     /// save, or None when it had no place to forget.
-    pub fn forget_place(&mut self, i: usize) -> Option<(i64, Watch)> {
+    pub fn forget_place(&mut self, i: EntryIx) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.position > 0.0)?;
         w.position = 0.0;
@@ -147,7 +148,7 @@ impl Library {
 
     /// The page to open book entry `i` at, which is where reading stopped,
     /// unless that was the first page or the book was read to its end.
-    pub fn resume_page(&self, i: usize) -> Option<usize> {
+    pub fn resume_page(&self, i: EntryIx) -> Option<usize> {
         let w = self.watch.get(&self.entries.get(i)?.id)?;
         (w.position >= 1.0).then_some(w.position as usize)
     }
@@ -160,7 +161,7 @@ impl Library {
     /// save says it as in `record`).
     pub fn record_page(
         &mut self,
-        i: usize,
+        i: EntryIx,
         page: usize,
         pages: usize,
         last: bool,
@@ -186,13 +187,13 @@ impl Library {
     }
 
     /// Whether entry `i` was watched or read to its end.
-    pub fn is_finished(&self, i: usize) -> bool {
+    pub fn is_finished(&self, i: EntryIx) -> bool {
         self.entries.get(i).and_then(|e| self.watch.get(&e.id)).is_some_and(|w| w.finished)
     }
 
     /// Takes the mark of a finished video or book off entry `i`. Returns the
     /// item id and what to save, or None when it had none.
-    pub fn unfinish(&mut self, i: usize) -> Option<(i64, Watch)> {
+    pub fn unfinish(&mut self, i: EntryIx) -> Option<(i64, Watch)> {
         let id = self.entries.get(i)?.id;
         let w = self.watch.get_mut(&id).filter(|w| w.finished)?;
         w.finished = false;
@@ -203,7 +204,7 @@ impl Library {
 
     /// Adds `secs` of playback at `pos` of `dur` seconds to entry `i`'s
     /// watch profile. Returns the item id.
-    pub fn add_watched(&mut self, i: usize, pos: f64, dur: f64, secs: f64) -> Option<i64> {
+    pub fn add_watched(&mut self, i: EntryIx, pos: f64, dur: f64, secs: f64) -> Option<i64> {
         if dur <= 0.0 || secs <= 0.0 || !(0.0..dur).contains(&pos) {
             return None;
         }
@@ -217,7 +218,7 @@ impl Library {
     /// Entry `i`'s watch profile, smoothed over neighboring stretches and
     /// scaled to 0..=1. None until some part of it has been watched about
     /// twice, as a video watched once through is flat and shows nothing.
-    pub fn heat_profile(&self, i: usize) -> Option<Vec<f32>> {
+    pub fn heat_profile(&self, i: EntryIx) -> Option<Vec<f32>> {
         let e = self.entries.get(i)?;
         let bins = self.heat.get(&e.id)?;
         let per_bin = (self.watch.get(&e.id)?.duration? / HEAT_BINS as f64) as f32;
@@ -228,7 +229,7 @@ impl Library {
 
     /// The videos in the library that have scenes, in its order, with those (see
     /// `scenes::of_video`).
-    pub fn scenes(&self, of: crate::prefs::ScenesOf) -> Vec<(usize, Vec<crate::scenes::Scene>)> {
+    pub fn scenes(&self, of: crate::prefs::ScenesOf) -> Vec<(EntryIx, Vec<crate::scenes::Scene>)> {
         let loops = self.loops.keys().filter(|_| of.loops());
         let ids: BTreeSet<i64> =
             loops.chain(self.heat.keys().filter(|_| of.watched())).copied().filter(|&id| kept(id)).collect();

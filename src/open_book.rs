@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use crate::book::{Layout, Says};
 use crate::contents::Chapter;
+use crate::entries::EntryIx;
 use crate::page_shift::BookShift;
 
 #[derive(Clone, Debug)]
 pub struct OpenBook {
     /// Its place among the library's files.
-    pub entry: usize,
+    pub entry: EntryIx,
     /// Its own pages, and which of them are wider than tall.
     own: Arc<Vec<String>>,
     own_wide: Arc<Vec<bool>>,
@@ -42,7 +43,7 @@ pub struct OpenBook {
 
 impl OpenBook {
     /// The book as it was read, with no page cut.
-    pub fn new(entry: usize, pages: Vec<String>, wide: Vec<bool>, says: Says) -> Self {
+    pub fn new(entry: EntryIx, pages: Vec<String>, wide: Vec<bool>, says: Says) -> Self {
         let (own, own_wide) = (Arc::new(pages), Arc::new(wide));
         let (pages, wide, all) = (own.clone(), own_wide.clone(), own.clone());
         let mut book = OpenBook {
@@ -280,10 +281,11 @@ impl OpenBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::nr;
 
     fn book(wide: &[bool]) -> OpenBook {
         let pages = (0..wide.len()).map(|k| format!("{k}.png")).collect();
-        OpenBook::new(0, pages, wide.to_vec(), Says::default())
+        OpenBook::new(nr(0), pages, wide.to_vec(), Says::default())
     }
 
     /// Wide scans split in two make more pages on screen than in the book. Here

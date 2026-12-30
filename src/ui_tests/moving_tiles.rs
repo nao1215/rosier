@@ -3,6 +3,7 @@
 //! of their pictures.
 
 use super::*;
+use crate::entries::nr;
 use crate::prefs::TileMotion;
 use crate::render_images::DROPPED_IMAGES;
 use crate::turns::{Room, TURN};
@@ -53,7 +54,7 @@ fn books_that_move(cx: &mut TestAppContext, name: &str, books: usize) -> Harness
     h
 }
 
-fn moving(r: &Rosier) -> Vec<usize> {
+fn moving(r: &Rosier) -> Vec<EntryIx> {
     r.moving_tiles.plays.iter().map(|p| p.entry).collect()
 }
 
@@ -135,7 +136,7 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
             "in the player",
             Box::new(|h| {
                 let i = h.read(|r| r.lib.entries.len() - 1);
-                h.update(|r, cx| r.open(i, cx));
+                h.update(|r, cx| r.open(nr(i), cx));
             }),
             Box::new(|h| h.update(|r, cx| r.go_browse(None, cx))),
         ),
@@ -196,7 +197,7 @@ fn no_tile_starts_while_the_grid_scrolls(cx: &mut TestAppContext) {
 fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-pointer", 6);
     ticks_until(&mut h, "two flip", two_show_pages);
-    let last = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("a05.cbz"))).unwrap();
+    let last = h.read(|r| r.lib.entries.named("a05.cbz")).unwrap();
     assert!(!h.read(moving).contains(&last));
     h.update(|r, cx| {
         let px = r.tile_size_of(last).1;
@@ -223,7 +224,7 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     comic(&src.join("0one.cbz"), std::iter::once(png(60, 90, 9)));
     crate::book::tests::zip_of(&src.join("0bad.cbz"), &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.rescan(cx));
-    let named = |r: &Rosier, name: &str| r.lib.entries.iter().position(|e| e.path.ends_with(name));
+    let named = |r: &Rosier, name: &str| r.lib.entries.named(name);
     let one = h.wait_for(|r| named(r, "0one.cbz")).unwrap();
     ticks_until(&mut h, "the two others flip", |r| {
         let good = [named(r, "a00.cbz"), named(r, "a01.cbz")].map(Option::unwrap);
@@ -249,7 +250,7 @@ fn tiles_flip_on_through_a_rescan(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&src.join("0first.png"))).is_some());
     assert_eq!(h.read(names), before[..1], "the one deleted stops");
-    assert_ne!(h.read(moving)[0], at[0], "at its new place");
+    assert_ne!(h.read(moving)[0].row(), at[0].row(), "at its new place");
 }
 
 /// Never and with the pointer: nothing moves by itself.
@@ -260,7 +261,7 @@ fn no_tile_moves_by_itself_unless_set_to(cx: &mut TestAppContext) {
         h.update(|r, _| r.settings.book_tiles = motion);
         ticks(&mut h, TURN);
         assert_eq!(h.read(moving), [0; 0]);
-        h.update(|r, cx| r.hover_tile(Some(0), (96, 96), cx));
+        h.update(|r, cx| r.hover_tile(Some(nr(0)), (96, 96), cx));
         ticks(&mut h, 5);
         assert_eq!(h.read(|r| r.pointed.play.is_some()), motion == TileMotion::Pointed);
         h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
@@ -368,7 +369,7 @@ fn books_take_nothing_of_the_videos_room(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-sound", &[("tracks.mkv", "t.mkv")], 0) else { return };
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("t.mkv"))).unwrap();
+    let i = h.read(|r| r.lib.entries.named("t.mkv")).unwrap();
     for motion in [TileMotion::All, TileMotion::Pointed] {
         h.update(|r, cx| {
             r.settings.video_tiles = motion;
@@ -439,22 +440,22 @@ fn blurred_tiles_move_and_stay_blurred(cx: &mut TestAppContext) {
     let frames = |r: &Rosier| r.moving_tiles.plays.iter().filter(|p| p.frame.is_some()).count();
     ticks_until(&mut h, "all four move", |r| frames(r) == 4);
     let book = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Book)).unwrap();
-    let sharp = h.read(|r| sharpest(r.tile_frame(book).unwrap()));
+    let sharp = h.read(|r| sharpest(r.tile_frame(nr(book)).unwrap()));
     assert!(sharp > 200, "{sharp}");
     h.update(|r, cx| {
         r.settings.blur_thumbs = true;
         // None of the sharp ones shows from here on.
-        assert!((0..r.lib.entries.len()).all(|i| r.tile_frame(i).is_none()));
+        assert!(r.lib.entries.numbers().all(|i| r.tile_frame(i).is_none()));
         cx.notify();
     });
-    let shown = |r: &Rosier| (0..r.lib.entries.len()).filter_map(|i| r.tile_frame(i).cloned()).collect::<Vec<_>>();
+    let shown = |r: &Rosier| r.lib.entries.numbers().filter_map(|i| r.tile_frame(i).cloned()).collect::<Vec<_>>();
     ticks_until(&mut h, "all four move again", |r| shown(r).len() == 4);
     let side = h.read(|r| r.settings.blur()).unwrap() as i32;
     for image in h.read(shown) {
         let size = image.size(0);
         assert!(i32::from(size.width).max(size.height.into()) <= side, "{size:?}");
     }
-    let blurred = h.read(|r| sharpest(r.tile_frame(book).unwrap()));
+    let blurred = h.read(|r| sharpest(r.tile_frame(nr(book)).unwrap()));
     assert!(blurred < sharp / 4, "{blurred} against {sharp}");
 }
 

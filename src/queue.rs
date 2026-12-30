@@ -1,6 +1,7 @@
 //! The files a pane goes through, where it is among them, and the way shuffle
 //! took.
 
+use crate::entries::EntryIx;
 use std::collections::{HashMap, HashSet};
 
 /// How many steps shuffle remembers, back and ahead.
@@ -12,7 +13,7 @@ const REMEMBERED: usize = 1000;
 #[derive(Debug, Default)]
 pub struct Queue {
     /// Entry indices to play, in order.
-    pub items: Vec<usize>,
+    pub items: Vec<EntryIx>,
     /// Position in `items` of what is shown now.
     pub pos: usize,
     /// The list's own order, to go back to, while a shuffled folder is read as
@@ -21,7 +22,7 @@ pub struct Queue {
     /// Its `items` are then in a random order made once, the picture on screen
     /// first, and steps go through them in that order, so the pages still pair
     /// and follow each other.
-    pub unshuffled: Option<Vec<usize>>,
+    pub unshuffled: Option<Vec<EntryIx>>,
     /// With shuffle on, the position the next step forward goes to, picked
     /// early so that picture can be decoded ahead.
     pub upcoming: Option<usize>,
@@ -33,16 +34,16 @@ pub struct Queue {
 }
 
 impl Queue {
-    pub fn current(&self) -> Option<usize> {
+    pub fn current(&self) -> Option<EntryIx> {
         self.items.get(self.pos).copied()
     }
 
-    fn place_of(&self, item: Option<usize>) -> Option<usize> {
+    fn place_of(&self, item: Option<EntryIx>) -> Option<usize> {
         self.items.iter().position(|&k| Some(k) == item)
     }
 
     /// Takes another list, in its own order, at `pos`.
-    pub fn open(&mut self, items: Vec<usize>, pos: usize) {
+    pub fn open(&mut self, items: Vec<EntryIx>, pos: usize) {
         *self = Queue { items, pos, ..Queue::default() };
     }
 
@@ -71,12 +72,12 @@ impl Queue {
 
     /// Puts `items`, a list made anew, in the order they were in before
     /// (`order`), those new to it last.
-    pub fn keep_order(&mut self, order: &[usize]) {
+    pub fn keep_order(&mut self, order: &[EntryIx]) {
         let on = self.current();
         let list = std::mem::take(&mut self.items);
-        let there: HashSet<usize> = list.iter().copied().collect();
+        let there: HashSet<EntryIx> = list.iter().copied().collect();
         self.items = order.iter().copied().filter(|k| there.contains(k)).collect();
-        let kept: HashSet<usize> = self.items.iter().copied().collect();
+        let kept: HashSet<EntryIx> = self.items.iter().copied().collect();
         self.items.extend(list.iter().copied().filter(|k| !kept.contains(k)));
         self.pos = on.and_then(|on| self.place_of(Some(on))).unwrap_or(0);
         self.unshuffled = Some(list);
@@ -84,7 +85,7 @@ impl Queue {
 
     /// Takes `items`, the same source's list as it is now, in the random order
     /// the ones before were in, if they were.
-    pub fn list_again(&mut self, items: Vec<usize>) {
+    pub fn list_again(&mut self, items: Vec<EntryIx>) {
         if self.items != items {
             self.forget_shuffle();
         }
@@ -198,11 +199,11 @@ impl Queue {
     /// each is in the library now.
     pub fn replace(
         &mut self,
-        items: Vec<usize>,
-        unshuffled: Option<Vec<usize>>,
-        moved: impl Fn(usize) -> Option<usize>,
+        items: Vec<EntryIx>,
+        unshuffled: Option<Vec<EntryIx>>,
+        moved: impl Fn(EntryIx) -> Option<EntryIx>,
     ) {
-        let places: HashMap<usize, usize> = if self.shuffle_back.is_empty() && self.shuffle_ahead.is_empty() {
+        let places: HashMap<EntryIx, usize> = if self.shuffle_back.is_empty() && self.shuffle_ahead.is_empty() {
             HashMap::new()
         } else {
             items.iter().enumerate().map(|(at, &k)| (k, at)).collect()
@@ -217,14 +218,14 @@ impl Queue {
 
     /// Takes the order to go back to with shuffle off, less what is no longer in
     /// the list.
-    pub fn set_unshuffled(&mut self, order: Vec<usize>) {
-        let there: HashSet<usize> = self.items.iter().copied().collect();
+    pub fn set_unshuffled(&mut self, order: Vec<EntryIx>) {
+        let there: HashSet<EntryIx> = self.items.iter().copied().collect();
         self.unshuffled = Some(order.into_iter().filter(|k| there.contains(k)).collect());
     }
 
     /// Takes out the items `keep` says no to. Returns how many before the place
     /// stayed, which is where the item on screen or the one after it is now.
-    pub fn retain(&mut self, keep: impl Fn(usize) -> bool) -> usize {
+    pub fn retain(&mut self, keep: impl Fn(EntryIx) -> bool) -> usize {
         let before = self.items.iter().take(self.pos).filter(|&&k| keep(k)).count();
         let were = self.items.clone();
         self.items.retain(|&k| keep(k));
@@ -236,14 +237,14 @@ impl Queue {
     }
 
     /// Whether these are the files of `list`, whatever order they are in.
-    pub fn is_of(&self, list: &[usize]) -> bool {
+    pub fn is_of(&self, list: &[EntryIx]) -> bool {
         let own = self.unshuffled.as_ref().unwrap_or(&self.items);
         own == list || (own.len() == list.len() && own.iter().collect::<HashSet<_>>() == list.iter().collect())
     }
 
     /// Puts another file in the place of each that `to` gives one for. It is there
     /// once, in the place of the first.
-    pub fn swap(&mut self, to: impl Fn(usize) -> Option<usize>) {
+    pub fn swap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) {
         let on = self.items.get(self.pos).map(|&k| to(k).unwrap_or(k));
         let were = self.items.clone();
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
@@ -259,11 +260,11 @@ impl Queue {
 
     /// Has the way shuffle took lead through the same items after the list changed
     /// from `were`. `to` gives the item each is now.
-    fn move_way(&mut self, were: &[usize], to: impl Fn(usize) -> Option<usize>) {
+    fn move_way(&mut self, were: &[EntryIx], to: impl Fn(EntryIx) -> Option<EntryIx>) {
         if were.len() == self.items.len() {
             return;
         }
-        let places: HashMap<usize, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
+        let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
         let now = |at: usize| places.get(&to(*were.get(at)?)?).copied();
         self.upcoming = self.upcoming.and_then(now);
         for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
@@ -274,9 +275,9 @@ impl Queue {
     /// Takes in the files of `list` that are not here yet, each after the one it
     /// follows there. In a random order they come last. The item on screen and
     /// the way shuffle took stay.
-    pub fn take_in(&mut self, list: &[usize]) {
-        let here: HashSet<usize> = self.items.iter().copied().collect();
-        let new: Vec<usize> = list.iter().copied().filter(|k| !here.contains(k)).collect();
+    pub fn take_in(&mut self, list: &[EntryIx]) {
+        let here: HashSet<EntryIx> = self.items.iter().copied().collect();
+        let new: Vec<EntryIx> = list.iter().copied().filter(|k| !here.contains(k)).collect();
         if new.is_empty() {
             return;
         }
@@ -287,7 +288,7 @@ impl Queue {
         } else {
             with_new(&before, &here, list)
         };
-        let places: HashMap<usize, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
+        let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
         let to = |at: usize| before.get(at).and_then(|k| places.get(k)).copied();
         self.pos = to(self.pos).unwrap_or(0);
         self.upcoming = self.upcoming.and_then(to);
@@ -298,13 +299,13 @@ impl Queue {
 
     /// Whether these are the files of `list` in the same order. For a shuffled queue, the
     /// order from before the shuffle counts.
-    pub fn is_in_order_of(&self, list: &[usize]) -> bool {
+    pub fn is_in_order_of(&self, list: &[EntryIx]) -> bool {
         self.unshuffled.as_deref().unwrap_or(&self.items) == list
     }
 
     /// Takes the order of `list`, which has the same files. The item on screen and the shuffle
     /// history stay. Returns whether the order changed.
-    pub fn order_as(&mut self, list: &[usize]) -> bool {
+    pub fn order_as(&mut self, list: &[EntryIx]) -> bool {
         if self.is_in_order_of(list) || !self.is_of(list) {
             return false;
         }
@@ -313,7 +314,7 @@ impl Queue {
             return false;
         }
         let before = std::mem::replace(&mut self.items, list.to_vec());
-        let places: HashMap<usize, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
+        let places: HashMap<EntryIx, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
         let to = |at: usize| before.get(at).and_then(|k| places.get(k)).copied();
         self.pos = to(self.pos).unwrap_or(0);
         self.upcoming = self.upcoming.and_then(to);
@@ -324,7 +325,7 @@ impl Queue {
     }
 
     /// Adds `item` at the end, unless the list has it.
-    pub fn add(&mut self, item: usize) {
+    pub fn add(&mut self, item: EntryIx) {
         if !self.items.contains(&item) {
             self.items.push(item);
             if let Some(order) = &mut self.unshuffled {
@@ -336,7 +337,7 @@ impl Queue {
     /// Points at the same files after the library changed. `moved` says where
     /// each went, if it is still there. Where the one on screen went, the next
     /// one still there takes its place, or the last.
-    pub fn follow(&mut self, moved: impl Fn(usize) -> Option<usize>) {
+    pub fn follow(&mut self, moved: impl Fn(EntryIx) -> Option<EntryIx>) {
         let next = self.items.iter().skip(self.pos).find_map(|&i| moved(i));
         for list in std::iter::once(&mut self.items).chain(&mut self.unshuffled) {
             let mut seen = HashSet::new();
@@ -350,9 +351,9 @@ impl Queue {
 
 /// `order` with the files of `list` that are not `here`, each after the one
 /// before it in `list`, or first.
-fn with_new(order: &[usize], here: &HashSet<usize>, list: &[usize]) -> Vec<usize> {
+fn with_new(order: &[EntryIx], here: &HashSet<EntryIx>, list: &[EntryIx]) -> Vec<EntryIx> {
     let mut first = Vec::new();
-    let mut after: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut after: HashMap<EntryIx, Vec<EntryIx>> = HashMap::new();
     let mut last = None;
     for &k in list {
         if here.contains(&k) {
@@ -361,7 +362,7 @@ fn with_new(order: &[usize], here: &HashSet<usize>, list: &[usize]) -> Vec<usize
             last.map_or(&mut first, |on| after.entry(on).or_default()).push(k);
         }
     }
-    let and_after = |&k: &usize| std::iter::once(k).chain(after.remove(&k).unwrap_or_default());
+    let and_after = |&k: &EntryIx| std::iter::once(k).chain(after.remove(&k).unwrap_or_default());
     first.into_iter().chain(order.iter().flat_map(and_after)).collect()
 }
 
@@ -401,24 +402,30 @@ impl Rng {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::nr;
 
     #[test]
     fn new_files_go_in_their_place_and_the_way_back_stays() {
-        let mut q = Queue { items: vec![10, 20, 30, 40], pos: 2, upcoming: Some(3), ..Queue::default() };
+        let mut q =
+            Queue { items: vec![nr(10), nr(20), nr(30), nr(40)], pos: 2, upcoming: Some(3), ..Queue::default() };
         q.shuffle_back = vec![0, 1];
-        let list = [5, 10, 20, 25, 26, 30, 40, 50];
-        assert!(q.is_of(&[40, 10, 20, 30]) && !q.is_of(&list) && !q.is_of(&[10, 20, 30, 41]));
+        let list = [5, 10, 20, 25, 26, 30, 40, 50].map(nr);
+        assert!(
+            q.is_of(&[nr(40), nr(10), nr(20), nr(30)])
+                && !q.is_of(&list)
+                && !q.is_of(&[nr(10), nr(20), nr(30), nr(41)])
+        );
         q.take_in(&list);
         assert_eq!(q.items, list);
         let at = |at: &usize| q.items[*at];
-        assert_eq!((q.current(), q.upcoming.as_ref().map(at)), (Some(30), Some(40)));
+        assert_eq!((q.current(), q.upcoming.as_ref().map(at)), (Some(nr(30)), Some(nr(40))));
         assert_eq!(q.shuffle_back.iter().map(at).collect::<Vec<_>>(), [10, 20]);
     }
 
     /// Items that go, or give way to others, leave the rest of the way shuffle took.
     #[test]
     fn the_way_back_outlasts_a_change_of_the_list() {
-        let on = |items: &[usize]| {
+        let on = |items: &[EntryIx]| {
             let mut q = Queue::default();
             q.open(items.to_vec(), 3);
             (q.shuffle_back, q.shuffle_ahead) = (vec![0, 1, 2], vec![4]);
@@ -428,13 +435,13 @@ mod tests {
             let of = |v: &[usize]| v.iter().map(|&at| q.items[at]).collect::<Vec<_>>();
             (of(&q.shuffle_back), of(&q.shuffle_ahead))
         };
-        let mut q = on(&[10, 11, 12, 13, 14]);
+        let mut q = on(&[nr(10), nr(11), nr(12), nr(13), nr(14)]);
         q.retain(|k| k != 11);
-        assert_eq!(way(&q), (vec![10, 12], vec![14]));
+        assert_eq!(way(&q), ([10, 12].map(nr).to_vec(), vec![nr(14)]));
         // 11 is there under the name 12 already.
-        let mut q = on(&[10, 11, 12, 13, 14]);
-        q.swap(|k| (k == 11).then_some(12));
-        assert_eq!((q.items.clone(), q.current()), (vec![10, 12, 13, 14], Some(13)));
-        assert_eq!(way(&q), (vec![10, 12, 12], vec![14]));
+        let mut q = on(&[nr(10), nr(11), nr(12), nr(13), nr(14)]);
+        q.swap(|k| (k == 11).then_some(nr(12)));
+        assert_eq!((q.items.clone(), q.current()), ([10, 12, 13, 14].map(nr).to_vec(), Some(nr(13))));
+        assert_eq!(way(&q), ([10, 12, 12].map(nr).to_vec(), vec![nr(14)]));
     }
 }

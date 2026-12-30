@@ -5,6 +5,7 @@
 //! show the file it is on.
 
 use super::*;
+use crate::entries::nr;
 use crate::library::PaneSource;
 use crate::media::Kind;
 use crate::queue::Rng;
@@ -103,7 +104,7 @@ fn check(r: &Rosier) {
     // Those lent to pictures of the board wait past 1000.
     assert!(places.iter().all(|&p| p < 4 || (1000..1004).contains(&p)), "{places:?}");
     for (ix, p) in r.panes.iter().enumerate() {
-        assert!(p.items.iter().all(|&i| i < files), "pane {ix} lists a file past the library's");
+        assert!(p.items.iter().all(|&i| i < nr(files)), "pane {ix} lists a file past the library's");
         assert_eq!(p.items.iter().collect::<HashSet<_>>().len(), p.items.len(), "pane {ix} lists a file twice");
         assert!(p.items.is_empty() || p.pos < p.items.len(), "pane {ix} at {} of {}", p.pos, p.items.len());
         // Its last file found gone from disk, a pane says so and keeps its
@@ -114,7 +115,7 @@ fn check(r: &Rosier) {
         let asked = |f: &Path| p.given || p.asked.as_deref() == Some(f);
         let dotted = p.items.iter().filter_map(|&i| r.lib.path(i)).find(|f| crate::media::dot_name(f) && !asked(f));
         assert!(dotted.is_none(), "pane {ix} lists {dotted:?}");
-        assert!(p.shown.is_none_or(|i| i < files), "pane {ix} shows a file past the library's");
+        assert!(p.shown.is_none_or(|i| i < nr(files)), "pane {ix} shows a file past the library's");
         assert!(p.book.as_ref().is_none_or(|b| Some(b.entry) == p.current()), "pane {ix} is in another file's book");
         if p.source == Some(PaneSource::Favorites) {
             assert!(p.items.iter().all(|&i| r.lib.is_favorite(i)), "pane {ix} keeps a file that is no favorite");
@@ -124,7 +125,7 @@ fn check(r: &Rosier) {
             assert_eq!(now, Some(playing.reel.scene().item), "pane {ix} is not in the video of its scene");
         }
         if let Some(order) = &p.unshuffled {
-            let set = |v: &[usize]| v.iter().copied().collect::<HashSet<_>>();
+            let set = |v: &[EntryIx]| v.iter().copied().collect::<HashSet<_>>();
             assert_eq!(set(order), set(&p.items), "pane {ix}: two orders of the same files");
         }
     }
@@ -146,8 +147,8 @@ fn check(r: &Rosier) {
     }
     let gone = matches!(&r.scope, crate::library::Scope::Tag(Some(name)) if !r.lib.tags.has(name));
     assert!(!gone || !r.loaded, "the library lists a tag that is no more: {:?}", r.scope);
-    assert!(r.selected.is_none_or(|i| i < files), "a file past the library's is selected");
-    assert!(r.shown.iter().all(|&i| i < files), "the grid lists a file past the library's");
+    assert!(r.selected.is_none_or(|i| i < nr(files)), "a file past the library's is selected");
+    assert!(r.shown.iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
     if !r.narrowed_stale {
@@ -208,7 +209,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
 fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
     let (what, n) = (rng.below(3), rng.below(1000));
     h.update(|r, cx| {
-        let videos: Vec<usize> = (0..r.lib.entries.len()).filter(|&i| r.lib.entries[i].kind == Kind::Video).collect();
+        let videos: Vec<EntryIx> = r.lib.entries.numbers().filter(|&i| r.lib.entries[i].kind == Kind::Video).collect();
         if what == 0 && !videos.is_empty() {
             let i = videos[n % videos.len()];
             let ab = (r.lib.loop_of(i).is_none() && crate::library::kept(r.lib.entries[i].id)).then_some((0.2, 0.5));
@@ -399,7 +400,7 @@ struct Kept {
     rest: Session,
 }
 
-fn stars_of(r: &Rosier, i: usize) -> u8 {
+fn stars_of(r: &Rosier, i: EntryIx) -> u8 {
     r.lib.entries.get(i).and_then(|e| r.lib.ratings.get(&e.id)).copied().unwrap_or(0)
 }
 
@@ -464,9 +465,11 @@ fn kept(r: &Rosier, pages: bool) -> Option<Kept> {
 /// Whether pane `ix` is on a book with another one of its folder in the list.
 fn in_a_series(r: &Rosier, ix: usize) -> bool {
     let p = &r.panes[ix];
-    let folder = |i: usize| r.lib.path(i).and_then(Path::parent);
-    let book = |i: &usize| r.lib.entries[*i].kind == Kind::Book;
-    p.current().filter(book).is_some_and(|on| p.items.iter().any(|&i| i != on && book(&i) && folder(i) == folder(on)))
+    let folder = |i: EntryIx| r.lib.path(i).and_then(Path::parent);
+    let book = |i: &EntryIx| r.lib.entries[*i].kind == Kind::Book;
+    p.current()
+        .filter(book)
+        .is_some_and(|on| p.items.iter().any(|&i| i != on && book(&i) && folder(nr(i.row())) == folder(nr(on.row()))))
 }
 
 /// Quits and starts again, and checks that what was on screen is back.
@@ -563,7 +566,7 @@ fn board_step(h: &mut Harness, rng: &mut Rng) -> String {
         0 | 1 => {
             h.update(|r, cx| {
                 if r.screen != Screen::Onboarding && !r.lib.entries.is_empty() {
-                    r.tile_to_board(n % r.lib.entries.len(), cx);
+                    r.tile_to_board(nr(n % r.lib.entries.len()), cx);
                 }
             });
             format!("tile {n} to the board")
@@ -679,7 +682,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (pane, i) = (rng.below(4), rng.below(1000));
             h.update(|r, cx| {
                 if !r.lib.entries.is_empty() {
-                    r.play_in_pane(pane % r.panes.len(), i % r.lib.entries.len(), cx);
+                    r.play_in_pane(pane % r.panes.len(), nr(i % r.lib.entries.len()), cx);
                 }
             });
             format!("play {i} in {pane}")
@@ -695,7 +698,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             let gone = h.read(|r| {
                 let files = &r.lib.entries;
-                (files.len() > 4).then(|| files[i % files.len()].path.clone())
+                (files.len() > 4).then(|| files[nr(i % files.len())].path.clone())
             });
             let Some(gone) = gone else { return "nothing to delete".into() };
             if rng.below(2) == 0 {
@@ -874,7 +877,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         14 => {
             // Written over with another picture, or a book with fewer pages.
             let i = rng.below(1000);
-            let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| (e.path.clone(), e.kind)));
+            let file =
+                h.read(|r| r.lib.entries.get(nr(i % r.lib.entries.len().max(1))).map(|e| (e.path.clone(), e.kind)));
             let Some((path, kind)) = file else { return "nothing to write over".into() };
             *made += 1;
             match kind {
@@ -904,7 +908,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             h.update(|r, cx| {
                 if !r.lib.entries.is_empty() {
-                    r.toggle_favorite(i % r.lib.entries.len(), cx);
+                    r.toggle_favorite(nr(i % r.lib.entries.len()), cx);
                 }
             });
             format!("favorite {i}")
@@ -966,7 +970,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (i, stars) = (rng.below(1000), rng.below(6) as u8);
             h.update(|r, cx| {
                 if !r.lib.entries.is_empty() {
-                    r.set_rating(i % r.lib.entries.len(), stars, cx);
+                    r.set_rating(nr(i % r.lib.entries.len()), stars, cx);
                 }
             });
             format!("{stars} stars for {i}")
@@ -980,7 +984,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             h.update(|r, cx| {
                 if !r.lib.entries.is_empty() {
-                    r.toggle_hidden(i % r.lib.entries.len(), cx);
+                    r.toggle_hidden(nr(i % r.lib.entries.len()), cx);
                 }
             });
             format!("hide {i}")
@@ -1102,10 +1106,10 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             let file = h.read(|r| {
                 let n = r.lib.entries.len();
-                let e = (n > 4).then(|| &r.lib.entries[i % n]).filter(|e| crate::library::kept(e.id))?;
+                let e = (n > 4).then(|| &r.lib.entries[nr(i % n)]).filter(|e| crate::library::kept(e.id))?;
                 (e.path.starts_with(&src) && e.path.is_file()).then(|| {
                     let at = i % n;
-                    (e.path.clone(), r.lib.is_favorite(at), stars_of(r, at), r.private)
+                    (e.path.clone(), r.lib.is_favorite(nr(at)), stars_of(r, nr(at)), r.private)
                 })
             });
             let Some((was, favorite, stars, false)) = file else { return "nothing to take away".into() };
@@ -1131,7 +1135,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
                 return "put back in a hidden folder".into();
             }
             let back = h.wait_for(|r| {
-                r.lib.find(&a.was).filter(|_| !r.indexing).map(|i| (r.lib.is_favorite(i), stars_of(r, i)))
+                r.lib.find(&a.was).filter(|_| !r.indexing).map(|i| (r.lib.is_favorite(i), stars_of(r, nr(i.row()))))
             });
             if h.read(|r| !r.lib.sources.is_empty()) {
                 assert_eq!(back, Some((a.favorite, a.stars)), "{} put back", a.was.display());
@@ -1262,7 +1266,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
 /// The `i`th file there is, not one of the folder opened in private mode alone.
 fn any_file(h: &mut Harness, i: usize) -> Option<PathBuf> {
     let hushed = h._dir.0.join("Hushed").canonicalize().unwrap();
-    let file = h.read(|r| r.lib.entries.get(i % r.lib.entries.len().max(1)).map(|e| e.path.clone()));
+    let file = h.read(|r| r.lib.entries.get(nr(i % r.lib.entries.len().max(1))).map(|e| e.path.clone()));
     file.filter(|f| !f.starts_with(hushed))
 }
 
@@ -1350,7 +1354,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
         r.hold_glides = true;
         r.set_split(4, cx);
         for ix in 0..4 {
-            r.play_in_pane(ix, rng.below(r.lib.entries.len()), cx);
+            r.play_in_pane(ix, nr(rng.below(r.lib.entries.len())), cx);
         }
     });
     for n in 1..=steps {

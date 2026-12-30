@@ -1,6 +1,7 @@
 //! Videos, motion photos and picture in picture.
 
 use super::*;
+use crate::entries::nr;
 
 /// The picture in picture window takes Space, Left and Right for the
 /// focused pane.
@@ -288,7 +289,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("long.webm"))).unwrap();
+    let i = h.read(|r| r.lib.entries.named("long.webm")).unwrap();
     h.keys("2");
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     assert!(h.wait_frame(1));
@@ -317,7 +318,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("long.webm"))).unwrap();
+    let i = h.read(|r| r.lib.entries.named("long.webm")).unwrap();
     h.keys("2");
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -602,7 +603,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     let marks = h.read(|r| r.panes[0].ab);
     assert!(marks.is_some());
     // Another file, and back.
-    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     open(&mut h, &clip);
     assert_eq!(h.read(state), (None, marks));
     let mut h = h.restart(cx);
@@ -1207,7 +1208,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let i = i.unwrap();
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries.iter().position(|e| e.kind == crate::media::Kind::Image)).unwrap();
-    h.update(|r, cx| r.hover_tile(Some(pic), (96, 96), cx));
+    h.update(|r, cx| r.hover_tile(Some(nr(pic)), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
     assert!(h.read(|r| r.pointed.play.is_none()));
@@ -1318,7 +1319,7 @@ fn regression_failed_seek_preview_waits_for_pointer_movement(cx: &mut TestAppCon
             &[],
             vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
         ));
-        r.panes[0].queue.items = vec![0];
+        r.panes[0].queue.items = vec![nr(0)];
         r.panes[0].time = (0.0, 60.0);
         r.hover_seek(0, Some(0.5), cx);
     });
@@ -1340,7 +1341,7 @@ fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
     std::fs::create_dir_all(&src).unwrap();
     std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     assert!(h.wait_frame(0));
     h.keys("p");
     h.update(|r, cx| r.show_library_for_pip(cx));
@@ -1369,11 +1370,11 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
         let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
         h.update(|r, cx| {
             if favorites {
-                r.lib.toggle_favorite(0);
-                r.lib.toggle_favorite(1);
+                r.lib.toggle_favorite(nr(0));
+                r.lib.toggle_favorite(nr(1));
                 r.scope = Scope::Favorites;
             }
-            r.play_in_pane(0, 0, cx);
+            r.play_in_pane(0, nr(0), cx);
             // Paused at once: the clip lasts a second, and played to its
             // end it moves on to b by itself before a goes (under coverage
             // on CI).
@@ -1384,7 +1385,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             let old = r.panes[0].generation;
             assert!(r.panes[0].shown.is_none());
             if favorites {
-                r.toggle_favorite(0, cx);
+                r.toggle_favorite(nr(0), cx);
             } else {
                 remove_from_library(r, &src.join("a.webm"), cx);
             }
@@ -1418,7 +1419,7 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
     }
     let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
-    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.go_browse(None, cx);
@@ -1445,7 +1446,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| {
-        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(0, nr(0), cx);
         r.panes[0].play_pause();
     });
     assert!(h.wait_frame(0));
@@ -1472,7 +1473,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(h.read(|r| r.panes[0].time.0 > 0.0), "it played");
-    let id = h.read(|r| r.lib.entries[0].id);
+    let id = h.read(|r| r.lib.entries[nr(0)].id);
     assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "nothing recorded for the new file");
     // Nor where it stopped, as the player is left with the old one on.
     h.update(|r, _| {

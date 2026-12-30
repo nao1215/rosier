@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::Rosier;
+use crate::entries::EntryIx;
 use crate::library::{KindFilter, Scope};
 use crate::media::Kind;
 use crate::reel::Playing;
@@ -108,7 +109,7 @@ impl Rosier {
         let Some(list) = self.scenes.lists.get(k) else { return };
         let there = |s: &Scene| self.lib.find_id(s.item);
         let scenes: Vec<Scene> = list.scenes.iter().copied().filter(|s| there(s).is_some()).collect();
-        let mut videos: Vec<usize> = scenes.iter().filter_map(there).collect();
+        let mut videos: Vec<EntryIx> = scenes.iter().filter_map(there).collect();
         videos.dedup();
         debug_assert!(videos.iter().all(|&i| self.lib.entries[i].kind == Kind::Video));
         let Some(reel) = Reel::new(scenes) else { return };

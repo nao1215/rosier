@@ -293,7 +293,7 @@ impl Rosier {
     /// The stars, favorites and tags of files only looked at, or shown before the library
     /// said which it has.
     pub(super) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
-        let looked_at = self.lib.entries.iter().enumerate().filter(|(_, e)| !crate::library::kept(e.id));
+        let looked_at = self.lib.entries.numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
             .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags.of(e.id)))
             .collect()

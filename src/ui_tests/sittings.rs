@@ -210,8 +210,8 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     read_again(&mut h);
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| {
-        let pictures: Vec<usize> =
-            (0..r.lib.entries.len()).filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image).take(2).collect();
+        let pictures: Vec<EntryIx> =
+            r.lib.entries.numbers().filter(|&i| r.lib.entries[i].kind == crate::media::Kind::Image).take(2).collect();
         pictures.iter().for_each(|&i| r.toggle_favorite(i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.kind = KindFilter::Photos;
@@ -255,6 +255,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     h.settle();
     let tall = find(&mut h, "day2/late.jpg");
+    let wide = find(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| (r.panes[0].items == [wide]).then_some(())).is_some());
     h.update(|r, cx| r.toggle_favorite(tall, cx));
     assert_eq!(h.read(|r| r.panes[0].items.clone()), [wide]);
@@ -750,7 +751,7 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
     let find = |h: &mut Harness, k: usize| {
         h.read(|r| r.lib.find(&r.lib.sources[0].path.join(format!("trip/img_{k}.jpg"))).unwrap())
     };
-    let i: Vec<usize> = (0..5).map(|k| find(&mut h, k)).collect();
+    let i: Vec<EntryIx> = (0..5).map(|k| find(&mut h, k)).collect();
     h.update(|r, cx| {
         r.toggle_favorite(i[0], cx);
         r.set_scope(Scope::Favorites, cx);

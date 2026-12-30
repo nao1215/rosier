@@ -4,17 +4,19 @@
 //! tiles a row or pictures kept in shape and packed to fill each row
 //! (justified).
 
+use crate::entries::EntryIx;
+
 const NOT_SHOWN: usize = usize::MAX;
 
 /// Which tile is where in the grid.
 #[derive(Default)]
 pub struct Layout {
     /// Entry indices on each row, left to right.
-    pub rows: Vec<Vec<usize>>,
+    pub rows: Vec<Vec<EntryIx>>,
     /// For every entry index, the row of its tile, or `NOT_SHOWN`.
     row_by_entry: Vec<usize>,
     /// Entry indices in the order the grid shows them.
-    pub order: Vec<usize>,
+    pub order: Vec<EntryIx>,
     /// Position of each entry in `order` (`usize::MAX` when not shown).
     order_pos: Vec<usize>,
     /// For every entry index, where its slot (tile plus the gap after it)
@@ -83,12 +85,12 @@ impl Scrollbar {
 
 /// Wraps `shown` (entry indices, already in display order) into rows of
 /// `cols` square tiles, `pitch` px apart.
-pub fn build(entry_count: usize, shown: &[usize], cols: usize, pitch: f32) -> Layout {
+pub fn build(entry_count: usize, shown: &[EntryIx], cols: usize, pitch: f32) -> Layout {
     let cols = cols.max(1);
     let mut layout = Layout::for_entries(entry_count);
     layout.pitch = pitch;
     for chunk in shown.chunks(cols) {
-        let row: Vec<(usize, f32, f32)> =
+        let row: Vec<(EntryIx, f32, f32)> =
             chunk.iter().enumerate().map(|(c, &i)| (i, c as f32 * pitch, pitch)).collect();
         layout.push_row(&row);
     }
@@ -106,8 +108,8 @@ pub fn build(entry_count: usize, shown: &[usize], cols: usize, pitch: f32) -> La
 /// natural widths.
 pub fn justify(
     entry_count: usize,
-    shown: &[usize],
-    shape: impl Fn(usize) -> f32,
+    shown: &[EntryIx],
+    shape: impl Fn(EntryIx) -> f32,
     width: f32,
     pitch: f32,
     gap: f32,
@@ -117,9 +119,9 @@ pub fn justify(
     // Never wider than the grid, so nothing runs past its right edge.
     let room = width.max(gap + 1.0);
     // Natural slot widths of the row being filled.
-    let mut row: Vec<(usize, f32)> = Vec::new();
+    let mut row: Vec<(EntryIx, f32)> = Vec::new();
     let mut used = 0.0;
-    let natural = |i: usize| {
+    let natural = |i: EntryIx| {
         let a = shape(i);
         let a = if a.is_finite() && a > 0.0 { a.clamp(SHAPE_MIN, SHAPE_MAX) } else { 1.0 };
         a * tile_h + gap
@@ -152,7 +154,7 @@ pub fn justify(
     }
     if !row.is_empty() {
         let mut x = 0.0;
-        let last: Vec<(usize, f32, f32)> = row
+        let last: Vec<(EntryIx, f32, f32)> = row
             .iter()
             .map(|&(i, w)| {
                 let w = w.min(room).floor();
@@ -184,20 +186,20 @@ impl Layout {
     }
 
     /// Adds a row of (entry, x, width) slots.
-    fn push_row(&mut self, row: &[(usize, f32, f32)]) {
+    fn push_row(&mut self, row: &[(EntryIx, f32, f32)]) {
         let r = self.rows.len();
         for &(i, x, w) in row {
-            self.row_by_entry[i] = r;
-            self.order_pos[i] = self.order.len();
+            self.row_by_entry[i.row()] = r;
+            self.order_pos[i.row()] = self.order.len();
             self.order.push(i);
-            self.spans[i] = (x, w);
+            self.spans[i.row()] = (x, w);
         }
         self.rows.push(row.iter().map(|s| s.0).collect());
     }
 
     /// Adds a row of (entry, natural width) slots, every tile scaled by the
     /// same factor so the slots fill `room` px to the pixel.
-    fn push_filled(&mut self, row: &[(usize, f32)], room: f32, gap: f32) {
+    fn push_filled(&mut self, row: &[(EntryIx, f32)], room: f32, gap: f32) {
         let used: f32 = row.iter().map(|s| s.1).sum();
         let k = fill_factor(room, used, row.len(), gap);
         // Each edge where the exact widths put it, rounded to the pixel, so
@@ -225,39 +227,39 @@ impl Layout {
         self.pitch = pitch;
         for row in &self.rows {
             for (c, &i) in row.iter().enumerate() {
-                self.spans[i] = (c as f32 * pitch, pitch);
+                self.spans[i.row()] = (c as f32 * pitch, pitch);
             }
         }
     }
 
     /// Where entry `i`'s slot starts in its row and how wide it is (the
     /// tile and the gap after it), in px.
-    pub fn span(&self, i: usize) -> (f32, f32) {
-        self.spans.get(i).copied().unwrap_or_default()
+    pub fn span(&self, i: EntryIx) -> (f32, f32) {
+        self.spans.get(i.row()).copied().unwrap_or_default()
     }
 
-    pub fn contains(&self, i: usize) -> bool {
+    pub fn contains(&self, i: EntryIx) -> bool {
         self.row_of(i).is_some()
     }
 
-    pub fn row_of(&self, i: usize) -> Option<usize> {
-        self.row_by_entry.get(i).copied().filter(|&r| r != NOT_SHOWN)
+    pub fn row_of(&self, i: EntryIx) -> Option<usize> {
+        self.row_by_entry.get(i.row()).copied().filter(|&r| r != NOT_SHOWN)
     }
 
-    pub fn position(&self, i: usize) -> Option<usize> {
-        self.order_pos.get(i).copied().filter(|&p| p != usize::MAX)
+    pub fn position(&self, i: EntryIx) -> Option<usize> {
+        self.order_pos.get(i.row()).copied().filter(|&p| p != usize::MAX)
     }
 
     /// The entry `step` rows away whose tile is nearest straight above or
     /// below. In square rows that is the same column (the last of a short last
     /// row), in justified ones the most overlapping tile.
-    fn vertical(&self, from: usize, step: isize) -> Option<usize> {
+    fn vertical(&self, from: EntryIx, step: isize) -> Option<EntryIx> {
         let r = self.row_of(from)?;
         let r = r.checked_add_signed(step)?;
         let items = self.rows.get(r)?;
         let (x, w) = self.span(from);
         let mid = x + w / 2.0;
-        let dist = |i: usize| {
+        let dist = |i: EntryIx| {
             let (x, w) = self.span(i);
             if mid < x {
                 x - mid
@@ -275,7 +277,7 @@ impl Layout {
     ///
     /// The list is scrolled `top` px down and rows are `row_h` px tall. Past
     /// the end of a short row it is the row's last tile.
-    pub fn hit(&self, top: f32, x: f32, y: f32, row_h: f32) -> Option<(usize, f32)> {
+    pub fn hit(&self, top: f32, x: f32, y: f32, row_h: f32) -> Option<(EntryIx, f32)> {
         let s = top + y;
         let row = (s / row_h).floor().max(0.0) as usize;
         let frac = (s - row as f32 * row_h) / row_h;
@@ -286,7 +288,7 @@ impl Layout {
 
     /// Like `vertical`, but stops at the first or last row instead of
     /// failing, for PageUp/PageDown.
-    pub fn vertical_clamped(&self, from: usize, step: isize) -> usize {
+    pub fn vertical_clamped(&self, from: EntryIx, step: isize) -> EntryIx {
         let Some(r) = self.row_of(from) else { return from };
         let last = self.rows.len().saturating_sub(1) as isize;
         let target = (r as isize + step).clamp(0, last) - r as isize;
@@ -346,6 +348,7 @@ pub fn step_in_tiles(key: &str, at: Option<usize>, cols: usize, last: usize) -> 
 
 #[cfg(test)]
 mod tests {
+    use crate::entries::{nr, nrs};
     #[test]
     fn keys_step_through_large_tiles() {
         // Seven of them in three columns.
@@ -403,29 +406,29 @@ mod tests {
 
     #[test]
     fn wraps_rows_and_moves_between_them() {
-        let l = build(5, &[0, 1, 2, 3, 4], 2, 100.0);
+        let l = build(5, &[nr(0), nr(1), nr(2), nr(3), nr(4)], 2, 100.0);
         // [0,1], [2,3], [4]
         assert_eq!(l.rows, vec![vec![0, 1], vec![2, 3], vec![4]]);
-        assert_eq!(l.row_of(4), Some(2));
+        assert_eq!(l.row_of(nr(4)), Some(2));
         assert_eq!(l.order, vec![0, 1, 2, 3, 4]);
-        assert_eq!(l.vertical(1, 1), Some(3));
+        assert_eq!(l.vertical(nr(1), 1), Some(nr(3)));
         // The short last row keeps the nearest column.
-        assert_eq!(l.vertical(3, 1), Some(4));
-        assert_eq!(l.vertical(4, 1), None);
-        assert_eq!(l.vertical(0, -1), None);
-        assert_eq!(l.vertical_clamped(1, 10), 4);
-        assert_eq!(l.vertical_clamped(4, -10), 0);
+        assert_eq!(l.vertical(nr(3), 1), Some(nr(4)));
+        assert_eq!(l.vertical(nr(4), 1), None);
+        assert_eq!(l.vertical(nr(0), -1), None);
+        assert_eq!(l.vertical_clamped(nr(1), 10), 4);
+        assert_eq!(l.vertical_clamped(nr(4), -10), 0);
     }
 
     #[test]
     fn hidden_entries_are_not_placed() {
-        let l = build(2, &[1], 4, 100.0);
-        assert!(!l.contains(0));
-        assert!(l.contains(1));
+        let l = build(2, &[nr(1)], 4, 100.0);
+        assert!(!l.contains(nr(0)));
+        assert!(l.contains(nr(1)));
         assert_eq!(l.rows.len(), 1);
-        assert_eq!(l.vertical(0, 1), None);
-        assert_eq!(l.position(1), Some(0));
-        assert_eq!(l.position(0), None);
+        assert_eq!(l.vertical(nr(0), 1), None);
+        assert_eq!(l.position(nr(1)), Some(0));
+        assert_eq!(l.position(nr(0)), None);
     }
 
     #[test]
@@ -445,11 +448,11 @@ mod tests {
 
     #[test]
     fn hit_finds_the_tile_under_a_point() {
-        let l = build(5, &[0, 1, 2, 3, 4], 2, 100.0);
+        let l = build(5, &[nr(0), nr(1), nr(2), nr(3), nr(4)], 2, 100.0);
         // Rows are 100 px; scrolled 150 px down.
-        assert_eq!(l.hit(150.0, 120.0, 10.0, 100.0), Some((3, 0.6)));
+        assert_eq!(l.hit(150.0, 120.0, 10.0, 100.0), Some((nr(3), 0.6)));
         // Past the short last row's end: its last tile.
-        assert_eq!(l.hit(0.0, 150.0, 250.0, 100.0), Some((4, 0.5)));
+        assert_eq!(l.hit(0.0, 150.0, 250.0, 100.0), Some((nr(4), 0.5)));
         assert_eq!(l.hit(0.0, 0.0, 400.0, 100.0), None);
     }
 
@@ -465,7 +468,7 @@ mod tests {
         // four stretched to 1000 (x1.09) change less than five squeezed
         // (x0.81), so the 3:1 starts the next row.
         let shapes = [2.2, 2.2, 2.2, 2.2, 3.0, 1.0];
-        let l = justify(6, &[0, 1, 2, 3, 4, 5], |i| shapes[i], 1000.0, 110.0, 10.0);
+        let l = justify(6, &[nr(0), nr(1), nr(2), nr(3), nr(4), nr(5)], |i| shapes[i.row()], 1000.0, 110.0, 10.0);
         assert_eq!(l.rows, vec![vec![0, 1, 2, 3], vec![4, 5]]);
         assert_eq!(slots(&l)[0], vec![(0.0, 250.0), (250.0, 250.0), (500.0, 250.0), (750.0, 250.0)]);
         // The last row keeps its natural widths, left aligned.
@@ -477,14 +480,14 @@ mod tests {
         // Three 3:1 take 930; a 0.9:1 (100) overflows by 30. Squeezing it in
         // (x0.97) changes less than stretching the three (x1.08).
         let shapes = [3.0, 3.0, 3.0, 0.9, 1.0];
-        let l = justify(5, &[0, 1, 2, 3, 4], |i| shapes[i], 1000.0, 110.0, 10.0);
+        let l = justify(5, &[nr(0), nr(1), nr(2), nr(3), nr(4)], |i| shapes[i.row()], 1000.0, 110.0, 10.0);
         assert_eq!(l.rows, vec![vec![0, 1, 2, 3], vec![4]]);
-        let (x, w) = l.span(3);
+        let (x, w) = l.span(nr(3));
         assert_eq!(x + w, 1000.0, "the row ends at the width");
         // A fourth 3:1 instead would squeeze to x0.8: the three stretch.
-        let l = justify(4, &[0, 1, 2, 3], |_| 3.0, 1000.0, 110.0, 10.0);
+        let l = justify(4, &[nr(0), nr(1), nr(2), nr(3)], |_| 3.0, 1000.0, 110.0, 10.0);
         assert_eq!(l.rows, vec![vec![0, 1, 2], vec![3]]);
-        let (x, w) = l.span(2);
+        let (x, w) = l.span(nr(2));
         assert_eq!(x + w, 1000.0);
     }
 
@@ -492,26 +495,26 @@ mod tests {
     fn odd_shapes_are_clamped_and_unknown_ones_are_square() {
         // A 10:1 panorama is as wide as a 3:1; 0 (not read yet) and NaN 1:1.
         let shapes = [10.0, 0.0, f32::NAN];
-        let l = justify(3, &[0, 1, 2], |i| shapes[i], 10_000.0, 110.0, 10.0);
+        let l = justify(3, &[nr(0), nr(1), nr(2)], |i| shapes[i.row()], 10_000.0, 110.0, 10.0);
         assert_eq!(slots(&l)[0], vec![(0.0, 310.0), (310.0, 110.0), (420.0, 110.0)]);
         // A tile wider than the row gets the row to itself.
-        let l = justify(2, &[0, 1], |_| 3.0, 200.0, 110.0, 10.0);
+        let l = justify(2, &[nr(0), nr(1)], |_| 3.0, 200.0, 110.0, 10.0);
         assert_eq!(l.rows, vec![vec![0], vec![1]]);
-        assert_eq!(l.span(0), (0.0, 200.0));
+        assert_eq!(l.span(nr(0)), (0.0, 200.0));
     }
 
     #[test]
     fn justified_rows_round_each_edge_and_stay_in_a_narrow_grid() {
         // 92 slots of 41.52 px: rounding each from the last rounded edge
         // left the last one a sliver; from the exact edges they all match.
-        let l = justify(93, &(0..93).collect::<Vec<_>>(), |_| 1.0 / 3.0, 3820.0, 116.0, 4.0);
+        let l = justify(93, &nrs(0..93).collect::<Vec<_>>(), |_| 1.0 / 3.0, 3820.0, 116.0, 4.0);
         let row = &slots(&l)[0];
         assert_eq!(row.last().map(|s| s.0 + s.1), Some(3820.0));
         let (lo, hi) = row.iter().fold((f32::MAX, 0.0_f32), |(lo, hi), s| (lo.min(s.1), hi.max(s.1)));
         assert!(hi - lo <= 1.0, "slots from {lo} to {hi} px");
         // A grid narrower than one tile: the tile shrinks to it.
-        let l = justify(1, &[0], |_| 1.0, 300.0, 424.0, 4.0);
-        assert_eq!(l.span(0), (0.0, 300.0));
+        let l = justify(1, &[nr(0)], |_| 1.0, 300.0, 424.0, 4.0);
+        assert_eq!(l.span(nr(0)), (0.0, 300.0));
     }
 
     /// A row takes one more picture only when squeezing it in changes the
@@ -519,31 +522,31 @@ mod tests {
     /// gap that does not stretch, which decides here.
     #[test]
     fn a_row_takes_one_more_only_when_that_changes_it_less() {
-        let rows = |width| justify(3, &[0, 1, 2], |_| 1.0, width, 100.0, 8.0).rows;
+        let rows = |width| justify(3, &[nr(0), nr(1), nr(2)], |_| 1.0, width, 100.0, 8.0).rows;
         assert_eq!(rows(245.0), vec![vec![0, 1], vec![2]]);
         assert_eq!(rows(246.0), vec![vec![0, 1, 2]]);
         // A width between two pixels: the row ends on the one inside.
-        let l = justify(3, &[0, 1, 2], |_| 1.0, 244.6, 100.0, 8.0);
-        assert_eq!(l.span(1).0 + l.span(1).1, 244.0);
+        let l = justify(3, &[nr(0), nr(1), nr(2)], |_| 1.0, 244.6, 100.0, 8.0);
+        assert_eq!(l.span(nr(1)).0 + l.span(nr(1)).1, 244.0);
         // Narrower than a gap, a tile keeps a pixel.
-        let l = justify(2, &[0, 1], |_| 1.0, 5.0, 100.0, 8.0);
+        let l = justify(2, &[nr(0), nr(1)], |_| 1.0, 5.0, 100.0, 8.0);
         assert_eq!(slots(&l)[0], [(0.0, 9.0)]);
         // A long strip gets a third of the height, no less.
-        let l = justify(1, &[0], |_| 0.01, 900.0, 100.0, 8.0);
-        assert!((l.span(0).1 - (92.0 / 3.0 + 8.0)).abs() < 1.0, "{:?}", l.span(0));
+        let l = justify(1, &[nr(0)], |_| 0.01, 900.0, 100.0, 8.0);
+        assert!((l.span(nr(0)).1 - (92.0 / 3.0 + 8.0)).abs() < 1.0, "{:?}", l.span(nr(0)));
     }
 
     #[test]
     fn square_rows_follow_a_new_pitch() {
-        let mut l = build(4, &[0, 1, 2, 3], 2, 100.0);
+        let mut l = build(4, &[nr(0), nr(1), nr(2), nr(3)], 2, 100.0);
         l.set_pitch(150.0);
-        assert_eq!(l.span(3), (150.0, 150.0));
+        assert_eq!(l.span(nr(3)), (150.0, 150.0));
         // A point at 120 px is in the first column now.
-        assert_eq!(l.hit(0.0, 120.0, 10.0, 150.0), Some((0, 10.0 / 150.0)));
+        assert_eq!(l.hit(0.0, 120.0, 10.0, 150.0), Some((nr(0), 10.0 / 150.0)));
         // The second starts right where the first ends.
-        assert_eq!(l.hit(0.0, 150.0, 0.0, 150.0), Some((1, 0.0)));
+        assert_eq!(l.hit(0.0, 150.0, 0.0, 150.0), Some((nr(1), 0.0)));
         // Justified rows have no pitch to change.
-        let mut l = justify(2, &[0, 1], |_| 1.0, 1000.0, 100.0, 8.0);
+        let mut l = justify(2, &[nr(0), nr(1)], |_| 1.0, 1000.0, 100.0, 8.0);
         let before = slots(&l);
         l.set_pitch(150.0);
         assert_eq!(slots(&l), before);
@@ -553,19 +556,19 @@ mod tests {
     fn moving_between_justified_rows_takes_the_tile_below() {
         // Row 1: two 500 px slots; row 2: 250 then 750.
         let mut l = Layout::for_entries(4);
-        l.push_row(&[(0, 0.0, 500.0), (1, 500.0, 500.0)]);
-        l.push_row(&[(2, 0.0, 250.0), (3, 250.0, 750.0)]);
+        l.push_row(&[(nr(0), 0.0, 500.0), (nr(1), 500.0, 500.0)]);
+        l.push_row(&[(nr(2), 0.0, 250.0), (nr(3), 250.0, 750.0)]);
         // The right tile's middle (750) is over the wide tile.
-        assert_eq!(l.vertical(1, 1), Some(3));
-        assert_eq!(l.vertical(0, 1), Some(3), "250 is where tile 3 starts");
-        assert_eq!(l.vertical(2, -1), Some(0));
+        assert_eq!(l.vertical(nr(1), 1), Some(nr(3)));
+        assert_eq!(l.vertical(nr(0), 1), Some(nr(3)), "250 is where tile 3 starts");
+        assert_eq!(l.vertical(nr(2), -1), Some(nr(0)));
         // Right of everything in a short last row: its last tile.
         let mut short = Layout::for_entries(5);
-        short.push_row(&[(0, 0.0, 100.0), (1, 100.0, 100.0), (2, 200.0, 100.0)]);
-        short.push_row(&[(3, 0.0, 50.0), (4, 50.0, 60.0)]);
-        assert_eq!(short.vertical(2, 1), Some(4));
+        short.push_row(&[(nr(0), 0.0, 100.0), (nr(1), 100.0, 100.0), (nr(2), 200.0, 100.0)]);
+        short.push_row(&[(nr(3), 0.0, 50.0), (nr(4), 50.0, 60.0)]);
+        assert_eq!(short.vertical(nr(2), 1), Some(nr(4)));
         // Hits follow the slots.
-        assert_eq!(l.hit(0.0, 240.0, 150.0, 100.0), Some((2, 0.5)));
-        assert_eq!(l.hit(0.0, 260.0, 150.0, 100.0), Some((3, 0.5)));
+        assert_eq!(l.hit(0.0, 240.0, 150.0, 100.0), Some((nr(2), 0.5)));
+        assert_eq!(l.hit(0.0, 260.0, 150.0, 100.0), Some((nr(3), 0.5)));
     }
 }

@@ -1,12 +1,13 @@
 use super::fit::base_rect;
 use super::playback::preview_second;
 use super::*;
+use crate::entries::{nr, nrs};
 
-fn ready(entry: usize) -> Ready {
+fn ready(entry: EntryIx) -> Ready {
     let strip = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![0; 4] };
     Ready {
         sphere: None,
-        entry,
+        entry: Some(entry),
         long: 1,
         image: crate::render_images::to_render_image(strip.clone()).unwrap(),
         strip,
@@ -56,17 +57,17 @@ fn beginning_an_item_preserves_only_locked_still_views() {
         p.chapters = vec![2.0];
         p.sharp.busy = true;
         p.sharp.again = true;
-        let frame = ready(0);
-        p.shown = Some(0);
+        let frame = ready(nr(0));
+        p.shown = Some(nr(0));
         p.frame = Some(frame.image.clone());
         p.glass_src = Some(frame.strip);
         p.decoded_long = 1;
         p.full = (1, 1);
-        p.sharp.whole = Some((0, Arc::new(ready(0).strip)));
-        p.sharp.loading = Some(0);
-        let detail = ready(0).image;
-        let motion = ready(0).image;
-        let preview = ready(0).image;
+        p.sharp.whole = Some((nr(0), Arc::new(ready(nr(0)).strip)));
+        p.sharp.loading = Some(nr(0));
+        let detail = ready(nr(0)).image;
+        let motion = ready(nr(0)).image;
+        let preview = ready(nr(0)).image;
         p.sharp.cut = Some((detail.clone(), [0.0; 4]));
         p.motion.frame = Some(motion.clone());
         p.seek_preview.image = Some(((0, 4), preview.clone()));
@@ -124,10 +125,10 @@ fn a_smaller_sharpening_finishing_last_is_not_shown() {
 fn a_book_view_wanted_again_is_not_the_one_let_go() {
     let key = |long: u32| -> BookKey { (Vec::new(), false, long, false) };
     let mut p = pane(1);
-    p.keep_book_ready(key(1), ready(0));
-    p.keep_book_ready(key(4), ready(0));
+    p.keep_book_ready(key(1), ready(nr(0)));
+    p.keep_book_ready(key(4), ready(nr(0)));
     assert!(p.still_wants_book(&key(1)) && !p.still_wants_book(&key(3)));
-    p.keep_book_ready(key(3), ready(0));
+    p.keep_book_ready(key(3), ready(nr(0)));
     assert!(p.take_book_ready(&key(1)).is_some() && p.take_book_ready(&key(3)).is_some());
     assert!(p.take_book_ready(&key(4)).is_none());
 }
@@ -137,16 +138,16 @@ fn a_book_view_wanted_again_is_not_the_one_let_go() {
 #[test]
 fn a_picture_left_before_it_was_sharp_is_not_kept_as_sharp() {
     let mut p = pane(2);
-    let shown = ready(0);
-    p.shown = Some(0);
+    let shown = ready(nr(0));
+    p.shown = Some(nr(0));
     p.frame = Some(shown.image);
     p.glass_src = Some(shown.strip);
     (p.decoded_long, p.frame_long) = (1000, 1000);
     assert!(p.request_sharper(2000));
     p.queue.pos = 1;
     p.begin_item(false);
-    assert!(p.take_ready(0, 2000).is_none(), "it was never decoded that large");
-    assert_eq!(p.take_ready(0, 1000).map(|r| r.long), Some(1000));
+    assert!(p.take_ready(nr(0), 2000).is_none(), "it was never decoded that large");
+    assert_eq!(p.take_ready(nr(0), 1000).map(|r| r.long), Some(1000));
 }
 
 #[test]
@@ -168,14 +169,14 @@ fn cache_eviction_releases_other_images_but_never_the_displayed_arc() {
     for books in [false, true] {
         for replace in [false, true] {
             let mut p = pane(1);
-            let shown = ready(0);
+            let shown = ready(nr(0));
             let frame = shown.image.clone();
-            let other = ready(1);
+            let other = ready(nr(1));
             let other_image = other.image.clone();
             p.frame = Some(frame.clone());
             let mut keep = |r: Ready| {
                 if books {
-                    p.keep_book_ready((vec![PathBuf::from(r.entry.to_string())], false, 1, false), r)
+                    p.keep_book_ready((vec![PathBuf::from(r.entry.unwrap().to_string())], false, 1, false), r)
                 } else {
                     p.keep(r)
                 }
@@ -184,11 +185,11 @@ fn cache_eviction_releases_other_images_but_never_the_displayed_arc() {
             assert!(keep(other).is_empty());
             let mut gone = Vec::new();
             if replace {
-                gone.extend(keep(ready(0)));
-                gone.extend(keep(ready(1)));
+                gone.extend(keep(ready(nr(0))));
+                gone.extend(keep(ready(nr(1))));
             } else {
                 for entry in 2..6 {
-                    gone.extend(keep(ready(entry)));
+                    gone.extend(keep(ready(nr(entry))));
                 }
             }
             assert!(!gone.iter().any(|i| Arc::ptr_eq(i, &frame)));
@@ -201,12 +202,12 @@ fn cache_eviction_releases_other_images_but_never_the_displayed_arc() {
 #[test]
 fn clearing_both_caches_keeps_the_displayed_arc() {
     let mut p = pane(1);
-    let shown = ready(0);
+    let shown = ready(nr(0));
     let frame = shown.image.clone();
     p.frame = Some(frame.clone());
     p.keep(shown);
-    p.keep_book_ready((vec![], false, 1, false), Ready { image: frame.clone(), ..ready(0) });
-    let other = ready(1);
+    p.keep_book_ready((vec![], false, 1, false), Ready { image: frame.clone(), ..ready(nr(0)) });
+    let other = ready(nr(1));
     let other_image = other.image.clone();
     p.keep(other);
     let gone = p.clear_ready();
@@ -239,7 +240,7 @@ fn previews_snap_to_seconds_and_stay_off_the_end() {
 
 fn pane(n: usize) -> Pane {
     let mut p = Pane::empty();
-    p.queue.items = (0..n).collect();
+    p.queue.items = nrs(0..n).collect();
     p
 }
 
@@ -289,7 +290,7 @@ fn a_shuffle_step_picked_before_the_list_changed_is_picked_anew() {
         p.queue.upcoming = None;
         u = p.peek_next(&mut rng).unwrap();
     }
-    p.queue.items = (0..5).collect();
+    p.queue.items = nrs(0..5).collect();
     p.queue.pos = 0;
     p.step(1, &mut rng);
     assert!(p.pos < 5, "{}", p.pos);
@@ -330,7 +331,7 @@ fn the_play_order_button_skips_repeat_one_for_a_picture() {
 #[test]
 fn a_random_order_starts_at_the_picture_shown_and_goes_back() {
     let mut rng = Rng::of(7);
-    let list: Vec<usize> = (10..40).collect();
+    let list: Vec<EntryIx> = nrs(10..40).collect();
     let mut p = Pane { queue: Queue { items: list.clone(), pos: 12, ..Queue::default() }, ..Pane::empty() };
     let shown = p.current();
     p.queue.arrange(false, &mut rng);
@@ -741,7 +742,7 @@ fn showing(frame: (u32, u32), full: (u32, u32)) -> Pane {
     p.rect = (0.0, 0.0, 800.0, 400.0);
     p.px_size = (800, 400);
     p.full = full;
-    p.shown = Some(0);
+    p.shown = Some(nr(0));
     p.decoded_long = frame.0.max(frame.1);
     let pixels = vec![0; (frame.0 * frame.1 * 4) as usize];
     p.frame = crate::render_images::to_render_image(crate::pixels::Bgra { width: frame.0, height: frame.1, pixels });
@@ -896,19 +897,19 @@ fn the_next_step_is_picked_anew_after_a_reset() {
 #[test]
 fn decoded_pictures_are_taken_once_and_only_when_sharp_enough() {
     let mut p = pane(6);
-    p.keep(Ready { long: 100, ..ready(1) });
-    assert!(p.take_ready(1, 101).is_none() && p.take_ready(2, 1).is_none());
-    assert!(p.take_ready(1, 100).is_some());
-    assert!(p.take_ready(1, 100).is_none(), "taken already");
+    p.keep(Ready { long: 100, ..ready(nr(1)) });
+    assert!(p.take_ready(nr(1), 101).is_none() && p.take_ready(nr(2), 1).is_none());
+    assert!(p.take_ready(nr(1), 100).is_some());
+    assert!(p.take_ready(nr(1), 100).is_none(), "taken already");
     // Three pictures are kept and two book views; the oldest goes.
     for entry in 0..READY_MAX {
-        assert!(p.keep(ready(entry)).is_empty());
+        assert!(p.keep(ready(nr(entry))).is_empty());
     }
-    assert_eq!(p.keep(ready(5)).len(), 1);
-    assert!(!p.is_ready(0) && p.is_ready(1) && p.is_ready(5));
+    assert_eq!(p.keep(ready(nr(5))).len(), 1);
+    assert!(!p.is_ready(nr(0)) && p.is_ready(nr(1)) && p.is_ready(nr(5)));
     let key = |k: usize| (vec![PathBuf::from(k.to_string())], false, 1, false);
-    assert!(p.keep_book_ready(key(0), ready(0)).is_empty() && p.keep_book_ready(key(1), ready(1)).is_empty());
-    assert_eq!(p.keep_book_ready(key(1), ready(1)).len(), 1, "a newer copy replaces the older");
-    assert_eq!(p.keep_book_ready(key(2), ready(2)).len(), 1);
+    assert!(p.keep_book_ready(key(0), ready(nr(0))).is_empty() && p.keep_book_ready(key(1), ready(nr(1))).is_empty());
+    assert_eq!(p.keep_book_ready(key(1), ready(nr(1))).len(), 1, "a newer copy replaces the older");
+    assert_eq!(p.keep_book_ready(key(2), ready(nr(2))).len(), 1);
     assert!(p.take_book_ready(&key(0)).is_none() && p.take_book_ready(&key(1)).is_some());
 }

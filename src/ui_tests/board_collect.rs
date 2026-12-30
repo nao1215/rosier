@@ -1,5 +1,6 @@
 //! Pictures collected on the board from outside of the library (#462).
 
+use crate::entries::nr;
 use gpui::{ClipboardItem, ExternalPaths, FileDropEvent, ImageFormat};
 
 use super::board::*;
@@ -347,13 +348,13 @@ fn undo_after_a_paste_is_the_boards(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
     h.keys("g");
     h.settle();
-    h.update(|r, cx| r.toggle_hidden(0, cx));
+    h.update(|r, cx| r.toggle_hidden(nr(0), cx));
     h.cx.write_to_clipboard(copied(50));
     h.keys("ctrl-v");
     assert!(h.wait_for(|r| (r.boards.board.items().len() == 1).then_some(())).is_some());
     h.keys("ctrl-z");
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.board.items().len(), r.lib.is_hidden(0))), (0, true));
+    assert_eq!(h.read(|r| (r.boards.board.items().len(), r.lib.is_hidden(nr(0)))), (0, true));
 }
 
 /// A board that is brought back while the database is busy counts as not saved, and is there

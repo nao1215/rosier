@@ -6,6 +6,7 @@ use std::path::Path;
 use gpui::{AnyElement, Context, HoverListenerMode, MouseButton, MouseMoveEvent, Window, div, img, prelude::*, px};
 
 use crate::app::{Fan, RecentRow, Rosier};
+use crate::entries::EntryIx;
 use crate::fan;
 use crate::i18n::t;
 use crate::render_images::{clear_image, to_render_image};
@@ -265,7 +266,7 @@ impl Rosier {
 
     /// The book `i` while it flips, each page whole in the cover's place. It
     /// has the white edge, as the pointer is on it.
-    fn recent_flipping(&self, i: usize) -> AnyElement {
+    fn recent_flipping(&self, i: EntryIx) -> AnyElement {
         div()
             .w(px(COVER_W))
             .h(px(SIDE))
@@ -289,7 +290,7 @@ impl Rosier {
     /// once all of them are there, its cards `card_h` high.
     fn recent_fan(
         &mut self,
-        (path, files): (&Path, &[usize]),
+        (path, files): (&Path, &[EntryIx]),
         card_h: f32,
         on: bool,
         scale: f32,

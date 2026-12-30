@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::library::PaneSource;
 use crate::media::Entry;
 use crate::pane::{BackAt, Pane};
@@ -24,7 +25,7 @@ fn undo_time() -> Duration {
 }
 
 /// The files a pane goes through, and their order from before a shuffle.
-pub(super) type Order = (Vec<usize>, Option<Vec<usize>>);
+pub(super) type Order = (Vec<EntryIx>, Option<Vec<EntryIx>>);
 
 pub(super) fn order_of(p: &Pane) -> Order {
     (p.items.clone(), p.unshuffled.clone())
@@ -101,7 +102,7 @@ impl Queue {
 
 /// `places` in a list that was `before` and took new files in since, as `after`.
 /// Each stays behind the file it was behind.
-fn moved_along(places: &mut [(usize, usize)], before: &[usize], after: &[usize]) {
+fn moved_along(places: &mut [(usize, usize)], before: &[EntryIx], after: &[EntryIx]) {
     for (n, (place, _)) in places.iter_mut().enumerate() {
         // Those hidden with it came before it and are not in the lists.
         let rest = place.saturating_sub(n);
@@ -132,13 +133,13 @@ impl JustHidden {
 }
 
 /// Where in `list` each of `files` is.
-fn places(list: &[usize], files: &[usize]) -> Vec<(usize, usize)> {
+fn places(list: &[EntryIx], files: &[EntryIx]) -> Vec<(usize, usize)> {
     let of = |(at, i)| files.iter().position(|f| f == i).map(|k| (at, k));
     list.iter().enumerate().filter_map(of).collect()
 }
 
 /// Puts `files` back in `list` at `places`, in the order they were taken out.
-fn put_back(list: &mut Vec<usize>, places: &[(usize, usize)], files: &[Option<usize>]) {
+fn put_back(list: &mut Vec<EntryIx>, places: &[(usize, usize)], files: &[Option<EntryIx>]) {
     for &(at, k) in places {
         if let Some(i) = files[k].filter(|i| !list.contains(i)) {
             list.insert(at.min(list.len()), i);
@@ -148,12 +149,12 @@ fn put_back(list: &mut Vec<usize>, places: &[(usize, usize)], files: &[Option<us
 
 /// Takes `files` out of the list of pane `p`, which stays on what it shows or
 /// goes to the next. None when it has none of them.
-fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
+fn take_out(p: &mut Pane, files: &[EntryIx]) -> Option<Queue> {
     let places_in = places(&p.items, files);
     if places_in.is_empty() {
         return None;
     }
-    let without = |list: &[usize]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
+    let without = |list: &[EntryIx]| list.iter().copied().filter(|k| !files.contains(k)).collect::<Vec<_>>();
     let items = without(&p.items);
     let queue = Queue {
         place: p.place,
@@ -179,7 +180,7 @@ fn take_out(p: &mut Pane, files: &[usize]) -> Option<Queue> {
 
 /// The list of pane `p`, and its order from before a shuffle, with `files` back
 /// where `queue` has them.
-fn with_back(p: &Pane, queue: &Queue, files: &[Option<usize>]) -> (Vec<usize>, Option<Vec<usize>>) {
+fn with_back(p: &Pane, queue: &Queue, files: &[Option<EntryIx>]) -> (Vec<EntryIx>, Option<Vec<EntryIx>>) {
     let mut items = p.items.clone();
     let mut order = p.unshuffled.clone();
     match (&mut order, &queue.unshuffled) {
@@ -213,7 +214,7 @@ impl Rosier {
         // An old video that plays on after its file was written over has its own place.
         let of_it = super::marks::plays_listed(&self.lib, &self.panes[ix], i);
         let place = self.panes[ix].place_in(Some(file.path.clone())).filter(|_| of_it).map(|place| (file, place));
-        let mut files: Vec<usize> =
+        let mut files: Vec<EntryIx> =
             self.lib.raws_beside(i).into_iter().filter(|&raw| !self.lib.is_hidden(raw)).collect();
         self.toggle_hidden(i, cx);
         files.retain(|&raw| self.lib.is_hidden(raw));
@@ -236,7 +237,7 @@ impl Rosier {
             }
             let Some(mut queue) = take_out(&mut self.panes[k], &files) else { continue };
             if k != ix && self.pair_again(k, pair, cx) {
-                let path = |i: Option<usize>| Some(self.lib.path(i?)?.to_path_buf());
+                let path = |i: Option<EntryIx>| Some(self.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.panes[k].current()));
             }
             if k == ix && self.private {
@@ -293,7 +294,7 @@ impl Rosier {
     /// The same, as the files are now.
     pub(crate) fn pair_versions(&self, ix: usize) -> Option<Vec<crate::media::Entry>> {
         let p = &self.panes[ix];
-        let kind = |i: usize| self.lib.entries.get(i).map(|e| e.kind);
+        let kind = |i: EntryIx| self.lib.entries.get(i).map(|e| e.kind);
         let picture = p.current().and_then(kind) == Some(crate::media::Kind::Image);
         let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
         let (pages, _) = self.book_view(ix).filter(|_| pairs)?;
@@ -330,7 +331,7 @@ impl Rosier {
     pub(crate) fn unhide_last(&mut self, cx: &mut Context<Self>) {
         let Some(last) = self.just_hidden.take() else { return };
         // One shown again by other means meanwhile is left as it is.
-        let files: Vec<Option<usize>> =
+        let files: Vec<Option<EntryIx>> =
             last.files.iter().map(|f| self.lib.find(f).filter(|&i| self.lib.is_hidden(i))).collect();
         for &i in files.iter().flatten() {
             self.show_again(i);
@@ -342,8 +343,8 @@ impl Rosier {
         }
         for (k, queue) in last.queues.iter().enumerate() {
             // One taken out of the favorites meanwhile is in their list no more.
-            let of_it = |i: &usize| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
-            let files: Vec<Option<usize>> = files.iter().map(|f| f.filter(of_it)).collect();
+            let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.lib.is_favorite(*i);
+            let files: Vec<Option<EntryIx>> = files.iter().map(|f| f.filter(of_it)).collect();
             let Some(ix) = self.pane_with(queue) else {
                 // Set aside since, it has the list it comes back with.
                 if let Some(aside) = self.aside_from(queue.place, |p| queue.is_of(p)) {

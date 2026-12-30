@@ -1,3 +1,4 @@
+use crate::entries::nr;
 use std::collections::HashSet;
 
 use super::marks::Unsaved;
@@ -24,10 +25,10 @@ fn nothing_noted_of_a_file_outlives_it() {
 #[test]
 fn the_tiles_kept_in_place_follow_the_list() {
     let mut packing = Packing::default();
-    packing.anchor = Some((4, 0.5, 10.0));
-    packing.flow_anchor = Some((3, 0.0, 2.0));
+    packing.anchor = Some((nr(4), 0.5, 10.0));
+    packing.flow_anchor = Some((nr(3), 0.0, 2.0));
     packing.follow(|i| (i != 3).then_some(i + 1));
-    assert_eq!((packing.anchor, packing.flow_anchor), (Some((5, 0.5, 10.0)), None));
+    assert_eq!((packing.anchor, packing.flow_anchor), (Some((nr(5), 0.5, 10.0)), None));
 }
 
 #[test]

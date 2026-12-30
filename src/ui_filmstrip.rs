@@ -7,6 +7,7 @@ use gpui::{AnyElement, Context, HoverListenerMode, MouseMoveEvent, div, img, pre
 
 use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
+use crate::entries::EntryIx;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
 use crate::ui_menus::PAGE_MENU_W;
@@ -160,7 +161,7 @@ pub(crate) struct Reel {
     on_screen: Vec<usize>,
     rtl: bool,
     /// The book and its pages, for a book.
-    book: Option<(usize, Arc<Vec<String>>)>,
+    book: Option<(EntryIx, Arc<Vec<String>>)>,
 }
 
 impl Reel {
@@ -505,7 +506,7 @@ impl Rosier {
         place: gpui::Stateful<gpui::Div>,
         ix: usize,
         slot: &Slot,
-        (book, pages): (usize, &Arc<Vec<String>>),
+        (book, pages): (EntryIx, &Arc<Vec<String>>),
         origin_x: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {

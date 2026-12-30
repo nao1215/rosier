@@ -339,6 +339,7 @@ fn settled(r: &Rosier) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::nr;
     #[test]
     fn json_strings_escape_controls_and_quotes() {
         assert_eq!(quote("a\n\"\\\t日本"), "\"a\\u000a\\\"\\\\\\u0009日本\"");
@@ -354,12 +355,12 @@ mod tests {
         p.full = (4000, 3000);
         p.rect = (0.0, 0.0, 800.0, 600.0);
         p.px_size = (800, 600);
-        p.queue.items = vec![3];
-        p.shown = Some(2);
+        p.queue.items = vec![nr(3)];
+        p.shown = Some(nr(2));
         p.trace.generation = Some(p.generation);
         p.trace.long = 8000;
         assert!(!picture_ready(&p));
-        p.shown = Some(3);
+        p.shown = Some(nr(3));
         p.decoded_long = 8000;
         p.trace.long = 100;
         assert!(!picture_ready(&p));

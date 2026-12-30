@@ -1,6 +1,7 @@
 //! Panes a smaller split took away, and what comes back of them.
 
 use super::*;
+use crate::entries::nr;
 use crate::library::PaneSource;
 use crate::mpv::TrackKind;
 
@@ -246,7 +247,7 @@ fn a_book_comes_back_on_the_same_half_of_a_page(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(0, nr(0), cx);
         r.play_in_pane(1, i, cx);
     });
     assert!(h.wait_for(|r| r.panes[1].book.is_some().then_some(())).is_some());
@@ -281,7 +282,7 @@ fn favorites_added_while_a_pane_is_away_are_in_it(cx: &mut TestAppContext) {
     assert_eq!(listed.len(), 2);
     assert!(h.read(|r| r.panes[1].listed));
     h.update(|r, cx| {
-        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(0, nr(0), cx);
         r.set_focus(0);
         r.set_split(1, cx);
         r.toggle_favorite(i + 2, cx);
@@ -309,7 +310,7 @@ fn a_shuffled_pane_keeps_its_way_when_a_favorite_goes(cx: &mut TestAppContext) {
         let mut rng = crate::queue::Rng::of(3);
         r.panes[1].step(1, &mut rng);
         assert_eq!(r.panes[1].shuffle_back, [1]);
-        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(0, nr(0), cx);
         r.set_focus(0);
         r.set_split(1, cx);
         r.toggle_favorite(i, cx);
@@ -738,12 +739,12 @@ fn a_hidden_favorite_opens_with_its_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let id = h.read(|r| r.lib.entries[0].id);
+    let id = h.read(|r| r.lib.entries[nr(0)].id);
     let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
     let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
-            let noted = r.lib.record_page(0, page, 10, page >= 9, end, 1);
+            let noted = r.lib.record_page(nr(0), page, 10, page >= 9, end, 1);
             r.unsaved.note(noted);
         });
     };

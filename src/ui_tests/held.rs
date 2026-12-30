@@ -46,7 +46,7 @@ fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     up(&mut h, "enter");
-    let hidden = |h: &mut Harness| h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count());
+    let hidden = |h: &mut Harness| h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count());
     down(&mut h, "delete");
     for _ in 0..3 {
         assert!(h.wait_for(|r| r.mark_target(0)).is_some());

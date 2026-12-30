@@ -2,6 +2,7 @@
 //! pictures on disk, sends keys and clicks in, and checks state and drawn
 //! frames.
 
+use crate::entries::{EntryIx, nr};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -231,7 +232,7 @@ impl Harness {
         self.settle();
     }
 
-    fn name(&mut self, i: Option<usize>) -> String {
+    fn name(&mut self, i: Option<EntryIx>) -> String {
         self.read(|r| {
             i.and_then(|i| r.lib.path(i)).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())
         })
@@ -278,7 +279,7 @@ fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
 
 /// Opens `name` of the library in the focused pane, through its folder.
 fn open_named(h: &mut Harness, name: &str) {
-    let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name))).unwrap();
+    let i = h.wait_for(|r| r.lib.entries.named(name)).unwrap();
     let dir = h.read(|r| r.lib.entries[i].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir), cx));
     h.update(|r, cx| r.open(i, cx));
@@ -401,7 +402,7 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
     let page = std::fs::read(src.join("pngs/shot_0.png")).unwrap();
     comic(&src.join("books/one.cbz"), std::iter::repeat_n(page, 6));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name));
     let (book, other) = (find(&mut h, "one.cbz").unwrap(), find(&mut h, "img_1.jpg").unwrap());
     h.update(|r, cx| {
         r.set_split(2, cx);
@@ -467,7 +468,7 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
     let b = crate::pixels::Bgra { width: 8, height: 8, pixels: [value, value, value, 255].repeat(64) };
     crate::pane::Ready {
         sphere: None,
-        entry,
+        entry: Some(nr(entry)),
         long: 1280,
         image: crate::render_images::to_render_image(b.clone()).unwrap(),
         strip: b,
@@ -479,7 +480,7 @@ fn ready_color(entry: usize, value: u8) -> crate::pane::Ready {
 }
 
 fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
-    p.shown = Some(entry);
+    p.shown = Some(nr(entry));
     p.frame = Some(ready_color(entry, 10).image);
     p.full = (64, 64);
     p.rect = (0.0, 0.0, 64.0, 64.0);
@@ -489,7 +490,7 @@ fn prepare_detail(p: &mut crate::pane::Pane, entry: usize) {
 }
 
 fn prepare_strip(p: &mut crate::pane::Pane, entry: usize) {
-    p.queue.items = vec![entry];
+    p.queue.items = vec![nr(entry)];
     p.layout = Some(crate::book::Layout { spread: false, vertical: true, ..Default::default() });
     p.rect = (0.0, 0.0, 600.0, 900.0);
     (p.px_size, p.laid_out) = ((600, 900), true);

@@ -2,6 +2,7 @@
 
 use super::collect::Incoming;
 use super::*;
+use crate::entries::EntryIx;
 
 /// How many files are copied at once.
 const COPIES: usize = 4;
@@ -173,15 +174,15 @@ impl Rosier {
     }
 
     /// The pictures that tile `i` stands for. A burst is all its photos.
-    fn sources_of_tile(&self, i: usize) -> Vec<Source> {
-        let of = |i: usize| self.lib.entries.get(i);
-        let burst = self.stacks.burst(i).map_or_else(|| vec![i], <[usize]>::to_vec);
+    fn sources_of_tile(&self, i: EntryIx) -> Vec<Source> {
+        let of = |i: EntryIx| self.lib.entries.get(i);
+        let burst = self.stacks.burst(i).map_or_else(|| vec![i], <[EntryIx]>::to_vec);
         let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
         burst.into_iter().filter_map(of).map(source).collect()
     }
 
     /// Whether what tile `i` stands for is on the board.
-    pub(crate) fn tile_on_board(&self, i: usize) -> bool {
+    pub(crate) fn tile_on_board(&self, i: EntryIx) -> bool {
         let sources = self.sources_of_tile(i);
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
@@ -194,7 +195,7 @@ impl Rosier {
     /// Puts the pictures of the tiles that were dragged on the board, the first at `at` of
     /// its plane and the others around it, or all where there is room.
     pub(crate) fn drop_tiles(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        let tiles: Vec<usize> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
+        let tiles: Vec<EntryIx> = paths.iter().filter_map(|p| self.lib.find(p)).collect();
         if tiles.len() < paths.len() {
             // Renamed or deleted while they were dragged.
             self.board_note("board.unreadable", cx);
@@ -278,7 +279,7 @@ impl Rosier {
     }
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
-    pub(crate) fn tile_to_board(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn tile_to_board(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.put_on_board(self.sources_of_tile(i), cx);
         if !self.board_open() {
             self.bring_board(cx);
@@ -302,7 +303,7 @@ impl Rosier {
     pub(crate) fn sources_of_pane(&self, ix: usize) -> Vec<Source> {
         let Some(p) = self.panes.get(ix) else { return Vec::new() };
         let Some(now) = p.current() else { return Vec::new() };
-        let path = |i: usize| self.lib.path(i).map(Path::to_path_buf);
+        let path = |i: EntryIx| self.lib.path(i).map(Path::to_path_buf);
         let picture = self.lib.entries[now].kind == Kind::Image;
         let single = p.book.is_none() && p.layout.is_none();
         if single && p.frame.is_some() && p.shown != Some(now) && (picture || p.shown.is_some()) {

@@ -1,5 +1,6 @@
 //! The board's window, worked with the pointer and the keys.
 
+use crate::entries::nr;
 use gpui::{ExternalPaths, FileDropEvent};
 
 use super::*;
@@ -350,7 +351,7 @@ pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
 }
 
 /// Tiles that show pictures, which not all of the library do.
-pub(super) fn pictures_shown(h: &mut Harness) -> Vec<usize> {
+pub(super) fn pictures_shown(h: &mut Harness) -> Vec<EntryIx> {
     h.read(|r| {
         let of = |n: &str| r.lib.find(&r.lib.sources[0].path.join(n)).unwrap();
         ["pngs/shot_0.png", "pngs/shot_1.png", "pngs/shot_2.png"].map(of).to_vec()
@@ -1444,8 +1445,8 @@ fn show_in_library_finds_the_tile_of_a_burst(cx: &mut TestAppContext) {
     let at = "2025:03:02 10:00:00";
     let files = [("DSC_1.jpg", at), ("DSC_2.jpg", at), ("DSC_3.jpg", at), ("A_1.jpg", "2025:03:01 10:00:00")];
     let mut b = open_of(super::stacks::taken(cx, &files), cx);
-    let tile = b.h.read(|r| r.shown.clone()).into_iter().find(|&i| b.h.name(Some(i)) != "A_1.jpg").unwrap();
-    let under = if b.h.name(Some(tile)) == "DSC_2.jpg" { "DSC_3.jpg" } else { "DSC_2.jpg" };
+    let tile = b.h.read(|r| r.shown.clone()).into_iter().find(|&i| b.h.name(Some(nr(i.row()))) != "A_1.jpg").unwrap();
+    let under = if b.h.name(Some(nr(tile.row()))) == "DSC_2.jpg" { "DSC_3.jpg" } else { "DSC_2.jpg" };
     assert_ne!(b.h.read(|r| r.shown[0]), tile, "the other is first");
     b.put(&[under]);
     let search = b.h.read(|r| r.search.clone());
@@ -1956,15 +1957,15 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     let mut h = docked(cx);
     let tiles = pictures_shown(&mut h);
     let at = |i: usize| middle(&format!("tile-{i}"));
-    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
-    h.cx.simulate_click(at(tiles[2]), Modifiers::shift());
+    h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
+    h.cx.simulate_click(at(tiles[2].row()), Modifiers::shift());
     h.settle();
     assert_eq!(h.read(|r| (r.picked_tiles().len(), r.screen == Screen::Browse)), (3, true));
-    h.cx.simulate_click(at(tiles[1]), shortcut_mods());
+    h.cx.simulate_click(at(tiles[1].row()), shortcut_mods());
     h.settle();
     assert_eq!(h.read(|r| r.picked_tiles().len()), 2);
     let to = on_plane(220.0, 260.0);
-    drag_in(&mut h, at(tiles[2]), to);
+    drag_in(&mut h, at(tiles[2].row()), to);
     assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
     h.settle();
     assert!(h.read(|r| r.picks.files.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
@@ -1973,8 +1974,8 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.update(|r, cx| r.on_board(|b| b.board.undo(), cx));
     assert!(h.read(|r| r.boards.board.items().is_empty()));
     // A plain click opens, and picks none.
-    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
-    h.cx.simulate_click(at(tiles[1]), Modifiers::none());
+    h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
+    h.cx.simulate_click(at(tiles[1].row()), Modifiers::none());
     h.settle();
     assert!(h.read(|r| r.picks.files.is_empty() && r.screen == Screen::Split));
 }
@@ -2082,8 +2083,8 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = docked(cx);
     let tiles = pictures_shown(&mut h);
     let at = |i: usize| middle(&format!("tile-{i}"));
-    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
-    let from = at(tiles[2]);
+    h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
+    let from = at(tiles[2].row());
     h.cx.simulate_modifiers_change(shortcut_mods());
     h.cx.simulate_mouse_move(from, None, shortcut_mods());
     h.cx.simulate_mouse_down(from, gpui::MouseButton::Left, shortcut_mods());
@@ -2100,7 +2101,7 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
         (i.id, r.boards.board.view.on_screen((i.x, i.y, i.w, i.h)))
     });
     assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
-    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     assert_eq!(h.read(|r| r.picks.files.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
         r.kind = crate::library::KindFilter::Videos;
@@ -2109,7 +2110,7 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
         r.kind = crate::library::KindFilter::All;
         r.recompute_shown();
     });
-    h.cx.simulate_click(at(tiles[0]), shortcut_mods());
+    h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));
     assert!(h.read(|r| r.picks.files.is_empty() && r.picks.from.is_none()));
 }

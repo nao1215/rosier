@@ -1,6 +1,7 @@
 //! Scenes of videos played one after another.
 
 use super::*;
+use crate::entries::nr;
 use crate::library::Scope;
 
 /// A library with a video in each of two folders, one with a loop in it and the other
@@ -320,7 +321,7 @@ fn undoing_a_hide_brings_the_scenes_back(cx: &mut TestAppContext) {
             r.open_scenes(list, cx);
             r.panes[0].play_pause();
             // So that the player stays up without it.
-            r.play_in_pane(1, 0, cx);
+            r.play_in_pane(1, nr(0), cx);
             r.set_focus(0);
         });
         h.wait_for(|r| playing(r).map(|_| ())).unwrap();

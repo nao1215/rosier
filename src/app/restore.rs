@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::library::Scope;
 use crate::pane::{Pane, PaneSource};
 use crate::prefs::ScenesOf;
@@ -265,9 +266,9 @@ impl Rosier {
             // long as its file is still in it; else through its source.
             // A RAW file that went under its JPEG since is the JPEG there.
             let file = state.file.as_ref().and_then(|f| self.lib.find(f));
-            let place = |items: &[usize], i: usize| items.iter().position(|&k| k == i);
+            let place = |items: &[EntryIx], i: EntryIx| items.iter().position(|&k| k == i);
             let pairs = self.settings.raw_with_jpeg;
-            let at = |items: &[usize]| {
+            let at = |items: &[EntryIx]| {
                 file.and_then(|i| {
                     let jpeg = || self.lib.jpeg_beside(i).filter(|_| pairs).and_then(|jpeg| place(items, jpeg));
                     place(items, i).or_else(jpeg).or_else(|| place(items, self.stacks.tile_of(i)))

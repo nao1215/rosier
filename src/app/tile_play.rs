@@ -12,6 +12,7 @@ use std::time::Duration;
 use gpui::{Context, RenderImage, Window};
 
 use super::{Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::media::Kind;
 use crate::pixels::Bgra;
 use crate::prefs::TileMotion;
@@ -47,7 +48,7 @@ const PAGES_MAX: usize = 64 << 20;
 /// A video playing muted in its library tile, or a book flipping through
 /// its pages there (no video).
 pub(crate) struct TilePlay {
-    pub entry: usize,
+    pub entry: EntryIx,
     /// Tells it from the others, and from an earlier one of the same tile.
     id: u64,
     /// The tick its first picture came at, or it started at before that.
@@ -86,7 +87,7 @@ impl TilePlay {
 #[derive(Default)]
 pub(crate) struct PointedTile {
     /// The tile, if it is a video or a book.
-    pub(crate) tile: Option<usize>,
+    pub(crate) tile: Option<EntryIx>,
     /// What the tile plays once the pointer has rested on it. A video plays muted, and a book flips
     /// through its pages.
     pub(crate) play: Option<TilePlay>,
@@ -111,14 +112,14 @@ impl PointedTile {
 pub(crate) struct MovingTiles {
     pub plays: Vec<TilePlay>,
     /// The tiles on screen whose turn ended, and the tick it did.
-    ended: HashMap<usize, u32>,
+    ended: HashMap<EntryIx, u32>,
     /// How much of the room a tile takes (see `turns`), once it is known.
-    takes: HashMap<usize, u64>,
+    takes: HashMap<EntryIx, u64>,
     /// Those that cannot move, as nothing of them could be read or a book has
     /// one page to show.
-    still: HashSet<usize>,
+    still: HashSet<EntryIx>,
     /// The tile the pointer rests on, which goes first.
-    pointed: Option<usize>,
+    pointed: Option<EntryIx>,
     /// How far down the grid was scrolled last, and the tick it moved at.
     scroll: (f32, u32),
     /// Where the grid was at the last tick, and how far it scrolled in it, if that
@@ -161,7 +162,7 @@ impl Default for MovingTiles {
 impl MovingTiles {
     /// Takes each of `tiles` for one that needs `room`.
     #[cfg(test)]
-    pub(crate) fn take_for(&mut self, tiles: &[usize], room: u64) {
+    pub(crate) fn take_for(&mut self, tiles: &[EntryIx], room: u64) {
         self.takes.extend(tiles.iter().map(|&i| (i, room)));
     }
 
@@ -173,7 +174,7 @@ impl MovingTiles {
 
     /// Moves everything to the tiles' new places after the file list changed.
     /// Returns the pictures of those gone.
-    pub(super) fn remap(&mut self, to: impl Fn(usize) -> Option<usize>) -> Vec<Arc<RenderImage>> {
+    pub(super) fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> Vec<Arc<RenderImage>> {
         self.ended = self.ended.iter().filter_map(|(&i, &at)| Some((to(i)?, at))).collect();
         self.takes = self.takes.iter().filter_map(|(&i, &takes)| Some((to(i)?, takes))).collect();
         self.still = self.still.iter().filter_map(|&i| to(i)).collect();
@@ -256,7 +257,7 @@ impl Rosier {
     }
 
     /// The picture tile `i` shows now while it plays or flips.
-    pub(crate) fn tile_frame(&self, i: usize) -> Option<&Arc<RenderImage>> {
+    pub(crate) fn tile_frame(&self, i: EntryIx) -> Option<&Arc<RenderImage>> {
         // One started before the thumbnails were blurred shows what they hide.
         let blur = self.tile_blur();
         self.tile_plays().find(|p| p.entry == i && p.blur == blur)?.frame.as_ref()
@@ -274,7 +275,7 @@ impl Rosier {
     /// pixels.
     ///
     /// That is twice the tile, 640 at most on the longer side.
-    pub(crate) fn tile_size_of(&self, i: usize) -> (f32, (u32, u32)) {
+    pub(crate) fn tile_size_of(&self, i: EntryIx) -> (f32, (u32, u32)) {
         let side = self.cell_w - theme::TILE_GAP;
         let w = if self.justified { (self.rows.span(i).1 - theme::TILE_GAP).max(1.0) } else { side };
         let k = 2.0f32.min(640.0 / w.max(side).max(1.0));
@@ -285,7 +286,7 @@ impl Rosier {
     ///
     /// Made to fit a square twice the tile's height, those of a tall video had
     /// four times the pixels it shows, and a very wide one was drawn enlarged.
-    pub(crate) fn tile_pixels(&self, i: usize) -> (u32, u32) {
+    pub(crate) fn tile_pixels(&self, i: EntryIx) -> (u32, u32) {
         let side = self.cell_w - theme::TILE_GAP;
         let w = self.tile_size_of(i).0;
         let k = self.scale.min(TILE_FRAME_MAX / w.max(side).max(1.0));
@@ -298,7 +299,7 @@ impl Rosier {
     /// Once it has rested there for `TILE_PLAY_DELAY`, a video starts playing,
     /// muted, and a book starts flipping. What the tile before played stops,
     /// unless the library's tiles move by themselves.
-    pub(crate) fn hover_tile(&mut self, i: Option<usize>, px: (u32, u32), cx: &mut Context<Self>) {
+    pub(crate) fn hover_tile(&mut self, i: Option<EntryIx>, px: (u32, u32), cx: &mut Context<Self>) {
         self.pointed.seq += 1;
         if let Some(old) = self.pointed.play.take()
             && let Some(f) = old.frame
@@ -306,7 +307,7 @@ impl Rosier {
             drop_images(vec![f], cx);
             cx.notify();
         }
-        let by_itself = |this: &Self, i: usize| {
+        let by_itself = |this: &Self, i: EntryIx| {
             this.screen == Screen::Browse && this.lib.entries.get(i).is_some_and(|e| this.moves_by_itself(e.kind))
         };
         let i = i.filter(|&i| {
@@ -503,13 +504,13 @@ impl Rosier {
 
     /// Starts one of `kind` among the tiles `shown`, and stops those in its way. With
     /// `beside`, none is stopped for it. Returns whether one started.
-    fn turn_tiles_of(&mut self, kind: Kind, shown: &[usize], beside: bool, cx: &mut Context<Self>) -> bool {
+    fn turn_tiles_of(&mut self, kind: Kind, shown: &[EntryIx], beside: bool, cx: &mut Context<Self>) -> bool {
         let tiles = &self.moving_tiles;
         let (now, pointed) = (self.ticks, tiles.pointed);
-        let of_kind = |i: usize| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
+        let of_kind = |i: EntryIx| self.lib.entries.get(i).is_some_and(|e| e.kind == kind);
         let room = if self.settings.save_memory { tiles.room.small() } else { tiles.room };
         let room = if kind == Kind::Book { room.books } else { room.pixels };
-        let takes = |i: usize| {
+        let takes = |i: EntryIx| {
             tiles.takes.get(&i).copied().unwrap_or_else(|| match kind {
                 Kind::Book => 1,
                 _ => turns::pixels_until_known(self.lib.entries[i].size, self.lib.duration(i)),
@@ -566,7 +567,7 @@ impl Rosier {
         }
     }
 
-    fn new_play(&mut self, entry: usize, px: (u32, u32)) -> TilePlay {
+    fn new_play(&mut self, entry: EntryIx, px: (u32, u32)) -> TilePlay {
         self.moving_tiles.ids += 1;
         let (id, since) = (self.moving_tiles.ids, self.ticks);
         TilePlay {

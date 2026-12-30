@@ -82,7 +82,7 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("trip/img_2.jpg")).unwrap());
+    let i = h.read(|r| r.lib.entries.named("trip/img_2.jpg").unwrap());
     h.update(|r, cx| r.toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
@@ -153,7 +153,7 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("trip/img_2.jpg")).unwrap());
+    let i = h.read(|r| r.lib.entries.named("trip/img_2.jpg").unwrap());
     h.update(|r, cx| r.toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);

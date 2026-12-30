@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use super::Rosier;
+use crate::entries::EntryIx;
 
 /// The tiles picked, by their files. They are dragged to the board together.
 #[derive(Default)]
@@ -21,8 +22,8 @@ impl Rosier {
         self.picked_shown().into_iter().filter_map(|i| self.lib.path(i)).map(Path::to_path_buf).collect()
     }
 
-    fn picked_shown(&self) -> Vec<usize> {
-        let picked = |i: &usize| self.lib.path(*i).is_some_and(|p| self.picks.files.contains(p));
+    fn picked_shown(&self) -> Vec<EntryIx> {
+        let picked = |i: &EntryIx| self.lib.path(*i).is_some_and(|p| self.picks.files.contains(p));
         if self.picks.files.is_empty() { Vec::new() } else { self.shown.iter().copied().filter(picked).collect() }
     }
 
@@ -35,7 +36,7 @@ impl Rosier {
 
     /// The tiles that stars, favorites and the like go to. They are those picked, or
     /// with none the selected one.
-    pub(crate) fn tiles_to_mark(&self) -> Vec<usize> {
+    pub(crate) fn tiles_to_mark(&self) -> Vec<EntryIx> {
         let picked = self.picked_shown();
         if picked.is_empty() { self.selected.into_iter().collect() } else { picked }
     }

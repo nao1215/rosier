@@ -1,5 +1,6 @@
 use super::shown::{ListCounts, SORT_KEYS};
 use super::*;
+use crate::entries::{Entries, nr, nrs};
 
 pub fn entry(id: i64, path: &str, kind: Kind, size: u64, mtime: u64) -> Entry {
     Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
@@ -27,32 +28,32 @@ fn a_shape_comes_from_the_file_and_follows_the_turn() {
     ];
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-    assert_eq!([lib.shape(0), lib.shape(1), lib.shape(9)], [1.0, 16.0 / 9.0, 1.0]);
-    assert!((0.70..0.71).contains(&lib.shape(2)), "a book's page");
+    assert_eq!([lib.shape(nr(0)), lib.shape(nr(1)), lib.shape(nr(9))], [1.0, 16.0 / 9.0, 1.0]);
+    assert!((0.70..0.71).contains(&lib.shape(nr(2))), "a book's page");
     assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 4], "pictures only");
     // A header that gives no size leaves the usual one.
     for unread in [(0, 0), (0, 5), (5, 0)] {
         lib.shapes.insert(1, unread);
-        assert_eq!(lib.shape(0), 1.0);
+        assert_eq!(lib.shape(nr(0)), 1.0);
     }
     assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [4], "read already");
     // The thumbnail then says it, once.
-    assert!(!lib.learn_shape(0, (0, 200)) && !lib.learn_shape(0, (300, 0)) && !lib.learn_shape(9, (3, 2)));
-    assert!(lib.learn_shape(0, (300, 200)));
-    assert_eq!(lib.shape(0), 1.5);
-    assert!(!lib.learn_shape(0, (100, 200)), "known already");
-    assert_eq!(lib.shape(0), 1.5);
-    assert!(!lib.learn_shape(3, (300, 300)), "a square looks as it did");
+    assert!(!lib.learn_shape(nr(0), (0, 200)) && !lib.learn_shape(nr(0), (300, 0)) && !lib.learn_shape(nr(9), (3, 2)));
+    assert!(lib.learn_shape(nr(0), (300, 200)));
+    assert_eq!(lib.shape(nr(0)), 1.5);
+    assert!(!lib.learn_shape(nr(0), (100, 200)), "known already");
+    assert_eq!(lib.shape(nr(0)), 1.5);
+    assert!(!lib.learn_shape(nr(3), (300, 300)), "a square looks as it did");
     assert_eq!(lib.shapes.get(&4), Some(&(300, 300)));
     // Turned by the user, the sides swap, and a thumbnail comes turned.
     crate::turn::turn(Path::new("/shapes/1.jpg"), 1);
-    assert!((lib.shape(0) - 200.0 / 300.0).abs() < 1e-6);
+    assert!((lib.shape(nr(0)) - 200.0 / 300.0).abs() < 1e-6);
     lib.shapes.remove(&1);
-    assert!(lib.learn_shape(0, (200, 300)));
+    assert!(lib.learn_shape(nr(0), (200, 300)));
     assert_eq!(lib.shapes.get(&1), Some(&(300, 200)), "kept as the file has it");
     crate::turn::forget(Path::new("/shapes/1.jpg"));
     lib.shapes.insert(1, (300, 100));
-    assert_eq!(lib.shape(0), 3.0);
+    assert_eq!(lib.shape(nr(0)), 3.0);
 }
 
 /// Ten seconds from either end, or the last twentieth of a long video,
@@ -64,10 +65,10 @@ fn a_place_is_kept_only_away_from_both_ends() {
         let mut lib = Library::default();
         let items = vec![entry(1, "/a/1.mp4", Kind::Video, 1, 1)];
         lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-        lib.record(0, 30.0, 0.0, false, 1);
-        assert_eq!(lib.duration(0), None, "a length of 0 is not known yet");
-        lib.record(0, pos, dur, false, 2);
-        lib.resume_at(0)
+        lib.record(nr(0), 30.0, 0.0, false, 1);
+        assert_eq!(lib.duration(nr(0)), None, "a length of 0 is not known yet");
+        lib.record(nr(0), pos, dur, false, 2);
+        lib.resume_at(nr(0))
     };
     assert_eq!(kept_at(9.9, 100.0), None);
     assert_eq!(kept_at(10.0, 100.0), Some(10.0));
@@ -86,12 +87,12 @@ fn watched_seconds_go_to_their_stretch() {
     lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
     let dur = 2.0 * HEAT_BINS as f64;
     for (pos, dur, secs) in [(1.0, 0.0, 1.0), (1.0, dur, 0.0), (-1.0, dur, 1.0), (dur, dur, 1.0)] {
-        assert_eq!(lib.add_watched(0, pos, dur, secs), None);
+        assert_eq!(lib.add_watched(nr(0), pos, dur, secs), None);
     }
-    assert_eq!(lib.add_watched(0, 0.5, dur, 2.0), Some(1));
-    lib.add_watched(0, 7.0, dur, 4.0);
-    lib.add_watched(0, 7.5, dur, 1.0);
-    lib.add_watched(0, dur - 0.1, dur, 3.0);
+    assert_eq!(lib.add_watched(nr(0), 0.5, dur, 2.0), Some(1));
+    lib.add_watched(nr(0), 7.0, dur, 4.0);
+    lib.add_watched(nr(0), 7.5, dur, 1.0);
+    lib.add_watched(nr(0), dur - 0.1, dur, 3.0);
     let bins = &lib.heat[&1];
     assert_eq!((bins[0], bins[3], bins[HEAT_BINS - 1]), (2.0, 5.0, 3.0));
     assert_eq!(bins.iter().sum::<f32>(), 10.0);
@@ -304,10 +305,10 @@ fn stars_do_not_move_a_favorite() {
     let items: Vec<Entry> = (1..=5).map(|n| entry(n, &format!("/a/{n}.jpg"), Kind::Image, 1, 1)).collect();
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![1, 2, 3], vec![]);
-    lib.set_rating(0, 5);
-    lib.toggle_favorite(4);
-    lib.toggle_favorite(3);
-    lib.toggle_favorite(1);
+    lib.set_rating(nr(0), 5);
+    lib.toggle_favorite(nr(4));
+    lib.toggle_favorite(nr(3));
+    lib.toggle_favorite(nr(1));
     // One from outside the library, which the database does not have.
     lib.favorites.push(-1);
     lib.touched.insert(-1);
@@ -320,17 +321,17 @@ fn stars_do_not_move_a_favorite() {
 #[test]
 fn a_renamed_file_is_followed() {
     let sources = vec![Source { id: 1, path: PathBuf::from("/a") }];
-    let old = vec![entry(1, "/a/Photo.jpg", Kind::Image, 1, 1), entry(2, "/a/z.jpg", Kind::Image, 1, 2)];
+    let old = Entries::new(vec![entry(1, "/a/Photo.jpg", Kind::Image, 1, 1), entry(2, "/a/z.jpg", Kind::Image, 1, 2)]);
     let mut lib = Library::default();
     let now = vec![entry(2, "/a/0.jpg", Kind::Image, 1, 1), entry(1, "/a/PHOTO.jpg", Kind::Image, 1, 1)];
     lib.replace(sources.clone(), Index::build(&sources, now), vec![], vec![]);
-    assert_eq!(lib.moved(&old, 0), Some(1));
-    assert_eq!(lib.moved(&old, 1), None);
-    assert_eq!((lib.same_file(&old[0]), lib.same_file(&old[1])), (Some(1), None));
+    assert_eq!(lib.moved(&old, nr(0)), Some(nr(1)));
+    assert_eq!(lib.moved(&old, nr(1)), None);
+    assert_eq!((lib.same_file(&old[nr(0)]), lib.same_file(&old[nr(1)])), (Some(nr(1)), None));
     // What is known of a comic in volumes has their names in it.
     let of = |path: &str, ns: u32| Entry { mtime_ns: ns, ..entry(3, path, Kind::Book, 9, 9) };
     lib.replace(sources.clone(), Index::build(&sources, vec![of("/a/new/c.part1.rar", 7)]), vec![], vec![]);
-    assert_eq!(lib.moved(&[of("/a/old/c.part1.rar", 5)], 0), Some(0));
+    assert_eq!(lib.moved(&Entries::new(vec![of("/a/old/c.part1.rar", 5)]), nr(0)), Some(nr(0)));
 }
 
 /// Sorting reads each file's date once, and only of what the search
@@ -372,13 +373,13 @@ fn places_noted_while_the_library_was_read_stay_when_it_arrives() {
     // Read before the changes below, with the third book's pages counted.
     let counted = Watch { duration: Some(8.0), ..Default::default() };
     let read = Snapshot { watch: HashMap::from([(1, done), (3, counted)]), ..snapshot(&sources, items()) };
-    lib.unfinish(0).unwrap();
-    lib.record_page(1, 19, 20, true, true, 2).unwrap();
+    lib.unfinish(nr(0)).unwrap();
+    lib.record_page(nr(1), 19, 20, true, true, 2).unwrap();
     lib.apply(read);
-    assert!(!lib.is_finished(0), "the mark taken off");
-    assert!(lib.is_finished(1), "the mark put on");
-    assert_eq!(lib.duration(1), Some(20.0), "the pages counted here");
-    assert_eq!(lib.duration(2), Some(8.0), "what only the read knew");
+    assert!(!lib.is_finished(nr(0)), "the mark taken off");
+    assert!(lib.is_finished(nr(1)), "the mark put on");
+    assert_eq!(lib.duration(nr(1)), Some(20.0), "the pages counted here");
+    assert_eq!(lib.duration(nr(2)), Some(8.0), "what only the read knew");
 }
 
 /// With two reads under way, both taken before a change, the change
@@ -396,25 +397,25 @@ fn a_change_outlasts_every_read_taken_before_it() {
     lib.apply(read());
     lib.read_started();
     assert!(lib.read_started(), "it waits for what was changed before the first");
-    lib.unfinish(0).unwrap();
-    lib.set_rating(0, 0);
+    lib.unfinish(nr(0)).unwrap();
+    lib.set_rating(nr(0), 0);
     for which in ["first", "second"] {
         lib.apply(read());
-        assert!(!lib.is_finished(0), "{which}");
-        assert_eq!(lib.rating(0), 0, "{which}");
+        assert!(!lib.is_finished(nr(0)), "{which}");
+        assert_eq!(lib.rating(nr(0)), 0, "{which}");
     }
     // One taken after the change is believed again.
     lib.read_started();
     lib.apply(read());
-    assert_eq!(lib.rating(0), 3);
+    assert_eq!(lib.rating(nr(0)), 3);
     // Finished here, then taken off elsewhere: the end reached again is saved.
-    lib.record_page(0, 19, 20, true, true, 2).unwrap();
+    lib.record_page(nr(0), 19, 20, true, true, 2).unwrap();
     for _ in 0..2 {
         lib.read_started();
         lib.apply(Snapshot { watch: HashMap::new(), ..read() });
     }
-    assert!(!lib.is_finished(0));
-    assert!(lib.record_page(0, 19, 20, true, true, 3).is_some_and(|(_, w)| w.finished));
+    assert!(!lib.is_finished(nr(0)));
+    assert!(lib.record_page(nr(0), 19, 20, true, true, 3).is_some_and(|(_, w)| w.finished));
 }
 
 /// Stars, a favorite and a file hidden while the library was being read
@@ -450,10 +451,10 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
         bookmarks: HashMap::new(),
         turns: HashMap::new(),
     };
-    lib.set_rating(0, 5);
-    lib.toggle_favorite(0);
-    lib.toggle_hidden(0);
-    lib.set_rating(1, 0);
+    lib.set_rating(nr(0), 5);
+    lib.toggle_favorite(nr(0));
+    lib.toggle_hidden(nr(0));
+    lib.set_rating(nr(1), 0);
     lib.apply(snapshot);
     assert_eq!(lib.ratings.get(&1), Some(&5));
     assert!(lib.favorites.contains(&1) && lib.hidden.contains(&1));
@@ -575,7 +576,7 @@ fn ties_under_subfolders_keep_the_library_order() {
     assert_eq!(shown, (0..8).collect::<Vec<_>>());
 }
 
-fn ids(lib: &Library, v: &[usize]) -> Vec<i64> {
+fn ids(lib: &Library, v: &[EntryIx]) -> Vec<i64> {
     v.iter().map(|&i| lib.entries[i].id).collect()
 }
 
@@ -656,7 +657,7 @@ fn a_video_watched_to_its_end_leaves_the_unfinished() {
     lib.unfinish(clip).unwrap();
     assert_eq!(list(&lib, KindFilter::All), vec![3, 5]);
     // Finished from its start on, as a clip shorter than the margin is.
-    assert!(lib.record(3, 2.0, 2.0, true, 5).is_some());
+    assert!(lib.record(nr(3), 2.0, 2.0, true, 5).is_some());
     assert!(!at_video_end(0.5, 8.0) && at_video_end(7.7, 8.0) && at_video_end(6900.0, 7200.0));
     assert!(!at_video_end(5.0, 0.0), "of unknown length");
 }
@@ -671,20 +672,20 @@ fn a_book_read_to_its_end_is_marked_until_the_mark_is_taken_off() {
     let mut lib = Library::default();
     lib.replace(sources, index, Vec::new(), Vec::new());
     let (one, two) = (0, 1);
-    lib.record_page(one, 7, 20, false, false, 1).unwrap();
-    assert!(!lib.is_finished(one), "part way");
-    assert_eq!(lib.unfinish(one), None);
-    let (_, w) = lib.record_page(one, 19, 20, true, true, 2).unwrap();
-    assert!(w.finished && lib.is_finished(one) && !lib.is_finished(two));
-    assert_eq!(lib.record_page(one, 19, 20, true, true, 3), None, "the last page again: nothing new to save");
-    let (_, w) = lib.record_page(one, 4, 20, false, false, 4).unwrap();
-    assert!(lib.is_finished(one) && !w.finished, "read again, not to its end");
-    assert_eq!(lib.progress(one), Some(0.2));
-    let (id, w) = lib.unfinish(one).unwrap();
+    lib.record_page(nr(one), 7, 20, false, false, 1).unwrap();
+    assert!(!lib.is_finished(nr(one)), "part way");
+    assert_eq!(lib.unfinish(nr(one)), None);
+    let (_, w) = lib.record_page(nr(one), 19, 20, true, true, 2).unwrap();
+    assert!(w.finished && lib.is_finished(nr(one)) && !lib.is_finished(nr(two)));
+    assert_eq!(lib.record_page(nr(one), 19, 20, true, true, 3), None, "the last page again: nothing new to save");
+    let (_, w) = lib.record_page(nr(one), 4, 20, false, false, 4).unwrap();
+    assert!(lib.is_finished(nr(one)) && !w.finished, "read again, not to its end");
+    assert_eq!(lib.progress(nr(one)), Some(0.2));
+    let (id, w) = lib.unfinish(nr(one)).unwrap();
     assert_eq!((id, w.finished, w.position), (6, false, 4.0), "the place stays");
-    assert!(!lib.is_finished(one));
+    assert!(!lib.is_finished(nr(one)));
     // Two pages side by side are the first view and the last.
-    let (_, w) = lib.record_page(two, 0, 2, true, true, 5).unwrap();
+    let (_, w) = lib.record_page(nr(two), 0, 2, true, true, 5).unwrap();
     assert!(w.finished, "a book of one view");
 }
 
@@ -702,7 +703,7 @@ fn books_can_be_shown_alone() {
     assert!(lib.has_books());
     assert_eq!(ids(&lib, &lib.shown(&Scope::All, Subfolders::Included, KindFilter::Books, SortBy::Name, None)), [8]);
     assert_eq!(lib.source_counts[0].of(KindFilter::Books), 1);
-    assert_eq!(lib.count_kind(0..3, KindFilter::Books), 1);
+    assert_eq!(lib.count_kind(nrs(0..3), KindFilter::Books), 1);
     assert!(!sample().has_books());
 }
 
@@ -791,7 +792,7 @@ fn a_word_may_be_in_the_name_or_the_prompt() {
 #[test]
 fn a_prompt_kept_for_a_file_edited_since_is_not_taken() {
     let mut lib = sample();
-    let (a, b) = (lib.entries[0].clone(), lib.entries[1].clone());
+    let (a, b) = (lib.entries[nr(0)].clone(), lib.entries[nr(1)].clone());
     let edited = crate::media::Version { size: b.size + 1, ..b.version() };
     lib.take_prompts(HashMap::from([(a.id, (a.version(), "fox".into())), (b.id, (edited, "bear".into()))]));
     assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![a.id]);
@@ -972,7 +973,7 @@ fn rated_lists_three_stars_and_up_with_the_most_first() {
     assert_eq!(lib.set_rating(b, 0), Some((2, 0)));
     assert_eq!(lib.rating(b), 0);
     assert_eq!(ids(&lib, &lib.rated_entries()), vec![1, 5]);
-    assert_eq!(lib.set_rating(99, 3), None);
+    assert_eq!(lib.set_rating(nr(99), 3), None);
 }
 
 #[test]
@@ -1034,7 +1035,7 @@ fn favorites_toggle_and_ignore_files_no_longer_indexed() {
     assert_eq!(lib.favorites, vec![5, 2, 1]);
     assert_eq!(lib.toggle_favorite(a), Some((1, false)));
     assert_eq!(lib.favorites, vec![5, 2]);
-    assert_eq!(lib.toggle_favorite(99), None);
+    assert_eq!(lib.toggle_favorite(nr(99)), None);
     // id 5 leaves the index: it stays saved but is not shown.
     let kept: Vec<Entry> = lib.entries.iter().filter(|e| e.id != 5).cloned().collect();
     lib.set_index(Index::build(&lib.sources, kept));
@@ -1083,7 +1084,7 @@ fn sidebar_counts_files_per_source_and_folder() {
         ]
     );
     assert_eq!((trip.of(KindFilter::Photos), trip.of(KindFilter::Videos), trip.of(KindFilter::All)), (2, 1, 3));
-    let all: Vec<usize> = (0..lib.entries.len()).collect();
+    let all: Vec<EntryIx> = lib.entries.numbers().collect();
     assert_eq!(lib.count_kind(all.into_iter(), KindFilter::Videos), 2);
     assert!(lib.side_folders[1].is_empty(), "files at a source's root make no folder row");
 }
@@ -1217,5 +1218,5 @@ fn find_locates_entries_by_path() {
     let lib = sample();
     assert_eq!(lib.path(lib.find(Path::new("/p/trip/c.mp4")).unwrap()), Some(Path::new("/p/trip/c.mp4")));
     assert_eq!(lib.find(Path::new("/p/zzz.jpg")), None);
-    assert_eq!(lib.path(99), None);
+    assert_eq!(lib.path(nr(99)), None);
 }

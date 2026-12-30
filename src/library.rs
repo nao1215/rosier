@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::by_path::ByPath;
 use crate::db::{Source, Watch};
+use crate::entries::{Entries, EntryIx};
 use crate::folder_colors::Color;
 use crate::media::{self, Entry, Kind};
 
@@ -97,10 +98,9 @@ pub struct Snapshot {
 #[derive(Default)]
 pub struct Library {
     pub sources: Vec<Source>,
-    /// Every file in natural path order. Shared with background work.
-    pub entries: Arc<Vec<Entry>>,
-    id_index: HashMap<i64, usize>,
-    dirs: HashMap<PathBuf, Vec<usize>>,
+    pub entries: Entries,
+    id_index: HashMap<i64, EntryIx>,
+    dirs: HashMap<PathBuf, Vec<EntryIx>>,
     /// Favorite item ids, in the order they were added.
     pub favorites: Vec<i64>,
     favorite_set: HashSet<i64>,
@@ -477,14 +477,14 @@ impl Library {
         self.side_folders = side_folders;
         self.favorite_set = self.favorites.iter().copied().collect();
         // The sidebar counts leave hidden files out.
-        let hidden: Vec<usize> = self.hidden.iter().filter_map(|id| self.id_index.get(id).copied()).collect();
+        let hidden: Vec<EntryIx> = self.hidden.iter().filter_map(|id| self.id_index.get(id).copied()).collect();
         for i in hidden {
             self.count(i, false);
         }
     }
 
     /// Adds entry `i` to the sidebar counts, or takes it off.
-    fn count(&mut self, i: usize, add: bool) {
+    fn count(&mut self, i: EntryIx, add: bool) {
         let e = &self.entries[i];
         let Some(si) = crate::db::source_of(&self.sources, &e.path) else {
             return;
@@ -530,56 +530,57 @@ impl Library {
         self.folder_colors.get(dir).map_or(&[], Vec::as_slice)
     }
 
-    pub fn is_hidden(&self, i: usize) -> bool {
+    #[cfg_attr(test, track_caller)]
+    pub fn is_hidden(&self, i: EntryIx) -> bool {
         self.entries.get(i).is_some_and(|e| self.hidden.contains(&e.id))
     }
 
     /// Whether entry `i` belongs in the lists other than the hidden one, being
     /// not hidden, or hidden only since the grid last changed list.
-    fn listed(&self, i: usize) -> bool {
+    fn listed(&self, i: EntryIx) -> bool {
         let id = self.entries[i].id;
         !self.hidden.contains(&id) || self.lingering.contains(&id)
     }
 
     /// Hidden files in the library now, in no order.
-    fn hidden_iter(&self) -> impl Iterator<Item = usize> + '_ {
+    fn hidden_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
         self.hidden.iter().filter(|&&id| kept(id)).filter_map(|id| self.id_index.get(id).copied())
     }
 
     /// Index of the entry at `path`, if it is in the library.
-    pub fn find(&self, path: &Path) -> Option<usize> {
+    pub fn find(&self, path: &Path) -> Option<EntryIx> {
         // Entries are sorted with `natural_cmp`, so a binary search finds it.
-        self.entries.binary_search_by(|e| media::natural_cmp(&e.path, path)).ok()
+        self.entries.find(path)
     }
 
     /// The JPEG a camera saved with the RAW file at `i`, of the same name in the
     /// same folder.
-    pub fn jpeg_beside(&self, i: usize) -> Option<usize> {
-        self.beside(i, self.path(i)?, &crate::formats::RAW, &media::JPEG).next()
+    pub fn jpeg_beside(&self, i: EntryIx) -> Option<EntryIx> {
+        self.beside(i.row(), self.path(i)?, &crate::formats::RAW, &media::JPEG).next()
     }
 
     /// The RAW files saved with the JPEG at `i`. There are two when a camera's
     /// was converted to DNG.
     ///
     /// With both a .jpg and a .jpeg of the name, they are the first one's.
-    pub fn raws_beside(&self, i: usize) -> Vec<usize> {
+    pub fn raws_beside(&self, i: EntryIx) -> Vec<EntryIx> {
         let Some(jpeg) = self.path(i) else { return Vec::new() };
-        let raws = self.beside(i, jpeg, &media::JPEG, &crate::formats::RAW);
+        let raws = self.beside(i.row(), jpeg, &media::JPEG, &crate::formats::RAW);
         raws.filter(|&raw| self.jpeg_beside(raw) == Some(i)).collect()
     }
 
-    /// The files named as `path`, one of `from` whose place is `i`, but for an
+    /// The files named as `path`, one of `from` whose place is `at`, but for an
     /// extension of `to`, in any case.
     ///
     /// Entries are in the order of their names, so they lie next to it. A name
     /// with another number of zeros can lie between.
     fn beside<'a>(
         &'a self,
-        i: usize,
+        at: usize,
         path: &'a Path,
         from: &[&str],
         to: &'a [&str],
-    ) -> impl Iterator<Item = usize> + use<'a> {
+    ) -> impl Iterator<Item = EntryIx> + use<'a> {
         const NEAR: usize = 16;
         let is = |path: &Path, of: &[&str]| media::ext_lower(path).is_some_and(|e| of.contains(&e.as_str()));
         let stem = |path: &'a Path| {
@@ -588,7 +589,7 @@ impl Library {
         };
         let path = Some(path).filter(|p| is(p, from));
         path.into_iter().flat_map(move |path| {
-            (i.saturating_sub(NEAR)..(i + NEAR + 1).min(self.entries.len())).filter(move |&k| {
+            self.entries.range(at.saturating_sub(NEAR)..at + NEAR + 1).filter(move |&k| {
                 let other = &self.entries[k].path;
                 stem(other) == stem(path) && is(other, to)
             })
@@ -597,7 +598,7 @@ impl Library {
 
     /// Where the file `e` is now, for what was read from it meanwhile. None
     /// when it is gone or was written over.
-    pub fn unchanged(&self, e: &Entry) -> Option<usize> {
+    pub fn unchanged(&self, e: &Entry) -> Option<EntryIx> {
         self.find(&e.path).filter(|&i| self.entries[i].same_version(e))
     }
 
@@ -611,13 +612,13 @@ impl Library {
 
     /// As `unchanged`, also under a name it was given since. It is for
     /// what was read already, as a read under way can fail under the old name.
-    pub fn same_file(&self, e: &Entry) -> Option<usize> {
+    pub fn same_file(&self, e: &Entry) -> Option<EntryIx> {
         self.find(&e.path).or_else(|| self.renamed(e)).filter(|&i| self.entries[i].same_version(e))
     }
 
     /// As `unchanged`, for what is kept by id. The file must still have the id
     /// it had, as SQLite can give a removed file's id to a file added since.
-    pub fn unchanged_with_id(&self, e: &Entry) -> Option<usize> {
+    pub fn unchanged_with_id(&self, e: &Entry) -> Option<EntryIx> {
         self.unchanged(e).filter(|&i| self.entries[i].id == e.id)
     }
 
@@ -626,7 +627,8 @@ impl Library {
     /// It is found by its id, in one step. The path is compared too, as an id
     /// can go to another file, and is searched for when it does not match. A
     /// renamed or moved file kept its id.
-    pub fn moved(&self, old: &[Entry], i: usize) -> Option<usize> {
+    #[cfg_attr(test, track_caller)]
+    pub fn moved(&self, old: &Entries, i: EntryIx) -> Option<EntryIx> {
         let was = old.get(i)?;
         // The version of a comic in volumes changes with its name (see `db::same_set`).
         let set = || self.find_id(was.id).filter(|&k| crate::db::same_set(was.version(), &self.entries[k]));
@@ -634,10 +636,11 @@ impl Library {
     }
 
     /// The same, and where a JPEG went that stood for its RAW file, that one.
-    pub fn moved_or_raw(&self, old: &[Entry], i: usize) -> Option<usize> {
+    #[cfg_attr(test, track_caller)]
+    pub fn moved_or_raw(&self, old: &Entries, i: EntryIx) -> Option<EntryIx> {
         self.moved(old, i).or_else(|| {
             let jpeg = &old.get(i)?.path;
-            let at = self.entries.partition_point(|e| media::natural_cmp(&e.path, jpeg).is_lt());
+            let at = self.entries.before(jpeg);
             self.beside(at, jpeg, &media::JPEG, &crate::formats::RAW)
                 .find(|&raw| self.listed(raw) && self.jpeg_beside(raw).is_none())
         })
@@ -645,17 +648,18 @@ impl Library {
 
     /// Where `was` is by its id, which it kept if it has another name now. Under its own
     /// name, or one that differs in case only, it may have been written over as well.
-    fn renamed(&self, was: &Entry) -> Option<usize> {
+    fn renamed(&self, was: &Entry) -> Option<EntryIx> {
         let same = |now: &Entry| now.same_version(was) || crate::db::same_but_case(&now.path, &was.path);
         self.find_id(was.id).filter(|&k| same(&self.entries[k]))
     }
 
     /// Index of the entry with item id `id`, if it is in the library.
-    pub fn find_id(&self, id: i64) -> Option<usize> {
+    pub fn find_id(&self, id: i64) -> Option<EntryIx> {
         self.id_index.get(&id).copied()
     }
 
-    pub fn path(&self, i: usize) -> Option<&Path> {
+    #[cfg_attr(test, track_caller)]
+    pub fn path(&self, i: EntryIx) -> Option<&Path> {
         self.entries.get(i).map(|e| e.path.as_path())
     }
 
@@ -671,8 +675,8 @@ impl Library {
             Some(wh) => wh.0 == 0 || wh.1 == 0,
             None => e.kind != Kind::Image,
         };
-        let wanted = |&(i, e): &(usize, &Entry)| kept(e.id) && self.is_kind(i, kind) && unknown(e);
-        self.entries.iter().enumerate().filter(wanted).map(|(_, e)| e.clone()).collect()
+        let wanted = |&(i, e): &(EntryIx, &Entry)| kept(e.id) && self.is_kind(i, kind) && unknown(e);
+        self.entries.numbered().filter(wanted).map(|(_, e)| e.clone()).collect()
     }
 
     /// Pictures whose date taken has not been read yet.
@@ -705,7 +709,7 @@ impl Library {
 
     /// Entry `i`'s width over height in the justified grid. It is what was read
     /// or learned, else a video's usual 16:9, a book's page or a square.
-    pub fn shape(&self, i: usize) -> f32 {
+    pub fn shape(&self, i: EntryIx) -> f32 {
         let Some(e) = self.entries.get(i) else { return 1.0 };
         match self.shapes.get(&e.id) {
             Some(&(w, h)) if w > 0 && h > 0 => {
@@ -722,7 +726,7 @@ impl Library {
 
     /// Takes entry `i`'s shape from its whole-picture thumbnail when no
     /// header said it. Returns whether that changed its shape.
-    pub fn learn_shape(&mut self, i: usize, wh: (u32, u32)) -> bool {
+    pub fn learn_shape(&mut self, i: EntryIx, wh: (u32, u32)) -> bool {
         let Some(e) = self.entries.get(i) else { return false };
         // Kept as the file has it: the thumbnail is turned as the user turned it.
         let wh = if crate::turn::of(&e.path) % 2 == 1 { (wh.1, wh.0) } else { wh };

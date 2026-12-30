@@ -3,6 +3,7 @@
 //! The pane goes through the videos the scenes are of, and its `reel` says which
 //! scene plays.
 
+use crate::entries::EntryIx;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -27,7 +28,7 @@ fn place_of(pane: &Pane, lib: &Library, item: i64) -> Option<usize> {
 /// (see `Playing::keep`). With none left it plays its list as any other.
 fn keep_scenes(pane: &mut Pane, lib: &Library, current: bool) {
     let Some(mut playing) = pane.reel.take() else { return };
-    let listed: HashSet<usize> = pane.items.iter().copied().collect();
+    let listed: HashSet<EntryIx> = pane.items.iter().copied().collect();
     let now = |item: i64| {
         let i = lib.find_id(item).filter(|i| listed.contains(i) && !lib.is_hidden(*i))?;
         lib.entries.get(i)

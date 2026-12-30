@@ -29,6 +29,7 @@ mod desktop;
 mod dirs;
 mod disk;
 mod edit_text;
+mod entries;
 mod exif_block;
 mod exts;
 mod fan;

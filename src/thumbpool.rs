@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
+use crate::entries::EntryIx;
 use crate::media::Entry;
 use crate::pixels::Bgra;
 use crate::thumb;
@@ -60,7 +61,7 @@ fn heavy_workers(light: usize) -> usize {
 /// A thumbnail to make.
 #[derive(Clone)]
 pub struct Job {
-    pub i: usize,
+    pub i: EntryIx,
     pub entry: Entry,
     pub side: u32,
     pub epoch: u64,
@@ -73,14 +74,14 @@ pub struct Job {
 }
 
 impl Job {
-    fn key(&self) -> (usize, u32, u64) {
+    fn key(&self) -> (EntryIx, u32, u64) {
         (self.i, self.side, self.epoch)
     }
 }
 
 /// A thumbnail made for the `Job` of the same numbers.
 pub struct Done {
-    pub i: usize,
+    pub i: EntryIx,
     pub side: u32,
     pub epoch: u64,
     /// None when the file could not be read.
@@ -93,9 +94,9 @@ struct State {
     heavy: VecDeque<Job>,
     /// Keys the UI still wants, with their place in its order (0 first).
     /// Anything else is dropped when dequeued.
-    wanted: HashMap<(usize, u32, u64), usize>,
+    wanted: HashMap<(EntryIx, u32, u64), usize>,
     /// Keys a worker is working on, so they are not started twice.
-    running: HashSet<(usize, u32, u64)>,
+    running: HashSet<(EntryIx, u32, u64)>,
     /// Set when the pool is gone, so its workers go too.
     closed: bool,
     /// Only the first `FEW` workers of each kind take work.
@@ -239,7 +240,7 @@ fn next(shared: &Shared, heavy: bool, k: usize) -> Option<Job> {
 }
 
 /// Keeps the heavy jobs still wanted, in the order the UI wants them.
-fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(usize, u32, u64), usize>) {
+fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(EntryIx, u32, u64), usize>) {
     heavy.retain(|j| wanted.contains_key(&j.key()));
     heavy.make_contiguous().sort_by_key(|j| wanted[&j.key()]);
 }
@@ -254,13 +255,13 @@ fn not_waiting(jobs: Vec<Job>, heavy: &VecDeque<Job>) -> VecDeque<Job> {
 
 /// Puts `job` among the heavy jobs by its place in the UI's order, so a tile
 /// on screen handed over late still goes before the rows ahead.
-fn place(heavy: &mut VecDeque<Job>, job: Job, wanted: &HashMap<(usize, u32, u64), usize>) {
+fn place(heavy: &mut VecDeque<Job>, job: Job, wanted: &HashMap<(EntryIx, u32, u64), usize>) {
     let rank = |j: &Job| wanted.get(&j.key()).copied().unwrap_or(usize::MAX);
     let at = heavy.partition_point(|j| rank(j) <= rank(&job));
     heavy.insert(at, job);
 }
 
-fn finish(shared: &Shared, key: (usize, u32, u64)) {
+fn finish(shared: &Shared, key: (EntryIx, u32, u64)) {
     let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     st.running.remove(&key);
 }
@@ -368,10 +369,11 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool, k: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::{nr, nrs};
 
-    fn job(i: usize) -> Job {
+    fn job(i: EntryIx) -> Job {
         let entry = Entry {
-            id: i as i64,
+            id: i.row() as i64,
             path: format!("/p/{i}.png").into(),
             kind: crate::media::Kind::Image,
             size: 0,
@@ -383,11 +385,11 @@ mod tests {
 
     #[test]
     fn work_handed_to_the_heavy_workers_is_not_looked_for_again() {
-        let heavy: VecDeque<Job> = [job(2), job(4)].into();
-        let light = not_waiting((0..6).map(job).collect(), &heavy);
+        let heavy: VecDeque<Job> = [job(nr(2)), job(nr(4))].into();
+        let light = not_waiting(nrs(0..6).map(job).collect(), &heavy);
         assert_eq!(light.iter().map(|j| j.i).collect::<Vec<_>>(), vec![0, 1, 3, 5]);
         // A new size of the same picture is other work.
-        assert_eq!(not_waiting(vec![Job { side: 512, ..job(2) }], &heavy).len(), 1);
+        assert_eq!(not_waiting(vec![Job { side: 512, ..job(nr(2)) }], &heavy).len(), 1);
     }
 
     /// Each worker holds a sender, so the results end when the last one is
@@ -417,7 +419,7 @@ mod tests {
         drop(pool);
         let pool = Pool { shared: Arc::new(shared) };
         pool.set_few(true);
-        pool.set_wanted((0..4).map(job).collect());
+        pool.set_wanted(nrs(0..4).map(job).collect());
         std::thread::scope(|s| {
             let late = s.spawn(|| next(&pool.shared, false, FEW).unwrap().i);
             assert_eq!(next(&pool.shared, false, 0).unwrap().i, 0);
@@ -429,7 +431,7 @@ mod tests {
         });
     }
 
-    fn order(heavy: &VecDeque<Job>) -> Vec<usize> {
+    fn order(heavy: &VecDeque<Job>) -> Vec<EntryIx> {
         heavy.iter().map(|j| j.i).collect()
     }
 
@@ -437,7 +439,7 @@ mod tests {
     fn an_idle_worker_gives_back_the_memory_it_freed() {
         use std::sync::atomic::Ordering;
         let (pool, rx) = Pool::start(1);
-        pool.set_wanted(vec![job(1)]);
+        pool.set_wanted(vec![job(nr(1))]);
         // The file does not exist, so the job fails at once.
         let done = rx.recv_blocking().unwrap();
         assert!(done.image.is_none());
@@ -456,7 +458,7 @@ mod tests {
         let until = std::time::Instant::now() + IDLE_COLLECT + std::time::Duration::from_millis(1500);
         let mut i = 0;
         while std::time::Instant::now() < until {
-            let mut jpeg = job(i);
+            let mut jpeg = job(nr(i));
             jpeg.entry.path = format!("/p/{i}.jpg").into();
             pool.set_wanted(vec![jpeg]);
             let _ = rx.recv_blocking();
@@ -477,7 +479,7 @@ mod tests {
             st.wanted = [(j.key(), 0)].into();
             st.running.insert(j.key());
         };
-        let (left, stays) = (job(1), job(2));
+        let (left, stays) = (job(nr(1)), job(nr(2)));
         start(&left);
         start(&stays);
         assert!(!read_in_turn(&pool.shared, &left, &line, |_| panic!("read")));
@@ -496,7 +498,7 @@ mod tests {
     /// hundred MB took gigabytes.
     #[test]
     fn a_pdf_books_tile_waits_for_room_in_the_budget() {
-        let mut e = job(0).entry;
+        let mut e = job(nr(0)).entry;
         e.path = "/p/scan.pdf".into();
         e.kind = crate::media::Kind::Book;
         assert!(reads_whole(&e), "a PDF book");
@@ -531,15 +533,15 @@ mod tests {
 
     #[test]
     fn heavy_work_follows_the_order_the_screen_wants() {
-        let wanted = |is: &[usize]| is.iter().enumerate().map(|(rank, &i)| (job(i).key(), rank)).collect();
+        let wanted = |is: &[usize]| is.iter().enumerate().map(|(rank, &i)| (job(nr(i)).key(), rank)).collect();
         // The rows ahead of the old page wait. A Page Down wants 7 and 8 on
         // screen first, then 2 of the old ones, and no longer 1.
-        let mut heavy: VecDeque<Job> = [1, 2].map(job).into();
+        let mut heavy: VecDeque<Job> = [nr(1), nr(2)].map(job).into();
         let now = wanted(&[7, 8, 2]);
         rerank(&mut heavy, &now);
         assert_eq!(order(&heavy), [2]);
-        place(&mut heavy, job(8), &now);
-        place(&mut heavy, job(7), &now);
+        place(&mut heavy, job(nr(8)), &now);
+        place(&mut heavy, job(nr(7)), &now);
         assert_eq!(order(&heavy), [7, 8, 2], "tiles on screen handed over late still go first");
     }
 

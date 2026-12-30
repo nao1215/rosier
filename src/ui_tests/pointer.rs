@@ -1,5 +1,6 @@
 //! What the buttons, rows and sliders do when they are clicked and dragged.
 
+use crate::entries::nr;
 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point};
 
 use super::aside::{at as place, beside_a_film, ticked};
@@ -325,7 +326,7 @@ fn the_first_enter_or_rating_picks_a_tile_in_view(cx: &mut TestAppContext) {
             assert_eq!(h.read(|r| (r.screen, r.panes[0].current())), (Screen::Split, now));
             h.keys("escape");
         } else {
-            let stars = |h: &mut Harness, i: Option<usize>| h.read(|r| r.lib.rating(i.unwrap()));
+            let stars = |h: &mut Harness, i: Option<EntryIx>| h.read(|r| r.lib.rating(i.unwrap()));
             assert_eq!((stars(&mut h, now), stars(&mut h, first)), (1, 0));
         }
     }
@@ -443,14 +444,14 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let (a, b) = h.read(|r| (r.shown[1], r.shown[2]));
     let hearts = || floating().into_iter().map(|(n, _)| n).filter(|n| n.starts_with("tile-fav-")).collect::<Vec<_>>();
-    let on = |h: &mut Harness, i: usize| {
+    let on = |h: &mut Harness, i: EntryIx| {
         h.cx.simulate_mouse_move(drawn_bounds(&format!("tile-{i}")).unwrap().center(), None, Modifiers::none());
         h.settle();
     };
-    on(&mut h, a);
+    on(&mut h, nr(a.row()));
     assert_eq!(hearts(), [format!("tile-fav-{a}")]);
     h.update(|r, cx| r.toggle_favorite(a, cx));
-    on(&mut h, b);
+    on(&mut h, nr(b.row()));
     let mut both = hearts();
     both.sort();
     assert_eq!(both, [format!("tile-fav-{a}"), format!("tile-fav-{b}")]);
@@ -466,11 +467,12 @@ fn only_the_tile_under_the_pointer_has_its_buttons(cx: &mut TestAppContext) {
 fn stars_taken_away_with_a_held_key_are_one_pictures(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        (0..r.lib.entries.len()).for_each(|i| r.set_rating(i, 4, cx));
+        let all: Vec<_> = r.lib.entries.numbers().collect();
+        r.set_ratings(&all, 4, cx);
         r.set_scope(Scope::Rated, cx);
         r.selected = r.shown.first().copied();
     });
-    let rated = |h: &mut Harness| h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.rating(i) > 0).count());
+    let rated = |h: &mut Harness| h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.rating(i) > 0).count());
     let before = rated(&mut h);
     hold(&mut h, "ctrl-0");
     assert_eq!(rated(&mut h), before - 1);

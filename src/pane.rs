@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::RenderImage;
 
+use crate::entries::EntryIx;
 use crate::prefs::PlayOrder;
 use crate::queue::{Queue, Rng};
 use crate::video::Video;
@@ -47,8 +48,8 @@ pub struct Ready {
     pub complete: bool,
     /// The first of the pages side by side could not be read.
     pub first_missing: bool,
-    /// Entry index.
-    pub entry: usize,
+    /// The file it is of. None for the pages of a book, and until the file is found in the list.
+    pub entry: Option<EntryIx>,
     /// Long side it was decoded at.
     pub long: u32,
     pub image: Arc<RenderImage>,
@@ -86,7 +87,7 @@ pub struct Note {
     /// A step went round, to the first item (true) or to the last.
     pub round_to_first: Option<bool>,
     /// The item and the page it came up over.
-    pub over: (Option<usize>, usize),
+    pub over: (Option<EntryIx>, usize),
 }
 
 /// One of the up to four panes of the viewer, with what it goes through and shows.
@@ -192,7 +193,7 @@ pub struct Pane {
     /// being decoded (see `Rosier::show_ready`).
     pub partial: bool,
     /// Entry of the picture in `frame` (None for video frames).
-    pub shown: Option<usize>,
+    pub shown: Option<EntryIx>,
     /// Full upright size of the picture on screen, for actual size.
     pub full: (u32, u32),
     /// Pictures decoded ahead (and the last one shown), oldest first.
@@ -212,7 +213,7 @@ pub struct Pane {
     /// picture is the item.
     pub turning: Option<std::path::PathBuf>,
     /// What the info panel shows for the item on screen, once read.
-    pub info: Option<(usize, crate::camera::Info)>,
+    pub info: Option<(EntryIx, crate::camera::Info)>,
     /// The book view, with pages one or two at a time. None shows one item
     /// at a time, as usual. It is always on for a book, and the user turns
     /// it on for a folder.
@@ -613,7 +614,7 @@ impl Pane {
     }
 
     /// Whether it goes through `list`, which it was opened from.
-    pub fn goes_through(&self, list: &[usize]) -> bool {
+    pub fn goes_through(&self, list: &[EntryIx]) -> bool {
         self.listed && !self.given && self.source.is_some() && self.queue.is_of(list)
     }
 
@@ -655,7 +656,7 @@ impl Pane {
                 sphere: self.around.told,
                 complete: true,
                 first_missing: false,
-                entry,
+                entry: Some(entry),
                 // Not what is asked for: a sharper one on the way is
                 // dropped with the step.
                 long: self.frame_long,
@@ -864,11 +865,11 @@ impl Pane {
     /// the item shown went (`had_current`) and the pane moved on to another.
     pub fn replace_items(
         &mut self,
-        items: Vec<usize>,
-        unshuffled: Option<Vec<usize>>,
+        items: Vec<EntryIx>,
+        unshuffled: Option<Vec<EntryIx>>,
         found: Option<usize>,
         had_current: bool,
-        moved: impl Fn(usize) -> Option<usize>,
+        moved: impl Fn(EntryIx) -> Option<EntryIx>,
     ) -> bool {
         let pos = found.unwrap_or(self.pos).min(items.len().saturating_sub(1));
         self.queue.replace(items, unshuffled, moved);

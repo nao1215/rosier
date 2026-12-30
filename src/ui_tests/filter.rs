@@ -27,7 +27,7 @@ fn shapes(cx: &mut TestAppContext) -> Harness {
 
 fn names(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let name = |&i: &usize| r.lib.entries[i].path.file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.lib.entries[i].path.file_name().unwrap().to_string_lossy().into_owned();
         r.shown.iter().map(name).collect()
     })
 }
@@ -110,7 +110,7 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.click("filter-orientation");
     h.click("filter-orientation-2");
     lists(&mut h, &["wide.png", "wide.jpg"]);
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("a/wide.png"))).unwrap();
+    let i = h.read(|r| r.lib.entries.named("a/wide.png")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
