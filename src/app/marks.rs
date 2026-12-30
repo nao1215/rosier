@@ -1,7 +1,7 @@
 //! What the user marks and where they stop. Stars, favorites, hidden files, the
 //! place in a video and the page of a book are saved in the order given.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gpui::Context;
@@ -89,12 +89,33 @@ pub(super) fn note_place(
     lib.record(i, pos, dur, finished, now)
 }
 
-/// Puts what was noted with what is not saved yet. A file seen to its end since the
-/// last save is finished, wherever it is now.
-pub(crate) fn to_save(unsaved: &mut HashMap<i64, db::Watch>, noted: Option<(i64, db::Watch)>) {
-    let Some((id, w)) = noted else { return };
-    let finished = w.finished || unsaved.get(&id).is_some_and(|w| w.finished);
-    unsaved.insert(id, db::Watch { finished, ..w });
+/// What was watched or read since the last save.
+#[derive(Default)]
+pub(crate) struct Unsaved {
+    /// Places in videos and books, by item id.
+    pub(crate) watch: HashMap<i64, db::Watch>,
+    /// Videos whose watch profile changed.
+    pub(crate) heat: HashSet<i64>,
+    /// Videos and books taken off Continue watching while a pane holds
+    /// them, by item id, with where they stood (seconds, or the book's
+    /// page). Their place is not noted again until they move on from there.
+    pub(super) dropped: HashMap<i64, f64>,
+}
+
+impl Unsaved {
+    /// Puts what was `noted` with what is not saved yet. A file seen to its end since the
+    /// last save is finished, wherever it is now.
+    pub(crate) fn note(&mut self, noted: Option<(i64, db::Watch)>) {
+        let Some((id, w)) = noted else { return };
+        let finished = w.finished || self.watch.get(&id).is_some_and(|w| w.finished);
+        self.watch.insert(id, db::Watch { finished, ..w });
+    }
+
+    /// Lets go of what was noted of the files `ids`.
+    pub(super) fn forget(&mut self, ids: &HashSet<i64>) {
+        self.watch.retain(|id, _| !ids.contains(id));
+        self.heat.retain(|id| !ids.contains(id));
+    }
 }
 
 impl Rosier {
@@ -104,10 +125,10 @@ impl Rosier {
     /// A save that fails says so like theirs. Returns whether the grid lists
     /// them in a new order.
     pub(crate) fn save_watch(&mut self) -> bool {
-        if self.watch_unsaved.is_empty() && self.heat_unsaved.is_empty() {
+        if self.unsaved.watch.is_empty() && self.unsaved.heat.is_empty() {
             return false;
         }
-        let saved = std::mem::take(&mut self.watch_unsaved);
+        let saved = std::mem::take(&mut self.unsaved.watch);
         // Files begun or finished move between the lists the sidebar counts.
         self.narrowed_stale |= !saved.is_empty();
         // Not finished loses the files seen to their end, and the places in
@@ -123,7 +144,7 @@ impl Rosier {
         for (id, w) in saved {
             self.save(Mark::Watch(id, w));
         }
-        for id in std::mem::take(&mut self.heat_unsaved) {
+        for id in std::mem::take(&mut self.unsaved.heat) {
             if let Some(bins) = self.lib.heat.get(&id) {
                 self.save(Mark::Heat(id, bins.clone()));
             }
@@ -164,8 +185,8 @@ impl Rosier {
     pub(crate) fn note_video_place(&mut self, ix: usize, now: i64) {
         let Some(p) = self.panes.get_mut(ix).filter(|_| !self.private) else { return };
         let Some((pos, dur, _)) = p.video.as_ref().map(|v| v.status()) else { return };
-        let noted = note_place(&mut self.lib, &mut self.dropped_places, p, (pos, dur), now);
-        to_save(&mut self.watch_unsaved, noted);
+        let noted = note_place(&mut self.lib, &mut self.unsaved.dropped, p, (pos, dur), now);
+        self.unsaved.note(noted);
     }
 
     /// Takes note of the page each open book is at, to open it there next time.
@@ -194,7 +215,7 @@ impl Rosier {
             // not read yet though it is the page shown.
             let read = if l.vertical { self.strip_at_end(ix) } else { page >= book_last(l, n, &self.alone(ix)) };
             let (page, n, half) = (p.orig_page(page), p.orig_count(), p.book_at());
-            if still_dropped(&mut self.dropped_places, self.lib.entries.get(b).map(|e| e.id), half, 0.5) {
+            if still_dropped(&mut self.unsaved.dropped, self.lib.entries.get(b).map(|e| e.id), half, 0.5) {
                 continue;
             }
             self.panes[ix].end_seen &= read;
@@ -208,7 +229,7 @@ impl Rosier {
                 continue;
             }
             if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
-                to_save(&mut self.watch_unsaved, Some((id, w)));
+                self.unsaved.note(Some((id, w)));
                 noted = true;
             }
         }
@@ -563,7 +584,7 @@ impl Rosier {
     /// shows without it at once.
     pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, mut w)) = self.lib.forget_place(i) else { return };
-        w.finished = self.watch_unsaved.remove(&id).is_some_and(|w| w.finished);
+        w.finished = self.unsaved.watch.remove(&id).is_some_and(|w| w.finished);
         self.narrowed_stale = true;
         // Where the panes holding it stand, so none of those places is noted again.
         for p in self.panes.iter_mut().filter(|p| p.current() == Some(i)) {
@@ -571,7 +592,7 @@ impl Rosier {
         }
         let book = self.panes.iter().find(|p| p.book.as_ref().is_some_and(|b| b.entry == i));
         if let Some(p) = book {
-            self.dropped_places.insert(id, p.book_at());
+            self.unsaved.dropped.insert(id, p.book_at());
         }
         for aside in self.set_aside.values_mut() {
             aside.dropped(i);
@@ -589,7 +610,7 @@ impl Rosier {
     pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
         // Only a place not saved yet. Another rosier may have saved a later one.
-        let place = self.watch_unsaved.remove(&id).map(|_| Mark::Watch(id, w));
+        let place = self.unsaved.watch.remove(&id).map(|_| Mark::Watch(id, w));
         self.narrowed_stale = true;
         for p in
             self.panes.iter_mut().filter(|p| p.current() == Some(i) || p.book.as_ref().is_some_and(|b| b.entry == i))

@@ -203,16 +203,16 @@ impl Rosier {
         let files: Vec<Vec<PathBuf>> =
             self.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.files.clone()).collect();
         self.let_go_of_looked(&files.concat());
-        self.added_sources.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
+        self.index.added.extend(add.iter().map(|p| crate::media::canonical_or_original(p)));
         self.indexing = true;
-        self.loads.0 += 1;
-        let load = self.loads.0;
+        self.index.begun += 1;
+        let load = self.index.begun;
         let gate = self.gate_once("library");
         let saved = self.lib.read_started().then(|| self.saved());
         let read = Reading {
             db_path: self.db_path.clone(),
             add,
-            own: self.private_sources.clone(),
+            own: self.private_files.added().to_vec(),
             own_tags: self.tagging.private.clone(),
             files: files.clone(),
             looked: self.looked.clone(),
@@ -329,7 +329,7 @@ impl Rosier {
     ) {
         // A read that began later is over already, and saw the library as it is now. All
         // of it is read once more, with what this one was to open.
-        if self.loads.1 > load {
+        if self.index.latest > load {
             match read {
                 Ok((_, looked, _)) => self.looked = looked.union(&self.looked),
                 // A folder it was to add may not be in.
@@ -338,7 +338,7 @@ impl Rosier {
             self.lib.read_ended();
             return self.load_library(Vec::new(), cx);
         }
-        self.loads.1 = load;
+        self.index.latest = load;
         for o in self.opening.iter_mut().filter(|o| files.contains(&o.files)) {
             o.read = true;
         }
@@ -349,7 +349,7 @@ impl Rosier {
                 // One made or renamed here while it was read is not another rosier's.
                 let others = std::mem::take(&mut snapshot.private_tags);
                 snapshot.tags.retain(|name, _| !others.contains(name) || self.tagging.private.contains(name));
-                self.index_stamp = Some(stamp);
+                self.index.stamp = Some(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
                 // showing one would lose it.
@@ -371,7 +371,7 @@ impl Rosier {
                 let early = self.marks_on_looked_at();
                 self.replace_library(|lib| lib.apply(snapshot), cx);
                 // Another rosier may have taken the private folder out.
-                self.kept_in_private.retain(|k| db::source_of(&self.lib.sources, k).is_some());
+                self.private_files.retain_kept(|k| db::source_of(&self.lib.sources, k).is_some());
                 self.mark_again(early, cx);
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),

@@ -219,10 +219,10 @@ impl Rosier {
         }
         // The tile to keep in place: the one tiles were just resized around,
         // if the rows are still to be built for that, or the topmost.
-        let anchor = self.resize_anchor.take().or(old_top.map(|(i, frac)| (i, frac, 0.0)));
-        self.resize_anchor = anchor.and_then(|(i, frac, y)| Some((self.lib.moved(&old, i)?, frac, y)));
-        if self.resize_anchor.is_none() {
-            self.scroll_keep = Some(old_scroll);
+        let anchor = self.packing.anchor.take().or(old_top.map(|(i, frac)| (i, frac, 0.0)));
+        self.packing.anchor = anchor.and_then(|(i, frac, y)| Some((self.lib.moved(&old, i)?, frac, y)));
+        if self.packing.anchor.is_none() {
+            self.packing.scroll_keep = Some(old_scroll);
         }
         // Thumbnails follow their files to their new places; a file that
         // changed on disk gets a new one.

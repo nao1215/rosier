@@ -117,7 +117,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     r.open(file, cx);
                     r.set_split(panes, cx);
                     r.settings.filmstrip_size = size;
-                    r.controls_shown = true;
+                    r.controls.shown = true;
                     cx.notify();
                 });
                 h.settle();
@@ -133,7 +133,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                 h.settle();
                 let (blurred, row) = h.read(|r| (r.thumbs.blurred_drawn.get(), r.recent.is_some()));
                 assert_eq!(blurred, 0, "{file} in {panes} panes, filmstrip {size}");
-                strips += usize::from(h.read(|r| r.strip_slots > 0));
+                strips += usize::from(h.read(|r| r.strip.slots > 0));
                 rows += usize::from(row);
             }
         }
@@ -307,17 +307,17 @@ fn a_book_flips_under_the_pointer(cx: &mut TestAppContext) {
     // Clear in the viewer, with the library's thumbnails blurred too.
     h.update(|r, _| r.settings.blur_thumbs = true);
     hover(&mut h, item(1));
-    assert!(h.read(|r| r.tile_play.is_none()));
+    assert!(h.read(|r| r.pointed.play.is_none()));
     hover(&mut h, item(0));
-    let flips = |r: &Rosier| r.tile_play.as_ref().is_some_and(|tp| tp.frame.is_some()).then_some(());
+    let flips = |r: &Rosier| r.pointed.play.as_ref().is_some_and(|tp| tp.frame.is_some()).then_some(());
     h.cx.executor().advance_clock(Duration::from_millis(600));
     assert!(h.wait_for(flips).is_some());
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.tile_play.is_some()), "the clock leaves it on");
-    let page = h.read(|r| r.tile_frame(r.tile_play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
+    assert!(h.read(|r| r.pointed.play.is_some()), "the clock leaves it on");
+    let page = h.read(|r| r.tile_frame(r.pointed.play.as_ref().unwrap().entry).map(|p| p.size(0).height.0));
     assert!(page.is_some_and(|p| p >= 78), "{page:?} pixels high");
     hover(&mut h, item(1));
-    assert!(h.read(|r| r.tile_play.is_none()));
+    assert!(h.read(|r| r.pointed.play.is_none()));
 }
 
 /// A folder taken out of the library goes from the list with it, and a pane

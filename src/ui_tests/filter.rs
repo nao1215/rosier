@@ -190,7 +190,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.lib.entries[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
         r.lib.watch.insert(id, place);
-        r.watch_unsaved.insert(id, place);
+        r.unsaved.watch.insert(id, place);
         r.save_watch();
         cx.notify();
     });
@@ -203,7 +203,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.lib.entries[r.shown[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
         r.lib.watch.insert(id, read);
-        r.watch_unsaved.insert(id, read);
+        r.unsaved.watch.insert(id, read);
         r.save_watch();
         cx.notify();
     });

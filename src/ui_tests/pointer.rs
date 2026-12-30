@@ -157,7 +157,7 @@ fn the_playhead_is_dragged_along_the_seek_bar(cx: &mut TestAppContext) {
     let near = |h: &mut Harness, f: f64| ticked(h, |r| place(r).is_some_and(|t| (t / 30.0 - f).abs() < 0.07));
     drag(&mut h, at(0.1), &[at(0.3), at(0.6)]);
     assert!(near(&mut h, 0.6), "{:?}", h.read(|r| r.panes[1].time));
-    assert!(h.read(|r| r.slider_held.is_none()), "let go");
+    assert!(h.read(|r| r.controls.slider.is_none()), "let go");
     // Off the bar on both sides, and up over the picture.
     drag(&mut h, at(0.5), &[at(0.2), point(px(2.0), bar.top() - px(200.0))]);
     assert!(near(&mut h, 0.0), "{:?}", h.read(|r| r.panes[1].time));

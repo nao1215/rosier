@@ -104,14 +104,14 @@ fn the_volume_closes_when_the_pointer_moves_on(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.vol_open = Some(0);
-        r.pointer_moved_at = Instant::now() - Duration::from_secs(60);
+        r.controls.volume = Some(0);
+        r.controls.moved_at = Instant::now() - Duration::from_secs(60);
         cx.notify();
     });
     assert!(h.read(|r| r.controls_visible(0)), "the controls stay up under the open volume");
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.vol_open), None);
+    assert_eq!(h.read(|r| r.controls.volume), None);
 }
 
 /// The bar and the × of picture in picture take no press while they are
@@ -691,10 +691,10 @@ fn a_video_ending_under_a_held_seek_bar_lets_go_of_it(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let generation = h.read(|r| r.panes[0].generation);
     h.update(|r, cx| {
-        r.slider_held = Some("seek-0".into());
+        r.controls.slider = Some("seek-0".into());
         r.on_video(generation, crate::video::Msg::Ended, cx);
     });
-    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
 }
 
 #[gpui::test]
@@ -860,8 +860,8 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
     h.update(|r, _| {
         r.lib.watch.insert(id, crate::db::Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
         r.lib.heat.insert(id, vec![1.0; 100]);
-        r.heat_unsaved.insert(id);
-        r.watch_unsaved.insert(id, r.lib.watch[&id]);
+        r.unsaved.heat.insert(id);
+        r.unsaved.watch.insert(id, r.lib.watch[&id]);
     });
     assert_eq!(h.read(|r| r.lib.resume_at(i)), Some(30.0));
     std::fs::copy(screens.join("library/clip.webm"), &clip).unwrap();
@@ -872,7 +872,7 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
     assert_eq!(h.read(|r| r.lib.resume_at(i)), None, "it starts from the beginning");
     assert!(h.read(|r| !r.lib.heat.contains_key(&id)), "its watch profile too");
     assert!(
-        h.read(|r| !r.watch_unsaved.contains_key(&id) && !r.heat_unsaved.contains(&id)),
+        h.read(|r| !r.unsaved.watch.contains_key(&id) && !r.unsaved.heat.contains(&id)),
         "and nothing old is saved"
     );
     assert!(h.read(|r| r.lib.continue_entries().is_empty()), "nothing to continue");
@@ -1028,7 +1028,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     go(&mut h, 0.5);
     assert!(!h.read(|r| r.lib.is_finished(i)), "half way");
     let listed = h.read(|r| r.test_recomputed);
-    h.update(|r, _| assert!(!r.save_watch() && r.watch_unsaved.is_empty()));
+    h.update(|r, _| assert!(!r.save_watch() && r.unsaved.watch.is_empty()));
     assert_eq!(h.read(|r| r.test_recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
     assert!(h.read(|r| r.lib.is_finished(i)));
@@ -1204,15 +1204,15 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     h.update(|r, cx| r.hover_tile(Some(pic), (96, 96), cx));
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
-    assert!(h.read(|r| r.tile_play.is_none()));
+    assert!(h.read(|r| r.pointed.play.is_none()));
     // A video starts only after the pointer rested on it.
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    assert!(h.read(|r| r.tile_play.is_none()), "not at once");
+    assert!(h.read(|r| r.pointed.play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     let mut frame = false;
     for _ in 0..200 {
         h.settle();
-        frame = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        frame = h.read(|r| r.pointed.play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
         if frame {
             break;
         }
@@ -1220,7 +1220,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     }
     assert!(frame, "the tile shows the playing video");
     h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
-    assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+    assert!(h.read(|r| r.pointed.play.is_none()), "stops when the pointer leaves");
 }
 
 #[gpui::test]

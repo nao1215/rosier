@@ -560,7 +560,7 @@ impl Rosier {
         let (cols, rows) = self.lay_panes_out(window, cx);
         // A slideshow in vertical scroll glides a little every frame.
         self.glide_with(window, cx);
-        self.controls_shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
+        self.controls.shown = (0..self.panes.len()).any(|i| self.controls_visible(i));
         let mut grid_rows = Vec::new();
         for r in 0..rows {
             let mut row = Vec::new();
@@ -809,7 +809,7 @@ impl Rosier {
                 div()
                     .relative()
                     .when(
-                        !self.controls_shown
+                        !self.controls.shown
                             && !self.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
                             && !self.top_more
                             && !self.layout_open,
@@ -831,7 +831,7 @@ impl Rosier {
     /// A place at the top for a bar of its own, seen while the controls or the
     /// layouts show, or `stays`, and under the pointer.
     fn corner(&self, stays: bool) -> gpui::Div {
-        div().absolute().top(px(theme::GUTTER)).when(!self.controls_shown && !self.layout_open && !stays, |d| {
+        div().absolute().top(px(theme::GUTTER)).when(!self.controls.shown && !self.layout_open && !stays, |d| {
             d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
         })
     }
@@ -1102,7 +1102,7 @@ impl Rosier {
 
     fn render_pane(&self, ix: usize, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
         // Idle over playing media: hide the pointer with the controls.
-        if self.hover_pane == Some(ix) && !self.controls_visible(ix) && self.loupe.is_none() {
+        if self.controls.pane == Some(ix) && !self.controls_visible(ix) && self.loupe.is_none() {
             crate::pointer::hide(cx);
         }
         let pane = &self.panes[ix];
@@ -1249,8 +1249,8 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Onto the filmstrip over it is not off the pane.
-                if !*hovered && this.hover_pane == Some(ix) && this.strip_x.is_none() {
-                    this.hover_pane = None;
+                if !*hovered && this.controls.pane == Some(ix) && this.strip.x.is_none() {
+                    this.controls.pane = None;
                     cx.notify();
                 }
             }))

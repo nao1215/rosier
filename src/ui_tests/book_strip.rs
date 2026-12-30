@@ -114,7 +114,7 @@ fn the_filmstrip_of_a_book_stops_at_its_ends(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     h.settle();
     h.update(|r, cx| {
-        r.strip_shift = (0, 0, 1000.0);
+        r.strip.shift = (0, 0, 1000.0);
         cx.notify();
     });
     h.settle();

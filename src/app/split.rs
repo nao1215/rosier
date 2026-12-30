@@ -170,8 +170,8 @@ impl Rosier {
         }
         self.close_over_panes(|ix| ix >= n);
         self.picking_for.take_if(|ix| *ix >= n);
-        self.hover_pane.take_if(|ix| *ix >= n);
-        self.interval_held.take_if(|(ix, _, _)| *ix >= n);
+        self.controls.pane.take_if(|ix| *ix >= n);
+        self.controls.interval.take_if(|(ix, _, _)| *ix >= n);
         self.opening.retain(|o| o.pane < n);
         if n < self.panes.len() && (self.screen == Screen::Split || self.pip.is_some()) {
             // Where their videos and books are, for Continue watching. From

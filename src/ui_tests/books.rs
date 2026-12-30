@@ -1104,7 +1104,7 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     });
     let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.thumbs.visible.contains(i))).unwrap();
     h.update(|r, cx| {
-        r.pointer_moved = true;
+        r.pointed.moved = true;
         r.hover_tile(Some(i), r.tile_size_of(i).1, cx);
     });
     let wide = |r: &Rosier| r.tile_frame(i).map(|f| i32::from(f.size(0).width) as u32);
@@ -1978,12 +1978,12 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    assert!(h.read(|r| r.tile_play.is_none()), "not at once");
+    assert!(h.read(|r| r.pointed.play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
     let middle = |h: &mut Harness| {
         h.read(|r| {
-            let image = r.tile_play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
+            let image = r.pointed.play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
             let bytes = image.as_bytes(0)?;
             let (w, h) = (i32::from(image.size(0).width) as usize, i32::from(image.size(0).height) as usize);
             let k = (h / 2 * w + w / 2) * 4;
@@ -2009,12 +2009,12 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     assert_eq!(seen, vec![Some(0), Some(1), Some(2), Some(0)], "pages shown in turn");
     // The page is whole in the tile: clear at the sides of a tall page.
     let corner = h.read(|r| {
-        let image = r.tile_play.as_ref()?.frame.as_ref()?.clone();
+        let image = r.pointed.play.as_ref()?.frame.as_ref()?.clone();
         image.as_bytes(0).map(|b| b[3])
     });
     assert_eq!(corner, Some(0), "clear beside the page");
     h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
-    assert!(h.read(|r| r.tile_play.is_none()), "stops when the pointer leaves");
+    assert!(h.read(|r| r.pointed.play.is_none()), "stops when the pointer leaves");
 }
 
 /// A book tile flipping under the pointer stops once it scrolls out of sight.
@@ -2045,7 +2045,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     let mut flipping = false;
     for _ in 0..200 {
         h.settle();
-        flipping = h.read(|r| r.tile_play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        flipping = h.read(|r| r.pointed.play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
         if flipping {
             break;
         }
@@ -2056,7 +2056,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     h.settle();
     h.settle();
     assert!(h.read(|r| !r.thumbs.visible.contains(&i)), "scrolled out of sight");
-    assert!(h.read(|r| r.tile_play.is_none() && r.tile_hovered.is_none()), "stopped");
+    assert!(h.read(|r| r.pointed.play.is_none() && r.pointed.tile.is_none()), "stopped");
 }
 
 #[gpui::test]
@@ -2073,7 +2073,7 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     let mut stopped = false;
     for _ in 0..200 {
         h.settle();
-        stopped = h.read(|r| r.tile_play.is_none() && r.tile_hovered.is_none());
+        stopped = h.read(|r| r.pointed.play.is_none() && r.pointed.tile.is_none());
         if stopped {
             break;
         }

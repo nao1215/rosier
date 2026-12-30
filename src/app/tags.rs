@@ -192,8 +192,8 @@ impl Rosier {
                 if self.scope == Scope::Tag(Some(from.clone())) {
                     self.scope = Scope::Tag(Some(name.clone()));
                 }
-                if self.side_cursor == Some(Scope::Tag(Some(from.clone()))) {
-                    self.side_cursor = Some(Scope::Tag(Some(name.clone())));
+                if self.sidebar.cursor == Some(Scope::Tag(Some(from.clone()))) {
+                    self.sidebar.cursor = Some(Scope::Tag(Some(name.clone())));
                 }
                 self.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&name));
                 self.change_tag(Change::Rename { from, to: name });
@@ -263,9 +263,9 @@ impl Rosier {
             _ => false,
         };
         let to = if self.lib.tags.is_empty() { Scope::All } else { Scope::Tag(None) };
-        let (list, side) = (self.loaded && gone(&self.scope), self.side_cursor.as_ref().is_some_and(gone));
+        let (list, side) = (self.loaded && gone(&self.scope), self.sidebar.cursor.as_ref().is_some_and(gone));
         if side {
-            self.side_cursor = Some(to.clone());
+            self.sidebar.cursor = Some(to.clone());
         }
         if list {
             self.scope = to;

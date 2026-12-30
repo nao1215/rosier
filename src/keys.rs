@@ -192,8 +192,8 @@ impl Rosier {
         }
         // The first screen has no sidebar to hide.
         if key == "b" && shortcut(mods) && self.screen != Screen::Onboarding {
-            self.sidebar_visible = !self.sidebar_visible;
-            self.side_cursor = None;
+            self.sidebar.visible = !self.sidebar.visible;
+            self.sidebar.cursor = None;
             cx.notify();
             return;
         }
@@ -375,7 +375,7 @@ impl Rosier {
                 cx.notify();
                 return true;
             }
-            if self.side_cursor.is_some() && self.sidebar_drawn() && self.side_key(key, cx) {
+            if self.sidebar.cursor.is_some() && self.sidebar_drawn() && self.side_key(key, cx) {
                 cx.notify();
                 return true;
             }

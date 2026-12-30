@@ -204,7 +204,7 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.controls_visible(0)));
     h.keys("i");
-    assert_eq!(h.read(|r| r.hover_pane), Some(0));
+    assert_eq!(h.read(|r| r.controls.pane), Some(0));
     assert!(h.read(|r| r.controls_visible(0)));
 }
 
@@ -348,8 +348,8 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
-        r.vol_open = Some(0);
-        r.slider_held = Some("vol-0".into());
+        r.controls.volume = Some(0);
+        r.controls.slider = Some("vol-0".into());
         cx.notify();
     };
     let (off, further) = (point(px(200.0), px(200.0)), point(px(210.0), px(210.0)));
@@ -357,17 +357,17 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_up(off, gpui::MouseButton::Left, Modifiers::none());
-    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
-    assert_eq!(h.read(|r| r.vol_open), Some(0), "late from the drag");
-    h.update(|r, _| r.slider_let_go = r.slider_let_go.map(|t| t - Duration::from_secs(1)));
+    assert_eq!(h.read(|r| r.controls.volume), Some(0), "late from the drag");
+    h.update(|r, _| r.controls.let_go_at = r.controls.let_go_at.map(|t| t - Duration::from_secs(1)));
     h.cx.simulate_mouse_move(off, None, Modifiers::none());
-    assert_eq!(h.read(|r| r.vol_open), None, "the pointer moved on");
+    assert_eq!(h.read(|r| r.controls.volume), None, "the pointer moved on");
     // The move first, before the button up.
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
-    assert_eq!(h.read(|r| (r.vol_open, r.slider_held.clone())), (Some(0), None));
+    assert_eq!(h.read(|r| (r.controls.volume, r.controls.slider.clone())), (Some(0), None));
 }
 
 /// The screenshot tests' rest file takes the controls down at once, as
@@ -383,7 +383,7 @@ fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rest_pointer(cx));
     h.settle();
     assert!(!h.read(|r| r.controls_visible(0)));
-    assert!(!h.read(|r| r.controls_shown));
+    assert!(!h.read(|r| r.controls.shown));
 }
 
 /// The bottom bar stays up while the pointer rests on it, as the top bar does.
@@ -398,7 +398,7 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     let (x0, y0, w, ph) = h.read(|r| r.panes[0].rect);
     let rest = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.pointer_moved_at = std::time::Instant::now() - crate::app::CONTROLS_IDLE;
+            r.controls.moved_at = std::time::Instant::now() - crate::app::CONTROLS_IDLE;
             cx.notify();
         });
         h.settle();
@@ -411,11 +411,11 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph - 21.0)), None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.bar_hover), Some(0), "the pointer is on the bar");
+    assert_eq!(h.read(|r| r.controls.on_bar), Some(0), "the pointer is on the bar");
     assert!(rest(&mut h), "resting on the bar keeps it up");
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.bar_hover), None);
+    assert_eq!(h.read(|r| r.controls.on_bar), None);
     assert!(!rest(&mut h), "resting off the bar hides it");
 }
 
@@ -681,13 +681,13 @@ fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
     let start = secs(&mut h);
     // Pressed, let go and pressed again within the first moment.
     h.update(|r, cx| r.hold_interval(0, 1, cx));
-    h.update(|r, _| r.interval_held = None);
+    h.update(|r, _| r.controls.interval = None);
     h.update(|r, cx| r.hold_interval(0, 1, cx));
     h.cx.executor().advance_clock(Duration::from_millis(400 + 110 * 4 + 50));
     h.settle();
     let stepped = secs(&mut h) - start;
     assert!((4..=5).contains(&stepped), "one press repeating: {stepped} steps");
-    assert!(h.read(|r| r.interval_repeated), "its click then adds nothing");
+    assert!(h.read(|r| r.controls.interval_repeated), "its click then adds nothing");
 }
 
 /// The marks of a removed folder do not go to a new picture. The database gives
@@ -739,11 +739,11 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
-        r.watch_unsaved.insert(item, crate::db::Watch::default());
+        r.unsaved.watch.insert(item, crate::db::Watch::default());
         r.remove_source(source, cx);
     });
     assert!(h.wait_for(|r| r.sync_note.as_ref().map(|_| ())).is_some(), "the failure is said");
-    assert!(h.read(|r| r.watch_unsaved.contains_key(&item)));
+    assert!(h.read(|r| r.unsaved.watch.contains_key(&item)));
 }
 
 #[gpui::test]
@@ -1187,11 +1187,11 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     }
     h.update(|r, cx| {
         r.pane_menu = Some((0, PaneMenu::More));
-        r.vol_open = Some(0);
-        r.slider_held = Some("vol-0".into());
+        r.controls.volume = Some(0);
+        r.controls.slider = Some("vol-0".into());
         let playing = r.panes[0].generation;
         r.on_video(playing, crate::video::Msg::Ended, cx);
-        assert!(r.pane_menu.is_none() && r.vol_open.is_none() && r.slider_held.is_none());
+        assert!(r.pane_menu.is_none() && r.controls.volume.is_none() && r.controls.slider.is_none());
     });
 }
 

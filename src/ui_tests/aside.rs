@@ -206,10 +206,10 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     let id = h.read(|r| r.lib.entries[r.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
         r.save_watch();
-        r.watch_unsaved.clear();
+        r.unsaved.watch.clear();
     });
     h.update(|r, cx| r.set_split(1, cx));
-    assert!(!h.read(|r| r.watch_unsaved.contains_key(&id)));
+    assert!(!h.read(|r| r.unsaved.watch.contains_key(&id)));
 }
 
 /// When the file of a pane that is away goes, the next one is first shown in
@@ -744,7 +744,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
             let noted = r.lib.record_page(0, page, 10, 9, end, 1);
-            crate::app::to_save(&mut r.watch_unsaved, noted);
+            r.unsaved.note(noted);
         });
     };
     let save = |h: &mut Harness| {

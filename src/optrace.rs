@@ -277,13 +277,13 @@ pub fn settled(r: &Rosier) -> bool {
         // Those `busy_reason` names after the thumbnails.
         || r.loupe_busy()
         || r.panes.iter().any(|p| p.sphere_busy || p.sphere_again)
-        || r.strip_edge.0 != 0
+        || r.strip.edge.0 != 0
         || r.recent.as_ref().is_some_and(|row| row.sliding())
     {
         return false;
     }
     if r.screen == Screen::Browse
-        && (r.rows_dirty
+        && (r.packing.dirty
             || (!r.shown.is_empty() && r.thumbs.visible.is_empty())
             || r.thumbs.visible.iter().any(|&i| r.thumbs.needs(i)))
     {

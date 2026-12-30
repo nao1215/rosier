@@ -679,7 +679,7 @@ fn drops_and_side_buttons_work_over_the_filmstrip(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_move(strip, None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.strip_x.is_some()), "over the strip");
+    assert!(h.read(|r| r.strip.x.is_some()), "over the strip");
     let first = h.read(|r| r.panes[0].current());
     let (button, modifiers) = (gpui::MouseButton::Navigate(gpui::NavigationDirection::Forward), Modifiers::none());
     h.cx.simulate_event(gpui::MouseDownEvent {
@@ -696,7 +696,7 @@ fn drops_and_side_buttons_work_over_the_filmstrip(cx: &mut TestAppContext) {
     let strip = over_the_strip(&mut h);
     h.cx.simulate_mouse_move(strip, None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.strip_x.is_some()), "over the strip again");
+    assert!(h.read(|r| r.strip.x.is_some()), "over the strip again");
     let shows = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)) == Some(other.as_path());
     assert!(!h.read(shows));
     let paths = gpui::ExternalPaths(vec![other.clone()].into());
@@ -785,7 +785,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
         r.selected = Some(i);
         cx.notify();
     });
-    let before = h.wait_for(|r| r.ambient.as_ref().map(|a| a.id)).expect("selection backdrop");
+    let before = h.wait_for(|r| r.backdrop.image.as_ref().map(|a| a.id)).expect("selection backdrop");
     let selected = h.read(|r| r.selected);
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
     // The backdrop covers the library under the title bar (drawn by rosier
@@ -794,7 +794,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     let want = crate::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
     assert!(
         h.wait_for(|r| {
-            let image = r.ambient.as_ref()?;
+            let image = r.backdrop.image.as_ref()?;
             let size = image.size(0);
             (image.id != before && (i32::from(size.width) as u32, i32::from(size.height) as u32) == want).then_some(())
         })
@@ -802,13 +802,13 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
         "the library's backdrop must be expanded again after resizing"
     );
     assert_eq!(h.read(|r| r.selected), selected);
-    let stable = h.read(|r| r.ambient.as_ref().unwrap().id);
+    let stable = h.read(|r| r.backdrop.image.as_ref().unwrap().id);
     h.settle();
-    assert_eq!(h.read(|r| r.ambient.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+    assert_eq!(h.read(|r| r.backdrop.image.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
     // Written over in its place, it has the backdrop of what it is now.
     picture(&entry.path, 77, 55, 200);
     h.update(|r, cx| r.rescan(cx));
-    let of_now = |r: &Rosier| r.ambient.as_ref().map(|a| a.id).filter(|&id| id != stable);
+    let of_now = |r: &Rosier| r.backdrop.image.as_ref().map(|a| a.id).filter(|&id| id != stable);
     assert!(h.wait_for(of_now).is_some(), "the backdrop of the picture before");
     assert_eq!(h.read(|r| r.selected), selected);
 }

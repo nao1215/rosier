@@ -319,13 +319,13 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_split(4, cx);
         r.pane_menu = Some((3, PaneMenu::Fit));
-        r.stars_open = Some(3);
-        r.vol_open = Some(3);
+        r.controls.stars = Some(3);
+        r.controls.volume = Some(3);
         r.picking_for = Some(3);
-        r.hover_pane = Some(3);
+        r.controls.pane = Some(3);
         r.set_split(1, cx);
         assert!(
-            [r.pane_menu.map(|m| m.0), r.stars_open, r.vol_open, r.picking_for, r.hover_pane]
+            [r.pane_menu.map(|m| m.0), r.controls.stars, r.controls.volume, r.picking_for, r.controls.pane]
                 .iter()
                 .all(Option::is_none)
         );
@@ -422,11 +422,11 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
         ));
         r.hover_tile(Some(0), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
-        assert!(r.tile_hovered.is_none());
+        assert!(r.pointed.tile.is_none());
     });
     h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
-    assert!(h.read(|r| r.tile_play.is_none()));
+    assert!(h.read(|r| r.pointed.play.is_none()));
 }
 
 #[gpui::test]
@@ -715,15 +715,15 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
         r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
         let left = r.lib.entries[1..].to_vec();
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
-        let anchor = r.resize_anchor.expect("a tile to keep in place");
+        let anchor = r.packing.anchor.expect("a tile to keep in place");
         assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
         // The tile itself gone: the view stays where it was scrolled.
         r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
-        let at = r.resize_anchor.unwrap().0;
+        let at = r.packing.anchor.unwrap().0;
         let mut left = r.lib.entries.to_vec();
         left.remove(at);
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
-        assert!(r.resize_anchor.is_none() && r.scroll_keep.is_some());
+        assert!(r.packing.anchor.is_none() && r.packing.scroll_keep.is_some());
     });
 }
 
@@ -1234,7 +1234,7 @@ fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppC
         // A change arrives during the scan; the scan it queues has not
         // run yet when this one ends.
         r.rescan(cx);
-        assert!(r.rescan_again);
+        assert!(r.index.again);
         r.hold_rescans = true;
     });
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());

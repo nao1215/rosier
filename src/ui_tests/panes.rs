@@ -587,7 +587,7 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.slider_held = Some("seek-1".into());
+        r.controls.slider = Some("seek-1".into());
         r.set_split(1, cx);
         r.seek_pane(1, 0.5);
         r.seek_pane_by(1, 5.0);
@@ -595,5 +595,5 @@ fn a_slider_held_in_a_pane_that_goes_lets_go(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.slider_held.is_none()));
+    assert!(h.read(|r| r.controls.slider.is_none()));
 }

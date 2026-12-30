@@ -7,18 +7,64 @@ use std::time::Instant;
 
 use gpui::{Context, ListOffset, RenderImage, Window, px};
 
-use super::{Rosier, no_backdrop};
+use super::Rosier;
 use crate::library::{Scope, Subfolders};
-use crate::render_images::{clear_image, drop_images, swap_image, to_render_image};
-use crate::{glass, grid, theme, thumb, thumbpool};
+use crate::render_images::{drop_images, to_render_image};
+use crate::{grid, theme, thumb, thumbpool};
+
+/// When the grid's rows are packed again, and what stays in place then.
+pub(crate) struct Packing {
+    /// The rows must be rebuilt (filters, entries or columns changed).
+    pub(crate) dirty: bool,
+    /// What the rows were built for, which is columns, width and whether justified.
+    of: (usize, u32, bool),
+    /// Shapes came in since the justified rows were packed.
+    reflow: bool,
+    /// When the justified rows were last packed again for shapes.
+    pub(super) last: Option<Instant>,
+    /// Whether a packing is already waiting for its turn.
+    pub(super) waiting: bool,
+    /// The tile the last reflow kept in place.
+    flow_anchor: Option<(usize, f32, f32)>,
+    /// The entry a tile resize keeps under the pointer, as (entry, where in the
+    /// tile the pointer was as a fraction of its height, pointer y in the
+    /// list).
+    pub(crate) anchor: Option<(usize, f32, f32)>,
+    /// Where the grid was scrolled, in pixels, for a rebuild that has no
+    /// tile to keep in place (the one at the top went).
+    pub(crate) scroll_keep: Option<f32>,
+}
+
+impl Default for Packing {
+    fn default() -> Self {
+        Self {
+            dirty: true,
+            of: (0, 0, false),
+            reflow: false,
+            last: None,
+            waiting: false,
+            flow_anchor: None,
+            anchor: None,
+            scroll_keep: None,
+        }
+    }
+}
+
+impl Packing {
+    /// Has the justified rows packed again for the shapes that came in.
+    pub(super) fn pack_again(&mut self) {
+        self.dirty = true;
+        self.reflow = true;
+    }
+}
 
 impl Rosier {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
     pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
-        self.resize_anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+        self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0);
         self.justified = !self.justified;
-        self.rows_dirty = true;
+        self.packing.dirty = true;
         self.read_shapes(cx);
         cx.notify();
     }
@@ -71,8 +117,8 @@ impl Rosier {
         }
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
-        self.resize_anchor = self.resize_anchor.map(|(i, x, y)| (self.stacks.tile_of(i), x, y));
-        self.rows_dirty = true;
+        self.packing.anchor = self.packing.anchor.map(|(i, x, y)| (self.stacks.tile_of(i), x, y));
+        self.packing.dirty = true;
         // The list going to its place is no scrolling.
         self.month_shown.0 = None;
     }
@@ -109,22 +155,22 @@ impl Rosier {
                 self.selected_first = false;
                 // The keys go to the tiles, also when the box was clicked
                 // while the sidebar had them.
-                self.side_cursor = None;
+                self.sidebar.cursor = None;
             }
             SearchEvent::Leave => {
-                self.side_cursor = None;
+                self.sidebar.cursor = None;
                 self.keeping.close();
             }
             SearchEvent::Step(down) => self.step_searches(*down, cx),
             SearchEvent::Keep => self.keeping.next = Some(super::saved::Next::Keep),
-            SearchEvent::Enter => self.side_cursor = None,
+            SearchEvent::Enter => self.sidebar.cursor = None,
         }
         cx.notify();
     }
 
     /// Gives the keys to the search box (Ctrl+F, or Command+F on macOS).
     pub(crate) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.side_cursor = None;
+        self.sidebar.cursor = None;
         self.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
@@ -136,8 +182,8 @@ impl Rosier {
             self.reveal_folder(dir);
         }
         // A row clicked while the sidebar has the keys takes the cursor.
-        if self.side_cursor.is_some() {
-            self.side_cursor = Some(scope.clone());
+        if self.sidebar.cursor.is_some() {
+            self.sidebar.cursor = Some(scope.clone());
             self.settle_side_cursor();
         }
         if self.scope != scope {
@@ -174,12 +220,7 @@ impl Rosier {
     /// listed.
     pub(super) fn reveal_folder(&mut self, dir: &Path) {
         let Some(si) = crate::db::source_of(&self.lib.sources, dir) else { return };
-        let src = &self.lib.sources[si];
-        if dir != src.path {
-            self.closed_sources.remove(&src.path);
-        }
-        let above = dir.ancestors().skip(1).take_while(|d| *d != src.path);
-        self.open_folders.extend(above.map(Path::to_path_buf));
+        self.sidebar.reveal(dir, &self.lib.sources[si].path);
     }
 
     /// Rebuilds grid rows when filters, entries or the column count changed.
@@ -188,7 +229,7 @@ impl Rosier {
         // column count.
         let key = (self.cols, if self.justified { self.grid_w.round() as u32 } else { 0 }, self.justified);
         let h = self.cell_w.max(1.0);
-        if !self.rows_dirty && self.rows_key == key {
+        if !self.packing.dirty && self.packing.of == key {
             // The same columns at a new width: the tiles are wider, and
             // where each lies (for the pointer) follows without packing the
             // rows again or moving the list.
@@ -199,24 +240,24 @@ impl Rosier {
         }
         // Justified rows packed again for shapes read or a new width keep
         // the tile at the screen's top left where it was.
-        let reflow = self.justified && self.rows_key.2 && (self.reflow || self.rows_key.1 != key.1);
-        self.reflow = false;
+        let reflow = self.justified && self.packing.of.2 && (self.packing.reflow || self.packing.of.1 != key.1);
+        self.packing.reflow = false;
         if reflow {
-            self.last_reflow = Some(Instant::now());
+            self.packing.last = Some(Instant::now());
         }
-        if reflow && self.resize_anchor.is_none() && self.scroll_keep.is_none() && !self.rows.rows.is_empty() {
+        if reflow && self.packing.anchor.is_none() && self.packing.scroll_keep.is_none() && !self.rows.rows.is_empty() {
             // The same tile across a run of reflows while the screen stays
             // on its row: the one now at the top left may be an earlier one
             // that the last packing moved up, and anchoring it would walk
             // the screen back a row at a time.
             let now = self.anchor_at(theme::GRID_PAD, 0.0);
-            let kept = self.flow_anchor.filter(|a| {
+            let kept = self.packing.flow_anchor.filter(|a| {
                 now.is_some_and(|n| self.rows.row_of(n.0).is_some() && self.rows.row_of(n.0) == self.rows.row_of(a.0))
             });
             // That tile, at where the screen is on its row now: the user may
             // have scrolled a little since the last reflow.
-            self.resize_anchor = kept.zip(now).map(|(k, n)| (k.0, n.1, n.2)).or(now);
-            self.flow_anchor = self.resize_anchor;
+            self.packing.anchor = kept.zip(now).map(|(k, n)| (k.0, n.1, n.2)).or(now);
+            self.packing.flow_anchor = self.packing.anchor;
         }
         self.rows = if self.justified {
             let lib = &self.lib;
@@ -224,8 +265,8 @@ impl Rosier {
         } else {
             grid::build(self.lib.entries.len(), &self.shown, self.cols, h)
         };
-        self.rows_key = key;
-        self.rows_dirty = false;
+        self.packing.of = key;
+        self.packing.dirty = false;
         self.list.reset(self.rows.rows.len());
         match self.selected {
             Some(i) if self.rows.contains(i) => self.reveal(i),
@@ -234,8 +275,8 @@ impl Rosier {
                 self.selected_first = true;
             }
         }
-        let keep = self.scroll_keep.take();
-        if let Some((entry, frac, py)) = self.resize_anchor.take()
+        let keep = self.packing.scroll_keep.take();
+        if let Some((entry, frac, py)) = self.packing.anchor.take()
             && let Some(row) = self.rows.row_of(entry)
         {
             let (item_ix, offset) = grid::row_offset(row as f32 * h + frac * h - py, h);
@@ -265,16 +306,16 @@ impl Rosier {
     /// Grows or shrinks the tiles by the factor `step`, keeping the tile at (x,
     /// y) under the pointer (Ctrl + wheel over the grid).
     pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
-        self.resize_anchor = self.anchor_at(x, y);
+        self.packing.anchor = self.anchor_at(x, y);
         self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
-        self.rows_dirty = true;
+        self.packing.dirty = true;
     }
 
     /// Keeps the tile at the grid's top left in place when the rows are next
     /// built again.
     pub(crate) fn anchor_top_left(&mut self) {
-        if self.resize_anchor.is_none() {
-            self.resize_anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+        if self.packing.anchor.is_none() {
+            self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0);
         }
     }
 
@@ -298,63 +339,6 @@ impl Rosier {
     /// with another scale factor) and drops the ones made at the old size.
     pub(crate) fn set_thumb_side(&mut self, side: u32, cx: &mut Context<Self>) {
         drop_images(self.thumbs.set_side(side), cx);
-    }
-
-    /// Whether the backdrop is of the file at `i` as it is now, made or being made.
-    pub(super) fn has_ambient_of(&self, i: usize) -> bool {
-        let of = self.ambient_for.zip(self.lib.entries.get(i));
-        of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
-    }
-
-    /// Refreshes the ambient backdrop when the selection moves.
-    pub(crate) fn update_ambient(&mut self, size: (u32, u32), cx: &mut Context<Self>) {
-        if self.ambient_size != size {
-            self.ambient_size = size;
-            self.ambient_for = None;
-        }
-        let Some(i) = self.selected else { return };
-        if self.has_ambient_of(i) || self.ambient_loading || no_backdrop() {
-            return;
-        }
-        let Some(entry) = self.lib.entries.get(i).cloned() else { return };
-        self.ambient_for = Some((entry.id, entry.version()));
-        self.ambient_loading = true;
-        self.ambient_missing = false;
-        let side = self.thumbs.side();
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move {
-                    // The justified grid makes only whole-picture thumbnails.
-                    thumb::cached(&entry, thumb::SQUARE_PX)
-                        .or_else(|| thumb::cached(&entry, side))
-                        .map(|b| glass::ambient(&b, size))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.ambient_loading = false;
-                // The selection moved on meanwhile, or its file was written over: make
-                // the one for it.
-                if !this.selected.is_some_and(|i| this.has_ambient_of(i)) || this.ambient_size != size {
-                    this.ambient_for = None;
-                    cx.notify();
-                    return;
-                }
-                match res.and_then(to_render_image) {
-                    Some(image) => swap_image(&mut this.ambient, image, cx),
-                    // Made from the tile's cached thumbnail: none yet (a new
-                    // library). It is tried again when the tile's thumbnail
-                    // arrives; meanwhile no backdrop rather than the last
-                    // selection's.
-                    None => {
-                        this.ambient_missing = true;
-                        clear_image(this.ambient.take(), cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Hands this frame's wanted tiles to the workers, replacing older work.
@@ -485,12 +469,7 @@ impl Rosier {
         {
             self.reflow_soon(cx);
         }
-        // The selected tile's thumbnail is cached now: its backdrop can be made.
-        // One that is looked for now may have been missed, and is looked for again.
-        if (self.ambient_missing || self.ambient_loading) && self.has_ambient_of(d.i) {
-            self.ambient_missing = false;
-            self.ambient_for = None;
-        }
+        self.backdrop_may_be_made(d.i);
         (used, old)
     }
 

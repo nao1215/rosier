@@ -329,9 +329,9 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     });
     waits_for(&mut h, "open", |r| r.pip.is_some());
     h.update(|r, cx| {
-        r.interval_held = Some((0, 1, std::time::Instant::now()));
+        r.controls.interval = Some((0, 1, std::time::Instant::now()));
         r.lock(cx);
-        assert_eq!(r.interval_held, None, "nothing goes on while a button is held");
+        assert_eq!(r.controls.interval, None, "nothing goes on while a button is held");
     });
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.pip.is_none()));
@@ -489,7 +489,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     // So is the filmstrip under it. The library's own stay blurred, and are
     // there at once on the way back.
     h.update(|r, cx| {
-        r.controls_shown = true;
+        r.controls.shown = true;
         cx.notify();
     });
     let strip = h.wait_for(|r| r.strip_thumbs.get(i).cloned()).expect("in the filmstrip");

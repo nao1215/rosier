@@ -186,7 +186,7 @@ impl Rosier {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
     pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.stars_open == Some(ix);
+        let open = self.controls.stars == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()
             .flex_none()
@@ -199,9 +199,9 @@ impl Rosier {
             // Opens under the pointer; moving on to anything else over the
             // pane closes it (see pointer_moved).
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if *hovered && this.stars_open != Some(ix) {
-                    this.stars_open = Some(ix);
-                    this.star_hover = None;
+                if *hovered && this.controls.stars != Some(ix) {
+                    this.controls.stars = Some(ix);
+                    this.controls.star = None;
                     cx.notify();
                 }
             }));
@@ -223,7 +223,7 @@ impl Rosier {
         // Open: the bar grows to both sides to hold all five (it is centred),
         // which leaves the pointer over the middle one. Lit up to the star
         // under the pointer: what a click would give.
-        let upto = self.star_hover.unwrap_or(stars);
+        let upto = self.controls.star.unwrap_or(stars);
         let five = div().flex().flex_row().items_center().overflow_hidden().children((1..=5u8).map(|n| {
             let lit = n <= upto;
             crate::ui::round_button(SharedString::from(format!("star-{ix}-{n}")), 22.0)
@@ -235,9 +235,9 @@ impl Rosier {
                 .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if *hovered {
-                        this.star_hover = Some(n);
-                    } else if this.star_hover == Some(n) {
-                        this.star_hover = None;
+                        this.controls.star = Some(n);
+                    } else if this.controls.star == Some(n) {
+                        this.controls.star = None;
                     }
                     cx.notify();
                 }))
@@ -366,13 +366,13 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
-                    this.bar_hover = Some(ix);
+                    this.controls.on_bar = Some(ix);
                     // The bar can come up under a resting pointer, which then
                     // leaves the pane with no move over the bar to say where
                     // it is (gpui 0.3).
-                    this.hover_pane = Some(ix);
-                } else if this.bar_hover == Some(ix) {
-                    this.bar_hover = None;
+                    this.controls.pane = Some(ix);
+                } else if this.controls.on_bar == Some(ix) {
+                    this.controls.on_bar = None;
                 }
                 cx.notify();
             }))
@@ -525,7 +525,7 @@ impl Rosier {
             step_btn(format!("{name}-{ix}").into(), ic, "help.interval")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // A press that repeated has stepped enough.
-                    if !this.interval_repeated
+                    if !this.controls.interval_repeated
                         && let Some(p) = this.panes.get_mut(ix)
                     {
                         p.step_interval(dir);
@@ -534,8 +534,8 @@ impl Rosier {
                 }))
                 // Held down: keeps stepping (see hold_interval).
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| this.hold_interval(ix, dir, cx)))
-                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.interval_held = None))
+                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.controls.interval = None))
+                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.controls.interval = None))
         };
         crate::ui::control_group()
             .child(step("slower", Icon::Minus, -1))
@@ -650,8 +650,8 @@ impl Rosier {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 // Not under an open menu of the bar, which would cover it.
                 let menu = this.pane_menu.is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
-                if *hovered && !menu && this.vol_open != Some(ix) {
-                    this.vol_open = Some(ix);
+                if *hovered && !menu && this.controls.volume != Some(ix) {
+                    this.controls.volume = Some(ix);
                     cx.notify();
                 }
             }))
@@ -664,11 +664,11 @@ impl Rosier {
                     false,
                     // The volume above it says what it is; the tip
                     // would cover the seek bar under it.
-                    (self.vol_open != Some(ix)).then_some("help.mute"),
+                    (self.controls.volume != Some(ix)).then_some("help.mute"),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_mute(ix, cx))),
             )
-            .children((self.vol_open == Some(ix)).then(|| self.volume_column(ix, cx)))
+            .children((self.controls.volume == Some(ix)).then(|| self.volume_column(ix, cx)))
             .into_any_element()
     }
 
@@ -734,7 +734,7 @@ impl Rosier {
                 _ => None,
             })
             .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if this.slider_held.as_ref().is_some_and(|h| h.starts_with("ab-")) {
+                if this.controls.slider.as_ref().is_some_and(|h| h.starts_with("ab-")) {
                     return;
                 }
                 this.hover_seek(ix, Some(at(ev.position.x)), cx);
@@ -860,7 +860,7 @@ impl Rosier {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.slider_held = Some(held.clone());
+                        this.controls.slider = Some(held.clone());
                         cx.stop_propagation();
                         cx.notify();
                     }),
@@ -877,7 +877,7 @@ impl Rosier {
                     // Held: followed over the whole window, as a slider is.
                     move |_, _, window, _| {
                         let held = move |this: &Rosier| {
-                            this.slider_held.as_ref().is_some_and(|h| *h == id(false) || *h == id(true))
+                            this.controls.slider.as_ref().is_some_and(|h| *h == id(false) || *h == id(true))
                         };
                         let b2 = bounds.clone();
                         follow_drag(
@@ -891,7 +891,7 @@ impl Rosier {
                                     f32::from(bb.origin.x),
                                     f32::from(bb.size.width),
                                 ));
-                                let end = this.slider_held.as_ref() == Some(&id(true));
+                                let end = this.controls.slider.as_ref() == Some(&id(true));
                                 this.drag_ab(ix, end, f, cx);
                             },
                             move |this, cx| this.ab_dropped(ix, cx),
@@ -1091,7 +1091,7 @@ impl Rosier {
                         follow_drag(
                             window,
                             view.clone(),
-                            move |this| this.slider_held.as_ref() == Some(&held_id),
+                            move |this| this.controls.slider.as_ref() == Some(&held_id),
                             move |this, at, _| on_set(this, frac(&bounds, at)),
                             |_, _| {},
                         );
@@ -1107,8 +1107,8 @@ impl Rosier {
                 MouseButton::Left,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     set_down(this, frac(&b2, ev.position));
-                    this.slider_held = Some(down_id.clone());
-                    this.slider_at = Some(ev.position);
+                    this.controls.slider = Some(down_id.clone());
+                    this.controls.slider_at = Some(ev.position);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -1263,7 +1263,7 @@ pub(crate) fn follow_drag(
                 return;
             }
             if ev.pressed_button == Some(MouseButton::Left) {
-                this.slider_at = Some(ev.position);
+                this.controls.slider_at = Some(ev.position);
                 moved(this, ev.position, cx);
             } else {
                 this.let_go_of_slider();
@@ -1278,7 +1278,7 @@ pub(crate) fn follow_drag(
             let _ = view.update(cx, |this, cx| {
                 if held(this) {
                     // The last move may not have been told.
-                    if this.slider_at.take().is_some_and(|at| at != ev.position) {
+                    if this.controls.slider_at.take().is_some_and(|at| at != ev.position) {
                         on_move(this, ev.position, cx);
                     }
                     this.let_go_of_slider();

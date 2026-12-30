@@ -75,7 +75,7 @@ fn books_take_turns_and_no_more_than_two_flip_at_once(cx: &mut TestAppContext) {
         }));
     }
     assert_eq!(seen.len(), 6, "every book had a turn, and no picture: {seen:?}");
-    assert!(h.read(|r| r.tile_play.is_none()), "none is the pointer's");
+    assert!(h.read(|r| r.pointed.play.is_none()), "none is the pointer's");
 }
 
 /// The blue of the pixel in the middle of `image`, which tells the pages apart.
@@ -233,7 +233,7 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     ticks(&mut h, TURN * 2);
     assert_eq!(h.read(moving), good);
     h.update(|r, cx| r.hover_tile(Some(one), (96, 96), cx));
-    assert_eq!(h.read(|r| r.tile_hovered), None);
+    assert_eq!(h.read(|r| r.pointed.tile), None);
 }
 
 /// A rescan that moves the files along leaves the tiles moving.
@@ -262,7 +262,7 @@ fn no_tile_moves_by_itself_unless_set_to(cx: &mut TestAppContext) {
         assert_eq!(h.read(moving), [0; 0]);
         h.update(|r, cx| r.hover_tile(Some(0), (96, 96), cx));
         ticks(&mut h, 5);
-        assert_eq!(h.read(|r| r.tile_play.is_some()), motion == TileMotion::Pointed);
+        assert_eq!(h.read(|r| r.pointed.play.is_some()), motion == TileMotion::Pointed);
         h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
     }
 }
@@ -380,7 +380,7 @@ fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
         }
         ticks_until(&mut h, "it plays", |r| r.tile_frame(i).is_some());
         let tracks = h.read(|r| {
-            let play = r.tile_play.iter().chain(&r.moving_tiles.plays).next().unwrap();
+            let play = r.pointed.play.iter().chain(&r.moving_tiles.plays).next().unwrap();
             play.video.as_ref().unwrap().tracks()
         });
         let sound: Vec<_> = tracks.iter().filter(|t| t.kind == TrackKind::Audio).map(|t| t.selected).collect();

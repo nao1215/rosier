@@ -103,7 +103,7 @@ fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
         r.toggle_side_focus();
         cx.notify();
     });
-    assert_eq!(h.read(|r| r.side_cursor.clone()), None);
+    assert_eq!(h.read(|r| r.sidebar.cursor.clone()), None);
 }
 
 /// Twenty small moves of a touchpad zoom as far as one of twenty times the length, on a
@@ -166,7 +166,7 @@ fn the_interval_stands_still_once_the_viewer_is_left(cx: &mut TestAppContext) {
     h.keys("escape");
     h.cx.executor().advance_clock(Duration::from_secs(2));
     h.settle();
-    assert_eq!(h.read(|r| (r.panes[0].interval, r.interval_held)), (was, None));
+    assert_eq!(h.read(|r| (r.panes[0].interval, r.controls.interval)), (was, None));
 }
 
 /// A seek bar held does not go on to the next video.
@@ -175,9 +175,9 @@ fn a_held_seek_bar_is_let_go_by_a_step(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    h.update(|r, _| r.slider_held = Some("seek-0".into()));
+    h.update(|r, _| r.controls.slider = Some("seek-0".into()));
     h.keys("right");
-    assert_eq!(h.read(|r| r.slider_held.clone()), None);
+    assert_eq!(h.read(|r| r.controls.slider.clone()), None);
 }
 
 /// A slider goes to where the pointer let go, though no move there was told.
@@ -191,7 +191,7 @@ fn a_slider_ends_where_it_was_let_go(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_up(at(1.0), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.tile_size, r.slider_held.clone())), (crate::theme::TILE_MAX, None));
+    assert_eq!(h.read(|r| (r.tile_size, r.controls.slider.clone())), (crate::theme::TILE_MAX, None));
 }
 
 /// Space in picture in picture starts nothing in an empty pane.
@@ -234,7 +234,7 @@ fn a_docked_board_leaves_room_for_the_tiles(cx: &mut TestAppContext) {
         let board = h.read(|r| w - r.boards.dock_shown);
         assert!(tile.size.width > px(60.0) && tile.right() <= px(board), "{w}: {tile:?}");
     }
-    assert!(h.read(|r| r.sidebar_visible));
+    assert!(h.read(|r| r.sidebar.visible));
 }
 
 /// The only comic of a folder, of one page, keeps its zoom when there is nowhere to go.

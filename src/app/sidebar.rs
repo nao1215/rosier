@@ -5,13 +5,15 @@
 //! opens a folder or goes into it, and Left closes it or goes up to the folder
 //! above. Enter shows the folder and C opens its colors.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
 use super::Rosier;
 use crate::assets::Icon;
 use crate::library::{Scope, SideFolder};
+use crate::theme;
 
 /// A row of the sidebar the keys can move to.
 #[derive(Debug, PartialEq)]
@@ -23,6 +25,81 @@ pub(crate) struct SideRow {
     /// open.
     pub has_subfolders: bool,
     pub open: bool,
+}
+
+/// How wide the sidebar is, what is open in it and where its cursor is.
+pub(crate) struct Sidebar {
+    /// Whether the user has it shown (Ctrl+B).
+    pub(crate) visible: bool,
+    /// The board beside the library leaves no room for it (see `sidebar_drawn`).
+    pub(crate) gives_way: bool,
+    pub(crate) width: f32,
+    /// The width drawn in the window's current size (`theme::sidebar_fit`).
+    pub(crate) shown_width: f32,
+    /// Where the pointer went down on its edge and the width then, while the
+    /// edge is dragged.
+    pub(crate) drag: Option<(f32, f32)>,
+    /// The width the pointer asks for while the edge is dragged, before the
+    /// limits. Let go under `SIDEBAR_CLOSE`, the sidebar closes.
+    pub(crate) pull: f32,
+    /// Its scroll position, kept while the viewer is open. The sidebar is not
+    /// drawn there and would start again at the top.
+    pub(crate) scroll: gpui::ScrollHandle,
+    /// The row the cursor is on while the sidebar has the keys (Tab).
+    pub(crate) cursor: Option<Scope>,
+    /// Set when the keys moved the cursor, so that it scrolls into view.
+    pub(crate) cursor_moved: bool,
+    /// Folders whose subfolders are listed under them.
+    pub(crate) open: HashSet<PathBuf>,
+    /// Library folders whose folders are not listed under them. They are
+    /// open until closed, unlike the folders in them.
+    closed: HashSet<PathBuf>,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            gives_way: false,
+            width: theme::SIDEBAR_W,
+            shown_width: theme::SIDEBAR_W,
+            drag: None,
+            pull: theme::SIDEBAR_W,
+            scroll: gpui::ScrollHandle::new(),
+            cursor: None,
+            cursor_moved: false,
+            open: HashSet::new(),
+            closed: HashSet::new(),
+        }
+    }
+}
+
+impl Sidebar {
+    /// Whether the folders in the library folder `dir` are listed under it.
+    pub(crate) fn source_open(&self, dir: &Path) -> bool {
+        !self.closed.contains(dir)
+    }
+
+    /// Lists the folders between `dir` and the library folder `source` it is in, so that
+    /// `dir` is listed.
+    pub(super) fn reveal(&mut self, dir: &Path, source: &Path) {
+        if dir != source {
+            self.closed.remove(source);
+        }
+        let above = dir.ancestors().skip(1).take_while(|d| *d != source);
+        self.open.extend(above.map(Path::to_path_buf));
+    }
+
+    /// Lists the folders in `dir` under it, or stops listing them.
+    fn set_open(&mut self, dir: &Path, is_source: bool, open: bool) {
+        // A library folder is in its set while closed, and another while open.
+        let (set, holds) = if is_source { (&mut self.closed, !open) } else { (&mut self.open, open) };
+        if holds {
+            set.insert(dir.to_path_buf());
+        } else {
+            set.remove(dir);
+        }
+    }
 }
 
 impl Rosier {
@@ -80,13 +157,13 @@ impl Rosier {
                 scope: Scope::Folder(src.path.clone()),
                 depth: 0,
                 has_subfolders: self.source_has_folders(si),
-                open: !self.closed_sources.contains(&src.path),
+                open: self.sidebar.source_open(&src.path),
             });
             rows.extend(folders.into_iter().map(|(_, f)| SideRow {
                 scope: Scope::Folder(f.path.clone()),
                 depth: f.depth,
                 has_subfolders: f.has_subfolders,
-                open: self.open_folders.contains(&f.path),
+                open: self.sidebar.open.contains(&f.path),
             }));
         }
         let tags = self.tagging.counts.iter().map(|(name, _)| Scope::Tag(name.clone()));
@@ -100,7 +177,7 @@ impl Rosier {
     /// among its folders. It lists none while the folder is closed.
     pub(crate) fn tree_rows(&self, si: usize) -> Vec<(usize, &SideFolder)> {
         match self.lib.sources.get(si) {
-            Some(src) if !self.closed_sources.contains(&src.path) => self.lib.listed_folders(si, &self.open_folders),
+            Some(src) if self.sidebar.source_open(&src.path) => self.lib.listed_folders(si, &self.sidebar.open),
             _ => Vec::new(),
         }
     }
@@ -123,9 +200,9 @@ impl Rosier {
     /// Whether the folders in the sidebar folder `dir` are listed under it.
     fn folder_open(&self, dir: &Path) -> bool {
         if self.lib.sources.iter().any(|s| s.path == dir) {
-            !self.closed_sources.contains(dir)
+            self.sidebar.source_open(dir)
         } else {
-            self.open_folders.contains(dir)
+            self.sidebar.open.contains(dir)
         }
     }
 
@@ -134,26 +211,13 @@ impl Rosier {
     /// it, which is no longer listed.
     fn set_folder_open(&mut self, dir: &Path, open: bool) {
         let source = self.lib.sources.iter().any(|s| s.path == dir);
-        match (source, open) {
-            (true, true) => {
-                self.closed_sources.remove(dir);
-            }
-            (true, false) => {
-                self.closed_sources.insert(dir.to_path_buf());
-            }
-            (false, true) => {
-                self.open_folders.insert(dir.to_path_buf());
-            }
-            (false, false) => {
-                self.open_folders.remove(dir);
-            }
-        }
+        self.sidebar.set_open(dir, source, open);
         if !open
-            && let Some(Scope::Folder(at)) = &self.side_cursor
+            && let Some(Scope::Folder(at)) = &self.sidebar.cursor
             && at != dir
             && at.starts_with(dir)
         {
-            self.side_cursor = Some(Scope::Folder(dir.to_path_buf()));
+            self.sidebar.cursor = Some(Scope::Folder(dir.to_path_buf()));
         }
     }
 
@@ -165,24 +229,24 @@ impl Rosier {
     /// Tab in the library gives the keys to the sidebar, starting on the
     /// list or folder shown, or back to the tiles.
     pub(crate) fn toggle_side_focus(&mut self) {
-        self.side_cursor = match self.side_cursor {
+        self.sidebar.cursor = match self.sidebar.cursor {
             Some(_) => None,
             None if self.sidebar_drawn() => Some(self.scope.clone()),
             None => None,
         };
         self.settle_side_cursor();
-        self.side_cursor_moved = true;
+        self.sidebar.cursor_moved = true;
     }
 
     /// Puts the cursor on the row that shows its folder. A folder sharing a
     /// row with its subfolder (opened from the status bar) or inside a
     /// closed one has no row of its own.
     pub(crate) fn settle_side_cursor(&mut self) {
-        if self.side_cursor.is_some() {
+        if self.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {
                 let at = self.side_cursor_at(&rows);
-                self.side_cursor = Some(rows[at].scope.clone());
+                self.sidebar.cursor = Some(rows[at].scope.clone());
             }
         }
     }
@@ -225,15 +289,15 @@ impl Rosier {
             }
             "c" => {
                 let Scope::Folder(dir) = &row.scope else { return false };
-                self.side_cursor = Some(row.scope.clone());
+                self.sidebar.cursor = Some(row.scope.clone());
                 self.open_color_menu(dir.clone(), cx);
-                self.side_cursor_moved = true;
+                self.sidebar.cursor_moved = true;
                 return true;
             }
             _ => return false,
         };
-        self.side_cursor = Some(rows[to].scope.clone());
-        self.side_cursor_moved = true;
+        self.sidebar.cursor = Some(rows[to].scope.clone());
+        self.sidebar.cursor_moved = true;
         true
     }
 
@@ -243,7 +307,7 @@ impl Rosier {
     /// longer listed (one above it was closed) it is the nearest folder above
     /// it that is.
     fn side_cursor_at(&self, rows: &[SideRow]) -> usize {
-        let Some(cursor) = &self.side_cursor else { return 0 };
+        let Some(cursor) = &self.sidebar.cursor else { return 0 };
         if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
             return k;
         }
