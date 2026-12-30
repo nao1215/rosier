@@ -5,8 +5,8 @@ use crate::entries::EntryIx;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
 
 use crate::app::Rosier;
-use crate::app::tags::{TagMenu, TagsOf, Writes};
 use crate::assets::Icon;
+use crate::browser::tags::{TagMenu, TagsOf, Writes};
 use crate::i18n::{t, thousands, tn};
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon, identified};
@@ -23,7 +23,7 @@ impl Rosier {
     /// What is done to the tiles chosen, for the bar under the library, `w` wide. None with no
     /// tile chosen.
     pub(crate) fn chosen_row(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let chosen = self.tiles_to_mark();
+        let chosen = self.browser.tiles_to_mark(&self.lib);
         if self.browser.picks.files.is_empty() || chosen.is_empty() {
             return None;
         }
@@ -113,7 +113,7 @@ impl Rosier {
                     hidden,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let tiles = this.tiles_to_mark();
+                    let tiles = this.browser.tiles_to_mark(&this.lib);
                     this.set_tiles_hidden(&tiles, hide, cx);
                 })),
             );
@@ -142,7 +142,7 @@ impl Rosier {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.browser.tagging.leave_stars();
                     let stars = if same == n { 0 } else { n };
-                    let tiles = this.tiles_to_mark();
+                    let tiles = this.browser.tiles_to_mark(&this.lib);
                     this.set_ratings(&tiles, stars, cx);
                 }))
         }))
@@ -289,7 +289,7 @@ impl Rosier {
             // Not while its × asks, which takes the place of the number.
             let count = if name.is_some() && self.browser.tagging.sure == *name { None } else { Some(*count) };
             let group = name.is_some().then_some(SIDE_TAG);
-            let row = crate::ui_sidebar::list_row(id, Icon::Tag, label, count, self.browser.scope == scope, group);
+            let row = super::sidebar::list_row(id, Icon::Tag, label, count, self.browser.scope == scope, group);
             let row = row.on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope.clone(), cx)));
             let row = match name {
                 Some(name) => {

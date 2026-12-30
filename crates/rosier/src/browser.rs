@@ -1,78 +1,95 @@
 //! What the library screen lists, and what is chosen in it.
 
+mod asked;
+mod folder_colors;
+mod picks;
+#[cfg(test)]
+mod probe;
+pub(crate) mod saved;
+mod sidebar;
+pub(crate) mod tags;
+pub(crate) mod tile_play;
+mod tiles;
+mod ui;
+
+pub(crate) use folder_colors::Colors;
+pub(crate) use tags::TagsOf;
+#[cfg(test)]
+pub(crate) use tiles::Packing;
+pub(crate) use ui::{Filter, tile_badge};
+
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{Entity, ListAlignment, ListState, RenderImage, px};
 
-use super::playing::ListShown;
-use super::{folder_colors, hide, picks, saved, sidebar, tags, tile_play, tiles};
 use crate::entries::EntryIx;
-use crate::library::{KindFilter, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
+use crate::library::{Dir, KindFilter, Mark, Marked, Orientation, Replaced, Scope, SortBy, Subfolders};
 use crate::query::Query;
 use crate::session::Session;
 use crate::{grid, theme};
 
+/// See `Browser::list_shown`.
+type ListShown = (Scope, Subfolders, KindFilter, Orientation, SortBy, Option<Dir>, Query);
+
 pub(crate) struct Browser {
-    pub(crate) scope: Scope,
-    pub(crate) kind: KindFilter,
-    pub(crate) orientation: Orientation,
+    scope: Scope,
+    kind: KindFilter,
+    orientation: Orientation,
     /// The counts of the sidebar while an orientation is chosen.
-    pub(crate) narrowed: Option<crate::library::Narrowed>,
+    narrowed: Option<crate::library::Narrowed>,
     /// The counts in `narrowed` are from before a file was marked.
-    pub(crate) narrowed_stale: bool,
+    narrowed_stale: bool,
     /// The pointer is on the filter buttons.
-    pub(crate) over_filters: bool,
-    pub(crate) sort: SortBy,
+    over_filters: bool,
+    sort: SortBy,
     /// Which way `sort` runs; None for the list's own order.
-    pub(crate) sort_dir: Option<crate::library::Dir>,
+    sort_dir: Option<crate::library::Dir>,
     /// Target tile width in logical pixels (status bar slider).
-    pub(crate) tile_size: f32,
+    tile_size: f32,
     /// Entry indices the grid shows, in display order.
-    pub(crate) shown: Vec<EntryIx>,
+    shown: Vec<EntryIx>,
     /// The tiles that stand for several files.
-    pub(crate) stacks: crate::stacks::Stacks,
-    pub(crate) rows: grid::Layout,
+    stacks: crate::stacks::Stacks,
+    rows: grid::Layout,
     /// Pictures kept in shape and packed into rows (the status bar's
     /// layout button) instead of square tiles.
-    pub(crate) justified: bool,
+    justified: bool,
     /// Whether the folder shown includes its subfolders' files (the status
     /// bar's subfolder button). Each folder opens with them included.
-    pub(crate) subfolders: Subfolders,
+    subfolders: Subfolders,
     /// Width the grid's rows fill, tiles and the gap after each, in px.
-    pub(crate) grid_w: f32,
-    pub(crate) list: ListState,
-    pub(crate) selected: Option<EntryIx>,
+    grid_w: f32,
+    list: ListState,
+    selected: Option<EntryIx>,
     /// Nobody chose the tile selected. It is the first of the list, or took the place of one
     /// that left it.
-    pub(crate) selected_first: bool,
-    pub(crate) cols: usize,
-    pub(crate) cell_w: f32,
-    pub(crate) grid_h: f32,
+    selected_first: bool,
+    cols: usize,
+    cell_w: f32,
+    grid_h: f32,
     /// Which way the grid moves, for the thumbnails made ahead.
-    pub(crate) grid_motion: grid::Motion,
+    grid_motion: grid::Motion,
     /// Where the grid was when it was last drawn, and when it came there by
     /// scrolling, for the month beside the scrollbar.
-    pub(crate) month_shown: (Option<f32>, Option<Instant>),
+    month_shown: (Option<f32>, Option<Instant>),
     /// The selected tile is to be in view once the grid is drawn.
-    pub(crate) reveal_again: bool,
-    pub(crate) packing: tiles::Packing,
-    pub(crate) picks: picks::Picks,
-    pub(crate) query: crate::query::Query,
+    reveal_again: bool,
+    packing: tiles::Packing,
+    picks: picks::Picks,
+    query: crate::query::Query,
     /// The search box over the sidebar, and what it narrows the grid to.
-    pub(crate) search: Entity<crate::search::SearchInput>,
-    pub(crate) sidebar: sidebar::Sidebar,
-    pub(crate) colors: folder_colors::Colors,
-    pub(crate) tagging: tags::Tagging,
-    pub(crate) keeping: saved::Keeping,
+    search: Entity<crate::search::SearchInput>,
+    sidebar: sidebar::Sidebar,
+    colors: folder_colors::Colors,
+    tagging: tags::Tagging,
+    keeping: saved::Keeping,
     /// The tile the player was left at, and the list it is in. Opened again from
     /// there, the panes go on as they were.
-    pub(crate) left_at: Option<(i64, ListShown)>,
-    /// The file hidden last from the viewer, while it can be brought back.
-    pub(crate) just_hidden: Option<hide::JustHidden>,
-    pub(crate) pointed: tile_play::PointedTile,
+    left_at: Option<(i64, ListShown)>,
+    pointed: tile_play::PointedTile,
     /// The tiles that play or flip without the pointer.
-    pub(crate) moving_tiles: tile_play::MovingTiles,
+    moving_tiles: tile_play::MovingTiles,
 }
 
 impl Browser {
@@ -85,6 +102,11 @@ impl Browser {
         self.justified = s.justified;
         self.sidebar.visible = s.sidebar;
         self.sidebar.width = s.sidebar_w.clamp(theme::SIDEBAR_MIN, theme::SIDEBAR_MAX);
+    }
+
+    /// What picks and orders the tiles of the library now.
+    pub(crate) fn list_shown(&self) -> ListShown {
+        (self.scope.clone(), self.subfolders, self.kind, self.orientation, self.sort, self.sort_dir, self.query.clone())
     }
 
     /// Changes what is listed, before the list is made again.
@@ -209,7 +231,6 @@ impl Browser {
             tagging: Default::default(),
             keeping: Default::default(),
             left_at: None,
-            just_hidden: None,
             pointed: tile_play::PointedTile::new(),
             moving_tiles: tile_play::MovingTiles::default(),
         }
@@ -260,7 +281,6 @@ impl Browser {
             tagging: _,
             keeping: _,
             left_at: _,
-            just_hidden: _,
         } = self;
         // The caller lists the files anew, and drawing them builds the rows. The tile pointed at
         // was let go of.

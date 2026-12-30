@@ -21,7 +21,7 @@ const LINE: f32 = 28.0;
 impl Rosier {
     pub(crate) fn render_scene_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
-        if self.browser.narrowed_stale {
+        if self.browser.counts_are_old() {
             self.count_narrowed();
         }
         if self.scenes.lists.is_empty() {
@@ -36,7 +36,7 @@ impl Rosier {
                 .child(t("scenes.none"))
                 .into_any_element();
         }
-        let room = self.browser.grid_w - theme::TILE_GAP;
+        let room = self.browser.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.scenes.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();
@@ -122,7 +122,7 @@ impl Rosier {
                     .border_1()
                     .border_color(edge)
                     .children(picture)
-                    .child(crate::ui_browse::tile_badge(Icon::Play, 10.0, Some(clock(list.long())))),
+                    .child(crate::browser::tile_badge(Icon::Play, 10.0, Some(clock(list.long())))),
             )
             .child(
                 div()

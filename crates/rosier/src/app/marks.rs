@@ -1,6 +1,7 @@
 //! What the user marks and where they stop. Stars, favorites, hidden files, the
 //! place in a video and the page of a book are saved in the order given.
 
+use crate::prefs::Settings;
 use std::path::PathBuf;
 
 use gpui::Context;
@@ -8,7 +9,7 @@ use gpui::Context;
 use super::{Order, Rosier, Screen, now_secs};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::{Marked, Scope};
+use crate::library::{Library, Marked, Scope};
 use crate::pane::PaneSource;
 use crate::render_images::drop_images;
 use crate::{db, i18n};
@@ -21,7 +22,7 @@ const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 ///
 /// When the file was written over (a new export under its name), the old one
 /// plays on and its place is not the new file's.
-pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
+pub(crate) fn plays_listed(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
     match (&p.video_of, lib.entries().get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
         _ => true,
@@ -30,7 +31,7 @@ pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane,
 
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
-pub(crate) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
+pub(crate) fn only_looked_into(lib: &Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
     p.reel.is_some() || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
 }
 
@@ -38,6 +39,16 @@ pub(crate) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::P
 /// out as `l` (with the pages `alone` says stand alone).
 fn book_last(l: rosier_media::book::Layout, n: usize, alone: &dyn Fn(usize) -> bool) -> usize {
     l.view_start_in(n.saturating_sub(1), alone)
+}
+
+impl crate::browser::Browser {
+    /// The RAW files of the JPEG at `i` while they are one tile. What is marked
+    /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
+    /// that file.
+    pub(crate) fn raws_with(&self, lib: &Library, settings: &Settings, i: EntryIx) -> Vec<EntryIx> {
+        let alone = !self.query().is_empty() && !self.has_raw(i) && self.listed_tile_of(i).is_some();
+        if settings.raw_with_jpeg && !alone { lib.raws_beside(i) } else { Vec::new() }
+    }
 }
 
 impl Rosier {
@@ -53,11 +64,11 @@ impl Rosier {
         }
         // Not finished loses the files seen to their end, and the places in
         // the others change nothing in it.
-        let listed = match self.browser.scope {
+        let listed = match self.browser.scope() {
             Scope::Continue => true,
             Scope::Unfinished => {
                 let id = |&i: &EntryIx| self.lib.entries().get(i).map(|e| e.id);
-                saved.iter().any(|(k, w)| w.finished && self.browser.shown.iter().any(|i| id(i) == Some(*k)))
+                saved.iter().any(|(k, w)| w.finished && self.browser.shown().iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
@@ -179,7 +190,7 @@ impl Rosier {
             let Some(marked) = self.lib.set_rating(i, stars) else { continue };
             rated = true;
             self.marked(marked);
-            for raw in self.raws_with(i) {
+            for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
                 if let Some(marked) = self.lib.set_rating(raw, stars) {
                     self.marked(marked);
                 }
@@ -188,20 +199,10 @@ impl Rosier {
         if !rated {
             return;
         }
-        if self.browser.scope == Scope::Rated {
+        if *self.browser.scope() == Scope::Rated {
             self.recompute_keeping_place();
         }
         cx.notify();
-    }
-
-    /// The RAW files of the JPEG at `i` while they are one tile. What is marked
-    /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
-    /// that file.
-    pub(crate) fn raws_with(&self, i: EntryIx) -> Vec<EntryIx> {
-        let alone = !self.browser.query.is_empty()
-            && !self.browser.stacks.has_raw(i)
-            && self.browser.shown.contains(&self.browser.stacks.tile_of(i));
-        if self.settings.raw_with_jpeg && !alone { self.lib.raws_beside(i) } else { Vec::new() }
     }
 
     /// Keeps the A-B loop of the video in pane `ix` with its file, as its marks
@@ -352,7 +353,7 @@ impl Rosier {
             changed = true;
             // Saved in the order they were added, which is the list's own.
             self.marked(marked);
-            for raw in self.raws_with(i) {
+            for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
                 if let Some(marked) = self.lib.set_favorite(raw, on) {
                     self.marked(marked);
                 }
@@ -361,7 +362,7 @@ impl Rosier {
         if !changed {
             return;
         }
-        if self.browser.scope == Scope::Favorites {
+        if *self.browser.scope() == Scope::Favorites {
             self.recompute_keeping_place();
         }
         for &i in &joining {
@@ -432,7 +433,7 @@ impl Rosier {
         }
         self.marked(marked);
         let on = self.lib.is_hidden(i);
-        for raw in self.raws_with(i) {
+        for raw in self.browser.raws_with(&self.lib, &self.settings, i) {
             if self.lib.is_hidden(raw) != on
                 && let Some(marked) = self.lib.toggle_hidden(raw)
             {
@@ -449,7 +450,7 @@ impl Rosier {
 
     /// Hides all that `tiles` stand for, or shows it again.
     pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Self>) {
-        for k in self.browser.stacks.opened(tiles) {
+        for k in self.browser.files_of(tiles) {
             if self.lib.is_hidden(k) != hide {
                 self.toggle_hidden(k, cx);
             }
@@ -482,7 +483,7 @@ impl Rosier {
             aside.dropped(i);
         }
         self.marked(self.lib.place_to_save(id, w));
-        if self.browser.scope == Scope::Continue {
+        if *self.browser.scope() == Scope::Continue {
             self.reshow();
         }
         cx.notify();
@@ -507,7 +508,7 @@ impl Rosier {
         {
             p.end_was_seen();
         }
-        if self.browser.scope == Scope::Unfinished {
+        if *self.browser.scope() == Scope::Unfinished {
             self.reshow();
         }
         cx.notify();
@@ -541,7 +542,7 @@ impl Rosier {
 
     /// Hides a folder inside a source from the library, or shows it again.
     pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Self>) {
-        if hidden && matches!(&self.browser.scope, Scope::Folder(p) if p.starts_with(&path)) {
+        if hidden && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&path)) {
             self.browser.list(Scope::All);
         }
         self.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);

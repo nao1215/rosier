@@ -287,7 +287,7 @@ fn a_note_that_ends_leaves_the_keys_where_they_are(cx: &mut TestAppContext) {
     h.update(|r, cx| r.new_board(cx));
     h.settle();
     h.cx.simulate_input("b");
-    assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search.read(app).written()), "ab");
+    assert_eq!(h.cx.update(|_, app| h.view.read(app).browser.search().read(app).written()), "ab");
 }
 
 /// Rosier ends with the chooser of a missing file open, which holds on to nothing. The
@@ -880,7 +880,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown.is_empty()).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
         h.keys("g");
         let dir = h.read(|r| r.lib.sources()[0].path.clone());
         let mut b = Rough {

@@ -103,7 +103,7 @@ fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
         r.toggle_side_focus();
         cx.notify();
     });
-    assert_eq!(h.read(|r| r.browser.sidebar.cursor.clone()), None);
+    assert_eq!(h.read(|r| r.browser.sidebar().cursor.clone()), None);
 }
 
 /// Twenty small moves of a touchpad zoom as far as one of twenty times the length, on a
@@ -111,14 +111,14 @@ fn a_key_goes_through_the_docked_board_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_touchpad_zooms_by_how_far_it_moves(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let grid = drawn_bounds(&format!("tile-{}", h.read(|r| r.browser.shown[0]))).unwrap().center();
+    let grid = drawn_bounds(&format!("tile-{}", h.read(|r| r.browser.shown()[0]))).unwrap().center();
     h.cx.simulate_mouse_move(grid, None, Modifiers::none());
-    let was = h.read(|r| r.browser.tile_size);
+    let was = h.read(|r| r.browser.tile_size());
     let mut sizes = Vec::new();
     for (moves, each) in [(20, 3.0), (1, 60.0)] {
-        h.update(|r, _| r.browser.tile_size = was);
+        h.update(|r, _| r.browser.set_tile_size(was));
         (0..moves).for_each(|_| touch(&mut h, grid, each, shortcut_mods()));
-        sizes.push(h.read(|r| r.browser.tile_size));
+        sizes.push(h.read(|r| r.browser.tile_size()));
     }
     assert!(sizes[0] > was && (sizes[0] - sizes[1]).abs() < 1.5, "{was} to {sizes:?}");
     h.keys("right enter");
@@ -191,7 +191,7 @@ fn a_slider_ends_where_it_was_let_go(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_up(at(1.0), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.tile_size, r.viewer.controls.slider)), (crate::theme::TILE_MAX, None));
+    assert_eq!(h.read(|r| (r.browser.tile_size(), r.viewer.controls.slider)), (crate::theme::TILE_MAX, None));
 }
 
 /// Space in picture in picture starts nothing in an empty pane.
@@ -229,12 +229,12 @@ fn a_docked_board_leaves_room_for_the_tiles(cx: &mut TestAppContext) {
         h.cx.simulate_resize(gpui::size(px(w), px(600.0)));
         h.settle();
         assert_eq!(h.read(|r| r.browser.sidebar_drawn()), sidebar, "{w}");
-        let i = h.read(|r| r.browser.shown[0]);
+        let i = h.read(|r| r.browser.shown()[0]);
         let tile = drawn_bounds(&format!("tile-{i}")).expect("a tile");
         let board = h.read(|r| w - r.boards.dock_shown());
         assert!(tile.size.width > px(60.0) && tile.right() <= px(board), "{w}: {tile:?}");
     }
-    assert!(h.read(|r| r.browser.sidebar.visible));
+    assert!(h.read(|r| r.browser.sidebar().visible));
 }
 
 /// The only comic of a folder, of one page, keeps its zoom when there is nowhere to go.

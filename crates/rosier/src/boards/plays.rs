@@ -1,6 +1,8 @@
 //! Videos and books on the board, which play and are turned where they lie.
 
 use super::*;
+use crate::library::Library;
+use crate::prefs::Settings;
 
 /// A video that plays on the board.
 pub(crate) struct Play {
@@ -66,26 +68,28 @@ impl Boards {
     }
 }
 
+impl crate::boards::Boards {
+    /// The page that item `id` shows of its book, how many it has, and whether it is read
+    /// to the left. None when it is no book, or not read yet.
+    pub(crate) fn board_book(&self, lib: &Library, settings: &Settings, id: u64) -> Option<(usize, usize, bool)> {
+        let source = self.board.item(id)?.source.as_ref()?;
+        let (page, pages) = (source.page?, self.pictures.get(&id)?.pages);
+        let layout = lib.layout_of(&source.path);
+        let rtl = layout.map_or(settings.first_book.rtl, |l| l.rtl);
+        (pages > 1).then_some((page, pages, rtl))
+    }
+}
+
 impl Rosier {
     /// Whether item `id` is a video that can play there now.
     pub(crate) fn plays_on_board(&self, id: u64) -> bool {
         self.boards.board.item(id).is_some_and(|i| self.boards.is_video_on_board(i)) && self.can_look_at(id)
     }
 
-    /// The page that item `id` shows of its book, how many it has, and whether it is read
-    /// to the left. None when it is no book, or not read yet.
-    pub(crate) fn board_book(&self, id: u64) -> Option<(usize, usize, bool)> {
-        let source = self.boards.board.item(id)?.source.as_ref()?;
-        let (page, pages) = (source.page?, self.boards.pictures.get(&id)?.pages);
-        let layout = self.lib.layout_of(&source.path);
-        let rtl = layout.map_or(self.settings.first_book.rtl, |l| l.rtl);
-        (pages > 1).then_some((page, pages, rtl))
-    }
-
     /// Turns the book that is item `id` to the next page or the one before, past those that
     /// lie on the board already.
     pub(crate) fn turn_on_board(&mut self, id: u64, on: bool, cx: &mut Context<Self>) {
-        let Some((page, pages, _)) = self.board_book(id) else { return };
+        let Some((page, pages, _)) = self.boards.board_book(&self.lib, &self.settings, id) else { return };
         let after: Vec<usize> = if on { (page + 1..pages).collect() } else { (0..page).rev().collect() };
         self.on_board(|b| after.into_iter().any(|page| b.board.turn_to(id, page)), cx);
     }

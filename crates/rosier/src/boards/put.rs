@@ -4,6 +4,7 @@ use super::collect::Incoming;
 use super::*;
 use crate::entries::EntryIx;
 use crate::jobs;
+use crate::library::Library;
 
 /// How many files are copied at once.
 const COPIES: usize = 4;
@@ -35,13 +36,25 @@ impl Boards {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
+    /// The pictures that tile `i` stands for. A burst is all its photos.
+    fn sources_of_tile(&self, lib: &Library, i: EntryIx) -> Vec<Source> {
+        let of = |i: EntryIx| lib.entries().get(i);
+        let burst = self.burst(i);
+        let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
+        burst.into_iter().filter_map(of).map(source).collect()
+    }
+}
+
+impl crate::boards::Boards {
     /// Whether the file at `path` may go on a board, which has pictures of the library
     /// alone. One that is only looked at would be forgotten by all but the board.
-    pub(crate) fn may_go_on_board(&self, path: &Path) -> bool {
-        self.boards.private() || self.boards.owns(path) || self.lib.holds(path)
+    pub(crate) fn may_go_on_board(&self, lib: &Library, path: &Path) -> bool {
+        self.private() || self.owns(path) || lib.holds(path)
     }
+}
 
+impl Rosier {
     /// Puts `sources` on the board, where it is seen, as one step to undo.
     ///
     /// Only pictures of the library go there. Outside private mode a file that only
@@ -192,17 +205,9 @@ impl Rosier {
         self.save_kept(id, kept);
     }
 
-    /// The pictures that tile `i` stands for. A burst is all its photos.
-    fn sources_of_tile(&self, i: EntryIx) -> Vec<Source> {
-        let of = |i: EntryIx| self.lib.entries().get(i);
-        let burst = self.browser.stacks.burst(i).map_or_else(|| vec![i], <[EntryIx]>::to_vec);
-        let source = |e: &Entry| Source { path: e.path.clone(), page: (e.kind == Kind::Book).then_some(0) };
-        burst.into_iter().filter_map(of).map(source).collect()
-    }
-
     /// Whether what tile `i` stands for is on the board.
     pub(crate) fn tile_on_board(&self, i: EntryIx) -> bool {
-        let sources = self.sources_of_tile(i);
+        let sources = self.browser.sources_of_tile(&self.lib, i);
         // A book is there at any of its pages.
         let there = |s: &Source| match s.page {
             Some(_) => self.boards.board.items().iter().any(|i| i.source.as_ref().is_some_and(|i| i.of_file(&s.path))),
@@ -219,8 +224,9 @@ impl Rosier {
             // Renamed or deleted while they were dragged.
             self.board_note("board.unreadable", cx);
         }
-        let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).map(Incoming::There).collect();
-        self.browser.picks.files.clear();
+        let sources =
+            tiles.into_iter().flat_map(|i| self.browser.sources_of_tile(&self.lib, i)).map(Incoming::There).collect();
+        self.browser.unpick();
         self.put_there(sources, at, cx);
     }
 
@@ -293,7 +299,7 @@ impl Rosier {
 
     /// Puts tile `i` on the board (Shift+G), and opens the window.
     pub(crate) fn tile_to_board(&mut self, i: EntryIx, cx: &mut Context<Self>) {
-        self.put_on_board(self.sources_of_tile(i), cx);
+        self.put_on_board(self.browser.sources_of_tile(&self.lib, i), cx);
         if !self.boards.board_open() {
             self.bring_board(cx);
         }

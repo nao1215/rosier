@@ -287,7 +287,7 @@ impl Rosier {
         total.moved_onto.retain(old);
         self.lib.apply_sync(&total);
         self.board_follows(&total.renamed);
-        if let Some(hidden) = &mut self.browser.just_hidden {
+        if let Some(hidden) = &mut self.viewer.just_hidden {
             hidden.renamed(&total.renamed);
         }
         for (from, to) in &total.renamed_folders {
@@ -355,7 +355,8 @@ impl Rosier {
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
-            if matches!(&self.browser.scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir)) {
+            if matches!(self.browser.scope(), Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir))
+            {
                 self.browser.list(Scope::All);
                 self.browser.deselect();
             }

@@ -85,7 +85,7 @@ fn all_keys() -> Vec<String> {
 /// All that a key can change, by name.
 pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
     let full = h.cx.update(|window, _| window.is_fullscreen());
-    let searched = h.cx.update(|window, cx| h.view.read(cx).browser.search.read(cx).is_focused(window));
+    let searched = h.cx.update(|window, cx| h.view.read(cx).browser.search().read(cx).is_focused(window));
     h.read(|r| {
         let mut s = BTreeMap::new();
         let mut put = |k: &str, v: String| _ = s.insert(k.to_string(), v);
@@ -96,9 +96,9 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("screen", format!("{:?}", r.screen));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
-        put("lists", r.browser.shown.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
+        put("lists", r.browser.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
         put("picks", {
-            let mut names: Vec<_> = r.browser.picks.files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
+            let mut names: Vec<_> = r.browser.picks().files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
             names.sort_unstable();
             names.join(" ")
         });
@@ -106,24 +106,24 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
             let of = |p: &crate::pane::Pane| name(p.current());
             r.viewer.set_aside.iter().map(|(at, a)| format!("{at} {}", of(&a.pane))).collect::<Vec<_>>().join(" ")
         });
-        put("selected", name(r.browser.selected));
+        put("selected", name(r.browser.selected()));
         put(
             "scope",
-            if matches!(r.browser.scope, Scope::Folder(_)) {
+            if matches!(r.browser.scope(), Scope::Folder(_)) {
                 "Folder".into()
             } else {
-                format!("{:?}", r.browser.scope)
+                format!("{:?}", r.browser.scope())
             },
         );
         put("focused pane", r.viewer.focused.to_string());
         put("panes", format!("{} side by side {}", r.viewer.panes.len(), r.viewer.split_side));
-        put("sidebar", format!("{} cursor {}", r.browser.sidebar.visible, r.browser.sidebar.cursor.is_some()));
+        put("sidebar", format!("{} cursor {}", r.browser.sidebar().visible, r.browser.sidebar().cursor.is_some()));
         put("help", r.shell.help_open().to_string());
         put("settings", r.shell.settings_open().to_string());
         put("remove dialog", r.shell.asks_to_remove().to_string());
         put("folder menu", format!("{:?}", r.shell.folder_menu().map(|m| (m.top, m.colors, m.cursor))));
         put("filter menu", r.shell.filter_menu().is_some().to_string());
-        put("tags", format!("{} {}", r.browser.tagging.open.is_some(), r.browser.tagging.menu.is_some()));
+        put("tags", format!("{} {}", r.browser.tagging().open.is_some(), r.browser.tagging().menu.is_some()));
         put("pane menu", format!("{:?}", r.shell.pane_menu()));
         put("layout menu", r.shell.layouts_open().to_string());
         put("more menu", r.shell.more_open().to_string());
@@ -207,7 +207,7 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut TestAppContext
 
 fn library_open(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.browser.shown[4]);
+    let i = h.read(|r| r.browser.shown()[4]);
     h.update(|r, _| r.browser.select(i));
     h
 }
@@ -245,8 +245,8 @@ fn keys_with_tiles_picked(cx: &mut TestAppContext) {
     check(cx, "picked", |cx| {
         let mut h = library_open(cx);
         h.update(|r, _| {
-            let two: Vec<_> = r.browser.shown[1..3].iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect();
-            r.browser.picks.files.extend(two);
+            let two: Vec<_> = r.browser.shown()[1..3].iter().map(|&i| r.lib.path(i).unwrap().to_path_buf()).collect();
+            r.browser.picks_mut().files.extend(two);
         });
         h
     });
@@ -288,7 +288,7 @@ fn keys_under_the_tags(cx: &mut TestAppContext) {
     check(cx, "library-tags", |cx| {
         let mut h = library_open(cx);
         h.keys("t");
-        assert!(h.read(|r| r.browser.tagging.open.is_some()));
+        assert!(h.read(|r| r.browser.tagging().open.is_some()));
         h
     });
 }
@@ -324,7 +324,7 @@ under! {
         let dir = r.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
-    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::ui_filter::Filter::Kind);
+    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::browser::Filter::Kind);
     keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
     keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);

@@ -36,7 +36,7 @@ fn says(s: &Search) -> String {
 impl Rosier {
     /// The list, or the box a name is written in. None while there is nothing to show.
     pub(crate) fn searches_kept(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let offered = if self.browser.keeping.open { self.searches_offered(cx) } else { Vec::new() };
+        let offered = if self.browser.keeping.open { self.browser.searches_offered(&self.lib, cx) } else { Vec::new() };
         let inside = match &self.browser.keeping.writing {
             // The name of one in the list is written in its place.
             Some((from, input)) if !offered.iter().any(|s| Some(&s.name) == from.as_ref()) => {

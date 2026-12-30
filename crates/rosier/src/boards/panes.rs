@@ -114,14 +114,14 @@ impl Rosier {
     pub(crate) fn board_in_library(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.board_tile() else { return };
         self.go_browse(None, cx);
-        if !self.browser.shown.contains(&i) {
+        if !self.browser.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
             self.browser.filter_orientation(crate::library::Orientation::All);
             self.set_scope(Scope::All, cx);
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));
-            if let (Some(main), search) = (self.window.main(), self.browser.search.clone()) {
+            if let (Some(main), search) = (self.window.main(), self.browser.search().clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
                 });
@@ -129,7 +129,7 @@ impl Rosier {
         }
         self.recompute_shown();
         // The tile of a burst that the search left out has the photo now.
-        self.browser.select(self.browser.stacks.tile_of(i));
+        self.browser.select(self.browser.tile_of(i));
         self.window.to_front(cx);
         cx.notify();
     }
@@ -140,6 +140,6 @@ impl Rosier {
         let [id] = picked[..] else { return None };
         let path = &self.boards.board.item(id)?.source.as_ref()?.path;
         let i = self.lib.find(path).filter(|&i| crate::library::kept(self.lib.entries()[i].id))?;
-        Some(self.browser.stacks.tile_of(i))
+        Some(self.browser.tile_of(i))
     }
 }

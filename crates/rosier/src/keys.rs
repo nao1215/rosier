@@ -95,7 +95,7 @@ impl Rosier {
         // The box handles its own keys (Esc, Enter) before this.
         // A dialog opened while the box had the keys takes them back.
         let covered = self.shell.dialog_open();
-        if self.browser.search.read(cx).is_focused(window) {
+        if self.browser.search_has_keys(window, cx) {
             if covered {
                 window.focus(self.window.focus(), cx);
             } else {
@@ -111,9 +111,7 @@ impl Rosier {
             }
         }
         // So are those of a tag's name.
-        let names = self.browser.tagging.writing.as_ref().map(|(_, i)| i).into_iter();
-        let mut names = names.chain(self.browser.keeping.writing.as_ref().map(|(_, i)| i));
-        names.any(|input| input.read(cx).is_focused(window))
+        self.browser.name_has_keys(window, cx)
     }
 
     pub(crate) fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -251,7 +249,7 @@ impl Rosier {
             cx.notify();
             return true;
         }
-        let in_sidebar = press.plain && self.browser.sidebar.cursor.is_some() && self.browser.sidebar_drawn();
+        let in_sidebar = press.plain && self.browser.sidebar_has_keys();
         if in_sidebar && self.side_key(press.key, cx) {
             cx.notify();
             return true;
@@ -261,7 +259,7 @@ impl Rosier {
         // never acts on a file off screen.
         // Those picked are meant wherever they are.
         let opens = command::of_library(press, false) == Some(Command::Open);
-        let of_picked = !opens && !self.browser.picks.files.is_empty();
+        let of_picked = !opens && self.browser.picked_any();
         if command::acts_on_selected(press) && !of_picked && self.select_in_view() {
             cx.notify();
             return true;
@@ -271,12 +269,12 @@ impl Rosier {
 
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
-        if self.screen != Screen::Split && !self.browser.picks.files.is_empty() {
-            return self.set_ratings(&self.tiles_to_mark(), stars, cx);
+        if self.screen != Screen::Split && self.browser.picked_any() {
+            return self.set_ratings(&self.browser.tiles_to_mark(&self.lib), stars, cx);
         }
         let target = match self.screen {
             Screen::Split => self.mark_target(self.viewer.focused),
-            _ => self.browser.selected,
+            _ => self.browser.selected(),
         };
         if let Some(i) = target {
             let had = self.lib.rating(i);
@@ -303,12 +301,12 @@ impl Rosier {
             self.go_split(cx);
             return true;
         }
-        match self.browser.scope {
+        match *self.browser.scope() {
             crate::library::Scope::Boards => return self.board_list_key(press.key, cx),
             crate::library::Scope::Scenes => return self.scene_list_key(press.key, cx),
             _ => {}
         }
-        let Some(asked) = command::of_library(press, !self.browser.picks.files.is_empty()) else { return false };
+        let Some(asked) = command::of_library(press, self.browser.picked_any()) else { return false };
         self.run(asked, window, cx);
         true
     }
@@ -347,8 +345,7 @@ impl Rosier {
             }
             Command::Private => self.toggle_private(cx),
             Command::Sidebar => {
-                self.browser.sidebar.toggle();
-                self.browser.sidebar.give_keys_back();
+                self.browser.toggle_sidebar();
                 cx.notify();
             }
             Command::Unhide => self.unhide_last(cx),
@@ -361,14 +358,14 @@ impl Rosier {
             }
             Command::LittleWindow => self.toggle_pip(cx),
             Command::AddToBoard if viewing => self.pane_to_board(f, cx),
-            Command::AddToBoard if !self.browser.picks.files.is_empty() => {
-                self.drop_tiles(&self.picked_tiles(), None, cx);
+            Command::AddToBoard if self.browser.picked_any() => {
+                self.drop_tiles(&self.browser.picked_tiles(&self.lib), None, cx);
                 if !self.boards.board_open() {
                     self.bring_board(cx);
                 }
             }
             Command::AddToBoard => {
-                if let Some(i) = self.browser.selected {
+                if let Some(i) = self.browser.selected() {
                     self.tile_to_board(i, cx);
                 }
             }
@@ -380,7 +377,7 @@ impl Rosier {
             Command::MovePage(by) => self.page_selection(by * self.browser.page_rows() as isize),
             Command::MoveEnd(last) => self.select_end(last),
             Command::Open => {
-                if let Some(i) = self.browser.selected {
+                if let Some(i) = self.browser.selected() {
                     self.open(i, cx);
                 }
             }

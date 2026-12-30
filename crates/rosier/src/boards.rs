@@ -490,7 +490,7 @@ impl Rosier {
             return None;
         }
         // Those that the scan leaves out are not in the library either.
-        (!self.may_go_on_board(&source.path)).then_some("board.outside")
+        (!self.boards.may_go_on_board(&self.lib, &source.path)).then_some("board.outside")
     }
 
     pub(crate) fn hidden_on_board(&self, source: &Source) -> bool {
@@ -781,7 +781,7 @@ impl Rosier {
     pub(crate) fn board_goes_private(&mut self, cx: &mut Context<Self>) {
         self.boards.drop_dragged_tiles();
         if self.saver.private() {
-            if self.browser.scope == Scope::Boards {
+            if *self.browser.scope() == Scope::Boards {
                 self.set_scope(Scope::All, cx);
             }
             self.flush_board(cx);

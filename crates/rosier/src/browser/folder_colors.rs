@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::folder_colors::{self, Change};
 use crate::i18n;
 use crate::jobs;
@@ -143,7 +143,7 @@ impl Rosier {
             this.colors_saved(dir, saved, cx);
             true
         });
-        super::wait_at_quit(tx.clone(), stopped_rx, cx);
+        crate::app::wait_at_quit(tx.clone(), stopped_rx, cx);
         tx
     }
 

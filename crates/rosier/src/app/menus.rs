@@ -3,7 +3,6 @@
 
 use gpui::Context;
 
-use super::tags::TagsOf;
 use super::{Over, PaneMenu, Rosier, Screen};
 
 impl Rosier {
@@ -17,8 +16,7 @@ impl Rosier {
     /// What lies over the screen and has the keys, the topmost of it. The settings, which have a
     /// window of their own, come before it all.
     pub(crate) fn over(&self) -> Over {
-        let tags = self.browser.tagging.open.is_some() || self.browser.tagging.menu.is_some();
-        self.shell.over(tags, self.menu_open())
+        self.shell.over(self.browser.tags_open(), self.menu_open())
     }
 
     /// Whether a menu that has the keys is open: folder, recently
@@ -35,11 +33,7 @@ impl Rosier {
             PaneMenu::Page => self.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some()),
             _ => true,
         };
-        self.shell.menu_open(drawn)
-            || self.browser.tagging.open.is_some()
-            || self.browser.tagging.menu.is_some()
-            || self.browser.keeping.open
-            || self.browser.keeping.writing.is_some()
+        self.shell.menu_open(drawn) || self.browser.tags_open() || self.browser.searches_open()
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
@@ -68,8 +62,7 @@ impl Rosier {
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open() || self.shell.layouts_open();
         self.shell.close_menus();
-        self.browser.tagging.close();
-        self.browser.keeping.close();
+        self.browser.close_lists();
         open
     }
 
@@ -80,7 +73,7 @@ impl Rosier {
         self.shell.close_pane_menu_if(|ix, _| goes(ix));
         self.viewer.controls.stars.take_if(|ix| goes(*ix));
         self.viewer.controls.volume.take_if(|ix| goes(*ix));
-        if matches!(&self.browser.tagging.open, Some(TagsOf::Pane(ix, _)) if goes(*ix)) {
+        if self.browser.pane_with_tags().is_some_and(goes) {
             self.drop_tag_list();
         }
     }

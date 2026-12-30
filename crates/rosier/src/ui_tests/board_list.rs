@@ -44,7 +44,7 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     h.click(&format!("board-tile-{}", ids[0]));
     h.settle();
     assert_eq!(h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
-    assert!(h.read(|r| r.boards.dock().is_some() && r.browser.scope == Scope::Boards));
+    assert!(h.read(|r| r.boards.dock().is_some() && *r.browser.scope() == Scope::Boards));
     assert_eq!(h.read(|r| r.boards.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
     h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
@@ -54,7 +54,7 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     h.update(|r, cx| r.delete_board(cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
-    assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.shown.is_empty()));
+    assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.shown().is_empty()));
 }
 
 /// After a start the boards are counted before one is opened, and the list comes back. The
@@ -66,7 +66,7 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(
-        h.read(|r| (r.browser.scope.clone(), r.boards.list().len(), r.boards.board_open())),
+        h.read(|r| (r.browser.scope().clone(), r.boards.list().len(), r.boards.board_open())),
         (Scope::Boards, 2, false)
     );
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
@@ -91,7 +91,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.scope.clone(), r.boards.faces().len())), (Scope::All, 0));
+    assert_eq!(h.read(|r| (r.browser.scope().clone(), r.boards.faces().len())), (Scope::All, 0));
     crate::ui::forget_drawn();
     h.cx.update(|window, _| window.refresh());
     h.settle();
@@ -142,10 +142,10 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
     let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
     for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
         h.keys("tab");
-        assert!(h.read(|r| r.browser.sidebar.cursor.is_some()));
+        assert!(h.read(|r| r.browser.sidebar().cursor.is_some()));
         h.click(&tile);
-        assert!(h.read(|r| r.browser.sidebar.cursor.is_none()), "{tile}");
-        assert_eq!(h.read(|r| (r.boards.list().len(), r.browser.scope.clone())), (boards, Scope::Boards));
+        assert!(h.read(|r| r.browser.sidebar().cursor.is_none()), "{tile}");
+        assert_eq!(h.read(|r| (r.boards.list().len(), r.browser.scope().clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
         h.settle();
     }

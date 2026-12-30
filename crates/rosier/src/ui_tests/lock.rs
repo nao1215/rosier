@@ -39,7 +39,7 @@ fn open_privacy(h: &mut Harness) {
 #[gpui::test]
 fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let selected = h.read(|r| r.browser.selected);
+    let selected = h.read(|r| r.browser.selected());
     h.keys("q");
     assert!(locked(&mut h) && drawn("lock-screen"));
     for hidden in ["side-settings", "search", "tb-help", "lock-hint", "lock-ask"] {
@@ -52,7 +52,7 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     let state =
         h.read(|r| (r.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip.is_some(), r.viewer.split()));
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
-    assert_eq!(h.read(|r| r.browser.selected), selected);
+    assert_eq!(h.read(|r| r.browser.selected()), selected);
     h.update(|r, cx| r.open_settings(cx));
     assert!(h.read(|r| !r.shell.settings_open()), "nor the menu of macOS");
     h.keys("q");

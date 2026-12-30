@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use gpui::{Context, ListOffset, RenderImage, Window, px};
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::entries::EntryIx;
 use crate::library::{Scope, Subfolders};
 use crate::render_images::drop_images;
@@ -370,7 +370,7 @@ impl Rosier {
         // It draws the middle square of each, a little larger than its place.
         let largest = crate::ui_filmstrip::LARGEST * self.settings.filmstrip_scale() + 4.0;
         let need = if self.settings.filmstrip { largest * scale } else { 0.0 };
-        let shown = self.screen == super::Screen::Split;
+        let shown = self.screen == crate::app::Screen::Split;
         drop_images(self.pictures.settle_viewer(need, shown, self.settings.blur_thumbs), cx);
     }
 

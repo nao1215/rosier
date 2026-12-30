@@ -99,25 +99,25 @@ fn hidden(h: &mut Harness) -> Vec<EntryIx> {
 #[gpui::test]
 fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let one = h.read(|r| r.browser.shown[1]);
+    let one = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| {
-        r.browser.shown = vec![one];
+        r.browser.set_shown(vec![one]);
         r.open(one, cx);
     });
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     h.keys("delete");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     assert_eq!(hidden(&mut h), [one]);
-    assert!(!h.read(|r| r.browser.shown.contains(&one)), "it left the library's list");
+    assert!(!h.read(|r| r.browser.shown().contains(&one)), "it left the library's list");
     assert!(crate::ui::floating().iter().any(|(n, _)| n == "undo-hide"));
     h.keys("secondary-z");
     assert!(hidden(&mut h).is_empty());
-    assert_eq!(h.read(|r| r.browser.selected), Some(one));
+    assert_eq!(h.read(|r| r.browser.selected()), Some(one));
 
     // Beside another pane, the emptied one plays it again.
     h.keys("2");
     h.update(|r, cx| {
-        let other = r.browser.shown[4];
+        let other = r.browser.shown()[4];
         r.play_in_pane(1, other, cx);
         r.play_in_pane(0, one, cx);
         r.viewer.panes[0].replace_items(vec![one], None, Some(0), true, Some);
@@ -134,7 +134,7 @@ fn the_only_file_comes_back_too(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_goes_to_the_pane_it_came_from(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.browser.shown[5], r.browser.shown[7]));
+    let (a, b) = h.read(|r| (r.browser.shown()[5], r.browser.shown()[7]));
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(1, b, cx);
@@ -162,7 +162,7 @@ fn undo_goes_to_the_pane_it_came_from(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_hidden_file_stays_hidden(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let one = h.read(|r| r.browser.shown[1]);
+    let one = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| {
         r.toggle_hidden(one, cx);
         r.set_scope(Scope::Hidden, cx);
@@ -286,12 +286,12 @@ fn undo_in_the_library_mends_the_viewers_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_leaves_a_list_opened_since_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (one, other) = h.read(|r| (r.browser.shown[5], r.browser.shown[7]));
+    let (one, other) = h.read(|r| (r.browser.shown()[5], r.browser.shown()[7]));
     h.update(|r, cx| r.open(one, cx));
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     h.keys("delete escape");
     h.update(|r, cx| {
-        r.browser.shown = vec![other];
+        r.browser.set_shown(vec![other]);
         r.open(other, cx);
     });
     h.keys("secondary-z");
@@ -303,7 +303,7 @@ fn undo_leaves_a_list_opened_since_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
-    let of = h.read(|r| r.browser.shown.clone());
+    let of = h.read(|r| r.browser.shown().to_vec());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
@@ -324,7 +324,7 @@ fn another_panes_spread_goes_without_the_hidden_picture(cx: &mut TestAppContext)
 #[gpui::test]
 fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"], &[]);
-    let of = h.read(|r| r.browser.shown.clone());
+    let of = h.read(|r| r.browser.shown().to_vec());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
@@ -347,7 +347,7 @@ fn undo_leaves_another_panes_spread_there(cx: &mut TestAppContext) {
 #[gpui::test]
 fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"], &[]);
-    let of = h.read(|r| r.browser.shown.clone());
+    let of = h.read(|r| r.browser.shown().to_vec());
     let spread = rosier_media::book::Layout { spread: true, rtl: false, vertical: false, cover: false };
     h.keys("2");
     h.update(|r, cx| {
@@ -373,7 +373,7 @@ fn another_panes_spread_that_stays_is_left_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn undo_keeps_the_favorites_to_favorites(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["a.jpg", "b.jpg", "c.jpg"], &[]);
-    let of = h.read(|r| r.browser.shown.clone());
+    let of = h.read(|r| r.browser.shown().to_vec());
     h.update(|r, cx| {
         r.toggle_favorite(of[0], cx);
         r.toggle_favorite(of[1], cx);
@@ -433,7 +433,7 @@ fn nothing_of_the_last_file_stays(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     let mut h = mixed(cx, &["b.jpg", "c.jpg"], &["a.cbz"]);
-    let (a, b) = h.read(|r| (r.browser.shown[0], r.browser.shown[1]));
+    let (a, b) = h.read(|r| (r.browser.shown()[0], r.browser.shown()[1]));
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(0, a, cx);
@@ -459,7 +459,7 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
 fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
     for undo_aside in [true, false] {
         let mut h = Harness::open(cx, true);
-        let (a, b) = h.read(|r| (r.browser.shown[5], r.browser.shown[7]));
+        let (a, b) = h.read(|r| (r.browser.shown()[5], r.browser.shown()[7]));
         h.keys("2");
         h.update(|r, cx| {
             r.play_in_pane(1, b, cx);
@@ -486,7 +486,7 @@ fn a_pane_set_aside_follows_what_is_hidden(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_pane_set_aside_on_the_hidden_file_goes_on(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let a = h.read(|r| r.browser.shown[5]);
+    let a = h.read(|r| r.browser.shown()[5]);
     h.keys("2");
     h.update(|r, cx| {
         for ix in [1, 0] {

@@ -189,7 +189,7 @@ fn changes_under_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 fn changes_under_tiles_picked(cx: &mut TestAppContext) {
     check(cx, "picked", |h, dir| {
-        h.update(|r, _| r.browser.picks.files.extend(["a.jpg", "c.jpg", "d.jpg"].map(|n| dir.join(n))));
+        h.update(|r, _| r.browser.picks_mut().files.extend(["a.jpg", "c.jpg", "d.jpg"].map(|n| dir.join(n))));
     });
 }
 
@@ -294,7 +294,8 @@ fn changes_under_the_favorites(cx: &mut TestAppContext) {
 fn changes_under_a_list_by_date(cx: &mut TestAppContext) {
     check(cx, "dates", |h, dir| {
         h.update(|r, cx| {
-            (r.browser.sort, r.browser.sort_dir) = (SortBy::Date, Some(Dir::Desc));
+            r.browser.set_sort(SortBy::Date);
+            r.browser.set_sort_dir(Some(Dir::Desc));
             r.recompute_shown();
             cx.notify();
         });

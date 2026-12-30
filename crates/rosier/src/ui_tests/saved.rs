@@ -19,7 +19,7 @@ fn names(h: &mut Harness) -> Vec<String> {
 }
 
 fn text(h: &mut Harness) -> String {
-    h.cx.read(|cx| h.view.read(cx).browser.search.read(cx).text())
+    h.cx.read(|cx| h.view.read(cx).browser.search().read(cx).text())
 }
 
 fn drawn(h: &mut Harness, name: &str) -> bool {
@@ -50,7 +50,7 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     h.keys("ctrl-f");
     assert!(!drawn(&mut h, "kept-searches") && !drawn(&mut h, "search-keep"), "nothing to keep or to offer yet");
     search(&mut h, "shot");
-    let found = h.read(|r| r.browser.shown.len());
+    let found = h.read(|r| r.browser.shown().len());
     assert!(found > 0 && found < h.read(|r| r.lib.entries().len()));
     keep(&mut h, "Pictures");
     assert_eq!(names(&mut h), ["Pictures"]);
@@ -58,12 +58,14 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     // By the filters alone, without a word.
     h.keys("ctrl-f escape escape");
     h.update(|r, _| {
-        (r.browser.kind, r.browser.orientation) = (KindFilter::Photos, Orientation::Wide);
+        r.browser.filter_kind(KindFilter::Photos);
+        r.browser.filter_orientation(Orientation::Wide);
         r.recompute_shown();
     });
     keep(&mut h, "wide");
     h.update(|r, _| {
-        (r.browser.kind, r.browser.orientation) = (KindFilter::All, Orientation::All);
+        r.browser.filter_kind(KindFilter::All);
+        r.browser.filter_orientation(Orientation::All);
         r.recompute_shown();
     });
     assert!(!drawn(&mut h, "kept-searches"));
@@ -77,7 +79,7 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     press(&mut h, "kept-1", LEFT);
     assert_eq!(text(&mut h), "shot");
     assert_eq!(
-        h.read(|r| (r.browser.scope.clone(), r.browser.shown.len(), r.browser.kind)),
+        h.read(|r| (r.browser.scope().clone(), r.browser.shown().len(), r.browser.kind())),
         (Scope::All, found, KindFilter::All)
     );
     assert!(!drawn(&mut h, "kept-searches"));
@@ -104,7 +106,7 @@ fn the_kept_searches_go_with_the_keys(cx: &mut TestAppContext) {
     h.keys("down down enter");
     assert_eq!((text(&mut h).as_str(), names(&mut h)[0].as_str()), ("shot", "shot"));
     h.keys("ctrl-f down");
-    assert!(h.read(|r| r.browser.selected.is_some() && !r.browser.keeping.open), "Down goes on to the tiles");
+    assert!(h.read(|r| r.browser.selected().is_some() && !r.browser.keeping().open), "Down goes on to the tiles");
     // The name typed finds it, too.
     search(&mut h, "cli");
     assert!(drawn(&mut h, "kept-0") && !drawn(&mut h, "kept-1"));

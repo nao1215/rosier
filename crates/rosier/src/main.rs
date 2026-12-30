@@ -7,6 +7,7 @@ mod bench;
 mod board;
 mod board_files;
 mod boards;
+mod browser;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod color_scheme;
@@ -67,20 +68,15 @@ mod thumbpool;
 mod turns;
 mod ui;
 mod ui_app_menu;
-mod ui_browse;
 mod ui_controls;
 mod ui_filmstrip;
-mod ui_filter;
 mod ui_menus;
 mod ui_note;
 mod ui_onboard;
 mod ui_recent;
-mod ui_saved;
 mod ui_scrollbar;
 mod ui_secret;
-mod ui_sidebar;
 mod ui_split;
-mod ui_tags;
 #[cfg(test)]
 mod ui_tests;
 mod viewer;

@@ -370,7 +370,7 @@ fn picture_in_picture_opens_and_closes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     h.keys("right enter");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
-    assert_eq!(h.read(|r| r.viewer.panes[0].current()), h.read(|r| r.browser.selected));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), h.read(|r| r.browser.selected()));
     h.keys("p");
     assert!(h.read(|r| r.viewer.pip.is_none()));
 }
@@ -728,15 +728,15 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     // Rescan picks up the clips; their tiles get a frame as thumbnail.
     h.update(|r, cx| r.folders_picked(Vec::new(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
-    assert_eq!(h.read(|r| r.browser.shown.len()), 2);
+    assert_eq!(h.read(|r| r.browser.shown().len()), 2);
     for _ in 0..200 {
         h.settle();
-        if h.read(|r| r.browser.shown.iter().all(|&i| r.pictures.grid().get(i).is_some())) {
+        if h.read(|r| r.browser.shown().iter().all(|&i| r.pictures.grid().get(i).is_some())) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(h.read(|r| r.browser.shown.iter().all(|&i| r.pictures.grid().get(i).is_some())));
+    assert!(h.read(|r| r.browser.shown().iter().all(|&i| r.pictures.grid().get(i).is_some())));
     // Paused at once: the clip lasts a second, and played to its end it
     // moves on to the next by itself, which Page Down below then undid
     // (under coverage on CI it ended before the key came).
@@ -1016,7 +1016,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
     h.update(|r, cx| r.set_scope(Scope::Unfinished, cx));
-    assert_eq!(h.read(|r| r.browser.shown.clone()), vec![i], "never opened, and no photo beside it");
+    assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i], "never opened, and no photo beside it");
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
@@ -1049,10 +1049,10 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     go(&mut h, 0.98);
     assert!(h.read(|r| r.lib.is_finished(i)));
     h.update(|r, _| r.save_watch());
-    assert!(h.read(|r| r.browser.shown.is_empty()), "it left the list");
+    assert!(h.read(|r| r.browser.shown().is_empty()), "it left the list");
 
     h.update(|r, cx| r.unfinish(i, cx));
-    assert_eq!(h.read(|r| r.browser.shown.clone()), vec![i], "back at once");
+    assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i], "back at once");
     h.update(|r, cx| r.tick(cx));
     h.update(|r, _| r.note_video_places());
     assert!(!h.read(|r| r.lib.is_finished(i)), "it stands at its end still");
@@ -1188,7 +1188,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     let i = h.read(|r| r.lib.find(&movie)).unwrap();
     assert!(h.read(|r| r.lib.resume_at(i)).is_some_and(|p| p > 16.5), "kept across a restart");
     h.update(|r, cx| r.set_scope(Scope::Continue, cx));
-    assert_eq!(h.read(|r| r.browser.shown.clone()), vec![i]);
+    assert_eq!(h.read(|r| r.browser.shown().to_vec()), vec![i]);
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.tick(cx));
@@ -1225,17 +1225,17 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     // A picture tile does nothing.
     let pic = h.read(|r| r.lib.entries().iter().position(|e| e.kind == rosier_media::media::Kind::Image)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(nr(pic)), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     h.settle();
-    assert!(h.read(|r| r.browser.pointed.play.is_none()));
+    assert!(h.read(|r| r.browser.pointed().play.is_none()));
     // A video starts only after the pointer rested on it.
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    assert!(h.read(|r| r.browser.pointed.play.is_none()), "not at once");
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    assert!(h.read(|r| r.browser.pointed().play.is_none()), "not at once");
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut frame = false;
     for _ in 0..200 {
         h.settle();
-        frame = h.read(|r| r.browser.pointed.play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        frame = h.read(|r| r.browser.pointed().play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
         if frame {
             break;
         }
@@ -1243,7 +1243,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     }
     assert!(frame, "the tile shows the playing video");
     h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
-    assert!(h.read(|r| r.browser.pointed.play.is_none()), "stops when the pointer leaves");
+    assert!(h.read(|r| r.browser.pointed().play.is_none()), "stops when the pointer leaves");
 }
 
 #[gpui::test]
@@ -1384,7 +1384,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
             if favorites {
                 r.lib.toggle_favorite(nr(0));
                 r.lib.toggle_favorite(nr(1));
-                r.browser.scope = Scope::Favorites;
+                r.browser.list(Scope::Favorites);
             }
             r.play_in_pane(0, nr(0), cx);
             // Paused at once: the clip lasts a second, and played to its

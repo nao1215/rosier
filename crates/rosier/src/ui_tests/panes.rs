@@ -115,7 +115,7 @@ fn the_wheel_focuses_the_pane_it_moves(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter 2");
     assert!(h.wait_frame(0));
-    let second = h.read(|r| r.browser.shown[2]);
+    let second = h.read(|r| r.browser.shown()[2]);
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
     h.update(|r, _| r.set_focus(0));
@@ -232,7 +232,7 @@ fn the_top_bar_acts_on_the_focused_pane_whichever_it_lies_over(cx: &mut TestAppC
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_split(4, cx));
-    let shown = h.read(|r| r.browser.shown.clone());
+    let shown = h.read(|r| r.browser.shown().to_vec());
     for ix in 0..4 {
         h.update(|r, cx| r.play_in_pane(ix, shown[ix + 1], cx));
     }

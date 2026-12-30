@@ -2,9 +2,9 @@
 
 use gpui::{Context, Entity, Window, prelude::*};
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::i18n;
-use crate::library::{KindFilter, Orientation, Scope};
+use crate::library::{KindFilter, Library, Orientation, Scope};
 use crate::saved::{Change, Search};
 use crate::search::{SearchEvent, SearchInput};
 
@@ -48,33 +48,35 @@ impl crate::app::Browser {
     }
 }
 
-impl Rosier {
+impl crate::browser::Browser {
     /// The kept search that is run now.
-    fn kept_now(&self, cx: &Context<Self>) -> Option<&Search> {
-        let (text, kind, orientation) = self.browser.searches_now(cx);
-        self.lib.searches().iter().find(|s| s.is_as(&text, kind, orientation))
+    fn kept_now<'a>(&self, lib: &'a Library, cx: &Context<Rosier>) -> Option<&'a Search> {
+        let (text, kind, orientation) = self.searches_now(cx);
+        lib.searches().iter().find(|s| s.is_as(&text, kind, orientation))
     }
 
+    /// The kept searches under the box, which are all while it is empty, and else those with
+    /// what is typed in their name.
+    pub(crate) fn searches_offered(&self, lib: &Library, cx: &Context<Rosier>) -> Vec<Search> {
+        let all = lib.searches();
+        let typed = crate::query::fold(&self.search.read(cx).text());
+        if typed.is_empty() {
+            return all.to_vec();
+        }
+        if self.kept_now(lib, cx).is_some() {
+            return Vec::new();
+        }
+        all.iter().filter(|s| crate::query::fold(&s.name).contains(&typed)).cloned().collect()
+    }
+}
+
+impl Rosier {
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
     /// private mode nothing is.
     fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
         let (text, kind, orientation) = self.browser.searches_now(cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
-        any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.saver.private())
-    }
-
-    /// The kept searches under the box, which are all while it is empty, and else those with
-    /// what is typed in their name.
-    pub(crate) fn searches_offered(&self, cx: &Context<Self>) -> Vec<Search> {
-        let all = self.lib.searches();
-        let typed = crate::query::fold(&self.browser.search.read(cx).text());
-        if typed.is_empty() {
-            return all.to_vec();
-        }
-        if self.kept_now(cx).is_some() {
-            return Vec::new();
-        }
-        all.iter().filter(|s| crate::query::fold(&s.name).contains(&typed)).cloned().collect()
+        any.then(|| self.browser.kept_now(&self.lib, cx).is_some()).filter(|kept| *kept || !self.saver.private())
     }
 
     /// Takes note of what the search box and the screen are now, before they are drawn.
@@ -124,7 +126,7 @@ impl Rosier {
         self.filters_changed(cx);
         self.shell.give_keys_back();
         if !self.saver.private() {
-            self.change_searches(Change::Used(s, super::now_secs() * 1000));
+            self.change_searches(Change::Used(s, crate::app::now_secs() * 1000));
         }
         cx.notify();
     }
@@ -161,7 +163,7 @@ impl Rosier {
 
     /// The bookmark in the search box was clicked.
     fn keep_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let from = self.kept_now(cx).map(|s| s.name.clone());
+        let from = self.browser.kept_now(&self.lib, cx).map(|s| s.name.clone());
         self.name_search(from, window, cx);
     }
 
@@ -186,7 +188,7 @@ impl Rosier {
             },
             None => {
                 let (text, kind, orientation) = self.browser.searches_now(cx);
-                Change::New(Search { name, text, kind, orientation, used: super::now_secs() * 1000 })
+                Change::New(Search { name, text, kind, orientation, used: crate::app::now_secs() * 1000 })
             }
         };
         self.change_searches(change);

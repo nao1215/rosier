@@ -26,7 +26,7 @@ fn a_page_of_rows_is_the_lists_height(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     // On Linux the test window has no title bar of rosier's, so the search
     // box is above the tiles. macOS and Windows always have one.
-    let (grid_h, list_h) = h.read(|r| (r.browser.grid_h, f32::from(r.browser.list.viewport_bounds().size.height)));
+    let (grid_h, list_h) = h.read(|r| (r.browser.grid_h(), f32::from(r.browser.grid().viewport_bounds().size.height)));
     // Within the panel's two border lines.
     assert!((grid_h - list_h).abs() <= 4.0, "grid_h {grid_h} against the list's {list_h}");
 }
@@ -639,7 +639,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     book("vol1.cbz", 2);
     book("vol2.cbz", 5);
     h.update(|r, cx| {
-        r.browser.sort = SortBy::Size;
+        r.browser.set_sort(SortBy::Size);
         r.rescan(cx);
     });
     let find = |h: &mut Harness, n: &str| {
@@ -649,7 +649,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
     let folder = dir.canonicalize().unwrap();
     h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
-    let shown = h.wait_for(|r| (r.browser.shown.len() == 2).then(|| r.browser.shown.clone())).unwrap();
+    let shown = h.wait_for(|r| (r.browser.shown().len() == 2).then(|| r.browser.shown().to_vec())).unwrap();
     assert_eq!(shown, vec![v2, v1], "vol2 first");
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
     let on = |h: &mut Harness, i: EntryIx| {
@@ -836,7 +836,7 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     book("other.cbz", 3);
     book("vol2.cbz", 1);
     h.update(|r, cx| {
-        r.browser.sort = SortBy::Size;
+        r.browser.set_sort(SortBy::Size);
         r.rescan(cx);
     });
     let find = |h: &mut Harness, n: &str| {
@@ -846,7 +846,7 @@ fn the_end_of_a_book_goes_on_to_the_next_volume(cx: &mut TestAppContext) {
     let (v1, v2) = (find(&mut h, "vol1.cbz"), find(&mut h, "vol2.cbz"));
     let folder = dir.canonicalize().unwrap();
     h.update(|r, cx| r.set_scope(Scope::Folder(folder.clone()), cx));
-    let shown = h.wait_for(|r| (r.browser.shown.len() == 3).then(|| r.browser.shown.clone())).unwrap();
+    let shown = h.wait_for(|r| (r.browser.shown().len() == 3).then(|| r.browser.shown().to_vec())).unwrap();
     let after_v1 = shown[(shown.iter().position(|&k| k == v1).unwrap() + 1) % 3];
     assert_ne!(after_v1, v2, "the list itself would not go to vol2");
     h.update(|r, cx| r.play_in_pane(0, v1, cx));
@@ -923,7 +923,7 @@ fn a_tall_page_in_vertical_scroll_is_decoded_again_at_its_real_shape(cx: &mut Te
 #[gpui::test]
 fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.browser.shown[1]);
+    let first = h.read(|r| r.browser.shown()[1]);
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     assert!(h.wait_frame(0));
     let (pos, n) = h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
@@ -1126,12 +1126,12 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     let path = path.canonicalize().unwrap();
     h.update(|r, cx| {
         r.settings.book_tiles = crate::prefs::TileMotion::Pointed;
-        r.browser.tile_size = crate::theme::TILE_MIN;
+        r.browser.set_tile_size(crate::theme::TILE_MIN);
         r.rescan(cx);
     });
     let i = h.wait_for(|r| r.lib.find(&path).filter(|i| r.pictures.grid().visible.contains(i))).unwrap();
     h.update(|r, cx| {
-        r.browser.pointed.moved = true;
+        r.browser.pointed_mut().moved = true;
         r.hover_tile(Some(i), r.browser.tile_size_of(i).1, cx);
     });
     let wide = |r: &Rosier| r.tile_frame(i).map(|f| i32::from(f.size(0).width) as u32);
@@ -1141,7 +1141,7 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     };
     let small = flips(&mut h).expect("it flips");
     h.update(|r, cx| {
-        r.browser.tile_size = crate::theme::TILE_MIN * 2.0;
+        r.browser.set_tile_size(crate::theme::TILE_MIN * 2.0);
         cx.notify();
     });
     h.settle();
@@ -1378,13 +1378,13 @@ fn a_pinch_zooms_the_picture_the_column_and_the_tiles(cx: &mut TestAppContext) {
         }
         h.settle();
     };
-    let tile = h.read(|r| r.browser.tile_size);
+    let tile = h.read(|r| r.browser.tile_size());
     pinch(&mut h, point(px(600.0), px(300.0)), 0.01);
-    let larger = h.read(|r| r.browser.tile_size);
+    let larger = h.read(|r| r.browser.tile_size());
     assert!(larger > tile * 1.2, "{tile} to {larger}");
     // Over the sidebar nothing changes, as with the wheel.
     pinch(&mut h, point(px(80.0), px(300.0)), 0.01);
-    assert_eq!(h.read(|r| r.browser.tile_size), larger);
+    assert_eq!(h.read(|r| r.browser.tile_size()), larger);
     h.keys("right enter");
     assert!(h.wait_frame(0));
     let (x, y, w, ht) = h.read(|r| r.viewer.panes[0].rect);
@@ -1657,7 +1657,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     h.settle();
     h.click("filter-kind");
     h.click("filter-kind-3");
-    assert_eq!(h.read(|r| (r.browser.kind, r.browser.shown.clone())), (KindFilter::Books, vec![a]));
+    assert_eq!(h.read(|r| (r.browser.kind(), r.browser.shown().to_vec())), (KindFilter::Books, vec![a]));
     // Read to its end, then back to the library.
     h.update(|r, cx| r.play_in_pane(0, a, cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
@@ -2029,12 +2029,12 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    assert!(h.read(|r| r.browser.pointed.play.is_none()), "not at once");
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    assert!(h.read(|r| r.browser.pointed().play.is_none()), "not at once");
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
     let middle = |h: &mut Harness| {
         h.read(|r| {
-            let image = r.browser.pointed.play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
+            let image = r.browser.pointed().play.as_ref().filter(|tp| tp.entry == i)?.frame.as_ref()?.clone();
             let bytes = image.as_bytes(0)?;
             let (w, h) = (i32::from(image.size(0).width) as usize, i32::from(image.size(0).height) as usize);
             let k = (h / 2 * w + w / 2) * 4;
@@ -2053,19 +2053,19 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
                 break;
             }
         }
-        h.cx.executor().advance_clock(crate::app::tile_play::TILE_FLIP_PAGE / 5);
+        h.cx.executor().advance_clock(crate::browser::tile_play::TILE_FLIP_PAGE / 5);
         std::thread::sleep(Duration::from_millis(5));
     }
     // The cover, the next pages in turn, then the cover again.
     assert_eq!(seen, vec![Some(0), Some(1), Some(2), Some(0)], "pages shown in turn");
     // The page is whole in the tile: clear at the sides of a tall page.
     let corner = h.read(|r| {
-        let image = r.browser.pointed.play.as_ref()?.frame.as_ref()?.clone();
+        let image = r.browser.pointed().play.as_ref()?.frame.as_ref()?.clone();
         image.as_bytes(0).map(|b| b[3])
     });
     assert_eq!(corner, Some(0), "clear beside the page");
     h.update(|r, cx| r.hover_tile(None, (0, 0), cx));
-    assert!(h.read(|r| r.browser.pointed.play.is_none()), "stops when the pointer leaves");
+    assert!(h.read(|r| r.browser.pointed().play.is_none()), "stops when the pointer leaves");
 }
 
 /// A book tile flipping under the pointer stops once it scrolls out of sight.
@@ -2092,22 +2092,22 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     h.settle();
     assert!(h.read(|r| r.pictures.grid().visible.contains(&i)), "the book is on screen");
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut flipping = false;
     for _ in 0..200 {
         h.settle();
-        flipping = h.read(|r| r.browser.pointed.play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
+        flipping = h.read(|r| r.browser.pointed().play.as_ref().is_some_and(|tp| tp.entry == i && tp.frame.is_some()));
         if flipping {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(flipping, "the book flips");
-    h.update(|r, _| r.browser.list.scroll_to(ListOffset { item_ix: 12, offset_in_item: px(0.0) }));
+    h.update(|r, _| r.browser.grid().scroll_to(ListOffset { item_ix: 12, offset_in_item: px(0.0) }));
     h.settle();
     h.settle();
     assert!(h.read(|r| !r.pictures.grid().visible.contains(&i)), "scrolled out of sight");
-    assert!(h.read(|r| r.browser.pointed.play.is_none() && r.browser.pointed.tile.is_none()), "stopped");
+    assert!(h.read(|r| r.browser.pointed().play.is_none() && r.browser.pointed().tile.is_none()), "stopped");
 }
 
 #[gpui::test]
@@ -2120,11 +2120,11 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&book)).unwrap();
     h.update(|r, cx| r.hover_tile(Some(i), (96, 96), cx));
-    h.cx.executor().advance_clock(crate::app::tile_play::TILE_PLAY_DELAY * 2);
+    h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut stopped = false;
     for _ in 0..200 {
         h.settle();
-        stopped = h.read(|r| r.browser.pointed.play.is_none() && r.browser.pointed.tile.is_none());
+        stopped = h.read(|r| r.browser.pointed().play.is_none() && r.browser.pointed().tile.is_none());
         if stopped {
             break;
         }
@@ -2160,9 +2160,9 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         r.viewer.panes[0].toggle_slideshow();
         assert!(r.gliding(0));
         // Not while the tags of the book are open, which would close.
-        r.browser.tagging.open = Some(crate::app::tags::TagsOf::Pane(0, path.clone()));
+        r.browser.tagging_mut().open = Some(crate::browser::tags::TagsOf::Pane(0, path.clone()));
         assert!(!r.gliding(0));
-        r.browser.tagging.open = None;
+        r.browser.tagging_mut().open = None;
         // The first frame starts the clock; the next moves the column by
         // the time since, a pane's height per interval: 0.1 s of 5 s is 2%.
         assert!(r.glide_strip(0, cx));
@@ -2252,7 +2252,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
                         r.lib.toggle_favorite(nr(i));
                     }
                 }
-                r.browser.scope = Scope::Favorites;
+                r.browser.list(Scope::Favorites);
             }
             r.play_in_pane(0, nr(i), cx);
             r.set_layout(0, Some(rosier_media::book::Layout::default()), cx);
@@ -2963,7 +2963,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     let mut h = Harness::open(cx, true);
     let pictures: Vec<EntryIx> = h.read(|r| {
         r.browser
-            .shown
+            .shown()
             .iter()
             .copied()
             .filter(|&i| r.lib.entries()[i].kind == rosier_media::media::Kind::Image)

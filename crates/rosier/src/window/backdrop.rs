@@ -63,7 +63,7 @@ impl Rosier {
             self.window.backdrop.size = size;
             self.window.backdrop.of = None;
         }
-        let Some(i) = self.browser.selected else { return };
+        let Some(i) = self.browser.selected() else { return };
         if self.has_backdrop_of(i) || self.window.backdrop.making || no_backdrop() {
             return;
         }
@@ -84,7 +84,8 @@ impl Rosier {
                 this.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
-                if !this.browser.selected.is_some_and(|i| this.has_backdrop_of(i)) || this.window.backdrop.size != size
+                if !this.browser.selected().is_some_and(|i| this.has_backdrop_of(i))
+                    || this.window.backdrop.size != size
                 {
                     this.window.backdrop.of = None;
                     cx.notify();

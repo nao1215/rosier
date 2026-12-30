@@ -21,7 +21,7 @@ const LARGER: f32 = 1.5;
 impl Rosier {
     pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.look_after_faces(cx);
-        let room = self.browser.grid_w - theme::TILE_GAP;
+        let room = self.browser.tiles_w();
         let cols = (((room + GAP) / (WIDE + GAP)) as usize).max(1);
         self.boards.cols = cols;
         let w = ((room + GAP) / cols as f32 - GAP).floor();

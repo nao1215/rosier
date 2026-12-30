@@ -421,7 +421,7 @@ impl Rosier {
     /// The rows of the folders listed under library folder `si`. Those in view alone are
     /// made. With 2,000 folders all of them took a tenth of a second at every frame.
     fn folder_rows(&self, si: usize, cx: &Context<Self>) -> Option<AnyElement> {
-        let folders: Vec<usize> = self.tree_rows(si).into_iter().map(|(fi, _)| fi).collect();
+        let folders: Vec<usize> = self.browser.tree_rows(&self.lib, si).into_iter().map(|(fi, _)| fi).collect();
         if folders.is_empty() {
             return None;
         }
@@ -646,7 +646,7 @@ impl Rosier {
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
         if let Some(menu) = self.shell.folder_menu()
-            && !self.side_lists_folder(&menu.dir)
+            && !self.browser.side_lists_folder(&self.lib, &menu.dir)
         {
             self.shell.close_folder_menu();
         }
@@ -679,7 +679,7 @@ impl Rosier {
         for (row, cursor) in self.side_tags(cx) {
             push(&mut rows, row, cursor);
         }
-        let files = self.side_hidden_files();
+        let files = self.browser.side_hidden_files(&self.lib);
         if !self.lib.excluded().is_empty() || files.is_some() {
             rows.push(section(t("side.hidden")).into_any_element());
             for (k, x) in self.lib.excluded().iter().enumerate() {

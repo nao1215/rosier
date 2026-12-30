@@ -73,7 +73,11 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 3 && !r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.lib.sources().len()), 1);
     h.keys("escape");
-    assert_eq!(h.read(|r| (r.screen, r.browser.shown.len())), (Screen::Browse, 11), "the library lists its own files");
+    assert_eq!(
+        h.read(|r| (r.screen, r.browser.shown().len())),
+        (Screen::Browse, 11),
+        "the library lists its own files"
+    );
     assert_eq!(h.read(|r| r.lib.side_folders().iter().map(Vec::len).sum::<usize>()), 3, "the sidebar too");
     assert_eq!(db_rows(&mut h), before);
     // Added to the library after all, the folder's files are the library's
@@ -753,7 +757,7 @@ fn dropped_files_and_folders_open(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     // A folder already in the library is shown in the grid.
     h.update(|r, cx| r.dropped(&[src.join("trip")], None, cx));
-    assert_eq!(h.read(|r| (r.screen, r.browser.shown.len())), (Screen::Browse, 7));
+    assert_eq!(h.read(|r| (r.screen, r.browser.shown().len())), (Screen::Browse, 7));
     // A picture in the library plays at once, in the pane it was dropped on.
     h.keys("2");
     h.update(|r, cx| r.dropped(&[src.join("pngs/shot_2.png")], Some(1), cx));
@@ -823,11 +827,11 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     });
     crate::thumb::make(&entry, crate::thumb::SQUARE_PX).unwrap();
     h.update(|r, cx| {
-        r.browser.selected = Some(nr(i));
+        r.browser.start_on(Some(nr(i)));
         cx.notify();
     });
     let before = h.wait_for(|r| r.window.backdrop_image().as_ref().map(|a| a.id)).expect("selection backdrop");
-    let selected = h.read(|r| r.browser.selected);
+    let selected = h.read(|r| r.browser.selected());
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
     // The backdrop covers the library under the title bar (drawn by rosier
     // on some platforms), at the 2x test scale.
@@ -842,7 +846,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
         .is_some(),
         "the library's backdrop must be expanded again after resizing"
     );
-    assert_eq!(h.read(|r| r.browser.selected), selected);
+    assert_eq!(h.read(|r| r.browser.selected()), selected);
     let stable = h.read(|r| r.window.backdrop_image().as_ref().unwrap().id);
     h.settle();
     assert_eq!(h.read(|r| r.window.backdrop_image().as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
@@ -851,7 +855,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     h.update(|r, cx| r.rescan(cx));
     let of_now = |r: &Rosier| r.window.backdrop_image().as_ref().map(|a| a.id).filter(|&id| id != stable);
     assert!(h.wait_for(of_now).is_some(), "the backdrop of the picture before");
-    assert_eq!(h.read(|r| r.browser.selected), selected);
+    assert_eq!(h.read(|r| r.browser.selected()), selected);
 }
 
 /// A picture double-clicked in a folder read as a column shows in it once that is known.
@@ -983,8 +987,8 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
         r.go_browse(None, cx);
         r.set_scope(Scope::Folder(r.lib.sources()[0].path.clone()), cx);
     });
-    assert_eq!(h.read(|r| r.browser.shown.len()), 8);
-    assert!(h.read(|r| r.tree_rows(0).iter().all(|(_, f)| f.path != pngs)));
+    assert_eq!(h.read(|r| r.browser.shown().len()), 8);
+    assert!(h.read(|r| r.browser.tree_rows(&r.lib, 0).iter().all(|(_, f)| f.path != pngs)));
     // Shown in the library again, it is there once.
     h.update(|r, cx| r.set_hidden(pngs.clone(), false, cx));
     assert!(

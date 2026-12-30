@@ -58,7 +58,7 @@ impl Rosier {
         let tagged = self.browser.pane_tags_open(ix);
         let pane = &mut self.viewer.panes[ix];
         if matches!(msg, Msg::Frame { .. }) {
-            self.browser.tagging.ended.take_if(|ended| *ended == pane.generation);
+            self.browser.plays_on(pane.generation);
         }
         // So are its volume and what the bar's "…" holds.
         if matches!(msg, Msg::Ended | Msg::Failed) {
@@ -108,7 +108,7 @@ impl Rosier {
             }
             // The next one would close the tags, with what is written in them.
             Msg::Ended if tagged => {
-                self.browser.tagging.ended = Some(pane.generation);
+                self.browser.ended_under_tags(pane.generation);
                 // It may be sought back and play on.
                 true
             }

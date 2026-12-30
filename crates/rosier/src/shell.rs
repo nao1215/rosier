@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use gpui::{Bounds, Pixels, Point};
 
+use crate::browser::Filter;
 use crate::lock::{self, Password};
-use crate::ui_filter::Filter;
 use crate::ui_scrollbar::Bar;
 
 mod folder_menu;

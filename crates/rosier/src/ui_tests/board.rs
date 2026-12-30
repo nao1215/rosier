@@ -300,14 +300,14 @@ fn a_sticky_note_grows_and_hides(cx: &mut TestAppContext) {
 fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
     let mut b = open(cx);
     put_pages(&mut b, "long.cbz", &[0, 2]);
-    assert!(b.h.wait_for(|r| r.board_book(1)).is_some());
+    assert!(b.h.wait_for(|r| r.boards.board_book(&r.lib, &r.settings, 1)).is_some());
     let page = |b: &mut Open| b.items()[0].source.as_ref().unwrap().page.unwrap();
     let at = b.at(1);
     b.board.simulate_mouse_move(at, None, Modifiers::none());
     b.settle();
     b.draw();
     // It is read to the left, as comics are at first.
-    let (n, pages, rtl) = b.h.read(|r| r.board_book(1).unwrap());
+    let (n, pages, rtl) = b.h.read(|r| r.boards.board_book(&r.lib, &r.settings, 1).unwrap());
     assert_eq!((n, pages), (0, 30));
     let on = if rtl { "board-page-left-1" } else { "board-page-right-1" };
     let press = |b: &mut Open, name: &str| {
@@ -334,7 +334,7 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
     b.keys("ctrl-z");
     assert_eq!(page(&mut b), 0);
     let tile = b.h.read(|r| r.lib.find(&r.boards.board().item(1).unwrap().source.as_ref().unwrap().path).unwrap());
-    assert!(b.h.wait_for(|r| r.board_book(1)).is_some());
+    assert!(b.h.wait_for(|r| r.boards.board_book(&r.lib, &r.settings, 1)).is_some());
     b.h.update(|r, cx| r.turn_on_board(1, true, cx));
     assert_eq!(page(&mut b), 1);
     assert!(b.h.read(|r| r.tile_on_board(tile)), "it is there at another page");
@@ -343,7 +343,7 @@ fn a_comic_is_turned_on_the_board(cx: &mut TestAppContext) {
 /// The library with the board beside it.
 pub(super) fn docked(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
     h.keys("g");
     h.settle();
     assert!(h.read(|r| r.boards.dock().is_some() && r.boards.window().is_none()));
@@ -413,7 +413,7 @@ fn a_tile_is_dragged_onto_the_board(cx: &mut TestAppContext) {
 fn the_board_beside_the_library_has_its_own_keys(cx: &mut TestAppContext) {
     let mut h = docked(cx);
     let tiles = pictures_shown(&mut h);
-    h.update(|r, _| r.browser.selected = Some(tiles[0]));
+    h.update(|r, _| r.browser.start_on(Some(tiles[0])));
     let from = middle(&format!("tile-{}", tiles[0]));
     drag_in(&mut h, from, on_plane(150.0, 120.0));
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 1).then_some(())).is_some());
@@ -1462,12 +1462,12 @@ fn show_in_library_clears_the_search(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_0.jpg"]);
     let i = b.h.read(|r| r.lib.find(&r.lib.sources()[0].path.join("trip/img_0.jpg")).unwrap());
-    let search = b.h.read(|r| r.browser.search.clone());
+    let search = b.h.read(|r| r.browser.search().clone());
     b.h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("shot", cx)));
     b.settle();
-    assert!(b.h.read(|r| !r.browser.shown.contains(&i)));
+    assert!(b.h.read(|r| !r.browser.shown().contains(&i)));
     b.click("board-in-library");
-    assert_eq!(b.h.read(|r| (r.browser.shown.contains(&i), r.browser.selected)), (true, Some(i)));
+    assert_eq!(b.h.read(|r| (r.browser.shown().contains(&i), r.browser.selected())), (true, Some(i)));
 }
 
 /// Of a burst the tile is selected that has the photo under it, also when a search hid it.
@@ -1477,16 +1477,19 @@ fn show_in_library_finds_the_tile_of_a_burst(cx: &mut TestAppContext) {
     let files = [("DSC_1.jpg", at), ("DSC_2.jpg", at), ("DSC_3.jpg", at), ("A_1.jpg", "2025:03:01 10:00:00")];
     let mut b = open_of(super::stacks::taken(cx, &files), cx);
     let tile =
-        b.h.read(|r| r.browser.shown.clone()).into_iter().find(|&i| b.h.name(Some(nr(i.row()))) != "A_1.jpg").unwrap();
+        b.h.read(|r| r.browser.shown().to_vec())
+            .into_iter()
+            .find(|&i| b.h.name(Some(nr(i.row()))) != "A_1.jpg")
+            .unwrap();
     let under = if b.h.name(Some(nr(tile.row()))) == "DSC_2.jpg" { "DSC_3.jpg" } else { "DSC_2.jpg" };
-    assert_ne!(b.h.read(|r| r.browser.shown[0]), tile, "the other is first");
+    assert_ne!(b.h.read(|r| r.browser.shown()[0]), tile, "the other is first");
     b.put(&[under]);
-    let search = b.h.read(|r| r.browser.search.clone());
+    let search = b.h.read(|r| r.browser.search().clone());
     b.h.cx.update(|_, cx| search.update(cx, |s, cx| s.set_text("A_1", cx)));
     b.settle();
-    assert_eq!(b.h.read(|r| r.browser.shown.len()), 1);
+    assert_eq!(b.h.read(|r| r.browser.shown().len()), 1);
     b.click("board-in-library");
-    assert_eq!(b.h.read(|r| (r.browser.shown.len(), r.browser.selected)), (2, Some(tile)));
+    assert_eq!(b.h.read(|r| (r.browser.shown().len(), r.browser.selected())), (2, Some(tile)));
 }
 
 /// A video compared to its end is where it was left in the library, and not finished.
@@ -1711,7 +1714,7 @@ fn a_private_search_is_forgotten(cx: &mut TestAppContext) {
     h.keys("ctrl-shift-n ctrl-f");
     h.cx.simulate_input("secret");
     h.keys("escape escape ctrl-shift-n ctrl-f ctrl-z ctrl-z");
-    let text = |h: &mut Harness| h.read(|r| r.browser.search.clone()).read_with(&h.cx, |s, _| s.text());
+    let text = |h: &mut Harness| h.read(|r| r.browser.search().clone()).read_with(&h.cx, |s, _| s.text());
     assert_eq!(text(&mut h), "");
     // Nor when it was left in the box.
     h.keys("escape escape ctrl-shift-n ctrl-f");
@@ -1744,7 +1747,7 @@ fn another_rosiers_boards_are_left_alone(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(())).is_some());
     assert!(h.read(|r| r.boards.window().is_none()));
     h.update(|r, _| {
-        r.browser.sidebar.width += 5.0;
+        r.browser.sidebar_mut().width += 5.0;
         r.save_session();
     });
     assert_eq!(board_line(&db), noted);
@@ -1913,10 +1916,10 @@ fn nothing_goes_through_to_the_board(cx: &mut TestAppContext) {
     // A press on the board does nothing to the library under or beside it.
     h.update(|r, cx| r.back_from_board(cx));
     h.settle();
-    let selected = h.read(|r| r.browser.selected);
+    let selected = h.read(|r| r.browser.selected());
     h.cx.simulate_click(on_plane(20.0, 400.0), Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.selected, r.screen == Screen::Browse)), (selected, true));
+    assert_eq!(h.read(|r| (r.browser.selected(), r.screen == Screen::Browse)), (selected, true));
 }
 
 /// How long a frame takes with a full library beside the board (by hand, with
@@ -1927,13 +1930,13 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
     let dir = TempDir::new("frames");
     if let Some(many) = std::env::var_os("ROSIER_MANY") {
         let mut h = Harness::open_in(cx, dir, vec![many.into()]);
-        assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown.len() > 200).then_some(())).is_some());
+        assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
         for (what, board) in [("alone", false), ("with the board", true)] {
             if board {
                 h.keys("g");
                 h.settle();
                 let paths: Vec<_> =
-                    h.read(|r| r.browser.shown[..3].iter().map(|&i| r.lib.entries()[i].path.clone()).collect());
+                    h.read(|r| r.browser.shown()[..3].iter().map(|&i| r.lib.entries()[i].path.clone()).collect());
                 h.update(|r, cx| r.drop_tiles(&paths, Some((0.0, 0.0)), cx));
                 assert!(h.wait_for(|r| (r.boards.board().items().len() == 3).then_some(())).is_some());
             }
@@ -1951,8 +1954,8 @@ fn time_of_a_frame(cx: &mut TestAppContext) {
         picture(&src.join(format!("many/{k:03}.png")), 60 + k % 7 * 9, 48, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown.len() > 200).then_some(())).is_some());
-    h.update(|r, _| r.browser.tile_size = 90.0);
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.browser.shown().len() > 200).then_some(())).is_some());
+    h.update(|r, _| r.browser.set_tile_size(90.0));
     let timed = |h: &mut Harness, what: &str, each: &dyn Fn(&mut Harness, usize)| {
         let began = Instant::now();
         for k in 0..60 {
@@ -1995,15 +1998,15 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[2].row()), Modifiers::shift());
     h.settle();
-    assert_eq!(h.read(|r| (r.picked_tiles().len(), r.screen == Screen::Browse)), (3, true));
+    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.lib).len(), r.screen == Screen::Browse)), (3, true));
     h.cx.simulate_click(at(tiles[1].row()), shortcut_mods());
     h.settle();
-    assert_eq!(h.read(|r| r.picked_tiles().len()), 2);
+    assert_eq!(h.read(|r| r.browser.picked_tiles(&r.lib).len()), 2);
     let to = on_plane(220.0, 260.0);
     drag_in(&mut h, at(tiles[2].row()), to);
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     h.settle();
-    assert!(h.read(|r| r.browser.picks.files.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
+    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.tile_on_board(tiles[0]) && r.tile_on_board(tiles[2])));
     let (one, two) = (middle("board-item-1"), middle("board-item-2"));
     assert!(close(f32::from(one.x), 0.0 + f32::from(to.x)) && one != two);
     h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
@@ -2012,7 +2015,7 @@ fn picked_tiles_go_on_the_board_together(cx: &mut TestAppContext) {
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.cx.simulate_click(at(tiles[1].row()), Modifiers::none());
     h.settle();
-    assert!(h.read(|r| r.browser.picks.files.is_empty() && r.screen == Screen::Split));
+    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.screen == Screen::Split));
 }
 
 /// Text that is still written is kept however the writing ends: by another board, by the
@@ -2127,7 +2130,7 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_up(from + point(px(5.0), px(1.0)), gpui::MouseButton::Left, shortcut_mods());
     h.cx.simulate_modifiers_change(Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| (r.picked_tiles().len(), r.screen == Screen::Browse)), (2, true));
+    assert_eq!(h.read(|r| (r.browser.picked_tiles(&r.lib).len(), r.screen == Screen::Browse)), (2, true));
     drag_in(&mut h, from, on_plane(200.0, 220.0));
     assert!(h.wait_for(|r| (r.boards.board().items().len() == 2).then_some(())).is_some());
     let held = h.read(|r| r.lib.path(tiles[2]).unwrap().to_path_buf());
@@ -2137,17 +2140,17 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     });
     assert!(close(i.0 + i.2 / 2.0, 200.0) && close(i.1 + i.3 / 2.0, 220.0), "{id} {i:?}");
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
-    assert_eq!(h.read(|r| r.browser.picks.files.len()), 2, "with the one dragged last, which has the frame");
+    assert_eq!(h.read(|r| r.browser.picks().files.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
-        r.browser.kind = crate::library::KindFilter::Videos;
+        r.browser.filter_kind(crate::library::KindFilter::Videos);
         r.recompute_shown();
-        assert!(r.browser.picks.files.is_empty(), "one is picked that is not seen");
-        r.browser.kind = crate::library::KindFilter::All;
+        assert!(r.browser.picks().files.is_empty(), "one is picked that is not seen");
+        r.browser.filter_kind(crate::library::KindFilter::All);
         r.recompute_shown();
     });
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));
-    assert!(h.read(|r| r.browser.picks.files.is_empty() && r.browser.picks.from.is_none()));
+    assert!(h.read(|r| r.browser.picks().files.is_empty() && r.browser.picks().from.is_none()));
 }
 
 /// The board's own window is no way to keep all of rosier above the others, and a start

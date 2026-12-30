@@ -13,9 +13,14 @@ use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
 use crate::{grid, theme};
 
+mod filter;
+mod saved;
+mod sidebar;
 mod status;
+mod tags;
 mod tile;
 
+pub(crate) use filter::Filter;
 pub(crate) use tile::tile_badge;
 
 /// The row the search box takes above the tiles when rosier draws no title

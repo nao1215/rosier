@@ -142,7 +142,7 @@ fn check(r: &Rosier) {
     }
     assert!(r.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.lib.loops());
     // The keys go to the open list of tags, so it is one that shows.
-    if let Some(crate::app::tags::TagsOf::Pane(ix, path)) = &r.browser.tagging.open {
+    if let Some(crate::browser::tags::TagsOf::Pane(ix, path)) = &r.browser.tagging().open {
         let now = r.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| r.lib.path(i));
         assert!(
             r.screen == Screen::Split && *ix == r.viewer.focused,
@@ -151,18 +151,18 @@ fn check(r: &Rosier) {
         );
         assert_eq!(now, Some(path.as_path()), "the tags of a file no longer in pane {ix}");
     }
-    let gone = matches!(&r.browser.scope, crate::library::Scope::Tag(Some(name)) if !r.lib.tags().has(name));
-    assert!(!gone || !r.ingest.is_loaded(), "the library lists a tag that is no more: {:?}", r.browser.scope);
-    assert!(r.browser.selected.is_none_or(|i| i < nr(files)), "a file past the library's is selected");
-    assert!(r.browser.shown.iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
+    let gone = matches!(&r.browser.scope(), crate::library::Scope::Tag(Some(name)) if !r.lib.tags().has(name));
+    assert!(!gone || !r.ingest.is_loaded(), "the library lists a tag that is no more: {:?}", r.browser.scope());
+    assert!(r.browser.selected().is_none_or(|i| i < nr(files)), "a file past the library's is selected");
+    assert!(r.browser.shown().iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
-    if !r.browser.narrowed_stale {
+    if !r.browser.narrowed_stale() {
         assert_eq!(r.scenes.lists(), r.scene_lists(), "the scenes in the sidebar");
-        assert_eq!(r.browser.tagging.counts, r.tag_counts(), "the tags in the sidebar");
+        assert_eq!(r.browser.tagging().counts, r.browser.tag_counts(&r.lib), "the tags in the sidebar");
         assert_eq!(
-            r.browser.narrowed,
-            r.lib.narrowed(r.browser.kind, r.browser.orientation),
+            r.browser.narrowed(),
+            r.lib.narrowed(r.browser.kind(), r.browser.orientation()).as_ref(),
             "the counts of the filters"
         );
     }
@@ -178,15 +178,15 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
         0..=3 => {
             let on = rng.below(4) > 0;
             h.update(|r, cx| {
-                let tiles = r.browser.shown.iter().skip(from % r.browser.shown.len().max(1)).take(n + 1);
-                r.browser.picks.files = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
+                let tiles = r.browser.shown().iter().skip(from % r.browser.shown().len().max(1)).take(n + 1);
+                r.browser.picks_mut().files = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
                 r.tag_chosen(name, on, cx);
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
         }
         4 => {
             let on = rng.below(2) == 0;
-            h.update(|r, cx| r.set_favorites(&r.tiles_to_mark(), on, cx));
+            h.update(|r, cx| r.set_favorites(&r.browser.tiles_to_mark(&r.lib), on, cx));
             format!("the chosen are favorites: {on}")
         }
         5 => {
@@ -648,7 +648,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         98 => {
             // What is written or open may be so as anything else happens.
             h.keys("t");
-            format!("t, the tags open: {}", h.read(|r| r.browser.tagging.open.is_some()))
+            format!("t, the tags open: {}", h.read(|r| r.browser.tagging().open.is_some()))
         }
         78..=95 => {
             // Presses, on what is there to be pressed or anywhere.
@@ -747,7 +747,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         7 => {
             let text = ["", "", "img", "-img", "trip 2", "png"][rng.below(6)];
-            h.update(|r, cx| r.browser.search.update(cx, |s, cx| s.set_text(text, cx)));
+            h.update(|r, cx| r.browser.search().update(cx, |s, cx| s.set_text(text, cx)));
             format!("search {text:?}")
         }
         8 => {
@@ -792,7 +792,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             h.update(|r, cx| {
                 r.go_browse(None, cx);
-                if let Some(&tile) = r.browser.shown.get(i % r.browser.shown.len().max(1)) {
+                if let Some(&tile) = r.browser.shown().get(i % r.browser.shown().len().max(1)) {
                     r.open(tile, cx);
                 }
             });

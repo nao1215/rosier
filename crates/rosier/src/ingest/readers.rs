@@ -4,6 +4,7 @@
 
 use crate::entries::EntryIx;
 use crate::jobs;
+use crate::prefs::Settings;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -314,6 +315,13 @@ impl Relist {
     }
 }
 
+impl crate::browser::Browser {
+    /// Whether the dates taken say what the grid lists, or in which order.
+    fn lists_by_taken(&self, settings: &Settings) -> bool {
+        self.sort() == SortBy::Taken || settings.stack_bursts
+    }
+}
+
 impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
@@ -487,7 +495,7 @@ impl Rosier {
                             // One without a date changes nothing.
                             relist.due |= at != 0;
                         }
-                        if this.lists_by_taken() && relist.now(Instant::now()) {
+                        if this.browser.lists_by_taken(&this.settings) && relist.now(Instant::now()) {
                             this.reshow();
                         }
                         cx.notify();
@@ -499,7 +507,7 @@ impl Rosier {
             }
             let _ = this.update(cx, |this, cx| {
                 this.ingest.reading.taken = false;
-                if relist.due && this.lists_by_taken() {
+                if relist.due && this.browser.lists_by_taken(&this.settings) {
                     this.reshow();
                     cx.notify();
                 }
@@ -507,11 +515,6 @@ impl Rosier {
                 this.read_taken(cx);
             });
         });
-    }
-
-    /// Whether the dates taken say what the grid lists, or in which order.
-    fn lists_by_taken(&self) -> bool {
-        self.browser.sort == SortBy::Taken || self.settings.stack_bursts
     }
 
     /// Reads the prompts for the search, once something is searched for with
@@ -530,7 +533,7 @@ impl Rosier {
         if self.ingest.reading.prompts_to_forget && (!on || self.ingest.reading.prompts_turn.load(Relaxed) > 0) {
             return self.forget_prompts(cx);
         }
-        if !on || self.browser.query.is_empty() {
+        if !on || self.browser.query().is_empty() {
             return;
         }
         let load = !std::mem::replace(&mut self.ingest.reading.prompts_loaded, true);
@@ -620,7 +623,7 @@ impl Rosier {
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
-        if !self.browser.query.is_empty() {
+        if !self.browser.query().is_empty() {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
             self.reshow();
@@ -634,8 +637,8 @@ impl Rosier {
     pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
         self.settings.search_prompts ^= true;
         // `model:` and the like name a setting only now, or no longer.
-        let query = crate::query::Query::new(&self.browser.search.read(cx).text(), self.settings.search_prompts);
-        if query != self.browser.query {
+        let query = crate::query::Query::new(&self.browser.search().read(cx).text(), self.settings.search_prompts);
+        if query != *self.browser.query() {
             self.browser.look_for(query);
             self.recompute_shown();
         }
@@ -681,36 +684,13 @@ impl Rosier {
         }
     }
 
-    /// Packs the justified rows again for shapes that came in, at most twice a
-    /// second. A shape that comes sooner waits for the next turn.
-    ///
-    /// Thumbnails arriving one per frame each packed 200,000 tiles on the UI
-    /// thread.
-    pub(crate) fn reflow_soon(&mut self, cx: &mut Context<Self>) {
-        const EVERY: Duration = Duration::from_millis(500);
-        let since = self.browser.packing.last.map_or(EVERY, |t| t.elapsed());
-        if since >= EVERY {
-            self.browser.packing.pack_again();
-            return;
-        }
-        if std::mem::replace(&mut self.browser.packing.waiting, true) {
-            return;
-        }
-        jobs::later(cx, EVERY - since, move |this, cx| {
-            this.browser.packing.waiting = false;
-            this.browser.packing.pack_again();
-            cx.notify();
-        });
-    }
-
     /// Reads in the background the width and height of the pictures not
     /// measured yet, a batch at a time.
     ///
     /// It does so only while the grid is justified, so the square grid's index
     /// never waits on it. Each batch packs the rows again.
     pub(crate) fn read_shapes(&mut self, cx: &mut Context<Self>) {
-        let filtered = self.browser.orientation != crate::library::Orientation::All;
-        if self.ingest.reading.shapes || !(self.browser.justified || filtered) {
+        if self.ingest.reading.shapes || !self.browser.goes_by_shapes() {
             return;
         }
         let mut todo = self.lib.without_shape();
@@ -757,13 +737,16 @@ impl Rosier {
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
                         owed |= moved;
-                        if owed && this.browser.justified && (last || packed.elapsed() >= Duration::from_millis(500)) {
-                            this.browser.packing.pack_again();
+                        if owed
+                            && this.browser.is_justified()
+                            && (last || packed.elapsed() >= Duration::from_millis(500))
+                        {
+                            this.browser.pack_for_shapes();
                             owed = false;
                             packed = Instant::now();
                             cx.notify();
                         }
-                        this.browser.justified || this.browser.orientation != crate::library::Orientation::All
+                        this.browser.goes_by_shapes()
                     })
                     .unwrap_or(false);
                 if !go_on {
@@ -845,23 +828,23 @@ impl Rosier {
     pub(crate) fn read_sizes(&mut self, cx: &mut Context<Self>) {
         // Another filter asks for other files.
         if let Some((kind, stop)) = &self.ingest.reading.size_reader {
-            if *kind == self.browser.kind && self.browser.orientation != crate::library::Orientation::All {
+            if *kind == self.browser.kind() && self.browser.sifts_shapes() {
                 return;
             }
             stop.store(true, Relaxed);
             self.ingest.reading.size_reader = None;
             self.ingest.reading.sizes = None;
         }
-        if self.browser.orientation == crate::library::Orientation::All {
+        if !self.browser.sifts_shapes() {
             return;
         }
-        let mut todo = self.lib.without_size(self.browser.kind);
+        let mut todo = self.lib.without_size(self.browser.kind());
         todo.retain(|e| self.ingest.reading.failed.to_read(Part::Size, e));
         if todo.is_empty() {
             return;
         }
         let stop = Arc::new(AtomicBool::new(false));
-        self.ingest.reading.size_reader = Some((self.browser.kind, stop.clone()));
+        self.ingest.reading.size_reader = Some((self.browser.kind(), stop.clone()));
         let mut left = todo.len();
         self.ingest.reading.sizes = Some(left);
         let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(todo)));
@@ -942,7 +925,7 @@ impl Rosier {
     /// it is a tenth of the time at most.
     pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(500);
-        if self.browser.orientation == crate::library::Orientation::All {
+        if !self.browser.sifts_shapes() {
             return;
         }
         if last || self.ingest.reading.sizes_listed.is_none_or(|(at, wait)| at.elapsed() >= wait) {
@@ -951,8 +934,8 @@ impl Rosier {
             let following = self.following();
             // Still on the first file, it stays on the first as others come in
             // before it. That is where a new list starts.
-            if self.browser.selected == self.browser.shown.first().copied() {
-                let first = self.browser.selected;
+            if self.browser.is_on_first() {
+                let first = self.browser.selected();
                 self.recompute_shown();
                 self.browser.stay_on_first(first);
             } else {
