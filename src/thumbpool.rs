@@ -58,6 +58,10 @@ fn heavy_workers(light: usize) -> usize {
     light.max(MIN_HEAVY_WORKERS)
 }
 
+/// The epoch, file and size of a thumbnail. The epoch comes first, because the numbers of files
+/// from two epochs may be of different lists.
+type Key = (u64, EntryIx, u32);
+
 /// A thumbnail to make.
 #[derive(Clone)]
 pub struct Job {
@@ -74,8 +78,8 @@ pub struct Job {
 }
 
 impl Job {
-    fn key(&self) -> (EntryIx, u32, u64) {
-        (self.i, self.side, self.epoch)
+    fn key(&self) -> Key {
+        (self.epoch, self.i, self.side)
     }
 }
 
@@ -94,9 +98,9 @@ struct State {
     heavy: VecDeque<Job>,
     /// Keys the UI still wants, with their place in its order (0 first).
     /// Anything else is dropped when dequeued.
-    wanted: HashMap<(EntryIx, u32, u64), usize>,
+    wanted: HashMap<Key, usize>,
     /// Keys a worker is working on, so they are not started twice.
-    running: HashSet<(EntryIx, u32, u64)>,
+    running: HashSet<Key>,
     /// Set when the pool is gone, so its workers go too.
     closed: bool,
     /// Only the first `FEW` workers of each kind take work.
@@ -240,7 +244,7 @@ fn next(shared: &Shared, heavy: bool, k: usize) -> Option<Job> {
 }
 
 /// Keeps the heavy jobs still wanted, in the order the UI wants them.
-fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<(EntryIx, u32, u64), usize>) {
+fn rerank(heavy: &mut VecDeque<Job>, wanted: &HashMap<Key, usize>) {
     heavy.retain(|j| wanted.contains_key(&j.key()));
     heavy.make_contiguous().sort_by_key(|j| wanted[&j.key()]);
 }
@@ -255,13 +259,13 @@ fn not_waiting(jobs: Vec<Job>, heavy: &VecDeque<Job>) -> VecDeque<Job> {
 
 /// Puts `job` among the heavy jobs by its place in the UI's order, so a tile
 /// on screen handed over late still goes before the rows ahead.
-fn place(heavy: &mut VecDeque<Job>, job: Job, wanted: &HashMap<(EntryIx, u32, u64), usize>) {
+fn place(heavy: &mut VecDeque<Job>, job: Job, wanted: &HashMap<Key, usize>) {
     let rank = |j: &Job| wanted.get(&j.key()).copied().unwrap_or(usize::MAX);
     let at = heavy.partition_point(|j| rank(j) <= rank(&job));
     heavy.insert(at, job);
 }
 
-fn finish(shared: &Shared, key: (EntryIx, u32, u64)) {
+fn finish(shared: &Shared, key: Key) {
     let mut st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
     st.running.remove(&key);
 }
@@ -369,7 +373,7 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool, k: usi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entries::{nr, nrs};
+    use crate::entries::{Entries, nr, nrs};
 
     fn job(i: EntryIx) -> Job {
         let entry = Entry {
@@ -390,6 +394,13 @@ mod tests {
         assert_eq!(light.iter().map(|j| j.i).collect::<Vec<_>>(), vec![0, 1, 3, 5]);
         // A new size of the same picture is other work.
         assert_eq!(not_waiting(vec![Job { side: 512, ..job(nr(2)) }], &heavy).len(), 1);
+    }
+
+    /// The workers may still be on files of the last list when the library is read again.
+    #[test]
+    fn work_of_an_earlier_list_is_other_work() {
+        let list = || Entries::new(vec![job(nr(0)).entry]).numbers().next().unwrap();
+        assert!(Job { epoch: 2, ..job(list()) }.key() != job(list()).key());
     }
 
     /// Each worker holds a sender, so the results end when the last one is
