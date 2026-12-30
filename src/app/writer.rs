@@ -116,7 +116,7 @@ impl Writer {
         // Another rosier may have taken the file out of the library, and its number
         // may be another's now.
         // These are of what is in the file.
-        let content = matches!(mark, Mark::Watch(..) | Mark::Heat(..) | Mark::Loop(..));
+        let content = matches!(mark.about(), super::About::Content(_));
         // A scan that finds the file written over does so before the look at it here or
         // after the save. A search looks for a free name first.
         let held = (content || matches!(mark, Mark::Search(..)))

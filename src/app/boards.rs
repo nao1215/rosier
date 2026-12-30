@@ -784,9 +784,6 @@ impl Rosier {
                     }
                 }
             }
-            // The search box has what was typed there too.
-            let search = self.search.clone();
-            cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
             // Nothing opened from the private board stays in the panes.
             if self.boards.before.as_ref().is_some_and(|b| b.private) {
                 self.back_from_board(cx);

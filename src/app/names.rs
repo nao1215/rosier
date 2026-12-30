@@ -8,7 +8,6 @@ use std::path::Path;
 
 use super::Rosier;
 use crate::db::Source;
-use crate::grid;
 use crate::i18n::tf;
 use crate::media::Entry;
 
@@ -33,7 +32,7 @@ impl Rosier {
         if self.settings.hide_folder_names {
             return numbered(self.folder_number(dir));
         }
-        grid::folder_title(dir, &self.lib.sources)
+        crate::library::folder_title(dir, &self.lib.sources)
     }
 
     /// What stands for the folder `dir` in the sidebar in place of its name. None
@@ -47,7 +46,7 @@ impl Rosier {
     pub(crate) fn source_words(&self, source: &Source) -> (String, Option<String>) {
         match self.folder_alias(&source.path) {
             Some(number) => (number, None),
-            None => (grid::source_name(source), Some(crate::media::shown(&source.path))),
+            None => (crate::library::source_name(source), Some(crate::media::shown(&source.path))),
         }
     }
 

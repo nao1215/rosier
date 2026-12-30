@@ -9,12 +9,8 @@ use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::theme;
 use crate::ui::{DrawnAs as _, icon};
-use crate::ui_controls::PILL_H;
 use crate::ui_menus::PAGE_MENU_W;
 
-/// Side of a filmstrip thumbnail at rest. `STRIP_GAP` is the gap between two.
-const STRIP_SIDE: f32 = 56.0;
-pub(crate) const STRIP_GLASS_H: f32 = STRIP_SIDE + 12.0;
 const STRIP_GAP: f32 = 6.0;
 /// Sizes by distance from the pointer. The first is of the one under it, the
 /// next of its neighbours, and so on, and the last is the size at rest.
@@ -35,7 +31,7 @@ const STRIP_MIN_H: f32 = 360.0;
 /// Slots in a filmstrip `w` wide over `n` pictures. That is as many as fit,
 /// odd, at most 2 x `STRIP_EACH_SIDE` + 1.
 pub(crate) fn strip_slots(w: f32, n: usize) -> usize {
-    let fit = (((w - 80.0) / (STRIP_SIDE + STRIP_GAP)) as usize).max(3) | 1;
+    let fit = (((w - 80.0) / (theme::STRIP_SIDE + STRIP_GAP)) as usize).max(3) | 1;
     fit.min(2 * STRIP_EACH_SIDE + 1).min(n)
 }
 
@@ -86,13 +82,20 @@ fn strip_lens(x: Option<f32>, glass_w: f32, (lo_end, hi_end): (f32, f32)) -> Opt
     let (a, b) = (10.0, glass_w - 10.0);
     // Kept `margin` in from a glass end the list ends at.
     let keep = |x: f32, margin: f32| x + lo_end * (a + margin - x).max(0.0) - hi_end * (x - (b - margin)).max(0.0);
-    x.map(|x| Lens { pointer: keep(x, STRIP_SIDE / 2.0), anchor: keep(x, STRIP_STEPS[0] / 2.0), a, b, lo_end, hi_end })
+    x.map(|x| Lens {
+        pointer: keep(x, theme::STRIP_SIDE / 2.0),
+        anchor: keep(x, STRIP_STEPS[0] / 2.0),
+        a,
+        b,
+        lo_end,
+        hi_end,
+    })
 }
 
 impl Lens {
     /// Distance in pictures from the pointer to a picture resting at `x`.
     fn dist(&self, x: f32) -> f32 {
-        (x - self.pointer).abs() / (STRIP_SIDE + STRIP_GAP)
+        (x - self.pointer).abs() / (theme::STRIP_SIDE + STRIP_GAP)
     }
 
     /// The side of a picture resting at `x`.
@@ -106,7 +109,7 @@ impl Lens {
     /// Where the list goes on past the glass, the outer ones slide out of it.
     /// Where it ends, that side is drawn in so the end stays inside.
     fn centre(&self, x: f32) -> f32 {
-        let pitch = STRIP_SIDE + STRIP_GAP;
+        let pitch = theme::STRIP_SIDE + STRIP_GAP;
         let spread = |x: f32| (x - self.pointer).signum() * strip_reach((x - self.pointer).abs() / pitch);
         let (side, room, end) = if x >= self.pointer {
             (spread(self.b), self.b - self.anchor, self.hi_end)
@@ -142,7 +145,7 @@ fn strip_reach(d: f32) -> f32 {
         x += f32::midpoint(density(t), density(t + dt)) * dt;
         t += dt;
     }
-    x + (d - whole).max(0.0) * (STRIP_SIDE + STRIP_GAP)
+    x + (d - whole).max(0.0) * (theme::STRIP_SIDE + STRIP_GAP)
 }
 
 /// What a pane's filmstrip shows, the pictures of its folder or the pages of
@@ -365,7 +368,7 @@ impl Rosier {
         // It is laid out at its usual size, and drawn `zoom` times as large.
         let w = w / zoom;
         let z = move |v: f32| px(v * zoom);
-        let pitch = STRIP_SIDE + STRIP_GAP;
+        let pitch = theme::STRIP_SIDE + STRIP_GAP;
         let n = reel.n;
         let slots = strip_slots(w, n);
         let (centre, first, last) = strip_window(reel.at, n, slots, self.strip_shift(ix));
@@ -378,9 +381,9 @@ impl Rosier {
         let glass_w = slots as f32 * pitch - STRIP_GAP + 20.0;
         let glass_left = (w - glass_w) / 2.0;
         let mid = w / 2.0;
-        let top_room = STRIP_STEPS[0] - STRIP_SIDE;
+        let top_room = STRIP_STEPS[0] - theme::STRIP_SIDE;
         let height = STRIP_STEPS[0] + 12.0;
-        let bottom = px(16.0 + PILL_H + 10.0);
+        let bottom = px(16.0 + theme::PILL_H + 10.0);
         // Where each shown picture would sit at rest, in the strip's own x.
         let rest = |k: usize| mid - glass_left + (k as f32 - centre) * pitch;
         let half = (slots / 2) as f32;
@@ -392,7 +395,7 @@ impl Rosier {
             }
         });
         let dist = |k: usize| lens.map_or(f32::MAX, |l| l.dist(rest(k)));
-        let size = |k: usize| lens.map_or(STRIP_SIDE, |l| l.size(rest(k)));
+        let size = |k: usize| lens.map_or(theme::STRIP_SIDE, |l| l.size(rest(k)));
         let centre_x = |k: usize| lens.map_or(rest(k), |l| l.centre(rest(k)));
         // Farthest first, so the ones nearer the pointer overlap them.
         let mut order: Vec<usize> = (first..=last).collect();
@@ -474,7 +477,7 @@ impl Rosier {
                     .left_0()
                     .bottom_0()
                     .w_full()
-                    .h(z(STRIP_GLASS_H)),
+                    .h(z(theme::STRIP_GLASS_H)),
             )
             // The pictures, cut off at the glass's ends as they slide.
             .child(
@@ -668,10 +671,10 @@ mod tests {
     /// when the middle of the magnification was kept off the ends.
     #[test]
     fn the_picture_under_the_pointer_is_the_biggest() {
-        let pitch = STRIP_SIDE + STRIP_GAP;
+        let pitch = theme::STRIP_SIDE + STRIP_GAP;
         let n = 7;
         let glass_w = n as f32 * pitch - STRIP_GAP + 20.0;
-        let rest = |k: usize| 10.0 + STRIP_SIDE / 2.0 + k as f32 * pitch;
+        let rest = |k: usize| 10.0 + theme::STRIP_SIDE / 2.0 + k as f32 * pitch;
         // Over each picture, and past either end of the list.
         let mut points: Vec<(f32, usize)> = (0..n).map(|k| (rest(k), k)).collect();
         points.push((12.0, 0));
@@ -693,7 +696,7 @@ mod tests {
         assert_eq!(step_at(&STRIP_STEPS, 0.0), STRIP_STEPS[0]);
         assert_eq!(step_at(&STRIP_STEPS, 1.0), STRIP_STEPS[1]);
         assert_eq!(step_at(&STRIP_STEPS, 0.5), f32::midpoint(STRIP_STEPS[0], STRIP_STEPS[1]));
-        assert_eq!(step_at(&STRIP_STEPS, 9.0), STRIP_SIDE, "far away: the size at rest");
+        assert_eq!(step_at(&STRIP_STEPS, 9.0), theme::STRIP_SIDE, "far away: the size at rest");
         let mut last = 0.0;
         for i in 1..=400 {
             let d = i as f32 * 0.02;
@@ -704,6 +707,6 @@ mod tests {
             last = x;
         }
         // Beyond the steps, one slot per picture.
-        assert!((strip_reach(9.0) - strip_reach(8.0) - (STRIP_SIDE + STRIP_GAP)).abs() < 0.01);
+        assert!((strip_reach(9.0) - strip_reach(8.0) - (theme::STRIP_SIDE + STRIP_GAP)).abs() < 0.01);
     }
 }

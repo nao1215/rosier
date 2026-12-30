@@ -154,7 +154,7 @@ impl Rosier {
             identified(gpui::SharedString::from(format!("scene-label-{ix}")))
                 .absolute()
                 .left(px(8.0))
-                .bottom(px(crate::ui_controls::PILL_H + 8.0))
+                .bottom(px(theme::PILL_H + 8.0))
                 .max_w(gpui::relative(0.7))
                 .px_2()
                 .py_1()

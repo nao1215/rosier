@@ -183,9 +183,11 @@ use crate::recent::Recent;
 
 mod index;
 mod marks;
+mod names;
 mod shown;
 
 pub use marks::at_video_end;
+pub use names::{folder_crumbs, folder_title, source_name};
 
 pub use shown::{Dir, Narrowed, SortBy, next_sort};
 

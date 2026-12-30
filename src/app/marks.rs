@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::{Mark, Rosier, Screen, now_secs};
+use super::{About, Mark, Rosier, Screen, now_secs};
 use crate::library::Scope;
 use crate::pane::PaneSource;
 use crate::render_images::drop_images;
@@ -419,19 +419,13 @@ impl Rosier {
             let visited = self.lib.find(p).is_some_and(|i| !crate::library::kept(self.lib.entries[i].id));
             !visited && self.lib.sources.iter().any(|s| p.starts_with(&s.path))
         };
-        let id = mark.id();
-        let keep = match &mark {
-            _ if id.is_some() => id.is_some_and(crate::library::kept),
-            Mark::Turn(p, _)
-            | Mark::Bookmarks(p, _)
-            | Mark::Shift(p, ..)
-            | Mark::Layout(p, _)
-            | Mark::Crop(p, _)
-            | Mark::Recent(p, _) => held(p),
-            _ => true,
+        let keep = match mark.about() {
+            About::File(id) | About::Content(id) => crate::library::kept(id),
+            About::Path(p) => held(p),
+            About::Nothing => true,
         };
         if keep {
-            let file = id.and_then(|id| self.lib.find_id(id)).and_then(|i| self.lib.entries.get(i));
+            let file = mark.id().and_then(|id| self.lib.find_id(id)).and_then(|i| self.lib.entries.get(i));
             let file = file.map(|e| (e.path.clone(), e.version()));
             let _ = self.marks.try_send((mark, file));
         }
