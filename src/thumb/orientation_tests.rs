@@ -1,7 +1,9 @@
-use super::decode::{DecodeFor, MAX_DECODED_BYTES, decode_generic, decode_still_data};
 use super::*;
 use crate::library::tests::entry;
 use crate::orient;
+use crate::picture::{
+    DecodeFor, Gate, MAX_DECODED_BYTES, decode_first, decode_generic, decode_image, decode_still_data, header_shape,
+};
 use crate::resize::fit;
 
 #[test]

@@ -1,12 +1,11 @@
-use super::decode::{decode_generic, half, half_cut};
-use super::gate::{HEAVY_SLOTS, Turn, decode_cost};
+use crate::picture::{Gate, HEAVY_BUDGET, HEAVY_SLOTS, Turn, decode_cost, decode_generic, half, half_cut, tiff_rows};
 
 /// Runs `costs` through `gate` at once and gives the most that were in at
 /// the same time.
 ///
 /// Each holds its slot until `expect` are in (or a second passed), so a
 /// gate that lets them in together shows it on a slow machine too.
-fn most_at_once(gate: &'static super::Gate, costs: &[u64], expect: usize) -> usize {
+fn most_at_once(gate: &'static Gate, costs: &[u64], expect: usize) -> usize {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static IN: AtomicUsize = AtomicUsize::new(0);
     static MOST: AtomicUsize = AtomicUsize::new(0);
@@ -61,8 +60,8 @@ fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
     let path = temp.join("file.tiff");
     std::fs::write(&path, crate::tiffrows::tests::strips::<tiff::encoder::colortype::Gray8>(|v| v as u8, 6)).unwrap();
     let e = entry(1, path.to_str().unwrap(), crate::media::Kind::Image, 0, 0);
-    assert!(super::tiff_rows(&e, 320).is_none() && super::tiff_rows(&e, 100).is_none());
-    assert!(super::tiff_rows(&e, 60).is_some() && super::tiff_rows(&e, 60 | super::WHOLE).is_some());
+    assert!(tiff_rows(&e, 320).is_none() && tiff_rows(&e, 100).is_none());
+    assert!(tiff_rows(&e, 60).is_some() && tiff_rows(&e, 60).is_some());
     let before = crate::tiffrows::SHRUNK.with(|n| n.get());
     // 203x151 lying on its side.
     let b = super::generate(&e, 60 | super::WHOLE).unwrap();
@@ -73,11 +72,11 @@ fn a_tiff_is_read_in_passing_only_when_it_is_shrunk() {
 
 #[test]
 fn small_decodes_share_the_gate_and_big_ones_wait_their_turn() {
-    static SMALL: super::Gate = super::Gate::new(100);
+    static SMALL: Gate = Gate::new(100);
     assert_eq!(most_at_once(&SMALL, &[10; 8], 8), 8, "eight small decodes fit at once");
-    static BIG: super::Gate = super::Gate::new(100);
+    static BIG: Gate = Gate::new(100);
     assert_eq!(most_at_once(&BIG, &[60; 3], 1), 1, "two would pass the budget");
-    static HUGE: super::Gate = super::Gate::new(100);
+    static HUGE: Gate = Gate::new(100);
     assert_eq!(most_at_once(&HUGE, &[500, 500], 1), 1, "one past the budget still goes, alone");
 }
 
@@ -88,7 +87,7 @@ fn small_decodes_share_the_gate_and_big_ones_wait_their_turn() {
 fn decodes_go_in_the_order_they_came() {
     use std::sync::Mutex;
     use std::time::Duration;
-    static GATE: super::Gate = super::Gate::new(100);
+    static GATE: Gate = Gate::new(100);
     static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
     let tickets = |n: u64| {
         while GATE.tickets() < n {
@@ -123,7 +122,7 @@ fn the_viewer_goes_before_the_thumbnails_that_wait() {
     use std::time::Duration;
 
     use Turn;
-    static GATE: super::Gate = super::Gate::new(100);
+    static GATE: Gate = Gate::new(100);
     static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
     let inside = GATE.enter(100);
     std::thread::scope(|s| {
@@ -149,7 +148,7 @@ fn a_decode_costs_what_its_pixels_take() {
     let mut png = Vec::new();
     image::RgbImage::new(2000, 1000).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     assert_eq!(decode_cost(&png), 2000 * 1000 * 4 * 3);
-    assert_eq!(decode_cost(b"not a picture"), super::HEAVY_BUDGET / HEAVY_SLOTS);
+    assert_eq!(decode_cost(b"not a picture"), HEAVY_BUDGET / HEAVY_SLOTS);
 }
 
 /// A page flipping in a narrow justified tile fills its height, as the

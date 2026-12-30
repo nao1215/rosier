@@ -27,7 +27,7 @@ const FEW: usize = 4;
 /// A heavy thumbnail reads its whole file before the gate in `thumb` counts its
 /// pixels, so a page of 100 MB TIFFs would otherwise hold a file per worker.
 const READ_BUDGET: u64 = 512 << 20;
-static READS: thumb::Gate = thumb::Gate::new(READ_BUDGET);
+static READS: crate::picture::Gate = crate::picture::Gate::new(READ_BUDGET);
 
 /// Makes the thumbnail of a heavy job, once its file fits in `READ_BUDGET`
 /// beside the files the other heavy workers hold.
@@ -42,7 +42,7 @@ fn make_heavy<T>(size: u64, make: impl FnOnce() -> T) -> T {
 /// That is so for a picture, and for a PDF book, read whole when it opens.
 /// Videos and the pictures mpv decodes are read by mpv, a frame at a time, and
 /// other books a page at a time. Most TIFFs are not held either, which their
-/// first bytes say (`thumb::tiff_rows`).
+/// first bytes say (`crate::picture::tiff_rows`).
 fn reads_whole(e: &Entry) -> bool {
     use crate::media::Kind;
     match e.kind {
@@ -350,7 +350,10 @@ fn worker(shared: &Shared, tx: &async_channel::Sender<Done>, heavy: bool, k: usi
         if !read_ahead(shared, &job) {
             continue;
         }
-        let image = if heavy && reads_whole(&job.entry) && thumb::tiff_rows(&job.entry, job.side).is_none() {
+        let image = if heavy
+            && reads_whole(&job.entry)
+            && crate::picture::tiff_rows(&job.entry, crate::thumb::px(job.side)).is_none()
+        {
             make_heavy(job.entry.size, || thumb::make_kept(&job.entry, job.side, job.keep).ok())
         } else {
             thumb::make_kept(&job.entry, job.side, job.keep).ok()

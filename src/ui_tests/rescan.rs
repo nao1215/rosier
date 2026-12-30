@@ -401,7 +401,7 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
             .is_some()
     );
     h.keys("right");
-    let read = crate::thumb::decode_image(
+    let read = crate::picture::decode_image(
         &crate::library::tests::entry(3, src.join("c.png").to_str().unwrap(), crate::media::Kind::Image, 1, 1),
         1280,
     )

@@ -1,4 +1,7 @@
-//! Decoding a file for the viewer or a tile.
+//! Decoding a picture, a page or a frame of a video, for the viewer or a tile.
+//!
+//! libjpeg-turbo decodes JPEG, libmpv video, AVIF, HEIC and PFM, the jxl crate
+//! JPEG XL, and the image crate most other pictures.
 
 use std::fs;
 use std::panic::AssertUnwindSafe;
@@ -6,25 +9,31 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 
-use super::gate::{HEAVY_BUDGET, HEAVY_SLOTS, Slot, Turn, decode_cost};
-use super::{HEAVY, MPV, px};
 use crate::archive::PageSize;
 use crate::media::Entry;
 use crate::pixels::Bgra;
 use crate::resize::fit;
 use crate::{orient, turbo};
 
+mod gate;
+mod shape;
+
+pub use gate::{Gate, HEAVY_BUDGET, MPV};
+use gate::{HEAVY, Slot};
+pub(crate) use gate::{HEAVY_SLOTS, Turn, decode_cost};
+pub use shape::header_shape;
+
 /// The most a picture's decoded pixels may take. The image crate checks a
 /// limit like this only in `ImageReader::decode`, and rosier decodes through
 /// `DynamicImage::from_decoder`, which does not.
-pub(super) const MAX_DECODED_BYTES: u64 = 1 << 30;
+pub const MAX_DECODED_BYTES: u64 = 1 << 30;
 
 /// Decodes a picture the image crate reads.
 ///
 /// The bytes decide the format, because files named .jpg are sometimes PNGs and
 /// the other way round. `ext` is the file's extension, used only when the bytes
 /// name no format, as with TGA, which has no signature.
-pub(super) fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
+pub fn decode_generic(data: &[u8], ext: Option<&str>) -> Result<Bgra> {
     use image::ImageDecoder as _;
     if let Some(raw) = crate::pngfast::read(data, MAX_DECODED_BYTES) {
         return Ok(crate::icc::correct(data, raw.into_bgra()));
@@ -78,7 +87,7 @@ pub struct Decoded {
 /// Drawn straight on the black stage, a logo or cut-out vanished into it. The
 /// squares are a fixed share of the picture, so they look the same size
 /// whatever it is decoded at.
-pub(super) fn checker_under(b: &mut Bgra) {
+pub fn checker_under(b: &mut Bgra) {
     if !b.pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255) {
         return;
     }
@@ -171,7 +180,7 @@ fn grab(e: &Entry, max_long: u32, viewer: bool) -> Result<(Bgra, (u32, u32))> {
 ///
 /// The marker counts only right after the book's own file, so a real folder
 /// named "#left" is not taken for one.
-pub(super) fn half(e: &Entry) -> Option<bool> {
+pub fn half(e: &Entry) -> Option<bool> {
     let mut book = std::path::PathBuf::new();
     for c in e.path.components() {
         let k = crate::book::HALVES.iter().position(|h| c.as_os_str() == *h);
@@ -184,7 +193,7 @@ pub(super) fn half(e: &Entry) -> Option<bool> {
 }
 
 /// The left or right half of `b`.
-pub(super) fn half_cut(b: Bgra, right: bool) -> Bgra {
+pub fn half_cut(b: Bgra, right: bool) -> Bgra {
     let (w, h) = (b.width as usize, b.height as usize);
     // An odd width gives its middle column to both halves, so no line of
     // the drawing is lost between them.
@@ -219,7 +228,7 @@ fn turned(e: &Entry, mut d: Decoded) -> Decoded {
 
 /// Whether a picture's format can hold transparency at all. JPEG, camera RAW and what mpv
 /// decodes but for HEIF come out opaque, so their pixels are not looked at.
-pub(super) fn may_be_transparent(e: &Entry) -> bool {
+pub fn may_be_transparent(e: &Entry) -> bool {
     let ext = crate::media::ext_lower(&e.path).unwrap_or_default();
     let ext = ext.as_str();
     let opaque = e.decoded_by_mpv() && !matches!(ext, "avif" | "heic" | "heif");
@@ -229,7 +238,7 @@ pub(super) fn may_be_transparent(e: &Entry) -> bool {
 /// What a still picture is decoded for. JPEG crops need enough pixels on the
 /// short side. Only the viewer fits the final picture and tries animation
 /// decoding before the generic path.
-pub(super) enum DecodeFor {
+pub enum DecodeFor {
     /// `page` is as in `decode_with`.
     Viewer {
         max_long: u32,
@@ -246,7 +255,7 @@ pub(crate) fn tiff_rows(e: &Entry, side: u32) -> Option<crate::tiffrows::Rows<st
         return None;
     }
     let rows = crate::tiffrows::Rows::open(std::io::BufReader::new(fs::File::open(&e.path).ok()?))?;
-    rows.shrinks(px(side)).then_some(rows)
+    rows.shrinks(side).then_some(rows)
 }
 
 fn is_tiff(path: &Path) -> bool {
@@ -313,7 +322,7 @@ fn decode_still(e: &Entry, purpose: DecodeFor) -> Result<Decoded> {
     })
 }
 
-pub(super) fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decoded> {
+pub fn decode_still_data(e: &Entry, purpose: DecodeFor, data: &[u8]) -> Result<Decoded> {
     if data.is_empty() {
         bail!("empty file");
     }
@@ -418,7 +427,7 @@ fn decode_jxl(e: &Entry, data: &[u8], purpose: &DecodeFor) -> Result<Decoded> {
 }
 
 /// Decodes so the *shorter* side is at least `side`, for square crops.
-pub(super) fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
+pub fn decode_for_square(e: &Entry, side: u32) -> Result<Bgra> {
     let b = if e.decoded_by_mpv() {
         let _slot = MPV.enter(1);
         grab(e, side * 2, false)?.0

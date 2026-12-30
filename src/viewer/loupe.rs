@@ -13,7 +13,6 @@ use crate::app::{Rosier, Screen};
 use crate::media::Entry;
 use crate::pixels::Bgra;
 use crate::render_images::{clear_image, swap_image, to_render_image};
-use crate::thumb;
 
 /// Its share of the pane's width, unless the settings make it larger or smaller. `WIDTHS` is the least and most that makes in
 /// layout pixels.
@@ -122,7 +121,7 @@ impl From {
 
     fn read(&self, long: u32) -> anyhow::Result<Arc<RenderImage>> {
         match self {
-            From::File(e) => to_render_image(thumb::decode_zoomed(e, long)?.image)
+            From::File(e) => to_render_image(crate::picture::decode_zoomed(e, long)?.image)
                 .ok_or_else(|| anyhow::anyhow!("cannot draw the picture")),
             From::View { pages, rtl, crop } => {
                 let view = decode_pages_zoomed(pages, *rtl, long, *crop)?;

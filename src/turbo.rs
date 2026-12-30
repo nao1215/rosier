@@ -119,7 +119,7 @@ pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
     Ok((w as u32, ht as u32))
 }
 
-/// The most bytes a decoded JPEG may take (`thumb::MAX_DECODED_BYTES`).
+/// The most bytes a decoded JPEG may take (`crate::picture::MAX_DECODED_BYTES`).
 const MAX_BYTES: u64 = 1 << 30;
 
 /// The largest JPEG decoded whole where 5/8 of it would do, for the memory it

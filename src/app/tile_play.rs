@@ -212,7 +212,7 @@ pub(crate) fn flip_pages(n: usize) -> Vec<usize> {
 
 /// The page `page` of a book, whole in a tile `w`x`h`, blurred if `soft`.
 fn tile_page(page: &crate::media::Entry, (w, h): (u32, u32), soft: bool) -> Option<Bgra> {
-    let d = thumb::decode_first_for_tile(page, w.max(h)).ok()?;
+    let d = crate::picture::decode_first_for_tile(page, w.max(h)).ok()?;
     let page = thumb::on_tile(&d.image, w, h).ok()?;
     Some(if soft { crate::glass::softened(page) } else { page })
 }

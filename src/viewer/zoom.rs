@@ -7,9 +7,9 @@ use gpui::Context;
 use super::decode::decode_pages_zoomed;
 use super::{page_long, view_long};
 use crate::app::Rosier;
+use crate::glass;
 use crate::pane::Fit;
 use crate::render_images::{clear_image, render_shown, swap_image, to_render_image};
-use crate::{glass, thumb};
 
 impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
@@ -50,7 +50,7 @@ impl Rosier {
                     cx.spawn(async move |this, cx| {
                         let res = cx
                             .background_executor()
-                            .spawn(async move { thumb::decode_image(&e, long).map(|d| d.image) })
+                            .spawn(async move { crate::picture::decode_image(&e, long).map(|d| d.image) })
                             .await;
                         gate.pass().await;
                         let _ = this.update(cx, |this, cx| {
@@ -224,7 +224,7 @@ impl Rosier {
                 .spawn(async move {
                     match pages {
                         Some((pages, rtl)) => decode_pages_zoomed(&pages, rtl, need, crop).map(|r| r.image),
-                        None => thumb::decode_zoomed(&entry, need)
+                        None => crate::picture::decode_zoomed(&entry, need)
                             .and_then(|d| render_shown(d, need).ok_or_else(|| anyhow::anyhow!("cannot draw"))),
                     }
                 })

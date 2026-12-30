@@ -47,7 +47,7 @@ pub(super) fn read(source: &Source, stamp: Option<Stamp>, long: u32, turn: u8) -
         let image = if e.kind == Kind::Video {
             thumb::make_kept(&e, 512 | thumb::WHOLE, false).ok().and_then(crate::render_images::to_render_image)
         } else {
-            thumb::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
+            crate::picture::decode_first(&e, long).ok().and_then(|d| render_shown(d, long))
         };
         // Turned in the viewer meanwhile, it may have either turn.
         if super::viewer_turn(&e) == has {

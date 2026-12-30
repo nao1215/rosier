@@ -10,10 +10,10 @@ use gpui::{Context, RenderImage};
 use super::cannot_open;
 use crate::app::Rosier;
 use crate::book::Rows;
+use crate::glass;
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, StripPage};
 use crate::render_images::{drop_images, to_render_image};
-use crate::{glass, thumb};
 
 /// A page of a column on screen, as its left, top, width and height, and its
 /// picture once decoded.
@@ -499,7 +499,7 @@ impl Rosier {
             let page = cx
                 .background_executor()
                 .spawn(async move {
-                    let d = thumb::decode_image(&e, long)?;
+                    let d = crate::picture::decode_image(&e, long)?;
                     let glass = glass::strip(&d.image);
                     let (full, animated) = (d.full, d.more || !d.frames.is_empty());
                     let image = to_render_image(crate::resize::roomy(d.image, d.full, long))

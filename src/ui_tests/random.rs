@@ -336,7 +336,7 @@ fn right_columns(h: &mut Harness) {
         pages
     });
     for (ix, e, long, image) in pages {
-        let Ok(d) = crate::thumb::decode_image(&e, long) else { continue };
+        let Ok(d) = crate::picture::decode_image(&e, long) else { continue };
         let want = colors(&d.image.pixels, d.image.width as usize, d.image.height as usize);
         let size = image.size(0);
         let now = colors(image.as_bytes(0).unwrap(), i32::from(size.width) as usize, i32::from(size.height) as usize);
