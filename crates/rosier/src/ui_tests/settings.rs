@@ -9,7 +9,7 @@ use crate::ui::drawn_bounds;
 use rosier_media::book::{FirstBook, FirstView};
 
 fn page(h: &mut Harness) -> Option<Page> {
-    h.read(|r| r.shell.settings_window.as_ref().map(|w| w.page))
+    h.read(|r| r.shell.settings().map(|w| w.page))
 }
 
 /// Opens the settings on `to` with the keys and a click.
@@ -59,9 +59,9 @@ fn the_settings_open_from_the_sidebar_and_with_the_keys(cx: &mut TestAppContext)
     // The shortcuts take its place, and it takes theirs.
     h.keys("ctrl-,");
     h.update(|r, cx| r.toggle_help(cx));
-    assert!(h.read(|r| r.shell.show_help && r.shell.settings_window.is_none()));
+    assert!(h.read(|r| r.shell.help_open() && !r.shell.settings_open()));
     h.update(|r, cx| r.open_settings(cx));
-    assert!(h.read(|r| !r.shell.show_help && r.shell.settings_window.is_some()));
+    assert!(h.read(|r| !r.shell.help_open() && r.shell.settings_open()));
 }
 
 /// The first screen has no settings, as it has no library to go back to.
@@ -88,7 +88,7 @@ fn nothing_behind_the_settings_hears_a_key_or_a_press(cx: &mut TestAppContext) {
                 r.lib.ratings().len(),
                 r.saver.private(),
             );
-            (r.screen, r.viewer.panes.len(), shown, library, r.viewer.loupe.is_some(), r.shell.show_help)
+            (r.screen, r.viewer.panes.len(), shown, library, r.viewer.loupe.is_some(), r.shell.help_open())
         })
     };
     for player in [false, true] {
@@ -138,7 +138,7 @@ fn up_and_down_go_through_the_pages(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_language_is_chosen_from_its_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let open = |h: &mut Harness| h.read(|r| r.shell.settings_window.as_ref().map(|w| w.list.is_some()));
+    let open = |h: &mut Harness| h.read(|r| r.shell.settings().map(|w| w.list.is_some()));
     h.keys("ctrl-,");
     h.click("settings-language");
     assert_eq!(open(&mut h), Some(true));
@@ -350,7 +350,7 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_drawings_move_only_while_their_page_is_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let frame = |h: &mut Harness| h.read(|r| r.shell.settings_window.as_ref()?.moving.as_ref().map(|m| m.frame));
+    let frame = |h: &mut Harness| h.read(|r| r.shell.settings()?.moving.as_ref().map(|m| m.frame));
     h.keys("ctrl-,");
     assert_eq!(frame(&mut h), None);
     let leave: [&dyn Fn(&mut Harness); 3] =
@@ -476,7 +476,7 @@ fn settings_changed_in_private_mode_are_kept(cx: &mut TestAppContext) {
 fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_page(&mut h, Page::Support);
-    let pictures = |r: &Rosier| r.shell.settings_window.as_ref()?.support.pictures.clone();
+    let pictures = |r: &Rosier| r.shell.settings()?.support.pictures.clone();
     let shown = h.wait_for(pictures).expect("the pictures are read");
     let bottom = shown[0].as_bytes(0).unwrap().last().copied();
     assert_eq!(bottom, Some(0), "the picture ends in the card");
@@ -488,10 +488,10 @@ fn the_support_page_opens_github_and_the_store(cx: &mut TestAppContext) {
         h.click(row);
         assert_eq!(h.cx.opened_url().as_deref(), Some(url));
     }
-    assert!(!h.read(|r| r.shell.settings_window.as_ref().unwrap().support.from_store));
+    assert!(!h.read(|r| r.shell.settings().unwrap().support.from_store));
     assert!(drawn_bounds("support-review").is_none());
     h.update(|r, cx| {
-        r.shell.settings_window.as_mut().unwrap().support.from_store = true;
+        r.shell.settings_mut().unwrap().support.from_store = true;
         cx.notify();
     });
     h.click("support-review");
@@ -515,7 +515,7 @@ fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     h.click("settings-About");
     h.click("about-licenses");
     let top = |r: &Rosier| {
-        let all = r.shell.settings_window.as_ref()?.licenses.as_ref().filter(|l| l.all.is_some())?;
+        let all = r.shell.settings()?.licenses.as_ref().filter(|l| l.all.is_some())?;
         let list = all.list();
         Some((-f32::from(list.scroll_px_offset_for_scrollbar().y), f32::from(list.max_offset_for_scrollbar().y)))
     };
@@ -532,7 +532,7 @@ fn the_licenses_have_a_scrollbar(cx: &mut TestAppContext) {
     assert_eq!(h.read(top).unwrap().0, most, "dragged past the end");
     h.cx.simulate_mouse_up(on(track.bottom()), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.shell.scroll_drag), None);
+    assert_eq!(h.read(|r| r.shell.scroll_drag()), None);
     h.cx.simulate_click(on(track.top() + px(1.0)), Modifiers::none());
     h.settle();
     assert_eq!(h.read(top).unwrap().0, 0.0);
@@ -549,7 +549,7 @@ fn the_licenses_are_searched_and_left_step_by_step(cx: &mut TestAppContext) {
     assert_eq!(h.cx.opened_url().as_deref(), Some("https://github.com/nao1215/rosier"));
     h.click("about-licenses");
     let licenses = |r: &Rosier| {
-        let licenses = r.shell.settings_window.as_ref()?.licenses.as_ref()?;
+        let licenses = r.shell.settings()?.licenses.as_ref()?;
         licenses.all.is_some().then(|| (licenses.names(), licenses.text.as_ref().map(|t| t.name.to_string())))
     };
     let (all, _) = h.wait_for(licenses).expect("the licenses are read");
@@ -567,16 +567,15 @@ fn the_licenses_are_searched_and_left_step_by_step(cx: &mut TestAppContext) {
     h.click("license-0");
     let (_, open) = h.read(licenses).unwrap();
     assert_eq!(open.as_deref(), Some(all[0].as_str()));
-    let lines = h.read(|r| {
-        r.shell.settings_window.as_ref().unwrap().licenses.as_ref().unwrap().text.as_ref().unwrap().lines.join("\n")
-    });
+    let lines =
+        h.read(|r| r.shell.settings().unwrap().licenses.as_ref().unwrap().text.as_ref().unwrap().lines.join("\n"));
     assert!(lines.contains("Permission") || lines.contains("GNU"), "{lines}");
     h.keys("down");
     assert_eq!(page(&mut h), Some(Page::About), "Down scrolls");
     h.keys("escape");
     assert_eq!(h.read(licenses).unwrap().1, None, "back in the list");
     h.keys("escape");
-    assert!(h.read(|r| r.shell.settings_window.as_ref().unwrap().licenses.is_none()));
+    assert!(h.read(|r| r.shell.settings().unwrap().licenses.is_none()));
     assert_eq!(page(&mut h), Some(Page::About));
     h.keys("escape");
     assert_eq!(page(&mut h), None);
@@ -584,16 +583,16 @@ fn the_licenses_are_searched_and_left_step_by_step(cx: &mut TestAppContext) {
     open_page(&mut h, Page::About);
     h.click("about-licenses");
     h.click("licenses-back");
-    assert!(h.read(|r| r.shell.settings_window.as_ref().unwrap().licenses.is_none()));
+    assert!(h.read(|r| r.shell.settings().unwrap().licenses.is_none()));
     h.click("about-licenses");
     h.keys("ctrl-f escape");
-    assert!(h.read(|r| r.shell.settings_window.as_ref().is_some_and(|w| w.licenses.is_none())));
+    assert!(h.read(|r| r.shell.settings().is_some_and(|w| w.licenses.is_none())));
 }
 
 #[gpui::test]
 fn the_privacy_policy_is_read_in_the_settings(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let open = |h: &mut Harness| h.read(|r| r.shell.settings_window.as_ref().map(|w| w.policy));
+    let open = |h: &mut Harness| h.read(|r| r.shell.settings().map(|w| w.policy));
     open_page(&mut h, Page::About);
     h.click("about-privacy");
     assert_eq!(open(&mut h), Some(true));
@@ -618,10 +617,10 @@ fn a_double_click_opens_only_one_thing(cx: &mut TestAppContext) {
     open_page(&mut h, Page::About);
     let at = drawn_bounds("about-licenses").unwrap().center();
     press(&mut h, at, 1);
-    let read = |r: &Rosier| r.shell.settings_window.as_ref()?.licenses.as_ref()?.all.is_some().then_some(());
+    let read = |r: &Rosier| r.shell.settings()?.licenses.as_ref()?.all.is_some().then_some(());
     assert!(h.wait_for(read).is_some());
     press(&mut h, at, 2);
-    assert!(h.read(|r| r.shell.settings_window.as_ref().unwrap().licenses.as_ref().unwrap().text.is_none()));
+    assert!(h.read(|r| r.shell.settings().unwrap().licenses.as_ref().unwrap().text.is_none()));
 }
 
 /// In a small window, and with the longest words of any language, every row
@@ -733,7 +732,7 @@ fn a_page_is_put_back_to_how_rosier_comes(cx: &mut TestAppContext) {
     }
     assert_eq!(h.read(|r| (r.settings.search_prompts, r.window.scheme())), (true, None));
     assert_eq!(h.read(|r| crate::prefs::Settings { search_prompts: false, ..r.settings }), usual);
-    assert!(h.read(|r| r.shell.password.is_some()));
+    assert!(h.read(|r| r.shell.has_password()));
 }
 
 /// File names off the screen are off it everywhere but in the info panel, and

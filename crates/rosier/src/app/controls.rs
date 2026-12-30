@@ -269,11 +269,11 @@ impl Rosier {
             return false;
         }
         // An open menu keeps its controls up.
-        self.shell.pane_menu.is_some_and(|(at, _)| at == ix)
+        self.shell.pane_has_menu(ix)
             || self.viewer.controls.stars == Some(ix)
             || self.browser.pane_tags_open(ix)
             || self.viewer.controls.volume == Some(ix)
-            || self.shell.top_more
+            || self.shell.more_open()
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.viewer.strip.x.is_some() && self.viewer.controls.pane == Some(ix)
             // Or on the row of an empty pane, where it chooses.
@@ -316,7 +316,7 @@ impl Rosier {
             return false;
         }
         if self.viewer.panes.len() > 1 {
-            self.viewer.controls.shown || self.shell.pane_menu.is_some_and(|(at, _)| at == ix)
+            self.viewer.controls.shown || self.shell.pane_has_menu(ix)
         } else {
             self.controls_visible(ix)
         }
@@ -343,7 +343,9 @@ impl Rosier {
         let dragging = self.viewer.controls.slider.is_some()
             || self.viewer.controls.let_go_at.is_some_and(|at| at.elapsed() < DRAG_TAIL);
         if !dragging
-            && (self.shell.layout_open || self.viewer.controls.stars.is_some() || self.viewer.controls.volume.is_some())
+            && (self.shell.layouts_open()
+                || self.viewer.controls.stars.is_some()
+                || self.viewer.controls.volume.is_some())
         {
             self.shell.close_layouts();
             self.viewer.controls.close_over_pane();

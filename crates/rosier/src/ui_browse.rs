@@ -436,7 +436,7 @@ impl Rosier {
             if since.is_none() {
                 // Again in what is left of it since the last move.
                 jobs::repeat(cx, STAYS, |this: &mut Self, cx| {
-                    let held = this.shell.scroll_drag.is_some_and(|(b, _)| b == Bar::Library);
+                    let held = this.shell.held_bar(Bar::Library).is_some();
                     let since = this.browser.month_shown.1?.elapsed();
                     let left = if held { STAYS } else { STAYS.saturating_sub(since) };
                     if left.is_zero() {

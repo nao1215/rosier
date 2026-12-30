@@ -232,7 +232,7 @@ impl Rosier {
         }
         // The menu of one of its pages goes with it, as with the chosen pane.
         let gone = strip.is_none();
-        self.shell.pane_menu.take_if(|(ix, menu)| *menu == PaneMenu::Page && (gone || *ix != tix));
+        self.shell.close_pane_menu_if(|ix, menu| menu == PaneMenu::Page && (gone || ix != tix));
         if strip.is_none() {
             self.pictures.page_thumbs_mut().rest();
             self.viewer.let_go_of_strip();

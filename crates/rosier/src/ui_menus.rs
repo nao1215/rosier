@@ -93,7 +93,7 @@ impl Rosier {
         };
         d.w(px(w)).p_1().flex().flex_col().on_mouse_down_out(cx.listener(move |this, ev, _, cx| {
             this.shell.menu_closed_by(ev, menu.id());
-            this.shell.pane_menu.take_if(|open| *open == (ix, menu));
+            this.shell.close_pane_menu_if(|at, open| (at, open) == (ix, menu));
             cx.notify();
         }))
     }

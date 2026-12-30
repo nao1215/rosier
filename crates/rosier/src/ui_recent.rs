@@ -151,7 +151,7 @@ impl Rosier {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                            this.shell.recent_menu = Some((menu.clone(), ev.position));
+                            this.shell.open_recent_menu(menu.clone(), ev.position);
                             cx.notify();
                         }),
                     ),
@@ -329,7 +329,8 @@ impl Rosier {
 
     /// The menu of an item, where it was right-clicked.
     fn recent_menu_el(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (path, at) = self.shell.recent_menu.clone()?;
+        let (path, at) = self.shell.recent_menu()?;
+        let path = path.to_path_buf();
         let forget = crate::ui_menus::menu_row("recent-forget".into(), t("recent.forget").to_string(), false)
             .on_click(cx.listener(move |this, _, _, cx| this.forget_recent(&path, cx)));
         let menu =

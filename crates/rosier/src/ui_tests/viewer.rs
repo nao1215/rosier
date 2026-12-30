@@ -280,7 +280,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.shell.pane_menu = Some((0, PaneMenu::More));
+        r.shell.open_pane_menu(0, PaneMenu::More);
         cx.notify();
     });
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].rect);
@@ -288,7 +288,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.focused), 1);
-    assert_eq!(h.read(|r| r.shell.pane_menu), None);
+    assert_eq!(h.read(|r| r.shell.pane_menu()), None);
     assert!(!h.read(|r| r.menu_open()), "the keys are back");
 }
 
@@ -316,17 +316,17 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
             })
             .expect("the button")
     };
-    let fit = at(&mut h, |r| r.shell.pane_menu.is_some_and(|m| m.1 == PaneMenu::Fit));
-    let book = at(&mut h, |r| r.shell.pane_menu.is_some_and(|m| m.1 == PaneMenu::Book));
+    let fit = at(&mut h, |r| r.shell.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit));
+    let book = at(&mut h, |r| r.shell.pane_menu().is_some_and(|m| m.1 == PaneMenu::Book));
     h.update(|r, cx| {
         r.close_menus();
         cx.notify();
     });
     press(&mut h, point(px(fit), px(y)), 1);
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| r.shell.pane_menu), Some((0, PaneMenu::Book)), "one press");
+    assert_eq!(h.read(|r| r.shell.pane_menu()), Some((0, PaneMenu::Book)), "one press");
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| r.shell.pane_menu), None, "its own button closes it");
+    assert_eq!(h.read(|r| r.shell.pane_menu()), None, "its own button closes it");
 }
 
 /// A move of a drag that comes late leaves the volume open.
@@ -1174,14 +1174,14 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     // The top bar's "…" in a window made wide, and menus of the viewer once
     // the library shows.
     h.update(|r, cx| {
-        r.shell.top_more = true;
+        r.shell.open_more();
         cx.notify();
     });
     h.settle();
     assert!(!h.read(|r| r.menu_open()), "the window is not narrow");
     h.update(|r, cx| {
-        r.shell.pane_menu = Some((0, PaneMenu::More));
-        r.shell.pane_menu = Some((0, PaneMenu::Fit));
+        r.shell.open_pane_menu(0, PaneMenu::More);
+        r.shell.open_pane_menu(0, PaneMenu::Fit);
         r.go_browse(None, cx);
     });
     h.settle();
@@ -1190,19 +1190,19 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_split(cx));
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
-            r.shell.pane_menu = Some((0, menu));
+            r.shell.open_pane_menu(0, menu);
             r.on_video(r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
-            assert_eq!(r.shell.pane_menu, None);
+            assert_eq!(r.shell.pane_menu(), None);
         });
     }
     h.update(|r, cx| {
-        r.shell.pane_menu = Some((0, PaneMenu::More));
+        r.shell.open_pane_menu(0, PaneMenu::More);
         r.viewer.controls.volume = Some(0);
         r.viewer.controls.slider = Some(crate::app::Slider::Volume(0));
         let playing = r.viewer.panes[0].generation;
         r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         assert!(
-            r.shell.pane_menu.is_none() && r.viewer.controls.volume.is_none() && r.viewer.controls.slider.is_none()
+            r.shell.pane_menu().is_none() && r.viewer.controls.volume.is_none() && r.viewer.controls.slider.is_none()
         );
     });
 }
@@ -1371,13 +1371,13 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
     h.update(|r, _| {
         r.viewer.panes[0].rect.2 = w;
         assert!(more(r));
-        r.shell.pane_menu = Some((0, PaneMenu::More));
+        r.shell.open_pane_menu(0, PaneMenu::More);
         r.close_undrawn_menus(1200.0);
-        assert!(r.shell.pane_menu.is_some());
+        assert!(r.shell.pane_menu().is_some());
         r.viewer.panes[0].frame = None;
         assert!(!more(r));
         r.close_undrawn_menus(1200.0);
-        assert!(r.shell.pane_menu.is_none());
+        assert!(r.shell.pane_menu().is_none());
     });
 }
 
@@ -1680,14 +1680,14 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     open(&mut h);
     assert_eq!(h.wait_for(ends), Some(mirrored));
     // From the menu, which stays open to turn on.
-    h.update(|r, _| r.shell.pane_menu = Some((0, crate::app::PaneMenu::Fit)));
+    h.update(|r, _| r.shell.open_pane_menu(0, crate::app::PaneMenu::Fit));
     h.settle();
     h.update(|r, cx| {
         r.turn_picture(0, rosier_media::turn::MIRROR, cx);
         r.toggle_gray(0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
-    assert!(h.read(|r| r.shell.pane_menu.is_some()
+    assert!(h.read(|r| r.shell.pane_menu().is_some()
         && r.viewer.panes[0].gray.is_some()
         && rosier_media::turn::of(&path) == 0));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);

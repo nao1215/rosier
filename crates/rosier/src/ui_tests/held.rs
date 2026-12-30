@@ -60,13 +60,13 @@ fn a_key_held_on_x11_acts_once(cx: &mut TestAppContext) {
     up(&mut h, "delete");
     down(&mut h, "q");
     for _ in 0..3 {
-        assert!(h.read(|r| r.shell.locked.is_some()));
+        assert!(h.read(|r| r.shell.is_locked()));
         again(&mut h, "q");
     }
-    assert!(h.read(|r| r.shell.locked.is_some()));
+    assert!(h.read(|r| r.shell.is_locked()));
     up(&mut h, "q");
     down(&mut h, "q");
-    assert!(h.read(|r| r.shell.locked.is_none()));
+    assert!(h.read(|r| !r.shell.is_locked()));
 }
 
 /// A key whose way up was not heard (the window lost the keys) is pressed anew after a while.
@@ -211,7 +211,7 @@ fn the_fit_menus_keys_work_in_it(cx: &mut TestAppContext) {
     open_named(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     let path = h.read(|r| r.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
-    h.update(|r, _| r.shell.pane_menu = Some((0, PaneMenu::Fit)));
+    h.update(|r, _| r.shell.open_pane_menu(0, PaneMenu::Fit));
     h.keys("ctrl-r");
     assert_eq!(rosier_media::turn::of(&path), 1);
     h.keys("shift-h");

@@ -38,9 +38,9 @@ pub(crate) struct Locked {
     timer: Option<gpui::Task<()>>,
     /// Picture in picture was open, at this place if it is known, and opens
     /// again with the window.
-    pub(crate) pip: Option<Option<gpui::Bounds<gpui::Pixels>>>,
+    pub(super) pip: Option<Option<gpui::Bounds<gpui::Pixels>>>,
     /// The board was open, and opens again with the window.
-    pub(crate) board: bool,
+    pub(super) board: bool,
 }
 
 pub(crate) struct Ask {
@@ -113,7 +113,7 @@ impl Rosier {
         let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
         // None is a clock that was put back.
         let left = self.input.unused_for();
-        if after.is_zero() || self.shell.locked.is_some() || left.is_none() {
+        if after.is_zero() || self.shell.is_locked() || left.is_none() {
             self.input.used();
             return false;
         }
@@ -121,7 +121,7 @@ impl Rosier {
             return false;
         }
         self.lock(cx);
-        self.shell.locked.is_some()
+        self.shell.is_locked()
     }
 
     /// Locks the window (Q), from the library, the player or picture in
@@ -130,7 +130,7 @@ impl Rosier {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
         let bare = self.screen == Screen::Onboarding && self.viewer.pip.is_none() && !self.board_open();
-        if self.shell.locked.is_some() || bare {
+        if self.shell.is_locked() || bare {
             return;
         }
         self.shell.read_password_again(self.saver.db_path());
@@ -164,9 +164,7 @@ impl Rosier {
                     at
                 });
                 me.update(app, |this, _| {
-                    if let Some(locked) = &mut this.shell.locked {
-                        locked.pip = Some(at.ok());
-                    }
+                    this.shell.pip_comes_back(at.ok());
                 });
             });
         }
@@ -205,7 +203,7 @@ impl Rosier {
         lock::forget_picture(self.saver.db_path());
         let shown = std::mem::take(&mut self.settings.own_background);
         self.forget_own_preview(cx);
-        if shown && self.shell.locked.is_some() {
+        if shown && self.shell.is_locked() {
             let picture = self.lock_picture();
             let before = self.shell.locked.as_mut().and_then(|l| std::mem::replace(&mut l.picture, picture));
             drop_images(before.into_iter().collect(), cx);
@@ -234,7 +232,7 @@ impl Rosier {
         }
         if ev.keystroke.key == "f11" {
             window.toggle_fullscreen();
-        } else if self.shell.password.is_none() && is_lock_key(&ev.keystroke) {
+        } else if !self.shell.has_password() && is_lock_key(&ev.keystroke) {
             self.unlock(cx);
         } else {
             self.locked_pressed(cx);
@@ -243,7 +241,7 @@ impl Rosier {
 
     /// Answers a key or a press that does not unlock.
     fn locked_pressed(&mut self, cx: &mut Context<Self>) {
-        let asks = self.shell.password.is_some();
+        let asks = self.shell.has_password();
         let Some(locked) = &mut self.shell.locked else { return };
         if !asks {
             locked.hint = true;
@@ -444,7 +442,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Shell {
+impl super::Shell {
     /// Seconds until the next password is taken.
     pub(crate) fn lock_wait(&self) -> u64 {
         self.password.as_ref().map_or(0, |p| p.wait(now_secs() as u64))

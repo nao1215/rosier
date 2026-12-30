@@ -11,7 +11,7 @@ fn drawn(name: &str) -> bool {
 }
 
 fn locked(h: &mut Harness) -> bool {
-    h.read(|r| r.shell.locked.is_some())
+    h.read(|r| r.shell.is_locked())
 }
 
 fn waits_for(h: &mut Harness, what: &str, ready: impl Fn(&Rosier) -> bool) {
@@ -49,13 +49,12 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(locked(&mut h) && drawn("lock-hint"));
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
-    let state = h.read(|r| {
-        (r.screen, r.shell.settings_window.is_some(), r.shell.show_help, r.viewer.pip.is_some(), r.viewer.split())
-    });
+    let state =
+        h.read(|r| (r.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip.is_some(), r.viewer.split()));
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
     assert_eq!(h.read(|r| r.browser.selected), selected);
     h.update(|r, cx| r.open_settings(cx));
-    assert!(h.read(|r| r.shell.settings_window.is_none()), "nor the menu of macOS");
+    assert!(h.read(|r| !r.shell.settings_open()), "nor the menu of macOS");
     h.keys("q");
     assert!(!locked(&mut h) && drawn("side-settings"));
     // From over a dialog, and from the button in the settings.
@@ -65,13 +64,13 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     assert!(!drawn("help"));
     h.keys("q");
     // What was open is open again.
-    assert!(h.read(|r| r.shell.show_help));
+    assert!(h.read(|r| r.shell.help_open()));
     h.keys("escape");
     open_privacy(&mut h);
     h.click("lock-now");
     assert!(locked(&mut h) && !drawn("lock-now"));
     h.keys("q");
-    assert!(h.read(|r| r.shell.settings_window.as_ref().unwrap().page == Page::Privacy) && drawn("lock-now"));
+    assert!(h.read(|r| r.shell.settings().unwrap().page == Page::Privacy) && drawn("lock-now"));
     h.keys("escape");
     // The key is written as a large letter, and works as one too.
     h.keys("shift-q");
@@ -130,22 +129,22 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     let room = (text.left() - px(11.0) - panel.left(), panel.right() - px(5.0) - arrow.right());
     assert_eq!(room.0, room.1);
     // It shakes at nothing given, and at the wrong one.
-    let shaken = |r: &Rosier, cx: &gpui::App| r.shell.locked.as_ref()?.ask.as_ref().map(|a| a.input.read(cx).refused);
+    let shaken = |r: &Rosier, cx: &gpui::App| r.shell.lock()?.ask.as_ref().map(|a| a.input.read(cx).refused);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(0));
     h.keys("enter");
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(1));
     type_in(&mut h, "fox-2");
     h.keys("enter");
-    waits_for(&mut h, "wrong", |r| r.shell.locked.as_ref().unwrap().ask.as_ref().unwrap().wrong);
+    waits_for(&mut h, "wrong", |r| r.shell.lock().unwrap().ask.as_ref().unwrap().wrong);
     assert_eq!(h.read(|r| crate::lock::read(r.saver.db_path()).unwrap().wait(0)), 0);
     assert_eq!(h.update(|r, cx| shaken(r, cx)), Some(2));
     // Emptied, so the right one can follow at once.
     type_in(&mut h, "fox-1");
     h.keys("enter");
-    waits_for(&mut h, "unlocked", |r| r.shell.locked.is_none());
+    waits_for(&mut h, "unlocked", |r| !r.shell.is_locked());
     assert!(drawn("side-settings"));
     h.keys("?");
-    assert!(h.read(|r| r.shell.show_help), "the keys are the window's again");
+    assert!(h.read(|r| r.shell.help_open()), "the keys are the window's again");
     h.keys("escape");
 
     // A click opens the box too, and Esc puts it away with what was typed.
@@ -157,7 +156,7 @@ fn only_the_password_takes_the_lock_away(cx: &mut TestAppContext) {
     h.keys("space");
     type_in(&mut h, "fox-1");
     h.click("lock-go");
-    waits_for(&mut h, "unlocked", |r| r.shell.locked.is_none());
+    waits_for(&mut h, "unlocked", |r| !r.shell.is_locked());
 }
 
 #[gpui::test]
@@ -170,7 +169,7 @@ fn after_five_wrong_ones_the_right_one_waits_too(cx: &mut TestAppContext) {
         type_in(&mut h, "9999");
         h.keys("enter");
         waits_for(&mut h, "looked at", |r| {
-            let ask = r.shell.locked.as_ref().unwrap().ask.as_ref().unwrap();
+            let ask = r.shell.lock().unwrap().ask.as_ref().unwrap();
             ask.wrong
         });
         assert_eq!(h.read(|r| r.shell.lock_wait() > 0), k == 5, "{k}");
@@ -199,7 +198,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
     h2.keys("q");
     type_in(&mut h2, "1234");
     h2.keys("enter");
-    waits_for(&mut h2, "unlocked", |r| r.shell.locked.is_none());
+    waits_for(&mut h2, "unlocked", |r| !r.shell.is_locked());
     h2.update(|r, _| std::fs::remove_file(crate::lock::file(r.saver.db_path())).unwrap());
     let mut h3 = h2.restart(cx);
     assert!(!locked(&mut h3));
@@ -214,7 +213,7 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     let is = |h: &mut Harness, p: &str| {
         let p = p.to_string();
         h.read(move |r| {
-            r.shell.password.as_ref().is_some_and(|q| q.is(&p)) && crate::lock::read(r.saver.db_path()).unwrap().is(&p)
+            r.shell.password().is_some_and(|q| q.is(&p)) && crate::lock::read(r.saver.db_path()).unwrap().is(&p)
         })
     };
     assert!(!drawn("lock-change"));
@@ -225,14 +224,14 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     h.keys("enter");
     type_in(&mut h, "abc");
     h.keys("enter");
-    assert!(drawn("password-dialog") && h.read(|r| r.shell.password.is_none()));
+    assert!(drawn("password-dialog") && h.read(|r| !r.shell.has_password()));
     // The two differ.
     type_in(&mut h, "d");
     h.keys("enter enter");
-    assert!(drawn("password-dialog") && h.read(|r| r.shell.password.is_none()));
+    assert!(drawn("password-dialog") && h.read(|r| !r.shell.has_password()));
     type_in(&mut h, "d");
     h.click("password-ok");
-    waits_for(&mut h, "set", |r| r.shell.password.is_some());
+    waits_for(&mut h, "set", |r| r.shell.has_password());
     assert!(is(&mut h, "abcd") && !drawn("password-dialog") && drawn("lock-change"));
 
     // Another, with the one in use first.
@@ -243,22 +242,22 @@ fn the_password_is_set_changed_and_turned_off(cx: &mut TestAppContext) {
     h.keys("tab");
     type_in(&mut h, "Fox!2");
     h.keys("enter");
-    waits_for(&mut h, "asked", |r| r.shell.password.as_ref().is_some_and(|p| p.wait(u64::MAX) == 0 && !p.is("Fox!2")));
+    waits_for(&mut h, "asked", |r| r.shell.password().is_some_and(|p| p.wait(u64::MAX) == 0 && !p.is("Fox!2")));
     assert!(drawn("password-dialog") && is(&mut h, "abcd"));
     type_in(&mut h, "abcd");
     h.click("password-ok");
-    waits_for(&mut h, "changed", |r| r.shell.password.as_ref().is_some_and(|p| p.is("Fox!2")));
+    waits_for(&mut h, "changed", |r| r.shell.password().is_some_and(|p| p.is("Fox!2")));
     assert!(is(&mut h, "Fox!2"));
 
     // Off. Esc leaves it on.
     h.click("lock-password");
     assert!(drawn("password-0") && !drawn("password-1"));
     h.keys("escape");
-    assert!(!drawn("password-dialog") && drawn("settings-window") && h.read(|r| r.shell.password.is_some()));
+    assert!(!drawn("password-dialog") && drawn("settings-window") && h.read(|r| r.shell.has_password()));
     h.click("lock-password");
     type_in(&mut h, "Fox!2");
     h.keys("enter");
-    waits_for(&mut h, "off", |r| r.shell.password.is_none());
+    waits_for(&mut h, "off", |r| !r.shell.has_password());
     assert!(h.read(|r| !crate::lock::file(r.saver.db_path()).exists()));
     h.keys("escape");
     assert!(!drawn("settings-window"));
@@ -294,7 +293,7 @@ fn the_end_of_a_long_password_stays_in_view(cx: &mut TestAppContext) {
     }
     assert!(went_out > 10, "{went_out}");
     let kept = |r: &Rosier, cx: &gpui::App| {
-        r.shell.settings_window.as_ref().unwrap().lock.dialog.as_ref().unwrap().fields[0].read(cx).text().len()
+        r.shell.settings().unwrap().lock.dialog.as_ref().unwrap().fields[0].read(cx).text().len()
     };
     assert_eq!(h.update(|r, cx| kept(r, cx)), crate::lock::MAX_LEN, "no more than can be set");
     for _ in 0..60 {
@@ -311,9 +310,7 @@ fn the_keys_come_back_from_a_box_in_the_settings(cx: &mut TestAppContext) {
     h.keys("ctrl-,");
     h.click("settings-About");
     h.click("about-licenses");
-    waits_for(&mut h, "read", |r| {
-        r.shell.settings_window.as_ref().unwrap().licenses.as_ref().is_some_and(|l| l.all.is_some())
-    });
+    waits_for(&mut h, "read", |r| r.shell.settings().unwrap().licenses.as_ref().is_some_and(|l| l.all.is_some()));
     h.keys("ctrl-f w e b");
     h.click("settings-close");
     h.keys("q");
@@ -340,7 +337,7 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.settle();
     assert!(locked(&mut h) && h.read(|r| r.viewer.pip.is_none()));
     h.keys("q");
-    waits_for(&mut h, "it is back", |r| r.viewer.pip.is_some() && r.shell.locked.is_none());
+    waits_for(&mut h, "it is back", |r| r.viewer.pip.is_some() && !r.shell.is_locked());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
@@ -359,7 +356,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     });
     h.settle();
     h.settle();
-    assert!(h.read(|r| r.shell.password.is_some()), "it is still on");
+    assert!(h.read(|r| r.shell.has_password()), "it is still on");
     assert!(drawn("password-2"), "and the other dialog is open");
 }
 
@@ -373,22 +370,22 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     let mine = from.clone();
     let shown = |h: &mut Harness| {
         h.keys("q");
-        let size = h.read(|r| r.shell.locked.as_ref().unwrap().picture_size());
+        let size = h.read(|r| r.shell.lock().unwrap().picture_size());
         h.keys("q");
         size
     };
-    let ready = |r: &Rosier| !r.shell.settings_window.as_ref().unwrap().lock.loading;
+    let ready = |r: &Rosier| !r.shell.settings().unwrap().lock.loading;
     assert_eq!(shown(&mut h), OURS);
     open_privacy(&mut h);
     waits_for(&mut h, "read", ready);
-    assert_eq!(h.read(|r| r.shell.settings_window.as_ref().unwrap().lock.previews.len()), 5);
+    assert_eq!(h.read(|r| r.shell.settings().unwrap().lock.previews.len()), 5);
     assert!(!drawn("lock-screen-own"));
     h.update(|r, cx| r.lock_picture_picked(from, cx));
-    let previews = |r: &Rosier| r.shell.settings_window.as_ref().unwrap().lock.previews.len();
+    let previews = |r: &Rosier| r.shell.settings().unwrap().lock.previews.len();
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     assert!(drawn("lock-screen-own"));
     h.update(|r, cx| r.lock_picture_picked("/no/such.png".into(), cx));
-    waits_for(&mut h, "not taken", |r| r.shell.settings_window.as_ref().unwrap().lock.bad_picture);
+    waits_for(&mut h, "not taken", |r| r.shell.settings().unwrap().lock.bad_picture);
     waits_for(&mut h, "the one before stays", |r| previews(r) == 6);
     assert_eq!(shown(&mut h), Some((72, 48)));
     open_privacy(&mut h);
@@ -410,7 +407,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     std::fs::remove_file(&gone).unwrap();
     h.keys("q");
     waits_for(&mut h, "gone", |r| !crate::lock::picture_file(r.saver.db_path()).exists());
-    assert_eq!(h.read(|r| r.shell.locked.as_ref().unwrap().picture_size()), OURS);
+    assert_eq!(h.read(|r| r.shell.lock().unwrap().picture_size()), OURS);
     h.keys("q");
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
@@ -559,9 +556,9 @@ fn a_password_set_in_another_window_is_known(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     with_password(&mut h, "fox4321");
     // As this window was before the other set it.
-    h.update(|r, _| r.shell.password = None);
+    h.update(|r, _| r.shell.keep_password(None));
     open_privacy(&mut h);
-    assert!(h.read(|r| r.shell.password.is_some()));
+    assert!(h.read(|r| r.shell.has_password()));
 }
 
 /// As if nobody had used rosier for `minutes`.
@@ -581,7 +578,7 @@ fn it_locks_after_the_minutes_set(cx: &mut TestAppContext) {
     open_privacy(&mut h);
     h.click("lock-after");
     h.click("lock-after-5");
-    assert_eq!(h.read(|r| (r.settings.lock_after, r.shell.settings_window.as_ref().unwrap().list)), (5, None));
+    assert_eq!(h.read(|r| (r.settings.lock_after, r.shell.settings().unwrap().list)), (5, None));
     h.keys("escape");
     left_for(&mut h, 4);
     assert!(!locked(&mut h));

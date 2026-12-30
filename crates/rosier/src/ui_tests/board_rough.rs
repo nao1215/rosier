@@ -187,7 +187,7 @@ fn a_button_of_the_board_gives_it_the_keys(cx: &mut TestAppContext) {
         h.settle();
         // The library has the keys, with the picture still picked.
         h.update(|r, cx| {
-            r.shell.keys_back = true;
+            r.shell.give_keys_back();
             cx.notify();
         });
         h.settle();
@@ -792,7 +792,7 @@ impl Rough {
         assert_eq!(open, known, "windows of the board\n{done}");
         let (held, board) = (!self.held.is_empty(), self.board());
         let Some(board) = board else { return };
-        if self.h.read(|r| r.shell.locked.is_some()) {
+        if self.h.read(|r| r.shell.is_locked()) {
             return;
         }
         // What was let go of over another view is noticed with the next move.
@@ -837,7 +837,7 @@ impl Rough {
         for button in [Left, Middle] {
             self.up(button);
         }
-        if self.h.read(|r| r.shell.locked.is_some()) {
+        if self.h.read(|r| r.shell.is_locked()) {
             self.h.keys("q");
         }
         self.sound();
@@ -849,9 +849,9 @@ impl Rough {
             }
         });
         let opens = self.h.wait_for(|r| r.boards.window).is_some();
-        let state = self.h.read(|r| {
-            (r.shell.locked.is_some(), r.boards.unread, r.screen, r.lib.sources().len(), r.shell.dialog_open())
-        });
+        let state = self
+            .h
+            .read(|r| (r.shell.is_locked(), r.boards.unread, r.screen, r.lib.sources().len(), r.shell.dialog_open()));
         assert!(opens, "the board does not open, {state:?}\n{}", self.done.join("\n"));
         of(self.h, cx)
     }

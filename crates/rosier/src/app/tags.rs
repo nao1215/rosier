@@ -356,7 +356,9 @@ impl Rosier {
     /// Closes the open list of tags, whatever was begun in it. A name half written gives the
     /// keys back.
     pub(crate) fn drop_tag_list(&mut self) {
-        self.shell.keys_back |= matches!(self.browser.tagging.writing, Some((Writes::ForChosen, _)));
+        if matches!(self.browser.tagging.writing, Some((Writes::ForChosen, _))) {
+            self.shell.give_keys_back();
+        }
         self.browser.tagging.close();
     }
 

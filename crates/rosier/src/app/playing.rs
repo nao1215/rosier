@@ -183,7 +183,7 @@ impl Rosier {
             reel,
         });
         // One opened from outside at a start that is locked waits.
-        pane.open_paused(self.shell.locked.is_some());
+        pane.open_paused(self.shell.is_locked());
         self.viewer.stop_picking();
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.

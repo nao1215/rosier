@@ -69,7 +69,7 @@ impl Rosier {
     }
 
     fn filter_button(&self, filter: Filter, now: Choice, choices: Vec<Choice>, cx: &Context<Self>) -> AnyElement {
-        let open = self.shell.filter_menu == Some(filter);
+        let open = self.shell.filter_menu() == Some(filter);
         let (id, name) = match filter {
             Filter::Kind => ("filter-kind", "filter.kind"),
             Filter::Orientation => ("filter-orientation", "filter.orient"),
@@ -94,13 +94,14 @@ impl Rosier {
             .cursor_pointer()
             .hover(|s| s.bg(theme::raised_hover()))
             // Not over its own menu.
-            .when(self.shell.filter_menu.is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
+            .when(self.shell.filter_menu().is_none(), |d| d.tooltip(crate::ui::tip(t(name))))
             .child(icon(now.face().0, 15.0, color))
             .on_click(cx.listener(move |this, ev, _, cx| {
-                let closed = this.shell.click_closed(ev, id);
-                let was = this.shell.filter_menu;
+                let opens = this.shell.click_opens_filter(ev, filter, id);
                 this.close_menus();
-                this.shell.filter_menu = (was != Some(filter) && !closed).then_some(filter);
+                if opens {
+                    this.shell.open_filter_menu(filter);
+                }
                 cx.notify();
             }));
         let menu = open.then(|| {

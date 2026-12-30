@@ -464,7 +464,7 @@ impl Rosier {
             || b.measuring > 0
             || b.aside.is_some()
             || b.saving.owes();
-        let locked = self.shell.locked.as_ref().is_some_and(|l| l.board);
+        let locked = self.shell.board_is_behind_lock();
         if b.held.is_none() || busy || locked || b.view_unsaved || b.deleted.is_some() || b.private() {
             return;
         }

@@ -32,7 +32,7 @@ impl Rosier {
             (there && !self.hidden_on_board(&source)).then_some(source)
         };
         let sources: Vec<Source> = self.boards.picked_pictures().iter().filter_map(shows).collect();
-        if sources.is_empty() || sources.len() > 4 || self.shell.locked.is_some() {
+        if sources.is_empty() || sources.len() > 4 || self.shell.is_locked() {
             return false;
         }
         // Taken out while the panes change, which would end it otherwise.

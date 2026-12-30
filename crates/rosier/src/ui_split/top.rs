@@ -55,16 +55,14 @@ impl Rosier {
         let more_btn = narrow.then(|| {
             button("split-more")
                 .tooltip(crate::ui::tip(t("tip.more")))
-                .when(self.shell.top_more, |d| d.bg(theme::raised_hover()))
-                .child(icon(Icon::More, 16.0, if self.shell.top_more { theme::accent() } else { theme::text_dim() }))
+                .when(self.shell.more_open(), |d| d.bg(theme::raised_hover()))
+                .child(icon(Icon::More, 16.0, if self.shell.more_open() { theme::accent() } else { theme::text_dim() }))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                    let closed = this.shell.click_closed(ev, "top-more");
-                    this.shell.pane_menu.take_if(|(_, menu)| menu.below_top_bar());
-                    this.shell.top_more = !this.shell.top_more && !closed;
+                    this.shell.toggle_more(ev);
                     cx.notify();
                 }))
         });
-        let more_menu = (narrow && self.shell.top_more).then(|| {
+        let more_menu = (narrow && self.shell.more_open()).then(|| {
             crate::ui::menu_surface()
                 .id("top-more")
                 .floats_as(|| "top-more".into())
@@ -123,14 +121,11 @@ impl Rosier {
                 div()
                     .relative()
                     .when(
-                        !self.viewer.controls.shown
-                            && !self.shell.pane_menu.is_some_and(|(_, menu)| menu.below_top_bar())
-                            && !self.shell.top_more
-                            && !self.shell.layout_open,
+                        !self.viewer.controls.shown && !self.shell.top_menu_open() && !self.shell.layouts_open(),
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
-                    .children(match self.shell.pane_menu {
+                    .children(match self.shell.pane_menu() {
                         Some((ix, PaneMenu::Fit)) => Some(self.fit_menu_el(ix, cx)),
                         Some((ix, PaneMenu::Book)) => Some(self.book_menu_el(ix, cx)),
                         _ => None,
@@ -148,7 +143,7 @@ impl Rosier {
         div()
             .absolute()
             .top(px(theme::GUTTER))
-            .when(!self.viewer.controls.shown && !self.shell.layout_open && !stays, |d| {
+            .when(!self.viewer.controls.shown && !self.shell.layouts_open() && !stays, |d| {
                 d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
             })
     }
@@ -282,7 +277,7 @@ impl Rosier {
                 )
                 .into_any_element()
         });
-        let menu = self.shell.layout_open.then(|| {
+        let menu = self.shell.layouts_open().then(|| {
             div()
                 .id("layout-menu")
                 .floats_as(|| "layout-menu".into())
@@ -335,8 +330,8 @@ impl Rosier {
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             // Opens under the pointer; moving on over a pane closes it.
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if *hovered && !this.shell.layout_open {
-                    this.shell.layout_open = true;
+                if *hovered && !this.shell.layouts_open() {
+                    this.shell.open_layouts();
                     cx.notify();
                 }
             }))
@@ -344,7 +339,7 @@ impl Rosier {
                 button("layout")
                     // A pen that is not felt before it touches has no pointer over it.
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.shell.layout_open = true;
+                        this.shell.open_layouts();
                         cx.notify();
                     }))
                     .child(icon(now, 16.0, if on && self.viewer.split() > 1 { theme::accent() } else { theme::text() }))

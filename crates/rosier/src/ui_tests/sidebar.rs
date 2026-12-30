@@ -167,7 +167,7 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
 fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("?");
-    assert!(h.read(|r| r.shell.show_help));
+    assert!(h.read(|r| r.shell.help_open()));
     // Only the library's keys over the library.
     let titles = |r: &Rosier| r.help_groups().into_iter().filter_map(|(t, _)| t).collect::<Vec<_>>();
     let shown = h.read(titles);
@@ -178,7 +178,7 @@ fn help_and_the_sidebar_keys(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.browser.selected, r.screen, r.browser.sidebar.visible)), before);
     assert!(h.read(|r| r.lib.ratings().is_empty()));
     h.keys("escape");
-    assert!(h.read(|r| !r.shell.show_help));
+    assert!(h.read(|r| !r.shell.help_open()));
     h.keys("ctrl-b");
     assert!(h.read(|r| !r.browser.sidebar.visible));
     h.keys("ctrl-b");
@@ -197,14 +197,14 @@ fn hiding_and_removing_folders(cx: &mut TestAppContext) {
     let id = h.read(|r| r.lib.sources()[0].id);
     // The folder's × asks first. Esc keeps the folder, and the keys pressed
     // while the dialog is open do nothing behind it.
-    h.update(|r, _| r.shell.confirm_remove = Some(id));
+    h.update(|r, _| r.shell.ask_to_remove(id));
     let selected = h.read(|r| r.browser.selected);
     h.keys("right end escape");
-    assert_eq!(h.read(|r| (r.shell.confirm_remove, r.browser.selected, r.lib.sources().len())), (None, selected, 1));
+    assert_eq!(h.read(|r| (r.shell.asks_to_remove(), r.browser.selected, r.lib.sources().len())), (false, selected, 1));
     // Enter removes it.
-    h.update(|r, _| r.shell.confirm_remove = Some(id));
+    h.update(|r, _| r.shell.ask_to_remove(id));
     h.keys("enter");
-    assert_eq!(h.read(|r| r.shell.confirm_remove), None);
+    assert!(!h.read(|r| r.shell.asks_to_remove()));
     assert!(h.wait_for(|r| r.lib.sources().is_empty().then_some(())).is_some());
     assert_eq!(h.read(|r| (r.lib.entries().len(), r.screen)), (0, Screen::Browse));
 }
@@ -375,10 +375,10 @@ fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
     pick(&mut h, gray, &[Color::Red, Color::Gray]);
     pick(&mut h, orange, &[Color::Red, Color::Gray, Color::Orange]);
     pick(&mut h, gray, &[Color::Red, Color::Orange]);
-    pick(&mut h, crate::app::FolderMenu::REMOVE_ALL, &[]);
+    pick(&mut h, crate::shell::FolderMenu::REMOVE_ALL, &[]);
     open_color_menu(&mut h);
     h.keys("?");
-    assert!(h.read(|r| r.shell.show_help && r.shell.folder_menu.is_none()));
+    assert!(h.read(|r| r.shell.help_open() && r.shell.folder_menu().is_none()));
 }
 
 /// C opens the colors menu of the folder the sidebar's keys are on, below
@@ -386,11 +386,11 @@ fn a_color_picked_in_the_menu_shows_on_the_folder(cx: &mut TestAppContext) {
 /// only the menu.
 #[gpui::test]
 fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
-    use crate::app::FolderMenu;
     use crate::folder_colors::Color;
+    use crate::shell::FolderMenu;
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources()[0].path.clone());
-    let cursor = |h: &mut Harness| h.read(|r| r.shell.folder_menu.as_ref().map(|menu| menu.cursor));
+    let cursor = |h: &mut Harness| h.read(|r| r.shell.folder_menu().map(|menu| menu.cursor));
     h.keys("tab c");
     assert_eq!(cursor(&mut h), None, "a list has no colors");
     for _ in 0..10 {
@@ -401,7 +401,7 @@ fn the_keys_open_and_move_through_the_colors_menu(cx: &mut TestAppContext) {
     }
     h.keys("c");
     assert_eq!(
-        h.read(|r| r.shell.folder_menu.clone()),
+        h.read(|r| r.shell.folder_menu().cloned()),
         Some(FolderMenu { dir: src.clone(), at: None, top: false, colors: true, cursor: Some(0) })
     );
     let row = crate::ui::drawn_bounds("side-src-0").expect("the folder's row");
@@ -532,7 +532,7 @@ fn the_colors_menu_follows_its_folder_in_a_scrolled_sidebar(cx: &mut TestAppCont
         (folder, at)
     });
     h.keys("c");
-    assert_eq!(h.read(|r| r.shell.folder_menu.clone()).map(|menu| menu.dir), Some(folder));
+    assert_eq!(h.read(|r| r.shell.folder_menu().cloned()).map(|menu| menu.dir), Some(folder));
     let row = crate::ui::drawn_bounds(&format!("side-f-0-{at}")).expect("the folder's row");
     let first = crate::ui::drawn_bounds("color-menu-0").expect("the menu's first row");
     assert!(first.top() >= row.bottom() && first.top() - row.bottom() < px(16.0), "{first:?} hangs below {row:?}");
@@ -555,18 +555,18 @@ fn the_folder_menu_opens_the_folder_in_the_file_manager(cx: &mut TestAppContext)
     h.cx.simulate_click(open, Modifiers::none());
     h.settle();
     assert_eq!(h.cx.opened_path(), Some(src.clone()));
-    assert!(h.read(|r| r.shell.folder_menu.is_none()));
+    assert!(h.read(|r| r.shell.folder_menu().is_none()));
 
     // Down, Down and Right go into the colors, Left back out, Up and Enter
     // open the folder.
     right_click(&mut h);
     h.keys("down down right");
-    let menu = |h: &mut Harness| h.read(|r| r.shell.folder_menu.as_ref().map(|m| (m.colors, m.cursor)));
+    let menu = |h: &mut Harness| h.read(|r| r.shell.folder_menu().map(|m| (m.colors, m.cursor)));
     assert_eq!(menu(&mut h), Some((true, Some(0))));
     h.keys("left");
-    assert_eq!(menu(&mut h), Some((false, Some(crate::app::FolderMenu::COLOR))));
+    assert_eq!(menu(&mut h), Some((false, Some(crate::shell::FolderMenu::COLOR))));
     h.keys("up enter");
-    assert!(h.read(|r| r.shell.folder_menu.is_none()));
+    assert!(h.read(|r| r.shell.folder_menu().is_none()));
     assert_eq!(h.cx.opened_path(), Some(src));
 }
 
