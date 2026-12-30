@@ -110,7 +110,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     // The viewer going through the folder skips it.
     let next = h.read(|r| r.lib.find(&root.join("trip/img_1.jpg")).unwrap());
     h.update(|r, cx| r.play_in_pane(0, next, cx));
-    assert!(!h.read(|r| r.viewer.panes[0].items.contains(&i)));
+    assert!(!h.read(|r| r.viewer.panes()[0].items.contains(&i)));
     h.update(|r, cx| r.go_browse(None, cx));
 
     let mut h = h.restart(cx);
@@ -182,7 +182,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
     assert!(h.wait_frame(0));
     h.keys("right");
     assert!(h.wait_frame(0));
-    let shown = h.read(|r| r.viewer.panes[0].current());
+    let shown = h.read(|r| r.viewer.panes()[0].current());
     assert_eq!(h.name(shown), "c.jpg");
     // A file that sorts first arrives: b and c move up one.
     picture(&dir.join("a.jpg"), 40, 40, 3);
@@ -217,7 +217,7 @@ fn panes_come_back_when_there_are_more_again(cx: &mut TestAppContext) {
     assert_ne!(moved, four);
     h.keys("4");
     assert_eq!(on_panes(&mut h), moved, "4, 1, 4");
-    assert_eq!(h.read(|r| r.viewer.focused), 2, "still on the one looked at");
+    assert_eq!(h.read(|r| r.viewer.focused()), 2, "still on the one looked at");
 
     // By way of two: pane 2 has no place there and stands in the first.
     h.keys("1 2");
@@ -234,7 +234,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
     four_panes(&mut h);
     let four = on_panes(&mut h);
     let file = |h: &mut Harness, ix: usize| {
-        h.read(|r| r.lib.path(r.viewer.panes[ix].current().unwrap()).unwrap().to_path_buf())
+        h.read(|r| r.lib.path(r.viewer.panes()[ix].current().unwrap()).unwrap().to_path_buf())
     };
     let last = file(&mut h, 3);
     let dir = file(&mut h, 0).parent().unwrap().to_path_buf();
@@ -256,7 +256,7 @@ fn panes_away_follow_the_library(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&first).is_none().then_some(())).is_some());
     h.update(|r, cx| r.set_split(4, cx));
-    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source.is_none())));
+    assert!(h.read(|r| r.viewer.panes().iter().all(|p| p.source.is_none())));
 }
 
 /// In sync, a pane coming back takes what the others were set to meanwhile.
@@ -267,13 +267,13 @@ fn a_pane_coming_back_in_sync_takes_the_settings(cx: &mut TestAppContext) {
     four_panes(&mut h);
     h.keys("e 1");
     h.update(|r, cx| {
-        r.viewer.panes[0].fit = Fit::Actual;
+        r.viewer.panes_mut()[0].fit = Fit::Actual;
         cx.notify();
     });
     h.settle();
     h.keys("4");
     h.settle();
-    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.fit == Fit::Actual)));
+    assert!(h.read(|r| r.viewer.panes().iter().all(|p| p.fit == Fit::Actual)));
 }
 
 /// A shuffled folder read as pages comes back in the order it was in, and
@@ -284,12 +284,13 @@ fn a_shuffled_pane_comes_back_in_its_order(cx: &mut TestAppContext) {
     four_panes(&mut h);
     let spread = rosier_media::book::Layout { spread: true, vertical: false, ..Default::default() };
     h.update(|r, cx| {
-        r.viewer.panes[1].order = PlayOrder::Shuffle;
+        r.viewer.panes_mut()[1].order = PlayOrder::Shuffle;
         r.set_layout(1, Some(spread), cx);
         r.set_focus(0);
     });
-    let orders =
-        |r: &Rosier| (r.viewer.panes[1].items.clone(), r.viewer.panes[1].unshuffled.clone(), r.viewer.panes[1].pos);
+    let orders = |r: &Rosier| {
+        (r.viewer.panes()[1].items.clone(), r.viewer.panes()[1].unshuffled.clone(), r.viewer.panes()[1].pos)
+    };
     let was = h.read(orders);
     assert!(was.1.is_some());
     h.keys("1 4");
@@ -314,8 +315,8 @@ fn a_place_goes_with_its_file(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&other).and(r.lib.find(&path).is_none().then_some(()))).is_some());
     h.keys("2");
-    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.panes[0].page), 0);
+    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.viewer.panes()[0].page), 0);
 }
 
 #[gpui::test]
@@ -355,19 +356,19 @@ fn the_last_session_comes_back(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert_eq!(h.read(|r| r.screen), Screen::Split, "back in the player");
     assert_eq!(
-        h.read(|r| (r.viewer.split(), r.viewer.focused, r.browser.sort(), r.browser.tile_size())),
+        h.read(|r| (r.viewer.split(), r.viewer.focused(), r.browser.sort(), r.browser.tile_size())),
         (2, 1, SortBy::Size, 240.0)
     );
     assert_eq!(h.read(|r| r.browser.scope().clone()), Scope::Folder(src.join("pngs")));
-    assert_eq!(h.read(|r| r.viewer.panes[0].source.clone()), None);
+    assert_eq!(h.read(|r| r.viewer.panes()[0].source.clone()), None);
     assert!(h.wait_frame(1));
-    let cur = h.read(|r| r.viewer.panes[1].current());
+    let cur = h.read(|r| r.viewer.panes()[1].current());
     assert_eq!(h.name(cur), "img_3.jpg");
-    assert_eq!(h.read(|r| (r.viewer.panes[1].shuffled(), r.viewer.panes[1].speed)), (true, 1.5));
-    assert!(h.read(|r| r.viewer.panes[1].paused), "nothing starts playing by itself");
+    assert_eq!(h.read(|r| (r.viewer.panes()[1].shuffled(), r.viewer.panes()[1].speed)), (true, 1.5));
+    assert!(h.read(|r| r.viewer.panes()[1].paused), "nothing starts playing by itself");
     // In the library nothing is lost of it.
     h.keys("escape escape");
-    assert_eq!(h.read(|r| (r.screen, r.viewer.panes[1].current())), (Screen::Browse, cur));
+    assert_eq!(h.read(|r| (r.screen, r.viewer.panes()[1].current())), (Screen::Browse, cur));
 }
 
 #[gpui::test]
@@ -383,14 +384,14 @@ fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAp
         r.open(img, cx);
     });
     let list =
-        |r: &Rosier| (r.viewer.panes[0].items.iter().map(|i| i.row()).collect::<Vec<_>>(), r.viewer.panes[0].pos);
+        |r: &Rosier| (r.viewer.panes()[0].items.iter().map(|i| i.row()).collect::<Vec<_>>(), r.viewer.panes()[0].pos);
     let before = h.read(list);
-    assert!(h.read(|r| r.viewer.panes[0].items == r.browser.shown()));
+    assert!(h.read(|r| r.viewer.panes()[0].items == r.browser.shown()));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
     assert_eq!(h.read(list), before);
-    assert!(h.read(|r| r.viewer.panes[0].listed), "a change to the library keeps the list too");
+    assert!(h.read(|r| r.viewer.panes()[0].listed), "a change to the library keeps the list too");
 }
 
 /// Back in the library, the selection is on the file the viewer showed
@@ -405,7 +406,7 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
     h.keys("right");
     h.keys("right");
     h.settle();
-    let now = h.read(|r| r.viewer.panes[0].current());
+    let now = h.read(|r| r.viewer.panes()[0].current());
     assert_ne!(now, opened);
     h.keys("escape");
     h.settle();
@@ -421,28 +422,28 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
     let first = h.read(|r| r.browser.shown()[0]);
     let folder = |r: &Rosier, i: EntryIx| r.lib.path(i).unwrap().parent().unwrap().to_path_buf();
     h.keys("home enter");
-    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     for _ in 0..h.read(|r| r.browser.shown().len()) {
-        if h.read(|r| folder(r, nr(r.viewer.panes[0].current().unwrap().row())) != folder(r, nr(first.row()))) {
+        if h.read(|r| folder(r, nr(r.viewer.panes()[0].current().unwrap().row())) != folder(r, nr(first.row()))) {
             break;
         }
         h.update(|r, cx| r.step_by_hand(0, 1, cx));
     }
-    let on = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
+    let on = |r: &Rosier| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
     let (file, began) = h.read(|r| (on(r).unwrap(), folder(r, nr(first.row()))));
     assert_ne!(file.parent(), Some(began.as_path()));
-    assert!(h.read(|r| r.viewer.panes[0].listed));
+    assert!(h.read(|r| r.viewer.panes()[0].listed));
     h.update(|r, cx| {
         r.go_browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
     let mut h = h.restart(cx);
-    h.wait_for(|r| r.viewer.panes[0].source.is_some().then_some(()));
+    h.wait_for(|r| r.viewer.panes()[0].source.is_some().then_some(()));
     assert_eq!(h.read(on), Some(file.clone()));
     // It goes on through the folder of that file.
     let source = crate::pane::PaneSource::Folder(file.parent().unwrap().to_path_buf());
-    assert_eq!(h.read(|r| r.viewer.panes[0].source.clone()), Some(source));
+    assert_eq!(h.read(|r| r.viewer.panes()[0].source.clone()), Some(source));
 }
 
 /// The same for a comic, which counts as a folder of its own.
@@ -457,21 +458,21 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     assert!(h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).is_some());
     h.keys("end left enter");
     for _ in 0..20 {
-        if h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)) == Some(path.as_path())) {
+        if h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)) == Some(path.as_path())) {
             break;
         }
-        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
         h.update(|r, cx| r.step_by_hand(0, 1, cx));
     }
-    assert!(h.read(|r| r.viewer.panes[0].listed));
+    assert!(h.read(|r| r.viewer.panes()[0].listed));
     h.update(|r, cx| {
         r.go_browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
     let mut h = h.restart(cx);
-    h.wait_for(|r| r.viewer.panes[0].source.is_some().then_some(()));
-    let on = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    h.wait_for(|r| r.viewer.panes()[0].source.is_some().then_some(()));
+    let on = h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(path));
 }
 
@@ -498,8 +499,8 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
     let i = find(&mut h, "img_3.jpg");
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
     h.update(|r, cx| r.open(i, cx));
-    assert_eq!(h.read(|r| (r.screen, r.viewer.panes.len())), (Screen::Split, 2));
-    let shown = |r: &Rosier| r.viewer.panes.iter().all(|p| p.on_screen()).then_some(());
+    assert_eq!(h.read(|r| (r.screen, r.viewer.panes().len())), (Screen::Split, 2));
+    let shown = |r: &Rosier| r.viewer.panes().iter().all(|p| p.on_screen()).then_some(());
     assert!(h.wait_for(shown).is_some(), "a pane goes on loading");
 }
 
@@ -525,12 +526,12 @@ fn a_setting_changed_in_another_rosier_stays(cx: &mut TestAppContext) {
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     std::fs::write(&file, format!("{text}lock-after 5\n")).unwrap();
     h.update(|r, _| {
-        r.viewer.fade ^= true;
+        r.viewer.set_fade(!r.viewer.fade());
         r.save_session();
     });
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.lines().any(|l| l == "lock-after 5"), "{text}");
-    let fade = if h.read(|r| r.viewer.fade) { "fade 1" } else { "fade 0" };
+    let fade = if h.read(|r| r.viewer.fade()) { "fade 1" } else { "fade 0" };
     assert!(text.lines().any(|l| l == fade), "its own too: {text}");
     // The next save has it as well.
     h.update(|r, _| {

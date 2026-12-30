@@ -5,6 +5,7 @@
 //! moves, or those on screen do. Those take turns where they are too much to
 //! decode at once (`turns`).
 
+use crate::library::Library;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -235,6 +236,132 @@ fn tile_flip_page() -> Duration {
     }
     #[cfg(not(feature = "devtools"))]
     TILE_FLIP_PAGE
+}
+
+impl crate::browser::Browser {
+    /// Flips the play `id`'s book through its pages (see `flip_pages`), each
+    /// whole in the tile, until it stops. The pages are read once and kept
+    /// while it flips.
+    fn start_tile_flip(&mut self, lib: &Library, id: u64, cx: &mut Context<Rosier>) {
+        let Some((i, size, soft)) = self.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
+            return;
+        };
+        let book = lib.entries()[i].clone();
+        // The book under the pointer waits for no other.
+        let alone = self.pointed.play.as_ref().is_some_and(|p| p.id == id);
+        let reads = (!alone).then(|| self.moving_tiles.reads.clone());
+        jobs::steps(cx, async move |this, cx| {
+            let may_read = async || match &reads {
+                Some((done, free)) => free.recv().await.ok().map(|()| Reading(done.clone())),
+                None => None,
+            };
+            let path = book.path.clone();
+            let reading = may_read().await;
+            if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
+                return;
+            }
+            // A solid 7z flips through the pages its first read decodes:
+            // one past them decoded the whole book, up to 512 MB, for a
+            // pointer resting on its tile.
+            let names = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut names = rosier_media::book::pages(&path)?;
+                    let mut solid = false;
+                    // The cover is read first: the cheap pages are those its
+                    // read leaves decoded, by name (the order stored, not the
+                    // pages' order), and the cover itself.
+                    if let Some(first) = names.first().cloned()
+                        && let Some(cheap) = rosier_media::book::cheap_pages(&path, &first)
+                    {
+                        names.retain(|n| *n == first || cheap.contains(n));
+                        solid = true;
+                    }
+                    anyhow::Ok((names, solid))
+                })
+                .await;
+            drop(reading);
+            let (names, solid) = names.unwrap_or_default();
+            let picks = flip_pages(names.len());
+            // One page alone shows whole under the pointer, but does not move.
+            if picks.len() < if alone { 1 } else { 2 } {
+                let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
+                return;
+            }
+            let mut unreadable = vec![false; picks.len()];
+            // Its pages are read in one go. Other books read in between close
+            // it, and each page then unpacked it from the start.
+            if solid && !alone {
+                let _ = this.update(cx, |this, _| {
+                    if let Some(i) = this.browser.play_of(id).map(|p| p.entry) {
+                        this.browser.moving_tiles.takes.insert(i, turns::SOLID);
+                    }
+                });
+                let reading = may_read().await;
+                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
+                    return;
+                }
+                let pages: Vec<_> = picks.iter().map(|&p| rosier_media::book::page_entry(&book, &names[p])).collect();
+                let path = book.path.clone();
+                let made = cx
+                    .background_executor()
+                    .spawn(async move {
+                        rosier_media::book::hold(&path, || {
+                            pages.iter().map(|p| tile_page(p, size, soft)).collect::<Vec<_>>()
+                        })
+                    })
+                    .await;
+                drop(reading);
+                let _ = this.update(cx, |this, _| {
+                    for (k, page) in made.iter().enumerate() {
+                        match page {
+                            Some(page) => this.browser.keep_page(id, (k, picks.len()), page),
+                            None => unreadable[k] = true,
+                        }
+                    }
+                });
+            }
+            let mut k = 0;
+            loop {
+                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
+                    return;
+                }
+                if unreadable.iter().all(|&u| u) {
+                    let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
+                    return;
+                }
+                if unreadable[k] {
+                    k = (k + 1) % picks.len();
+                    continue;
+                }
+                let kept = this.update(cx, |this, _| this.browser.play_of(id)?.pages.get(k)?.clone());
+                let page = match kept.ok().flatten() {
+                    Some(page) => page,
+                    None => {
+                        let reading = may_read().await;
+                        // Scrolled away while it waited for its turn to read.
+                        if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
+                            return;
+                        }
+                        let page = rosier_media::book::page_entry(&book, &names[picks[k]]);
+                        let made = cx.background_executor().spawn(async move { tile_page(&page, size, soft) }).await;
+                        drop(reading);
+                        let Some(made) = made else {
+                            unreadable[k] = true;
+                            continue;
+                        };
+                        let _ = this.update(cx, |this, _| this.browser.keep_page(id, (k, picks.len()), &made));
+                        made
+                    }
+                };
+                if !this.update(cx, |this, cx| this.show_in_tile(id, page, cx)).unwrap_or(false) {
+                    return;
+                }
+                k = (k + 1) % picks.len();
+                cx.background_executor().timer(tile_flip_page()).await;
+            }
+        });
+    }
 }
 
 impl Rosier {
@@ -555,7 +682,7 @@ impl Rosier {
     fn start_play(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.browser.play_of(id).map(|p| p.entry) else { return };
         if self.lib.entries()[entry].kind == Kind::Book {
-            self.start_tile_flip(id, cx);
+            self.browser.start_tile_flip(&self.lib, id, cx);
         } else {
             self.start_tile_play(id, cx);
         }
@@ -631,130 +758,6 @@ impl Rosier {
                 if !keep.unwrap_or(false) {
                     break;
                 }
-            }
-        });
-    }
-
-    /// Flips the play `id`'s book through its pages (see `flip_pages`), each
-    /// whole in the tile, until it stops. The pages are read once and kept
-    /// while it flips.
-    fn start_tile_flip(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some((i, size, soft)) = self.browser.play_of(id).map(|p| (p.entry, p.made_at(), p.blur.is_some())) else {
-            return;
-        };
-        let book = self.lib.entries()[i].clone();
-        // The book under the pointer waits for no other.
-        let alone = self.browser.pointed.play.as_ref().is_some_and(|p| p.id == id);
-        let reads = (!alone).then(|| self.browser.moving_tiles.reads.clone());
-        jobs::steps(cx, async move |this, cx| {
-            let may_read = async || match &reads {
-                Some((done, free)) => free.recv().await.ok().map(|()| Reading(done.clone())),
-                None => None,
-            };
-            let path = book.path.clone();
-            let reading = may_read().await;
-            if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
-                return;
-            }
-            // A solid 7z flips through the pages its first read decodes:
-            // one past them decoded the whole book, up to 512 MB, for a
-            // pointer resting on its tile.
-            let names = cx
-                .background_executor()
-                .spawn(async move {
-                    let mut names = rosier_media::book::pages(&path)?;
-                    let mut solid = false;
-                    // The cover is read first: the cheap pages are those its
-                    // read leaves decoded, by name (the order stored, not the
-                    // pages' order), and the cover itself.
-                    if let Some(first) = names.first().cloned()
-                        && let Some(cheap) = rosier_media::book::cheap_pages(&path, &first)
-                    {
-                        names.retain(|n| *n == first || cheap.contains(n));
-                        solid = true;
-                    }
-                    anyhow::Ok((names, solid))
-                })
-                .await;
-            drop(reading);
-            let (names, solid) = names.unwrap_or_default();
-            let picks = flip_pages(names.len());
-            // One page alone shows whole under the pointer, but does not move.
-            if picks.len() < if alone { 1 } else { 2 } {
-                let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
-                return;
-            }
-            let mut unreadable = vec![false; picks.len()];
-            // Its pages are read in one go. Other books read in between close
-            // it, and each page then unpacked it from the start.
-            if solid && !alone {
-                let _ = this.update(cx, |this, _| {
-                    if let Some(i) = this.browser.play_of(id).map(|p| p.entry) {
-                        this.browser.moving_tiles.takes.insert(i, turns::SOLID);
-                    }
-                });
-                let reading = may_read().await;
-                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
-                    return;
-                }
-                let pages: Vec<_> = picks.iter().map(|&p| rosier_media::book::page_entry(&book, &names[p])).collect();
-                let path = book.path.clone();
-                let made = cx
-                    .background_executor()
-                    .spawn(async move {
-                        rosier_media::book::hold(&path, || {
-                            pages.iter().map(|p| tile_page(p, size, soft)).collect::<Vec<_>>()
-                        })
-                    })
-                    .await;
-                drop(reading);
-                let _ = this.update(cx, |this, _| {
-                    for (k, page) in made.iter().enumerate() {
-                        match page {
-                            Some(page) => this.browser.keep_page(id, (k, picks.len()), page),
-                            None => unreadable[k] = true,
-                        }
-                    }
-                });
-            }
-            let mut k = 0;
-            loop {
-                if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
-                    return;
-                }
-                if unreadable.iter().all(|&u| u) {
-                    let _ = this.update(cx, |this, cx| this.give_up_on(id, cx));
-                    return;
-                }
-                if unreadable[k] {
-                    k = (k + 1) % picks.len();
-                    continue;
-                }
-                let kept = this.update(cx, |this, _| this.browser.play_of(id)?.pages.get(k)?.clone());
-                let page = match kept.ok().flatten() {
-                    Some(page) => page,
-                    None => {
-                        let reading = may_read().await;
-                        // Scrolled away while it waited for its turn to read.
-                        if this.update(cx, |this, _| this.browser.play_of(id).is_none()).unwrap_or(true) {
-                            return;
-                        }
-                        let page = rosier_media::book::page_entry(&book, &names[picks[k]]);
-                        let made = cx.background_executor().spawn(async move { tile_page(&page, size, soft) }).await;
-                        drop(reading);
-                        let Some(made) = made else {
-                            unreadable[k] = true;
-                            continue;
-                        };
-                        let _ = this.update(cx, |this, _| this.browser.keep_page(id, (k, picks.len()), &made));
-                        made
-                    }
-                };
-                if !this.update(cx, |this, cx| this.show_in_tile(id, page, cx)).unwrap_or(false) {
-                    return;
-                }
-                k = (k + 1) % picks.len();
-                cx.background_executor().timer(tile_flip_page()).await;
             }
         });
     }

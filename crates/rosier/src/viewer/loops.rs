@@ -5,13 +5,13 @@ use gpui::Context;
 use crate::app::Rosier;
 use crate::i18n;
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Handles the A-B button of video pane `ix`. It starts a loop between the
     /// A and B marks on the seek bar. Without marks they go to the ends of the
     /// video, to be dragged in. Pressed again, no loop. Each press says what it
     /// did in a note.
-    pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.viewer.panes.get_mut(ix) else { return };
+    pub(crate) fn toggle_ab(&mut self, ix: usize, cx: &mut Context<Rosier>) {
+        let Some(p) = self.panes.get_mut(ix) else { return };
         let dur = p.video_length();
         if p.video.is_none() || dur <= 0.0 || p.reel.is_some() {
             return;
@@ -29,6 +29,25 @@ impl Rosier {
         cx.notify();
     }
 
+    /// Says the span of the A-B loop of pane `ix`, if it is on, and takes a
+    /// playhead outside it back to A.
+    ///
+    /// mpv loops only when playback crosses B, so from past it the video played
+    /// on to its end.
+    fn enter_loop(&mut self, ix: usize, cx: &mut Context<Rosier>) {
+        let Some((a, b)) = self.panes.get(ix).and_then(|p| p.ab) else { return };
+        if let Some(video) = &self.panes[ix].video {
+            let t = video.status().0;
+            if t < a || t > b {
+                video.seek_to(a);
+            }
+        }
+        let text = i18n::tf("note.ab_loop", &[("a", i18n::clock(a)), ("b", i18n::clock(b))]);
+        self.note_key(ix, text, cx);
+    }
+}
+
+impl Rosier {
     /// Drags mark B (or A, `b` false) of video pane `ix`'s A-B loop to fraction
     /// `f` of the video. The seek bar's preview shows the frame there.
     pub(crate) fn drag_ab(&mut self, ix: usize, b: bool, f: f64, cx: &mut Context<Self>) {
@@ -45,24 +64,7 @@ impl Rosier {
     /// video.
     pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.hover_seek(ix, None, cx);
-        self.enter_loop(ix, cx);
+        self.viewer.enter_loop(ix, cx);
         self.keep_loop(ix);
-    }
-
-    /// Says the span of the A-B loop of pane `ix`, if it is on, and takes a
-    /// playhead outside it back to A.
-    ///
-    /// mpv loops only when playback crosses B, so from past it the video played
-    /// on to its end.
-    fn enter_loop(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some((a, b)) = self.viewer.panes.get(ix).and_then(|p| p.ab) else { return };
-        if let Some(video) = &self.viewer.panes[ix].video {
-            let t = video.status().0;
-            if t < a || t > b {
-                video.seek_to(a);
-            }
-        }
-        let text = i18n::tf("note.ab_loop", &[("a", i18n::clock(a)), ("b", i18n::clock(b))]);
-        self.note_key(ix, text, cx);
     }
 }

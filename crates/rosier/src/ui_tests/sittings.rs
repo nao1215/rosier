@@ -77,7 +77,7 @@ fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
         r.play_in_pane(0, a, cx);
         r.play_in_pane(1, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes().iter().all(|p| p.book.is_some()).then_some(())).is_some());
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.settle();
@@ -86,7 +86,7 @@ fn margins_do_not_change_the_page_read_last(cx: &mut TestAppContext) {
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].page, r.viewer.panes[1].page, r.lib.resume_page(a))), (3, 0, Some(3)));
+    assert_eq!(h.read(|r| (r.viewer.panes()[0].page, r.viewer.panes()[1].page, r.lib.resume_page(a))), (3, 0, Some(3)));
     h.update(|r, cx| r.crop_book(0, cx));
     h.settle();
     h.update(|r, cx| r.tick(cx));
@@ -103,7 +103,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
         r.play_in_pane(0, b, cx);
         r.play_in_pane(1, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes().iter().all(|p| p.book.is_some()).then_some(())).is_some());
     h.settle();
     h.update(|r, cx| {
         r.step_by_hand(1, 1, cx);
@@ -117,7 +117,7 @@ fn a_pane_coming_back_does_not_bring_a_comic_back(cx: &mut TestAppContext) {
         r.drop_from_continue(a, cx);
         r.set_split(2, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes[1].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes()[1].book.is_some().then_some(())).is_some());
     h.settle();
     h.update(|r, cx| r.tick(cx));
     assert!(!h.read(|r| r.lib.continue_entries().contains(&a)));
@@ -141,7 +141,7 @@ fn a_jpeg_that_comes_after_its_raw_takes_its_place(cx: &mut TestAppContext) {
     for (name, list) in [("b.JPG", &["a.JPG", "b.JPG"][..]), ("c.JPG", &["a.JPG", "b.JPG", "c.JPG"])] {
         std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
-        assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), list, "after {name}");
+        assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), list, "after {name}");
     }
 }
 
@@ -159,20 +159,21 @@ fn vertical_scroll_puts_halves_together_in_every_pane(cx: &mut TestAppContext) {
         r.play_in_pane(0, i, cx);
         r.play_in_pane(1, i, cx);
     });
-    let both = |r: &Rosier| r.viewer.panes.iter().all(|p| p.book.is_some()).then_some(());
+    let both = |r: &Rosier| r.viewer.panes().iter().all(|p| p.book.is_some()).then_some(());
     assert!(h.wait_for(both).is_some());
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(one), cx)));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.settle();
-    let pages =
-        |h: &mut Harness| h.read(|r| r.viewer.panes.iter().map(|p| p.book.as_ref().unwrap().len()).collect::<Vec<_>>());
+    let pages = |h: &mut Harness| {
+        h.read(|r| r.viewer.panes().iter().map(|p| p.book.as_ref().unwrap().len()).collect::<Vec<_>>())
+    };
     assert_eq!(pages(&mut h), [5, 5]);
     h.update(|r, cx| r.set_layout(1, Some(rosier_media::book::Layout { vertical: true, ..one }), cx));
     h.settle();
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
-    let layouts = h.read(|r| r.viewer.panes.iter().map(|p| p.layout.unwrap().vertical).collect::<Vec<_>>());
+    let layouts = h.read(|r| r.viewer.panes().iter().map(|p| p.layout.unwrap().vertical).collect::<Vec<_>>());
     let expected: Vec<usize> = layouts.iter().map(|&vertical| if vertical { 4 } else { 5 }).collect();
     assert_eq!(pages(&mut h), expected, "vertical {layouts:?}");
 }
@@ -199,7 +200,7 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
         h.wait_for(|r| (r.ingest.prompts_left().is_none() && r.browser.shown().len() == 3).then_some(())).is_some()
     );
     h.settle();
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["01.png", "02.png", "03.png"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["01.png", "02.png", "03.png"]);
 }
 
 /// Favorites opened with only the pictures shown stay pictures when a video is made
@@ -228,15 +229,15 @@ fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
         r.toggle_favorite(video, cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
-    assert!(h.read(|r| !r.viewer.panes[0].items.contains(&video)));
+    assert_eq!(h.read(|r| r.viewer.panes()[0].items.len()), 2);
+    assert!(h.read(|r| !r.viewer.panes()[0].items.contains(&video)));
     // After a restart too.
     h.update(|r, cx| r.toggle_favorite(video, cx));
     let mut h = h.restart(cx);
     h.settle();
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| r.toggle_favorite(video, cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].items.len()), 2);
+    assert_eq!(h.read(|r| r.viewer.panes()[0].items.len()), 2);
 }
 
 /// Favorites opened with only the wide pictures shown take in no tall one after a restart either.
@@ -263,9 +264,9 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
     h.settle();
     let tall = find(&mut h, "day2/late.jpg");
     let wide = find(&mut h, "img_1.jpg");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].items == [wide]).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].items == [wide]).then_some(())).is_some());
     h.update(|r, cx| r.toggle_favorite(tall, cx));
-    assert_eq!(h.read(|r| r.viewer.panes[0].items.clone()), [wide]);
+    assert_eq!(h.read(|r| r.viewer.panes()[0].items.clone()), [wide]);
 }
 
 /// A hidden picture opened from the file manager stays on screen as other files come
@@ -283,7 +284,7 @@ fn a_hidden_picture_asked_for_stays_as_others_come(cx: &mut TestAppContext) {
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
     assert!(h.wait_frame(0));
     let on =
-        |h: &mut Harness| h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+        |h: &mut Harness| h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on(&mut h), Some(file.clone()));
     picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
     read_again(&mut h);
@@ -312,10 +313,10 @@ fn a_file_given_in_private_mode_leaves_no_thumbnail(cx: &mut TestAppContext) {
     h.update(|r, cx| r.dropped(&[dir.join("one.png")], None, cx));
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
-    assert!(h.read(|r| r.in_private_source(&dir.join("two.png"))));
+    assert!(h.read(|r| r.ingest.in_private_source(&r.lib, &dir.join("two.png"))));
     // Given again in public, they are as any other.
     h.update(|r, cx| r.dropped(&[dir.join("one.png")], None, cx));
-    assert!(!h.read(|r| r.in_private_source(&dir.join("two.png"))));
+    assert!(!h.read(|r| r.ingest.in_private_source(&r.lib, &dir.join("two.png"))));
 }
 
 /// The video's pane is put away in private mode, and comes back after it.
@@ -364,7 +365,7 @@ fn a_private_look_beside_the_library_leaves_the_library_alone(cx: &mut TestAppCo
     h.update(|r, cx| r.dropped(&[own.join(".private/a.png")], None, cx));
     h.settle();
     h.keys("ctrl-shift-n");
-    let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.in_private_source(&f));
+    let private = |h: &mut Harness, f: PathBuf| h.read(|r| r.ingest.in_private_source(&r.lib, &f));
     assert!(private(&mut h, around.join("loose.png")) && private(&mut h, own.join(".private/b.png")));
     assert!(!private(&mut h, own.join("trip/img_1.jpg")));
 }
@@ -378,10 +379,10 @@ fn one_page_shows_the_new_picture_when_it_is_written_over(cx: &mut TestAppContex
     let one = rosier_media::book::Layout { spread: false, rtl: false, vertical: false, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(one), cx));
     h.settle();
-    let before = h.read(|r| r.viewer.panes[0].full);
+    let before = h.read(|r| r.viewer.panes()[0].full);
     picture(&file, 200, 77, 9);
     read_again(&mut h);
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (200, 77), "it was {before:?}");
+    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (200, 77), "it was {before:?}");
 }
 
 /// The same pictures from outside given again, one of them written over since.
@@ -395,7 +396,7 @@ fn a_file_given_again_is_as_it_is_now(cx: &mut TestAppContext) {
     h.settle();
     picture(&files[0], 90, 77, 5);
     h.update(|r, cx| r.dropped(&files, None, cx));
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (90, 77)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (90, 77)).then_some(())).is_some());
 }
 
 /// Two RAW files of one photo give way to the JPEG that comes after them, once.
@@ -414,8 +415,8 @@ fn two_raw_files_give_way_to_one_jpeg(cx: &mut TestAppContext) {
         std::fs::write(src.join(name), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
         read_again(&mut h);
     }
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.JPG", "b.JPG", "c.JPG"]);
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["b.JPG"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["a.JPG", "b.JPG", "c.JPG"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].current().into_iter().collect()), ["b.JPG"]);
 }
 
 /// The same pictures from outside given again to a pane that shows them, where one
@@ -430,17 +431,17 @@ fn a_file_given_again_shows_no_old_picture(cx: &mut TestAppContext) {
     let files = ["a.png", "b.png"].map(|n| h._dir.0.join("Elsewhere").join(n));
     files.iter().for_each(|f| picture(f, 60, 40, 3));
     h.update(|r, cx| r.dropped(&files, None, cx));
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (60, 40)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (60, 40)).then_some(())).is_some());
     h.settle();
     picture(&files[0], 90, 77, 5);
     h.update(|r, cx| r.dropped(&files, None, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (90, 77));
+    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (90, 77));
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
     h.settle();
     h.update(|r, cx| r.step_by_hand(0, -1, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (90, 77));
+    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (90, 77));
 }
 
 /// A file whose name starts with a dot, given in private mode. A file beside it given
@@ -452,7 +453,7 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
     picture(&dir.join("b.png"), 60, 40, 3);
     picture(&dir.join(".secret.png"), 60, 40, 3);
     let dir = dir.canonicalize().unwrap();
-    let shown = |h: &mut Harness| names(h, |r| r.viewer.panes[0].items.clone());
+    let shown = |h: &mut Harness| names(h, |r| r.viewer.panes()[0].items.clone());
     h.keys("ctrl-shift-n");
     h.update(|r, cx| r.dropped(&[dir.join(".secret.png")], None, cx));
     assert!(h.wait_frame(0));
@@ -463,7 +464,8 @@ fn a_dot_file_given_before_stays_out_of_its_folder(cx: &mut TestAppContext) {
     h.update(|r, cx| r.dropped(&[dir.join("b.png")], None, cx));
     h.settle();
     assert_eq!(shown(&mut h), ["b.png"]);
-    assert!(h.read(|r| r.in_private_source(&dir.join(".secret.png")) && !r.in_private_source(&dir.join("b.png"))));
+    assert!(h.read(|r| r.ingest.in_private_source(&r.lib, &dir.join(".secret.png"))
+        && !r.ingest.in_private_source(&r.lib, &dir.join("b.png"))));
     picture(&dir.join("c.png"), 60, 40, 3);
     picture(&dir.join("d.png"), 60, 40, 3);
     h.update(|r, cx| r.dropped(&[dir.join("c.png")], None, cx));
@@ -494,10 +496,10 @@ fn a_picture_hidden_again_does_not_come_back(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, cx| r.hide_shown(0, cx));
     h.settle();
-    assert!(!names(&mut h, |r| r.viewer.panes[0].items.clone()).contains(&"img_2.jpg".to_string()));
+    assert!(!names(&mut h, |r| r.viewer.panes()[0].items.clone()).contains(&"img_2.jpg".to_string()));
     picture(&h._dir.0.join("Pictures/pngs/new.png"), 20, 20, 4);
     read_again(&mut h);
-    assert!(!names(&mut h, |r| r.viewer.panes[0].items.clone()).contains(&"img_2.jpg".to_string()));
+    assert!(!names(&mut h, |r| r.viewer.panes()[0].items.clone()).contains(&"img_2.jpg".to_string()));
 }
 
 /// Two pictures side by side, the second a RAW file. The JPEG that comes after it is
@@ -515,7 +517,7 @@ fn a_spread_shows_the_jpeg_that_comes_after_its_raw(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(two), cx));
     h.settle();
     let pair = |h: &mut Harness| -> Vec<String> {
-        let files = h.read(|r| r.pair_shown(0)).unwrap();
+        let files = h.read(|r| r.viewer.pair_shown(&r.lib, 0)).unwrap();
         files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect()
     };
     assert_eq!(pair(&mut h), ["a.jpg", "b.CR2"]);
@@ -539,7 +541,7 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
         r.set_focus(0);
     });
     h.settle();
-    let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
+    let i = h.read(|r| r.viewer.panes()[0].current()).unwrap();
     h.update(|r, cx| {
         r.go_browse(Some(1), cx);
         r.open(i, cx);
@@ -550,15 +552,15 @@ fn a_raw_takes_over_from_its_deleted_jpeg(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     std::fs::write(src.join("a.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["a.jpg"]);
     let loads = h.read(|r| r.test_loads);
     std::fs::remove_file(src.join("a.jpg")).unwrap();
     read_again(&mut h);
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.CR2"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["a.CR2"]);
     assert!(h.read(|r| r.screen == Screen::Split && r.test_loads > loads));
     h.update(|r, cx| r.set_split(2, cx));
     h.settle();
-    assert_eq!(names(&mut h, |r| r.viewer.panes[1].items.clone()), ["a.CR2"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[1].items.clone()), ["a.CR2"]);
 }
 
 /// A comic whose pages were listed as rosier started, replaced before it is opened. It
@@ -575,10 +577,10 @@ fn a_comic_replaced_since_the_start_has_its_new_pages(cx: &mut TestAppContext) {
     comic(&path, (1..=9).map(|k| png(60, 90, k * 20)));
     read_again(&mut h);
     h.update(|r, cx| {
-        r.viewer.early = early;
+        r.viewer.set_early(early);
         r.play_in_pane(0, r.lib.find(&path).unwrap(), cx);
     });
-    let pages = h.wait_for(|r| r.viewer.panes[0].book.as_ref().map(|b| b.len()));
+    let pages = h.wait_for(|r| r.viewer.panes()[0].book.as_ref().map(|b| b.len()));
     assert_eq!(pages, Some(9));
 }
 
@@ -609,7 +611,7 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.settle();
     assert!(h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(())).is_some());
-    let on = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
+    let on = h.read(|r| r.viewer.panes()[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(file));
 }
 
@@ -630,7 +632,7 @@ fn a_new_file_of_a_turned_ones_name_is_upright(cx: &mut TestAppContext) {
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
     h.settle();
     assert_eq!(rosier_media::turn::of(&file), 0);
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (90, 40)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (90, 40)).then_some(())).is_some());
 }
 
 /// A picture turned in one pane is turned in the others too, where it is a page of a
@@ -658,14 +660,14 @@ fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.settle();
     let page =
-        |h: &mut Harness| h.read(|r| r.viewer.panes[1].column.pages.iter().find(|s| s.path == file).map(|s| s.full));
-    let pair = |h: &mut Harness| h.read(|r| r.viewer.panes[2].full);
+        |h: &mut Harness| h.read(|r| r.viewer.panes()[1].column.pages.iter().find(|s| s.path == file).map(|s| s.full));
+    let pair = |h: &mut Harness| h.read(|r| r.viewer.panes()[2].full);
     let before = pair(&mut h);
     assert_eq!(page(&mut h), Some((80, 30)));
-    assert!(h.read(|r| r.pair_shown(2)).unwrap().contains(&file));
+    assert!(h.read(|r| r.viewer.pair_shown(&r.lib, 2)).unwrap().contains(&file));
     h.update(|r, cx| r.turn_picture(0, 1, cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[0].full), (30, 80));
+    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (30, 80));
     assert_eq!(page(&mut h), Some((30, 80)));
     assert_ne!(pair(&mut h), before);
 }
@@ -692,14 +694,14 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
     h.settle();
     let mut h = h.restart(cx);
     h.settle();
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["img_1.jpg", "img_3.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["img_1.jpg", "img_3.jpg"]);
 }
 
 /// Whether pane `ix`'s column has all it wants.
 fn column_is_whole(h: &mut Harness, ix: usize) -> bool {
     h.read(|r| {
         let want = r.strip_wanted(ix).unwrap();
-        want.iter().all(|(e, _)| r.viewer.panes[ix].column.pages.iter().any(|s| s.path == e.path))
+        want.iter().all(|(e, _)| r.viewer.panes()[ix].column.pages.iter().any(|s| s.path == e.path))
     })
 }
 
@@ -750,7 +752,7 @@ fn a_column_reads_the_jpeg_that_takes_a_raws_place(cx: &mut TestAppContext) {
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     std::fs::write(src.join("b.jpg"), rosier_media::camera::tests::jpeg_taken_at(at)).unwrap();
     read_again(&mut h);
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), ["a.jpg", "b.jpg", "c.jpg"]);
     assert!(column_is_whole(&mut h, 0));
 }
 
@@ -774,14 +776,14 @@ fn favorites_read_as_pages_follow_what_is_added(cx: &mut TestAppContext) {
         r.set_layout(1, Some(rosier_media::book::Layout { vertical: false, spread: true, ..column().unwrap() }), cx);
     });
     h.settle();
-    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.source == Some(PaneSource::Favorites))));
-    let alone = h.read(|r| r.viewer.panes[1].full);
+    assert!(h.read(|r| r.viewer.panes().iter().all(|p| p.source == Some(PaneSource::Favorites))));
+    let alone = h.read(|r| r.viewer.panes()[1].full);
     h.update(|r, cx| r.toggle_favorite(i[1], cx));
     h.settle();
     assert!(column_is_whole(&mut h, 0), "added");
-    assert_eq!(h.read(|r| r.pair_shown(1).unwrap().len()), 2);
-    assert_ne!(h.read(|r| r.viewer.panes[1].full), alone);
+    assert_eq!(h.read(|r| r.viewer.pair_shown(&r.lib, 1).unwrap().len()), 2);
+    assert_ne!(h.read(|r| r.viewer.panes()[1].full), alone);
     h.update(|r, cx| r.toggle_favorite(i[1], cx));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes[1].full), alone);
+    assert_eq!(h.read(|r| r.viewer.panes()[1].full), alone);
 }

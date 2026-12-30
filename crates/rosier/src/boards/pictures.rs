@@ -2,6 +2,7 @@
 
 use super::collect::Incoming;
 use super::*;
+use crate::app::Rosier;
 
 /// How many pictures of a board are read at once.
 const READS: usize = 4;
@@ -69,6 +70,49 @@ impl Boards {
     }
 }
 
+impl crate::boards::Boards {
+    /// Turns the images of items that were turned since, those of videos too. A large one
+    /// takes a moment, in which the old one shows, and reading the file again would take
+    /// longer.
+    fn turn_images(&mut self, cx: &mut Context<Rosier>) {
+        let b = &self;
+        let mut old = Vec::new();
+        for i in b.board.items() {
+            let picture = b.pictures.get(&i.id).map(|p| (p.image.as_ref(), p.turn));
+            let play = b.plays.iter().find(|p| p.id == i.id).map(|p| (p.frame.as_ref(), p.turn));
+            for (image, has) in [picture, play].into_iter().flatten() {
+                if let Some(image) = image.filter(|image| has != i.turn && !b.turning.contains(&image.id)) {
+                    old.push((i.id, image.clone(), has, i.turn));
+                }
+            }
+        }
+        for (id, image, has, to) in old {
+            let of = image.id;
+            self.turning.insert(of);
+            let by = rosier_media::turn::between(has, to);
+            let work = async move { crate::render_images::turned(&image, by) };
+            jobs::run(cx, work, move |this, new, cx| {
+                let b = &mut this.boards;
+                b.turning.remove(&of);
+                cx.notify();
+                let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
+                let Some(new) = new else { return };
+                // Another came in its place meanwhile, as when it was read larger.
+                let slot = if let Some(p) = b.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
+                    p.turn = to;
+                    &mut p.image
+                } else if let Some(p) = b.plays.iter_mut().find(|p| p.id == id && is_it(&p.frame)) {
+                    p.turn = to;
+                    &mut p.frame
+                } else {
+                    return drop_images(vec![new], cx);
+                };
+                crate::render_images::swap_image(slot, new, cx);
+            });
+        }
+    }
+}
+
 impl Rosier {
     /// Has picture `id` of the board that had `turn` show the file at `path` in place
     /// of its own.
@@ -77,7 +121,7 @@ impl Rosier {
         let source = Source { path: media::canonical_or_original(path), page: was.page };
         // One from elsewhere is kept as a new one is.
         let own = self.boards.folder().filter(|_| !self.boards.may_go_on_board(&self.lib, &source.path));
-        if !self.boards.private() && self.in_private_source(&source.path) {
+        if !self.boards.private() && self.ingest.in_private_source(&self.lib, &source.path) {
             return self.board_note("board.only-private", cx);
         }
         // The board waits for it, also with its window closed.
@@ -240,48 +284,7 @@ impl Rosier {
             });
         }
         drop_images(let_go, cx);
-        self.turn_images(cx);
-    }
-
-    /// Turns the images of items that were turned since, those of videos too. A large one
-    /// takes a moment, in which the old one shows, and reading the file again would take
-    /// longer.
-    fn turn_images(&mut self, cx: &mut Context<Self>) {
-        let b = &self.boards;
-        let mut old = Vec::new();
-        for i in b.board.items() {
-            let picture = b.pictures.get(&i.id).map(|p| (p.image.as_ref(), p.turn));
-            let play = b.plays.iter().find(|p| p.id == i.id).map(|p| (p.frame.as_ref(), p.turn));
-            for (image, has) in [picture, play].into_iter().flatten() {
-                if let Some(image) = image.filter(|image| has != i.turn && !b.turning.contains(&image.id)) {
-                    old.push((i.id, image.clone(), has, i.turn));
-                }
-            }
-        }
-        for (id, image, has, to) in old {
-            let of = image.id;
-            self.boards.turning.insert(of);
-            let by = rosier_media::turn::between(has, to);
-            let work = async move { crate::render_images::turned(&image, by) };
-            jobs::run(cx, work, move |this, new, cx| {
-                let b = &mut this.boards;
-                b.turning.remove(&of);
-                cx.notify();
-                let is_it = |i: &Option<Arc<RenderImage>>| i.as_ref().is_some_and(|i| i.id == of);
-                let Some(new) = new else { return };
-                // Another came in its place meanwhile, as when it was read larger.
-                let slot = if let Some(p) = b.pictures.get_mut(&id).filter(|p| is_it(&p.image)) {
-                    p.turn = to;
-                    &mut p.image
-                } else if let Some(p) = b.plays.iter_mut().find(|p| p.id == id && is_it(&p.frame)) {
-                    p.turn = to;
-                    &mut p.frame
-                } else {
-                    return drop_images(vec![new], cx);
-                };
-                crate::render_images::swap_image(slot, new, cx);
-            });
-        }
+        self.boards.turn_images(cx);
     }
 
     /// Looks for what changed outside while the board shows. Files go, come back and

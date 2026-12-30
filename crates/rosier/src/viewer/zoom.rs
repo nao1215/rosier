@@ -1,5 +1,7 @@
 //! Zooms into a picture, and gets the sharper decodes and cut-outs that needs.
 
+use crate::library::Library;
+use crate::prefs::Settings;
 use std::sync::Arc;
 
 use gpui::Context;
@@ -11,12 +13,48 @@ use crate::pane::Fit;
 use crate::render_images::{clear_image, render_shown, swap_image, to_render_image};
 use rosier_media::glass;
 
+impl crate::viewer::Viewer {
+    /// The long side, in pixels, that pane `ix` draws its picture at, or each page of its
+    /// spread, as it is fitted and zoomed.
+    fn long_drawn(&self, lib: &Library, ix: usize) -> u32 {
+        let p = &self.panes[ix];
+        let pages = self.book_view(lib, ix).map(|(pages, _)| pages.len());
+        let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
+        let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
+            let (.., w, h) = p.base(p.full.0 as f32, p.full.1 as f32);
+            let across = w / pages.unwrap_or(1).max(1) as f32;
+            (across.max(h) * p.px_size.0 as f32 / p.rect.2).max(whole)
+        } else {
+            whole
+        };
+        (fitted * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Expands the latest blurred strip to device resolution before upload.
+    pub(crate) fn refresh_glass(&mut self, settings: &Settings, ix: usize, cx: &mut Context<Rosier>) {
+        let strip = crate::theme::STRIP_GLASS_H * settings.filmstrip_scale();
+        let Some(pane) = self.panes.get_mut(ix) else { return };
+        let Some(src) = &pane.glass_src else { return };
+        // The whole bottom strip, stretched under the whole bar: stable while
+        // zooming or panning, and frosted edge to edge.
+        let scale = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
+        let height = crate::theme::PILL_H.max(strip);
+        let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
+        if let Some(image) = to_render_image(glass::backdrop(src, size)) {
+            swap_image(&mut pane.glass, image, cx);
+            cx.notify();
+        }
+    }
+}
+
 impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's
     /// center), decoding the image sharper once zoomed past its decode.
     pub(crate) fn zoom_pane(&mut self, ix: usize, factor: f32, at: (f32, f32), cx: &mut Context<Self>) {
         // A column of pages does not zoom.
-        if self.strip_at(ix).is_some() {
+        if self.viewer.strip_at(&self.lib, ix).is_some() {
             return;
         }
         if let Some(need) = self.viewer.panes[ix].zoom_by(factor, at) {
@@ -151,22 +189,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The long side, in pixels, that pane `ix` draws its picture at, or each page of its
-    /// spread, as it is fitted and zoomed.
-    fn long_drawn(&self, ix: usize) -> u32 {
-        let p = &self.viewer.panes[ix];
-        let pages = self.book_view(ix).map(|(pages, _)| pages.len());
-        let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
-        let fitted = if p.full.0 > 0 && p.rect.2 > 0.0 {
-            let (.., w, h) = p.base(p.full.0 as f32, p.full.1 as f32);
-            let across = w / pages.unwrap_or(1).max(1) as f32;
-            (across.max(h) * p.px_size.0 as f32 / p.rect.2).max(whole)
-        } else {
-            whole
-        };
-        (fitted * p.zoom.max(1.0)).min(crate::pane::WHOLE_MAX as f32) as u32
-    }
-
     /// Decodes what pane `ix` shows again when the pane grew (fewer panes, a
     /// larger window) and is now much larger than it was decoded for. A
     /// column's pages are filled in again.
@@ -174,7 +196,7 @@ impl Rosier {
     /// It used to stay at the smaller size, blurred, until the next picture. Returns whether a
     /// picture or a spread is decoded again.
     pub(super) fn sharpen_for_size(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        if self.strip_at(ix).is_some() {
+        if self.viewer.strip_at(&self.lib, ix).is_some() {
             self.fill_strip(ix, cx);
             return false;
         }
@@ -182,7 +204,7 @@ impl Rosier {
         if p.video.is_some() || p.frame.is_none() || p.error.is_some() {
             return false;
         }
-        let need = self.long_drawn(ix);
+        let need = self.viewer.long_drawn(&self.lib, ix);
         let again = self.viewer.panes[ix].request_sharper(need);
         if again {
             self.sharpen(ix, need, cx);
@@ -199,8 +221,8 @@ impl Rosier {
         crate::optrace::sharpen_started(&mut self.viewer.panes[ix]);
         let entry = self.lib.entries()[i].clone();
         // In book view the pages on screen are decoded again, side by side.
-        let pages = self.book_view(ix);
-        let crop = self.crops(ix);
+        let pages = self.viewer.book_view(&self.lib, ix);
+        let crop = self.viewer.crops(&self.lib, ix);
         self.run_for_pane(
             ix,
             cx,
@@ -229,21 +251,5 @@ impl Rosier {
                 cx.notify();
             },
         );
-    }
-
-    /// Expands the latest blurred strip to device resolution before upload.
-    pub(crate) fn refresh_glass(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let strip = crate::theme::STRIP_GLASS_H * self.settings.filmstrip_scale();
-        let Some(pane) = self.viewer.panes.get_mut(ix) else { return };
-        let Some(src) = &pane.glass_src else { return };
-        // The whole bottom strip, stretched under the whole bar: stable while
-        // zooming or panning, and frosted edge to edge.
-        let scale = pane.px_size.0 as f32 / pane.rect.2.max(1.0);
-        let height = crate::theme::PILL_H.max(strip);
-        let size = glass::target_size((pane.px_size.0 as f32, height * scale), (4096, 256));
-        if let Some(image) = to_render_image(glass::backdrop(src, size)) {
-            swap_image(&mut pane.glass, image, cx);
-            cx.notify();
-        }
     }
 }

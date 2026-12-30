@@ -71,7 +71,7 @@ fn is_of_its_file(r: &Rosier) {
             same("the tile", nr(i.row()), image);
         }
     }
-    for p in r.viewer.panes.iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
+    for p in r.viewer.panes().iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
         if let (Some(i), Some(image)) = (p.shown.filter(&ours), &p.frame) {
             assert_eq!(p.current(), Some(i));
             same("the pane", nr(i.row()), image);
@@ -163,7 +163,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
         assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
         // What the change has read again. In the library the panes wait to be looked at.
         let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
-        let all_read = |r: &Rosier| r.screen != Screen::Split || r.viewer.panes.iter().all(is_read);
+        let all_read = |r: &Rosier| r.screen != Screen::Split || r.viewer.panes().iter().all(is_read);
         assert!(h.wait_for(|r| all_read(r).then_some(())).is_some());
         h.settle();
         h.read(is_of_its_file);
@@ -178,7 +178,7 @@ fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&m
 fn play(h: &mut Harness, ix: usize, path: &Path) {
     let i = h.read(|r| r.lib.find(path)).unwrap();
     h.update(|r, cx| r.play_in_pane(ix, i, cx));
-    assert!(h.wait_for(|r| r.viewer.panes[ix].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes()[ix].on_screen().then_some(())).is_some());
 }
 
 #[gpui::test]
@@ -202,7 +202,7 @@ fn changes_under_the_tags_of_a_tile(cx: &mut TestAppContext) {
 fn changes_under_a_picture(cx: &mut TestAppContext) {
     check(cx, "picture", |h, _| {
         h.keys("enter");
-        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     });
 }
 
@@ -253,7 +253,7 @@ fn changes_after_a_hide(cx: &mut TestAppContext) {
     check(cx, "hidden", |h, dir| {
         play(h, 0, &dir.join("b.jpg"));
         h.update(|r, cx| r.hide_shown(0, cx));
-        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     });
 }
 
@@ -309,9 +309,9 @@ fn changes_under_a_shuffle(cx: &mut TestAppContext) {
         play(h, 0, &dir.join("c.jpg"));
         let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
         h.update(|r, cx| {
-            r.viewer.rng = crate::queue::Rng::of(7);
+            r.viewer.set_rng(crate::queue::Rng::of(7));
             r.set_layout(0, Some(spread), cx);
-            while r.viewer.panes[0].order != crate::prefs::PlayOrder::Shuffle {
+            while r.viewer.panes()[0].order != crate::prefs::PlayOrder::Shuffle {
                 r.cycle_play_order(0, cx);
             }
         });

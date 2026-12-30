@@ -92,7 +92,7 @@ impl Rosier {
             // The board's window would lie over the file that was asked for. It waits for
             // the next start, and the board beside the library comes with that.
             self.boards.wait(s.board, &s.board_side);
-            self.viewer.not_back = self.viewer.panes_before.keys().copied().collect();
+            self.viewer.none_come_back();
         }
     }
 
@@ -144,7 +144,8 @@ impl Rosier {
     /// library waits for it all the same, to open where it was left.
     pub(crate) fn show_early(&mut self, cx: &mut Context<Self>) {
         // Several files wait for the list of them.
-        let (Some(early), Some([file])) = (&self.viewer.early, self.ingest.opening.first().map(|o| o.files.as_slice()))
+        let (Some(early), Some([file])) =
+            (self.viewer.early(), self.ingest.opening.first().map(|o| o.files.as_slice()))
         else {
             return;
         };
@@ -179,7 +180,7 @@ impl Rosier {
         for o in self.ingest.take_ready(&self.lib) {
             if let Some(files) = o.found(&self.lib) {
                 self.viewer.compare(o.compared);
-                self.play_files(o.pane.min(self.viewer.panes.len() - 1), files, o.several, cx);
+                self.play_files(o.pane.min(self.viewer.split() - 1), files, o.several, cx);
             }
         }
     }
@@ -194,7 +195,7 @@ impl Rosier {
     fn look_at_dropped(&mut self, paths: &[PathBuf], pane: Option<usize>, given: bool, cx: &mut Context<Self>) {
         let (paths, private) = (paths.to_vec(), self.saver.private());
         let id = self.input.next_drop();
-        self.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.viewer.focused), id));
+        self.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.viewer.focused()), id));
         jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
             let waits = this.ingest.opening.iter().position(|o| o.looking == Some(id));
             let waits = waits.map(|k| this.ingest.opening.remove(k).pane);
@@ -248,7 +249,11 @@ impl Rosier {
         let holds_source = |d: &std::path::Path| self.lib.sources().iter().any(|s| s.path.starts_with(d));
         // One that private mode added goes with it, unless it is added again after.
         let stays_out = |d: &std::path::Path| {
-            if self.saver.private() { covered(d) || holds_source(d) } else { covered(d) && !self.in_private_source(d) }
+            if self.saver.private() {
+                covered(d) || holds_source(d)
+            } else {
+                covered(d) && !self.ingest.in_private_source(&self.lib, d)
+            }
         };
         let add: Vec<PathBuf> = dirs.iter().filter(|d| !stays_out(d)).cloned().collect();
         // A file the library has not seen: one outside it is looked at, one
@@ -267,7 +272,7 @@ impl Rosier {
         if !files.is_empty() {
             // Given while the library is read for the first time.
             self.leave_last_session();
-            let ix = pane.unwrap_or(self.viewer.focused);
+            let ix = pane.unwrap_or(self.viewer.focused());
             // One only looked at is read again when it was written over since.
             let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
             let as_it_was = |i: &EntryIx| {
@@ -283,7 +288,7 @@ impl Rosier {
                 self.ingest.opening.retain(|o| o.pane != ix || o.looking.is_some());
                 self.ingest.opening.push(Opening {
                     several,
-                    compared: self.viewer.comparing.take(),
+                    compared: self.viewer.take_compared(),
                     ..Opening::new(files, ix)
                 });
             }
@@ -292,7 +297,7 @@ impl Rosier {
                 self.leave_player();
             }
             self.screen = Screen::Browse;
-            self.viewer.controls.leave_bar();
+            self.viewer.leave_bar();
             self.viewer.pick_for(pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }

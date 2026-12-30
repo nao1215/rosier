@@ -5,11 +5,11 @@ use gpui::{AnyElement, Context, HoverListenerMode, div, px};
 
 use super::bar_toggle;
 use super::slider::SliderStyle;
-use crate::app::Slider;
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::pane::MAX_VOLUME;
 use crate::ui::DrawnAs as _;
+use crate::viewer::Slider;
 
 impl Rosier {
     /// The speaker: a click mutes; resting on it brings up the volume

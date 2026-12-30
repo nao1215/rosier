@@ -5,6 +5,7 @@
 //! ready. The one before stays, so turned off nothing has changed. Those decoded
 //! ahead are made next, so that a page turned to is sharp from the start.
 
+use crate::prefs::Settings;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -96,25 +97,27 @@ fn enlarge(
     rosier_media::resize::to(&double, size).map(Some)
 }
 
+impl crate::viewer::Viewer {
+    fn sharp_on(&self, settings: &Settings, ix: usize) -> bool {
+        if self.reads_pages(ix) { settings.sharp_books } else { settings.sharp_photos }
+    }
+}
+
 impl Rosier {
     /// The sharp picture for `image` in pane `ix`, or `image` itself.
     pub(crate) fn crisp<'a>(&'a self, ix: usize, image: &'a Arc<RenderImage>) -> &'a Arc<RenderImage> {
         let p = &self.viewer.panes[ix];
         // Enlarged by hand, the pixels show as they are.
-        if p.enlarged() || !self.sharp_on(ix) {
+        if p.enlarged() || !self.viewer.sharp_on(&self.settings, ix) {
             return image;
         }
         p.crisps.iter().find(|c| c.of == image.id).and_then(|c| c.image.as_ref()).unwrap_or(image)
     }
 
-    fn sharp_on(&self, ix: usize) -> bool {
-        if self.viewer.reads_pages(ix) { self.settings.sharp_books } else { self.settings.sharp_photos }
-    }
-
     /// What pane `ix` shows that is to be made sharp, the most wanted first.
     fn crisp_wants(&self, ix: usize) -> Vec<Want> {
         let p = &self.viewer.panes[ix];
-        let (lines, on) = (self.viewer.reads_pages(ix), self.sharp_on(ix));
+        let (lines, on) = (self.viewer.reads_pages(ix), self.viewer.sharp_on(&self.settings, ix));
         let (_, _, pane_w, _) = p.rect;
         if !on || pane_w <= 0.0 || p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.enlarged() {
             return Vec::new();
@@ -149,10 +152,10 @@ impl Rosier {
                 .copied()
                 .chain(further)
                 .filter_map(|(k, ahead)| {
-                    let entry = self.strip_entry(ix, k)?;
+                    let entry = self.viewer.strip_entry(&self.lib, ix, k)?;
                     let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
                     let w = self.viewer.strip_width(ix, k, pw);
-                    let size = (w * px, self.strip_height(ix, k, w) * px);
+                    let size = (w * px, self.viewer.strip_height(&self.lib, ix, k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
                 })
                 .collect();
@@ -166,9 +169,9 @@ impl Rosier {
         if let Some(frame) = p.frame.as_ref().filter(|_| !p.partial) {
             // The picture before stays while the next is read, whose file is
             // another one.
-            let again = match self.book_view(ix) {
+            let again = match self.viewer.book_view(&self.lib, ix) {
                 _ if p.shown_gen != p.generation => None,
-                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crops(ix) }),
+                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.viewer.crops(&self.lib, ix) }),
                 None => p.current().and_then(|i| self.lib.entries().get(i)).cloned().map(Again::Picture),
             };
             wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
@@ -218,7 +221,7 @@ impl Rosier {
         });
         let mut again = false;
         for ix in 0..self.viewer.panes.len() {
-            let on = self.sharp_on(ix);
+            let on = self.viewer.sharp_on(&self.settings, ix);
             let p = &mut self.viewer.panes[ix];
             let stays: Vec<bool> = p.crisps.iter().map(|c| on && leaving(p, c.of)).collect();
             let mut stays = stays.into_iter();
@@ -292,7 +295,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Whether pane `ix` shows the pages of a book, or a folder in book view.
     /// Any other picture counts as a photo.
     pub(crate) fn reads_pages(&self, ix: usize) -> bool {

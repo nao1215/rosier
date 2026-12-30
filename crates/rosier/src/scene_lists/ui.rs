@@ -146,7 +146,7 @@ impl Rosier {
     /// Which scene plays in pane `ix` and of what, over the left end of the player bar.
     /// A click goes on with that video.
     pub(crate) fn scene_label(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let pane = &self.viewer.panes[ix];
+        let pane = &self.viewer.panes()[ix];
         pane.reel.as_ref()?;
         let name = pane.current().and_then(|i| self.lib.path(i)).and_then(|path| self.file_name_of(path));
         let shown = self.bar_visible(ix);
@@ -169,7 +169,7 @@ impl Rosier {
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::scrim_light()))
                 .when(shown, |d| d.tooltip(crate::ui::tip(t("tip.scene-video"))))
-                .child(div().flex_none().child(self.counter(ix)))
+                .child(div().flex_none().child(self.viewer.counter(&self.lib, ix)))
                 .children(name.map(|name| div().min_w_0().truncate().text_color(gpui::rgba(0xffffffc8)).child(name)))
                 .child(icon(Icon::External, 12.0, gpui::rgba(0xffffffc8)))
                 .on_click(cx.listener(move |this, _, _, cx| this.leave_scenes(ix, cx)))

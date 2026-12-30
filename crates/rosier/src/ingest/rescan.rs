@@ -262,12 +262,8 @@ impl Rosier {
     /// Reads the details in an open info panel again when their file was edited.
     fn read_info_of_edited(&mut self, changed: &[i64], cx: &mut Context<Self>) {
         let edited = |i: EntryIx| self.lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
-        let stale: Vec<usize> = (0..self.viewer.panes.len())
-            .filter(|&ix| self.viewer.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i)))
-            .collect();
-        for ix in stale {
-            self.viewer.panes[ix].forget_info();
-            if self.viewer.show_info {
+        for ix in self.viewer.forget_info_of(edited) {
+            if self.viewer.info_open() {
                 self.read_info(ix, cx);
             }
         }
@@ -287,28 +283,14 @@ impl Rosier {
         total.moved_onto.retain(old);
         self.lib.apply_sync(&total);
         self.board_follows(&total.renamed);
-        if let Some(hidden) = &mut self.viewer.just_hidden {
-            hidden.renamed(&total.renamed);
-        }
+        self.viewer.hidden_was_renamed(&total.renamed);
         for (from, to) in &total.renamed_folders {
             self.ingest.private_files.renamed(from, to);
         }
         self.follow_folders(&total.renamed_folders);
-        for p in self.viewer.panes.iter_mut().chain(self.viewer.set_aside.values_mut().map(|a| &mut a.pane)) {
-            if let Some(compared) = &mut p.compared
-                && let Some((_, to)) = total.renamed.iter().find(|(from, _)| compared.is_of(from))
-            {
-                compared.path.clone_from(to);
-            }
-        }
-        // The A and B marks were in the video written over.
-        for p in &mut self.viewer.panes {
-            let id = p.current().and_then(|i| self.lib.entries().get(i)).map(|e| e.id);
-            // One still being written may be the same video (see
-            // `follow_a_growing_file`).
-            let grows = p.video_tail.is_some();
-            p.ab_off.take_if(|_| !grows && id.is_some_and(|id| total.changed_ids.contains(&id)));
-        }
+        self.viewer.compared_were_renamed(&total.renamed);
+        let id = |i: EntryIx| self.lib.entries().get(i).map(|e| e.id);
+        self.viewer.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));
         self.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.

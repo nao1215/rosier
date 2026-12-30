@@ -70,6 +70,22 @@ impl crate::browser::Browser {
     }
 }
 
+impl crate::browser::Browser {
+    /// Moves through the list under the search box.
+    pub(crate) fn step_searches(&mut self, lib: &Library, down: bool, cx: &mut Context<Rosier>) {
+        let last = lib.searches().len().saturating_sub(1);
+        let to = match self.keeping.cursor {
+            None if down => 0,
+            None => last,
+            Some(at) if down => (at + 1).min(last),
+            Some(at) => at.saturating_sub(1),
+        };
+        self.keeping.cursor = Some(to);
+        self.keeping.scroll.scroll_to_item(to);
+        cx.notify();
+    }
+}
+
 impl Rosier {
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
     /// private mode nothing is.
@@ -98,20 +114,6 @@ impl Rosier {
             && !self.lib.searches().is_empty();
         let kept = self.search_kept(cx);
         self.browser.search.update(cx, |s, _| s.keeps(kept, lists));
-    }
-
-    /// Moves through the list under the search box.
-    pub(crate) fn step_searches(&mut self, down: bool, cx: &mut Context<Self>) {
-        let last = self.lib.searches().len().saturating_sub(1);
-        let to = match self.browser.keeping.cursor {
-            None if down => 0,
-            None => last,
-            Some(at) if down => (at + 1).min(last),
-            Some(at) => at.saturating_sub(1),
-        };
-        self.browser.keeping.cursor = Some(to);
-        self.browser.keeping.scroll.scroll_to_item(to);
-        cx.notify();
     }
 
     /// Runs the kept search `name` over the whole library.

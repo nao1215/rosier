@@ -49,8 +49,8 @@ fn q_hides_everything_and_q_brings_it_back(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(locked(&mut h) && drawn("lock-hint"));
     h.keys("escape right 4 p ctrl-, ? ctrl-f f ctrl-b ctrl-q");
-    let state =
-        h.read(|r| (r.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip.is_some(), r.viewer.split()));
+    let state = h
+        .read(|r| (r.screen, r.shell.settings_open(), r.shell.help_open(), r.viewer.pip().is_some(), r.viewer.split()));
     assert_eq!(state, (Screen::Browse, false, false, false, 1));
     assert_eq!(h.read(|r| r.browser.selected()), selected);
     h.update(|r, cx| r.open_settings(cx));
@@ -97,21 +97,21 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
-    h.update(|r, _| r.viewer.panes[0].order = PlayOrder::RepeatOne);
+    h.update(|r, _| r.viewer.panes_mut()[0].order = PlayOrder::RepeatOne);
     h.update(|r, cx| r.open(video, cx));
     h.settle();
-    let still = |r: &Rosier| r.viewer.panes[0].video.as_ref().is_some_and(|v| v.is_paused());
-    waits_for(&mut h, "it plays", |r| r.viewer.panes[0].frame.is_some() && !still(r) && !r.viewer.panes[0].paused);
+    let still = |r: &Rosier| r.viewer.panes()[0].video.as_ref().is_some_and(|v| v.is_paused());
+    waits_for(&mut h, "it plays", |r| r.viewer.panes()[0].frame.is_some() && !still(r) && !r.viewer.panes()[0].paused);
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes[0].paused && still(r)), "the player too");
+    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r)), "the player too");
     assert_eq!(h.read(|r| r.window.name().clone()), crate::i18n::t("app.title"));
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes[0].paused));
+    assert!(h.read(|r| r.viewer.panes()[0].paused));
     // Neither does one opened meanwhile.
     h.update(|r, cx| r.open(video, cx));
-    assert!(h.read(|r| r.viewer.panes[0].paused));
+    assert!(h.read(|r| r.viewer.panes()[0].paused));
     h.keys("q");
-    assert!(h.read(|r| r.viewer.panes[0].paused && still(r) && r.screen == Screen::Split));
+    assert!(h.read(|r| r.viewer.panes()[0].paused && still(r) && r.screen == Screen::Split));
     assert_ne!(h.read(|r| r.window.name().clone()), crate::i18n::t("app.title"));
 }
 
@@ -194,7 +194,7 @@ fn a_start_with_a_password_is_locked(cx: &mut TestAppContext) {
         h.restart(cx)
     };
     assert!(locked(&mut h2) && drawn("lock-screen") && !drawn("side-settings"));
-    assert!(h2.read(|r| r.viewer.panes.iter().all(|p| p.paused || p.video.is_none())));
+    assert!(h2.read(|r| r.viewer.panes().iter().all(|p| p.paused || p.video.is_none())));
     h2.keys("q");
     type_in(&mut h2, "1234");
     h2.keys("enter");
@@ -325,19 +325,19 @@ fn picture_in_picture_over_the_first_screen_locks(cx: &mut TestAppContext) {
     h.update(|r, cx| r.lock(cx));
     assert!(!locked(&mut h), "there is nothing to hide");
     h.update(|r, cx| {
-        r.viewer.panes[0].source = Some(crate::pane::PaneSource::Favorites);
+        r.viewer.panes_mut()[0].source = Some(crate::pane::PaneSource::Favorites);
         r.toggle_pip(cx);
     });
-    waits_for(&mut h, "open", |r| r.viewer.pip.is_some());
+    waits_for(&mut h, "open", |r| r.viewer.pip().is_some());
     h.update(|r, cx| {
-        r.viewer.controls.interval = Some((0, 1, std::time::Instant::now()));
+        r.viewer.controls_mut().interval = Some((0, 1, std::time::Instant::now()));
         r.lock(cx);
-        assert_eq!(r.viewer.controls.interval, None, "nothing goes on while a button is held");
+        assert_eq!(r.viewer.controls().interval, None, "nothing goes on while a button is held");
     });
     h.settle();
-    assert!(locked(&mut h) && h.read(|r| r.viewer.pip.is_none()));
+    assert!(locked(&mut h) && h.read(|r| r.viewer.pip().is_none()));
     h.keys("q");
-    waits_for(&mut h, "it is back", |r| r.viewer.pip.is_some() && !r.shell.is_locked());
+    waits_for(&mut h, "it is back", |r| r.viewer.pip().is_some() && !r.shell.is_locked());
 }
 
 /// A dialog closed while the password is looked at does nothing, also not to
@@ -352,7 +352,7 @@ fn a_dialog_closed_early_changes_nothing(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.change_password(cx);
         r.shell.close_password_dialog(cx);
-        r.open_password_dialog(crate::shell::settings::Change::Another, cx);
+        r.shell.open_password_dialog(crate::shell::settings::Change::Another, cx);
     });
     h.settle();
     h.settle();
@@ -380,11 +380,11 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     waits_for(&mut h, "read", ready);
     assert_eq!(h.read(|r| r.shell.settings().unwrap().lock.previews.len()), 5);
     assert!(!drawn("lock-screen-own"));
-    h.update(|r, cx| r.lock_picture_picked(from, cx));
+    h.update(|r, cx| r.shell.lock_picture_picked(from, cx));
     let previews = |r: &Rosier| r.shell.settings().unwrap().lock.previews.len();
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     assert!(drawn("lock-screen-own"));
-    h.update(|r, cx| r.lock_picture_picked("/no/such.png".into(), cx));
+    h.update(|r, cx| r.shell.lock_picture_picked("/no/such.png".into(), cx));
     waits_for(&mut h, "not taken", |r| r.shell.settings().unwrap().lock.bad_picture);
     waits_for(&mut h, "the one before stays", |r| previews(r) == 6);
     assert_eq!(shown(&mut h), Some((72, 48)));
@@ -402,7 +402,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     // Deleted on the disk, it goes the next time the window is locked.
     let gone = mine.with_file_name("gone.jpg");
     std::fs::copy(&mine, &gone).unwrap();
-    h.update(|r, cx| r.lock_picture_picked(gone.clone(), cx));
+    h.update(|r, cx| r.shell.lock_picture_picked(gone.clone(), cx));
     waits_for(&mut h, "kept", |r| previews(r) == 6);
     std::fs::remove_file(&gone).unwrap();
     h.keys("q");
@@ -412,7 +412,7 @@ fn a_picture_goes_over_the_lock_screen(cx: &mut TestAppContext) {
     assert_eq!(h.read(previews), 5);
     // One of rosier's picked while another picture is still read.
     let from = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    h.update(|r, cx| r.lock_picture_picked(from, cx));
+    h.update(|r, cx| r.shell.lock_picture_picked(from, cx));
     h.click("lock-screen-dunes");
     h.settle();
     assert!(h.read(|r| !r.settings.own_background));
@@ -483,7 +483,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     assert!(lighter > blurred * 2 && lighter * 2 < sharp, "{lighter} between {blurred} and {sharp}");
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let open = h.read(|r| r.viewer.panes[0].frame.clone()).unwrap();
+    let open = h.read(|r| r.viewer.panes()[0].frame.clone()).unwrap();
     // A small picture is enlarged a whole number of times (`resize::roomy`).
     assert_eq!(open.size(0).width.0 % 256, 0);
     let px = open.as_bytes(0).unwrap();
@@ -491,7 +491,7 @@ fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext)
     // So is the filmstrip under it. The library's own stay blurred, and are
     // there at once on the way back.
     h.update(|r, cx| {
-        r.viewer.controls.shown = true;
+        r.viewer.controls_mut().shown = true;
         cx.notify();
     });
     let strip = h.wait_for(|r| r.pictures.strip().get(i).cloned()).expect("in the filmstrip");
@@ -652,10 +652,10 @@ fn a_slideshow_puts_the_lock_off_while_it_runs(cx: &mut TestAppContext) {
             r.input.last_used().elapsed().unwrap().as_secs()
         })
     };
-    assert!(h.read(|r| r.viewer.panes[0].slideshow && !r.viewer.panes[0].paused));
+    assert!(h.read(|r| r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].paused));
     assert!(since(&mut h, 4) < 60);
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes[0].paused));
+    assert!(h.read(|r| r.viewer.panes()[0].paused));
     assert!(since(&mut h, 4) >= 240, "paused, it does not");
     // Nor in the library, where it stands still.
     h.keys("space escape");
@@ -678,7 +678,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.settings.lock_after = 5;
-        r.viewer.panes[0].order = PlayOrder::RepeatOne;
+        r.viewer.panes_mut()[0].order = PlayOrder::RepeatOne;
         r.open(video, cx);
     });
     let four = Duration::from_secs(240);
@@ -692,17 +692,17 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     });
     assert!(plays, "it plays");
     h.update(|r, cx| {
-        r.viewer.panes[0].play_pause();
+        r.viewer.panes_mut()[0].play_pause();
         r.tick(cx);
     });
     h.settle();
     h.update(|r, cx| r.tick(cx));
     ago(&mut h);
     h.update(|r, cx| r.tick(cx));
-    assert!(h.read(|r| r.viewer.panes[0].paused && r.input.last_used().elapsed().unwrap() >= four));
+    assert!(h.read(|r| r.viewer.panes()[0].paused && r.input.last_used().elapsed().unwrap() >= four));
     // To its end, where it stays.
     h.update(|r, _| {
-        let p = &mut r.viewer.panes[0];
+        let p = &mut r.viewer.panes_mut()[0];
         p.queue.open(vec![video], 0);
         p.next_mode(true);
         assert!(p.order == PlayOrder::InOrder);
@@ -718,7 +718,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
         still > 20
     });
     assert!(ended, "it no longer counts at its end");
-    assert!(h.read(|r| r.viewer.panes[0].paused && r.viewer.panes[0].current() == Some(video)));
+    assert!(h.read(|r| r.viewer.panes()[0].paused && r.viewer.panes()[0].current() == Some(video)));
 }
 
 /// Picture in picture hears the keys and the mouse too.
@@ -729,7 +729,7 @@ fn using_picture_in_picture_puts_the_lock_off(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("p");
-    let pip = h.wait_for(|r| r.viewer.pip).expect("it opens");
+    let pip = h.wait_for(|r| r.viewer.pip()).expect("it opens");
     let mut window = gpui::VisualTestContext::from_window(pip.into(), cx);
     for click in [false, true] {
         let rosier = h.view.clone();
@@ -758,7 +758,7 @@ fn an_emptied_slideshow_does_not_put_the_lock_off(cx: &mut TestAppContext) {
         let mut empty = crate::pane::Pane::empty();
         empty.slideshow = true;
         empty.paused = false;
-        r.viewer.panes.push(empty);
+        r.viewer.panes_mut().push(empty);
         r.input.used_last_at(std::time::SystemTime::now() - Duration::from_secs(4 * 60));
         r.tick(cx);
     });

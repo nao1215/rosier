@@ -104,7 +104,7 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         });
         put("set aside", {
             let of = |p: &crate::pane::Pane| name(p.current());
-            r.viewer.set_aside.iter().map(|(at, a)| format!("{at} {}", of(&a.pane))).collect::<Vec<_>>().join(" ")
+            r.viewer.set_aside().iter().map(|(at, a)| format!("{at} {}", of(&a.pane))).collect::<Vec<_>>().join(" ")
         });
         put("selected", name(r.browser.selected()));
         put(
@@ -115,8 +115,8 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
                 format!("{:?}", r.browser.scope())
             },
         );
-        put("focused pane", r.viewer.focused.to_string());
-        put("panes", format!("{} side by side {}", r.viewer.panes.len(), r.viewer.split_side));
+        put("focused pane", r.viewer.focused().to_string());
+        put("panes", format!("{} side by side {}", r.viewer.panes().len(), r.viewer.split_side()));
         put("sidebar", format!("{} cursor {}", r.browser.sidebar().visible, r.browser.sidebar().cursor.is_some()));
         put("help", r.shell.help_open().to_string());
         put("settings", r.shell.settings_open().to_string());
@@ -129,17 +129,17 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("more menu", r.shell.more_open().to_string());
         put("locked", r.shell.is_locked().to_string());
         put("private", r.saver.private().to_string());
-        put("info", format!("{} clipping {}", r.viewer.show_info, r.viewer.show_clipping));
-        put("in sync", format!("{} settings {}", r.viewer.sync_view, r.viewer.sync_settings));
-        put("magnifier", r.viewer.loupe.is_some().to_string());
+        put("info", format!("{} clipping {}", r.viewer.show_info(), r.viewer.show_clipping()));
+        put("in sync", format!("{} settings {}", r.viewer.sync_view(), r.viewer.sync_settings()));
+        put("magnifier", r.viewer.loupe().is_some().to_string());
         put("board", r.boards.board_open().to_string());
         put("on the board", r.boards.board().items().len().to_string());
-        put("little window", (r.viewer.pip.is_some() || r.viewer.pip_opening).to_string());
+        put("little window", (r.viewer.pip().is_some() || r.viewer.pip_opening()).to_string());
         put("ratings", r.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
         put("favorites", r.lib.favorites().len().to_string());
         put("hidden", r.lib.entries().numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
-        put("turned", format!("{:?}", r.viewer.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
-        for (k, p) in r.viewer.panes.iter().enumerate() {
+        put("turned", format!("{:?}", r.viewer.panes().iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
+        for (k, p) in r.viewer.panes().iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
             put("shows", format!("{} page {}", name(p.current()), p.page));
             put("goes through", p.items.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
@@ -216,7 +216,7 @@ fn library_open(cx: &mut TestAppContext) -> Harness {
 fn viewer_open(cx: &mut TestAppContext) -> Harness {
     let mut h = library_open(cx);
     h.keys("enter");
-    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
     h
 }
 
@@ -276,9 +276,11 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
         h.update(|r, cx| r.rescan(cx));
         let i = h.wait_for(|r| r.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
-        assert!(h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].resumed).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (r.viewer.panes()[0].on_screen() && r.viewer.panes()[0].resumed).then_some(())).is_some()
+        );
         h.update(|r, cx| r.go_to_page(0, 3, cx));
-        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
         h
     });
 }
@@ -324,7 +326,7 @@ under! {
         let dir = r.lib.sources()[0].path.clone();
         r.open_folder_menu(dir, point(px(40.0), px(200.0)), cx);
     };
-    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::browser::Filter::Kind);
+    keys_under_the_filter_menu, "library-filter-menu", library_open, |r, _| r.shell.open_filter_menu(crate::shell::Filter::Kind);
     keys_under_the_settings, "library-settings", library_open, |r, cx| r.open_settings(cx);
     keys_under_the_settings_of_the_viewer, "picture-settings", viewer_open, |r, cx| r.open_settings(cx);
     keys_under_the_help_of_the_viewer, "picture-help", viewer_open, |r, cx| r.toggle_help(cx);

@@ -84,7 +84,7 @@ fn the_sidebar_cursor_and_tree_stay_right_after_the_mouse(cx: &mut TestAppContex
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
     h.keys("tab");
     assert_eq!(h.read(|r| r.browser.sidebar().cursor.clone()), Some(Scope::Folder(day2.clone())));
-    h.update(|r, _| r.toggle_open_folder(&trip));
+    h.update(|r, _| r.browser.toggle_open_folder(&r.lib, &trip));
     assert_eq!(h.read(|r| r.browser.sidebar().cursor.clone()), Some(Scope::Folder(trip.clone())));
     // day2 shown again (a drop of the same folder) opens trip again.
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));

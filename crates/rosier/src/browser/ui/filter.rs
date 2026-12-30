@@ -8,14 +8,9 @@ use crate::app::Rosier;
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::library::{KindFilter, Orientation};
+use crate::shell::Filter;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Filter {
-    Kind,
-    Orientation,
-}
 
 /// A choice of one of the filters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -572,11 +572,13 @@ impl BoardView {
     /// What is seldom needed of the bar at the bottom, over its "…" button.
     fn more_menu(&self, cx: &Context<Self>) -> Stateful<Div> {
         let row = |id: &'static str, ic: Icon, label: &'static str, front: bool| {
-            crate::ui_menus::drawn_menu_row(id.into(), ic, label, false).on_click(cx.listener(move |this, _, _, cx| {
-                this.more = false;
-                this.on_board(|b| b.board.restack(&b.picked, front), cx);
-                cx.notify();
-            }))
+            crate::viewer::ui::menus::drawn_menu_row(id.into(), ic, label, false).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.more = false;
+                    this.on_board(|b| b.board.restack(&b.picked, front), cx);
+                    cx.notify();
+                },
+            ))
         };
         crate::ui::menu_surface()
             .id("board-more-menu")

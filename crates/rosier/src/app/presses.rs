@@ -25,12 +25,12 @@ impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
             screen: self.screen,
-            panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
-            side_by_side: self.viewer.split_side,
+            panes: self.viewer.panes().iter().map(|p| p.source.is_none()).collect(),
+            side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),
-            details: self.viewer.show_info,
+            details: self.viewer.info_open(),
             lists: self.browser.open_now(),
-            recent: self.viewer.recent.as_ref().map_or(0, |row| row.items.len()),
+            recent: self.viewer.row_len(),
         }
     }
 

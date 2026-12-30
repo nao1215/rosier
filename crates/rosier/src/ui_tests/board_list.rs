@@ -181,10 +181,10 @@ fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_browse(Some(0), cx));
     h.settle();
     h.click("side-boards");
-    assert!(h.read(|r| r.screen == Screen::Browse && r.viewer.picking_for.is_some() && r.viewer.pick_asked));
+    assert!(h.read(|r| r.screen == Screen::Browse && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));
     h.keys("escape");
     h.settle();
-    assert!(h.read(|r| r.screen == Screen::Split && r.viewer.picking_for.is_none()));
+    assert!(h.read(|r| r.screen == Screen::Split && r.viewer.picking_for().is_none()));
 }
 
 /// After a start, before a board was opened, a picture of a folder that is no longer in the

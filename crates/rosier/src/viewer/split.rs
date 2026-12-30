@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gpui::Context;
 
-use super::{Rosier, Screen};
+use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::library::{Library, PaneSource};
 use crate::pane::{Compared, Pane, PanePreferences};
@@ -48,7 +48,7 @@ impl SetAside {
         let path = p.current().and_then(|i| lib.path(i)).map(|path| path.to_path_buf());
         // Written over since, the old one played on, and its place and loop are
         // not those of the file that opens when the pane is back.
-        let other = p.video.is_some() && p.current().is_some_and(|i| !super::marks::plays_listed(lib, &p, i));
+        let other = p.video.is_some() && p.current().is_some_and(|i| !crate::app::marks::plays_listed(lib, &p, i));
         p.put_away(path);
         if other {
             p.forget_place();
@@ -148,6 +148,15 @@ impl SetAside {
     }
 }
 
+impl crate::viewer::Viewer {
+    /// What pane `ix` was opened with from the board, while it is on that file.
+    pub(crate) fn compared(&self, lib: &Library, ix: usize) -> Option<&Compared> {
+        let p = self.panes.get(ix)?;
+        let path = lib.path(p.current()?)?;
+        p.compared.as_ref().filter(|c| c.is_of(path))
+    }
+}
+
 impl Rosier {
     pub(crate) fn set_split(&mut self, n: usize, cx: &mut Context<Self>) {
         self.viewer.split_chosen = true;
@@ -206,13 +215,6 @@ impl Rosier {
             aside.pane.noted.quiet(aside.pane.back_at.as_ref().map(|b| b.at));
         }
         self.viewer.set_aside.insert(key, aside);
-    }
-
-    /// What pane `ix` was opened with from the board, while it is on that file.
-    pub(crate) fn compared(&self, ix: usize) -> Option<&Compared> {
-        let p = self.viewer.panes.get(ix)?;
-        let path = self.lib.path(p.current()?)?;
-        p.compared.as_ref().filter(|c| c.is_of(path))
     }
 
     /// Lends all panes to pictures of the board, with none of their own left in
@@ -336,7 +338,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// The pane set aside from `place`, lent or not, that `is` the one looked for.
     pub(crate) fn aside_from(&mut self, place: usize, is: impl Fn(&Pane) -> bool) -> Option<&mut SetAside> {
         let key = [place, place + LENT].into_iter().find(|k| self.set_aside.get(k).is_some_and(|a| is(&a.pane)))?;

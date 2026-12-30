@@ -120,10 +120,10 @@ impl crate::shell::Shell {
     }
 }
 
-impl Rosier {
+impl crate::shell::Shell {
     /// Reads the pictures of the page in the background.
-    pub(super) fn load_support(&mut self, cx: &mut Context<Self>) {
-        let Some(support) = self.shell.settings_window.as_mut().map(|w| &mut w.support) else { return };
+    pub(super) fn load_support(&mut self, cx: &mut Context<Rosier>) {
+        let Some(support) = self.settings_window.as_mut().map(|w| &mut w.support) else { return };
         if support.loading {
             return;
         }
@@ -142,7 +142,9 @@ impl Rosier {
             }
         });
     }
+}
 
+impl Rosier {
     /// The page, `width` wide.
     pub(super) fn render_support(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         let Some(support) = self.shell.settings_window.as_ref().map(|w| &w.support) else {

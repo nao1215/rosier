@@ -5,14 +5,16 @@ use gpui::Context;
 
 use super::{Over, PaneMenu, Rosier, Screen};
 
-impl Rosier {
+impl crate::shell::Shell {
     /// Opens `menu` for pane `ix` from its button, or closes it (also when this
     /// very press already closed it).
-    pub(crate) fn toggle_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu, cx: &mut Context<Self>) {
-        self.shell.toggle_pane_menu(ev, ix, menu);
+    pub(crate) fn toggle_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu, cx: &mut Context<Rosier>) {
+        self.toggle_pane_menu(ev, ix, menu);
         cx.notify();
     }
+}
 
+impl Rosier {
     /// What lies over the screen and has the keys, the topmost of it. The settings, which have a
     /// window of their own, come before it all.
     pub(crate) fn over(&self) -> Over {
@@ -26,11 +28,11 @@ impl Rosier {
         // The speed and track menus show only over a video: left set after
         // the video ended (the next item a picture), they are not open.
         let drawn = |ix: usize, menu| match menu {
-            PaneMenu::Speed => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
-            PaneMenu::Tracks => self.viewer.panes.get(ix).is_some_and(|p| p.video.is_some()),
+            PaneMenu::Speed => self.viewer.pane(ix).is_some_and(|p| p.video.is_some() || p.is_animation()),
+            PaneMenu::Tracks => self.viewer.pane(ix).is_some_and(|p| p.video.is_some()),
             // Nor this one over another book, without a table.
             PaneMenu::Contents => self.viewer.has_contents(ix),
-            PaneMenu::Page => self.settings.filmstrip && self.viewer.panes.get(ix).is_some_and(|p| p.book.is_some()),
+            PaneMenu::Page => self.settings.filmstrip && self.viewer.pane(ix).is_some_and(|p| p.book.is_some()),
             _ => true,
         };
         self.shell.menu_open(drawn) || self.browser.tags_open() || self.browser.searches_open()
@@ -51,9 +53,9 @@ impl Rosier {
         self.settle_tagging();
         // What came after a video or an animation may need no "…".
         self.shell.close_pane_menu_if(|ix, menu| {
-            menu == PaneMenu::More && !self.viewer.panes.get(ix).is_some_and(crate::ui_controls::bar_has_more)
+            menu == PaneMenu::More && !self.viewer.pane(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
         });
-        if self.screen != Screen::Split || width >= crate::ui_split::NARROW_W {
+        if self.screen != Screen::Split || width >= crate::viewer::ui::NARROW_W {
             self.shell.close_top_more();
         }
     }
@@ -71,8 +73,7 @@ impl Rosier {
     /// drawn and kept the keys.
     pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
         self.shell.close_pane_menu_if(|ix, _| goes(ix));
-        self.viewer.controls.stars.take_if(|ix| goes(*ix));
-        self.viewer.controls.volume.take_if(|ix| goes(*ix));
+        self.viewer.close_over_panes(&goes);
         if self.browser.pane_with_tags().is_some_and(goes) {
             self.drop_tag_list();
         }
@@ -83,7 +84,7 @@ impl Rosier {
     pub(crate) fn forget_over_panes(&mut self) {
         self.close_menus();
         self.close_over_panes(|_| true);
-        self.viewer.controls.forget_pointer();
+        self.viewer.forget_pointer();
     }
 
     /// Keeps the press that closes a menu of the library from doing anything

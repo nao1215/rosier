@@ -68,15 +68,10 @@ mod thumbpool;
 mod turns;
 mod ui;
 mod ui_app_menu;
-mod ui_controls;
-mod ui_filmstrip;
-mod ui_menus;
 mod ui_note;
 mod ui_onboard;
-mod ui_recent;
 mod ui_scrollbar;
 mod ui_secret;
-mod ui_split;
 #[cfg(test)]
 mod ui_tests;
 mod viewer;

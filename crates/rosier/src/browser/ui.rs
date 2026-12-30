@@ -8,7 +8,7 @@ use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::i18n::{t, tf};
 use crate::jobs;
-use crate::library::Scope;
+use crate::library::{Library, Scope};
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
 use crate::{grid, theme};
@@ -20,14 +20,109 @@ mod status;
 mod tags;
 mod tile;
 
-pub(crate) use filter::Filter;
 pub(crate) use tile::tile_badge;
 
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
 const SEARCH_ROW_H: f32 = 34.0;
 
-impl Rosier {
+impl crate::viewer::Viewer {
+    /// With picture in picture open, the files clicked here go to one of its panes.
+    /// This picks which.
+    fn pip_banner(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+        self.has_pip().then(|| {
+            banner(Icon::Pip, t("grid.pip_banner").into()).border_b_1().border_color(theme::line()).child(
+                segmented().children((0..self.split()).map(|k| {
+                    segment(("pip-target", k), self.focused() == k)
+                        .h(px(22.0))
+                        .child((k + 1).to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
+                })),
+            )
+        })
+    }
+
+    /// Says that the file clicked next goes to a pane, and offers the way back.
+    fn pick_banner(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
+        self.picking_for().map(|ix| {
+            banner(Icon::Split4, tf("grid.pick_banner", &[("n", (ix + 1).to_string())])).child(
+                button("pick-cancel")
+                    .child(t("grid.pick_cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
+            )
+        })
+    }
+}
+
+impl crate::browser::Browser {
+    /// The search box, with the searches kept under it.
+    pub(crate) fn search_box(&self, lib: &Library, cx: &mut Context<Rosier>) -> AnyElement {
+        div().relative().child(self.search.clone()).children(self.searches_kept(lib, cx)).into_any_element()
+    }
+
+    /// The year and month of the topmost tiles beside the scrollbar's thumb, in
+    /// a list sorted by date. It shows while the grid is scrolled and a moment
+    /// longer.
+    fn month_label(&mut self, lib: &Library, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+        const STAYS: std::time::Duration = std::time::Duration::from_millis(900);
+        const H: f32 = 32.0;
+        let row_h = self.cell_w.max(1.0);
+        let top = self.scroll_top();
+        // More of a row on screen than not is the topmost.
+        let last = self.rows.rows.len().checked_sub(1)?;
+        let row = &self.rows.rows[((top / row_h).round() as usize).min(last)];
+        let at = lib.dated(*row.first()?, self.sort)?;
+        let (before, since) = self.month_shown;
+        let moved = before.is_some_and(|b| (b - top).abs() > 0.5);
+        self.month_shown.0 = Some(top);
+        if moved {
+            let now = std::time::Instant::now();
+            self.month_shown.1 = Some(now);
+            // One timer for a scroll, however many frames it takes.
+            if since.is_none() {
+                // Again in what is left of it since the last move.
+                jobs::repeat(cx, STAYS, |this: &mut crate::app::Rosier, cx| {
+                    let held = this.shell.held_bar(Bar::Library).is_some();
+                    let since = this.browser.month_shown.1?.elapsed();
+                    let left = if held { STAYS } else { STAYS.saturating_sub(since) };
+                    if left.is_zero() {
+                        this.browser.month_shown.1 = None;
+                        cx.notify();
+                        return None;
+                    }
+                    Some(left)
+                });
+            }
+        }
+        self.month_shown.1?;
+        let view = f32::from(self.list.viewport_bounds().size.height);
+        let laid = grid::Scrollbar::new(view - 12.0, view, self.rows.rows.len() as f32 * row_h, top)?;
+        let y = 8.0 + laid.thumb_y + (laid.thumb - H) / 2.0;
+        Some(
+            div()
+                .absolute()
+                .top(px(y))
+                .right(px(16.0))
+                .h(px(H))
+                .px_3()
+                .flex()
+                .items_center()
+                .rounded(px(theme::RADIUS))
+                .bg(gpui::rgba(0x1c1c21f2))
+                .border_1()
+                .border_color(theme::glass_edge())
+                .text_sm()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .text_color(gpui::white())
+                .floats_as(|| "month".into())
+                .child(crate::i18n::month(at))
+                .into_any_element(),
+        )
+    }
+}
+
+impl crate::window::MainWindow {
     /// The library's backdrop, which is the stage and on it the
     /// selection blurred to a wash of its colors under a scrim.
     ///
@@ -41,19 +136,15 @@ impl Rosier {
             .size_full()
             .bg(theme::stage())
             .children(
-                self.window
-                    .backdrop_image()
+                self.backdrop_image()
                     .cloned()
                     .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
             )
             .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()))
     }
+}
 
-    /// The search box, with the searches kept under it.
-    pub(crate) fn search_box(&self, cx: &mut Context<Self>) -> AnyElement {
-        div().relative().child(self.browser.search.clone()).children(self.searches_kept(cx)).into_any_element()
-    }
-
+impl Rosier {
     pub(crate) fn render_browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.lay_out_grid(window, cx);
         self.load_after_drawing(window, cx);
@@ -75,8 +166,8 @@ impl Rosier {
             .border_1()
             .border_color(theme::glass_edge())
             .overflow_hidden()
-            .children(self.pip_banner(cx))
-            .children(self.pick_banner(cx))
+            .children(self.viewer.pip_banner(cx))
+            .children(self.viewer.pick_banner(cx))
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
             .when(self.window.titlebar_h() == 0.0, |d| {
@@ -93,7 +184,11 @@ impl Rosier {
                         .pt_2()
                         .child(self.panel_buttons(cx))
                         .child(
-                            div().w(px(theme::SEARCH_W)).min_w(px(120.0)).flex_shrink_1().child(self.search_box(cx)),
+                            div()
+                                .w(px(theme::SEARCH_W))
+                                .min_w(px(120.0))
+                                .flex_shrink_1()
+                                .child(self.browser.search_box(&self.lib, cx)),
                         ),
                 )
             })
@@ -110,7 +205,7 @@ impl Rosier {
                 .p(px(theme::GUTTER))
                 .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar(cx)))
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
-                .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar_edge(cx))),
+                .when(self.browser.sidebar_drawn(), |d| d.child(self.browser.render_sidebar_edge(cx))),
         );
         div().relative().size_full().flex().flex_row().child(library).children(self.dock(cx)).into_any_element()
     }
@@ -190,7 +285,7 @@ impl Rosier {
         // Justified tiles want the whole picture, not its middle square.
         let side = if self.browser.justified { side | crate::thumb::WHOLE } else { side };
         self.pictures.set_thumb_side(side, cx);
-        self.ensure_rows();
+        self.browser.ensure_rows(&self.lib);
     }
 
     /// Has what the tiles drawn now still need read once the frame is done. Their
@@ -254,7 +349,7 @@ impl Rosier {
                     .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
-                .children(self.month_label(cx))
+                .children(self.browser.month_label(&self.lib, cx))
                 .child(self.resizes_tiles(cx))
                 .into_any_element()
         }
@@ -284,7 +379,7 @@ impl Rosier {
                 let pinched = hitbox.clone();
                 window.on_mouse_event(move |ev: &gpui::PinchEvent, phase, window, app| {
                     if phase == gpui::DispatchPhase::Capture && pinched.should_handle_scroll(window) {
-                        resize_by_pinch(crate::ui_split::pinch_factor(ev.delta), ev.position, app);
+                        resize_by_pinch(crate::viewer::ui::pinch_factor(ev.delta), ev.position, app);
                     }
                 });
                 window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, app| {
@@ -294,7 +389,7 @@ impl Rosier {
                     {
                         return;
                     }
-                    if let Some(factor) = crate::ui_split::wheel_factor(1.08, &ev.delta) {
+                    if let Some(factor) = crate::viewer::ui::wheel_factor(1.08, &ev.delta) {
                         resize(factor, ev.position, app);
                     }
                 });
@@ -302,32 +397,6 @@ impl Rosier {
         )
         .absolute()
         .size_full()
-    }
-
-    /// With picture in picture open, the files clicked here go to one of its panes.
-    /// This picks which.
-    fn pip_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        self.viewer.pip.is_some().then(|| {
-            banner(Icon::Pip, t("grid.pip_banner").into()).border_b_1().border_color(theme::line()).child(
-                segmented().children((0..self.viewer.panes.len()).map(|k| {
-                    segment(("pip-target", k), self.viewer.focused == k)
-                        .h(px(22.0))
-                        .child((k + 1).to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
-                })),
-            )
-        })
-    }
-
-    /// Says that the file clicked next goes to a pane, and offers the way back.
-    fn pick_banner(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        self.viewer.picking_for.map(|ix| {
-            banner(Icon::Split4, tf("grid.pick_banner", &[("n", (ix + 1).to_string())])).child(
-                button("pick-cancel")
-                    .child(t("grid.pick_cancel"))
-                    .on_click(cx.listener(|this, _, _, cx| this.go_split(cx))),
-            )
-        })
     }
 
     /// The scrollbar on the grid's right edge.
@@ -343,7 +412,7 @@ impl Rosier {
         grid::Scrollbar::new(1.0, view, content, 0.0)?;
         let top = self.browser.scroll_top();
         let list = self.browser.list.clone();
-        let bar = self.scrollbar_for(
+        let bar = self.shell.scrollbar_for(
             Bar::Library,
             move || (view, content, top),
             cx,
@@ -353,67 +422,6 @@ impl Rosier {
             },
         );
         Some(bar.top(px(8.0)).bottom(px(4.0)).right(px(1.0)).into_any_element())
-    }
-
-    /// The year and month of the topmost tiles beside the scrollbar's thumb, in
-    /// a list sorted by date. It shows while the grid is scrolled and a moment
-    /// longer.
-    fn month_label(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        const STAYS: std::time::Duration = std::time::Duration::from_millis(900);
-        const H: f32 = 32.0;
-        let row_h = self.browser.cell_w.max(1.0);
-        let top = self.browser.scroll_top();
-        // More of a row on screen than not is the topmost.
-        let last = self.browser.rows.rows.len().checked_sub(1)?;
-        let row = &self.browser.rows.rows[((top / row_h).round() as usize).min(last)];
-        let at = self.lib.dated(*row.first()?, self.browser.sort)?;
-        let (before, since) = self.browser.month_shown;
-        let moved = before.is_some_and(|b| (b - top).abs() > 0.5);
-        self.browser.month_shown.0 = Some(top);
-        if moved {
-            let now = std::time::Instant::now();
-            self.browser.month_shown.1 = Some(now);
-            // One timer for a scroll, however many frames it takes.
-            if since.is_none() {
-                // Again in what is left of it since the last move.
-                jobs::repeat(cx, STAYS, |this: &mut Self, cx| {
-                    let held = this.shell.held_bar(Bar::Library).is_some();
-                    let since = this.browser.month_shown.1?.elapsed();
-                    let left = if held { STAYS } else { STAYS.saturating_sub(since) };
-                    if left.is_zero() {
-                        this.browser.month_shown.1 = None;
-                        cx.notify();
-                        return None;
-                    }
-                    Some(left)
-                });
-            }
-        }
-        self.browser.month_shown.1?;
-        let view = f32::from(self.browser.list.viewport_bounds().size.height);
-        let laid = grid::Scrollbar::new(view - 12.0, view, self.browser.rows.rows.len() as f32 * row_h, top)?;
-        let y = 8.0 + laid.thumb_y + (laid.thumb - H) / 2.0;
-        Some(
-            div()
-                .absolute()
-                .top(px(y))
-                .right(px(16.0))
-                .h(px(H))
-                .px_3()
-                .flex()
-                .items_center()
-                .rounded(px(theme::RADIUS))
-                .bg(gpui::rgba(0x1c1c21f2))
-                .border_1()
-                .border_color(theme::glass_edge())
-                .text_sm()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .whitespace_nowrap()
-                .text_color(gpui::white())
-                .floats_as(|| "month".into())
-                .child(crate::i18n::month(at))
-                .into_any_element(),
-        )
     }
 
     /// Queues thumbnails for the rows past the screen, nearest first.

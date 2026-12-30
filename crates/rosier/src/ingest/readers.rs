@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use gpui::Context;
 
 use crate::app::{Order, Rosier};
-use crate::library::{KindFilter, SortBy};
+use crate::library::{KindFilter, Library, SortBy};
 use crate::{db, thumb};
 use rosier_media::media::{Entry, Kind, Version};
 
@@ -322,6 +322,16 @@ impl crate::browser::Browser {
     }
 }
 
+impl crate::ingest::Ingest {
+    /// The pictures to look in for a prompt. One that could not be opened waits
+    /// until the library is read again.
+    fn prompts_to_read(&self, lib: &Library) -> Vec<Entry> {
+        let mut todo = lib.without_prompt();
+        todo.retain(|e| !self.reading.failed.is_away(e));
+        todo
+    }
+}
+
 impl Rosier {
     /// Reads, in the background, the length of every video that does not
     /// have one yet, for the tiles.
@@ -538,7 +548,7 @@ impl Rosier {
         }
         let load = !std::mem::replace(&mut self.ingest.reading.prompts_loaded, true);
         // Those kept are taken first, and leave fewer to look in.
-        let mut todo = if load { Vec::new() } else { self.prompts_to_read() };
+        let mut todo = if load { Vec::new() } else { self.ingest.prompts_to_read(&self.lib) };
         if !load && todo.is_empty() {
             return;
         }
@@ -559,7 +569,7 @@ impl Rosier {
                         }
                         this.lib.take_prompts(kept.unwrap_or_default());
                         this.show_prompts_found(cx);
-                        this.prompts_to_read()
+                        this.ingest.prompts_to_read(&this.lib)
                     })
                     .unwrap_or_default();
             }
@@ -573,7 +583,9 @@ impl Rosier {
                     cx.notify();
                     // In private mode nothing is kept, nor of a folder added
                     // in it.
-                    let keep = |e: &Entry| !private && !this.saver.private() && !this.in_private_source(&e.path);
+                    let keep = |e: &Entry| {
+                        !private && !this.saver.private() && !this.ingest.in_private_source(&this.lib, &e.path)
+                    };
                     (this.ingest.reading.prompts_turn.load(Relaxed) == turn)
                         .then(|| batch.iter().filter(|e| keep(e)).map(|e| e.id).collect())
                 });
@@ -612,14 +624,6 @@ impl Rosier {
                 this.read_prompts(cx);
             });
         });
-    }
-
-    /// The pictures to look in for a prompt. One that could not be opened waits
-    /// until the library is read again.
-    fn prompts_to_read(&self) -> Vec<Entry> {
-        let mut todo = self.lib.without_prompt();
-        todo.retain(|e| !self.ingest.reading.failed.is_away(e));
-        todo
     }
 
     fn show_prompts_found(&mut self, cx: &mut Context<Self>) {

@@ -10,12 +10,12 @@ use gpui::{
 };
 
 use super::{SliderStyle, follow_drag};
-use crate::app::Slider;
 use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::i18n::{clock, t};
 use crate::theme;
 use crate::ui::icon;
+use crate::viewer::Slider;
 
 /// The ridge of `profile` along the bottom of `b`. It is as high over the middle of
 /// each stretch as that was watched, and curves from one to the next.
@@ -92,6 +92,38 @@ const PREVIEW_W: f32 = 168.0;
 /// How wide "12 / 48" is at most, for `count` frames.
 fn frames_w(count: usize) -> f32 {
     20.0 + 14.0 * count.to_string().len() as f32
+}
+
+impl crate::viewer::Viewer {
+    /// The number of the frame on screen in pane `ix`, between buttons to the
+    /// one before and after it.
+    pub(super) fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Rosier>) -> AnyElement {
+        let pane = &self.panes[ix];
+        let count = pane.animation().map(|image| image.frame_count());
+        let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.frames.at(n) + 1));
+        let step = |forward: bool| {
+            let turn = gpui::Transformation::rotate(gpui::percentage(if forward { 0.0 } else { 0.5 }));
+            crate::ui::round_button(
+                SharedString::from(format!("frame-{}-{ix}", if forward { "on" } else { "back" })),
+                24.0,
+            )
+            .when(shown, |d| d.tooltip(crate::ui::tip(t("help.frame"))))
+            .hover(|s| s.bg(gpui::rgba(0xffffff24)))
+            .child(icon(Icon::Chevron, 14.0, gpui::rgba(0xffffffd0)).with_transformation(turn))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(p) = this.viewer.panes.get_mut(ix) {
+                    p.frame_step(forward);
+                }
+                cx.notify();
+            }))
+        };
+        crate::ui::control_group()
+            .child(step(false))
+            // As wide for the first frame as for the last, so nothing moves.
+            .child(div().min_w(px(frames_w(count.unwrap_or(1)))).text_center().child(label))
+            .child(step(true))
+            .into_any_element()
+    }
 }
 
 impl Rosier {
@@ -218,36 +250,6 @@ impl Rosier {
             .into_any_element()
     }
 
-    /// The number of the frame on screen in pane `ix`, between buttons to the
-    /// one before and after it.
-    pub(super) fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.viewer.panes[ix];
-        let count = pane.animation().map(|image| image.frame_count());
-        let label = count.map_or_else(|| "…".into(), |n| format!("{} / {n}", pane.frames.at(n) + 1));
-        let step = |forward: bool| {
-            let turn = gpui::Transformation::rotate(gpui::percentage(if forward { 0.0 } else { 0.5 }));
-            crate::ui::round_button(
-                SharedString::from(format!("frame-{}-{ix}", if forward { "on" } else { "back" })),
-                24.0,
-            )
-            .when(shown, |d| d.tooltip(crate::ui::tip(t("help.frame"))))
-            .hover(|s| s.bg(gpui::rgba(0xffffff24)))
-            .child(icon(Icon::Chevron, 14.0, gpui::rgba(0xffffffd0)).with_transformation(turn))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(p) = this.viewer.panes.get_mut(ix) {
-                    p.frame_step(forward);
-                }
-                cx.notify();
-            }))
-        };
-        crate::ui::control_group()
-            .child(step(false))
-            // As wide for the first frame as for the last, so nothing moves.
-            .child(div().min_w(px(frames_w(count.unwrap_or(1)))).text_center().child(label))
-            .child(step(true))
-            .into_any_element()
-    }
-
     /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
     /// `b` of the video. Each is a mark in the accent with its letter above, dragged
     /// along the bar to set where the loop starts and ends.
@@ -328,7 +330,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
         if let Some(p) = self.panes.get_mut(ix) {

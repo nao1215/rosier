@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use rosier_media::media::Kind;
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Shows or hides the clipping overlay in every pane (O).
     pub(crate) fn toggle_clipping(&mut self, cx: &mut Context<Rosier>) {
         self.show_clipping = !self.show_clipping;
@@ -53,7 +53,7 @@ impl Rosier {
             return;
         }
         for ix in 0..self.viewer.panes.len() {
-            let column = self.strip_at(ix).is_some();
+            let column = self.viewer.strip_at(&self.lib, ix).is_some();
             let p = &mut self.viewer.panes[ix];
             let Some(frame) = p.frame.clone().filter(|_| p.video.is_none() && p.error.is_none() && !column) else {
                 continue;

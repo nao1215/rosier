@@ -4,14 +4,14 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::PaneMenu;
 use super::controls::Slider;
-use super::marks::{only_looked_into, plays_listed};
-use super::{Rosier, now_secs};
+use crate::app::marks::{only_looked_into, plays_listed};
+use crate::app::{Rosier, now_secs};
 use crate::render_images::{swap_image, to_render_image};
+use crate::shell::PaneMenu;
 use rosier_media::video::Msg;
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Puts on screen the video frame that waited for the last one to be drawn,
     /// if a pane still shows `generation`'s item.
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Rosier>) {
@@ -101,7 +101,7 @@ impl Rosier {
                 }
                 if let Some(s) = s {
                     pane.take_strip(s);
-                    self.refresh_glass(ix, cx);
+                    self.viewer.refresh_glass(&self.settings, ix, cx);
                 }
                 cx.notify();
                 true
@@ -158,7 +158,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     pub(crate) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.is_some() {

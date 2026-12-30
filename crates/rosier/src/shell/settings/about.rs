@@ -195,7 +195,7 @@ impl Rosier {
             .flex()
             .flex_col()
             .child(self.settings_header(t("about.privacy").into(), Some("policy-back"), cx))
-            .child(self.settings_scrolled(body, cx))
+            .child(self.shell.settings_scrolled(body, cx))
             .into_any_element()
     }
 
@@ -267,7 +267,7 @@ impl Rosier {
                         .text_color(theme::text_dim())
                         .relative()
                         .child(body.size_full())
-                        .child(self.list_scrollbar(&text.list, cx).top(px(6.0)).bottom(px(6.0)).right(px(1.0))),
+                        .child(self.shell.list_scrollbar(&text.list, cx).top(px(6.0)).bottom(px(6.0)).right(px(1.0))),
                 )
                 .into_any_element();
         }
@@ -337,7 +337,7 @@ impl Rosier {
                     .min_h_0()
                     .pb(px(PAD))
                     .child(body.size_full())
-                    .child(self.list_scrollbar(&licenses.list, cx).top_0().bottom(px(PAD)).right(px(5.0))),
+                    .child(self.shell.list_scrollbar(&licenses.list, cx).top_0().bottom(px(PAD)).right(px(5.0))),
             )
             .into_any_element()
     }

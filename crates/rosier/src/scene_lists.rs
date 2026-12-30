@@ -65,6 +65,12 @@ impl Scenes {
     }
 }
 
+impl crate::scene_lists::Scenes {
+    pub(crate) fn scene_count(&self) -> usize {
+        self.lists.first().map_or(0, |l| l.scenes.len())
+    }
+}
+
 impl Rosier {
     /// Lists the scenes anew, if the settings say so.
     pub(super) fn list_scenes(&mut self) {
@@ -121,10 +127,6 @@ impl Rosier {
         }
     }
 
-    pub(crate) fn scene_count(&self) -> usize {
-        self.scenes.lists.first().map_or(0, |l| l.scenes.len())
-    }
-
     /// Plays the scenes of the `k`th list, in the pane being picked for or the focused one.
     pub(crate) fn open_scenes(&mut self, k: usize, cx: &mut Context<Self>) {
         // One clicked takes the keys from the sidebar.
@@ -139,7 +141,7 @@ impl Rosier {
         let Some(reel) = Reel::new(scenes) else { return };
         let versions = videos.iter().map(|&i| &self.lib.entries()[i]).map(|e| (e.id, e.version())).collect();
         self.scenes.opening = Some(Playing::new(reel, versions));
-        let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
+        let ix = self.viewer.pane_to_fill();
         self.play_several(ix, videos, cx);
         self.scenes.opening = None;
         cx.notify();

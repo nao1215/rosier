@@ -16,7 +16,7 @@ pub(crate) use folder_colors::Colors;
 pub(crate) use tags::TagsOf;
 #[cfg(test)]
 pub(crate) use tiles::Packing;
-pub(crate) use ui::{Filter, tile_badge};
+pub(crate) use ui::tile_badge;
 
 use std::sync::Arc;
 use std::time::Instant;

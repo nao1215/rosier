@@ -5,13 +5,13 @@ use crate::entries::nr;
 
 /// The size of the sharp picture drawn in pane 0, if there is one.
 fn drawn(r: &Rosier) -> Option<(i32, i32)> {
-    let frame = r.viewer.panes[0].frame.as_ref()?;
+    let frame = r.viewer.panes()[0].frame.as_ref()?;
     let image = r.crisp(0, frame);
     (image.id != frame.id).then(|| (i32::from(image.size(0).width), i32::from(image.size(0).height)))
 }
 
 fn long_side(r: &Rosier) -> i32 {
-    let (w, h) = r.viewer.panes[0].px_size;
+    let (w, h) = r.viewer.panes()[0].px_size;
     w.max(h) as i32
 }
 
@@ -38,18 +38,18 @@ fn a_small_photo_is_sharp_only_while_it_is_set(cx: &mut TestAppContext) {
     h.keys("0 0");
     // One so small that it was given room for its edges is read again.
     h.keys("right");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (300, 200)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (300, 200)).then_some(())).is_some());
     assert!(h.wait_for(drawn).is_some());
     // One larger than the pane has nothing to gain.
     h.keys("right");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].full == (4000, 2500)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (4000, 2500)).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(drawn), None);
     h.keys("left");
     assert!(h.wait_for(drawn).is_some());
     h.update(|r, cx| r.toggle_sharp(false, cx));
     h.settle();
-    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes[0].crisps.len())), (None, 0), "as before, and let go");
+    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes()[0].crisps.len())), (None, 0), "as before, and let go");
 }
 
 #[gpui::test]
@@ -69,7 +69,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
     let sharp = |r: &Rosier| {
-        let strip = &r.viewer.panes[0].column.pages;
+        let strip = &r.viewer.panes()[0].column.pages;
         (strip.len() > 1 && strip.iter().all(|s| r.crisp(0, &s.image).id != s.image.id)).then_some(())
     };
     assert!(h.wait_for(sharp).is_some(), "in the column those further down too");
@@ -89,12 +89,12 @@ fn a_picture_left_is_not_made_sharp(cx: &mut TestAppContext) {
         r.toggle_sharp(false, cx);
     });
     h.settle();
-    assert!(h.read(|r| r.viewer.crisping.is_some()));
+    assert!(h.read(|r| r.viewer.crisping().is_some()));
     h.update(|r, cx| r.toggle_sharp(false, cx));
     h.settle();
     open.try_send(()).unwrap();
-    assert!(h.wait_for(|r| r.viewer.crisping.is_none().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.panes[0].crisps.len()), 0);
+    assert!(h.wait_for(|r| r.viewer.crisping().is_none().then_some(())).is_some());
+    assert_eq!(h.read(|r| r.viewer.panes()[0].crisps.len()), 0);
 }
 
 /// In a column the pages are as sharp as they are wide now, those so small that
@@ -113,7 +113,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
         r.toggle_sharp(true, cx);
     });
     let width = |r: &Rosier| {
-        let page = r.viewer.panes[0].column.pages.first()?;
+        let page = r.viewer.panes()[0].column.pages.first()?;
         let sharp = r.crisp(0, &page.image);
         (sharp.id != page.image.id).then(|| i32::from(sharp.size(0).width))
     };
@@ -140,7 +140,7 @@ fn a_page_turned_to_keeps_what_is_being_made(cx: &mut TestAppContext) {
     h.update(|r, _| r.test_gates.insert("crisp", gate));
     h.keys("right");
     // The one after it is being made, and held.
-    assert!(h.wait_for(|r| (r.viewer.crisping.is_some() && drawn(r).is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.crisping().is_some() && drawn(r).is_some()).then_some(())).is_some());
     h.keys("right");
     h.settle();
     assert_eq!(h.read(drawn), None, "not done yet");
@@ -164,7 +164,7 @@ fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
         r.toggle_sharp(false, cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes[0].crisps.len())), (None, 0));
+    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes()[0].crisps.len())), (None, 0));
 }
 
 /// Sharp pictures for every pane would take too much memory, so the one the keys
@@ -188,7 +188,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
     });
     for ix in [0, 1, 0] {
         h.update(|r, cx| {
-            for p in &mut r.viewer.panes {
+            for p in r.viewer.panes_mut() {
                 let long = p.rect.2.max(p.rect.3);
                 p.px_size = ((p.rect.2 / long * 6400.0) as u32, (p.rect.3 / long * 6400.0) as u32);
             }
@@ -197,7 +197,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
         });
         h.settle();
         let pixels = h.read(|r| {
-            let sharp = r.viewer.panes.iter().flat_map(|p| &p.crisps).filter_map(|c| c.image.as_ref());
+            let sharp = r.viewer.panes().iter().flat_map(|p| &p.crisps).filter_map(|c| c.image.as_ref());
             sharp.map(|i| i64::from(i32::from(i.size(0).width)) * i64::from(i32::from(i.size(0).height))).sum::<i64>()
         });
         assert!((20_000_000..=64_000_000).contains(&pixels), "{pixels}");
@@ -217,13 +217,13 @@ fn at_its_own_size_a_picture_is_itself(cx: &mut TestAppContext) {
     assert!(h.wait_for(drawn).is_some());
     let fit = |h: &mut Harness, fit| {
         h.update(|r, cx| {
-            r.viewer.panes[0].fit = fit;
+            r.viewer.panes_mut()[0].fit = fit;
             cx.notify();
         });
     };
     fit(&mut h, crate::pane::Fit::Actual);
     h.settle();
-    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes[0].crisps.len())), (None, 0));
+    assert_eq!(h.read(|r| (drawn(r), r.viewer.panes()[0].crisps.len())), (None, 0));
     fit(&mut h, crate::pane::Fit::Contain);
     assert!(h.wait_for(drawn).is_some());
 }
@@ -241,7 +241,7 @@ fn a_very_small_picture_is_made_sharp_ahead(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.toggle_sharp(false, cx));
     let ahead = |r: &Rosier| {
-        let p = &r.viewer.panes[0];
+        let p = &r.viewer.panes()[0];
         p.ready.iter().any(|r| r.entry == Some(nr(1)) && p.crisps.iter().any(|c| c.of == r.image.id)).then_some(())
     };
     assert!(h.wait_for(ahead).is_some());

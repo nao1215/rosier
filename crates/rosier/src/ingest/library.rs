@@ -6,7 +6,7 @@ use gpui::Context;
 
 use crate::app::{Rosier, Screen};
 use crate::jobs;
-use crate::library::{Fresh, Index, Looked, Scope, Snapshot, Subfolders};
+use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
 use crate::{db, i18n, watch};
 use rosier_media::media::Kind;
 
@@ -172,6 +172,38 @@ pub(crate) fn shown_sources(conn: &rusqlite::Connection, elsewhere: &[PathBuf]) 
 /// What was marked of a file by its path, as its stars, whether it is a favorite and its tags.
 type MarksOf = (PathBuf, u8, bool, Vec<String>);
 
+impl crate::ingest::Ingest {
+    /// Watches the source folders, rescanning when files appear, change or
+    /// go away (pictures from an image generator show up as they are saved).
+    fn watch_sources(&mut self, lib: &Library, cx: &mut Context<Rosier>) {
+        let dirs: Vec<PathBuf> = lib.sources().iter().map(|s| s.path.clone()).collect();
+        if self.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
+            return;
+        }
+        self.watch_again(lib, cx);
+    }
+
+    /// Starts watching the sources afresh. Folders the last watch found
+    /// left as empty mount points stay away while they still are.
+    pub(crate) fn watch_again(&mut self, lib: &Library, cx: &mut Context<Rosier>) {
+        let dirs: Vec<PathBuf> = lib.sources().iter().map(|s| s.path.clone()).collect();
+        let away = self.watch.take().map_or_default(|w| w.away().dirs());
+        if dirs.is_empty() {
+            return;
+        }
+        let (watch, changed, attributes) = watch::Watch::start(dirs, away);
+        self.watch = Some(watch);
+        jobs::listen(cx, changed, |this: &mut crate::app::Rosier, (), cx| {
+            this.rescan(cx);
+            true
+        });
+        jobs::listen(cx, attributes, move |this, changed, cx| {
+            this.attributes_changed(changed, cx);
+            true
+        });
+    }
+}
+
 impl Rosier {
     /// Moves the grid from a folder renamed or deleted outside to the nearest
     /// one above it that is still there. It stayed on "Nothing here matches"
@@ -248,7 +280,7 @@ impl Rosier {
         let into: Vec<usize> = self.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
             .viewer
-            .panes
+            .panes()
             .iter()
             .enumerate()
             .filter(|(ix, _)| !into.contains(ix))
@@ -256,12 +288,11 @@ impl Rosier {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
             })
-            .chain(self.viewer.set_aside.values().filter_map(|a| a.folder().map(PathBuf::from)))
+            .chain(self.viewer.folders_set_aside())
             .collect();
         // A list of files given at once has files of other folders too.
-        let of_lists =
-            self.viewer.panes.iter().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix)).map(|(_, p)| p);
-        let of_lists = of_lists.chain(self.viewer.set_aside.values().map(|a| &a.pane).filter(|p| p.listed));
+        let of_lists = self.viewer.all_panes().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix));
+        let of_lists = of_lists.map(|(_, p)| p);
         let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| self.lib.entries().get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
         shown.extend(looked_at.filter_map(|e| e.path.parent()).map(PathBuf::from));
@@ -283,10 +314,7 @@ impl Rosier {
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if self.ingest.opening.iter().any(|o| o.looking.is_none())
-            && self.viewer.set_aside.is_empty()
-            && self.viewer.panes.iter().all(|p| p.source.is_none())
-        {
+        if self.ingest.opening.iter().any(|o| o.looking.is_none()) && self.viewer.is_bare() {
             self.replace_library(Fresh::Early { sources, index, favorites: favs, excluded }, cx);
         }
     }
@@ -381,7 +409,7 @@ impl Rosier {
                     _ => {}
                 }
                 self.restore_panes(cx);
-                self.watch_sources(cx);
+                self.ingest.watch_sources(&self.lib, cx);
                 self.rescan(cx);
             }
             Err(e) => {
@@ -390,35 +418,5 @@ impl Rosier {
                 cx.notify();
             }
         }
-    }
-
-    /// Watches the source folders, rescanning when files appear, change or
-    /// go away (pictures from an image generator show up as they are saved).
-    fn watch_sources(&mut self, cx: &mut Context<Self>) {
-        let dirs: Vec<PathBuf> = self.lib.sources().iter().map(|s| s.path.clone()).collect();
-        if self.ingest.watch.as_ref().is_some_and(|w| w.dirs() == dirs.as_slice()) {
-            return;
-        }
-        self.watch_again(cx);
-    }
-
-    /// Starts watching the sources afresh. Folders the last watch found
-    /// left as empty mount points stay away while they still are.
-    pub(crate) fn watch_again(&mut self, cx: &mut Context<Self>) {
-        let dirs: Vec<PathBuf> = self.lib.sources().iter().map(|s| s.path.clone()).collect();
-        let away = self.ingest.watch.take().map_or_default(|w| w.away().dirs());
-        if dirs.is_empty() {
-            return;
-        }
-        let (watch, changed, attributes) = watch::Watch::start(dirs, away);
-        self.ingest.watch = Some(watch);
-        jobs::listen(cx, changed, |this: &mut Self, (), cx| {
-            this.rescan(cx);
-            true
-        });
-        jobs::listen(cx, attributes, move |this, changed, cx| {
-            this.attributes_changed(changed, cx);
-            true
-        });
     }
 }

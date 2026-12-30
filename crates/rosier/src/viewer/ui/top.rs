@@ -271,9 +271,14 @@ impl Rosier {
                 .border_t_1()
                 .border_color(theme::line())
                 .child(
-                    crate::ui_menus::drawn_menu_row("sync-settings-row".into(), Icon::Link, "layout.syncsettings", on)
-                        .child(crate::ui::keycap("E"))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_settings(cx))),
+                    crate::viewer::ui::menus::drawn_menu_row(
+                        "sync-settings-row".into(),
+                        Icon::Link,
+                        "layout.syncsettings",
+                        on,
+                    )
+                    .child(crate::ui::keycap("E"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_settings(cx))),
                 )
                 .into_any_element()
         });

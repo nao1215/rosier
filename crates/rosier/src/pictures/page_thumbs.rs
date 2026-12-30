@@ -129,52 +129,6 @@ impl crate::pictures::Pictures {
     }
 }
 
-impl Rosier {
-    /// Makes the pictures the filmstrip lacks, off the UI thread. It shows the
-    /// pages `names` of `book`, the nearest to the pointer first, up to `long`
-    /// pixels long.
-    pub(crate) fn want_page_thumbs(&mut self, book: &Entry, names: &[&str], long: u32, cx: &mut Context<Self>) {
-        let same = |(e, side): &(Entry, u32)| {
-            *side == long
-                && (&e.path, e.size, e.mtime, e.mtime_ns) == (&book.path, book.size, book.mtime, book.mtime_ns)
-        };
-        if !self.pictures.page_thumbs.of.as_ref().is_some_and(same) {
-            self.pictures.forget_page_thumbs(cx);
-            self.pictures.page_thumbs.of = Some((book.clone(), long));
-        }
-        let t = &mut self.pictures.page_thumbs;
-        let pages: Vec<Page> = names.iter().map(|name| page_of(book, name)).collect();
-        t.wanted = pages.iter().filter(|p| !t.images.contains_key(p) && !t.making.contains(p)).cloned().collect();
-        t.shown = pages.into_iter().collect();
-        for _ in t.workers..WORKERS.min(t.workers + t.wanted.len()) {
-            self.pictures.page_thumbs.workers += 1;
-            jobs::steps(cx, async move |this, cx| {
-                loop {
-                    let next = this.update(cx, |this, cx| {
-                        let next = this.pictures.page_thumbs.next();
-                        if next.is_none() {
-                            this.pictures.page_thumbs.workers -= 1;
-                            cx.notify();
-                        }
-                        next.map(|next| (this.pictures.page_thumbs.epoch, next))
-                    });
-                    let Ok(Some((epoch, (book, long, page)))) = next else { return };
-                    let name = page.0.clone();
-                    let made = cx.background_executor().spawn(async move { make(&book, &name, long) }).await;
-                    let _ = this.update(cx, |this, cx| {
-                        if !this.pictures.page_thumbs.arrived(epoch, &page) {
-                            return;
-                        }
-                        let gone = this.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
-                        drop_images(gone, cx);
-                        cx.notify();
-                    });
-                }
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +202,52 @@ mod tests {
             let from = std::time::Instant::now();
             let made = names[90..107].iter().filter(|n| make(&book, n, long).is_some()).count();
             println!("{made} of 17 pages, {long} px: {:?}", from.elapsed());
+        }
+    }
+}
+
+impl crate::pictures::Pictures {
+    /// Makes the pictures the filmstrip lacks, off the UI thread. It shows the
+    /// pages `names` of `book`, the nearest to the pointer first, up to `long`
+    /// pixels long.
+    pub(crate) fn want_page_thumbs(&mut self, book: &Entry, names: &[&str], long: u32, cx: &mut Context<Rosier>) {
+        let same = |(e, side): &(Entry, u32)| {
+            *side == long
+                && (&e.path, e.size, e.mtime, e.mtime_ns) == (&book.path, book.size, book.mtime, book.mtime_ns)
+        };
+        if !self.page_thumbs.of.as_ref().is_some_and(same) {
+            self.forget_page_thumbs(cx);
+            self.page_thumbs.of = Some((book.clone(), long));
+        }
+        let t = &mut self.page_thumbs;
+        let pages: Vec<Page> = names.iter().map(|name| page_of(book, name)).collect();
+        t.wanted = pages.iter().filter(|p| !t.images.contains_key(p) && !t.making.contains(p)).cloned().collect();
+        t.shown = pages.into_iter().collect();
+        for _ in t.workers..WORKERS.min(t.workers + t.wanted.len()) {
+            self.page_thumbs.workers += 1;
+            jobs::steps(cx, async move |this, cx| {
+                loop {
+                    let next = this.update(cx, |this, cx| {
+                        let next = this.pictures.page_thumbs.next();
+                        if next.is_none() {
+                            this.pictures.page_thumbs.workers -= 1;
+                            cx.notify();
+                        }
+                        next.map(|next| (this.pictures.page_thumbs.epoch, next))
+                    });
+                    let Ok(Some((epoch, (book, long, page)))) = next else { return };
+                    let name = page.0.clone();
+                    let made = cx.background_executor().spawn(async move { make(&book, &name, long) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if !this.pictures.page_thumbs.arrived(epoch, &page) {
+                            return;
+                        }
+                        let gone = this.pictures.page_thumbs.keep(page, made.and_then(to_render_image));
+                        drop_images(gone, cx);
+                        cx.notify();
+                    });
+                }
+            });
         }
     }
 }

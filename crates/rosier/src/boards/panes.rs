@@ -5,7 +5,7 @@ use crate::entries::EntryIx;
 
 /// The panes as they were before pictures of the board took them.
 pub(crate) struct Before {
-    lent: crate::app::Lent,
+    lent: crate::viewer::Lent,
     in_player: bool,
     /// The pane that the next pick in the library was for.
     picking: (Option<usize>, bool),
@@ -66,14 +66,14 @@ impl Rosier {
         } else {
             self.save_session();
             let (in_player, picking) =
-                (self.screen == Screen::Split, (self.viewer.picking_for, self.viewer.pick_asked));
+                (self.screen == Screen::Split, (self.viewer.picking_for(), self.viewer.pick_asked()));
             let lent = self.lend_panes(cx);
             Before { lent, in_player, picking, private: self.saver.private(), shown: sources.len() }
         };
-        self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.split_side);
+        self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.look().side_by_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
-        for (ix, p) in self.viewer.panes.iter_mut().enumerate() {
-            before.lent.sound(ix, p);
+        for ix in 0..self.viewer.split() {
+            self.viewer.pane_mut(ix).into_iter().for_each(|p| before.lent.sound(ix, p));
         }
         for (ix, Source { path, page }) in sources.into_iter().enumerate() {
             self.viewer.compare(Some(Compared { path: path.clone(), page, alone: true }));
@@ -96,7 +96,7 @@ impl Rosier {
             self.viewer.pick_for(before.picking.0, before.picking.1);
         }
         // Picture in picture shows them over the library too.
-        if before.in_player || self.viewer.pip.is_some() {
+        if before.in_player || self.viewer.has_pip() {
             self.load_waiting_panes(cx);
             self.resume_videos();
         }

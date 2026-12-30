@@ -104,7 +104,7 @@ impl Rosier {
         until: impl Future<Output = T> + 'static,
         then: impl FnOnce(&mut Self, usize, T, &mut Context<Self>) + 'static,
     ) {
-        let generation = self.viewer.panes[ix].generation;
+        let generation = self.viewer.panes()[ix].generation;
         wait(cx, until, move |this, came, cx| {
             if let Some(ix) = this.viewer.pane_of(generation) {
                 then(this, ix, came, cx);
@@ -124,7 +124,7 @@ impl Rosier {
     ) {
         self.wait_for_pane(ix, cx, until, move |this, ix, came, cx| {
             // A rescan may have moved the file in the list.
-            let Some(at) = this.viewer.panes[ix].current() else { return };
+            let Some(at) = this.viewer.panes()[ix].current() else { return };
             let Some(now) = this.lib.entries().get(at).filter(|now| now.path == file.path || now.id == file.id) else {
                 return;
             };
@@ -141,7 +141,7 @@ impl Rosier {
         from: Receiver<T>,
         mut take: impl FnMut(&mut Self, usize, T, &mut Context<Self>) -> bool + 'static,
     ) {
-        let generation = self.viewer.panes[ix].generation;
+        let generation = self.viewer.panes()[ix].generation;
         listen(cx, from, move |this, message, cx| {
             this.viewer.pane_of(generation).is_some_and(|ix| take(this, ix, message, cx))
         });

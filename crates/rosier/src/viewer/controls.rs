@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::{Rosier, controls_idle};
+use crate::app::{Rosier, controls_idle};
 use crate::i18n;
 use crate::jobs;
 use crate::render_images::{drop_images, to_render_image};
@@ -158,7 +158,7 @@ impl Default for Controls {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Picks an audio or subtitle track in pane `ix` (None: subtitles off).
     pub(crate) fn set_track(
         &mut self,
@@ -191,6 +191,54 @@ impl crate::app::Viewer {
     }
 }
 
+impl crate::viewer::Viewer {
+    /// Goes to the next subtitle (then none) or audio track of the video in
+    /// pane `ix` (C or A), and says its name over the pane.
+    pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Rosier>) {
+        use rosier_media::mpv::TrackKind;
+        let Some(p) = self.panes.get(ix) else { return };
+        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
+        if kind == TrackKind::Sub {
+            ids.push(None);
+        }
+        if ids.len() < 2 {
+            return;
+        }
+        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
+        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
+        let next = ids[(at + 1) % ids.len()];
+        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
+            Some(tr) => crate::viewer::ui::menus::track_label(tr),
+            None => i18n::t("tracks.off").to_string(),
+        };
+        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
+        self.set_track(ix, kind, next, cx);
+        self.note_key(ix, format!("{what}: {name}"), cx);
+    }
+
+    /// Keeps stepping the slideshow interval of pane `ix` while its - or + is
+    /// held, from a moment after the press until let go.
+    pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Rosier>) {
+        // This press only: one let go and pressed again quickly is another.
+        let press = (ix, dir, Instant::now());
+        self.controls.interval = Some(press);
+        self.controls.interval_repeated = false;
+        jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut crate::app::Rosier, cx| {
+            // Its button is gone with the viewer, and hears no button let go.
+            this.viewer.controls.interval.take_if(|_| this.screen != crate::app::Screen::Split);
+            if this.viewer.controls.interval != Some(press) {
+                return None;
+            }
+            if let Some(p) = this.viewer.panes.get_mut(ix) {
+                p.step_interval(dir);
+            }
+            this.viewer.controls.interval_repeated = true;
+            cx.notify();
+            Some(std::time::Duration::from_millis(110))
+        });
+    }
+}
+
 impl Rosier {
     /// Takes note that the pointer is at `f` (0 to 1) over pane `ix`'s seek
     /// bar, or left it (None).
@@ -203,7 +251,7 @@ impl Rosier {
         cx.notify();
         let (Some(f), Some(i)) = (f, p.current()) else { return };
         // The frame would be of the file written over the video that plays.
-        if !super::marks::plays_listed(&self.lib, p, i) {
+        if !crate::app::marks::plays_listed(&self.lib, p, i) {
             return;
         }
         let dur = p.bar_time().1;
@@ -246,30 +294,6 @@ impl Rosier {
         );
     }
 
-    /// Goes to the next subtitle (then none) or audio track of the video in
-    /// pane `ix` (C or A), and says its name over the pane.
-    pub(crate) fn cycle_track(&mut self, ix: usize, kind: rosier_media::mpv::TrackKind, cx: &mut Context<Self>) {
-        use rosier_media::mpv::TrackKind;
-        let Some(p) = self.viewer.panes.get(ix) else { return };
-        let mut ids: Vec<Option<i64>> = p.tracks.iter().filter(|t| t.kind == kind).map(|t| Some(t.id)).collect();
-        if kind == TrackKind::Sub {
-            ids.push(None);
-        }
-        if ids.len() < 2 {
-            return;
-        }
-        let now = p.tracks.iter().find(|t| t.kind == kind && t.selected).map(|t| t.id);
-        let at = ids.iter().position(|&id| id == now).unwrap_or(ids.len() - 1);
-        let next = ids[(at + 1) % ids.len()];
-        let name = match next.and_then(|id| p.tracks.iter().find(|t| t.kind == kind && t.id == id)) {
-            Some(tr) => crate::ui_menus::track_label(tr),
-            None => i18n::t("tracks.off").to_string(),
-        };
-        let what = i18n::t(if kind == TrackKind::Audio { "tracks.audio" } else { "tracks.subs" });
-        self.viewer.set_track(ix, kind, next, cx);
-        self.note_key(ix, format!("{what}: {name}"), cx);
-    }
-
     /// Whether pane `ix` shows its controls.
     ///
     /// They show while the pointer is over the pane and has moved recently,
@@ -295,28 +319,6 @@ impl Rosier {
             || self.viewer.controls.pane == Some(ix)
                 && (self.viewer.controls.moved_at.elapsed() < controls_idle()
                     || self.viewer.panes.get(ix).is_some_and(|p| p.drag.is_some()))
-    }
-
-    /// Keeps stepping the slideshow interval of pane `ix` while its - or + is
-    /// held, from a moment after the press until let go.
-    pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Self>) {
-        // This press only: one let go and pressed again quickly is another.
-        let press = (ix, dir, Instant::now());
-        self.viewer.controls.interval = Some(press);
-        self.viewer.controls.interval_repeated = false;
-        jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut Self, cx| {
-            // Its button is gone with the viewer, and hears no button let go.
-            this.viewer.controls.interval.take_if(|_| this.screen != super::Screen::Split);
-            if this.viewer.controls.interval != Some(press) {
-                return None;
-            }
-            if let Some(p) = this.viewer.panes.get_mut(ix) {
-                p.step_interval(dir);
-            }
-            this.viewer.controls.interval_repeated = true;
-            cx.notify();
-            Some(std::time::Duration::from_millis(110))
-        });
     }
 
     /// Whether the player bar of pane `ix` shows. With several panes there
@@ -366,7 +368,7 @@ impl Rosier {
     }
 }
 
-impl crate::app::Viewer {
+impl crate::viewer::Viewer {
     /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
     pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
         self.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));

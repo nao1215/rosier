@@ -186,6 +186,57 @@ impl crate::browser::Browser {
     }
 }
 
+impl crate::browser::Browser {
+    /// Lists the folders in the sidebar folder `dir` under it, or stops
+    /// listing them. Closed, it takes the keys' cursor from a row inside
+    /// it, which is no longer listed.
+    fn set_folder_open(&mut self, lib: &Library, dir: &Path, open: bool) {
+        let source = lib.is_source(dir);
+        self.sidebar.set_open(dir, source, open);
+        if !open
+            && let Some(Scope::Folder(at)) = &self.sidebar.cursor
+            && at != dir
+            && at.starts_with(dir)
+        {
+            self.sidebar.put_cursor(Scope::Folder(dir.to_path_buf()));
+        }
+    }
+
+    /// Opens or closes a sidebar folder with its arrow.
+    pub(crate) fn toggle_open_folder(&mut self, lib: &Library, dir: &Path) {
+        self.set_folder_open(lib, dir, !self.folder_open(lib, dir));
+    }
+}
+
+impl crate::browser::Browser {
+    /// Where the cursor is among `rows`.
+    ///
+    /// A folder sharing its subfolder's row is on that row. For a folder no
+    /// longer listed (one above it was closed) it is the nearest folder above
+    /// it that is.
+    fn side_cursor_at(&self, lib: &Library, rows: &[SideRow]) -> usize {
+        let Some(cursor) = &self.sidebar.cursor else { return 0 };
+        if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
+            return k;
+        }
+        let Scope::Folder(p) = cursor else { return 0 };
+        // A folder that is neither a library folder nor in the tree shares
+        // the first row inside it.
+        let shared = rows.iter().position(|r| matches!(&r.scope, Scope::Folder(d) if d.starts_with(p) && d != p));
+        if let Some(k) = shared
+            && !lib.is_source(p)
+            && !lib.side_folders().iter().flatten().any(|f| f.path == *p)
+        {
+            return k;
+        }
+        rows.iter()
+            .enumerate()
+            .filter(|(_, r)| matches!(&r.scope, Scope::Folder(d) if p.starts_with(d)))
+            .max_by_key(|(_, r)| r.depth)
+            .map_or(0, |(k, _)| k)
+    }
+}
+
 impl Rosier {
     /// The lists at the top of the sidebar, with the id, icon, label and count
     /// of each.
@@ -207,7 +258,7 @@ impl Rosier {
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
             (Scope::Favorites, "side-fav", Icon::Heart, "side.favorites", n.favorites, true),
             (Scope::Rated, "side-rated", Icon::Star, "side.rated", n.rated, true),
-            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.scene_count(), false),
+            (Scope::Scenes, "side-scenes", Icon::Scenes, "side.scenes", self.scenes.scene_count(), false),
             (Scope::Unfinished, "side-unfinished", Icon::CircleDashed, "side.unfinished", n.unfinished, false),
             (Scope::Continue, "side-continue", Icon::Play, "side.continue", n.continued, false),
         ];
@@ -252,26 +303,6 @@ impl Rosier {
         self.lib.side_folders().get(si).is_some_and(|folders| !folders.is_empty())
     }
 
-    /// Lists the folders in the sidebar folder `dir` under it, or stops
-    /// listing them. Closed, it takes the keys' cursor from a row inside
-    /// it, which is no longer listed.
-    fn set_folder_open(&mut self, dir: &Path, open: bool) {
-        let source = self.lib.is_source(dir);
-        self.browser.sidebar.set_open(dir, source, open);
-        if !open
-            && let Some(Scope::Folder(at)) = &self.browser.sidebar.cursor
-            && at != dir
-            && at.starts_with(dir)
-        {
-            self.browser.sidebar.put_cursor(Scope::Folder(dir.to_path_buf()));
-        }
-    }
-
-    /// Opens or closes a sidebar folder with its arrow.
-    pub(crate) fn toggle_open_folder(&mut self, dir: &Path) {
-        self.set_folder_open(dir, !self.browser.folder_open(&self.lib, dir));
-    }
-
     /// Tab in the library gives the keys to the sidebar, starting on the
     /// list or folder shown, or back to the tiles.
     pub(crate) fn toggle_side_focus(&mut self) {
@@ -291,7 +322,7 @@ impl Rosier {
         if self.browser.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {
-                let at = self.side_cursor_at(&rows);
+                let at = self.browser.side_cursor_at(&self.lib, &rows);
                 self.browser.sidebar.put_cursor(rows[at].scope.clone());
             }
         }
@@ -304,7 +335,7 @@ impl Rosier {
         if rows.is_empty() {
             return false;
         }
-        let at = self.side_cursor_at(&rows);
+        let at = self.browser.side_cursor_at(&self.lib, &rows);
         let row = &rows[at];
         let to = match key {
             "up" => at.saturating_sub(1),
@@ -313,7 +344,7 @@ impl Rosier {
             "end" => rows.len() - 1,
             "right" if row.has_subfolders && !row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.set_folder_open(&p.clone(), true);
+                    self.browser.set_folder_open(&self.lib, &p.clone(), true);
                 }
                 at
             }
@@ -321,7 +352,7 @@ impl Rosier {
             "right" => at,
             "left" if row.has_subfolders && row.open => {
                 if let Scope::Folder(p) = &row.scope {
-                    self.set_folder_open(&p.clone(), false);
+                    self.browser.set_folder_open(&self.lib, &p.clone(), false);
                 }
                 at
             }
@@ -344,32 +375,5 @@ impl Rosier {
         };
         self.browser.sidebar.move_cursor(Some(rows[to].scope.clone()));
         true
-    }
-
-    /// Where the cursor is among `rows`.
-    ///
-    /// A folder sharing its subfolder's row is on that row. For a folder no
-    /// longer listed (one above it was closed) it is the nearest folder above
-    /// it that is.
-    fn side_cursor_at(&self, rows: &[SideRow]) -> usize {
-        let Some(cursor) = &self.browser.sidebar.cursor else { return 0 };
-        if let Some(k) = rows.iter().position(|r| r.scope == *cursor) {
-            return k;
-        }
-        let Scope::Folder(p) = cursor else { return 0 };
-        // A folder that is neither a library folder nor in the tree shares
-        // the first row inside it.
-        let shared = rows.iter().position(|r| matches!(&r.scope, Scope::Folder(d) if d.starts_with(p) && d != p));
-        if let Some(k) = shared
-            && !self.lib.is_source(p)
-            && !self.lib.side_folders().iter().flatten().any(|f| f.path == *p)
-        {
-            return k;
-        }
-        rows.iter()
-            .enumerate()
-            .filter(|(_, r)| matches!(&r.scope, Scope::Folder(d) if p.starts_with(d)))
-            .max_by_key(|(_, r)| r.depth)
-            .map_or(0, |(k, _)| k)
     }
 }

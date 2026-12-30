@@ -15,7 +15,7 @@ pub(crate) enum Bar {
     Settings,
 }
 
-impl Rosier {
+impl crate::shell::Shell {
     /// A scrollbar as tall as where it is put. `measure` gives the heights of
     /// what is seen and of the whole, and how far down it is. It is asked once
     /// both are laid out. `scroll_to` goes to another place.
@@ -23,10 +23,10 @@ impl Rosier {
         &self,
         bar: Bar,
         measure: impl Fn() -> (f32, f32, f32) + 'static,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Rosier>,
         scroll_to: impl Fn(f32) + Clone + 'static,
     ) -> Div {
-        let dragging = self.shell.held_bar(bar).is_some();
+        let dragging = self.held_bar(bar).is_some();
         let view = cx.entity().downgrade();
         let name = match bar {
             Bar::Library => "library-scrollbar",
@@ -115,7 +115,7 @@ impl Rosier {
     }
 
     /// The scrollbar beside a list in the settings.
-    pub(crate) fn list_scrollbar(&self, list: &gpui::ListState, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn list_scrollbar(&self, list: &gpui::ListState, cx: &mut Context<Rosier>) -> Div {
         let (list, to) = (list.clone(), list.clone());
         let measure = move || {
             let seen = f32::from(list.viewport_bounds().size.height);

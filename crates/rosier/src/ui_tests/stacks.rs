@@ -41,11 +41,11 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     let tiles = ["DSC_1.jpg", "DSC_2.jpg", "DSC_5.jpg", "DSC_6.jpg"];
     assert_eq!(names(&mut h, |r| r.browser.shown().to_vec()), tiles);
     h.keys("home right enter");
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), BURST.map(|f| f.0));
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_2.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].items.clone()), BURST.map(|f| f.0));
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].current().into_iter().collect()), ["DSC_2.jpg"]);
     // Left on its last photo, the library has its tile selected.
     h.keys("right right");
-    assert_eq!(names(&mut h, |r| r.viewer.panes[0].current().into_iter().collect()), ["DSC_4.jpg"]);
+    assert_eq!(names(&mut h, |r| r.viewer.panes()[0].current().into_iter().collect()), ["DSC_4.jpg"]);
     h.keys("escape");
     assert_eq!(h.selected_name(), "DSC_2.jpg");
     // The eye on the tile hides them all, and shows them all again.

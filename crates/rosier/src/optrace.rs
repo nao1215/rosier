@@ -198,8 +198,11 @@ pub fn reset(p: &mut Pane) {
     p.trace = PaneTrace::default();
 }
 pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
-    let book = r.book_view(ix).map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.crops(ix)));
-    let p = &mut r.viewer.panes[ix];
+    let book = r
+        .viewer
+        .book_view(&r.lib, ix)
+        .map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.viewer.crops(&r.lib, ix)));
+    let p = r.viewer.pane_mut(ix).unwrap();
     p.trace.generation = Some(p.generation);
     p.trace.book = book;
     p.trace.complete = ready.complete;
@@ -276,9 +279,8 @@ fn settled(r: &Rosier) -> bool {
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.viewer.loupe_busy()
-        || r.viewer.panes.iter().any(|p| p.around.busy || p.around.again)
-        || r.viewer.strip.edge.0 != 0
-        || r.viewer.recent.as_ref().is_some_and(|row| row.sliding())
+        || r.viewer.panes().iter().any(|p| p.around.busy || p.around.again)
+        || r.viewer.slides()
     {
         return false;
     }
@@ -289,7 +291,7 @@ fn settled(r: &Rosier) -> bool {
     {
         return false;
     }
-    r.viewer.panes.iter().enumerate().all(|(ix, p)| {
+    r.viewer.panes().iter().enumerate().all(|(ix, p)| {
         if p.trace.sharpening != 0
             || p.sharp.busy
             || p.sharp.again
@@ -319,9 +321,13 @@ fn settled(r: &Rosier) -> bool {
                         >= (w.max(*h) * scale).ceil().min(source.full.0.max(source.full.1) as f32) as u32
                 });
         }
-        if let Some((pages, rtl)) = r.book_view(ix) {
-            let key =
-                crate::viewer::pages::book_key(&pages, rtl, crate::viewer::page_long(p, pages.len()), r.crops(ix));
+        if let Some((pages, rtl)) = r.viewer.book_view(&r.lib, ix) {
+            let key = crate::viewer::pages::book_key(
+                &pages,
+                rtl,
+                crate::viewer::page_long(p, pages.len()),
+                r.viewer.crops(&r.lib, ix),
+            );
             return spread_ready(p, &key);
         }
         match r.lib.entries()[i].kind {

@@ -18,6 +18,29 @@ const GAP: f32 = 12.0;
 const AROUND: f32 = 14.0;
 const LARGER: f32 = 1.5;
 
+impl crate::boards::Boards {
+    fn new_board_tile(&self, w: f32, cx: &Context<Rosier>) -> Div {
+        let tile = identified("board-tile-new")
+            .size_full()
+            .min_h(px((w - 14.0) * HIGH + 42.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .rounded(px(theme::R_PANEL))
+            .border_1()
+            .border_color(if self.at == Some(At::New) { theme::accent() } else { theme::line() })
+            .text_sm()
+            .text_color(theme::text_dim())
+            .hover(|s| s.bg(theme::raised_hover()))
+            .child(icon(Icon::Plus, 20.0, theme::text_dim()))
+            .child(t("board.new"))
+            .on_click(cx.listener(|this, _, _, cx| this.new_listed(cx)));
+        div().w(px(w)).child(tile)
+    }
+}
+
 impl Rosier {
     pub(crate) fn render_board_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.look_after_faces(cx);
@@ -33,7 +56,7 @@ impl Rosier {
             self.boards.scroll.scroll_to_item(at / cols);
         }
         let mut tiles: Vec<Div> = all.iter().map(|b| self.listed_tile(b.id, &b.name, w, cx)).collect();
-        tiles.push(self.new_board_tile(w, cx));
+        tiles.push(self.boards.new_board_tile(w, cx));
         let mut rows = Vec::new();
         let mut tiles = tiles.into_iter().peekable();
         while tiles.peek().is_some() {
@@ -96,27 +119,6 @@ impl Rosier {
                     .child(div().text_xs().text_color(theme::text_faint()).child(pictures.to_string())),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.open_listed(id, cx)));
-        div().w(px(w)).child(tile)
-    }
-
-    fn new_board_tile(&self, w: f32, cx: &Context<Self>) -> Div {
-        let tile = identified("board-tile-new")
-            .size_full()
-            .min_h(px((w - 14.0) * HIGH + 42.0))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .rounded(px(theme::R_PANEL))
-            .border_1()
-            .border_color(if self.boards.at == Some(At::New) { theme::accent() } else { theme::line() })
-            .text_sm()
-            .text_color(theme::text_dim())
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(icon(Icon::Plus, 20.0, theme::text_dim()))
-            .child(t("board.new"))
-            .on_click(cx.listener(|this, _, _, cx| this.new_listed(cx)));
         div().w(px(w)).child(tile)
     }
 

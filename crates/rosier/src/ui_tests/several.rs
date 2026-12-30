@@ -299,7 +299,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let left = gpui::MouseButton::Left;
     open_named(&mut h, "img_1.jpg");
-    let id = h.read(|r| r.lib.entries()[r.viewer.panes[0].current().unwrap()].id);
+    let id = h.read(|r| r.lib.entries()[r.viewer.panes()[0].current().unwrap()].id);
     h.keys("t");
     write(&mut h, "owl");
     assert_eq!(h.read(|r| (r.lib.tags().of(id), r.browser.picks().files.len())), (vec!["owl".to_string()], 0));
@@ -338,7 +338,7 @@ fn the_tags_of_a_pane_go_with_its_focus(cx: &mut TestAppContext) {
     h.update(|r, _| r.set_focus(1));
     h.settle();
     h.keys("1");
-    assert_eq!(h.read(|r| (r.browser.tagging().writing.is_none(), r.viewer.panes.len())), (true, 1));
+    assert_eq!(h.read(|r| (r.browser.tagging().writing.is_none(), r.viewer.panes().len())), (true, 1));
 }
 
 /// A slideshow waits while the tags of its picture are open, and goes on after.
@@ -349,20 +349,20 @@ fn a_slideshow_waits_for_the_tags(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("t");
     let late = std::time::Instant::now() - std::time::Duration::from_secs(60);
-    let at = h.read(|r| r.viewer.panes[0].pos);
+    let at = h.read(|r| r.viewer.panes()[0].pos);
     h.update(|r, cx| {
-        r.viewer.panes[0].slideshow = true;
-        r.viewer.panes[0].shown_at = late;
+        r.viewer.panes_mut()[0].slideshow = true;
+        r.viewer.panes_mut()[0].shown_at = late;
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.pane_tags_open(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes()[0].pos, r.browser.pane_tags_open(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| {
-        r.viewer.panes[0].shown_at = late;
+        r.viewer.panes_mut()[0].shown_at = late;
         r.tick(cx);
     });
-    assert_ne!(h.read(|r| r.viewer.panes[0].pos), at);
+    assert_ne!(h.read(|r| r.viewer.panes()[0].pos), at);
 }
 
 /// A video that ends while its tags are open goes on to the next once they close.
@@ -372,17 +372,17 @@ fn a_video_that_ends_waits_for_the_tags(cx: &mut TestAppContext) {
     open_named(&mut h, "img_1.jpg");
     assert!(h.wait_frame(0));
     h.keys("t");
-    let at = h.read(|r| r.viewer.panes[0].pos);
+    let at = h.read(|r| r.viewer.panes()[0].pos);
     h.update(|r, cx| {
-        let playing = r.viewer.panes[0].generation;
+        let playing = r.viewer.panes()[0].generation;
         r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         r.tick(cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes[0].pos, r.browser.pane_tags_open(0))), (at, true));
+    assert_eq!(h.read(|r| (r.viewer.panes()[0].pos, r.browser.pane_tags_open(0))), (at, true));
     h.keys("escape");
     h.update(|r, cx| r.tick(cx));
-    assert_ne!(h.read(|r| r.viewer.panes[0].pos), at);
+    assert_ne!(h.read(|r| r.viewer.panes()[0].pos), at);
     assert!(h.read(|r| r.browser.tagging().ended.is_none()));
 }
 
