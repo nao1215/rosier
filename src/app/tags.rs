@@ -92,10 +92,10 @@ impl Rosier {
     /// Opens the tags for the tiles chosen, or for the selected one, which is chosen by it. With
     /// no tag yet the name of the first can be written at once.
     pub(crate) fn open_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tiles_picked.is_empty() {
+        if self.picks.files.is_empty() {
             let Some(path) = self.selected.and_then(|i| self.lib.path(i)) else { return };
-            self.tiles_picked.insert(path.to_path_buf());
-            self.tiles_from = Some(path.to_path_buf());
+            self.picks.files.insert(path.to_path_buf());
+            self.picks.from = Some(path.to_path_buf());
         }
         self.open_tag_list(TagsOf::Tiles, window, cx);
     }
@@ -345,7 +345,7 @@ impl Rosier {
     /// screen can bring.
     pub(super) fn settle_tagging(&mut self) {
         let browse = self.screen == Screen::Browse && !matches!(self.scope, Scope::Boards | Scope::Scenes);
-        let chosen = browse && !self.tiles_picked.is_empty();
+        let chosen = browse && !self.picks.files.is_empty();
         if !chosen {
             self.tagging.star_over = None;
         }

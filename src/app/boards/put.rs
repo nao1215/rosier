@@ -1,6 +1,6 @@
 //! What goes on the board, from the tiles and the panes.
 
-use super::collect::{self, Incoming};
+use super::collect::Incoming;
 use super::*;
 
 /// How many files are copied at once.
@@ -78,7 +78,7 @@ impl Rosier {
                     sorted.go.into_iter().enumerate().partition(|(_, i)| !matches!(i, Incoming::There(_)));
                 crate::files::side_by_side(there, LOOKS, one);
                 if let Some(own) = known.own.as_ref().filter(|_| !copied.is_empty()) {
-                    collect::tidy_folder(own);
+                    crate::board_files::tidy_folder(own);
                 }
                 // A few at a time, as a disk reads one after another fastest.
                 crate::files::side_by_side(copied, COPIES, one);
@@ -200,7 +200,7 @@ impl Rosier {
             self.board_note("board.unreadable", cx);
         }
         let sources = tiles.into_iter().flat_map(|i| self.sources_of_tile(i)).map(Incoming::There).collect();
-        self.tiles_picked.clear();
+        self.picks.files.clear();
         self.put_there(sources, at, cx);
     }
 

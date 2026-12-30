@@ -95,14 +95,14 @@ fn a_chosen_raw_file_stays_chosen_under_its_photo(cx: &mut TestAppContext) {
         r.settings.raw_with_jpeg = false;
         r.reshow();
         let raw = r.lib.path(0).unwrap().to_path_buf();
-        r.tiles_picked = [raw].into();
+        r.picks.files = [raw].into();
         r.settings.raw_with_jpeg = true;
         r.reshow();
         cx.notify();
     });
     let shown: Vec<PathBuf> =
         h.read(|r| r.shown.iter().filter_map(|&i| r.lib.path(i)).map(Path::to_path_buf).collect());
-    let picked = h.read(|r| r.tiles_picked.clone());
+    let picked = h.read(|r| r.picks.files.clone());
     assert_eq!(picked.len(), 1);
     assert!(picked.iter().all(|p| shown.contains(p)), "{picked:?} of {shown:?}");
 }

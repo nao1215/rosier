@@ -207,49 +207,13 @@ impl Rosier {
         }
     }
 
-    /// Gives each pane its place in the window, and has those of another size now
-    /// draw for it. Returns the columns and rows.
+    /// Gives each pane its place in the window. Returns the columns and rows.
     fn lay_panes_out(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (usize, usize) {
         let (cols, rows) = pane::layout(self.split(), self.split_side);
         let (pane_w, pane_h, phys) = self.pane_size((cols, rows), window);
         for ix in 0..self.panes.len() {
-            // A column's width goes with the pane, and where it is scrolled to with that.
-            let column = self.strip_rows(ix).map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
-            let p = &mut self.panes[ix];
             let (col, row) = (ix % cols, ix / cols);
-            let rect = (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h);
-            // A new pane size (layout or window change) needs a new cut-out
-            // for pictures drawn from one.
-            let resized = !p.laid_out || (p.rect.2, p.rect.3, p.px_size) != (rect.2, rect.3, phys);
-            (p.rect, p.px_size, p.laid_out) = (rect, phys, true);
-            if resized {
-                // One that fits now is all in view again.
-                p.keep_in_view();
-                let end = column.and_then(|(was, end)| {
-                    let now = self.strip_rows(ix)?.3;
-                    self.panes[ix].column.scroll *= now / was.max(1.0);
-                    end
-                });
-                cx.defer_in(window, move |this, _, cx| {
-                    this.refresh_glass(ix, cx);
-                    match end {
-                        Some(private) => this.strip_to_end(ix, private, cx),
-                        None if this.strip_at(ix).is_some() => this.keep_strip_within(ix, cx),
-                        None => {}
-                    }
-                    this.sharpen_for_size(ix, cx);
-                });
-            }
-            let p = &mut self.panes[ix];
-            if resized && p.wants_detail() {
-                cx.defer_in(window, move |this, _, cx| this.update_detail(ix, cx));
-            }
-            if resized && p.around.mode.is_some() {
-                cx.defer_in(window, move |this, _, cx| this.apply_sphere(ix, cx));
-            }
-            if let Some(v) = &p.video {
-                v.set_target(phys.0, phys.1);
-            }
+            self.place_pane(ix, (col as f32 * pane_w, row as f32 * pane_h, pane_w, pane_h), phys, window, cx);
         }
         (cols, rows)
     }

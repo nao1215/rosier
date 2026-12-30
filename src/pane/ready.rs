@@ -113,7 +113,7 @@ impl Pane {
         };
         for image in [
             self.frame.take(),
-            self.next_frame.waiting.take().map(|w| w.1),
+            self.next_frame.take().map(|w| w.1),
             self.glass.take(),
             self.motion.frame.take(),
             self.tones.take().and_then(|t| t.mask),

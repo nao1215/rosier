@@ -23,7 +23,7 @@ impl Rosier {
     /// tile chosen.
     pub(crate) fn chosen_row(&self, w: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chosen = self.tiles_to_mark();
-        if self.tiles_picked.is_empty() || chosen.is_empty() {
+        if self.picks.files.is_empty() || chosen.is_empty() {
             return None;
         }
         let (names, stars) = (w >= WITH_NAMES, w >= WITH_STARS);

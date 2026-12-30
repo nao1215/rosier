@@ -153,19 +153,57 @@ pub struct NextFrame {
     ///
     /// A video's next frame waits for that. One window drawing nothing
     /// (minimized) kept every frame for seconds, a gigabyte at 1080p.
-    pub drawn: Cell<bool>,
+    drawn: Cell<bool>,
     /// The newest frame that came while that was not drawn yet, put on
     /// screen once it is.
     ///
     /// mpv sends one frame per change, so a paused video turned by a drag
     /// stayed on the old view when that frame was dropped. It is kept with the
     /// generation it came for, so it never shows over another item.
-    pub waiting: Option<(u64, Arc<RenderImage>)>,
+    waiting: Option<(u64, Arc<RenderImage>)>,
 }
 
 impl Default for NextFrame {
     fn default() -> Self {
         Self { drawn: Cell::new(true), waiting: None }
+    }
+}
+
+impl NextFrame {
+    /// Takes note that the frame on screen was drawn.
+    pub fn was_drawn(&self) {
+        self.drawn.set(true);
+    }
+
+    /// Whether another frame can be put on screen.
+    pub fn may_show(&self) -> bool {
+        self.drawn.get()
+    }
+
+    /// Whether one waits that can.
+    pub fn is_due(&self) -> bool {
+        self.waiting.is_some() && self.may_show()
+    }
+
+    /// Keeps `image`, which came for `generation`, until the one on screen was drawn.
+    pub fn wait(&mut self, generation: u64, image: Arc<RenderImage>) {
+        self.waiting = Some((generation, image));
+    }
+
+    /// Takes note that a frame was put on screen, which is newer than the one waiting.
+    pub fn shown(&mut self) {
+        self.waiting = None;
+        self.drawn.set(false);
+    }
+
+    #[cfg(test)]
+    pub fn waiting(&self) -> Option<&Arc<RenderImage>> {
+        self.waiting.as_ref().map(|(_, image)| image)
+    }
+
+    /// Takes the one waiting, with what it came for.
+    pub fn take(&mut self) -> Option<(u64, Arc<RenderImage>)> {
+        self.waiting.take()
     }
 }
 

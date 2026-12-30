@@ -117,15 +117,15 @@ impl Rosier {
         self.count_narrowed();
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // None is picked that is not seen. One that went under another's tile is that one.
-        if !self.tiles_picked.is_empty() || self.tiles_from.is_some() {
+        if !self.picks.files.is_empty() || self.picks.from.is_some() {
             let shown: std::collections::HashSet<usize> = self.shown.iter().copied().collect();
             let tile = |p: &Path| {
                 let i = self.lib.find(p).map(|i| self.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
                 self.lib.path(i).map(Path::to_path_buf)
             };
-            let picked = self.tiles_picked.iter().filter_map(|p| tile(p)).collect();
-            let from = self.tiles_from.as_deref().and_then(tile);
-            (self.tiles_picked, self.tiles_from) = (picked, from);
+            let picked = self.picks.files.iter().filter_map(|p| tile(p)).collect();
+            let from = self.picks.from.as_deref().and_then(tile);
+            (self.picks.files, self.picks.from) = (picked, from);
         }
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
@@ -218,14 +218,6 @@ impl Rosier {
             self.pick_no_tiles();
         }
         cx.notify();
-    }
-
-    /// Lets go of the tiles picked, which the list may not have any more. The one that
-    /// keeps the frame is not chosen by it either.
-    pub(crate) fn pick_no_tiles(&mut self) {
-        self.selected_first |= !self.tiles_picked.is_empty();
-        self.tiles_picked.clear();
-        self.tiles_from = None;
     }
 
     /// Opens the sidebar folders between `dir` and its source, so `dir` is

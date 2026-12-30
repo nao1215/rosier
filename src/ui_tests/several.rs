@@ -53,11 +53,11 @@ fn files_that_leave_the_list_are_not_chosen_any_more(cx: &mut TestAppContext) {
     click(&mut h, 2, Modifiers::shift());
     h.keys("f ctrl-3");
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
-    assert_eq!(h.read(|r| (r.shown.len(), r.tiles_picked.len())), (3, 0));
+    assert_eq!(h.read(|r| (r.shown.len(), r.picks.files.len())), (3, 0));
     click(&mut h, 0, shortcut_mods());
     click(&mut h, 1, shortcut_mods());
     h.keys("f");
-    assert_eq!(h.read(|r| (r.shown.len(), r.tiles_picked.len())), (1, 0));
+    assert_eq!(h.read(|r| (r.shown.len(), r.picks.files.len())), (1, 0));
     h.keys("ctrl-5");
     let stars: Vec<u8> = h.read(|r| (0..r.lib.entries.len()).map(|i| r.lib.rating(i)).filter(|s| *s > 0).collect());
     assert_eq!(stars.iter().filter(|s| **s == 3).count(), 2, "{stars:?}");
@@ -127,12 +127,12 @@ fn the_row_marks_the_tiles_chosen(cx: &mut TestAppContext) {
     assert!(stars(&mut h).iter().all(|s| *s == 0) && favorites(&mut h).iter().all(|on| !on));
     let hidden = |r: &Rosier| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count();
     press(&mut h, "chosen-hide", left);
-    assert_eq!(h.read(|r| (hidden(r), r.tiles_picked.len())), (3, 3), "they stay to be shown again");
+    assert_eq!(h.read(|r| (hidden(r), r.picks.files.len())), (3, 3), "they stay to be shown again");
     press(&mut h, "chosen-hide", left);
     assert_eq!(h.read(hidden), 0);
     press(&mut h, "chosen-none", left);
     h.settle();
-    assert!(h.read(|r| r.tiles_picked.is_empty()) && crate::ui::drawn_bounds("chosen").is_none());
+    assert!(h.read(|r| r.picks.files.is_empty()) && crate::ui::drawn_bounds("chosen").is_none());
 }
 
 /// The first tag is made as its name is written, on all chosen. The list then puts it on
@@ -147,7 +147,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     // Letters are the name's, not shortcuts.
     write(&mut h, "fig 1");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("fig 1", 2)]));
-    assert!(h.read(|r| r.tagging.open.is_some() && r.tagging.writing.is_none() && r.tiles_picked.len() == 2));
+    assert!(h.read(|r| r.tagging.open.is_some() && r.tagging.writing.is_none() && r.picks.files.len() == 2));
     press(&mut h, "tag-new", left);
     write(&mut h, "  Bear ");
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 2), ("fig 1", 2)]));
@@ -158,7 +158,7 @@ fn tags_are_made_and_put_on_the_tiles_chosen(cx: &mut TestAppContext) {
     press(&mut h, "tag-pick-0", left);
     assert_eq!(tags(&mut h), of(&[("*", 2), ("Bear", 0), ("fig 1", 2)]));
     h.keys("escape");
-    assert!(h.read(|r| r.tagging.open.is_none() && r.tiles_picked.len() == 2), "Escape closes the list first");
+    assert!(h.read(|r| r.tagging.open.is_none() && r.picks.files.len() == 2), "Escape closes the list first");
     h.keys("escape");
     // One selected alone, by the keys. It has some of what is chosen with it.
     h.keys("home t down down enter");
@@ -216,7 +216,7 @@ fn the_sidebar_lists_the_files_of_one_tag(cx: &mut TestAppContext) {
     // Taken off here, the file leaves the list.
     click(&mut h, 0, shortcut_mods());
     h.update(|r, cx| r.tag_chosen("a snowy owl", false, cx));
-    assert_eq!(h.read(|r| (r.shown.len(), r.tiles_picked.len())), (1, 0));
+    assert_eq!(h.read(|r| (r.shown.len(), r.picks.files.len())), (1, 0));
     // Deleting asks once more, and its list goes on to all with a tag.
     press(&mut h, "side-tag-1", right);
     press(&mut h, "tag-delete", left);
@@ -293,7 +293,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     let id = h.read(|r| r.lib.entries[r.panes[0].current().unwrap()].id);
     h.keys("t");
     write(&mut h, "owl");
-    assert_eq!(h.read(|r| (r.lib.tags.of(id), r.tiles_picked.len())), (vec!["owl".to_string()], 0));
+    assert_eq!(h.read(|r| (r.lib.tags.of(id), r.picks.files.len())), (vec!["owl".to_string()], 0));
     h.keys("escape");
     assert!(h.read(|r| r.tagging.open.is_none() && r.screen == Screen::Split));
     // The bar comes up under the pointer.
@@ -480,8 +480,8 @@ fn files_moved_stay_chosen(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let there = src.join("best/img_3.jpg");
     h.wait_for(|r| r.lib.find(&there).filter(|_| !r.indexing)).unwrap();
-    assert_eq!(h.read(|r| r.tiles_picked.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
-    assert_eq!(h.read(|r| r.tiles_from.clone()), Some(there));
+    assert_eq!(h.read(|r| r.picks.files.clone()), [there.clone(), src.join("trip/img_1.jpg")].into());
+    assert_eq!(h.read(|r| r.picks.from.clone()), Some(there));
 }
 
 /// A file hidden just now stays in the grid, but the numbers in the sidebar are of what is

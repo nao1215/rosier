@@ -31,6 +31,7 @@ mod marks;
 mod menus;
 mod names;
 mod page_thumbs;
+mod picks;
 mod playing;
 mod presses;
 mod private;
@@ -372,15 +373,11 @@ pub struct Rosier {
     pub(crate) confirm_remove: Option<i64>,
     /// Light or dark as chosen in the settings; None follows the system.
     pub(crate) scheme_choice: Option<bool>,
-    /// The tiles picked with Ctrl or Shift, by their files, and the one a range begins
-    /// at. They are dragged to the board together.
-    pub(crate) tiles_picked: std::collections::HashSet<PathBuf>,
     /// Nobody chose the tile selected. It is the first of the list, or took the place of one
     /// that left it.
     pub(crate) selected_first: bool,
     pub(crate) tagging: tags::Tagging,
     pub(crate) keeping: saved::Keeping,
-    pub(crate) tiles_from: Option<PathBuf>,
     /// Where the pointer was pressed on a tile.
     pub(crate) tile_pressed_at: gpui::Point<gpui::Pixels>,
     /// Slideshow pictures cross-fade into the next one (a toggle in the
@@ -523,6 +520,7 @@ pub struct Rosier {
     pub(crate) unsaved: marks::Unsaved,
     pub(crate) index: rescan::IndexReads,
     pub(crate) packing: tiles::Packing,
+    pub(crate) picks: picks::Picks,
     pub(crate) private_files: private::PrivateFiles,
     pub(crate) sidebar: sidebar::Sidebar,
     pub(crate) strip: crate::ui_filmstrip::Strip,
@@ -689,11 +687,9 @@ impl Rosier {
             help_scroll: gpui::ScrollHandle::new(),
             confirm_remove: None,
             scheme_choice: None,
-            tiles_picked: Default::default(),
             selected_first: true,
             tagging: Default::default(),
             keeping: Default::default(),
-            tiles_from: None,
             tile_pressed_at: Default::default(),
             fade: true,
             show_info: false,
@@ -758,6 +754,7 @@ impl Rosier {
             unsaved: Default::default(),
             index: Default::default(),
             packing: Default::default(),
+            picks: Default::default(),
             private_files: Default::default(),
             sidebar: Default::default(),
             strip: Default::default(),

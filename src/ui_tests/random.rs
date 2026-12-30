@@ -168,7 +168,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             let on = rng.below(4) > 0;
             h.update(|r, cx| {
                 let tiles = r.shown.iter().skip(from % r.shown.len().max(1)).take(n + 1);
-                r.tiles_picked = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
+                r.picks.files = tiles.filter_map(|&i| r.lib.path(i)).map(PathBuf::from).collect();
                 r.tag_chosen(name, on, cx);
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)

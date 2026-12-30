@@ -1,8 +1,6 @@
 //! The library browser, with its sidebar, toolbar, grid of tiles and status
 //! bar.
 
-use std::path::Path;
-
 use gpui::{AnyElement, Context, Div, Window, div, img, list, prelude::*, px};
 
 use crate::app::Rosier;
@@ -541,37 +539,6 @@ impl Rosier {
         }
         let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()
-    }
-
-    /// The files of the tiles picked that are shown, in their order.
-    pub(crate) fn picked_tiles(&self) -> Vec<std::path::PathBuf> {
-        self.picked_shown().into_iter().filter_map(|i| self.lib.path(i)).map(Path::to_path_buf).collect()
-    }
-
-    fn picked_shown(&self) -> Vec<usize> {
-        let picked = |i: &usize| self.lib.path(*i).is_some_and(|p| self.tiles_picked.contains(p));
-        if self.tiles_picked.is_empty() { Vec::new() } else { self.shown.iter().copied().filter(picked).collect() }
-    }
-
-    /// The places in the list of the tiles picked.
-    #[cfg(test)]
-    pub(crate) fn picked_shown_at(&self) -> Vec<usize> {
-        let picked = self.picked_shown();
-        (0..self.shown.len()).filter(|&k| picked.contains(&self.shown[k])).collect()
-    }
-
-    /// The tiles that stars, favorites and the like go to. They are those picked, or
-    /// with none the selected one.
-    pub(crate) fn tiles_to_mark(&self) -> Vec<usize> {
-        let picked = self.picked_shown();
-        if picked.is_empty() { self.selected.into_iter().collect() } else { picked }
-    }
-
-    /// Makes the tiles picked favorites, or takes them out once all are.
-    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Self>) {
-        let tiles = self.tiles_to_mark();
-        let on = !tiles.iter().all(|&i| self.lib.is_favorite(i));
-        self.set_favorites(&tiles, on, cx);
     }
 }
 
