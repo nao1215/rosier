@@ -11,28 +11,6 @@ use crate::pane::{Compared, Pane, PaneSource};
 use crate::reel::Playing;
 
 impl crate::viewer::Viewer {
-    /// Whether pane `ix` shows its current item, so stars and favorites given
-    /// there go to what is seen.
-    ///
-    /// A column in vertical scroll draws its pages as they come. Otherwise the
-    /// item's own picture must have arrived.
-    pub(crate) fn mark_ready(&self, lib: &Library, ix: usize) -> bool {
-        let Some(p) = self.panes.get(ix) else { return false };
-        if self.strip_at(lib, ix).is_none() {
-            return p.on_screen();
-        }
-        if p.book.is_some() {
-            return true;
-        }
-        // In a column of pictures it is the topmost, which may still be read.
-        let path = p.current().and_then(|i| lib.path(i));
-        path.is_some_and(|path| {
-            p.column.pages.iter().any(|s| s.path == path) || p.column.failed.iter().any(|f| f == path)
-        })
-    }
-}
-
-impl crate::viewer::Viewer {
     /// Rebuilds pane `ix`'s list after the library changed. Returns whether the
     /// pane now shows another file.
     ///
@@ -125,7 +103,7 @@ impl Rosier {
         // being read, does not take the pane when it is.
         self.base.ingest.chosen_in(ix, from_outside);
         // The favorites leave out one that is hidden or only looked at.
-        let picked = !from_outside && *self.browser.scope() == Scope::Favorites && self.base.lib.is_favorite(i);
+        let picked = !from_outside && self.browser.listing().scope == Scope::Favorites && self.base.lib.is_favorite(i);
         let source = if picked && self.base.lib.favorite_entries().contains(&i) {
             PaneSource::Favorites
         } else {
@@ -139,11 +117,11 @@ impl Rosier {
         // next picture is the next tile. The favorites too: with only photos
         // shown, a favorite video does not come next. Otherwise the
         // picture's folder.
-        let from_grid = !from_outside && self.base.screen == Screen::Browse && self.browser.shows(i);
+        let from_grid = !from_outside && self.base.screen == Screen::Browse && self.browser.tiles.shows(i);
         let own_list = from_grid || several.is_some();
         let mut items = match several {
             Some(given) => given,
-            None if from_grid => self.browser.files_listed(),
+            None if from_grid => self.browser.tiles.files_listed(),
             None => self.base.lib.items_for(&source),
         };
         let mut asked = None;
@@ -164,7 +142,7 @@ impl Rosier {
         }
         // The folder's remembered book view, if it has one; else the pane
         // keeps the one it reads in.
-        let remembered = self.base.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.base.lib.layout_of(d));
+        let remembered = self.base.lib.path(i).and_then(|p| p.parent()).and_then(|d| self.base.lib.kept.layout_of(d));
         let pane = &mut self.viewer.panes[ix];
         if remembered.is_some() {
             pane.read_folders_as(remembered);
@@ -176,7 +154,7 @@ impl Rosier {
             pos,
             listed: own_list,
             given: is_given,
-            opened_from: from_grid.then(|| self.browser.list_shown().clone()),
+            opened_from: from_grid.then(|| self.browser.listing().clone()),
             private_list: self.base.saver.private(),
             asked,
             compared,
@@ -187,7 +165,7 @@ impl Rosier {
         self.viewer.stop_picking();
         // With picture in picture open, the main window stays on the library
         // so the user can keep sending files to the PiP panes.
-        if self.viewer.pip.is_none() {
+        if self.viewer.pip.window.is_none() {
             self.viewer.count_slides_anew(&mut self.base);
             self.base.screen = Screen::Split;
         }
@@ -209,12 +187,16 @@ impl Rosier {
     /// focused pane.
     pub(crate) fn open(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         // Picture in picture may have gone on to another file since.
-        let there =
-            self.viewer.panes.get(self.viewer.focused).and_then(|p| p.current()).map(|k| self.browser.tile_of(k))
-                == Some(i);
+        let there = self
+            .viewer
+            .panes
+            .get(self.viewer.panes.focused)
+            .and_then(|p| p.current())
+            .map(|k| self.browser.tiles.tile_of(k))
+            == Some(i);
         // Nor is a file in it that was hidden since and is gone from the library.
         let hidden = |p: &crate::pane::Pane| {
-            p.items.iter().any(|&k| self.base.lib.is_hidden(k) && !self.browser.listed_tile_of(k).is_some())
+            p.items.iter().any(|&k| self.base.lib.is_hidden(k) && !self.browser.tiles.listed_tile_of(k).is_some())
         };
         let there = there && !self.viewer.panes.iter().any(|p| p.listed && hidden(p));
         // Nor one that left the list since (its stars, say), which the pane still goes through.
@@ -222,20 +204,20 @@ impl Rosier {
             && self
                 .viewer
                 .panes
-                .get(self.viewer.focused)
-                .is_none_or(|p| !p.listed || p.given || self.browser.goes_through_shown(p));
+                .get(self.viewer.panes.focused)
+                .is_none_or(|p| !p.listed || p.given || self.browser.tiles.goes_through_shown(p));
         if there
-            && self.viewer.pip.is_none()
+            && self.viewer.pip.window.is_none()
             && !self.viewer.pick_asked
             && self.browser.was_left_at(self.base.lib.entries()[i].id)
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
-            self.base.ingest.chosen_in(self.viewer.focused, false);
+            self.base.ingest.chosen_in(self.viewer.panes.focused, false);
             self.go_on_as_listed(cx);
             self.go_split(cx);
             return;
         }
-        let ix = self.viewer.picking_for.unwrap_or(self.viewer.focused).min(self.viewer.panes.len() - 1);
+        let ix = self.viewer.picking_for.unwrap_or(self.viewer.panes.focused).min(self.viewer.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
         self.go_on_as_listed(cx);
     }

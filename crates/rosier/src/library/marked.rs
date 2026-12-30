@@ -128,15 +128,15 @@ impl Library {
         // A file in a library folder may be only looked at too, as in a hidden
         // folder there.
         let held = |p: &Path| {
-            let visited = self.find(p).is_some_and(|i| !kept(self.entries[i].id));
-            !visited && self.sources.iter().any(|s| p.starts_with(&s.path))
+            let visited = self.files.find(p).is_some_and(|i| !kept(self.files.entries[i].id));
+            !visited && self.files.sources.iter().any(|s| p.starts_with(&s.path))
         };
         let (lasts, id) = match mark.about() {
             About::File(id) | About::Content(id) => (kept(id), Some(id)),
             About::Path(p) => (held(p), None),
             About::Nothing => (true, None),
         };
-        let file = id.and_then(|id| self.find_id(id)).and_then(|i| self.entries.get(i));
+        let file = id.and_then(|id| self.files.find_id(id)).and_then(|i| self.files.entries.get(i));
         let file = file.map(|e| (e.path.clone(), e.version()));
         Marked { mark, file, lasts }
     }

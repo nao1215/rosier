@@ -29,19 +29,19 @@ impl crate::ingest::Ingest {
 impl Rosier {
     /// What to remember of this run (see `session`).
     pub(crate) fn session(&self) -> Session {
-        let scope = self.base.saver.public_scope().unwrap_or(self.browser.scope());
+        let scope = self.base.saver.public_scope().unwrap_or(&self.browser.listing().scope);
         let private = matches!(scope, Scope::Folder(d) if self.base.ingest.in_private_source(&self.base.lib, d));
-        let (sidebar, sidebar_w) = self.browser.sidebar_look();
+        let (sidebar, sidebar_w) = self.browser.sidebar.look();
         let (board, board_side) = self.board_places();
         let look = self.viewer.look();
         Session {
             scope: if private { Scope::All } else { scope.clone() },
-            kind: self.browser.kind(),
-            orientation: self.browser.orientation(),
-            sort: self.browser.sort(),
-            sort_dir: self.browser.sort_dir(),
-            tile_size: self.browser.tile_size(),
-            justified: self.browser.is_justified(),
+            kind: self.browser.listing().kind,
+            orientation: self.browser.listing().orientation,
+            sort: self.browser.listing().sort,
+            sort_dir: self.browser.listing().dir,
+            tile_size: self.browser.grid.tile_size(),
+            justified: self.browser.grid.is_justified(),
             sidebar,
             light: self.base.window.scheme(),
             sidebar_w,
@@ -51,13 +51,13 @@ impl Rosier {
             crop_margins: look.crop_margins,
             split_wide: look.split_wide,
             settings: self.base.settings,
-            split: self.viewer.split(),
+            split: self.viewer.panes.len(),
             split_side: look.side_by_side,
             in_player: self.base.screen == Screen::Split,
             board,
             board_side,
-            focused: self.viewer.focused(),
-            panes: self.viewer.panes_to_keep(&self.base),
+            focused: self.viewer.panes.focused(),
+            panes: self.viewer.panes.to_keep(&self.base),
         }
     }
 
@@ -68,17 +68,17 @@ impl Rosier {
     /// `Pane::opened_private`).
     pub(crate) fn toggle_private(&mut self, cx: &mut Context<Self>) {
         if !self.base.saver.private() {
-            self.viewer.note_video_places(&mut self.base);
+            self.viewer.panes.note_video_places(&mut self.base);
             self.save_watch();
             self.save_session();
         }
         // A video sought in private mode stands where nobody is to know. It is
         // noted again once it has played on from there.
-        self.viewer.quiet_places(self.base.saver.private());
+        self.viewer.panes.quiet_places(self.base.saver.private());
         if self.base.saver.private() {
             self.base.saver.leave_private();
         } else {
-            self.base.saver.go_private(self.browser.scope());
+            self.base.saver.go_private(&self.browser.listing().scope);
         }
         // Their lists are not for private mode.
         self.browser.count_narrowed(&mut self.base);
@@ -86,7 +86,7 @@ impl Rosier {
         if !self.base.saver.private() {
             self.base.ingest.forget_given();
             // The search box has what was typed there too.
-            let search = self.browser.search().clone();
+            let search = self.browser.search.input().clone();
             cx.defer(move |app| search.update(app, |s, _| s.forget_steps()));
         }
         // What is looked at in private mode leaves no thumbnail on disk.
@@ -94,8 +94,8 @@ impl Rosier {
         self.board_goes_private(cx);
         let text = i18n::t(if self.base.saver.private() { "note.private_on" } else { "note.private_off" }).to_string();
         match self.base.screen {
-            Screen::Split => self.viewer.note_key(self.viewer.focused(), text, cx),
-            _ => self.flash_note(text, cx),
+            Screen::Split => self.viewer.note_key(self.viewer.panes.focused(), text, cx),
+            _ => self.base.flash_note(text, cx),
         }
         cx.notify();
     }
@@ -127,11 +127,11 @@ impl Rosier {
         }
         let mut now = self.session();
         // Another rosier has the boards, and its window for them stays noted.
-        if self.boards.elsewhere() {
+        if self.boards.shelf.elsewhere() {
             let was = self.base.saver.last_session(self.session());
             (now.board, now.board_side) = (was.board, was.board_side);
         }
-        if let Some(at) = self.boards.waits_for_next_start() {
+        if let Some(at) = self.boards.stand.waits_for_next_start() {
             (now.board, now.board_side.apart) = (Some(at), true);
         }
         // While pictures of the board have the panes, what was there before is what
@@ -154,11 +154,11 @@ impl Rosier {
         self.base.window.choose_scheme(s.light);
         self.base.settings = s.settings;
         // Turned off in private mode, where the list noted before stays noted.
-        if *self.browser.scope() == Scope::Scenes && self.base.settings.scenes == ScenesOf::None {
+        if self.browser.listing().scope == Scope::Scenes && self.base.settings.scenes == ScenesOf::None {
             self.browser.list(Scope::All);
         }
         self.base.pictures.tell_memory(&self.base.settings);
-        self.boards.restore(&s.board_side);
+        self.boards.stand.restore(&s.board_side);
     }
 
     /// Checks, off the main thread, whether any file the last session showed is
@@ -179,7 +179,7 @@ impl Rosier {
             // Only while the viewer still shows what was restored: not
             // once the user has opened something else.
             let restored =
-                this.viewer.panes().iter().all(|p| this.base.current_path(p).is_none_or(|f| files.contains(&f)));
+                this.viewer.panes.iter().all(|p| this.base.current_path(p).is_none_or(|f| files.contains(&f)));
             if !this.base.ingest.holds_last_session() && this.base.screen == Screen::Split && restored {
                 this.go_browse(None, cx);
             }

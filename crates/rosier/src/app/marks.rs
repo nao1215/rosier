@@ -1,6 +1,8 @@
 //! What the user marks and where they stop. Stars, favorites, hidden files, the
 //! place in a video and the page of a book are saved in the order given.
 
+use crate::app::Base;
+use crate::browser::Browser;
 use crate::prefs::Settings;
 use std::path::PathBuf;
 
@@ -33,12 +35,13 @@ pub(crate) fn only_looked_into(lib: &Library, p: &crate::pane::Pane, i: EntryIx)
     p.reel.is_some() || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
 }
 
-impl crate::browser::Browser {
+impl Browser {
     /// The RAW files of the JPEG at `i` while they are one tile. What is marked
     /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
     /// that file.
     pub(crate) fn raws_with(&self, lib: &Library, settings: &Settings, i: EntryIx) -> Vec<EntryIx> {
-        let alone = !self.query().is_empty() && !self.has_raw(i) && self.listed_tile_of(i).is_some();
+        let alone =
+            !self.listing().query.is_empty() && !self.tiles.has_raw(i) && self.tiles.listed_tile_of(i).is_some();
         if settings.raw_with_jpeg && !alone { lib.raws_beside(i) } else { Vec::new() }
     }
 }
@@ -56,11 +59,11 @@ impl Rosier {
         }
         // Not finished loses the files seen to their end, and the places in
         // the others change nothing in it.
-        let listed = match self.browser.scope() {
+        let listed = match &self.browser.listing().scope {
             Scope::Continue => true,
             Scope::Unfinished => {
                 let id = |&i: &EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
-                saved.iter().any(|(k, w)| w.finished && self.browser.shown().iter().any(|i| id(i) == Some(*k)))
+                saved.iter().any(|(k, w)| w.finished && self.browser.tiles.shown().iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
         };
@@ -84,8 +87,8 @@ impl Rosier {
     /// In the library they were saved on the way out. Taking their place again
     /// would put back an older one than another rosier may have saved since.
     pub(crate) fn save_video_places(&mut self) {
-        if self.base.screen == Screen::Split || self.viewer.has_pip() {
-            self.viewer.note_video_places(&mut self.base);
+        if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
+            self.viewer.panes.note_video_places(&mut self.base);
         }
         self.save_watch();
     }
@@ -110,7 +113,7 @@ impl Rosier {
         if !rated {
             return;
         }
-        if *self.browser.scope() == Scope::Rated {
+        if self.browser.listing().scope == Scope::Rated {
             self.recompute_keeping_place();
             self.browser.count_again();
         }
@@ -121,7 +124,7 @@ impl Rosier {
     /// are now. One over the whole video is none. Nothing is kept in private
     /// mode.
     pub(crate) fn keep_loop(&mut self, ix: usize) {
-        let Some(p) = self.viewer.pane(ix) else { return };
+        let Some(p) = self.viewer.panes.get(ix) else { return };
         let Some(i) = p
             .current()
             .filter(|&i| !self.base.saver.private() && !p.opened_private && plays_listed(&self.base.lib, p, i))
@@ -193,7 +196,7 @@ impl Rosier {
             })
             .detach();
         jobs::listen(cx, err_rx, |this: &mut Self, error, cx| {
-            this.save_failed(i18n::tf("status.save_error", &[("error", error)]), cx);
+            this.base.save_failed(i18n::tf("status.save_error", &[("error", error)]), cx);
             true
         });
         // Where the videos are now, given before the writer stops: here
@@ -201,11 +204,11 @@ impl Rosier {
         // (closed from the system, as on Windows).
         cx.on_app_quit(|this, cx| {
             this.save_video_places();
-            this.flush_boards_at_quit(cx);
+            this.boards.flush_at_quit(&mut this.base, cx);
             // The session too: it is written every second, and a change
             // made just before quitting (the file shown, the split) was lost.
             this.save_session();
-            this.browser.forget_private_sources(&mut this.base);
+            this.browser.tagging.forget_private_sources(&mut this.base);
             this.base.forget_prompts_at_quit();
             rosier_media::loose_page::forget_ours();
             async {}
@@ -219,17 +222,10 @@ impl Rosier {
         tx
     }
 
-    /// Says that a save failed, in the library's status bar and over the
-    /// viewer.
-    pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<Self>) {
-        self.show_a_while(|r| r.base.saver.save_error_mut(), note.clone(), cx);
-        self.flash_note(note, cx);
-    }
-
     /// Sends a change of the library on, to be saved and to the parts that list what it is about.
     pub(crate) fn marked(&mut self, marked: Marked) {
         self.browser.marked(&marked);
-        self.boards.marked(&marked);
+        self.boards.gallery.marked(&marked);
         self.base.saver.save(marked);
     }
 
@@ -264,12 +260,12 @@ impl Rosier {
         if !changed {
             return;
         }
-        if *self.browser.scope() == Scope::Favorites {
+        if self.browser.listing().scope == Scope::Favorites {
             self.recompute_keeping_place();
             self.browser.count_again();
         }
         self.panes_take_favorites(&joining, cx);
-        if self.base.screen == Screen::Split && self.viewer.panes().iter().all(|p| p.current().is_none()) {
+        if self.base.screen == Screen::Split && self.viewer.panes.iter().all(|p| p.current().is_none()) {
             self.go_browse(None, cx);
         }
         cx.notify();
@@ -281,7 +277,7 @@ impl Rosier {
         let Some(marked) = self.base.lib.toggle_hidden(i) else { return };
         // A pane it was asked for in while hidden has it as any other now.
         let path = self.base.lib.path(i).filter(|_| marked.lasts());
-        for p in self.viewer.all_panes_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
+        for p in self.viewer.panes.all_mut().filter(|p| path.is_some() && p.asked.as_deref() == path) {
             p.no_longer_asked();
         }
         self.marked(marked);
@@ -303,7 +299,7 @@ impl Rosier {
 
     /// Hides all that `tiles` stand for, or shows it again.
     pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Self>) {
-        for k in self.browser.files_of(tiles) {
+        for k in self.browser.tiles.files_of(tiles) {
             if self.base.lib.is_hidden(k) != hide {
                 self.toggle_hidden(k, cx);
             }
@@ -324,11 +320,11 @@ impl Rosier {
     pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, mut w)) = self.base.lib.forget_place(i) else { return };
         w.finished = self.base.saver.take_place(id).is_some_and(|w| w.finished);
-        if let Some(at) = self.viewer.leaves_continue(&self.base.lib, i) {
+        if let Some(at) = self.viewer.panes.leaves_continue(&self.base.lib, i) {
             self.base.saver.dropped_at(id, at);
         }
         self.marked(self.base.lib.place_to_save(id, w));
-        if *self.browser.scope() == Scope::Continue {
+        if self.browser.listing().scope == Scope::Continue {
             self.reshow();
         }
         cx.notify();
@@ -345,29 +341,40 @@ impl Rosier {
             self.marked(self.base.lib.place_to_save(id, w));
         }
         self.marked(unfinished);
-        self.viewer.end_of_file_was_seen(i);
-        if *self.browser.scope() == Scope::Unfinished {
+        self.viewer.panes.end_of_file_was_seen(i);
+        if self.browser.listing().scope == Scope::Unfinished {
             self.reshow();
         }
         cx.notify();
     }
+}
 
+impl Base {
+    /// Says that a save failed, in the library's status bar and over the
+    /// viewer.
+    pub(crate) fn save_failed(&mut self, note: String, cx: &mut Context<crate::app::Rosier>) {
+        self.show_a_while(|base| base.saver.save_error_mut(), note.clone(), cx);
+        self.flash_note(note, cx);
+    }
+}
+
+impl Base {
     /// Runs `change` on the database in the background, then reloads.
     pub(crate) fn change_db<T: Send + 'static>(
         &mut self,
         change: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
-        done: impl FnOnce(&mut Self, T) + 'static,
-        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut crate::app::Rosier, T) + 'static,
+        cx: &mut Context<crate::app::Rosier>,
     ) {
-        let db_path = self.base.saver.db_path().clone();
+        let db_path = self.saver.db_path().clone();
         // After the marks made before it. Saved later, one would be back for a
         // folder that was taken out.
-        let saved = self.base.saver.saved();
+        let saved = self.saver.saved();
         let change = async move {
             let _ = saved.recv().await;
             change(&db::open(&db_path)?)
         };
-        jobs::run(cx, change, |this: &mut Self, res, cx| {
+        jobs::run(cx, change, |this: &mut crate::app::Rosier, res, cx| {
             match res {
                 Ok(told) => done(this, told),
                 Err(e) => {
@@ -377,13 +384,21 @@ impl Rosier {
             this.load_library(Vec::new(), cx);
         });
     }
+}
 
+impl Browser {
     /// Hides a folder inside a source from the library, or shows it again.
-    pub(crate) fn set_hidden(&mut self, path: PathBuf, hidden: bool, cx: &mut Context<Self>) {
-        if hidden && matches!(self.browser.scope(), Scope::Folder(p) if p.starts_with(&path)) {
-            self.browser.list(Scope::All);
-            self.base.lib.settle_hidden();
+    pub(crate) fn set_hidden(
+        &mut self,
+        base: &mut Base,
+        path: PathBuf,
+        hidden: bool,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        if hidden && matches!(&self.listing().scope, Scope::Folder(p) if p.starts_with(&path)) {
+            self.list(Scope::All);
+            base.lib.marks.settle_hidden();
         }
-        self.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
+        base.change_db(move |conn| db::set_excluded(conn, &path, hidden), |_, ()| (), cx);
     }
 }

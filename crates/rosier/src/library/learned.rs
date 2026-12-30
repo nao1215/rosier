@@ -3,68 +3,29 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::{Counts, KindFilter, Library, SideFolder, Source, SourceIssue};
-use crate::entries::Entries;
+use super::{Library, SourceIssue};
 use crate::folder_colors::Color;
 
-impl Library {
-    pub fn entries(&self) -> &Entries {
-        &self.entries
-    }
+/// What was read in the files themselves, by item id, and the colors of folders.
+#[derive(Default)]
+pub struct Learned {
+    /// The items whose prompt or shape changed since the lists that go by those were last made.
+    pub(super) changed: HashSet<i64>,
+    /// When pictures were taken (0: no date in the file), by item id.
+    pub(super) taken: HashMap<i64, i64>,
+    /// What the search compares of each picture's prompt (empty: it has none),
+    /// by item id. Read once prompts are searched, not with the library.
+    pub(super) prompts: HashMap<i64, Box<str>>,
+    /// Width and height of pictures as shown, for the justified grid, by item
+    /// id. They come from the headers, or from the whole-picture thumbnails.
+    /// (0, 0) when a header could not be read.
+    pub(super) shapes: HashMap<i64, (u32, u32)>,
+    /// The colors of each folder the sidebar lists, once they are read. An
+    /// empty list is a folder without colors.
+    pub(super) folder_colors: HashMap<PathBuf, Vec<Color>>,
+}
 
-    pub fn sources(&self) -> &[Source] {
-        &self.sources
-    }
-
-    /// The library folder with the number `id`.
-    pub fn source(&self, id: i64) -> Option<&Source> {
-        self.sources.iter().find(|s| s.id == id)
-    }
-
-    /// Whether `dir` is a folder that was added to the library.
-    pub fn is_source(&self, dir: &Path) -> bool {
-        self.sources.iter().any(|s| s.path == dir)
-    }
-
-    /// The library folder `path` is in, by its place in `sources`.
-    pub fn source_of(&self, path: &Path) -> Option<usize> {
-        crate::db::source_of(&self.sources, path)
-    }
-
-    /// Whether the library holds the file at `path`, or the book it is a page of.
-    pub fn holds(&self, path: &Path) -> bool {
-        super::held_by(&self.sources, &self.excluded, path)
-    }
-
-    /// The folders hidden from the library.
-    pub fn excluded(&self) -> &[PathBuf] {
-        &self.excluded
-    }
-
-    /// The folders under each library folder, at every depth.
-    pub fn side_folders(&self) -> &[Vec<SideFolder>] {
-        &self.side_folders
-    }
-
-    /// How many files of `kind` the library folder at `si` has.
-    pub fn count_in_source(&self, si: usize, kind: KindFilter) -> usize {
-        self.source_counts.get(si).map_or(0, |c: &Counts| c.of(kind))
-    }
-
-    /// How many files of `kind` all library folders have.
-    pub fn count_in_sources(&self, kind: KindFilter) -> usize {
-        self.source_counts.iter().map(|c| c.of(kind)).sum()
-    }
-
-    /// The library folders the last scan could not read in full, by their number.
-    pub fn source_issues(&self) -> &HashMap<i64, SourceIssue> {
-        &self.source_issues
-    }
-
-    pub fn found_issues(&mut self, issues: HashMap<i64, SourceIssue>) {
-        self.source_issues = issues;
-    }
-
+impl Learned {
     /// When the picture with the number `id` was taken, if its file says so.
     pub fn taken(&self, id: i64) -> Option<i64> {
         self.taken.get(&id).copied().filter(|&t| t != 0)
@@ -77,39 +38,33 @@ impl Library {
 
     /// Takes note of what the search compares of a picture's prompt (empty: it has none).
     pub fn learn_prompt(&mut self, id: i64, text: String) {
-        self.learned.insert(id);
+        self.changed.insert(id);
         self.prompts.insert(id, text.into());
     }
 
     pub fn forget_prompts(&mut self) {
-        self.learned.extend(self.prompts.keys());
+        self.changed.extend(self.prompts.keys());
         self.prompts = HashMap::default();
     }
 
     /// Takes note of the width and height in a picture's header.
     pub fn learn_size(&mut self, id: i64, wh: (u32, u32)) {
-        self.learned.insert(id);
+        self.changed.insert(id);
         self.shapes.insert(id, wh);
     }
 
     /// The same, where a thumbnail may have told it meanwhile. A header that did not say leaves that.
     pub fn learn_size_too(&mut self, id: i64, wh: (u32, u32)) {
-        self.learned.insert(id);
+        self.changed.insert(id);
         let known = self.shapes.entry(id).or_insert(wh);
         if wh.0 > 0 {
             *known = wh;
         }
     }
 
-    /// Whether the prompt or the shape of file `i` changed since the lists were last made. It may
-    /// belong to others now.
-    pub fn learned_of(&self, i: crate::entries::EntryIx) -> bool {
-        self.entries.get(i).is_some_and(|e| self.learned.contains(&e.id))
-    }
-
     /// Notes that the lists were made with all that is known.
     pub fn listed_learned(&mut self) {
-        self.learned = HashSet::new();
+        self.changed = HashSet::new();
     }
 
     /// Whether the colors of the folder `dir` were read.
@@ -124,5 +79,21 @@ impl Library {
     /// Forgets the colors of all folders but those `listed`.
     pub fn keep_colors_of(&mut self, listed: &HashSet<PathBuf>) {
         self.folder_colors.retain(|folder, _| listed.contains(folder));
+    }
+
+    pub fn colors_of(&self, dir: &Path) -> &[Color] {
+        self.folder_colors.get(dir).map_or(&[], Vec::as_slice)
+    }
+}
+
+impl Library {
+    pub fn found_issues(&mut self, issues: HashMap<i64, SourceIssue>) {
+        self.files.source_issues = issues;
+    }
+
+    /// Whether the prompt or the shape of file `i` changed since the lists were last made. It may
+    /// belong to others now.
+    pub fn learned_of(&self, i: crate::entries::EntryIx) -> bool {
+        self.files.entries.get(i).is_some_and(|e| self.learned.changed.contains(&e.id))
     }
 }

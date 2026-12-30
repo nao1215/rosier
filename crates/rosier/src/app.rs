@@ -202,7 +202,7 @@ pub struct Rosier {
     pub(crate) shell: Shell,
 }
 
-impl crate::app::Base {
+impl Base {
     /// Switches the display language and remembers it for next time.
     pub(crate) fn set_language(&mut self, lang: usize, cx: &mut Context<Rosier>) {
         i18n::set(lang);
@@ -245,24 +245,24 @@ impl crate::app::Base {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Starts the slideshow count anew as the panes are about to show again.
     /// The time they were out of sight in the library does not count.
-    pub(crate) fn count_slides_anew(&mut self, base: &mut crate::app::Base) {
-        if base.screen != Screen::Split && !self.has_pip() {
-            (0..self.split()).for_each(|ix| self.count_slide_anew(ix));
+    pub(crate) fn count_slides_anew(&mut self, base: &mut Base) {
+        if base.screen != Screen::Split && !self.pip.is_open() {
+            (0..self.panes.len()).for_each(|ix| self.panes.count_slide_anew(ix));
         }
     }
 
     /// Ends what is held down when the window loses focus, as it does not hear the key or button
     /// let go over another window.
-    fn let_go_with_the_window(&mut self, base: &mut crate::app::Base, window: &Window, cx: &mut Context<Rosier>) {
+    fn let_go_with_the_window(&mut self, base: &mut Base, window: &Window, cx: &mut Context<Rosier>) {
         let lost = base.window.lost_keys(window);
-        if self.has_loupe() && (base.screen != Screen::Split || lost) {
-            self.close_loupe(cx);
+        if self.magnifier.is_up() && (base.screen != Screen::Split || lost) {
+            self.magnifier.close(cx);
         }
         if lost {
-            self.let_go_of_interval();
+            self.controls.let_go_of_interval();
         }
     }
 }
@@ -345,46 +345,18 @@ impl Rosier {
         cx.notify();
     }
 
-    /// The library, or the first screen while the library has no folder (a
-    /// file opened from outside it shows meanwhile).
-    pub(crate) fn library_screen(&self) -> Screen {
-        if self.base.ingest.is_loaded() && self.base.lib.sources().is_empty() {
-            Screen::Onboarding
-        } else {
-            Screen::Browse
-        }
-    }
-
     /// Pauses the videos and saves where they are, as the player is left for
     /// the library.
     ///
     /// The timer that saves places runs only while the videos show. With
     /// picture in picture open they play on.
     pub(crate) fn leave_player(&mut self) {
-        self.viewer.note_video_places(&mut self.base);
+        self.viewer.panes.note_video_places(&mut self.base);
         self.save_watch();
         self.viewer.pause_videos();
     }
 
     // ---- Library -------------------------------------------------------
-
-    /// Shows `note` in the status bar for a few seconds.
-    pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Self>) {
-        self.show_a_while(|r| r.base.ingest.note_mut(), note, cx);
-    }
-
-    /// Puts `note` where `place` says for a few seconds, or until another one is
-    /// put there.
-    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Option<String>, note: String, cx: &mut Context<Self>) {
-        *place(self) = Some(note.clone());
-        cx.notify();
-        jobs::later(cx, NOTE_SHOWN, move |this, cx| {
-            if place(this).as_ref() == Some(&note) {
-                *place(this) = None;
-                cx.notify();
-            }
-        });
-    }
 
     // ---- Thumbnails ----------------------------------------------------
 
@@ -397,8 +369,8 @@ impl Rosier {
     /// A click or a wheel turn on a pane just removed reaches its old listener,
     /// as gpui sends mouse events to the frame before.
     pub(crate) fn set_focus(&mut self, i: usize) {
-        self.viewer.focus(i);
-        let focused = self.viewer.focused();
+        self.viewer.panes.focus(i);
+        let focused = self.viewer.panes.focused();
         self.close_over_panes(|ix| ix != focused);
     }
 
@@ -408,7 +380,7 @@ impl Rosier {
         self.take_thumbs(None, cx);
         self.boards.rest_board_plays(&mut self.base);
         self.base.window.measure(window);
-        self.viewer.foresee_panes(&mut self.base, window);
+        self.viewer.panes.foresee(&mut self.base, window);
         self.base.settle_viewer_thumbs(self.base.window.scale(), cx);
         if self.base.screen != Screen::Split {
             self.close_recent(cx);
@@ -424,13 +396,13 @@ impl Rosier {
         }
         self.give_keys_back(window, cx);
         if self.base.screen == Screen::Split {
-            self.viewer.refresh_tones(&self.base.lib, &self.base.settings, cx);
+            self.viewer.details.refresh_tones(&mut self.viewer.panes, &self.base.lib, &self.base.settings, cx);
         }
         self.name_window(window);
         // The language may have changed since the box was made. A dialog
         // over the library keeps the box from taking clicks and text.
         let covered = self.shell.dialog_open();
-        self.browser.search().update(cx, |s, _| {
+        self.browser.search.input().update(cx, |s, _| {
             s.set_placeholder(i18n::t("search.placeholder").into());
             s.set_enabled(!covered);
         });
@@ -439,17 +411,17 @@ impl Rosier {
     /// Settles what goes by the places the library or the panes were just drawn at.
     fn after_body_drawn(&mut self, cx: &mut Context<Self>) {
         if self.base.screen != Screen::Browse {
-            self.boards.drop_faces(cx);
+            self.boards.gallery.drop_faces(cx);
         }
         // Picture in picture shows the panes over the library.
-        if self.base.screen == Screen::Split || self.viewer.has_pip() {
+        if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
             self.viewer.refresh_crisps(&mut self.base, cx);
         }
     }
 
     pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
         // Leaving a split with empty panes: the next pick fills the first one.
-        let waits = picking_for.or_else(|| self.viewer.empty_pane());
+        let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
         self.viewer.pick_for(waits, picking_for.is_some());
         if self.base.screen == Screen::Split {
             self.leave_player();
@@ -460,18 +432,18 @@ impl Rosier {
             // viewer was open moved the entries, and the rows are rebuilt
             // (revealing the selection) only when the grid draws again.
             self.browser.forget_left();
-            if let Some(i) = self.viewer.focused_item().and_then(|i| self.browser.listed_tile_of(i)) {
+            if let Some(i) = self.viewer.panes.focused_item().and_then(|i| self.browser.tiles.listed_tile_of(i)) {
                 self.browser.select(i);
                 self.browser.come_back_to(self.base.lib.entries()[i].id);
             }
         }
         // Back from a file looked at with nothing in the library yet, the
         // first screen shows, to add folders.
-        self.base.screen = self.library_screen();
-        if self.viewer.has_pip() {
+        self.base.screen = self.base.library_screen();
+        if self.viewer.pip.is_open() {
             self.aim_pip_at_waiting(cx);
         }
-        self.viewer.leave_bar();
+        self.viewer.controls.leave_bar();
         cx.notify();
     }
 
@@ -486,7 +458,7 @@ impl Rosier {
         self.base.screen = Screen::Split;
         self.load_waiting_panes(cx);
         // One zoomed in may have let go of its full size.
-        (0..self.viewer.split()).for_each(|ix| self.viewer.update_detail(&mut self.base, ix, cx));
+        (0..self.viewer.panes.len()).for_each(|ix| self.viewer.update_detail(&mut self.base, ix, cx));
         self.resume_videos();
         cx.notify();
     }
@@ -504,7 +476,7 @@ impl Drop for Rosier {
         }
         self.save_video_places();
         self.save_session();
-        self.browser.forget_private_sources(&mut self.base);
+        self.browser.tagging.forget_private_sources(&mut self.base);
         self.base.forget_prompts_at_quit();
     }
 }
@@ -532,7 +504,7 @@ impl Rosier {
 impl Rosier {
     /// Has the thumbnails blurred as the settings say.
     fn blur_thumbs(&mut self, cx: &mut Context<Self>) {
-        let dragged = self.viewer.drags_blur();
+        let dragged = self.viewer.controls.drags_blur();
         if dragged && self.base.pictures.blurred_just_now() {
             return;
         }
@@ -552,13 +524,13 @@ impl Rosier {
         // The search box is drawn on the library only: a picture opened
         // while it had the keys (a drop, a click) would get none of them,
         // Esc and the arrows included, until a click.
-        if self.base.screen != Screen::Browse && self.browser.search_has_keys(window, cx) {
+        if self.base.screen != Screen::Browse && self.browser.search.has_keys(window, cx) {
             window.focus(self.base.window.focus(), cx);
         }
         // Nor has the board beside the library the keys where it is not on screen, or
         // under a dialog.
         let covered = self.base.screen != Screen::Browse || self.shell.dialog_open();
-        if covered && self.boards.dock_has_keys(window, cx) {
+        if covered && self.boards.stand.dock_has_keys(window, cx) {
             window.focus(self.base.window.focus(), cx);
         }
         self.close_undrawn_menus(f32::from(window.viewport_size().width));
@@ -597,7 +569,7 @@ impl Render for Rosier {
         let alert = self.base.save_alert();
         // One hidden last from the viewer, which has come back to the library.
         let hidden = (browse && self.viewer.can_unhide())
-            .then(|| self.hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
+            .then(|| crate::viewer::ui::hidden_note_at(64.0, f32::from(window.viewport_size().width), cx));
         let root = div().id("rosier");
         #[cfg(feature = "devtools")]
         let root = root.child(crate::optrace::input_layer());
@@ -607,7 +579,7 @@ impl Render for Rosier {
             .on_key_up(cx.listener(|this, ev: &gpui::KeyUpEvent, _, cx| {
                 this.base.input.key_went_up();
                 if crate::command::is_magnifier(&ev.keystroke.key) {
-                    this.viewer.loupe_down(HeldBy::Key, cx);
+                    this.viewer.magnifier.let_go(HeldBy::Key, cx);
                 }
             }))
             // First, so it hears a press before what the press closes.
@@ -621,11 +593,11 @@ impl Render for Rosier {
                 this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
-                this.pointer_seen(cx);
+                this.browser.pointer_seen(&mut this.base, cx);
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)
-                    && (this.viewer.let_go_of_slider() | this.viewer.let_go_of_interval())
+                    && (this.viewer.controls.let_go_of_slider() | this.viewer.controls.let_go_of_interval())
                 {
                     cx.notify();
                 }
@@ -638,7 +610,7 @@ impl Render for Rosier {
             // The library's backdrop reaches under the title bar.
             .when(browse, |d| d.child(self.base.window.browse_backdrop()))
             .children(csd.then(|| {
-                let search = browse.then(|| self.browser.search_box(&self.base.lib, cx));
+                let search = browse.then(|| self.browser.search.render(&self.base.lib, self.browser.listing(), cx));
                 let panels = browse.then(|| self.panel_buttons(cx));
                 ui::titlebar(
                     window,
@@ -656,7 +628,7 @@ impl Render for Rosier {
                     .flex_grow_1()
                     .min_h_0()
                     .child(body)
-                    .children(self.boards.place_to_go_back())
+                    .children(self.boards.stand.place_to_go_back())
                     .children(hidden)
                     .children(alert)
                     .children(help)
@@ -665,6 +637,32 @@ impl Render for Rosier {
             )
             .children(ui::own_resize_edges(window).then(|| ui::resize_edges(window)).into_iter().flatten())
             .into_any_element()
+    }
+}
+
+impl Base {
+    /// The library, or the first screen while the library has no folder (a
+    /// file opened from outside it shows meanwhile).
+    pub(crate) fn library_screen(&self) -> Screen {
+        if self.ingest.is_loaded() && self.lib.sources().is_empty() { Screen::Onboarding } else { Screen::Browse }
+    }
+
+    /// Shows `note` in the status bar for a few seconds.
+    pub(crate) fn flash_note(&mut self, note: String, cx: &mut Context<Rosier>) {
+        self.show_a_while(|base| base.ingest.note_mut(), note, cx);
+    }
+
+    /// Puts `note` where `place` says for a few seconds, or until another one is
+    /// put there.
+    fn show_a_while(&mut self, place: fn(&mut Self) -> &mut Option<String>, note: String, cx: &mut Context<Rosier>) {
+        *place(self) = Some(note.clone());
+        cx.notify();
+        jobs::later(cx, NOTE_SHOWN, move |this: &mut Rosier, cx| {
+            if place(&mut this.base).as_ref() == Some(&note) {
+                *place(&mut this.base) = None;
+                cx.notify();
+            }
+        });
     }
 }
 

@@ -289,17 +289,17 @@ impl crate::viewer::Viewer {
     /// `row` as it is for what the focused pane shows, or nothing when the key does
     /// nothing there.
     fn help_row(&self, lib: &Library, settings: &Settings, (keys, label): Row) -> Option<Row> {
-        let f = self.focused();
-        let pane = self.pane(f);
+        let f = self.panes.focused();
+        let pane = self.panes.get(f);
         let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
         let layout = pane.and_then(|p| p.layout);
         let animation = pane.is_some_and(crate::pane::Pane::is_animation);
         let round = pane.is_some_and(|p| p.around.mode.is_some());
-        let column = self.strip_at(lib, f).is_some();
+        let column = self.panes.pages(lib, f).and_then(|p| p.column().at()).is_some();
         // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
         let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(lib, settings, f);
         let label = match label {
-            "help.turn" | "fit.mirror" if !self.turns_here(lib, f) => return None,
+            "help.turn" | "fit.mirror" if !self.panes.pages(lib, f).is_some_and(|p| p.turns_here()) => return None,
             "help.bookmark" if !book => return None,
             "help.shift" if !(book && layout.is_some_and(|l| l.spread && !l.vertical)) => return None,
             "help.hide" | "help.unhide" if book => return None,
@@ -318,7 +318,9 @@ impl crate::viewer::Viewer {
             "help.prevnext" if column => "help.page",
             "help.zoom" if column => "help.colwidth",
             // Read right to left, Left is the next page.
-            "help.prevnext" if keys == ["←", "→"] && self.reads_rtl(lib, f) => "help.rtlturn",
+            "help.prevnext" if keys == ["←", "→"] && self.panes.pages(lib, f).is_some_and(|p| p.reads_rtl()) => {
+                "help.rtlturn"
+            }
             label => label,
         };
         Some((keys, label))
@@ -336,7 +338,10 @@ impl Rosier {
             Screen::Browse => {
                 let mut groups = named(BROWSE);
                 // The lists of boards and scenes have no files to choose or mark.
-                if matches!(self.browser.scope(), crate::library::Scope::Boards | crate::library::Scope::Scenes) {
+                if matches!(
+                    &self.browser.listing().scope,
+                    crate::library::Scope::Boards | crate::library::Scope::Scenes
+                ) {
                     let of_files = |row: &Row| {
                         let of_choosing = matches!(row.1, "help.choose" | "help.choose-range" | "chosen.none");
                         let of_marks = matches!(row.1, "help.fav" | "help.rate" | "side.tags" | "board.add");
@@ -348,7 +353,7 @@ impl Rosier {
                 groups
             }
             Screen::Split => {
-                let pane = self.viewer.pane(self.viewer.focused());
+                let pane = self.viewer.panes.get(self.viewer.panes.focused());
                 let video = pane.is_some_and(|p| p.video.is_some());
                 let animation = pane.is_some_and(crate::pane::Pane::is_animation);
                 let groups: Vec<Group> = if video { VIDEO } else { PICTURE }

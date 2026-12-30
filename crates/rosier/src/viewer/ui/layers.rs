@@ -88,7 +88,7 @@ impl Layer {
     }
 }
 
-impl crate::viewer::Viewer {
+impl crate::viewer::panes::Panes {
     /// Moves the animations of the panes on, and has `window`, which shows them,
     /// drawn again while one plays. They rest while no window with them is in
     /// use. One that is not leaves their time to the one that is.
@@ -97,8 +97,8 @@ impl crate::viewer::Viewer {
             return;
         }
         let mut playing = false;
-        let shown = self.split();
-        for pane in self.panes.iter_mut().take(shown) {
+        let shown = self.list.len();
+        for pane in self.list.iter_mut().take(shown) {
             playing |= pane.play_frames();
         }
         if playing {
@@ -132,7 +132,9 @@ impl crate::viewer::Viewer {
             gray,
         };
         let mut layers = Vec::new();
-        if let Some((_, pages)) = self.strip_visible(&base.lib, ix).filter(|_| pane.error.is_none()) {
+        if let Some((_, pages)) =
+            self.panes.pages(&base.lib, ix).and_then(|p| p.column().visible()).filter(|_| pane.error.is_none())
+        {
             for (x, y, pw, ph, image) in pages {
                 let image = image.map(|i| self.crisp(base, ix, &i).clone());
                 layers.push(Layer {
@@ -208,7 +210,7 @@ impl crate::viewer::Viewer {
         if let Some(mask) = pane
             .tones
             .as_ref()
-            .filter(|t| self.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
+            .filter(|t| self.details.show_clipping && std::ptr::eq(t.of.as_ptr(), std::sync::Arc::as_ptr(frame)))
             .and_then(|t| t.mask.as_ref())
         {
             // Its marks are told apart by color.

@@ -25,12 +25,12 @@ impl Rosier {
     fn on_screen(&self) -> OnScreen {
         OnScreen {
             screen: self.base.screen,
-            panes: self.viewer.panes().iter().map(|p| p.source.is_none()).collect(),
+            panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),
-            details: self.viewer.info_open(),
+            details: self.viewer.details.info_open(),
             lists: self.browser.open_now(),
-            recent: self.viewer.row_len(),
+            recent: self.viewer.recent.len(),
         }
     }
 
@@ -49,7 +49,7 @@ impl Rosier {
                 }
                 let dropped = view.update(app, |this, _| {
                     if ev.click_count < 2 {
-                        this.viewer.forget_recent_click();
+                        this.viewer.recent.forget_click();
                         this.base.input.click_begins(this.on_screen());
                     }
                     ev.click_count >= 2 && this.base.input.began_elsewhere(&this.on_screen())

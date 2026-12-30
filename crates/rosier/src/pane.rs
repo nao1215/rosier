@@ -13,16 +13,20 @@ use crate::queue::{Queue, Rng};
 use rosier_media::video::Video;
 
 mod changes;
+mod column_view;
 mod fit;
 mod follow;
 mod item;
+mod pages;
 mod parts;
 mod playback;
 mod ready;
 mod volumes;
 
+pub(crate) use column_view::{ColumnView, strip_base, strip_max};
 pub use fit::{WHOLE_MAX, fit_rect, full_res_long, visible_part, zoomed};
 pub use item::Opened;
+pub(crate) use pages::Pages;
 use parts::{Around, Column, Motion, NextFrame, Noted, SeekPreview, SentToEnd, Sharp};
 pub use parts::{Crisp, StripPage};
 #[cfg(test)]

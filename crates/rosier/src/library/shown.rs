@@ -112,19 +112,9 @@ impl Narrowed {
 }
 
 impl Library {
-    /// How many of the entries `v` the kind filter `kind` keeps.
-    pub(super) fn count_kind(&self, v: impl Iterator<Item = EntryIx>, kind: KindFilter) -> usize {
-        match kind {
-            KindFilter::All => v.count(),
-            KindFilter::Photos => v.filter(|&i| self.entries[i].kind == Kind::Image).count(),
-            KindFilter::Videos => v.filter(|&i| self.entries[i].kind == Kind::Video).count(),
-            KindFilter::Books => v.filter(|&i| self.entries[i].kind == Kind::Book).count(),
-        }
-    }
-
     /// The shape of entry `i`. None while it is not known.
     fn orientation(&self, i: EntryIx) -> Option<Orientation> {
-        let wh = *self.shapes.get(&self.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
+        let wh = *self.learned.shapes.get(&self.files.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
         Some(match self.shape(i) {
             _ if is_square(wh) => Orientation::Square,
             shape if shape < 1.0 => Orientation::Tall,
@@ -134,11 +124,7 @@ impl Library {
 
     /// Whether entry `i` is the library's and of `orientation`.
     fn listed_as(&self, i: EntryIx, orientation: Orientation) -> bool {
-        kept(self.entries[i].id) && self.orientation(i) == Some(orientation)
-    }
-
-    pub(super) fn is_kind(&self, i: EntryIx, kind: KindFilter) -> bool {
-        kind.takes(self.entries[i].kind)
+        kept(self.files.entries[i].id) && self.orientation(i) == Some(orientation)
     }
 
     /// The counts of the sidebar for `kind` and `orientation` together. None for
@@ -147,12 +133,12 @@ impl Library {
         if orientation == Orientation::All {
             return None;
         }
-        let fits = |i: EntryIx| self.is_kind(i, kind) && self.listed_as(i, orientation);
+        let fits = |i: EntryIx| self.files.is_kind(i, kind) && self.listed_as(i, orientation);
         let count = |v: &mut dyn Iterator<Item = EntryIx>| v.filter(|&i| fits(i)).count();
-        let mut out = Narrowed { sources: vec![0; self.sources.len()], ..Default::default() };
-        for (dir, files) in &self.dirs {
-            let Some(si) = crate::db::source_of(&self.sources, dir) else { continue };
-            let source = &self.sources[si];
+        let mut out = Narrowed { sources: vec![0; self.files.sources.len()], ..Default::default() };
+        for (dir, files) in &self.files.dirs {
+            let Some(si) = crate::db::source_of(&self.files.sources, dir) else { continue };
+            let source = &self.files.sources[si];
             let n = count(&mut files.iter().copied().filter(|&i| !self.is_hidden(i)));
             if n == 0 {
                 continue;
@@ -163,7 +149,7 @@ impl Library {
             }
         }
         out.all = out.sources.iter().sum();
-        let e = &self.entries;
+        let e = &self.files.entries;
         let unfinished =
             |&i: &EntryIx| e[i].kind != Kind::Image && !self.is_finished(i) && kept(e[i].id) && !self.is_hidden(i);
         out.lists = ListCounts {
@@ -181,11 +167,13 @@ impl Library {
     pub fn list_counts(&self, kind: KindFilter) -> ListCounts {
         ListCounts {
             // One hidden just now is in the grid still, and in no list opened next.
-            favorites: self.count_kind(self.favorite_iter().filter(|&i| !self.is_hidden(i)), kind),
+            favorites: self.files.count_kind(self.favorite_iter().filter(|&i| !self.is_hidden(i)), kind),
             unfinished: self.count_unfinished(kind),
-            rated: self.count_kind(self.rated_iter().filter(|&i| !self.is_hidden(i)), kind),
-            continued: self.count_kind(self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i)), kind),
-            hidden: self.count_kind(self.hidden_iter(), kind),
+            rated: self.files.count_kind(self.rated_iter().filter(|&i| !self.is_hidden(i)), kind),
+            continued: self
+                .files
+                .count_kind(self.continue_iter().map(|(_, i)| i).filter(|&i| !self.is_hidden(i)), kind),
+            hidden: self.files.count_kind(self.hidden_iter(), kind),
         }
     }
 
@@ -195,8 +183,8 @@ impl Library {
     /// are taken off the count of all, which leaves hidden ones out at once.
     fn count_unfinished(&self, kind: KindFilter) -> usize {
         let of = |k| {
-            let all: usize = self.source_counts.iter().map(|c| c.of(k)).sum();
-            all.saturating_sub(self.count_kind(self.finished_iter(), k))
+            let all: usize = self.files.source_counts.iter().map(|c| c.of(k)).sum();
+            all.saturating_sub(self.files.count_kind(self.finished_iter(), k))
         };
         match kind {
             KindFilter::All => of(KindFilter::Videos) + of(KindFilter::Books),
@@ -207,10 +195,11 @@ impl Library {
 
     /// The files watched or read to their end, but for hidden ones.
     fn finished_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.watch
+        self.marks
+            .watch
             .iter()
             .filter(|&(&id, w)| w.finished && kept(id))
-            .filter_map(|(id, _)| self.id_index.get(id).copied())
+            .filter_map(|(id, _)| self.files.id_index.get(id).copied())
             .filter(|&i| !self.is_hidden(i))
     }
 
@@ -220,10 +209,11 @@ impl Library {
     }
 
     fn favorite_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.favorites
+        self.marks
+            .favorites
             .iter()
             .filter(|&&id| kept(id))
-            .filter_map(|id| self.id_index.get(id).copied())
+            .filter_map(|id| self.files.id_index.get(id).copied())
             .filter(|&i| self.listed(i))
     }
 
@@ -235,17 +225,18 @@ impl Library {
     }
 
     fn rated_iter(&self) -> impl Iterator<Item = EntryIx> + '_ {
-        self.ratings
+        self.marks
+            .ratings
             .iter()
             .filter(|&(&id, &s)| s >= RATED_MIN && kept(id))
-            .filter_map(|(id, _)| self.id_index.get(id).copied())
+            .filter_map(|(id, _)| self.files.id_index.get(id).copied())
             .filter(|&i| self.listed(i))
     }
 
     /// The files with the tag `name`, or any with None, in no order.
     fn tagged_iter(&self, name: Option<&str>) -> impl Iterator<Item = EntryIx> + '_ {
-        let files = self.tags.files(name).into_iter().filter(|&id| kept(id));
-        files.filter_map(|id| self.id_index.get(&id).copied()).filter(|&i| self.listed(i))
+        let files = self.marks.tags.files(name).into_iter().filter(|&id| kept(id));
+        files.filter_map(|id| self.files.id_index.get(&id).copied()).filter(|&i| self.listed(i))
     }
 
     /// Every tag in the order the sidebar has them, with how many files the filters leave of
@@ -254,11 +245,11 @@ impl Library {
         // One hidden just now is in the grid still, and in no list opened next.
         let left = |&i: &EntryIx| {
             !self.is_hidden(i)
-                && self.is_kind(i, kind)
+                && self.files.is_kind(i, kind)
                 && (orientation == Orientation::All || self.listed_as(i, orientation))
         };
-        let names = self.tags.names().into_iter().map(Some);
-        let names = (!self.tags.is_empty()).then_some(None).into_iter().chain(names);
+        let names = self.marks.tags.names().into_iter().map(Some);
+        let names = (!self.marks.tags.is_empty()).then_some(None).into_iter().chain(names);
         names.map(|name| (name.clone(), self.tagged_iter(name.as_deref()).filter(left).count())).collect()
     }
 
@@ -273,10 +264,11 @@ impl Library {
     /// The entries of `continue_entries` in no order, each with when it was
     /// last watched or read.
     fn continue_iter(&self) -> impl Iterator<Item = (i64, EntryIx)> + '_ {
-        self.watch
+        self.marks
+            .watch
             .iter()
             .filter(|&(&id, w)| w.position > 0.0 && kept(id))
-            .filter_map(|(id, w)| Some((w.at, *self.id_index.get(id)?)))
+            .filter_map(|(id, w)| Some((w.at, *self.files.id_index.get(id)?)))
             .filter(|&(_, i)| self.listed(i))
     }
 
@@ -308,7 +300,7 @@ impl Library {
         dir: Option<Dir>,
         query: &crate::query::Query,
     ) -> Vec<EntryIx> {
-        let e = &self.entries;
+        let e = &self.files.entries;
         let mut shown: Vec<EntryIx> = match scope {
             Scope::All => e.numbers().filter(|&i| kept(e[i].id) && self.listed(i)).collect(),
             Scope::Favorites => self.favorite_entries(),
@@ -326,6 +318,7 @@ impl Library {
             }
             Scope::Folder(p) if subfolders == Subfolders::Included => {
                 let mut v: Vec<EntryIx> = self
+                    .files
                     .dirs
                     .iter()
                     .filter(|(d, _)| d.starts_with(p))
@@ -342,18 +335,19 @@ impl Library {
             // Shown again from here: it stays in the list until it changes.
             Scope::Hidden => {
                 let mut v: Vec<EntryIx> = self
+                    .marks
                     .hidden
                     .iter()
-                    .chain(&self.lingering)
+                    .chain(&self.marks.lingering)
                     .filter(|&&id| kept(id))
-                    .filter_map(|id| self.id_index.get(id).copied())
+                    .filter_map(|id| self.files.id_index.get(id).copied())
                     .collect();
                 v.sort_unstable();
                 v.dedup();
                 v
             }
         };
-        shown.retain(|&i| self.is_kind(i, kind));
+        shown.retain(|&i| self.files.is_kind(i, kind));
         if orientation != Orientation::All {
             shown.retain(|&i| self.listed_as(i, orientation));
         }
@@ -394,7 +388,7 @@ impl Library {
         let mut found = vec![i];
         self.search(&mut found, &list.query);
         let shape = list.orientation == Orientation::All || self.listed_as(i, list.orientation);
-        !found.is_empty() && shape && self.is_kind(i, list.kind)
+        !found.is_empty() && shape && self.files.is_kind(i, list.kind)
     }
 
     /// Keeps the files of `shown` that match `query`, in their order.
@@ -402,13 +396,13 @@ impl Library {
         if query.is_empty() {
             return;
         }
-        if self.prompts.is_empty() {
-            shown.retain(|&i| self.keys.get(i.row()).is_some_and(|k| query.matches(k)));
+        if self.learned.prompts.is_empty() {
+            shown.retain(|&i| self.files.keys.get(i.row()).is_some_and(|k| query.matches(k)));
             return;
         }
         shown.retain(|&i| {
-            let prompt = self.entries.get(i).and_then(|e| self.prompts.get(&e.id)).map_or("", |p| p);
-            self.keys.get(i.row()).is_some_and(|k| query.matches_either(k, prompt))
+            let prompt = self.files.entries.get(i).and_then(|e| self.learned.prompts.get(&e.id)).map_or("", |p| p);
+            self.files.keys.get(i.row()).is_some_and(|k| query.matches_either(k, prompt))
         });
     }
 
@@ -421,35 +415,32 @@ impl Library {
         }
     }
 
-    /// The folder or book entry `i` counts as when it is opened. A book is
-    /// itself, any other file its folder. None for a file only looked at.
-    pub fn opened_as(&self, i: EntryIx) -> Option<&Path> {
-        let e = self.entries.get(i).filter(|e| kept(e.id))?;
-        if e.kind == Kind::Book { Some(&e.path) } else { e.path.parent() }
-    }
-
     /// The files that stand for `path`, a folder or book opened before. They
     /// are the first `n` directly in the folder, or the book. Empty when it is
     /// not in the library now (hidden, or on a drive that is out).
     pub fn stand_for(&self, path: &Path, n: usize) -> Vec<EntryIx> {
-        if let Some(files) = self.dirs.get(path) {
+        if let Some(files) = self.files.dirs.get(path) {
             return files.iter().copied().filter(|&i| self.listed(i)).take(n).collect();
         }
-        self.find(path).filter(|&i| self.listed(i)).into_iter().collect()
+        self.files.find(path).filter(|&i| self.listed(i)).into_iter().collect()
     }
 
     /// Files directly in `dir`, not in its subfolders, in natural order. One no
     /// scan lists, which was asked for by itself, is not among them.
     fn own_files(&self, dir: &Path) -> Vec<EntryIx> {
-        let of_scans = |i: EntryIx| kept(self.entries[i].id) || !media::dot_name(&self.entries[i].path);
-        self.dirs.get(dir).map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && of_scans(i)).collect())
+        let of_scans = |i: EntryIx| kept(self.files.entries[i].id) || !media::dot_name(&self.files.entries[i].path);
+        self.files
+            .dirs
+            .get(dir)
+            .map_or_default(|v| v.iter().copied().filter(|&i| self.listed(i) && of_scans(i)).collect())
     }
 
     /// When entry `i` was taken, or else when it was last modified, both as
     /// a clock where it happened showed it.
     fn taken_or_modified(&self, i: EntryIx) -> i64 {
-        let e = &self.entries[i];
-        self.taken
+        let e = &self.files.entries[i];
+        self.learned
+            .taken
             .get(&e.id)
             .copied()
             .filter(|&t| t != 0)
@@ -461,7 +452,7 @@ impl Library {
     pub fn dated(&self, i: EntryIx, sort: SortBy) -> Option<i64> {
         match sort {
             SortBy::Taken => Some(self.taken_or_modified(i)),
-            SortBy::Date => Some(rosier_media::camera::on_local_clock(self.entries[i].mtime as i64)),
+            SortBy::Date => Some(rosier_media::camera::on_local_clock(self.files.entries[i].mtime as i64)),
             SortBy::Name | SortBy::Size => None,
         }
     }

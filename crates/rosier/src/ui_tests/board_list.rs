@@ -6,7 +6,7 @@ use crate::boards::At;
 use crate::library::Scope;
 
 fn faces(r: &Rosier) -> Vec<(usize, usize)> {
-    let all = r.boards.listed();
+    let all = r.boards.shelf.listed();
     all.iter().filter_map(|b| r.boards.faces().get(&b.id)).map(|f| (f.items.len(), f.images.len())).collect()
 }
 
@@ -22,14 +22,14 @@ fn two_boards(cx: &mut TestAppContext) -> Harness {
     b.board.simulate_input("light");
     b.keys("escape escape");
     b.h.update(|r, cx| r.boards.rename_board(&mut r.base, "Owls", cx));
-    b.h.update(|r, cx| r.new_board(cx));
+    b.h.update(|r, cx| r.boards.new_board(&mut r.base, cx));
     b.put(&["trip/img_2.jpg"]);
     let Open { mut h, view, board } = b;
     drop((view, board));
     h.update(|r, cx| r.set_board_apart(false, cx));
     h.update(|r, cx| r.toggle_board(cx));
     h.settle();
-    assert!(h.read(|r| !r.boards.board_open()));
+    assert!(h.read(|r| !r.boards.stand.is_open()));
     h
 }
 
@@ -40,21 +40,21 @@ fn boards_are_listed_as_they_are_laid_out(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
-    let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
+    let ids: Vec<i64> = h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect());
     h.click(&format!("board-tile-{}", ids[0]));
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.current(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
-    assert!(h.read(|r| r.boards.dock().is_some() && *r.browser.scope() == Scope::Boards));
-    assert_eq!(h.read(|r| r.boards.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
-    h.update(|r, cx| r.on_board(|b| b.board_mut().undo(), cx));
+    assert_eq!(h.read(|r| (r.boards.desk.id(), r.boards.name().to_owned())), (Some(ids[0]), "Owls".into()));
+    assert!(h.read(|r| r.boards.dock().is_some() && r.browser.listing().scope == Scope::Boards));
+    assert_eq!(h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect::<Vec<_>>()), ids, "none moves");
+    h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().undo(), cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("board-tile-new");
     h.settle();
     wait_faces(&mut h, &[(2, 2), (1, 1), (0, 0)]);
-    h.update(|r, cx| r.delete_board(cx));
+    h.update(|r, cx| r.boards.delete_board(&mut r.base, cx));
     wait_faces(&mut h, &[(2, 2), (1, 1)]);
     h.click("side-all");
-    assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.shown().is_empty()));
+    assert!(h.read(|r| r.boards.faces().is_empty() && !r.browser.tiles.shown().is_empty()));
 }
 
 /// After a start the boards are counted before one is opened, and the list comes back. The
@@ -66,19 +66,19 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (!r.base.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(
-        h.read(|r| (r.browser.scope().clone(), r.boards.list().len(), r.boards.board_open())),
+        h.read(|r| (r.browser.listing().scope.clone(), r.boards.list().len(), r.boards.stand.is_open())),
         (Scope::Boards, 2, false)
     );
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
-    let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
+    let ids: Vec<i64> = h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect());
     h.keys("right right");
     assert_eq!(h.read(|r| r.boards.at()), Some(At::Board(ids[1])));
     h.keys("home");
     assert_eq!(h.read(|r| r.boards.at()), Some(At::Board(ids[0])));
     h.keys("enter");
     h.settle();
-    assert_eq!(h.read(|r| r.boards.current()), Some(ids[0]));
-    assert!(h.read(|r| r.boards.board_open()));
+    assert_eq!(h.read(|r| r.boards.desk.id()), Some(ids[0]));
+    assert!(h.read(|r| r.boards.stand.is_open()));
 }
 
 /// Private mode lists none, and a file hidden from the library is blank in the list.
@@ -91,7 +91,7 @@ fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
     h.settle();
-    assert_eq!(h.read(|r| (r.browser.scope().clone(), r.boards.faces().len())), (Scope::All, 0));
+    assert_eq!(h.read(|r| (r.browser.listing().scope.clone(), r.boards.faces().len())), (Scope::All, 0));
     crate::ui::forget_drawn();
     h.cx.update(|window, _| window.refresh());
     h.settle();
@@ -129,8 +129,8 @@ fn the_keys_make_a_new_board_from_the_list(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.boards.at()), Some(At::New));
     h.keys("left right enter");
     h.settle();
-    assert_eq!(h.read(|r| (r.boards.list().len(), r.boards.board_open())), (3, true));
-    assert_eq!(h.read(|r| r.boards.at()), h.read(|r| r.boards.current().map(At::Board)));
+    assert_eq!(h.read(|r| (r.boards.list().len(), r.boards.stand.is_open())), (3, true));
+    assert_eq!(h.read(|r| r.boards.at()), h.read(|r| r.boards.desk.id().map(At::Board)));
 }
 
 /// A tile that is clicked takes the keys from the sidebar.
@@ -139,13 +139,13 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
-    let ids: Vec<i64> = h.read(|r| r.boards.listed().iter().map(|b| b.id).collect());
+    let ids: Vec<i64> = h.read(|r| r.boards.shelf.listed().iter().map(|b| b.id).collect());
     for (tile, boards) in [(format!("board-tile-{}", ids[0]), 2), ("board-tile-new".into(), 3)] {
         h.keys("tab");
         assert!(h.read(|r| r.browser.sidebar().cursor.is_some()));
         h.click(&tile);
         assert!(h.read(|r| r.browser.sidebar().cursor.is_none()), "{tile}");
-        assert_eq!(h.read(|r| (r.boards.list().len(), r.browser.scope().clone())), (boards, Scope::Boards));
+        assert_eq!(h.read(|r| (r.boards.list().len(), r.browser.listing().scope.clone())), (boards, Scope::Boards));
         h.update(|r, cx| r.toggle_board(cx));
         h.settle();
     }
@@ -205,7 +205,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
         r.set_board_apart(false, cx);
         r.toggle_board(cx);
         let id = r.base.lib.sources().iter().find(|s| s.path == other).unwrap().id;
-        r.remove_source(id, cx);
+        r.browser.remove_source(&mut r.base, id, cx);
         r.set_scope(Scope::Boards, cx);
     });
     assert!(h.wait_for(|r| (r.base.lib.sources().len() == 1 && !r.base.ingest.is_reading()).then_some(())).is_some());
@@ -216,7 +216,7 @@ fn the_list_shows_nothing_of_a_removed_folder(cx: &mut TestAppContext) {
         item.map(|i| r.boards.hidden_on_board(&r.base, i.source.as_ref().unwrap()))
     };
     assert_eq!(h.wait_for(blank), Some(true));
-    assert!(!h.read(|r| r.boards.board_loaded()), "no board was opened");
+    assert!(!h.read(|r| r.boards.shelf.is_loaded()), "no board was opened");
 }
 
 /// With the thumbnails blurred the small pictures of the boards are too, in the list and in
@@ -264,7 +264,8 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     }
     b.put(&["trip/big_1.png", "trip/big_2.png"]);
     b.h.update(|r, cx| {
-        r.on_board(
+        r.boards.change(
+            &mut r.base,
             |b| {
                 b.board_mut().drag_began();
                 b.board_mut().drag_to(&HashSet::from([2]), (4000.0, 0.0));
@@ -282,6 +283,6 @@ fn the_list_reads_pictures_as_large_as_they_are_drawn(cx: &mut TestAppContext) {
     };
     let two = b.h.wait_for(sizes).unwrap();
     assert!(two.iter().all(|w| (16..=64).contains(w)), "{two:?}");
-    b.h.update(|r, cx| r.on_board(|b| b.board_mut().take_off(&HashSet::from([2])), cx));
+    b.h.update(|r, cx| r.boards.change(&mut r.base, |b| b.board_mut().take_off(&HashSet::from([2])), cx));
     assert!(b.h.wait_for(|r| sizes(r).filter(|all| all.len() == 1 && all[0] >= 400)).is_some(), "it is read anew");
 }

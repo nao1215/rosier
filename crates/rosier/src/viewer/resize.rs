@@ -18,7 +18,11 @@ impl crate::viewer::Viewer {
         cx: &mut Context<Rosier>,
     ) {
         // A column's width goes with the pane, and where it is scrolled to with that.
-        let column = self.strip_rows(lib, ix).map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
+        let column = self
+            .panes
+            .pages(lib, ix)
+            .and_then(|p| p.column().rows())
+            .map(|(.., page_w)| (page_w, self.panes[ix].at_end_since()));
         let p = &mut self.panes[ix];
         // A new pane size (layout or window change) needs a new cut-out
         // for pictures drawn from one.
@@ -27,7 +31,7 @@ impl crate::viewer::Viewer {
             // One that fits now is all in view again.
             p.keep_in_view();
             let end = column.and_then(|(was, end)| {
-                let now = self.strip_rows(lib, ix)?.3;
+                let now = self.panes.pages(lib, ix).and_then(|p| p.column().rows())?.3;
                 self.panes[ix].column_mut().scroll *= now / was.max(1.0);
                 end
             });
@@ -35,7 +39,9 @@ impl crate::viewer::Viewer {
                 this.viewer.refresh_glass(&this.base.settings, ix, cx);
                 match end {
                     Some(private) => this.strip_to_end(ix, private, cx),
-                    None if this.viewer.strip_at(&this.base.lib, ix).is_some() => this.keep_strip_within(ix, cx),
+                    None if this.viewer.panes.pages(&this.base.lib, ix).and_then(|p| p.column().at()).is_some() => {
+                        this.keep_strip_within(ix, cx);
+                    }
                     None => {}
                 }
                 this.viewer.sharpen_for_size(&mut this.base, ix, cx);

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
+use super::work::run_for;
 use crate::app::{Rosier, controls_idle};
 use crate::i18n;
 use crate::jobs;
@@ -49,33 +50,33 @@ impl Slider {
 pub(crate) struct Controls {
     /// The pane under the pointer. The controls and the cursor hide when
     /// `moved_at` is `CONTROLS_IDLE` ago.
-    pub(crate) pane: Option<usize>,
-    pub(crate) moved_at: Instant,
+    pub(super) pane: Option<usize>,
+    pub(super) moved_at: Instant,
     /// Whether controls were drawn in the last frame (for the idle timer).
-    pub(crate) shown: bool,
+    pub(super) shown: bool,
     /// The pane whose bottom bar the pointer rests on. The bar stays up while
     /// it does, as the top bar and the filmstrip do.
-    pub(crate) on_bar: Option<usize>,
+    pub(super) on_bar: Option<usize>,
     /// The pane whose star row is open (the pointer is over it).
-    pub(crate) stars: Option<usize>,
+    pub(super) stars: Option<usize>,
     /// The star under the pointer in the open row. A click gives that rating.
-    pub(crate) star: Option<u8>,
+    pub(super) star: Option<u8>,
     /// The pane whose volume column is up over its speaker button (the
     /// pointer is over them).
-    pub(crate) volume: Option<usize>,
+    pub(super) volume: Option<usize>,
     /// The slider the left button went down on and still holds. It follows the
     /// pointer anywhere in the window until let go.
-    pub(crate) slider: Option<Slider>,
+    pub(super) slider: Option<Slider>,
     /// Where the pointer was last heard of on the slider held.
-    pub(crate) slider_at: Option<gpui::Point<gpui::Pixels>>,
+    pub(super) slider_at: Option<gpui::Point<gpui::Pixels>>,
     /// When a slider was last let go (see `DRAG_TAIL`).
-    pub(crate) let_go_at: Option<Instant>,
+    pub(super) let_go_at: Option<Instant>,
     /// The slideshow interval button held down (pane, -1 or 1, since when),
     /// which repeats.
-    pub(crate) interval: Option<(usize, i32, Instant)>,
+    pub(super) interval: Option<(usize, i32, Instant)>,
     /// Whether the press of the interval's - or + held now (or last) has
     /// repeated. Its click then adds nothing more.
-    pub(crate) interval_repeated: bool,
+    pub(super) interval_repeated: bool,
 }
 
 impl Controls {
@@ -124,8 +125,9 @@ impl Controls {
         self.on_bar = None;
     }
 
-    pub(crate) fn let_go_of_interval(&mut self) {
-        self.interval = None;
+    /// Lets go of the - or + of the interval. Returns whether one was held.
+    pub(crate) fn let_go_of_interval(&mut self) -> bool {
+        self.interval.take().is_some()
     }
 
     /// Closes the stars and the volume, which opened under the pointer.
@@ -136,6 +138,22 @@ impl Controls {
     /// Forgets where the pointer is over the panes and what it holds there.
     pub(crate) fn forget_pointer(&mut self) {
         (self.pane, self.on_bar, self.interval) = (None, None, None);
+    }
+
+    /// Whether the blur is being chosen with its slider.
+    pub(crate) fn drags_blur(&self) -> bool {
+        self.slider == Some(Slider::Blur)
+    }
+
+    /// Closes the stars and the volume of the panes `goes` picks.
+    pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
+        self.stars.take_if(|ix| goes(*ix));
+        self.volume.take_if(|ix| goes(*ix));
+    }
+
+    /// Whether the controls show and have done so for long enough.
+    pub(crate) fn are_over(&self) -> bool {
+        self.shown && self.moved_at.elapsed() >= controls_idle()
     }
 }
 
@@ -179,13 +197,15 @@ impl crate::viewer::Viewer {
         p.toggle_mute();
         cx.notify();
     }
+}
 
+impl Controls {
     /// Makes the controls go now, as if the pointer had rested as long as they
     /// wait.
     #[cfg(any(test, feature = "devtools"))]
     pub(crate) fn rest_pointer(&mut self, cx: &mut Context<Rosier>) {
         if let Some(t) = Instant::now().checked_sub(controls_idle()) {
-            self.controls.moved_at = t;
+            self.moved_at = t;
         }
         cx.notify();
     }
@@ -215,14 +235,16 @@ impl crate::viewer::Viewer {
         self.set_track(ix, kind, next, cx);
         self.note_key(ix, format!("{what}: {name}"), cx);
     }
+}
 
+impl Controls {
     /// Keeps stepping the slideshow interval of pane `ix` while its - or + is
     /// held, from a moment after the press until let go.
     pub(crate) fn hold_interval(&mut self, ix: usize, dir: i32, cx: &mut Context<Rosier>) {
         // This press only: one let go and pressed again quickly is another.
         let press = (ix, dir, Instant::now());
-        self.controls.interval = Some(press);
-        self.controls.interval_repeated = false;
+        self.interval = Some(press);
+        self.interval_repeated = false;
         jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut crate::app::Rosier, cx| {
             // Its button is gone with the viewer, and hears no button let go.
             this.viewer.controls.interval.take_if(|_| this.base.screen != crate::app::Screen::Split);
@@ -277,8 +299,8 @@ impl crate::viewer::Viewer {
             base.test_seek_requests += 1;
         }
         let gate = base.gate("seek");
-        self.run_for_pane(
-            ix,
+        run_for(
+            &self.panes[ix],
             cx,
             gate.hold(async move { rosier_media::mpv::grab_frame(&path, &format!("{secs:.1}"), 240) }),
             move |this, ix, grabbed, cx| {
@@ -309,19 +331,19 @@ impl Rosier {
     /// user drags. They do not show under the magnifier.
     pub(crate) fn controls_visible(&self, ix: usize) -> bool {
         // The page alone under the magnifier.
-        if self.viewer.loupe.is_some() {
+        if self.viewer.magnifier.loupe.is_some() {
             return false;
         }
         // An open menu keeps its controls up.
         self.shell.menus.pane_has_menu(ix)
             || self.viewer.controls.stars == Some(ix)
-            || self.browser.pane_tags_open(ix)
+            || self.browser.tagging.open_for_pane(ix)
             || self.viewer.controls.volume == Some(ix)
             || self.shell.menus.more_open()
             // The pointer resting on the filmstrip (it may be scrolling it).
             || self.viewer.strip.x.is_some() && self.viewer.controls.pane == Some(ix)
             // Or on the row of an empty pane, where it chooses.
-            || self.viewer.recent.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
+            || self.viewer.recent.row.as_ref().is_some_and(|row| row.ix == ix && row.x.is_some())
             // Or on the bar: a button's tooltip must not vanish with it.
             || self.viewer.controls.on_bar == Some(ix) && self.viewer.controls.pane == Some(ix)
             || self.viewer.controls.pane == Some(ix)
@@ -334,7 +356,7 @@ impl Rosier {
     pub(crate) fn bar_visible(&self, ix: usize) -> bool {
         // Not under the pointer that just opened an item of an empty pane's
         // row: a second click would land on it.
-        if self.viewer.recent_clicked.is_some_and(|at| self.viewer.controls.moved_at <= at) {
+        if self.viewer.recent.clicked.is_some_and(|at| self.viewer.controls.moved_at <= at) {
             return false;
         }
         if self.viewer.panes.len() > 1 {
@@ -376,18 +398,18 @@ impl Rosier {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Controls {
     /// Lets go of the seek bar of pane `ix` and of its A-B marks, as what it plays goes.
     pub(crate) fn let_go_of_seek_bar(&mut self, ix: usize) {
-        self.controls.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
+        self.slider.take_if(|held| matches!(held, Slider::Seek(of) | Slider::Mark(of, _) if *of == ix));
     }
 
     /// Lets go of the slider held, if one is. Returns whether one was.
     pub(crate) fn let_go_of_slider(&mut self) -> bool {
-        self.controls.slider_at = None;
-        let held = self.controls.slider.take().is_some();
+        self.slider_at = None;
+        let held = self.slider.take().is_some();
         if held {
-            self.controls.let_go_at = Some(Instant::now());
+            self.let_go_at = Some(Instant::now());
         }
         held
     }

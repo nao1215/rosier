@@ -9,7 +9,7 @@ use gpui::Context;
 use crate::app::{Rosier, Screen};
 use crate::entries::EntryIx;
 use crate::jobs;
-use crate::library::{Library, PaneSource, Scope};
+use crate::library::{PaneSource, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
 use crate::render_images::drop_images;
@@ -206,26 +206,9 @@ fn with_back(p: &Pane, queue: &Queue, files: &[Option<EntryIx>]) -> (Vec<EntryIx
 }
 
 impl crate::viewer::Viewer {
-    /// The pictures of a folder read as pages on screen in pane `ix`, two side by side
-    /// or one. None when it shows
-    /// something else.
-    pub(crate) fn pair_shown(&self, lib: &Library, ix: usize) -> Option<Vec<PathBuf>> {
-        Some(self.pair_versions(lib, ix)?.into_iter().map(|e| e.path).collect())
-    }
-
-    /// The same, as the files are now.
-    pub(crate) fn pair_versions(&self, lib: &Library, ix: usize) -> Option<Vec<rosier_media::media::Entry>> {
-        let p = &self.panes[ix];
-        let kind = |i: EntryIx| lib.entries().get(i).map(|e| e.kind);
-        let picture = p.current().and_then(kind) == Some(rosier_media::media::Kind::Image);
-        let pairs = picture && p.book.is_none() && p.layout.is_some_and(|l| !l.vertical);
-        let (pages, _) = self.book_view(lib, ix).filter(|_| pairs)?;
-        Some(pages)
-    }
-
     /// The pane the file hidden last was on screen in.
     pub(crate) fn hidden_from(&self) -> Option<usize> {
-        self.pane_with(self.just_hidden.as_ref()?.queues.first()?)
+        self.panes.with_list(self.just_hidden.as_ref()?.queues.first()?)
     }
 }
 
@@ -240,7 +223,7 @@ impl Rosier {
             }
             p.items.iter().copied().filter(|&i| lib.is_hidden(i) && p.current() != Some(i)).collect()
         };
-        let aside = self.viewer.set_aside.iter().map(|(key, a)| (*key, hidden(&a.pane))).collect();
+        let aside = self.viewer.panes.set_aside.iter().map(|(key, a)| (*key, hidden(&a.pane))).collect();
         let panes = self.viewer.panes.iter().enumerate().map(|(ix, p)| (ix, hidden(p))).collect();
         self.panes_let_go(aside, panes, cx);
     }
@@ -249,7 +232,12 @@ impl Rosier {
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
     pub(crate) fn hide_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(i) = self.viewer.mark_target(&self.base.lib, ix).filter(|_| self.viewer.panes[ix].book.is_none())
+        let Some(i) = self
+            .viewer
+            .panes
+            .pages(&self.base.lib, ix)
+            .and_then(|p| p.mark_target())
+            .filter(|_| self.viewer.panes[ix].book.is_none())
         else {
             return;
         };
@@ -257,7 +245,7 @@ impl Rosier {
             return;
         }
         // Where a video stopped is kept with it.
-        self.viewer.note_video_places(&mut self.base);
+        self.viewer.panes.note_video_places(&mut self.base);
         let file = self.base.lib.entries()[i].clone();
         // An old video that plays on after its file was written over has its own place.
         let of_it = crate::app::marks::plays_listed(&self.base.lib, &self.viewer.panes[ix], i);
@@ -278,7 +266,7 @@ impl Rosier {
         // The other panes go past them too, but for one that has one on screen.
         let others = (0..self.viewer.panes.len()).filter(|&k| k != ix);
         for k in std::iter::once(ix).chain(others) {
-            let pair = self.viewer.pair_shown(&self.base.lib, k);
+            let pair = self.viewer.panes[k].pages(&self.base.lib).pair_shown();
             let here = self.viewer.panes[k].current();
             if k != ix && here.is_some_and(|i| files.contains(&i)) {
                 continue;
@@ -293,7 +281,7 @@ impl Rosier {
             }
             queues.push(queue);
         }
-        for (key, aside) in &mut self.viewer.set_aside {
+        for (key, aside) in &mut self.viewer.panes.set_aside {
             let was = aside.pane.current();
             let Some(mut queue) = take_out(&mut aside.pane, &files) else { continue };
             // It keeps its source while it is away.
@@ -334,10 +322,10 @@ impl Rosier {
     /// beside what. Returns whether they are others. A column gets the pages it
     /// lacks.
     pub(crate) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
-        let others = before.is_some() && self.viewer.pair_shown(&self.base.lib, ix) != before;
+        let others = before.is_some() && self.viewer.panes[ix].pages(&self.base.lib).pair_shown() != before;
         if others {
             self.reload_current(ix, cx);
-        } else if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        } else if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             // Pages that moved up in a column.
             self.viewer.fill_strip(&mut self.base, ix, cx);
         }
@@ -355,7 +343,7 @@ impl Rosier {
             self.show_again(i);
         }
         self.reshow();
-        let tile = files[0].and_then(|i| self.browser.listed_tile_of(i));
+        let tile = files[0].and_then(|i| self.browser.tiles.listed_tile_of(i));
         if let Some(i) = tile.filter(|_| self.base.screen == Screen::Browse) {
             self.browser.select(i);
         }
@@ -364,10 +352,10 @@ impl Rosier {
             let of_it = |i: &EntryIx| queue.source != Some(PaneSource::Favorites) || self.base.lib.is_favorite(*i);
             let files: Vec<Option<EntryIx>> = files.iter().map(|f| f.filter(of_it)).collect();
             // Another pane of the same list may have its place while it is lent.
-            let away = queue.lent && self.viewer.lent_from(queue.place).is_some_and(|p| queue.is_of(p));
-            let Some(ix) = self.viewer.pane_with(queue).filter(|_| !away) else {
+            let away = queue.lent && self.viewer.panes.lent_from(queue.place).is_some_and(|p| queue.is_of(p));
+            let Some(ix) = self.viewer.panes.with_list(queue).filter(|_| !away) else {
                 // Set aside since, it has the list it comes back with.
-                if let Some(aside) = self.viewer.aside_from(queue.place, queue.lent, |p| queue.is_of(p)) {
+                if let Some(aside) = self.viewer.panes.aside_from(queue.place, queue.lent, |p| queue.is_of(p)) {
                     let p = &mut aside.pane;
                     let (items, order) = with_back(p, queue, &files);
                     let at = p.current().and_then(|i| items.iter().position(|&k| k == i));
@@ -381,7 +369,7 @@ impl Rosier {
             if queue.emptied && !back {
                 continue;
             }
-            let pair = self.viewer.pair_shown(&self.base.lib, ix);
+            let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
             let p = &mut self.viewer.panes[ix];
             let mut here = p.current();
             // Still where the pairing took it, it goes back to what it showed.
@@ -418,9 +406,9 @@ impl Rosier {
     }
 }
 
-impl crate::viewer::Viewer {
+impl crate::viewer::panes::Panes {
     /// The pane that still has the list `queue` is about.
-    fn pane_with(&self, queue: &Queue) -> Option<usize> {
-        self.panes.iter().position(|p| queue.is_of(p))
+    fn with_list(&self, queue: &Queue) -> Option<usize> {
+        self.list.iter().position(|p| queue.is_of(p))
     }
 }

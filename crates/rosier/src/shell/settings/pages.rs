@@ -390,7 +390,7 @@ impl SettingsWindow {
             |motion, _| moving::drawing(Kind::Video, motion, frame),
             |this, motion, cx| {
                 this.base.settings.video_tiles = motion;
-                this.hover_tile(None, (0, 0), cx);
+                this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
             },
         );
         let books = cards(
@@ -401,7 +401,7 @@ impl SettingsWindow {
             |motion, _| moving::drawing(Kind::Book, motion, frame),
             |this, motion, cx| {
                 this.base.settings.book_tiles = motion;
-                this.hover_tile(None, (0, 0), cx);
+                this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
             },
         );
         let scenes = cards(
@@ -447,7 +447,7 @@ impl SettingsWindow {
         let private = switch("settings-private", base.saver.private(), cx, Rosier::toggle_private);
         let switch = switch("settings-blur", settings.blur_thumbs, cx, |this, cx| {
             this.base.settings.blur_thumbs ^= true;
-            this.hover_tile(None, (0, 0), cx);
+            this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
         });
         // Beside its switch, so that the rows below stay where they are.
         let level = settings.blur_thumbs.then(|| blur_slider(settings, cx));

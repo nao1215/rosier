@@ -13,11 +13,11 @@ const ARROW_SCROLL: f32 = 0.15;
 impl crate::viewer::Viewer {
     /// What the chosen pane has that keys go by.
     pub(crate) fn viewing(&self, lib: &Library) -> Viewing {
-        let p = &self.panes[self.focused];
+        let p = &self.panes[self.panes.focused];
         Viewing {
             video: p.video.is_some(),
             scenes: p.reel.is_some(),
-            column: self.strip_at(lib, self.focused).is_some(),
+            column: self.panes.pages(lib, self.panes.focused).and_then(|p| p.column().at()).is_some(),
         }
     }
 }

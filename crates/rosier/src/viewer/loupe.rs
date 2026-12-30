@@ -9,9 +9,11 @@ use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
 
+use super::books::Books;
 use super::decode::decode_pages_zoomed;
 use crate::app::{Rosier, Screen};
 use crate::jobs;
+use crate::pane::Pane;
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use rosier_media::media::Entry;
 use rosier_media::pixels::Bgra;
@@ -29,7 +31,7 @@ pub(crate) const TALL: f32 = 2.0 / 3.0;
 const INSET: f32 = 12.0;
 /// How much larger it shows what is under it at first. `NOTCH` is what one
 /// notch of the wheel changes, and `ZOOMS` the ends.
-pub(crate) const FIRST_ZOOM: f32 = 2.0;
+const FIRST_ZOOM: f32 = 2.0;
 const NOTCH: f32 = 1.25;
 const ZOOMS: (f32, f32) = (1.25, 8.0);
 
@@ -62,6 +64,19 @@ pub(crate) struct Loupe {
     cut_for: Option<Wanted>,
     busy: bool,
     again: bool,
+}
+
+/// The magnifier, up or not, and how much larger it shows things.
+pub(crate) struct Magnifier {
+    /// While the right button or X holds it up.
+    pub(super) loupe: Option<Loupe>,
+    pub(super) zoom: f32,
+}
+
+impl Default for Magnifier {
+    fn default() -> Self {
+        Self { loupe: None, zoom: FIRST_ZOOM }
+    }
 }
 
 #[cfg(test)]
@@ -201,65 +216,102 @@ fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bg
     out
 }
 
-impl crate::viewer::Viewer {
+/// The still pictures `p` draws, empty while the next one is being
+/// read. None for a video, an animation, a view looked around in and a pane
+/// with nothing to show.
+fn parts(p: &Pane, books: &Books, lib: &Library) -> Option<Vec<Part>> {
+    if p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.source.is_none() {
+        return None;
+    }
+    let column = p.pages(lib).column();
+    if let Some((_, pages)) = column.pages() {
+        let images = pages.into_iter().filter_map(|(rect, k)| {
+            let e = column.entry(k)?;
+            let page = p.column.pages.iter().find(|s| s.path == e.path);
+            // Not an animation, nor a page not known yet to be none.
+            let page = page.filter(|s| !s.animated)?;
+            Some(Part { rect, drawn: Some(page.image.clone()), from: From::File(Box::new(e)) })
+        });
+        return Some(images.collect());
+    }
+    let Some(frame) = p.frame.as_ref().filter(|_| p.on_screen()) else { return Some(Vec::new()) };
+    if frame.frame_count() > 1 {
+        return None;
+    }
+    let from = match p.pages(lib).view() {
+        Some((pages, rtl)) => From::View { pages, rtl, crop: books.crops(lib, p) },
+        None => {
+            let e = p.current().and_then(|i| lib.entries().get(i))?;
+            From::File(Box::new(e.clone()))
+        }
+    };
+    let of = frame.size(0);
+    let fit = p.base(i32::from(of.width) as f32, i32::from(of.height) as f32);
+    let rect = crate::pane::zoomed(fit, p.rect.2, p.rect.3, p.zoom, p.pan);
+    Some(vec![Part { rect, drawn: Some(frame.clone()), from }])
+}
+
+impl Magnifier {
+    /// Shows things larger by `n` notches of the wheel, or smaller. Returns how large now, in words.
+    fn turned(&mut self, n: i32) -> String {
+        self.zoom = (self.zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
+        crate::i18n::times(f64::from((self.zoom * 10.0).round()) / 10.0)
+    }
+
     /// Takes the magnifier away, if `held_by` holds it up.
-    pub(crate) fn loupe_down(&mut self, held_by: HeldBy, cx: &mut Context<Rosier>) {
+    pub(crate) fn let_go(&mut self, held_by: HeldBy, cx: &mut Context<Rosier>) {
         if self.loupe.as_ref().is_some_and(|l| l.held_by == held_by) {
-            self.close_loupe(cx);
+            self.close(cx);
         }
     }
 
-    pub(crate) fn close_loupe(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn close(&mut self, cx: &mut Context<Rosier>) {
         if let Some(loupe) = self.loupe.take() {
             clear_image(loupe.shown.map(|s| s.0), cx);
             // The controls stay away until the pointer moves on its own.
             cx.notify();
         }
     }
-}
 
-impl crate::viewer::Viewer {
-    /// The still pictures pane `ix` draws, empty while the next one is being
-    /// read. None for a video, an animation, a view looked around in and a pane
-    /// with nothing to show.
-    fn loupe_parts(&self, lib: &Library, ix: usize) -> Option<Vec<Part>> {
-        let p = self.panes.get(ix)?;
-        if p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.source.is_none() {
-            return None;
-        }
-        if let Some((_, pages)) = self.strip_pages(lib, ix) {
-            let images = pages.into_iter().filter_map(|(rect, k)| {
-                let e = self.strip_entry(lib, ix, k)?;
-                let page = p.column.pages.iter().find(|s| s.path == e.path);
-                // Not an animation, nor a page not known yet to be none.
-                let page = page.filter(|s| !s.animated)?;
-                Some(Part { rect, drawn: Some(page.image.clone()), from: From::File(Box::new(e)) })
-            });
-            return Some(images.collect());
-        }
-        let Some(frame) = p.frame.as_ref().filter(|_| p.on_screen()) else { return Some(Vec::new()) };
-        if frame.frame_count() > 1 {
-            return None;
-        }
-        let from = match self.book_view(lib, ix) {
-            Some((pages, rtl)) => From::View { pages, rtl, crop: self.crops(lib, ix) },
-            None => {
-                let e = p.current().and_then(|i| lib.entries().get(i))?;
-                From::File(Box::new(e.clone()))
-            }
-        };
-        let of = frame.size(0);
-        let fit = p.base(i32::from(of.width) as f32, i32::from(of.height) as f32);
-        let rect = crate::pane::zoomed(fit, p.rect.2, p.rect.3, p.zoom, p.pan);
-        Some(vec![Part { rect, drawn: Some(frame.clone()), from }])
+    pub(crate) fn is_up(&self) -> bool {
+        self.loupe.is_some()
+    }
+
+    pub(crate) fn pane(&self) -> Option<usize> {
+        self.loupe.as_ref().map(|l| l.pane)
     }
 }
 
 impl crate::viewer::Viewer {
+    /// Makes the magnifier show things larger (the wheel turned away from the
+    /// user) or smaller (towards them). Returns whether it is up.
+    pub(crate) fn loupe_wheel(
+        &mut self,
+        base: &mut crate::app::Base,
+        delta: &gpui::ScrollDelta,
+        cx: &mut Context<Rosier>,
+    ) -> bool {
+        let Some(ix) = self.magnifier.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else {
+            return false;
+        };
+        let n = base.input.notches(crate::app::WheelOver::Magnifier(ix), delta);
+        if n != 0 {
+            let text = self.magnifier.turned(n);
+            self.note_key(ix, text, cx);
+            self.magnifier.update(&self.panes, &self.books, base, cx);
+            cx.notify();
+        }
+        true
+    }
+}
+
+impl Magnifier {
     /// Moves the magnifier with the pointer to `at`, in window coordinates. It
     /// goes away when it was held by the button and `button` says that is up.
-    pub(crate) fn loupe_moved(
+    pub(crate) fn moved(
         &mut self,
+        panes: &[Pane],
+        books: &Books,
         base: &mut crate::app::Base,
         at: gpui::Point<gpui::Pixels>,
         button: bool,
@@ -269,44 +321,30 @@ impl crate::viewer::Viewer {
         let Some(loupe) = self.loupe.as_mut() else { return };
         // The button was let go where the window did not hear of it.
         if loupe.held_by == HeldBy::Button && !button {
-            self.close_loupe(cx);
+            self.close(cx);
             return;
         }
-        let Some((x, y, w, h)) = self.panes.get(loupe.pane).map(|p| p.rect) else { return };
+        let Some((x, y, w, h)) = panes.get(loupe.pane).map(|p| p.rect) else { return };
         let at = (f32::from(at.x) - x, f32::from(at.y) - top - y);
         loupe.at = (at.0.clamp(0.0, w), at.1.clamp(0.0, h));
-        self.update_loupe(base, cx);
-    }
-
-    /// Makes the magnifier show things larger (the wheel turned away from the
-    /// user) or smaller (towards them). Returns whether it is up.
-    pub(crate) fn loupe_wheel(
-        &mut self,
-        base: &mut crate::app::Base,
-        delta: &gpui::ScrollDelta,
-        cx: &mut Context<Rosier>,
-    ) -> bool {
-        let Some(ix) = self.loupe.as_ref().map(|l| l.pane).filter(|&ix| ix < self.panes.len()) else {
-            return false;
-        };
-        let n = base.input.notches(crate::app::WheelOver::Magnifier(ix), delta);
-        if n != 0 {
-            self.loupe_zoom = (self.loupe_zoom * NOTCH.powi(n)).clamp(ZOOMS.0, ZOOMS.1);
-            let text = crate::i18n::times(f64::from((self.loupe_zoom * 10.0).round()) / 10.0);
-            self.note_key(ix, text, cx);
-            self.update_loupe(base, cx);
-            cx.notify();
-        }
-        true
+        self.update(panes, books, base, cx);
     }
 
     /// Cuts what the magnifier shows now, if that changed, and decodes what
     /// lies under it for its size. Until that is done, it shows what the
     /// pane drew, enlarged.
-    pub(crate) fn update_loupe(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+    pub(crate) fn update(
+        &mut self,
+        panes: &[Pane],
+        books: &Books,
+        base: &mut crate::app::Base,
+        cx: &mut Context<Rosier>,
+    ) {
         let Some(loupe) = &self.loupe else { return };
-        let Some(parts) = self.loupe_parts(&base.lib, loupe.pane).filter(|_| base.screen == Screen::Split) else {
-            self.close_loupe(cx);
+        let Some(parts) =
+            panes.get(loupe.pane).and_then(|p| parts(p, books, &base.lib)).filter(|_| base.screen == Screen::Split)
+        else {
+            self.close(cx);
             return;
         };
         if parts.is_empty() {
@@ -320,10 +358,10 @@ impl crate::viewer::Viewer {
             }
             return;
         }
-        let p = &self.panes[loupe.pane];
+        let p = &panes[loupe.pane];
         let (_, _, w, h) = p.rect;
         let scale = p.px_size.0 as f32 / w.max(1.0);
-        let zoom = self.loupe_zoom;
+        let zoom = self.zoom;
         let b = place(loupe.at, w, h, base.settings.magnifier_scale());
         let area = area(b, loupe.at, zoom);
         let size = (((b.2 * scale).round() as u32).max(1), ((b.3 * scale).round() as u32).max(1));
@@ -354,7 +392,8 @@ impl crate::viewer::Viewer {
             loupe.loading = Some(name.clone());
             jobs::run(cx, async move { from.read(long) }, move |this, res, cx| {
                 // Let go meanwhile, or up again for another picture.
-                let Some(loupe) = this.viewer.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name)) else {
+                let Some(loupe) = this.viewer.magnifier.loupe.as_mut().filter(|l| l.loading.as_ref() == Some(&name))
+                else {
                     return;
                 };
                 loupe.loading = None;
@@ -365,7 +404,7 @@ impl crate::viewer::Viewer {
                 let whole = image.as_ref().is_none_or(|i| before.is_some_and(|b| b.size(0) == i.size(0)));
                 loupe.sources.retain(|s| s.name != name);
                 loupe.sources.push(Source { name, long, image, whole });
-                this.viewer.update_loupe(&mut this.base, cx);
+                this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
             });
         }
         let wanted = Wanted { pieces: pieces.iter().map(|(i, r)| (Arc::as_ptr(i) as usize, *r)).collect(), area, size };
@@ -379,7 +418,8 @@ impl crate::viewer::Viewer {
         loupe.busy = true;
         loupe.cut_for = Some(wanted.clone());
         jobs::run(cx, async move { to_render_image(draw(&pieces, area, size)) }, move |this, image, cx| {
-            let Some(loupe) = this.viewer.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted)) else {
+            let Some(loupe) = this.viewer.magnifier.loupe.as_mut().filter(|l| l.cut_for.as_ref() == Some(&wanted))
+            else {
                 clear_image(image, cx);
                 return;
             };
@@ -390,7 +430,7 @@ impl crate::viewer::Viewer {
                 loupe.shown = slot.map(|i| (i, b));
             }
             if std::mem::take(&mut loupe.again) {
-                this.viewer.update_loupe(&mut this.base, cx);
+                this.viewer.magnifier.update(&this.viewer.panes, &this.viewer.books, &mut this.base, cx);
             }
             cx.notify();
         });
@@ -401,17 +441,23 @@ impl Rosier {
     /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
     /// pane's corner), if it shows a still picture or pages.
     fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
-        if self.viewer.loupe.is_some()
+        if self.viewer.magnifier.loupe.is_some()
             || self.base.screen != Screen::Split
             || self.shell.dialog_open()
             || self.menu_open()
         {
             return;
         }
-        if self.viewer.loupe_parts(&self.base.lib, ix).is_none_or(|p| p.is_empty()) {
+        if self
+            .viewer
+            .panes
+            .get(ix)
+            .and_then(|p| parts(p, &self.viewer.books, &self.base.lib))
+            .is_none_or(|p| p.is_empty())
+        {
             return;
         }
-        self.viewer.loupe = Some(Loupe {
+        self.viewer.magnifier.loupe = Some(Loupe {
             pane: ix,
             held_by,
             at,
@@ -422,7 +468,7 @@ impl Rosier {
             busy: false,
             again: false,
         });
-        self.viewer.update_loupe(&mut self.base, cx);
+        self.viewer.magnifier.update(&self.viewer.panes, &self.viewer.books, &mut self.base, cx);
         cx.notify();
     }
 
@@ -437,15 +483,15 @@ impl Rosier {
     }
 }
 
-impl crate::viewer::Viewer {
+impl Magnifier {
     /// Whether the magnifier is up over pane `ix`. Its slideshow waits.
-    pub(super) fn magnified(&self, ix: usize) -> bool {
+    pub(super) fn is_over(&self, ix: usize) -> bool {
         self.loupe.as_ref().is_some_and(|l| l.pane == ix)
     }
 
     /// Whether the magnifier still has something to read or draw.
     #[cfg(any(test, feature = "devtools"))]
-    pub(crate) fn loupe_busy(&self) -> bool {
+    pub(crate) fn is_busy(&self) -> bool {
         self.loupe.as_ref().is_some_and(|l| l.busy || l.again || l.loading.is_some())
     }
 }

@@ -7,6 +7,7 @@ use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::i18n::{t, tf};
 use crate::jobs;
+use crate::pane::Pane;
 use crate::theme;
 use crate::ui::{DrawnAs as _, FloatsOver as _, icon};
 
@@ -69,7 +70,7 @@ const INFO_LABEL_W: f32 = 76.0;
 /// The most lines of a comic's summary the info panel shows.
 const SUMMARY_LINES: usize = 3;
 
-impl crate::viewer::Viewer {
+impl crate::viewer::details::Details {
     /// `line` of the info panel, which a click copies as `text`. It lights up
     /// under the pointer, and says that it was copied for a moment. A prompt has
     /// the mark for it all the time, beside its heading.
@@ -116,7 +117,7 @@ impl crate::viewer::Viewer {
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                this.viewer.say_copied(id.clone(), text.clone(), cx);
+                this.viewer.details.say_copied(id.clone(), text.clone(), cx);
             }))
             .into_any_element()
     }
@@ -128,7 +129,7 @@ impl crate::viewer::Viewer {
         self.copied = Some((id, text, at));
         cx.notify();
         jobs::later(cx, crate::viewer::NOTE_TIME, move |this, cx| {
-            if this.viewer.copied.take_if(|(_, _, last)| *last == at).is_some() {
+            if this.viewer.details.copied.take_if(|(_, _, last)| *last == at).is_some() {
                 cx.notify();
             }
         });
@@ -206,12 +207,18 @@ impl crate::app::Base {
     }
 }
 
-impl crate::viewer::Viewer {
+impl crate::viewer::details::Details {
     /// The info panel (I), on glass at the top right of a pane, with the file,
     /// its size and, of a picture, what the camera recorded. In full screen it
     /// is where the name is.
-    pub(super) fn info_panel(&self, base: &Base, ix: usize, w: f32, cx: &mut Context<Rosier>) -> Option<AnyElement> {
-        let pane = &self.panes[ix];
+    pub(super) fn info_panel(
+        &self,
+        pane: &Pane,
+        base: &Base,
+        ix: usize,
+        w: f32,
+        cx: &mut Context<Rosier>,
+    ) -> Option<AnyElement> {
         let i = pane.current().filter(|_| self.show_info)?;
         let e = base.lib.entries().get(i)?;
         let exif = pane.info.as_ref().filter(|(at, _)| *at == i).map_or_default(|(_, info)| info.clone());
@@ -231,9 +238,9 @@ impl crate::viewer::Viewer {
             None => String::new(),
         };
         let place = if source.is_empty() {
-            self.counter(&base.lib, ix)
+            pane.pages(&base.lib).counter()
         } else {
-            format!("{source}  ·  {}", self.counter(&base.lib, ix))
+            format!("{source}  ·  {}", pane.pages(&base.lib).counter())
         };
         let rows = [
             (t("info.camera"), exif.camera),
@@ -283,7 +290,9 @@ impl crate::viewer::Viewer {
                             crate::ui::round_button(("info-close", ix), 22.0)
                                 .hover(|s| s.bg(gpui::rgba(0xffffff24)))
                                 .child(icon(Icon::Close, 12.0, gpui::rgba(0xffffffc0)))
-                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_info(&this.base.lib, cx))),
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.viewer.details.toggle_info(&this.viewer.panes, &this.base.lib, cx);
+                                })),
                         ),
                 )
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(place))
@@ -294,7 +303,7 @@ impl crate::viewer::Viewer {
                 .child(div().text_xs().text_color(gpui::rgba(0xffffffc0)).child(size))
                 // The same for every picture down to here, so that nothing moves
                 // from one to the next. What only some have comes under it.
-                .children(self.histogram_rows(base, ix, cx))
+                .children(self.histogram_rows(pane, base, ix, cx))
                 .children(own_rows(rows.into_iter().filter_map(|(label, v)| Some(info_row(label, v?))).collect()))
                 .children(own_rows(exif.comic.into_iter().flat_map(comic_rows).collect()))
                 .children(exif.generation.map(|g| self.generation_rows(ix, g, cx)))
@@ -306,12 +315,11 @@ impl crate::viewer::Viewer {
     /// other, with how much of it is clipped and the switch for the clipping
     /// overlay (O). A click on its heading closes it. It has its place before it is
     /// worked out, so what is under it stays where it is.
-    fn histogram_rows(&self, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    fn histogram_rows(&self, pane: &Pane, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         // A column of vertical scroll is not one picture (see refresh_tones),
         // and a file that could not be opened has none: the picture still
         // kept is the one before.
-        let pane = &self.panes[ix];
-        if self.strip_at(&base.lib, ix).is_some() || pane.error.is_some() {
+        if pane.pages(&base.lib).column().at().is_some() || pane.error.is_some() {
             return None;
         }
         let frame = pane.frame.as_ref()?;
@@ -397,7 +405,9 @@ impl crate::viewer::Viewer {
                                 .when(!on, |d| d.hover(|s| s.bg(gpui::rgba(0xffffff30))))
                                 .tooltip(crate::ui::tip(format!("{} (O)", t("help.clipping"))))
                                 .child(t("info.clipping"))
-                                .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_clipping(cx))),
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.viewer.details.toggle_clipping(&mut this.viewer.panes, cx);
+                                })),
                         ),
                 )
                 .when(open, |d| {

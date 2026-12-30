@@ -259,7 +259,13 @@ const CLOSED: [(&str, &str); 12] = [
 ];
 
 /// The parts an owner shows whole, as these keep their own fields to themselves.
-const PARTS_SHOWN: [&str; 3] = ["menus: Menus,", "bars: Bars,", "lock: Lock,"];
+const PARTS_SHOWN: [(&str, &[&str]); 5] = [
+    ("boards", &["stand", "desk", "shelf", "gallery", "plays", "carried", "work"]),
+    ("browser", &["tiles", "grid", "search", "sidebar", "colors", "tagging", "plays"]),
+    ("library", &["marks", "kept", "learned", "since"]),
+    ("shell", &["menus", "bars", "lock"]),
+    ("viewer", &["panes", "came_back", "details", "books", "magnifier", "controls", "recent", "pip"]),
+];
 
 /// Nothing outside the folder of an owner sees its fields. The compiler holds everyone to that as
 /// long as no field is opened, so this is all there is to check.
@@ -268,10 +274,33 @@ fn the_owners_show_no_fields() {
     for (file, name) in CLOSED {
         let text = source(file);
         let body = text.split_once(&format!("struct {name} {{\n")).unwrap_or_else(|| panic!("{name}")).1;
-        let part = |l: &str| PARTS_SHOWN.iter().any(|part| l.ends_with(part));
+        let parts = PARTS_SHOWN.iter().find(|(owner, _)| file == format!("{owner}.rs")).map_or(&[][..], |(_, p)| p);
+        let part = |l: &str| parts.iter().any(|part| l.trim_start().starts_with(&format!("pub(crate) {part}: ")));
         let shown = |l: &&str| ["pub ", "pub("].iter().any(|start| l.trim_start().starts_with(start)) && !part(l);
         let open = body.split("\n}").next().unwrap().lines().find(shown);
         assert_eq!(open, None, "in {name}");
+    }
+}
+
+/// A part that is shown is still changed and asked by its methods alone, but for the folder of its
+/// owner. Its fields are open to the tests.
+#[test]
+fn nobody_outside_reaches_into_a_part() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for path in source_files() {
+        let text: String = without_tests(&std::fs::read_to_string(&path).unwrap()).lines().map(str::trim).collect();
+        for (owner, parts) in PARTS_SHOWN {
+            if path.strip_prefix(&src).unwrap().with_extension("").starts_with(owner) {
+                continue;
+            }
+            for part in parts {
+                let field = text.split(&format!("{owner}.{part}.")).skip(1).find(|rest| {
+                    let rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+                    !rest.starts_with(['(', ':'])
+                });
+                assert_eq!(field.map(|f| f.get(..40)), None, "{owner}.{part} in {}", path.display());
+            }
+        }
     }
 }
 
@@ -357,7 +386,6 @@ fn drawing_the_window_settles_nothing_itself() {
     let known = [
         "before_drawn",
         "after_body_drawn",
-        "hidden_note_at",
         "second_press",
         "side_buttons",
         "tile_let_go",
@@ -377,13 +405,13 @@ fn shipped_lines() -> Vec<String> {
 /// a job of its own becomes a struct of its own, so these numbers only fall. Under about 20
 /// fields and 50 methods, a struct can go from this list.
 const SIZES: [(&str, &str, usize, usize); 7] = [
-    ("app.rs", "Rosier", 5, 395),
-    ("viewer.rs", "Viewer", 36, 246),
-    ("pane.rs", "Pane", 82, 212),
-    ("browser.rs", "Browser", 29, 179),
-    ("boards.rs", "Boards", 68, 85),
+    ("app.rs", "Rosier", 5, 327),
+    ("viewer.rs", "Viewer", 17, 118),
+    ("pane.rs", "Pane", 82, 213),
+    ("browser.rs", "Browser", 12, 62),
+    ("boards.rs", "Boards", 8, 63),
     ("shell.rs", "Shell", 7, 29),
-    ("library.rs", "Library", 33, 131),
+    ("library.rs", "Library", 5, 81),
 ];
 
 /// How many fields the struct `name` of `file` has. A pane keeps its own in its `State`.

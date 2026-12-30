@@ -155,9 +155,9 @@ impl crate::viewer::Viewer {
     /// Reads the details in an open info panel again when their file was edited.
     fn read_info_of_edited(&mut self, lib: &Library, changed: &[i64], cx: &mut Context<Rosier>) {
         let edited = |i: EntryIx| lib.entries().get(i).is_some_and(|e| changed.contains(&e.id));
-        for ix in self.forget_info_of(edited) {
-            if self.info_open() {
-                self.read_info(lib, ix, cx);
+        for ix in self.panes.forget_info_of(edited) {
+            if self.details.info_open() {
+                self.details.read_info(&self.panes[ix], lib, cx);
             }
         }
     }
@@ -292,9 +292,9 @@ impl Rosier {
             self.base.ingest.private_files.renamed(from, to);
         }
         self.follow_folders(&total.renamed_folders);
-        self.viewer.compared_were_renamed(&total.renamed);
+        self.viewer.panes.compared_were_renamed(&total.renamed);
         let id = |i: EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
-        self.viewer.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));
+        self.viewer.panes.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));
         self.base.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
@@ -317,8 +317,8 @@ impl Rosier {
         if self.base.ingest.reading.failed.try_away_again() {
             self.base.probe_durations(cx);
             self.base.read_taken(cx);
-            self.browser.read_shapes(&mut self.base, cx);
-            self.browser.read_prompts(&mut self.base, cx);
+            self.base.read_shapes(self.browser.listing(), self.browser.grid.is_justified(), cx);
+            self.base.read_prompts(self.browser.listing(), cx);
         }
         if let Some(e) = failed {
             // Over the count of files, which would hide it.
@@ -328,7 +328,7 @@ impl Rosier {
         } else if total.added + total.missing > 0 {
             let note =
                 i18n::tf("status.rescan", &[("added", total.added.to_string()), ("gone", total.missing.to_string())]);
-            self.flash_note(note, cx);
+            self.base.flash_note(note, cx);
         }
         // The sources changed while self ran (a folder added
         // or taken out): the queued rescan reads them again.
@@ -339,23 +339,23 @@ impl Rosier {
         self.take_index(index, before, same_sources, cx);
         // A read of only the new folders tells nothing about the others.
         if !self.base.ingest.index.stale && !self.base.ingest.index.again {
-            self.viewer.is_as_on_disk();
+            self.viewer.came_back.forget_files();
         }
         self.viewer.read_info_of_edited(&self.base.lib, &total.changed_ids, cx);
         // A mark for a file in a folder this one does not know was not saved.
         if let Some(now) = other_sources.filter(|_| same_sources) {
             let gone = |dir: &std::path::Path| db::source_of(&now, dir).is_none();
-            if matches!(self.browser.scope(), Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir))
+            if matches!(&self.browser.listing().scope, Scope::Folder(dir) if db::source_of(sources, dir).is_some() && gone(dir))
             {
                 self.browser.list(Scope::All);
-                self.browser.deselect();
+                self.browser.tiles.deselect();
             }
             self.load_library(Vec::new(), cx);
         }
         // With names hidden, by the number it has now.
         if let Some((s, issue)) = unsaid {
             let name = self.base.names().folder_alias(&s.path).unwrap_or_else(|| crate::library::source_name(&s));
-            self.flash_note(issue.note(name), cx);
+            self.base.flash_note(issue.note(name), cx);
         }
     }
 }

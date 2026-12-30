@@ -7,36 +7,12 @@ use gpui::Context;
 
 use super::decode::decode_ready;
 use super::view_long;
+use super::work::run_for;
 use crate::app::Rosier;
 use crate::pane::Pane;
 use crate::prefs::PlayOrder;
 use crate::render_images::drop_images;
 use rosier_media::media::Kind;
-
-impl crate::viewer::Viewer {
-    /// Where pane `ix` is in its folder ("5 / 15"), or in book view which pages
-    /// are shown ("12-13 / 120"). In vertical scroll they are the top row's.
-    pub(crate) fn counter(&self, lib: &Library, ix: usize) -> String {
-        let pane = &self.panes[ix];
-        if let Some(playing) = &pane.reel {
-            return format!("{} / {}", playing.reel.at() + 1, playing.reel.len());
-        }
-        let (start, n) = pane.place();
-        let alone = self.alone(lib, ix);
-        let shown = pane.layout.map(|l| {
-            let mut v = l.shown_pages(start, n, &alone);
-            v.sort_unstable();
-            v
-        });
-        // Skipped pages keep their numbers.
-        let number = |k: usize| pane.book.as_ref().map_or(k, |b| b.place_of(k)) + 1;
-        let n = pane.book.as_ref().map_or(n, |b| b.all_pages().len());
-        match shown {
-            Some(v) if v.len() == 2 => format!("{}-{} / {n}", number(v[0]), number(v[1])),
-            _ => format!("{} / {n}", number(start)),
-        }
-    }
-}
 
 impl crate::viewer::Viewer {
     /// Has pane `ix`, played in order and just gone on from `from`, pass over the
@@ -86,7 +62,7 @@ impl crate::viewer::Viewer {
         let turn = rosier_media::turn::of(&entry.path);
         let gate = base.gate_once("prefetch");
         let work = gate.hold(async move { decode_ready(&read, long) });
-        self.run_for_pane(ix, cx, work, move |this, ix, res, cx| {
+        run_for(&self.panes[ix], cx, work, move |this, ix, res, cx| {
             if let Ok(mut r) = res
                     && !this.base.settings.save_memory
                     && rosier_media::turn::of(&entry.path) == turn
@@ -120,8 +96,9 @@ impl Rosier {
             (self.viewer.panes[ix].pos, self.viewer.panes[ix].page, self.viewer.panes[ix].column.scroll);
         let item = self.viewer.panes[ix].current();
         // To come back to in a column and in a book, if it stops here.
-        let read = self.viewer.strip_at(&self.base.lib, ix).is_some() || self.viewer.panes[ix].book.is_some();
-        let back = self.viewer.place_shown(&self.base.lib, ix).filter(|_| read);
+        let read = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some()
+            || self.viewer.panes[ix].book.is_some();
+        let back = self.viewer.panes[ix].pages(&self.base.lib).place_shown().filter(|_| read);
         let (private, gray) = (self.viewer.panes[ix].opened_private, self.viewer.panes[ix].gray.clone());
         self.step_pane(ix, delta, cx);
         // In order: the slideshow, or a video played to its end, stops
@@ -178,7 +155,7 @@ impl Rosier {
     fn step_pane(&mut self, ix: usize, delta: isize, cx: &mut Context<Self>) {
         // The page a book is left at is noted before the step, which can
         // take the pane on to another item before the next tick would.
-        self.viewer.note_book_pages(&mut self.base, crate::app::now_secs());
+        self.viewer.panes.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         // Set by the slideshow just before; any other step is the user's.
         p.begin_step_by(delta);
@@ -194,7 +171,7 @@ impl Rosier {
         let entered_at = if delta < 0 { usize::MAX } else { 0 };
         // Vertical scroll moves most of a pane down or up; past either end,
         // the next or previous item.
-        if let Some((_, n)) = self.viewer.strip_at(&self.base.lib, ix) {
+        if let Some((_, n)) = self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()) {
             let h = self.viewer.panes[ix].rect.3;
             let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
             let before = at(&self.viewer.panes[ix]);
@@ -237,7 +214,7 @@ impl Rosier {
             let in_book = p.book.is_some();
             let (start, n) = p.place();
             let (to, last) = {
-                let alone = self.viewer.alone(&self.base.lib, ix);
+                let alone = self.viewer.panes[ix].pages(&self.base.lib).alone();
                 (layout.step_in(start, delta, n, &alone), layout.view_start_in(n - 1, &alone))
             };
             let p = &mut self.viewer.panes[ix];
@@ -270,10 +247,10 @@ impl Rosier {
     /// last page of its book (Home and End). In vertical scroll it goes to the
     /// top or the end of the column.
     pub(crate) fn go_to_end(&mut self, ix: usize, end: bool, cx: &mut Context<Self>) {
-        self.viewer.note_book_pages(&mut self.base, crate::app::now_secs());
+        self.viewer.panes.note_book_pages(&mut self.base, crate::app::now_secs());
         let p = &mut self.viewer.panes[ix];
         p.begin_step();
-        if self.viewer.strip_at(&self.base.lib, ix).is_some() {
+        if self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().at()).is_some() {
             if end {
                 self.strip_to_end(ix, self.base.saver.private(), cx);
             } else {
@@ -297,7 +274,7 @@ impl Rosier {
         // Book view shows the last page with the one beside it.
         let to = match (end, p.layout) {
             (false, _) => 0,
-            (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.alone(&self.base.lib, ix)),
+            (true, Some(layout)) => layout.view_start_in(n - 1, &self.viewer.panes[ix].pages(&self.base.lib).alone()),
             (true, None) => n - 1,
         };
         let p = &mut self.viewer.panes[ix];

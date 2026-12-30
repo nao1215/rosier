@@ -15,11 +15,11 @@ fn press(h: &mut Harness, name: &str, button: gpui::MouseButton) {
 const LEFT: gpui::MouseButton = gpui::MouseButton::Left;
 
 fn names(h: &mut Harness) -> Vec<String> {
-    h.read(|r| r.base.lib.searches().iter().map(|s| s.name.clone()).collect())
+    h.read(|r| r.base.lib.kept.searches().iter().map(|s| s.name.clone()).collect())
 }
 
 fn text(h: &mut Harness) -> String {
-    h.cx.read(|cx| h.view.read(cx).browser.search().read(cx).text())
+    h.cx.read(|cx| h.view.read(cx).browser.search.input().read(cx).text())
 }
 
 fn drawn(h: &mut Harness, name: &str) -> bool {
@@ -50,7 +50,7 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     h.keys("ctrl-f");
     assert!(!drawn(&mut h, "kept-searches") && !drawn(&mut h, "search-keep"), "nothing to keep or to offer yet");
     search(&mut h, "shot");
-    let found = h.read(|r| r.browser.shown().len());
+    let found = h.read(|r| r.browser.tiles.shown().len());
     assert!(found > 0 && found < h.read(|r| r.base.lib.entries().len()));
     keep(&mut h, "Pictures");
     assert_eq!(names(&mut h), ["Pictures"]);
@@ -79,7 +79,7 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     press(&mut h, "kept-1", LEFT);
     assert_eq!(text(&mut h), "shot");
     assert_eq!(
-        h.read(|r| (r.browser.scope().clone(), r.browser.shown().len(), r.browser.kind())),
+        h.read(|r| (r.browser.listing().scope.clone(), r.browser.tiles.shown().len(), r.browser.listing().kind)),
         (Scope::All, found, KindFilter::All)
     );
     assert!(!drawn(&mut h, "kept-searches"));
@@ -89,7 +89,7 @@ fn a_search_is_kept_and_run_again(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.base.lib.favorites().len()), 1);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (r.base.lib.searches().len() == 2).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.base.lib.kept.searches().len() == 2).then_some(())).is_some());
     assert_eq!(names(&mut h), ["Pictures", "wide"]);
 }
 
@@ -106,7 +106,7 @@ fn the_kept_searches_go_with_the_keys(cx: &mut TestAppContext) {
     h.keys("down down enter");
     assert_eq!((text(&mut h).as_str(), names(&mut h)[0].as_str()), ("shot", "shot"));
     h.keys("ctrl-f down");
-    assert!(h.read(|r| r.browser.selected().is_some() && !r.browser.keeping().open), "Down goes on to the tiles");
+    assert!(h.read(|r| r.browser.tiles.selected().is_some() && !r.browser.keeping().open), "Down goes on to the tiles");
     // The name typed finds it, too.
     search(&mut h, "cli");
     assert!(drawn(&mut h, "kept-0") && !drawn(&mut h, "kept-1"));
@@ -183,11 +183,11 @@ fn private_mode_keeps_no_search(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     search(&mut h, "shot");
     keep(&mut h, "shot");
-    let used = h.read(|r| r.base.lib.searches()[0].used);
+    let used = h.read(|r| r.base.lib.kept.searches()[0].used);
     h.update(|r, cx| r.toggle_private(cx));
     h.keys("ctrl-f escape");
     press(&mut h, "kept-0", LEFT);
-    assert_eq!((text(&mut h).as_str(), h.read(|r| r.base.lib.searches()[0].used)), ("shot", used));
+    assert_eq!((text(&mut h).as_str(), h.read(|r| r.base.lib.kept.searches()[0].used)), ("shot", used));
     search(&mut h, "clip");
     assert!(!drawn(&mut h, "search-keep"));
 }

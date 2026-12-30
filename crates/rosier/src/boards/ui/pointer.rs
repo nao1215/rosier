@@ -53,11 +53,12 @@ impl BoardView {
     /// The corner of the only picture picked that is at `at` of the window.
     pub(super) fn corner_at(&self, at: (f32, f32), cx: &App) -> Option<(u64, Corner)> {
         let b = &self.rosier.read(cx).boards;
-        if b.board.locked || b.picked.len() != 1 {
+        if b.desk.board.locked || b.desk.picked.len() != 1 {
             return None;
         }
-        let i = b.board.item(*b.picked.iter().next()?).filter(|i| i.source.is_some() || !b.notes_hidden)?;
-        let (x, y, w, h) = b.board.view.on_screen((i.x, i.y, i.w, i.h));
+        let i =
+            b.desk.board.item(*b.desk.picked.iter().next()?).filter(|i| i.source.is_some() || !b.desk.notes_hidden)?;
+        let (x, y, w, h) = b.desk.board.view.on_screen((i.x, i.y, i.w, i.h));
         let of = |c: Corner| (if c.right { x + w } else { x }, if c.bottom { y + h } else { y });
         // Much of what is small is left to move it by.
         let inside = (x..x + w).contains(&at.0) && (y..y + h).contains(&at.1);
@@ -92,7 +93,7 @@ impl BoardView {
         self.pointer = at;
         self.awake = Instant::now();
         cx.notify();
-        if self.rosier.read(cx).boards.looking.is_some() {
+        if self.rosier.read(cx).boards.desk.looking.is_some() {
             return;
         }
         if ev.button == MouseButton::Middle {
@@ -100,11 +101,11 @@ impl BoardView {
             return;
         }
         let r = self.rosier.read(cx);
-        let on_plane = r.boards.board.view.on_board(at);
-        let (locked, hit) = (r.boards.board.locked, self.item_at(at, cx));
+        let on_plane = r.boards.desk.board.view.on_board(at);
+        let (locked, hit) = (r.boards.desk.board.locked, self.item_at(at, cx));
         if ev.click_count == 2 && !locked {
             if let Some(id) = hit {
-                if self.rosier.read(cx).boards.board.item(id).is_some_and(|i| i.source.is_none()) {
+                if self.rosier.read(cx).boards.desk.board.item(id).is_some_and(|i| i.source.is_none()) {
                     self.write(Writes::Note(id), window, cx);
                     // Or the press would give the keys to the board after all.
                     window.prevent_default();
@@ -120,39 +121,39 @@ impl BoardView {
             return;
         }
         if let Some((id, corner)) = self.corner_at(at, cx) {
-            if self.rosier.update(cx, |r, _| r.boards.board.drag_began()) {
+            if self.rosier.update(cx, |r, _| r.boards.desk.board.drag_began()) {
                 self.drag = Some(Drag::Size { id, corner });
             }
             return;
         }
         let Some(id) = hit else {
-            let also = if more { self.rosier.read(cx).boards.picked.clone() } else { HashSet::new() };
+            let also = if more { self.rosier.read(cx).boards.desk.picked.clone() } else { HashSet::new() };
             self.rosier.update(cx, |r, cx| {
-                r.boards.picked.clone_from(&also);
+                r.boards.desk.picked.clone_from(&also);
                 cx.notify();
             });
             self.drag = Some(Drag::Band { from: on_plane, now: on_plane, also });
             return;
         };
-        let was_picked = self.rosier.read(cx).boards.picked.contains(&id);
+        let was_picked = self.rosier.read(cx).boards.desk.picked.contains(&id);
         self.rosier.update(cx, |r, cx| {
             if !was_picked {
                 if !more {
-                    r.boards.picked.clear();
+                    r.boards.desk.picked.clear();
                 }
-                r.boards.picked.insert(id);
+                r.boards.desk.picked.insert(id);
             }
-            r.boards.board.drag_began();
+            r.boards.desk.board.drag_began();
             cx.notify();
         });
-        let ids = self.rosier.read(cx).boards.picked.clone();
+        let ids = self.rosier.read(cx).boards.desk.picked.clone();
         self.drag = Some(Drag::Pictures { from: on_plane, pressed: at, moved: false, was_picked, more, on: id, ids });
     }
 
     /// The item at `at` of the plane in the window.
     fn item_at(&self, at: (f32, f32), cx: &App) -> Option<u64> {
         let b = &self.rosier.read(cx).boards;
-        b.board.at(b.board.view.on_board(at), !b.notes_hidden)
+        b.desk.board.at(b.desk.board.view.on_board(at), !b.desk.notes_hidden)
     }
 
     fn moved(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -186,9 +187,9 @@ impl BoardView {
                 if picks.is_none() || by.0.hypot(by.1) >= SLACK {
                     (*last, *picks) = (at, None);
                     self.rosier.update(cx, |r, cx| {
-                        let v = &mut r.boards.board.view;
+                        let v = &mut r.boards.desk.board.view;
                         (v.x, v.y) = (v.x - by.0 / v.zoom, v.y - by.1 / v.zoom);
-                        r.boards.board_view_moved(cx);
+                        r.boards.desk.view_moved(cx);
                     });
                 }
             }
@@ -198,7 +199,7 @@ impl BoardView {
                     let to = view.on_board(at);
                     let by = (to.0 - from.0, to.1 - from.1);
                     self.rosier.update(cx, |r, cx| {
-                        r.boards.board.drag_to(ids, by);
+                        r.boards.desk.board.drag_to(ids, by);
                         cx.notify();
                     });
                 }
@@ -206,17 +207,18 @@ impl BoardView {
             Some(Drag::Size { id, corner }) => {
                 let (id, corner) = (*id, *corner);
                 self.rosier.update(cx, |r, cx| {
-                    let to = r.boards.board.view.on_board(at);
-                    r.boards.board.size_to(id, corner, to);
+                    let to = r.boards.desk.board.view.on_board(at);
+                    r.boards.desk.board.size_to(id, corner, to);
                     cx.notify();
                 });
             }
             Some(Drag::Out) => {}
             Some(Drag::Band { from, now, also }) => {
                 self.rosier.update(cx, |r, cx| {
-                    *now = r.boards.board.view.on_board(at);
-                    r.boards.picked = r.boards.board.within(between(*from, *now), !r.boards.notes_hidden);
-                    r.boards.picked.extend(also.iter().copied());
+                    *now = r.boards.desk.board.view.on_board(at);
+                    r.boards.desk.picked =
+                        r.boards.desk.board.within(between(*from, *now), !r.boards.desk.notes_hidden);
+                    r.boards.desk.picked.extend(also.iter().copied());
                     cx.notify();
                 });
             }
@@ -227,25 +229,25 @@ impl BoardView {
         match self.drag.take() {
             Some(Drag::Pictures { moved, was_picked, more, on, .. }) => {
                 if moved {
-                    self.on_board(|b| b.board.drag_ended(), cx);
+                    self.on_board(|b| b.desk.board.drag_ended(), cx);
                 } else {
                     self.rosier.update(cx, |r, cx| {
-                        r.boards.board.drag_dropped();
+                        r.boards.desk.board.drag_dropped();
                         // A second click with Shift takes it from those picked, and a
                         // plain one on one of several picks it alone.
                         if more && was_picked {
-                            r.boards.picked.remove(&on);
+                            r.boards.desk.picked.remove(&on);
                         } else if !more {
-                            r.boards.picked = HashSet::from([on]);
+                            r.boards.desk.picked = HashSet::from([on]);
                         }
                         cx.notify();
                     });
                 }
             }
-            Some(Drag::Size { .. }) => self.on_board(|b| b.board.drag_ended(), cx),
+            Some(Drag::Size { .. }) => self.on_board(|b| b.desk.board.drag_ended(), cx),
             Some(Drag::View { picks: Some(hit), more, .. }) => {
                 self.rosier.update(cx, |r, cx| {
-                    let picked = &mut r.boards.picked;
+                    let picked = &mut r.boards.desk.picked;
                     match hit {
                         Some(id) if more && picked.contains(&id) => _ = picked.remove(&id),
                         Some(id) => {
@@ -267,9 +269,9 @@ impl BoardView {
     pub(super) fn zoom(&mut self, by: f32, at: (f32, f32), cx: &mut Context<Self>) {
         self.awake = Instant::now();
         self.rosier.update(cx, |r, cx| {
-            if r.boards.looking.is_none() {
-                r.boards.board.view.zoom_at(at, by);
-                r.boards.board_view_moved(cx);
+            if r.boards.desk.looking.is_none() {
+                r.boards.desk.board.view.zoom_at(at, by);
+                r.boards.desk.view_moved(cx);
             }
         });
     }

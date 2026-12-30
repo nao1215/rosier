@@ -100,7 +100,7 @@ impl Rosier {
                 cx.notify();
             }));
         let menu = open.then(|| {
-            let rows = choices.into_iter().enumerate().map(|(k, choice)| self.filter_row((id, k), choice, now, cx));
+            let rows = choices.into_iter().enumerate().map(|(k, choice)| filter_row((id, k), choice, now, cx));
             let panel = crate::ui::menu_surface()
                 .id("filter-menu")
                 .floats_as(|| "filter-menu".into())
@@ -125,36 +125,36 @@ impl Rosier {
         });
         div().relative().child(button).children(menu).into_any_element()
     }
+}
 
-    fn filter_row(&self, id: (&'static str, usize), choice: Choice, now: Choice, cx: &Context<Self>) -> AnyElement {
-        let on = choice == now;
-        let (mark, label) = choice.face();
-        let color = if on { theme::text() } else { theme::text_dim() };
-        crate::ui::identified(SharedString::from(format!("{}-{}", id.0, id.1)))
-            .h(px(theme::ROW_H))
-            .px_2()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2p5()
-            .rounded(px(theme::R_SMALL))
-            .text_sm()
-            .text_color(color)
-            .cursor_pointer()
-            .when(on, |d| d.bg(theme::raised_active()))
-            .hover(|s| s.bg(theme::raised_hover()))
-            .child(icon(mark, 16.0, color))
-            .child(div().flex_grow_1().whitespace_nowrap().child(t(label)))
-            .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                match choice {
-                    Choice::Kind(kind) => this.browser.filter_kind(kind),
-                    Choice::Orientation(orientation) => this.browser.filter_orientation(orientation),
-                }
-                this.shell.menus.close_filter_menu();
-                this.filters_changed(cx);
-                cx.notify();
-            }))
-            .into_any_element()
-    }
+fn filter_row(id: (&'static str, usize), choice: Choice, now: Choice, cx: &Context<Rosier>) -> AnyElement {
+    let on = choice == now;
+    let (mark, label) = choice.face();
+    let color = if on { theme::text() } else { theme::text_dim() };
+    crate::ui::identified(SharedString::from(format!("{}-{}", id.0, id.1)))
+        .h(px(theme::ROW_H))
+        .px_2()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2p5()
+        .rounded(px(theme::R_SMALL))
+        .text_sm()
+        .text_color(color)
+        .cursor_pointer()
+        .when(on, |d| d.bg(theme::raised_active()))
+        .hover(|s| s.bg(theme::raised_hover()))
+        .child(icon(mark, 16.0, color))
+        .child(div().flex_grow_1().whitespace_nowrap().child(t(label)))
+        .child(div().w(px(16.0)).flex_none().when(on, |d| d.child(icon(Icon::Check, 14.0, theme::accent()))))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            match choice {
+                Choice::Kind(kind) => this.browser.filter_kind(kind),
+                Choice::Orientation(orientation) => this.browser.filter_orientation(orientation),
+            }
+            this.shell.menus.close_filter_menu();
+            this.filters_changed(cx);
+            cx.notify();
+        }))
+        .into_any_element()
 }

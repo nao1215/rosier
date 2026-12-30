@@ -4,31 +4,31 @@ use super::*;
 
 impl Boards {
     pub(crate) fn board(&self) -> &Board {
-        &self.board
+        &self.desk.board
     }
 
     pub(crate) fn picked(&self) -> &HashSet<u64> {
-        &self.picked
+        &self.desk.picked
     }
 
     pub(crate) fn window(&self) -> Option<WindowHandle<BoardView>> {
-        self.window
+        self.stand.window
     }
 
     pub(crate) fn pictures(&self) -> &HashMap<u64, Picture> {
-        &self.pictures
+        &self.desk.pictures
     }
 
     pub(crate) fn dock(&self) -> Option<&Entity<BoardView>> {
-        self.dock.as_ref()
+        self.stand.dock.as_ref()
     }
 
     pub(crate) fn list(&self) -> &[Listed] {
-        &self.list
+        &self.shelf.list
     }
 
     pub(crate) fn name(&self) -> &str {
-        &self.name
+        &self.desk.name
     }
 
     pub(crate) fn before(&self) -> Option<&Before> {
@@ -36,99 +36,99 @@ impl Boards {
     }
 
     pub(crate) fn at(&self) -> Option<At> {
-        self.at
+        self.gallery.at
     }
 
     pub(crate) fn faces(&self) -> &HashMap<i64, Face> {
-        &self.faces
+        &self.gallery.faces
     }
 
     pub(crate) fn looking(&self) -> Option<u64> {
-        self.looking
+        self.desk.looking
     }
 
     pub(crate) fn draft(&self) -> Option<&Draft> {
-        self.draft.as_ref()
+        self.desk.draft.as_ref()
     }
 
     pub(crate) fn place(&self) -> Option<Bounds<Pixels>> {
-        self.place
+        self.stand.place
     }
 
     pub(crate) fn dragged(&self) -> Option<&(Vec<PathBuf>, Option<Arc<RenderImage>>)> {
-        self.dragged.as_ref()
+        self.carried.dragged.as_ref()
     }
 
     pub(crate) fn apart(&self) -> bool {
-        self.apart
+        self.stand.apart
     }
 
     pub(crate) fn unread(&self) -> Option<&'static str> {
-        self.unread
+        self.shelf.unread
     }
 
     pub(crate) fn over(&self) -> Option<(f32, f32)> {
-        self.over
+        self.carried.over
     }
 
     pub(crate) fn turn(&self) -> u64 {
-        self.turn
+        self.desk.turn
     }
 
     pub(crate) fn plays(&self) -> &[Play] {
-        &self.plays
+        &self.plays.all
     }
 
     pub(crate) fn tiny(&self) -> &HashMap<i64, Vec<Tiny>> {
-        &self.tiny
+        &self.gallery.tiny
     }
 
     pub(crate) fn dock_shown(&self) -> f32 {
-        self.dock_shown
+        self.stand.dock_shown
     }
 
     pub(crate) fn desk_scale(&self) -> Option<f32> {
-        self.desk_scale
+        self.stand.desk_scale
     }
 
     pub(crate) fn homing(&self) -> bool {
-        self.homing
+        self.stand.homing
     }
 
     pub(crate) fn to_show(&self) -> Option<&HashSet<u64>> {
-        self.show.as_ref()
+        self.desk.show.as_ref()
     }
 
     pub(crate) fn plane(&self) -> Option<(f32, f32)> {
-        self.plane
+        self.stand.plane
     }
 
     pub(crate) fn notes_hidden(&self) -> bool {
-        self.notes_hidden
+        self.desk.notes_hidden
     }
 
     pub(crate) fn unpinned(&self) -> bool {
-        self.unpinned
+        self.stand.unpinned
     }
 
     pub(crate) fn board_mut(&mut self) -> &mut Board {
-        &mut self.board
+        &mut self.desk.board
     }
 
     pub(crate) fn pick(&mut self, picked: HashSet<u64>) {
-        self.picked = picked;
+        self.desk.picked = picked;
     }
 
     pub(crate) fn pin(&mut self, pinned: bool) {
-        self.unpinned = !pinned;
+        self.stand.unpinned = !pinned;
     }
 
     /// Takes the window to be there, on a desktop of that scale.
     pub(crate) fn put_window(&mut self, place: Option<Bounds<Pixels>>, desk_scale: Option<f32>) {
-        (self.place, self.desk_scale) = (place, desk_scale);
+        (self.stand.place, self.stand.desk_scale) = (place, desk_scale);
     }
 
     pub(crate) fn widen_dock(&mut self, w: f32) {
-        self.dock_w = w;
+        self.stand.dock_w = w;
     }
 }

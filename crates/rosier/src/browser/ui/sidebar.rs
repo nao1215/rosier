@@ -8,7 +8,8 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use crate::app::Rosier;
+use super::tags::side_tags;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::folder_colors::Color;
 use crate::i18n::{t, thousands};
@@ -165,10 +166,10 @@ fn section(label: &'static str) -> Div {
         .child(label)
 }
 
-impl crate::browser::Browser {
+impl crate::browser::sidebar::Sidebar {
     /// Scrolls to the folder that the keys moved to, if it is one of `folders` of library
     /// folder `si`, whose rows begin at `top` and are `step` high.
-    fn reveal_side_folder(
+    fn scroll_to_cursor(
         &mut self,
         lib: &Library,
         si: usize,
@@ -176,7 +177,7 @@ impl crate::browser::Browser {
         (top, step): (Pixels, Pixels),
         cx: &mut Context<Rosier>,
     ) {
-        let (true, Some(Scope::Folder(dir))) = (self.sidebar.cursor_moved, &self.sidebar.cursor) else {
+        let (true, Some(Scope::Folder(dir))) = (self.cursor_moved, &self.cursor) else {
             return;
         };
         let all = lib.side_folders().get(si);
@@ -184,20 +185,20 @@ impl crate::browser::Browser {
         else {
             return;
         };
-        self.sidebar.cursor_is_seen();
-        let (seen, from) = (self.sidebar.scroll.bounds(), top + step * k as f32);
+        self.cursor_is_seen();
+        let (seen, from) = (self.scroll.bounds(), top + step * k as f32);
         let by = (seen.top() - from).max(px(0.0)) + (seen.bottom() - from - px(theme::ROW_H)).min(px(0.0));
         if by != px(0.0) {
-            self.sidebar.scroll.set_offset(self.sidebar.scroll.offset() + point(px(0.0), by));
+            self.scroll.set_offset(self.scroll.offset() + point(px(0.0), by));
             cx.notify();
         }
     }
 }
 
-impl crate::browser::Browser {
+impl crate::browser::sidebar::Sidebar {
     /// The strip between the sidebar and the grid. Dragging it sets the
     /// sidebar's width.
-    pub(crate) fn render_sidebar_edge(&self, cx: &mut Context<Rosier>) -> AnyElement {
+    pub(crate) fn render_edge(&self, cx: &mut Context<Rosier>) -> AnyElement {
         let view = cx.entity().downgrade();
         let follow = gpui::canvas(
             |_, _, _| {},
@@ -217,7 +218,7 @@ impl crate::browser::Browser {
             .absolute()
             .top(px(theme::GUTTER))
             .bottom(px(theme::GUTTER))
-            .left(px(theme::GUTTER + self.sidebar.shown_width))
+            .left(px(theme::GUTTER + self.shown_width))
             .w(px(theme::GUTTER))
             .flex()
             .justify_center()
@@ -229,7 +230,7 @@ impl crate::browser::Browser {
                     .h_full()
                     .rounded_full()
                     .bg(theme::text_faint())
-                    .when(self.sidebar.drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
+                    .when(self.drag.is_none(), |d| d.opacity(0.0).group_hover("side-edge", |s| s.opacity(1.0))),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -249,7 +250,7 @@ impl crate::browser::Browser {
     /// closed, so the rows of an open library look as they did before it could
     /// close.
     fn source_chevron(&self, si: usize, dir: &Path, cx: &Context<Rosier>) -> Stateful<Div> {
-        let open = self.sidebar.source_open(dir);
+        let open = self.source_open(dir);
         let chevron = icon(Icon::Chevron, 10.0, theme::text_faint());
         let chevron =
             if open { chevron.with_transformation(Transformation::rotate(percentage(0.25))) } else { chevron };
@@ -272,7 +273,7 @@ impl crate::browser::Browser {
             .tooltip(crate::ui::tip(t(if open { "tip.hide-subfolders" } else { "tip.show-subfolders" })))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.browser.toggle_open_folder(&this.base.lib, &toggled);
+                this.browser.sidebar.toggle_folder(&this.base.lib, &toggled);
                 cx.notify();
             }))
     }
@@ -294,7 +295,7 @@ impl crate::browser::Browser {
                 let first = row_at(seen.top()).floor() as usize;
                 let end = (row_at(seen.bottom()).ceil() as usize).min(folders.len());
                 let mut rows: Vec<(usize, AnyElement)> = view.update(app, |this, cx| {
-                    this.browser.reveal_side_folder(&this.base.lib, si, &folders, (bounds.top(), step), cx);
+                    this.browser.sidebar.scroll_to_cursor(&this.base.lib, si, &folders, (bounds.top(), step), cx);
                     (first..end).filter_map(|k| Some((k, this.folder_row_at(si, folders[k], cx)?))).collect()
                 });
                 let room = size(bounds.size.width, step).map(gpui::AvailableSpace::Definite);
@@ -318,7 +319,7 @@ impl crate::browser::Browser {
         indent: f32,
         cx: &mut Context<Rosier>,
     ) -> Stateful<Div> {
-        let open = self.sidebar.open.contains(&f.path);
+        let open = self.open.contains(&f.path);
         let open_path = f.path.clone();
         let chevron = icon(Icon::Chevron, 12.0, theme::text_faint());
         let chevron =
@@ -340,7 +341,7 @@ impl crate::browser::Browser {
             .tooltip(crate::ui::tip(t(chevron_tip)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.browser.toggle_open_folder(&this.base.lib, &open_path);
+                this.browser.sidebar.toggle_folder(&this.base.lib, &open_path);
                 cx.notify();
             }))
     }
@@ -356,7 +357,7 @@ impl crate::shell::Menus {
         let menu = self.folder_menu().filter(|menu| menu.dir == dir)?;
         let column = |panel: Stateful<Div>| panel.occlude().p_1().flex().flex_col();
         let colors_panel = menu.colors.then(|| {
-            let colors = lib.colors_of(dir);
+            let colors = lib.learned.colors_of(dir);
             let row = |k: usize, label: &'static str, on: bool| {
                 crate::viewer::ui::menus::menu_row(format!("color-menu-{k}").into(), t(label).to_string(), on)
                     .when(menu.cursor == Some(k), |row| row.bg(theme::raised_hover()))
@@ -484,7 +485,7 @@ impl crate::shell::Shell {
     }
 }
 
-impl crate::app::Base {
+impl Base {
     /// What is wrong with library folder `si`, if it is not there or partly
     /// unreadable. It is said under the folder, where the count would otherwise
     /// just look wrong.
@@ -538,7 +539,9 @@ impl crate::app::Base {
                     .group_hover("side-hidden", |s| s.opacity(1.0))
                     .hover(|s| s.bg(theme::raised_hover()).text_color(theme::text()))
                     .child(t("side.show"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_hidden(path.clone(), false, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.browser.set_hidden(&mut this.base, path.clone(), false, cx);
+                    })),
             )
     }
 }
@@ -580,7 +583,7 @@ impl Rosier {
             icon: Icon::Folder,
             name: crate::library::source_name(src),
             alias: self.base.names().row_alias(si, None),
-            colors: self.base.lib.colors_of(&src.path),
+            colors: self.base.lib.learned.colors_of(&src.path),
             count: Some(count),
             active: self.browser.listing.scope == Scope::Folder(path.clone()),
             indent: 0.0,
@@ -589,7 +592,7 @@ impl Rosier {
             tips: self.shell.menus.folder_menu().is_none(),
         }
         .draw()
-        .when(self.base.source_has_folders(si), |row| row.child(self.browser.source_chevron(si, &src.path, cx)))
+        .when(self.base.source_has_folders(si), |row| row.child(self.browser.sidebar.source_chevron(si, &src.path, cx)))
         .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &src.path, cx))
         .child(
             row_button(("side-remove", si), "side-src", Icon::Close)
@@ -627,7 +630,7 @@ impl Rosier {
             icon: Icon::Folder,
             name: f.name.clone(),
             alias: self.base.names().row_alias(si, Some(fi)),
-            colors: self.base.lib.colors_of(&f.path),
+            colors: self.base.lib.learned.colors_of(&f.path),
             count: Some(
                 self.browser
                     .narrowed
@@ -646,7 +649,7 @@ impl Rosier {
                 .into_iter()
                 .map(|x| div().absolute().top_0().bottom(px(-2.0)).left(px(x - 1.0)).w(px(1.0)).bg(theme::line())),
         )
-        .when(f.has_subfolders, |row| row.child(self.browser.folder_arrow(si, fi, f, indent, cx)))
+        .when(f.has_subfolders, |row| row.child(self.browser.sidebar.folder_arrow(si, fi, f, indent, cx)))
         .map(|row| self.shell.menus.with_folder_menu(&self.base.lib, row, &f.path, cx))
         .child(
             row_button(SharedString::from(format!("side-hide-{si}-{fi}")), "side-sub", Icon::Eye)
@@ -658,7 +661,7 @@ impl Rosier {
                 .tooltip(crate::ui::tip(t("tip.hide-folder")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.set_hidden(hide_path.clone(), true, cx);
+                    this.browser.set_hidden(&mut this.base, hide_path.clone(), true, cx);
                 })),
         )
         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(Scope::Folder(p.clone()), cx)))
@@ -667,7 +670,7 @@ impl Rosier {
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // A folder that left the sidebar takes its menu with it.
         if let Some(menu) = self.shell.menus.folder_menu()
-            && !self.browser.side_lists_folder(&self.base.lib, &menu.dir)
+            && !self.browser.sidebar.lists_folder(&self.base.lib, &menu.dir)
         {
             self.shell.menus.close_folder_menu();
         }
@@ -694,10 +697,10 @@ impl Rosier {
         for (si, src) in self.base.lib.sources().iter().enumerate() {
             push(&mut rows, self.source_row(si, cx), on_folder(&src.path));
             rows.extend(self.base.source_issue(si, src.id).map(IntoElement::into_any_element));
-            rows.extend(self.browser.folder_rows(&self.base.lib, si, cx));
+            rows.extend(self.browser.sidebar.folder_rows(&self.base.lib, si, cx));
         }
         rows.push(section(t("side.tags")).into_any_element());
-        for (row, cursor) in self.side_tags(cx) {
+        for (row, cursor) in side_tags(&self.browser, cx) {
             push(&mut rows, row, cursor);
         }
         let files = self.browser.side_hidden_files(&self.base.lib);

@@ -116,7 +116,7 @@ impl BoardView {
     /// The bar at the top, which moves the window.
     pub(super) fn bar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let b = &self.rosier.read(cx).boards;
-        let open = !b.board.locked;
+        let open = !b.desk.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let named = match &self.writing {
             Some((_, Field::Name(input))) => self.writing_box(input, 200.0, cx).into_any_element(),
@@ -150,7 +150,7 @@ impl BoardView {
                     }
                     cx.notify();
                 }))
-                .child(div().text_sm().text_color(theme::text()).truncate().child(b.name.clone()))
+                .child(div().text_sm().text_color(theme::text()).truncate().child(b.desk.name.clone()))
                 .child(
                     icon(Icon::Chevron, 11.0, theme::text_faint())
                         .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
@@ -158,7 +158,7 @@ impl BoardView {
                 .into_any_element(),
         };
         let mac = cfg!(target_os = "macos") && !self.docked;
-        let lit = !b.unpinned && pip::can_be_above(cx);
+        let lit = !b.stand.unpinned && pip::can_be_above(cx);
         div()
             .absolute()
             .top_0()
@@ -203,9 +203,9 @@ impl BoardView {
                 "board-undo",
                 Icon::Undo,
                 ("board.undo", "Ctrl+Z"),
-                can(b.board.can_undo()),
+                can(b.desk.board.can_undo()),
                 |this, _, cx| {
-                    this.on_board(|b| b.board.undo(), cx);
+                    this.on_board(|b| b.desk.board.undo(), cx);
                 },
                 cx,
             ))
@@ -213,9 +213,9 @@ impl BoardView {
                 "board-redo",
                 Icon::Redo,
                 ("board.redo", "Ctrl+Shift+Z"),
-                can(b.board.can_redo()),
+                can(b.desk.board.can_redo()),
                 |this, _, cx| {
-                    this.on_board(|b| b.board.redo(), cx);
+                    this.on_board(|b| b.desk.board.redo(), cx);
                 },
                 cx,
             ))
@@ -223,7 +223,7 @@ impl BoardView {
                 "board-note",
                 Icon::Note,
                 ("board.note", "N"),
-                can(open && b.picked.len() < 2),
+                can(open && b.desk.picked.len() < 2),
                 |this, w, cx| {
                     this.note(w, cx);
                 },
@@ -231,11 +231,11 @@ impl BoardView {
             ))
             .child(self.tool(
                 "board-notes",
-                if b.notes_hidden { Icon::EyeOff } else { Icon::Eye },
-                (if b.notes_hidden { "board.notes-show" } else { "board.notes-hide" }, "Shift+N"),
-                Some(b.notes_hidden),
+                if b.desk.notes_hidden { Icon::EyeOff } else { Icon::Eye },
+                (if b.desk.notes_hidden { "board.notes-show" } else { "board.notes-hide" }, "Shift+N"),
+                Some(b.desk.notes_hidden),
                 |this, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.boards.toggle_notes(cx));
+                    this.rosier.update(cx, |r, cx| r.boards.desk.toggle_notes(cx));
                 },
                 cx,
             ))
@@ -287,7 +287,7 @@ impl BoardView {
                     Some(false),
                     |this, window, cx| {
                         if this.docked {
-                            this.rosier.update(cx, |r, cx| r.close_dock(cx));
+                            this.rosier.update(cx, |r, cx| r.boards.close_dock(&mut r.base, cx));
                         } else {
                             window.remove_window();
                         }
@@ -309,7 +309,7 @@ impl BoardView {
         let r = self.rosier.read(cx);
         let b = &r.boards;
         let small = |of: i64| {
-            let tiny = b.tiny.get(&of).into_iter().flatten().map(|t| {
+            let tiny = b.gallery.tiny.get(&of).into_iter().flatten().map(|t| {
                 let ((x, y, w, h), side) = (t.at, SMALL_BOARD - 4.0);
                 let (w, h) = ((w * side).max(2.0), (h * side).max(2.0));
                 div()
@@ -352,13 +352,13 @@ impl BoardView {
                 .children(ic.map(|ic| icon(ic, 15.0, theme::text_dim())))
                 .when(!label.is_empty(), |d| d.child(div().truncate().child(label)))
         };
-        let boards = b.list.iter().map(|of| {
+        let boards = b.shelf.list.iter().map(|of| {
             let id = of.id;
             let name = of.name.clone();
-            let row = row(format!("board-of-{id}").into(), "".into(), None, b.current() == Some(id)).py_1();
+            let row = row(format!("board-of-{id}").into(), "".into(), None, b.desk.id() == Some(id)).py_1();
             row.child(small(id)).child(div().truncate().child(name)).on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = false;
-                this.rosier.update(cx, |r, cx| r.show_board(id, cx));
+                this.rosier.update(cx, |r, cx| r.boards.open_board(&mut r.base, id, cx));
             }))
         });
         let act = |id: &'static str, label: &'static str, ic: Icon, act: Act| {
@@ -385,7 +385,7 @@ impl BoardView {
                 d.children(boards)
                     .child(div().my_1().h(px(1.0)).flex_none().bg(theme::line()))
                     .child(act("board-new", "board.new", Icon::Plus, |this, _, cx| {
-                        this.rosier.update(cx, |r, cx| r.new_board(cx));
+                        this.rosier.update(cx, |r, cx| r.boards.new_board(&mut r.base, cx));
                     }))
                     .child(act("board-rename", "board.rename", Icon::Note, |this, w, cx| {
                         this.write(Writes::Name, w, cx);
@@ -398,14 +398,14 @@ impl BoardView {
                     }
                 }))
             })
-            .when(!b.board.locked && !b.board.items().is_empty(), |d| {
+            .when(!b.desk.board.locked && !b.desk.board.items().is_empty(), |d| {
                 d.child(act("board-empty", "board.empty", Icon::Close, |this, _, cx| {
-                    this.on_board(|b| b.board.empty(), cx);
+                    this.on_board(|b| b.desk.board.empty(), cx);
                 }))
             })
-            .when(!b.private() && !b.board.locked, |d| {
+            .when(!b.private() && !b.desk.board.locked, |d| {
                 d.child(act("board-delete", "board.delete", Icon::Close, |this, _, cx| {
-                    this.rosier.update(cx, |r, cx| r.delete_board(cx));
+                    this.rosier.update(cx, |r, cx| r.boards.delete_board(&mut r.base, cx));
                 }))
             })
     }
@@ -414,12 +414,12 @@ impl BoardView {
     pub(super) fn picked_bar(&self, cx: &Context<Self>) -> Option<Div> {
         let r = self.rosier.read(cx);
         let b = &r.boards;
-        let pictures = b.picked_count();
+        let pictures = b.desk.picked_count();
         // Notes have their own (`note_bar`).
-        if pictures == 0 || b.looking.is_some() {
+        if pictures == 0 || b.desk.looking.is_some() {
             return None;
         }
-        let open = !b.board.locked;
+        let open = !b.desk.board.locked;
         let can = |yes: bool| yes.then_some(false);
         let line = || div().w(px(1.0)).h(px(18.0)).mx_1().flex_none().bg(theme::line());
         let named = |id: &'static str, label: &'static str| {
@@ -443,7 +443,7 @@ impl BoardView {
                 // One is looked at larger, and more are looked at beside each other.
                 .when(pictures == 1, |d| {
                     d.child(named("board-look", "board.look").on_click(cx.listener(|this, _, _, cx| {
-                        let picked = this.rosier.read(cx).boards.picked_pictures();
+                        let picked = this.rosier.read(cx).boards.desk.picked_pictures();
                         this.look_at(picked.first().copied(), cx);
                     })))
                 })
@@ -477,7 +477,7 @@ impl BoardView {
                     ))
                 })
                 .map(|d| {
-                    let gray = b.board.is_gray(&b.picked);
+                    let gray = b.desk.board.is_gray(&b.desk.picked);
                     d.child(self.tool(
                         "board-turn",
                         Icon::Turn,
@@ -528,8 +528,8 @@ impl BoardView {
     /// Tidies up the whole board, where the bar of the picked ones would be.
     pub(super) fn tidy_bar(&self, cx: &Context<Self>) -> Option<Div> {
         let b = &self.rosier.read(cx).boards;
-        let several = b.board.items().iter().filter(|i| i.source.is_some()).nth(1).is_some();
-        if !several || !b.picked.is_empty() || b.board.locked || b.looking.is_some() {
+        let several = b.desk.board.items().iter().filter(|i| i.source.is_some()).nth(1).is_some();
+        if !several || !b.desk.picked.is_empty() || b.desk.board.locked || b.desk.looking.is_some() {
             return None;
         }
         let all = crate::ui::button("board-tidy-all")
@@ -575,7 +575,7 @@ impl BoardView {
             crate::viewer::ui::menus::drawn_menu_row(id.into(), ic, label, false).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.more = false;
-                    this.on_board(|b| b.board.restack(&b.picked, front), cx);
+                    this.on_board(|b| b.desk.board.restack(&b.desk.picked, front), cx);
                     cx.notify();
                 },
             ))
@@ -695,7 +695,7 @@ impl BoardView {
     }
 
     pub(super) fn help_card(&self, wide: f32, cx: &Context<Self>) -> Stateful<Div> {
-        let looking = self.rosier.read(cx).boards.looking.is_some();
+        let looking = self.rosier.read(cx).boards.desk.looking.is_some();
         let mut keys = crate::shell::help::named(if looking { LOOKING } else { KEYS });
         if self.docked {
             // It stays above others only in a window of its own.

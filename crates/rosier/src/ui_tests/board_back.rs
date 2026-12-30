@@ -28,7 +28,8 @@ fn a_note_is_on_a_small_picture(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["pngs/shot_0.png"]);
     b.h.update(|r, cx| {
-        r.on_board(
+        r.boards.change(
+            &mut r.base,
             |b| {
                 let i = b.board().items()[0].clone();
                 let to = (i.x + 24.0, i.y + 24.0);
@@ -59,7 +60,7 @@ fn comic_on_board(b: &mut Open, name: &str, sizes: &[(u32, u32)], manga: Option<
     rosier_media::book::tests::zip_of(&path, &files);
     b.h.update(|r, cx| r.base.rescan(cx));
     assert!(b.h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).is_some());
-    b.h.update(|r, cx| r.put_on_board(vec![Source { path, page: Some(0) }], cx));
+    b.h.update(|r, cx| r.boards.put(&mut r.base, vec![Source { path, page: Some(0) }], cx));
     assert!(b.h.wait_for(|r| r.boards.board_book(&r.base.lib, &r.base.settings, 1)).is_some());
     b.settle();
 }
@@ -75,7 +76,7 @@ fn a_comic_on_the_board_is_read_as_it_says(cx: &mut TestAppContext) {
         assert_eq!(now, rtl, "{manga}");
         // The next page is not read yet.
         let now = b.h.update(|r, cx| {
-            r.turn_on_board(1, true, cx);
+            r.boards.turn_page(&mut r.base, 1, true, cx);
             r.boards.read_board_pictures(&mut r.base, (800.0, 600.0), 1.0, cx);
             r.boards.board_book(&r.base.lib, &r.base.settings, 1).unwrap().2
         });
@@ -91,10 +92,10 @@ fn a_note_stays_on_a_page_of_another_shape(cx: &mut TestAppContext) {
     let i = b.items()[0].clone();
     b.h.update(|r, cx| {
         let at = (i.x + i.w * 0.1 - 10.0, i.y + i.h * 0.5 - 5.0, 20.0, 10.0);
-        r.on_board(|b| b.board_mut().add_note("here", at, 0).is_some(), cx);
+        r.boards.change(&mut r.base, |b| b.board_mut().add_note("here", at, 0).is_some(), cx);
     });
     assert_eq!(b.items()[1].on, Some(1));
-    b.h.update(|r, cx| r.turn_on_board(1, true, cx));
+    b.h.update(|r, cx| r.boards.turn_page(&mut r.base, 1, true, cx));
     assert!(b.h.wait_for(|r| (r.boards.board().items()[0].h > r.boards.board().items()[0].w).then_some(())).is_some());
     let (i, n) = (b.items()[0].clone(), b.items()[1].clone());
     let part = (n.x + n.w / 2.0 - i.x) / i.w;
@@ -114,7 +115,7 @@ fn a_hidden_picture_of_the_board_is_shown_among_the_hidden(cx: &mut TestAppConte
     b.h.update(|r, cx| r.set_scope(Scope::All, cx));
     b.h.update(|r, _| r.boards.pick(HashSet::from([1])));
     b.h.update(|r, cx| r.board_in_library(cx));
-    assert_eq!(b.h.read(|r| (r.browser.scope().clone(), r.browser.selected())), (Scope::Hidden, Some(i)));
+    assert_eq!(b.h.read(|r| (r.browser.listing().scope.clone(), r.browser.tiles.selected())), (Scope::Hidden, Some(i)));
 }
 
 /// A hide undone while pictures of the board are compared puts the file back in the list the
@@ -126,11 +127,11 @@ fn undoing_a_hide_reaches_the_panes_the_board_has(cx: &mut TestAppContext) {
     let find = |b: &mut Open, n: &str| b.h.read(|r| r.base.lib.find(&dir.join(n)).unwrap());
     let (first, second) = (find(&mut b, "img_0.jpg"), find(&mut b, "img_1.jpg"));
     b.h.update(|r, cx| r.open(first, cx));
-    let was = b.h.read(|r| r.viewer.panes()[0].items.clone());
+    let was = b.h.read(|r| r.viewer.panes[0].items.clone());
     b.h.keys("escape");
     b.put(&["trip/img_3.jpg", "trip/img_4.jpg"]);
     b.keys("ctrl-a p");
-    assert!(b.h.wait_for(|r| (r.viewer.panes().len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.set_focus(0);
         r.go_browse(Some(0), cx);
@@ -140,7 +141,7 @@ fn undoing_a_hide_reaches_the_panes_the_board_has(cx: &mut TestAppContext) {
     b.h.update(|r, cx| r.hide_shown(0, cx));
     b.h.update(|r, cx| r.unhide_last(cx));
     b.h.update(|r, cx| r.back_from_board(cx));
-    assert_eq!(b.h.read(|r| r.viewer.panes()[0].items.clone()), was);
+    assert_eq!(b.h.read(|r| r.viewer.panes[0].items.clone()), was);
 }
 
 /// A new note is on the picture that was picked for it, also where another lies over it.
@@ -149,7 +150,8 @@ fn a_note_is_on_the_picture_picked_for_it(cx: &mut TestAppContext) {
     let mut b = open(cx);
     b.put(&["trip/img_1.jpg", "trip/img_2.jpg"]);
     b.h.update(|r, cx| {
-        r.on_board(
+        r.boards.change(
+            &mut r.base,
             |b| {
                 let i = b.board().items()[0].clone();
                 let over = b.board().items()[1].clone();
@@ -179,11 +181,11 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
     let find = |b: &mut Open, n: &str| b.h.read(|r| r.base.lib.find(&dir.join(n)).unwrap());
     let (first, second) = (find(&mut b, "img_0.jpg"), find(&mut b, "img_1.jpg"));
     b.h.update(|r, cx| r.open(first, cx));
-    let was = b.h.read(|r| r.viewer.panes()[0].items.clone());
+    let was = b.h.read(|r| r.viewer.panes[0].items.clone());
     b.h.keys("escape");
     b.put(&["trip/img_3.jpg", "trip/img_4.jpg"]);
     b.keys("ctrl-a p");
-    assert!(b.h.wait_for(|r| (r.viewer.panes().len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
+    assert!(b.h.wait_for(|r| (r.viewer.panes.len() == 2 && r.boards.before().is_some()).then_some(())).is_some());
     b.h.update(|r, cx| {
         r.set_focus(0);
         r.go_browse(Some(0), cx);
@@ -197,5 +199,5 @@ fn undoing_a_hide_tells_the_lent_pane_from_the_one_in_its_place(cx: &mut TestApp
     });
     b.h.update(|r, cx| r.unhide_last(cx));
     b.h.update(|r, cx| r.back_from_board(cx));
-    assert_eq!(b.h.read(|r| r.viewer.panes()[0].items.clone()), was);
+    assert_eq!(b.h.read(|r| r.viewer.panes[0].items.clone()), was);
 }

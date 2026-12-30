@@ -150,10 +150,10 @@ impl Harness {
         let Harness { cx: mut old, _dir: dir, view } = self;
         // Quitting ends the process, and picture in picture with it. Left open, its
         // window kept this rosier, which went on saving beside the next.
-        if let Some(pip) = view.update(&mut old, |r, _| r.viewer.take_pip()) {
+        if let Some(pip) = view.update(&mut old, |r, _| r.viewer.pip.take()) {
             let _ = pip.update(&mut old, |_, window, _| window.remove_window());
         }
-        if let Some(board) = view.update(&mut old, |r, cx| r.board_ends(cx)) {
+        if let Some(board) = view.update(&mut old, |r, cx| r.boards.ends(&mut r.base, cx)) {
             let _ = board.update(&mut old, |_, window, _| window.remove_window());
         }
         drop(view);
@@ -261,13 +261,13 @@ impl Harness {
     }
 
     fn selected_name(&mut self) -> String {
-        let i = self.read(|r| r.browser.selected());
+        let i = self.read(|r| r.browser.tiles.selected());
         self.name(i)
     }
 
     /// Waits until pane `ix` shows a decoded frame (or gives up).
     fn wait_frame(&mut self, ix: usize) -> bool {
-        self.wait_for(|r| r.viewer.panes()[ix].frame.is_some().then_some(())).is_some()
+        self.wait_for(|r| r.viewer.panes[ix].frame.is_some().then_some(())).is_some()
     }
 }
 
@@ -295,7 +295,7 @@ fn long_library(root: &Path) -> PathBuf {
 const PAGE: &[u8] = b"P5\n1 1\n255\n\x80";
 
 fn frame_changed(r: &Rosier, before: Option<(i32, i32)>) -> bool {
-    r.viewer.panes()[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
+    r.viewer.panes[0].frame.as_ref().map(|f| (i32::from(f.size(0).width), i32::from(f.size(0).height))) != before
 }
 
 /// Opens `name` of the library in the focused pane, through its folder.
@@ -304,7 +304,7 @@ fn open_named(h: &mut Harness, name: &str) {
     let dir = h.read(|r| r.base.lib.entries()[i].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| r.set_scope(Scope::Folder(dir), cx));
     h.update(|r, cx| r.open(i, cx));
-    let f = h.read(|r| r.viewer.focused());
+    let f = h.read(|r| r.viewer.panes.focused());
     assert!(h.wait_frame(f), "{name}");
 }
 
@@ -340,7 +340,7 @@ fn wheel(h: &mut Harness, at: gpui::Point<gpui::Pixels>, lines: f32, modifiers: 
 /// A point over pane 0's filmstrip, on the thumbnail two after the one shown.
 fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
     let ((x0, y0, w, ph), pos, n) =
-        h.read(|r| (r.viewer.panes()[0].rect, r.viewer.panes()[0].pos, r.viewer.panes()[0].items.len()));
+        h.read(|r| (r.viewer.panes[0].rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     let slots = crate::viewer::ui::filmstrip::strip_slots(w, n);
     let (centre, _, _) = crate::viewer::ui::filmstrip::strip_window(pos, n, slots, 0.0);
     let top = h.read(|r| r.base.window.titlebar_h());
@@ -360,7 +360,7 @@ impl Harness {
     /// Presses the right button in the middle of pane 0 and waits for the
     /// magnifier to have all it shows.
     fn magnify(&mut self) -> (f32, f32) {
-        let (x, y, w, h) = self.read(|r| r.viewer.panes()[0].rect);
+        let (x, y, w, h) = self.read(|r| r.viewer.panes[0].rect);
         let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.base.window.titlebar_h()));
         self.cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::none());
         self.cx.simulate_mouse_down(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
@@ -369,15 +369,17 @@ impl Harness {
     }
 
     fn loupe_done(&mut self) -> bool {
-        self.wait_for(|r| (r.viewer.loupe().as_ref()?.shown.is_some() && !r.viewer.loupe_busy()).then_some(()))
-            .is_some()
+        self.wait_for(|r| {
+            (r.viewer.magnifier.loupe().as_ref()?.shown.is_some() && !r.viewer.magnifier.is_busy()).then_some(())
+        })
+        .is_some()
     }
 
     /// The darkest and the lightest blue the magnifier shows along a line
     /// through its middle, and how often that line crosses between them.
     fn loupe_line(&mut self) -> (u8, u8, usize) {
         self.read(|r| {
-            let image = r.viewer.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.clone();
+            let image = r.viewer.magnifier.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.clone();
             let size = image.size(0);
             let (w, h) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
             let row = &image.as_bytes(0).unwrap()[h / 2 * w * 4..(h / 2 + 1) * w * 4];
@@ -394,12 +396,12 @@ fn four_panes(h: &mut Harness) {
     use crate::pane::Fit;
     open_named(h, "img_0.jpg");
     h.update(|r, cx| {
-        let items = r.viewer.panes()[0].items.clone();
+        let items = r.viewer.panes[0].items.clone();
         r.set_split(4, cx);
         for (ix, fit) in [Fit::Contain, Fit::Cover, Fit::Stretch, Fit::Actual].into_iter().enumerate() {
             // Past trip/day2/late.jpg, which is alone in its folder.
             r.play_in_pane(ix, items[ix + 1], cx);
-            r.viewer.panes_mut()[ix].state_mut().fit = fit;
+            r.viewer.panes[ix].state_mut().fit = fit;
         }
         r.set_focus(2);
     });
@@ -415,7 +417,7 @@ fn on_panes(h: &mut Harness) -> Vec<(String, crate::pane::Fit)> {
             let file = p.current().and_then(|i| r.base.lib.path(i)).and_then(|p| p.file_name());
             file.map_or_default(|n| n.to_string_lossy().into_owned())
         };
-        r.viewer.panes().iter().map(|p| (name(p), p.fit)).collect()
+        r.viewer.panes.iter().map(|p| (name(p), p.fit)).collect()
     })
 }
 
@@ -433,7 +435,7 @@ fn a_comic_and_a_picture(cx: &mut TestAppContext) -> Harness {
         r.play_in_pane(0, book, cx);
         r.play_in_pane(1, other, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes()[0].book.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].book.is_some().then_some(())).is_some());
     assert!(h.wait_frame(0) && h.wait_frame(1));
     h
 }

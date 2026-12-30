@@ -122,7 +122,7 @@ impl crate::viewer::Viewer {
     ) {
         let (paths, private) = (paths.to_vec(), base.saver.private());
         let id = base.input.next_drop();
-        base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.focused()), id));
+        base.ingest.opening.push(Opening::looked_at(pane.unwrap_or(self.panes.focused()), id));
         jobs::run(cx, async move { Dropped::look(&paths) }, move |this, dropped, cx| {
             let waits = this.base.ingest.opening.iter().position(|o| o.looking == Some(id));
             let waits = waits.map(|k| this.base.ingest.opening.remove(k).pane);
@@ -161,8 +161,8 @@ impl Rosier {
         if let Some(s) = self.base.ingest.restore.take() {
             // The board's window would lie over the file that was asked for. It waits for
             // the next start, and the board beside the library comes with that.
-            self.boards.wait(s.board, &s.board_side);
-            self.viewer.none_come_back();
+            self.boards.stand.wait(s.board, &s.board_side);
+            self.viewer.came_back.none_does();
         }
     }
 
@@ -243,7 +243,7 @@ impl Rosier {
         // Each in its own pane, and the one given last has the keys.
         for o in self.base.ingest.take_ready(&self.base.lib) {
             if let Some(files) = o.found(&self.base.lib) {
-                let ix = o.pane.min(self.viewer.split() - 1);
+                let ix = o.pane.min(self.viewer.panes.len() - 1);
                 self.play(ix, Asked::Given { files, several: o.several, compared: o.compared }, cx);
             }
         }
@@ -295,7 +295,7 @@ impl Rosier {
         if !files.is_empty() {
             // Given while the library is read for the first time.
             self.leave_last_session();
-            let ix = pane.unwrap_or(self.viewer.focused());
+            let ix = pane.unwrap_or(self.viewer.panes.focused());
             // One only looked at is read again when it was written over since.
             let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
             let as_it_was = |i: &EntryIx| {
@@ -316,7 +316,7 @@ impl Rosier {
                 self.leave_player();
             }
             self.base.screen = Screen::Browse;
-            self.viewer.leave_bar();
+            self.viewer.controls.leave_bar();
             self.viewer.pick_for(pane, pane.is_some());
             self.set_scope(Scope::Folder(dir.clone()), cx);
         }

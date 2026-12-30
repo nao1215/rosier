@@ -13,7 +13,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let broken = h.read(|r| r.base.lib.entries().named("broken.jpg")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, broken, cx));
-    let error = h.wait_for(|r| r.viewer.panes()[0].error.clone()).unwrap();
+    let error = h.wait_for(|r| r.viewer.panes[0].error.clone()).unwrap();
     assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
     // Gone and unreadable files are told apart.
     let dir = h._dir.0.clone();
@@ -39,11 +39,11 @@ fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) 
     let path = h.read(|r| r.base.lib.sources()[0].path.join("broken.jpg"));
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].error.is_some().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].error.is_some().then_some(())).is_some());
     picture(&path, 77, 55, 200);
     h.update(|r, cx| r.base.rescan(cx));
     let shown = h.wait_for(|r| {
-        let p = &r.viewer.panes()[0];
+        let p = &r.viewer.panes[0];
         (p.full == (77, 55) && p.frame.is_some() && p.error.is_none()).then_some(())
     });
     assert!(shown.is_some(), "the whole picture shows");
@@ -55,26 +55,32 @@ fn a_picture_opened_half_copied_shows_once_it_is_whole(cx: &mut TestAppContext) 
 #[gpui::test]
 fn marks_and_slideshow_wait_for_the_picture_to_show(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let first = h.read(|r| r.browser.shown()[1]);
+    let first = h.read(|r| r.browser.tiles.shown()[1]);
     h.update(|r, cx| r.play_in_pane(0, first, cx));
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.viewer.mark_target(&r.base.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
+    assert_eq!(
+        h.read(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())),
+        h.read(|r| r.viewer.panes[0].current())
+    );
     // A jump far away, in one go: the picture before is still on screen.
     let (target, pending) = h.update(|r, cx| {
-        let far = r.viewer.panes()[0].items.len() / 2 + 2;
-        r.viewer.panes_mut()[0].jump(far);
+        let far = r.viewer.panes[0].items.len() / 2 + 2;
+        r.viewer.panes[0].jump(far);
         r.load_current(0, cx);
-        r.viewer.panes_mut()[0].state_mut().slideshow = true;
-        r.viewer.panes_mut()[0].state_mut().shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
-        let due = r.viewer.panes()[0].slide_due() && r.viewer.mark_ready(&r.base.lib, 0);
-        (r.viewer.mark_target(&r.base.lib, 0), (r.viewer.panes()[0].on_screen(), due))
+        r.viewer.panes[0].state_mut().slideshow = true;
+        r.viewer.panes[0].state_mut().shown_at = std::time::Instant::now() - std::time::Duration::from_secs(60);
+        let due = r.viewer.panes[0].slide_due() && r.viewer.panes.pages(&r.base.lib, 0).is_some_and(|p| p.mark_ready());
+        (r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target()), (r.viewer.panes[0].on_screen(), due))
     });
     assert!(!pending.0, "far from the first picture, the next one is not decoded ahead");
     assert_eq!(target, None, "no file to mark while the next one loads");
     assert!(!pending.1, "the slideshow waits for it");
     // Once it shows, it is the target.
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    assert_eq!(h.read(|r| r.viewer.mark_target(&r.base.lib, 0)), h.read(|r| r.viewer.panes()[0].current()));
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    assert_eq!(
+        h.read(|r| r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.mark_target())),
+        h.read(|r| r.viewer.panes[0].current())
+    );
 }
 
 #[gpui::test]
@@ -82,7 +88,7 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let first = h.read(|r| r.viewer.panes()[0].current());
+    let first = h.read(|r| r.viewer.panes[0].current());
     let at = point(px(200.0), px(200.0));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     let wheel = |y: f32, modifiers| gpui::ScrollEvent {
@@ -95,26 +101,26 @@ fn wheel_over_a_picture_moves_on_and_ctrl_wheel_zooms(cx: &mut TestAppContext) {
     // Down: the next item; up: back again.
     h.cx.simulate_event(wheel(-1.0, Modifiers::none()));
     h.settle();
-    assert_ne!(h.read(|r| r.viewer.panes()[0].current()), first);
+    assert_ne!(h.read(|r| r.viewer.panes[0].current()), first);
     h.cx.simulate_event(wheel(1.0, Modifiers::none()));
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), first);
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), first);
     assert!(h.wait_frame(0));
     // Ctrl + wheel zooms and stays on the same item.
-    let zoom = h.read(|r| r.viewer.panes()[0].zoom);
+    let zoom = h.read(|r| r.viewer.panes[0].zoom);
     h.cx.simulate_event(wheel(1.0, shortcut_mods()));
     h.settle();
-    assert!(h.read(|r| r.viewer.panes()[0].zoom) > zoom);
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), first);
+    assert!(h.read(|r| r.viewer.panes[0].zoom) > zoom);
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), first);
     // Zoomed with the pointer at the pane's center, the center stays put:
     // the pointer is in window coordinates, below rosier's title bar.
-    h.update(|r, _| r.viewer.panes_mut()[0].reset_view());
-    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes()[0].rect, r.base.window.titlebar_h()));
+    h.update(|r, _| r.viewer.panes[0].reset_view());
+    let ((x, y, w, hgt), titlebar) = h.read(|r| (r.viewer.panes[0].rect, r.base.window.titlebar_h()));
     let center = point(px(x + w / 2.0), px(titlebar + y + hgt / 2.0));
     h.cx.simulate_mouse_move(center, None, Modifiers::none());
     h.cx.simulate_event(gpui::ScrollEvent { position: center, ..wheel(1.0, shortcut_mods()) });
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes()[0].pan), (0.0, 0.0));
+    assert_eq!(h.read(|r| r.viewer.panes[0].pan), (0.0, 0.0));
 }
 
 /// Ctrl+R turns the picture on screen a quarter clockwise and keeps it in the
@@ -132,7 +138,7 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     let full =
-        |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.viewer.panes()[0].full == want).then_some(())).is_some();
+        |h: &mut Harness, want: (u32, u32)| h.wait_for(|r| (r.viewer.panes[0].full == want).then_some(())).is_some();
     assert!(full(&mut h, (80, 40)));
     h.keys("ctrl-r");
     assert!(full(&mut h, (40, 80)), "turned a quarter");
@@ -162,9 +168,9 @@ fn ctrl_r_turns_a_picture_and_keeps_the_turn(cx: &mut TestAppContext) {
     assert!(kept_is(&mut h, None));
     assert_eq!(std::fs::read(&path).unwrap(), bytes, "the file is never written");
     // Plain R still changes the play order.
-    let order = h.read(|r| r.viewer.panes()[0].mode(false));
+    let order = h.read(|r| r.viewer.panes[0].mode(false));
     h.keys("r");
-    assert_ne!(h.read(|r| r.viewer.panes()[0].mode(false)), order);
+    assert_ne!(h.read(|r| r.viewer.panes[0].mode(false)), order);
 }
 
 /// The mouse's side buttons go to the previous and next file.
@@ -173,7 +179,7 @@ fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let first = h.read(|r| r.viewer.panes()[0].current());
+    let first = h.read(|r| r.viewer.panes[0].current());
     let side = |h: &mut Harness, dir: gpui::NavigationDirection| {
         let at = point(px(400.0), px(300.0));
         let button = gpui::MouseButton::Navigate(dir);
@@ -188,10 +194,10 @@ fn the_side_buttons_go_back_and_forward(cx: &mut TestAppContext) {
         h.settle();
     };
     side(&mut h, gpui::NavigationDirection::Forward);
-    let next = h.read(|r| r.viewer.panes()[0].current());
+    let next = h.read(|r| r.viewer.panes[0].current());
     assert_ne!(next, first, "forward: the next file");
     side(&mut h, gpui::NavigationDirection::Back);
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), first, "back: the one before");
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), first, "back: the one before");
 }
 
 /// A key pressed with the pointer resting over the picture leaves the controls
@@ -201,12 +207,12 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     h.cx.simulate_mouse_move(point(px(x0 + w / 4.0), px(y0 + ph / 2.0)), None, Modifiers::none());
     h.settle();
     assert!(h.read(|r| r.controls_visible(0)));
     h.keys("i");
-    assert_eq!(h.read(|r| r.viewer.controls().pane), Some(0));
+    assert_eq!(h.read(|r| r.viewer.controls.pane()), Some(0));
     assert!(h.read(|r| r.controls_visible(0)));
 }
 
@@ -217,18 +223,18 @@ fn a_key_leaves_the_controls_under_the_pointer(cx: &mut TestAppContext) {
 fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "late.jpg");
-    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().zoom = 2.0);
-    let generation = h.read(|r| r.viewer.panes()[0].generation);
+    h.update(|r, _| r.viewer.panes[0].state_mut().zoom = 2.0);
+    let generation = h.read(|r| r.viewer.panes[0].generation);
     for keys in ["right", "left", "pagedown", "pageup"] {
         h.keys(keys);
-        assert_eq!(h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].generation)), (2.0, generation), "{keys}");
+        assert_eq!(h.read(|r| (r.viewer.panes[0].zoom, r.viewer.panes[0].generation)), (2.0, generation), "{keys}");
     }
     // One that failed to open is tried again.
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].state_mut().error = Some(crate::viewer::cannot_open(Path::new("late.jpg")));
+        r.viewer.panes[0].state_mut().error = Some(crate::viewer::cannot_open(Path::new("late.jpg")));
     });
     h.keys("right");
-    assert_ne!(h.read(|r| r.viewer.panes()[0].generation), generation);
+    assert_ne!(h.read(|r| r.viewer.panes[0].generation), generation);
 }
 
 /// The time spent in the library does not count for the picture shown. Back in
@@ -237,16 +243,16 @@ fn a_step_in_a_list_of_one_leaves_it_alone(cx: &mut TestAppContext) {
 fn a_slideshow_counts_from_the_return_to_the_viewer(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_0.jpg");
-    let was = h.read(|r| r.viewer.panes()[0].current());
+    let was = h.read(|r| r.viewer.panes[0].current());
     h.keys("space escape");
-    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
+    h.update(|r, _| r.viewer.panes[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
     h.keys("enter");
-    assert!(h.read(|r| r.base.screen == Screen::Split && r.viewer.panes()[0].slideshow));
+    assert!(h.read(|r| r.base.screen == Screen::Split && r.viewer.panes[0].slideshow));
     h.update(|r, cx| r.tick(cx));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), was);
-    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), was);
+    h.update(|r, _| r.viewer.panes[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
     h.update(|r, cx| r.tick(cx));
-    assert_ne!(h.read(|r| r.viewer.panes()[0].current()), was, "it still runs");
+    assert_ne!(h.read(|r| r.viewer.panes[0].current()), was, "it still runs");
 }
 
 /// Going back picture by picture, each is decoded ahead as going on does,
@@ -256,18 +262,18 @@ fn the_picture_before_is_decoded_ahead_when_going_back(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     open_named(&mut h, "img_4.jpg");
     assert!(h.wait_frame(0));
-    let at = |r: &Rosier, by: isize| r.viewer.panes()[0].items[(r.viewer.panes()[0].pos as isize + by) as usize];
-    assert!(h.wait_for(|r| r.viewer.panes()[0].is_ready(at(r, 1)).then_some(())).is_some(), "opened, the next one");
+    let at = |r: &Rosier, by: isize| r.viewer.panes[0].items[(r.viewer.panes[0].pos as isize + by) as usize];
+    assert!(h.wait_for(|r| r.viewer.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "opened, the next one");
     for _ in 0..3 {
         h.keys("left");
         assert!(h.wait_frame(0));
-        assert!(h.wait_for(|r| r.viewer.panes()[0].is_ready(at(r, -1)).then_some(())).is_some());
-        assert!(h.read(|r| r.viewer.panes()[0].is_ready(at(r, 1))), "the one just left");
+        assert!(h.wait_for(|r| r.viewer.panes[0].is_ready(at(r, -1)).then_some(())).is_some());
+        assert!(h.read(|r| r.viewer.panes[0].is_ready(at(r, 1))), "the one just left");
     }
-    let shown = h.read(|r| r.viewer.panes()[0].ready.len());
+    let shown = h.read(|r| r.viewer.panes[0].ready.len());
     assert!(shown <= 3, "{shown} kept");
     h.keys("right");
-    assert!(h.wait_for(|r| r.viewer.panes()[0].is_ready(at(r, 1)).then_some(())).is_some(), "going on again");
+    assert!(h.wait_for(|r| r.viewer.panes[0].is_ready(at(r, 1)).then_some(())).is_some(), "going on again");
 }
 
 /// The focus moved by the wheel closes the menus of the pane it left. They
@@ -277,7 +283,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter 2");
     assert!(h.wait_frame(0));
-    let second = h.read(|r| r.browser.shown()[2]);
+    let second = h.read(|r| r.browser.tiles.shown()[2]);
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
@@ -285,11 +291,11 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
         r.shell.menus.open_pane_menu(0, PaneMenu::More);
         cx.notify();
     });
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes()[1].rect);
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].rect);
     let at = point(px(x + w / 2.0), px(h.read(|r| r.base.window.titlebar_h()) + y + ph * 0.6));
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.viewer.focused()), 1);
+    assert_eq!(h.read(|r| r.viewer.panes.focused()), 1);
     assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
     assert!(!h.read(|r| r.menu_open()), "the keys are back");
 }
@@ -352,8 +358,8 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let hold = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
-        r.viewer.controls_mut().volume = Some(0);
-        r.viewer.controls_mut().slider = Some(crate::viewer::Slider::Volume(0));
+        r.viewer.controls.set_volume(Some(0));
+        r.viewer.controls.set_slider(Some(crate::viewer::Slider::Volume(0)));
         cx.notify();
     };
     let (off, further) = (point(px(200.0), px(200.0)), point(px(210.0), px(210.0)));
@@ -361,19 +367,19 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_up(off, gpui::MouseButton::Left, Modifiers::none());
-    assert_eq!(h.read(|r| r.viewer.controls().slider), None);
+    assert_eq!(h.read(|r| r.viewer.controls.slider()), None);
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
-    assert_eq!(h.read(|r| r.viewer.controls().volume), Some(0), "late from the drag");
+    assert_eq!(h.read(|r| r.viewer.controls.volume()), Some(0), "late from the drag");
     h.update(|r, _| {
-        r.viewer.controls_mut().let_go_at = r.viewer.controls().let_go_at.map(|t| t - Duration::from_secs(1));
+        r.viewer.controls.set_let_go_at(r.viewer.controls.let_go_at().map(|t| t - Duration::from_secs(1)));
     });
     h.cx.simulate_mouse_move(off, None, Modifiers::none());
-    assert_eq!(h.read(|r| r.viewer.controls().volume), None, "the pointer moved on");
+    assert_eq!(h.read(|r| r.viewer.controls.volume()), None, "the pointer moved on");
     // The move first, before the button up.
     h.update(hold);
     h.settle();
     h.cx.simulate_mouse_move(further, None, Modifiers::none());
-    assert_eq!(h.read(|r| (r.viewer.controls().volume, r.viewer.controls().slider)), (Some(0), None));
+    assert_eq!(h.read(|r| (r.viewer.controls.volume(), r.viewer.controls.slider())), (Some(0), None));
 }
 
 /// The screenshot tests' rest file takes the controls down at once, as
@@ -386,10 +392,10 @@ fn a_rest_takes_the_controls_down_at_once(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(point(px(200.0), px(200.0)), None, Modifiers::none());
     h.settle();
     assert!(h.read(|r| r.controls_visible(0)), "the pointer just moved");
-    h.update(|r, cx| r.viewer.rest_pointer(cx));
+    h.update(|r, cx| r.viewer.controls.rest_pointer(cx));
     h.settle();
     assert!(!h.read(|r| r.controls_visible(0)));
-    assert!(!h.read(|r| r.viewer.controls().shown));
+    assert!(!h.read(|r| r.viewer.controls.shown()));
 }
 
 /// The bottom bar stays up while the pointer rests on it, as the top bar does.
@@ -401,10 +407,10 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     let rest = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer.controls_mut().moved_at = std::time::Instant::now() - crate::app::CONTROLS_IDLE;
+            r.viewer.controls.set_moved_at(std::time::Instant::now() - crate::app::CONTROLS_IDLE);
             cx.notify();
         });
         h.settle();
@@ -417,11 +423,11 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
     h.settle();
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph - 21.0)), None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.controls().on_bar), Some(0), "the pointer is on the bar");
+    assert_eq!(h.read(|r| r.viewer.controls.on_bar()), Some(0), "the pointer is on the bar");
     assert!(rest(&mut h), "resting on the bar keeps it up");
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.controls().on_bar), None);
+    assert_eq!(h.read(|r| r.viewer.controls.on_bar()), None);
     assert!(!rest(&mut h), "resting off the bar hides it");
 }
 
@@ -430,23 +436,23 @@ fn the_bar_stays_up_under_the_pointer(cx: &mut TestAppContext) {
 fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    let first = h.read(|r| r.viewer.panes()[0].current());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    let first = h.read(|r| r.viewer.panes[0].current());
     h.keys("s");
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow));
     let at = h.magnify();
     let time_up = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(90);
+            r.viewer.panes[0].state_mut().shown_at = Instant::now() - Duration::from_secs(90);
             r.tick(cx);
         });
-        h.read(|r| r.viewer.panes()[0].current())
+        h.read(|r| r.viewer.panes[0].current())
     };
     assert_eq!(time_up(&mut h), first, "it moved on under the magnifier");
-    assert!(h.read(|r| r.viewer.loupe().is_some()));
+    assert!(h.read(|r| r.viewer.magnifier.loupe().is_some()));
     h.cx.simulate_mouse_up(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
     h.update(|r, cx| r.tick(cx));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), first, "its time starts again");
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), first, "its time starts again");
     assert_ne!(time_up(&mut h), first);
 }
 
@@ -456,23 +462,26 @@ fn a_slideshow_waits_for_the_magnifier(cx: &mut TestAppContext) {
 fn the_magnifier_waits_for_the_next_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     let top = h.read(|r| r.base.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
     // As while the next one is being read.
     let shown = h.update(|r, cx| {
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         let shown = std::mem::replace(&mut p.state_mut().shown_gen, 0);
-        r.viewer.update_loupe(&mut r.base, cx);
-        assert!(r.viewer.loupe().as_ref().is_some_and(|l| l.shown.is_none()), "held, and nothing old is shown");
+        r.viewer.magnifier.update(&r.viewer.panes, &r.viewer.books, &mut r.base, cx);
+        assert!(
+            r.viewer.magnifier.loupe().as_ref().is_some_and(|l| l.shown.is_none()),
+            "held, and nothing old is shown"
+        );
         shown
     });
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].state_mut().shown_gen = shown;
-        r.viewer.update_loupe(&mut r.base, cx);
+        r.viewer.panes[0].state_mut().shown_gen = shown;
+        r.viewer.magnifier.update(&r.viewer.panes, &r.viewer.books, &mut r.base, cx);
     });
     assert!(h.loupe_done(), "back with the picture");
 }
@@ -485,16 +494,16 @@ fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) 
         let mut h = Harness::open(cx, true);
         four_panes(&mut h);
         h.keys("2");
-        h.update(|r, _| r.viewer.panes_mut()[0].state_mut().slideshow = true);
+        h.update(|r, _| r.viewer.panes[0].state_mut().slideshow = true);
         h.keys("escape");
-        let was = h.read(|r| r.viewer.panes()[0].current());
-        h.update(|r, _| r.viewer.panes_mut()[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
+        let was = h.read(|r| r.viewer.panes[0].current());
+        h.update(|r, _| r.viewer.panes[0].state_mut().shown_at = Instant::now() - Duration::from_secs(60));
         match way {
             "choose" => h.update(|r, cx| r.play_in_pane(1, nr(0), cx)),
             _ => h.keys(way),
         }
         h.update(|r, cx| r.tick(cx));
-        assert_eq!(h.read(|r| r.viewer.panes()[0].current()), was, "{way}");
+        assert_eq!(h.read(|r| r.viewer.panes[0].current()), was, "{way}");
     }
 }
 
@@ -507,9 +516,9 @@ fn an_end_already_reached_is_not_loaded_again(cx: &mut TestAppContext) {
     h.keys("e");
     for key in ["home", "end"] {
         h.keys(key);
-        let before = h.read(|r| r.viewer.panes().iter().map(|p| p.generation).collect::<Vec<_>>());
+        let before = h.read(|r| r.viewer.panes.iter().map(|p| p.generation).collect::<Vec<_>>());
         h.keys(key);
-        assert_eq!(h.read(|r| r.viewer.panes().iter().map(|p| p.generation).collect::<Vec<_>>()), before, "{key}");
+        assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.generation).collect::<Vec<_>>()), before, "{key}");
     }
 }
 
@@ -520,8 +529,8 @@ fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     h.cx.simulate_mouse_move(point(px(x + w / 2.0), px(y + ph / 2.0)), None, Modifiers::none());
     let press = |h: &mut Harness, down: bool| {
         let keystroke = gpui::Keystroke::parse("x").unwrap();
@@ -537,19 +546,19 @@ fn x_holds_the_magnifier_up(cx: &mut TestAppContext) {
     // A move with no button pressed keeps it.
     h.cx.simulate_mouse_move(point(px(x + w / 2.0 + 20.0), px(y + ph / 2.0)), None, Modifiers::none());
     assert!(h.loupe_done());
-    let before = h.read(|r| r.viewer.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.id);
+    let before = h.read(|r| r.viewer.magnifier.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.id);
     h.keys("right");
     h.update(|r, cx| r.tick(cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| r.tick(cx));
     assert!(h.loupe_done(), "still up on the next picture");
-    assert_ne!(h.read(|r| r.viewer.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.id), before);
+    assert_ne!(h.read(|r| r.viewer.magnifier.loupe().as_ref().unwrap().shown.as_ref().unwrap().0.id), before);
     press(&mut h, false);
-    assert!(h.read(|r| r.viewer.loupe().is_none()), "gone with the key");
+    assert!(h.read(|r| r.viewer.magnifier.loupe().is_none()), "gone with the key");
     press(&mut h, true);
     assert!(h.loupe_done());
     h.keys("escape");
-    assert!(h.read(|r| r.viewer.loupe().is_none()), "not over the library");
+    assert!(h.read(|r| r.viewer.magnifier.loupe().is_none()), "not over the library");
 }
 
 /// A video whose name ends in a bare `_360` or `_180` opens looked around in
@@ -584,22 +593,22 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
             h.update(|r, cx| {
                 // Again and again: on a slow computer the two seconds were
                 // over first, and the next video took the pane.
-                r.viewer.panes_mut()[0].state_mut().order = PlayOrder::RepeatOne;
+                r.viewer.panes[0].state_mut().order = PlayOrder::RepeatOne;
                 r.play_in_pane(0, i, cx);
-                r.viewer.panes_mut()[0].state_mut().paused = paused;
-                if let Some(v) = &r.viewer.panes()[0].video {
+                r.viewer.panes[0].state_mut().paused = paused;
+                if let Some(v) = &r.viewer.panes[0].video {
                     v.set_paused(paused);
                 }
             });
             assert!(
                 h.wait_for(|r| {
-                    let p = &r.viewer.panes()[0];
+                    let p = &r.viewer.panes[0];
                     (p.shown_gen == p.generation && p.frame.is_some() && p.around.named.is_none()).then_some(())
                 })
                 .is_some(),
                 "{name} shows, paused: {paused}"
             );
-            assert_eq!(h.read(|r| r.viewer.panes()[0].around.mode.map(|m| m.cover)), cover, "{name}, paused: {paused}");
+            assert_eq!(h.read(|r| r.viewer.panes[0].around.mode.map(|m| m.cover)), cover, "{name}, paused: {paused}");
         }
     }
 }
@@ -618,13 +627,13 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     // A 180° view (V steps 360°, 180° 3D, 360° 3D, then 180°), turned
     // right: a turn further right stops at the filmed half's edge.
     h.keys("v v v v");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].around.mode.map(|m| m.cover)), Some(rosier_media::sphere::Cover::Half));
+    assert_eq!(h.read(|r| r.viewer.panes[0].around.mode.map(|m| m.cover)), Some(rosier_media::sphere::Cover::Half));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].state_mut().around.view.yaw = 20.0;
+        r.viewer.panes[0].state_mut().around.view.yaw = 20.0;
         cx.notify();
     });
     h.settle();
-    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     let (x, y) = (x0 + w / 2.0, y0 + ph / 2.0);
     let left = Some(gpui::MouseButton::Left);
     h.cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
@@ -635,9 +644,9 @@ fn regression_a_drag_leaves_out_a_move_outside_the_window(cx: &mut TestAppContex
     h.cx.simulate_mouse_move(point(px(-40.0), px(-40.0)), left, Modifiers::none());
     h.cx.simulate_mouse_move(point(px(x), px(y - 150.0)), left, Modifiers::none());
     h.settle();
-    let yaw = h.read(|r| r.viewer.panes()[0].around.view.yaw);
+    let yaw = h.read(|r| r.viewer.panes[0].around.view.yaw);
     assert!((yaw - 20.0).abs() < 1e-3, "a drag straight up does not turn sideways: yaw {yaw}");
-    assert!(h.read(|r| r.viewer.panes()[0].around.view.pitch) < -3.0, "and it tilts");
+    assert!(h.read(|r| r.viewer.panes[0].around.view.pitch) < -3.0, "and it tilts");
     h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
 }
@@ -654,7 +663,7 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.keys("v v v v");
     h.settle();
-    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     let (x, y) = (x0 + w / 2.0, y0 + ph / 2.0);
     let left = Some(gpui::MouseButton::Left);
     h.cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::none());
@@ -662,18 +671,18 @@ fn regression_a_drag_ends_where_the_button_is_let_go(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, Modifiers::none());
     h.cx.simulate_mouse_move(point(px(x), px(y - 30.0)), left, Modifiers::none());
     h.settle();
-    let short = h.read(|r| r.viewer.panes()[0].around.view.pitch);
+    let short = h.read(|r| r.viewer.panes[0].around.view.pitch);
     h.cx.simulate_mouse_up(point(px(x), px(y - 150.0)), gpui::MouseButton::Left, Modifiers::none());
     h.settle();
     let mut whole = rosier_media::sphere::View::default();
     whole.drag(0.0, -150.0, w);
-    let pitch = h.read(|r| r.viewer.panes()[0].around.view.pitch);
+    let pitch = h.read(|r| r.viewer.panes[0].around.view.pitch);
     assert!(
         (pitch - whole.pitch).abs() < 1e-3,
         "{pitch} after the release, {short} at the last move, {} the whole drag",
         whole.pitch
     );
-    assert!(h.read(|r| r.viewer.panes()[0].drag.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].drag.is_none()));
 }
 
 /// Holding the interval's + steps on until let go, and letting go adds no extra
@@ -683,17 +692,17 @@ fn holding_the_interval_steps_once_per_beat(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let secs = |h: &mut Harness| h.read(|r| r.viewer.panes()[0].interval.as_secs());
+    let secs = |h: &mut Harness| h.read(|r| r.viewer.panes[0].interval.as_secs());
     let start = secs(&mut h);
     // Pressed, let go and pressed again within the first moment.
-    h.update(|r, cx| r.viewer.hold_interval(0, 1, cx));
-    h.update(|r, _| r.viewer.controls_mut().interval = None);
-    h.update(|r, cx| r.viewer.hold_interval(0, 1, cx));
+    h.update(|r, cx| r.viewer.controls.hold_interval(0, 1, cx));
+    h.update(|r, _| r.viewer.controls.set_interval(None));
+    h.update(|r, cx| r.viewer.controls.hold_interval(0, 1, cx));
     h.cx.executor().advance_clock(Duration::from_millis(400 + 110 * 4 + 50));
     h.settle();
     let stepped = secs(&mut h) - start;
     assert!((4..=5).contains(&stepped), "one press repeating: {stepped} steps");
-    assert!(h.read(|r| r.viewer.controls().interval_repeated), "its click then adds nothing");
+    assert!(h.read(|r| r.viewer.controls.interval_repeated()), "its click then adds nothing");
 }
 
 /// The marks of a removed folder do not go to a new picture. The database gives
@@ -730,7 +739,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         h.wait_for(|r| (r.base.lib.entries().len() == n + 3 && !r.base.ingest.is_reading()).then_some(())).is_some()
     );
     let id = h.read(|r| r.base.lib.sources().iter().find(|s| s.path != src).unwrap().id);
-    h.update(|r, cx| r.remove_source(id, cx));
+    h.update(|r, cx| r.browser.remove_source(&mut r.base, id, cx));
     assert!(h.wait_for(|r| (r.base.lib.entries().len() == n && !r.base.ingest.is_reading()).then_some(())).is_some());
     for i in 0..4 {
         picture(&src.join(format!("trip/new_{i}.png")), 30, 30, 9);
@@ -754,7 +763,7 @@ fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
         r.base.saver.places_mut().insert(item, crate::db::Watch::default());
-        r.remove_source(source, cx);
+        r.browser.remove_source(&mut r.base, source, cx);
     });
     assert!(h.wait_for(|r| r.base.ingest.note().map(|_| ())).is_some(), "the failure is said");
     assert!(h.read(|r| r.base.saver.places().contains_key(&item)));
@@ -767,21 +776,21 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
     h.update(|r, _| r.browser.select(first));
     h.keys("enter");
     assert!(h.wait_frame(0));
-    let next = h.read(|r| r.viewer.panes()[0].items[r.viewer.panes()[0].pos + 1]);
+    let next = h.read(|r| r.viewer.panes[0].items[r.viewer.panes[0].pos + 1]);
     for _ in 0..100 {
         h.settle();
-        if h.read(|r| r.viewer.panes()[0].is_ready(next)) {
+        if h.read(|r| r.viewer.panes[0].is_ready(next)) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(h.read(|r| r.viewer.panes()[0].is_ready(next)));
+    assert!(h.read(|r| r.viewer.panes[0].is_ready(next)));
     // Right shows it in the same frame, with no decode in between.
     h.cx.simulate_keystrokes("right");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].shown), Some(next));
+    assert_eq!(h.read(|r| r.viewer.panes[0].shown), Some(next));
     // Left goes back to the kept picture just as fast.
     h.cx.simulate_keystrokes("left");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].shown), Some(first));
+    assert_eq!(h.read(|r| r.viewer.panes[0].shown), Some(first));
 }
 
 /// From the library's All view, the next picture after a folder's last is
@@ -790,7 +799,8 @@ fn the_next_picture_is_decoded_ahead(cx: &mut TestAppContext) {
 fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let last_png = h.read(|r| r.base.lib.find(&r.base.lib.sources()[0].path.join("pngs/shot_2.png")).unwrap());
-    let after = h.read(|r| r.browser.shown()[r.browser.shown().iter().position(|&i| i == last_png).unwrap() + 1]);
+    let after =
+        h.read(|r| r.browser.tiles.shown()[r.browser.tiles.shown().iter().position(|&i| i == last_png).unwrap() + 1]);
     assert_ne!(
         h.read(|r| r.base.lib.path(after).and_then(|p| p.parent()).map(Path::to_path_buf)),
         h.read(|r| r.base.lib.path(last_png).and_then(|p| p.parent()).map(Path::to_path_buf)),
@@ -800,9 +810,9 @@ fn the_next_picture_can_be_in_the_next_folder(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.keys("right");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), Some(after));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(after));
     h.keys("left");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].current()), Some(last_png));
+    assert_eq!(h.read(|r| r.viewer.panes[0].current()), Some(last_png));
 }
 
 #[gpui::test]
@@ -810,12 +820,12 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (32, 32));
+    assert_eq!(h.read(|r| r.viewer.panes[0].full), (32, 32));
     h.keys("0");
     // A 32 px picture at actual size is 32 px of the screen, less than the wheel zooms out to.
     let drawn = |h: &mut Harness| {
         h.read(|r| {
-            let p = &r.viewer.panes()[0];
+            let p = &r.viewer.panes[0];
             let fitted = p.rect.2.min(p.rect.3) * p.px_size.0 as f32 / p.rect.2;
             fitted * p.zoom
         })
@@ -826,7 +836,7 @@ fn zero_toggles_fit_and_actual_size(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.15, (0.0, 0.0), cx));
     assert!(drawn(&mut h) > 33.0);
     h.keys("0");
-    assert_eq!(h.read(|r| r.viewer.panes()[0].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 1.0);
 }
 
 /// O marks the clipped parts of the picture, and the info panel shows its
@@ -848,13 +858,13 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    assert!(h.read(|r| r.viewer.panes()[0].tones.is_none()), "worked out only when asked for");
+    assert!(h.read(|r| r.viewer.panes[0].tones.is_none()), "worked out only when asked for");
     h.keys("i");
     let share =
-        h.wait_for(|r| r.viewer.panes()[0].tones.as_ref().and_then(|t| t.histogram.as_ref()).map(|h| h.highlights));
+        h.wait_for(|r| r.viewer.panes[0].tones.as_ref().and_then(|t| t.histogram.as_ref()).map(|h| h.highlights));
     assert!(share.is_some_and(|s| (s - 0.5).abs() < 0.05), "{share:?}");
     h.keys("o");
-    let mask = h.wait_for(|r| r.viewer.panes()[0].tones.as_ref().and_then(|t| t.mask.clone())).unwrap();
+    let mask = h.wait_for(|r| r.viewer.panes[0].tones.as_ref().and_then(|t| t.mask.clone())).unwrap();
     let bytes = mask.as_bytes(0).unwrap();
     let w = i32::from(mask.size(0).width) as usize;
     let at = |x: usize| &bytes[x * 4..x * 4 + 4];
@@ -869,17 +879,17 @@ fn clipping_shows_over_the_picture_and_in_the_histogram(cx: &mut TestAppContext)
         !h.read(|r| r.viewer.pane_layers(&r.base, 0, 800.0, 600.0).0.iter().any(|l| l.shows(&mask))),
         "and taken away"
     );
-    assert!(h.read(|r| r.viewer.panes()[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
+    assert!(h.read(|r| r.viewer.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none())), "and let go of");
     // On and off again before the overlay is made: it is not kept.
-    h.update(|r, _| r.viewer.panes_mut()[0].state_mut().tones = None);
+    h.update(|r, _| r.viewer.panes[0].state_mut().tones = None);
     h.update(|r, cx| {
-        r.viewer.toggle_clipping(cx);
-        r.viewer.refresh_tones(&r.base.lib, &r.base.settings, cx);
-        r.viewer.toggle_clipping(cx);
+        r.viewer.details.toggle_clipping(&mut r.viewer.panes, cx);
+        r.viewer.details.refresh_tones(&mut r.viewer.panes, &r.base.lib, &r.base.settings, cx);
+        r.viewer.details.toggle_clipping(&mut r.viewer.panes, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.panes()[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].tones.as_ref().filter(|t| !t.busy).map(|_| ())).is_some());
     assert!(
-        h.read(|r| r.viewer.panes()[0].tones.as_ref().is_some_and(|t| t.mask.is_none() && !t.masked)),
+        h.read(|r| r.viewer.panes[0].tones.as_ref().is_some_and(|t| t.mask.is_none() && !t.masked)),
         "made off: dropped"
     );
 }
@@ -895,15 +905,15 @@ fn a_zoomed_animation_gets_no_still_cut_out(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    let frames = h.wait_for(|r| r.viewer.panes()[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    let frames = h.wait_for(|r| r.viewer.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
     assert_eq!(frames, Some(4));
     h.update(|r, _| {
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         // As decoded at a quarter of its size, and zoomed in.
         p.state_mut().full = (160, 80);
         p.state_mut().zoom = 3.0;
     });
-    assert!(h.read(|r| !r.viewer.panes()[0].wants_detail()), "the animation plays on, uncovered");
+    assert!(h.read(|r| !r.viewer.panes[0].wants_detail()), "the animation plays on, uncovered");
 }
 
 #[gpui::test]
@@ -921,10 +931,10 @@ fn animated_gifs_play_in_the_player(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     // The first frame shows at once; every frame follows.
-    let frames = h.wait_for(|r| r.viewer.panes()[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
+    let frames = h.wait_for(|r| r.viewer.panes[0].frame.as_ref().map(|f| f.frame_count()).filter(|n| *n > 1));
     assert_eq!(frames, Some(4));
-    assert!(h.read(|r| !r.viewer.panes()[0].partial));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].full), (40, 20));
+    assert!(h.read(|r| !r.viewer.panes[0].partial));
+    assert_eq!(h.read(|r| r.viewer.panes[0].full), (40, 20));
 }
 
 #[gpui::test]
@@ -937,7 +947,7 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     let next = |h: &mut Harness, auto: bool| {
         if auto {
             h.update(|r, cx| {
-                r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
+                r.viewer.panes[0].state_mut().auto_step_next = true;
                 r.advance(0, 1, cx);
             });
         } else {
@@ -945,9 +955,7 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
         }
         for _ in 0..100 {
             h.settle();
-            if h.read(|r| {
-                r.viewer.panes()[0].shown.is_some() && r.viewer.panes()[0].shown == r.viewer.panes()[0].current()
-            }) {
+            if h.read(|r| r.viewer.panes[0].shown.is_some() && r.viewer.panes[0].shown == r.viewer.panes[0].current()) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -955,17 +963,17 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
         panic!("the next picture did not show");
     };
     next(&mut h, true);
-    assert!(h.read(|r| r.viewer.panes()[0].fade_from.is_some()), "in a slideshow the picture before fades out");
+    assert!(h.read(|r| r.viewer.panes[0].fade_from.is_some()), "in a slideshow the picture before fades out");
     // A step by the user shows the next picture at once.
     next(&mut h, false);
-    assert!(h.read(|r| r.viewer.panes()[0].fade_from.is_none()), "a step by the user does not fade");
+    assert!(h.read(|r| r.viewer.panes[0].fade_from.is_none()), "a step by the user does not fade");
     // Turned off: the slideshow replaces pictures at once too.
     h.update(|r, cx| {
         r.viewer.set_fade(false);
         cx.notify();
     });
     next(&mut h, true);
-    assert!(h.read(|r| r.viewer.panes()[0].fade_from.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].fade_from.is_none()));
     // The choice is kept for next time.
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
@@ -978,27 +986,27 @@ fn a_locked_view_keeps_zoom_and_pan_for_the_next_picture(cx: &mut TestAppContext
     h.keys("right right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (40.0, -20.0), cx));
-    let view = h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].pan));
+    let view = h.read(|r| (r.viewer.panes[0].zoom, r.viewer.panes[0].pan));
     assert!(view.0 > 2.9, "{view:?}");
     // Unlocked: the next picture starts fitted.
     h.keys("right");
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].pan)), (1.0, (0.0, 0.0)));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].zoom, r.viewer.panes[0].pan)), (1.0, (0.0, 0.0)));
     // Locked: zoom and pan stay, and the picture is decoded sharp enough.
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 3.0, (40.0, -20.0), cx));
     h.keys("z right");
-    assert!(h.read(|r| r.viewer.panes()[0].lock_view));
+    assert!(h.read(|r| r.viewer.panes[0].lock_view));
     assert!(h.wait_frame(0));
     let shown = h.wait_for(|r| {
-        let p = &r.viewer.panes()[0];
+        let p = &r.viewer.panes[0];
         (p.frame.is_some() && p.decoded_long > p.px_size.0.max(p.px_size.1)).then_some(())
     });
     assert!(shown.is_some(), "decoded past the screen size for the kept zoom");
-    assert_eq!(h.read(|r| (r.viewer.panes()[0].zoom, r.viewer.panes()[0].pan)), view);
+    assert_eq!(h.read(|r| (r.viewer.panes[0].zoom, r.viewer.panes[0].pan)), view);
     // Z again lets go: the next one is fitted.
     h.keys("z right");
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].zoom), 1.0);
+    assert_eq!(h.read(|r| r.viewer.panes[0].zoom), 1.0);
 }
 
 #[gpui::test]
@@ -1017,11 +1025,11 @@ fn enlarged_pictures_are_scaled_up_without_smoothing(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     // Fitted, it stays smooth; zoomed in, it is enlarged without smoothing.
-    assert!(!h.read(|r| r.viewer.panes()[0].enlarged()));
+    assert!(!h.read(|r| r.viewer.panes[0].enlarged()));
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.5, (0.0, 0.0), cx));
-    assert!(h.read(|r| r.viewer.panes()[0].enlarged()));
+    assert!(h.read(|r| r.viewer.panes[0].enlarged()));
     let cut = h.wait_for(|r| {
-        r.viewer.panes()[0].sharp.cut.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec)))
+        r.viewer.panes[0].sharp.cut.as_ref().map(|(img, _)| (img.size(0), img.as_bytes(0).map(<[u8]>::to_vec)))
     });
     let (size, bytes) = cut.expect("a cut-out at screen size");
     let (w, hgt) = (i32::from(size.width) as usize, i32::from(size.height) as usize);
@@ -1050,12 +1058,12 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&path));
     h.update(|r, cx| r.play_in_pane(0, i.unwrap(), cx));
     assert!(h.wait_frame(0));
-    assert!(h.read(|r| r.viewer.panes()[0].sharp.cut.is_none()), "fitted: the whole view is enough");
+    assert!(h.read(|r| r.viewer.panes[0].sharp.cut.is_none()), "fitted: the whole view is enough");
     // Actual size: the visible part is cut from the full-size picture.
     h.update(|r, cx| r.toggle_actual_size(0, cx));
-    let detail = h.wait_for(|r| r.viewer.panes()[0].sharp.cut.as_ref().map(|(img, n)| (img.size(0), *n)));
+    let detail = h.wait_for(|r| r.viewer.panes[0].sharp.cut.as_ref().map(|(img, n)| (img.size(0), *n)));
     let (size, n) = detail.expect("a cut-out at full detail");
-    let (pw, _) = h.read(|r| r.viewer.panes()[0].px_size);
+    let (pw, _) = h.read(|r| r.viewer.panes[0].px_size);
     // One picture pixel per screen pixel across the pane.
     let cut_w = i32::from(size.width) as f32;
     let span = (n[2] - n[0]) * 9000.0;
@@ -1063,10 +1071,10 @@ fn zooming_past_8k_shows_the_pictures_own_pixels(cx: &mut TestAppContext) {
         (cut_w - span).abs() <= 1.0 && cut_w <= pw as f32 + 1.0,
         "cut {cut_w} for {span} px of the picture, pane {pw}"
     );
-    assert!(h.read(|r| r.viewer.panes()[0].sharp.whole.is_some()));
+    assert!(h.read(|r| r.viewer.panes[0].sharp.whole.is_some()));
     // A new picture lets go of the full-size one.
     h.keys("left");
-    assert!(h.read(|r| r.viewer.panes()[0].sharp.whole.is_none() && r.viewer.panes()[0].sharp.cut.is_none()));
+    assert!(h.read(|r| r.viewer.panes[0].sharp.whole.is_none() && r.viewer.panes[0].sharp.cut.is_none()));
 }
 
 /// A letter or a digit held with Ctrl (Command on macOS) or Alt is no plain
@@ -1080,7 +1088,7 @@ fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let state = |h: &mut Harness| {
         h.read(|r| {
-            (r.viewer.panes()[0].slideshow, r.viewer.panes().len(), r.viewer.panes()[0].pos, r.viewer.show_info())
+            (r.viewer.panes[0].slideshow, r.viewer.panes.len(), r.viewer.panes[0].pos, r.viewer.details.info_open())
         })
     };
     let before = state(&mut h);
@@ -1091,7 +1099,7 @@ fn keys_held_with_ctrl_or_alt_are_not_the_plain_keys(cx: &mut TestAppContext) {
     }
     // The plain keys still work.
     h.keys("s");
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow));
 }
 
 /// Detail and faded pictures are released after the event that lets them go.
@@ -1105,7 +1113,7 @@ fn regression_detail_and_faded_pictures_are_released_after_the_event(cx: &mut Te
     let (detail, faded) = h.update(|r, cx| {
         let detail = ready_color(0, 10).image;
         let faded = ready_color(0, 20).image;
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.state_mut().sharp.cut = Some((detail.clone(), [0.0; 4]));
         p.state_mut().fade_from = Some((faded.clone(), std::time::Instant::now() - crate::app::FADE * 2));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
@@ -1127,7 +1135,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         let fading = ready_color(0, 10);
         let unused = ready_color(1, 20);
         let ids = (fading.image.id, unused.image.id);
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.state_mut().fade_from = Some((fading.image.clone(), Instant::now()));
         p.state_mut().ready.push(fading);
         p.state_mut().book_ready.push(((vec![], false, 1280, false), unused));
@@ -1135,7 +1143,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         crate::render_images::drop_images(p.clear_ready(), cx);
         ids
     });
-    assert!(h.read(|r| r.viewer.panes()[0].ready.is_empty() && r.viewer.panes()[0].book_ready.is_empty()));
+    assert!(h.read(|r| r.viewer.panes[0].ready.is_empty() && r.viewer.panes[0].book_ready.is_empty()));
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| {
         assert!(!v.contains(&fading), "fading image is still owned");
         assert!(v.contains(&unused), "unowned cache images are released");
@@ -1149,33 +1157,33 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let last = h.read(|r| r.viewer.panes()[0].items.len() - 1);
+    let last = h.read(|r| r.viewer.panes[0].items.len() - 1);
     h.update(|r, cx| {
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.jump(last);
         r.load_current(0, cx);
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::InOrder;
-        r.viewer.panes_mut()[0].state_mut().slideshow = true;
-        r.viewer.panes_mut()[0].state_mut().paused = false;
-        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().order = PlayOrder::InOrder;
+        r.viewer.panes[0].state_mut().slideshow = true;
+        r.viewer.panes[0].state_mut().paused = false;
+        r.viewer.panes[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert_eq!(h.read(|r| r.viewer.panes()[0].pos), last, "stays on the last");
-    assert!(h.read(|r| r.viewer.panes()[0].paused), "and pauses");
+    assert_eq!(h.read(|r| r.viewer.panes[0].pos), last, "stays on the last");
+    assert!(h.read(|r| r.viewer.panes[0].paused), "and pauses");
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].state_mut().order = PlayOrder::Loop;
-        r.viewer.panes_mut()[0].state_mut().paused = false;
-        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().order = PlayOrder::Loop;
+        r.viewer.panes[0].state_mut().paused = false;
+        r.viewer.panes[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert_eq!(h.read(|r| r.viewer.panes()[0].pos), 0, "round to the first");
+    assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0, "round to the first");
     // The only item of its list (a folder with one video) stops too, not
     // starting over.
     h.update(|r, cx| {
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.state_mut().queue.items.truncate(1);
         p.jump(0);
         p.state_mut().order = PlayOrder::InOrder;
@@ -1183,7 +1191,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         p.state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert!(h.read(|r| r.viewer.panes()[0].paused), "a lone item stops at its end");
+    assert!(h.read(|r| r.viewer.panes[0].paused), "a lone item stops at its end");
 }
 
 /// Menus left open as what they belong to goes give the keys back.
@@ -1212,20 +1220,20 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
             r.shell.menus.open_pane_menu(0, menu);
-            r.on_video(r.viewer.panes()[0].generation, rosier_media::video::Msg::Ended, cx);
+            r.on_video(r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
             assert_eq!(r.shell.menus.pane_menu(), None);
         });
     }
     h.update(|r, cx| {
         r.shell.menus.open_pane_menu(0, PaneMenu::More);
-        r.viewer.controls_mut().volume = Some(0);
-        r.viewer.controls_mut().slider = Some(crate::viewer::Slider::Volume(0));
-        let playing = r.viewer.panes()[0].generation;
+        r.viewer.controls.set_volume(Some(0));
+        r.viewer.controls.set_slider(Some(crate::viewer::Slider::Volume(0)));
+        let playing = r.viewer.panes[0].generation;
         r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         assert!(
             r.shell.menus.pane_menu().is_none()
-                && r.viewer.controls().volume.is_none()
-                && r.viewer.controls().slider.is_none()
+                && r.viewer.controls.volume().is_none()
+                && r.viewer.controls.slider().is_none()
         );
     });
 }
@@ -1266,11 +1274,11 @@ fn open_gif(h: &mut Harness, frames: u8, cs: u16) {
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&path.canonicalize().unwrap())).expect("the rescan finds the GIF");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].animation().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].animation().map(|_| ())).is_some());
 }
 
 fn frame_at(h: &mut Harness) -> usize {
-    h.read(|r| r.viewer.panes()[0].frames.at(r.viewer.panes()[0].animation().unwrap().frame_count()))
+    h.read(|r| r.viewer.panes[0].frames.at(r.viewer.panes[0].animation().unwrap().frame_count()))
 }
 
 /// Space and the play button pause an animation, as they do a video. The
@@ -1279,17 +1287,17 @@ fn frame_at(h: &mut Harness) -> usize {
 fn space_pauses_an_animation(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 8);
-    assert!(h.read(|r| r.viewer.panes()[0].playing()));
+    assert!(h.read(|r| r.viewer.panes[0].playing()));
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes()[0].paused && !r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].playing()));
+    assert!(h.read(|r| r.viewer.panes[0].paused && !r.viewer.panes[0].slideshow && !r.viewer.panes[0].playing()));
     let at = frame_at(&mut h);
     std::thread::sleep(std::time::Duration::from_millis(250));
     h.update(|_, cx| cx.notify());
     assert_eq!(frame_at(&mut h), at, "it stands still");
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes()[0].playing()));
+    assert!(h.read(|r| r.viewer.panes[0].playing()));
     h.keys("s");
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow));
 }
 
 /// "," and "." step one frame and pause there, round both ends.
@@ -1299,24 +1307,23 @@ fn an_animation_steps_by_frames(cx: &mut TestAppContext) {
     open_gif(&mut h, 4, 6_000);
     assert_eq!(frame_at(&mut h), 0);
     h.keys(".");
-    assert!(h.read(|r| r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].paused));
     assert_eq!(frame_at(&mut h), 1);
     h.keys(", ,");
     assert_eq!(frame_at(&mut h), 3);
     h.keys(".");
     assert_eq!(frame_at(&mut h), 0);
     // The frame drawn is the one the bar says.
-    h.update(|r, _| r.viewer.panes_mut()[0].seek_frame(0.7));
+    h.update(|r, _| r.viewer.panes[0].seek_frame(0.7));
     assert_eq!(frame_at(&mut h), 2);
     // Another picture starts from its own first frame, and a still one has the
     // slideshow on Space again.
     h.keys("left");
     assert!(
-        h.wait_for(|r| (r.viewer.panes()[0].on_screen() && !r.viewer.panes()[0].is_animation()).then_some(()))
-            .is_some()
+        h.wait_for(|r| (r.viewer.panes[0].on_screen() && !r.viewer.panes[0].is_animation()).then_some(())).is_some()
     );
     h.keys("space");
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow && !r.viewer.panes[0].paused));
 }
 
 /// Mirrored in one pane, an animation stays at the frame it is paused at in the other too.
@@ -1324,25 +1331,25 @@ fn an_animation_steps_by_frames(cx: &mut TestAppContext) {
 fn mirroring_leaves_the_frame_of_the_other_pane(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 6_000);
-    let i = h.read(|r| r.viewer.panes()[0].current().unwrap());
+    let i = h.read(|r| r.viewer.panes[0].current().unwrap());
     h.update(|r, cx| {
         r.set_split(2, cx);
         r.play_in_pane(1, i, cx);
     });
     assert!(
-        h.wait_for(|r| (r.viewer.panes()[1].on_screen() && r.viewer.panes()[1].is_animation()).then_some(())).is_some()
+        h.wait_for(|r| (r.viewer.panes[1].on_screen() && r.viewer.panes[1].is_animation()).then_some(())).is_some()
     );
     h.update(|r, _| {
-        r.viewer.panes_mut()[1].state_mut().frames.go(2);
-        r.viewer.panes_mut()[1].state_mut().paused = true;
-        r.viewer.focus(0);
+        r.viewer.panes[1].state_mut().frames.go(2);
+        r.viewer.panes[1].state_mut().paused = true;
+        r.viewer.panes.focus(0);
     });
-    let at = |r: &Rosier| r.viewer.panes()[1].frames.at(4);
+    let at = |r: &Rosier| r.viewer.panes[1].frames.at(4);
     assert_eq!(h.read(at), 2);
-    let was = h.read(|r| r.viewer.panes()[1].frame.as_ref().unwrap().id);
+    let was = h.read(|r| r.viewer.panes[1].frame.as_ref().unwrap().id);
     h.keys("shift-h");
     let turned =
-        |r: &Rosier| r.viewer.panes()[1].on_screen() && r.viewer.panes()[1].frame.as_ref().is_some_and(|f| f.id != was);
+        |r: &Rosier| r.viewer.panes[1].on_screen() && r.viewer.panes[1].frame.as_ref().is_some_and(|f| f.id != was);
     assert!(h.wait_for(|r| turned(r).then_some(())).is_some());
     assert_eq!(h.read(at), 2);
 }
@@ -1367,9 +1374,9 @@ fn a_slideshow_goes_on_from_a_paused_animation(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 6_000);
     h.keys(".");
-    assert!(h.read(|r| r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].paused));
     h.keys("s");
-    assert!(h.read(|r| r.viewer.panes()[0].slideshow && !r.viewer.panes()[0].paused));
+    assert!(h.read(|r| r.viewer.panes[0].slideshow && !r.viewer.panes[0].paused));
 }
 
 /// Looked around in, a picture is a view of its first frame.
@@ -1378,8 +1385,8 @@ fn an_animation_looked_around_in_does_not_play(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 8);
     h.keys("v");
-    assert!(h.read(|r| r.viewer.panes()[0].around.mode.is_some() && !r.viewer.panes()[0].is_animation()));
-    assert!(!h.update(|r, _| r.viewer.panes_mut()[0].play_frames()));
+    assert!(h.read(|r| r.viewer.panes[0].around.mode.is_some() && !r.viewer.panes[0].is_animation()));
+    assert!(!h.update(|r, _| r.viewer.panes[0].play_frames()));
 }
 
 /// The "…" of an animation's bar is not left open over a bar without one.
@@ -1387,7 +1394,7 @@ fn an_animation_looked_around_in_does_not_play(cx: &mut TestAppContext) {
 fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_gif(&mut h, 4, 6_000);
-    let more = |r: &Rosier| crate::viewer::ui::controls::bar_has_more(&r.viewer.panes()[0]);
+    let more = |r: &Rosier| crate::viewer::ui::controls::bar_has_more(&r.viewer.panes[0]);
     // The bar of a video needs more room than that of a picture.
     let between = (200..900).step_by(4).map(|w| w as f32).find(|&w| {
         crate::viewer::ui::controls::bar_fits(true, false, w) != (true, true)
@@ -1395,12 +1402,12 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
     });
     let w = between.expect("a width only one of them fits");
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].state_mut().rect.2 = w;
+        r.viewer.panes[0].state_mut().rect.2 = w;
         assert!(more(r));
         r.shell.menus.open_pane_menu(0, PaneMenu::More);
         r.close_undrawn_menus(1200.0);
         assert!(r.shell.menus.pane_menu().is_some());
-        r.viewer.panes_mut()[0].state_mut().frame = None;
+        r.viewer.panes[0].state_mut().frame = None;
         assert!(!more(r));
         r.close_undrawn_menus(1200.0);
         assert!(r.shell.menus.pane_menu().is_none());
@@ -1412,13 +1419,21 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (a, b) = h.read(|r| (r.browser.shown()[5], r.browser.shown()[7]));
+    let (a, b) = h.read(|r| (r.browser.tiles.shown()[5], r.browser.tiles.shown()[7]));
     h.keys("2");
     h.update(|r, cx| {
         r.play_in_pane(1, b, cx);
         r.play_in_pane(0, a, cx);
     });
-    assert!(h.wait_for(|r| r.viewer.mark_target(&r.base.lib, 0).and(r.viewer.mark_target(&r.base.lib, 1))).is_some());
+    assert!(
+        h.wait_for(|r| r
+            .viewer
+            .panes
+            .pages(&r.base.lib, 0)
+            .and_then(|p| p.mark_target())
+            .and(r.viewer.panes.pages(&r.base.lib, 1).and_then(|p| p.mark_target())))
+            .is_some()
+    );
     h.keys("i");
     h.update(|r, _| r.set_focus(0));
     let behind = |h: &mut Harness| {
@@ -1426,10 +1441,10 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
             |p: &crate::pane::Pane| (p.current(), p.page, p.paused, p.slideshow, p.zoom, p.pan, p.drag.is_some());
         h.read(|r| {
             (
-                r.viewer.focused(),
-                r.viewer.panes().iter().map(state).collect::<Vec<_>>(),
-                r.viewer.show_info(),
-                r.viewer.loupe().is_some(),
+                r.viewer.panes.focused(),
+                r.viewer.panes.iter().map(state).collect::<Vec<_>>(),
+                r.viewer.details.info_open(),
+                r.viewer.magnifier.loupe().is_some(),
             )
         })
     };
@@ -1443,7 +1458,7 @@ fn a_click_on_the_info_panel_copies_the_line(cx: &mut TestAppContext) {
         h.settle();
         let copied = h.cx.update(|_, cx| cx.read_from_clipboard()).and_then(|c| c.text());
         assert_eq!(copied, Some(text));
-        assert_eq!(h.read(|r| r.viewer.copied().as_ref().map(|c| c.0.clone())).as_deref(), Some(line));
+        assert_eq!(h.read(|r| r.viewer.details.copied().as_ref().map(|c| c.0.clone())).as_deref(), Some(line));
         assert!(crate::ui::drawn_bounds("info-copied").is_some());
         // Twice in a row is no double click on the picture either.
         h.cx.simulate_click(at, Modifiers::none());
@@ -1470,7 +1485,7 @@ fn the_info_panel_says_copied_of_one_file(cx: &mut TestAppContext) {
     let at = crate::ui::drawn_bounds("info-close-0").unwrap().center();
     press(&mut h, at, 1);
     press(&mut h, at, 2);
-    assert!(!h.read(|r| r.viewer.show_info()));
+    assert!(!h.read(|r| r.viewer.details.info_open()));
     assert!(!h.cx.update(|window, _| window.is_fullscreen()));
 }
 
@@ -1486,15 +1501,15 @@ fn a_picture_that_fits_after_a_resize_is_all_there(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.settle();
     h.update(|r, cx| r.set_fit(0, crate::pane::Fit::Actual, cx));
-    let scale = h.read(|r| r.viewer.panes()[0].px_size.0 as f32 / r.viewer.panes()[0].rect.2);
+    let scale = h.read(|r| r.viewer.panes[0].px_size.0 as f32 / r.viewer.panes[0].rect.2);
     h.update(|r, _| {
-        r.viewer.panes_mut()[0].state_mut().pan = (150.0 / scale, 0.0);
-        r.viewer.panes_mut()[0].keep_in_view();
+        r.viewer.panes[0].state_mut().pan = (150.0 / scale, 0.0);
+        r.viewer.panes[0].keep_in_view();
     });
-    assert!(h.read(|r| r.viewer.panes()[0].pan.0 > 0.0), "it can be moved");
+    assert!(h.read(|r| r.viewer.panes[0].pan.0 > 0.0), "it can be moved");
     h.cx.simulate_resize(gpui::size(px(1400.0), px(800.0)));
     h.settle();
-    assert_eq!(h.read(|r| (r.viewer.panes()[0].can_pan(), r.viewer.panes()[0].pan)), (false, (0.0, 0.0)));
+    assert_eq!(h.read(|r| (r.viewer.panes[0].can_pan(), r.viewer.panes[0].pan)), (false, (0.0, 0.0)));
 }
 
 /// Actual size shows a stretched picture in its own shape, and 0 again stretches
@@ -1511,7 +1526,7 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let size = |h: &mut Harness| {
         h.read(|r| {
-            let p = &r.viewer.panes()[0];
+            let p = &r.viewer.panes[0];
             let scale = p.px_size.0 as f32 / p.rect.2;
             let (_, _, w, h) = p.placement();
             ((w * scale).round(), (h * scale).round())
@@ -1522,11 +1537,11 @@ fn actual_size_undoes_the_stretch(cx: &mut TestAppContext) {
     assert_ne!(stretched.0, stretched.1);
     h.keys("0");
     assert_eq!(size(&mut h), (600.0, 600.0));
-    assert_eq!(h.read(|r| r.viewer.panes()[0].preferences().fit), Fit::Stretch);
+    assert_eq!(h.read(|r| r.viewer.panes[0].preferences().fit), Fit::Stretch);
     h.keys("0");
     assert_eq!(size(&mut h), stretched);
     h.keys("0 right");
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(size(&mut h), stretched, "the next picture");
 }
 
@@ -1538,7 +1553,7 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
     let tiles = board::pictures_shown(&mut h);
     h.update(|r, cx| {
         r.set_split(2, cx);
-        r.viewer.set_sync_settings(true);
+        r.viewer.panes.set_sync_settings(true);
         for (ix, &tile) in tiles[..2].iter().enumerate() {
             r.play_in_pane(ix, tile, cx);
         }
@@ -1549,15 +1564,15 @@ fn actual_size_stays_when_another_setting_is_shared(cx: &mut TestAppContext) {
         r.set_fit(0, Fit::Stretch, cx);
         r.share_settings(cx);
     });
-    assert_eq!(h.read(|r| r.viewer.panes()[1].fit), Fit::Stretch, "shared");
+    assert_eq!(h.read(|r| r.viewer.panes[1].fit), Fit::Stretch, "shared");
     h.update(|r, cx| {
         r.toggle_actual_size(0, cx);
         r.set_focus(1);
-        r.viewer.panes_mut()[1].state_mut().volume = 40.0;
+        r.viewer.panes[1].state_mut().volume = 40.0;
         r.share_settings(cx);
     });
     let now = h.read(|r| {
-        (r.viewer.panes()[0].volume, r.viewer.panes()[0].fit, r.viewer.panes()[0].stretched, r.viewer.panes()[1].fit)
+        (r.viewer.panes[0].volume, r.viewer.panes[0].fit, r.viewer.panes[0].stretched, r.viewer.panes[1].fit)
     });
     assert_eq!(now, (40.0, Fit::Actual, Some(Fit::Stretch), Fit::Stretch));
 }
@@ -1573,7 +1588,7 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.entries().nth(0)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let sharp = |r: &Rosier| {
-        let p = &r.viewer.panes()[0];
+        let p = &r.viewer.panes[0];
         let long = crate::render_images::image_long(p.frame.as_ref()?);
         // One a little smaller is left as it is (see `request_sharper`).
         (p.on_screen() && long * 5 / 4 >= p.px_size.0).then_some(())
@@ -1583,7 +1598,7 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
     let now = h.wait_for(sharp);
-    assert!(now.is_some(), "{:?}", h.read(|r| (r.viewer.panes()[0].decoded_long, r.viewer.panes()[0].px_size)));
+    assert!(now.is_some(), "{:?}", h.read(|r| (r.viewer.panes[0].decoded_long, r.viewer.panes[0].px_size)));
 }
 
 /// At actual size, or filling the pane, the next picture shows its own pixels as the one the
@@ -1609,16 +1624,16 @@ fn the_next_picture_is_as_sharp_as_its_fit(cx: &mut TestAppContext) {
         h.update(|r, cx| r.set_fit(0, fit, cx));
         h.keys("right");
         let sharp = |r: &Rosier| {
-            let p = &r.viewer.panes()[0];
+            let p = &r.viewer.panes[0];
             let whole = p.frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
             (p.full == (3600, 900) && p.on_screen() && (p.sharp.cut.is_some() || whole * 5 / 4 >= 3600)).then_some(())
         };
         let state = |r: &Rosier| {
-            (r.viewer.panes()[0].full, r.viewer.panes()[0].decoded_long, r.viewer.panes()[0].sharp.cut.is_some())
+            (r.viewer.panes[0].full, r.viewer.panes[0].decoded_long, r.viewer.panes[0].sharp.cut.is_some())
         };
         assert!(h.wait_for(sharp).is_some(), "{fit:?}: {:?}", h.read(state));
         h.keys("left");
-        assert!(h.wait_for(|r| (r.viewer.panes()[0].full == (600, 600)).then_some(())).is_some());
+        assert!(h.wait_for(|r| (r.viewer.panes[0].full == (600, 600)).then_some(())).is_some());
     }
 }
 
@@ -1639,15 +1654,15 @@ fn a_zoom_decodes_a_picture_once(cx: &mut TestAppContext) {
     h.keys("home enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 1.5, (0.0, 0.0), cx));
-    let full = |r: &Rosier| r.viewer.panes()[0].sharp.whole.is_some() || r.viewer.panes()[0].sharp.loading.is_some();
+    let full = |r: &Rosier| r.viewer.panes[0].sharp.whole.is_some() || r.viewer.panes[0].sharp.loading.is_some();
     assert!(!h.read(full), "both are read");
-    let long = |r: &Rosier| r.viewer.panes()[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
+    let long = |r: &Rosier| r.viewer.panes[0].frame.as_ref().map_or(0, |f| crate::render_images::image_long(f));
     assert!(h.wait_for(|r| (long(r) >= 2200).then_some(())).is_some());
     h.settle();
-    assert!(!h.read(full) && h.read(|r| r.viewer.panes()[0].sharp.cut.is_none()));
+    assert!(!h.read(full) && h.read(|r| r.viewer.panes[0].sharp.cut.is_none()));
     // Four of the screen's pixels for each of its own.
     h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 6.0, (0.0, 0.0), cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].sharp.cut.as_ref().map(|_| ())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].sharp.cut.as_ref().map(|_| ())).is_some());
 }
 
 /// The next picture is kept ready in the viewer, and not behind the library for good.
@@ -1656,7 +1671,7 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let i = board::pictures_shown(&mut h)[0];
     h.update(|r, cx| r.open(i, cx));
-    let ready = |r: &Rosier| (!r.viewer.panes()[0].ready.is_empty()).then_some(());
+    let ready = |r: &Rosier| (!r.viewer.panes[0].ready.is_empty()).then_some(());
     assert!(h.wait_frame(0) && h.wait_for(ready).is_some());
     h.update(|r, cx| {
         r.go_browse(None, cx);
@@ -1664,10 +1679,10 @@ fn the_pictures_kept_ready_go_in_the_library(cx: &mut TestAppContext) {
     });
     assert!(h.read(ready).is_some(), "back in a moment");
     h.update(|r, cx| {
-        r.viewer.set_away_since(r.viewer.away_since().map(|t| t - Duration::from_secs(11)));
+        r.viewer.pip.set_away_since(r.viewer.pip.away_since().map(|t| t - Duration::from_secs(11)));
         r.tick(cx);
     });
-    assert!(h.read(|r| ready(r).is_none() && r.viewer.panes()[0].frame.is_some()));
+    assert!(h.read(|r| ready(r).is_none() && r.viewer.panes[0].frame.is_some()));
     h.update(|r, cx| {
         r.go_split(cx);
         r.tick(cx);
@@ -1683,14 +1698,17 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let path = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_0.jpg"));
     let open = |h: &mut Harness| {
-        assert!(h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.shown().is_empty()).then_some(())).is_some());
+        assert!(
+            h.wait_for(|r| (!r.base.ingest.is_reading() && !r.browser.tiles.shown().is_empty()).then_some(()))
+                .is_some()
+        );
         let i = h.read(|r| r.base.lib.find(&path).unwrap());
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         h.settle();
     };
     // The left end of the middle row, and the right one.
     let ends = |r: &Rosier| {
-        let p = &r.viewer.panes()[0];
+        let p = &r.viewer.panes[0];
         let f = p.frame.as_ref().filter(|_| p.on_screen())?;
         let (w, h) = crate::render_images::size_of(f);
         let row = &f.as_bytes(0)?[(h as usize / 2) * w as usize * 4..];
@@ -1716,44 +1734,41 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
     assert!(h.read(|r| r.shell.menus.pane_menu().is_some()
-        && r.viewer.panes()[0].gray.is_some()
+        && r.viewer.panes[0].gray.is_some()
         && rosier_media::turn::of(&path) == 0));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     // Until the next picture is there the one before stays as it was.
     h.keys("escape");
-    let now = h.read(|r| r.viewer.panes()[0].current());
+    let now = h.read(|r| r.viewer.panes[0].current());
     h.update(|r, cx| r.step_by_hand(0, 1, cx));
-    let next = h.read(|r| {
-        (r.viewer.panes()[0].on_screen(), r.viewer.panes()[0].draws_gray(), r.viewer.panes()[0].gray.is_some())
-    });
+    let next =
+        h.read(|r| (r.viewer.panes[0].on_screen(), r.viewer.panes[0].draws_gray(), r.viewer.panes[0].gray.is_some()));
     assert!(next == (false, true, false) || next == (true, false, false), "{next:?}");
     assert!(
-        h.wait_for(|r| (r.viewer.panes()[0].on_screen() && r.viewer.panes()[0].current() != now).then_some(()))
-            .is_some()
+        h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].current() != now).then_some(())).is_some()
     );
-    assert!(h.read(|r| !r.viewer.panes()[0].draws_gray()), "the next picture has its colors");
+    assert!(h.read(|r| !r.viewer.panes[0].draws_gray()), "the next picture has its colors");
     h.update(|r, cx| r.step_by_hand(0, -1, cx));
     assert!(
-        h.wait_for(|r| (r.viewer.panes()[0].on_screen() && r.viewer.panes()[0].current() == now).then_some(()))
-            .is_some()
+        h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].current() == now).then_some(())).is_some()
     );
-    assert!(h.read(|r| !r.viewer.panes()[0].draws_gray()), "and so has this one, back on it");
+    assert!(h.read(|r| !r.viewer.panes[0].draws_gray()), "and so has this one, back on it");
     // Panes that share their settings have pictures of their own.
     h.keys("2");
     h.update(|r, cx| {
-        let i = r.viewer.panes()[0].items[1];
+        let i = r.viewer.panes[0].items[1];
         r.play_in_pane(1, i, cx);
-        r.viewer.set_sync_settings(true);
+        r.viewer.panes.set_sync_settings(true);
         r.viewer.toggle_gray(&r.base.lib, 0, cx);
     });
     h.settle();
-    assert_eq!(h.read(|r| r.viewer.panes().iter().map(|p| p.gray.is_some()).collect::<Vec<_>>()), [true, false]);
+    assert_eq!(h.read(|r| r.viewer.panes.iter().map(|p| p.gray.is_some()).collect::<Vec<_>>()), [true, false]);
     // Turned, it stays gray.
     h.update(|r, cx| r.turn_picture(0, 1, cx));
-    assert!(h.read(|r| r.viewer.panes()[0].draws_gray()));
+    assert!(h.read(|r| r.viewer.panes[0].draws_gray()));
     let mut h = h.restart(cx);
     open(&mut h);
-    assert!(h.read(|r| r.viewer.panes().iter().all(|p| p.gray.is_none())));
+    assert!(h.read(|r| r.viewer.panes.iter().all(|p| p.gray.is_none())));
 }
 
 /// Held down, Shift+H mirrors once, and an animation that stands still stays at its frame.
@@ -1787,30 +1802,32 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     let (a, b) =
         h.wait_for(|r| Some((r.base.lib.find(&dir.join("b.png"))?, r.base.lib.find(&dir.join("a.png"))?))).unwrap();
     h.update(|r, cx| r.play_in_pane(0, a, cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h.update(|r, cx| r.viewer.toggle_gray(&r.base.lib, 0, cx));
     h.update(|r, cx| r.play_in_pane(0, b, cx));
-    assert!(h.wait_for(|r| r.viewer.panes()[0].error.is_some().then_some(())).is_some());
-    assert!(h.read(|r| r.viewer.panes()[0].gray.is_none()
-        && (r.viewer.panes()[0].frame.is_none() || r.viewer.panes()[0].draws_gray())));
+    assert!(h.wait_for(|r| r.viewer.panes[0].error.is_some().then_some(())).is_some());
+    assert!(
+        h.read(|r| r.viewer.panes[0].gray.is_none()
+            && (r.viewer.panes[0].frame.is_none() || r.viewer.panes[0].draws_gray()))
+    );
     // The last picture of the list, however the list goes.
-    let last = h.read(|r| *r.viewer.panes()[0].items.last().unwrap());
+    let last = h.read(|r| *r.viewer.panes[0].items.last().unwrap());
     h.update(|r, cx| {
         r.play_in_pane(0, last, cx);
-        let p = &mut r.viewer.panes_mut()[0];
+        let p = &mut r.viewer.panes[0];
         p.state_mut().order = PlayOrder::InOrder;
     });
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     assert_eq!(last, a);
     h.update(|r, cx| {
         r.viewer.toggle_gray(&r.base.lib, 0, cx);
-        r.viewer.panes_mut()[0].state_mut().auto_step_next = true;
+        r.viewer.panes[0].state_mut().auto_step_next = true;
         r.advance(0, 1, cx);
     });
     h.settle();
-    assert!(h.read(|r| r.viewer.panes()[0].current() == Some(last)
-        && r.viewer.panes()[0].paused
-        && r.viewer.panes()[0].gray.is_some()));
+    assert!(h.read(|r| r.viewer.panes[0].current() == Some(last)
+        && r.viewer.panes[0].paused
+        && r.viewer.panes[0].gray.is_some()));
 }
 
 /// A picture written over while the magnifier is held over it is the new one in there too.
@@ -1821,24 +1838,24 @@ fn the_magnifier_shows_a_picture_written_over(cx: &mut TestAppContext) {
     let i = h.read(|r| r.base.lib.find(&path).unwrap());
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    let (x, y, w, ph) = h.read(|r| r.viewer.panes()[0].rect);
+    let (x, y, w, ph) = h.read(|r| r.viewer.panes[0].rect);
     let top = h.read(|r| r.base.window.titlebar_h());
     let at = point(px(x + w / 2.0), px(y + ph / 2.0 + top));
     h.update(|r, cx| r.loupe_at(at, crate::viewer::loupe::HeldBy::Key, cx));
     assert!(h.loupe_done());
     assert!(
-        h.wait_for(|r| (!r.viewer.loupe().as_ref()?.source_sizes().is_empty()).then_some(())).is_some(),
+        h.wait_for(|r| (!r.viewer.magnifier.loupe().as_ref()?.source_sizes().is_empty()).then_some(())).is_some(),
         "it reads the file"
     );
     let before = h.loupe_line();
-    let full = h.read(|r| r.viewer.panes()[0].full);
+    let full = h.read(|r| r.viewer.panes[0].full);
     picture(&path, full.0, full.1, 251);
     h.update(|r, cx| r.base.rescan(cx));
     let changed = (0..300).any(|_| {
         std::thread::sleep(Duration::from_millis(10));
         h.update(|r, cx| r.tick(cx));
         h.settle();
-        h.read(|r| r.viewer.loupe().as_ref().is_some_and(|l| l.shown.is_some())) && h.loupe_line() != before
+        h.read(|r| r.viewer.magnifier.loupe().as_ref().is_some_and(|l| l.shown.is_some())) && h.loupe_line() != before
     });
     assert!(changed, "it is still {before:?}");
 }
@@ -1856,12 +1873,12 @@ fn a_full_size_picture_goes_when_it_is_not_needed(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let later = |h: &mut Harness| {
         h.update(|r, cx| {
-            r.viewer.panes_mut()[0].state_mut().sharp.wanted_at = Instant::now() - Duration::from_secs(60);
+            r.viewer.panes[0].state_mut().sharp.wanted_at = Instant::now() - Duration::from_secs(60);
             r.tick(cx);
-            r.viewer.panes()[0].sharp.whole.is_some()
+            r.viewer.panes[0].sharp.whole.is_some()
         })
     };
-    let there = |r: &Rosier| r.viewer.panes()[0].sharp.whole.as_ref().map(|_| ());
+    let there = |r: &Rosier| r.viewer.panes[0].sharp.whole.as_ref().map(|_| ());
     h.update(|r, cx| r.toggle_actual_size(0, cx));
     assert!(h.wait_for(there).is_some());
     assert!(later(&mut h), "it is looked at");
@@ -1885,11 +1902,11 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     let shape =
-        |r: &Rosier| r.viewer.panes()[0].frame.as_ref().filter(|_| r.viewer.panes()[0].on_screen()).map(|f| f.size(0));
+        |r: &Rosier| r.viewer.panes[0].frame.as_ref().filter(|_| r.viewer.panes[0].on_screen()).map(|f| f.size(0));
     let was = h.read(shape).unwrap();
     assert_ne!(was.width, was.height);
     h.update(|r, cx| {
-        r.viewer.panes_mut()[0].clear_ready();
+        r.viewer.panes[0].clear_ready();
         r.viewer.press_picture(&r.base.lib, i, cx);
     });
     h.settle();
@@ -1915,10 +1932,10 @@ fn a_panorama_stepped_back_to_is_looked_around_in(cx: &mut TestAppContext) {
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&wide).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
-    let round = |r: &Rosier| r.viewer.panes()[0].around.mode.is_some().then_some(());
+    let round = |r: &Rosier| r.viewer.panes[0].around.mode.is_some().then_some(());
     assert!(h.wait_for(round).is_some(), "it is no panorama");
     h.keys("right");
-    assert!(h.wait_for(|r| (round(r).is_none() && r.viewer.panes()[0].frame.is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (round(r).is_none() && r.viewer.panes[0].frame.is_some()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     h.keys("left");
     assert!(h.wait_for(round).is_some(), "flat");

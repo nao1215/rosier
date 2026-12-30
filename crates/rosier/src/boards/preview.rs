@@ -45,9 +45,9 @@ fn tiny(items: &[Arc<Item>], blur: Option<u32>, hidden: impl Fn(&Source) -> bool
     Some(largest.into_iter().filter_map(one).collect())
 }
 
-impl crate::boards::Boards {
+impl crate::boards::list::Gallery {
     /// Lets go of what the list of boards showed, and reads no more for it.
-    pub(crate) fn drop_tiny_boards(&mut self, cx: &mut Context<Rosier>) {
+    pub(crate) fn drop_tiny(&mut self, cx: &mut Context<Rosier>) {
         if !std::mem::take(&mut self.lists) {
             return;
         }
@@ -60,8 +60,8 @@ impl crate::boards::Boards {
 impl crate::boards::Boards {
     /// Has none of the small pictures as sharp, or as blurred, as they were.
     pub(crate) fn blur_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.drop_faces(cx);
-        if self.lists {
+        self.gallery.drop_faces(cx);
+        if self.gallery.lists {
             self.read_tiny_boards(base, cx);
         }
     }
@@ -69,14 +69,14 @@ impl crate::boards::Boards {
     /// Reads what the list of boards shows of each. What was read for it before is let
     /// go of.
     pub(crate) fn read_tiny_boards(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        self.drop_tiny_boards(cx);
+        self.gallery.drop_tiny(cx);
         if self.private() {
             return;
         }
         let of = |id: i64| self.items_of(id).map(<[_]>::to_vec);
-        let boards: Vec<_> = self.list.iter().map(|b| (b.id, of(b.id))).collect();
-        (self.tinies, self.lists) = (self.tinies + 1, true);
-        let (db_path, this_time) = (base.saver.db_path().clone(), self.tinies);
+        let boards: Vec<_> = self.shelf.list.iter().map(|b| (b.id, of(b.id))).collect();
+        (self.gallery.tinies, self.gallery.lists) = (self.gallery.tinies + 1, true);
+        let (db_path, this_time) = (base.saver.db_path().clone(), self.gallery.tinies);
         let (hidden, blur) = (base.lib.excluded().to_vec(), base.settings.blur());
         jobs::steps(cx, async move |this, cx| {
             for (id, items) in boards {
@@ -86,9 +86,9 @@ impl crate::boards::Boards {
                 });
                 let Some(read) = read.await else { continue };
                 let goes_on = this.update(cx, |this, cx| {
-                    let wanted = this.boards.tinies == this_time && this.boards.board_open();
+                    let wanted = this.boards.gallery.tinies == this_time && this.boards.stand.is_open();
                     if wanted {
-                        this.boards.tiny.insert(id, read);
+                        this.boards.gallery.tiny.insert(id, read);
                         cx.notify();
                     } else {
                         drop_images(read.into_iter().filter_map(|t| t.image).collect(), cx);

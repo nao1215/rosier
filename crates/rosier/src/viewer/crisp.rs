@@ -132,21 +132,22 @@ impl crate::viewer::Viewer {
                 again: again.filter(|_| roomy),
             })
         };
-        if let Some((_, visible)) = self.strip_pages(lib, ix) {
+        let column = p.pages(lib).column();
+        if let Some((_, visible)) = column.pages() {
             // As wide as they are drawn now, and as many again further down.
             let visible: Vec<(usize, bool)> = visible.into_iter().map(|(_, k)| (k, false)).collect();
             let below = visible.last().map_or(0, |v| v.0 + 1);
             let further = (below..below + visible.len().max(2)).map(|k| (k, true));
-            let Some((_, _, _, pw)) = self.strip_rows(lib, ix) else { return Vec::new() };
+            let Some((_, _, _, pw)) = column.rows() else { return Vec::new() };
             return visible
                 .iter()
                 .copied()
                 .chain(further)
                 .filter_map(|(k, ahead)| {
-                    let entry = self.strip_entry(lib, ix, k)?;
+                    let entry = column.entry(k)?;
                     let page = p.column.pages.iter().find(|s| s.path == entry.path && !s.animated)?;
-                    let w = self.strip_width(ix, k, pw);
-                    let size = (w * px, self.strip_height(lib, ix, k, w) * px);
+                    let w = column.width(k, pw);
+                    let size = (w * px, column.height(k, w) * px);
                     want(&page.image, page.full, size, ahead, Some(Again::Picture(entry)))
                 })
                 .collect();
@@ -160,9 +161,9 @@ impl crate::viewer::Viewer {
         if let Some(frame) = p.frame.as_ref().filter(|_| !p.partial) {
             // The picture before stays while the next is read, whose file is
             // another one.
-            let again = match self.book_view(lib, ix) {
+            let again = match p.pages(lib).view() {
                 _ if p.shown_gen != p.generation => None,
-                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.crops(lib, ix) }),
+                Some((pages, rtl)) => Some(Again::Pages { pages, rtl, crop: self.books.crops(lib, &self.panes[ix]) }),
                 None => p.current().and_then(|i| lib.entries().get(i)).cloned().map(Again::Picture),
             };
             wants.extend(want(frame, p.full, drawn(frame, p.zoom), false, again));
@@ -210,7 +211,7 @@ impl crate::viewer::Viewer {
     /// Makes the next picture that is to be sharp, one at a time, and lets go of
     /// those no longer shown.
     pub(crate) fn refresh_crisps(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
-        let focused = self.focused;
+        let focused = self.panes.focused;
         let order = std::iter::once(focused).chain((0..self.panes.len()).filter(|&k| k != focused));
         let order = order.filter(|&ix| ix < self.panes.len());
         let mut wants: Vec<(usize, Want)> = order

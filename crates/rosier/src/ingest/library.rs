@@ -198,7 +198,7 @@ impl crate::ingest::Ingest {
             true
         });
         jobs::listen(cx, attributes, move |this, changed, cx| {
-            this.browser.attributes_changed(&mut this.base, changed, cx);
+            this.browser.colors.attributes_changed(&mut this.base, changed, cx);
             true
         });
     }
@@ -210,7 +210,7 @@ impl crate::app::Base {
     pub(crate) fn marks_on_looked_at(&self) -> Vec<MarksOf> {
         let looked_at = self.lib.entries().numbered().filter(|(_, e)| !crate::library::kept(e.id));
         looked_at
-            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.tags().of(e.id)))
+            .map(|(i, e)| (e.path.clone(), self.lib.rating(i), self.lib.is_favorite(i), self.lib.marks.tags().of(e.id)))
             .collect()
     }
 }
@@ -225,7 +225,7 @@ impl crate::viewer::Viewer {
         // and is still looked at may be nothing to open.
         let into: Vec<usize> = base.ingest.opening.iter().filter(|o| o.looking.is_none()).map(|o| o.pane).collect();
         let mut shown: Vec<PathBuf> = self
-            .panes()
+            .panes
             .iter()
             .enumerate()
             .filter(|(ix, _)| !into.contains(ix))
@@ -233,10 +233,10 @@ impl crate::viewer::Viewer {
                 Some(crate::library::PaneSource::Folder(d)) => Some(d.clone()),
                 _ => None,
             })
-            .chain(self.folders_set_aside())
+            .chain(self.panes.folders_set_aside())
             .collect();
         // A list of files given at once has files of other folders too.
-        let of_lists = self.all_panes().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix));
+        let of_lists = self.panes.all().enumerate().filter(|(ix, p)| p.listed && !into.contains(ix));
         let of_lists = of_lists.map(|(_, p)| p);
         let looked_at = of_lists.flat_map(|p| &p.items).filter_map(|&i| base.lib.entries().get(i));
         let looked_at = looked_at.filter(|e| !crate::library::kept(e.id));
@@ -253,7 +253,7 @@ impl crate::browser::Browser {
     /// one above it that is still there. It stayed on "Nothing here matches"
     /// before, after a restart too.
     pub(crate) fn leave_gone_folder(&mut self, base: &mut crate::app::Base) {
-        let Scope::Folder(dir) = self.scope() else { return };
+        let Scope::Folder(dir) = &self.listing().scope else { return };
         // While the library is being read its list is not whole yet.
         if !base.ingest.loaded || base.lib.holds_folder(dir) {
             return;
@@ -267,8 +267,8 @@ impl crate::browser::Browser {
         {
             self.list(Scope::Folder(to));
             self.list_subfolders(Subfolders::Included);
-            base.lib.settle_hidden();
-            self.deselect();
+            base.lib.marks.settle_hidden();
+            self.tiles.deselect();
         }
     }
 }
@@ -292,7 +292,7 @@ impl Rosier {
             db_path: self.base.saver.db_path().clone(),
             add,
             own: self.base.ingest.private_files.added().to_vec(),
-            own_tags: self.browser.private_tags().to_vec(),
+            own_tags: self.browser.tagging.made_in_private().to_vec(),
             files: files.clone(),
             looked: self.base.ingest.looked.clone(),
         };
@@ -328,7 +328,7 @@ impl Rosier {
         // the second pane): with only the picture in the
         // library, the other panes would lose what they show, and
         // those set aside what they are to come back with.
-        if self.base.ingest.opening.iter().any(|o| o.looking.is_none()) && self.viewer.is_bare() {
+        if self.base.ingest.opening.iter().any(|o| o.looking.is_none()) && self.viewer.panes.is_bare() {
             self.replace_library(Fresh::Early { sources, index, favorites: favs, excluded }, cx);
         }
     }
@@ -370,7 +370,7 @@ impl Rosier {
                 // A folder it was to add may not be in.
                 Err(e) => self.base.ingest.say(index_error(&e)),
             }
-            self.base.lib.read_ended();
+            self.base.lib.since.read_ended();
             return self.load_library(Vec::new(), cx);
         }
         self.base.ingest.index.latest = load;
@@ -383,7 +383,9 @@ impl Rosier {
             Ok((mut snapshot, looked, stamp)) => {
                 // One made or renamed here while it was read is not another rosier's.
                 let others = std::mem::take(&mut snapshot.private_tags);
-                snapshot.tags.retain(|name, _| !others.contains(name) || self.browser.private_tags().contains(name));
+                snapshot
+                    .tags
+                    .retain(|name, _| !others.contains(name) || self.browser.tagging.made_in_private().contains(name));
                 self.base.ingest.index.is_as_of(stamp);
                 // Another file was opened from outside while self
                 // read ran. Its folder's files go in too, or a pane
@@ -411,7 +413,7 @@ impl Rosier {
                 match board {
                     Some((Some(at), _)) => self.restore_board(at, cx),
                     Some((None, side)) if side.open && !side.apart => self.restore_docked_board(cx),
-                    _ if first && self.boards.takes_place_now() => self.restore_docked_board(cx),
+                    _ if first && self.boards.stand.takes_place_now() => self.restore_docked_board(cx),
                     _ => {}
                 }
                 self.restore_panes(cx);
@@ -419,7 +421,7 @@ impl Rosier {
                 self.base.rescan(cx);
             }
             Err(e) => {
-                self.base.lib.read_ended();
+                self.base.lib.since.read_ended();
                 self.base.ingest.say(index_error(&e));
                 cx.notify();
             }

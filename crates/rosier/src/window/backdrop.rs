@@ -75,7 +75,7 @@ impl crate::browser::Browser {
             base.window.backdrop.size = size;
             base.window.backdrop.of = None;
         }
-        let Some(i) = self.selected() else { return };
+        let Some(i) = self.tiles.selected() else { return };
         if base.window.has_backdrop_of(&base.lib, i) || base.window.backdrop.making || no_backdrop() {
             return;
         }
@@ -96,7 +96,7 @@ impl crate::browser::Browser {
                 this.base.window.backdrop.making = false;
                 // The selection moved on meanwhile, or its file was written over: make
                 // the one for it.
-                if !this.browser.selected().is_some_and(|i| this.base.window.has_backdrop_of(&this.base.lib, i))
+                if !this.browser.tiles.selected().is_some_and(|i| this.base.window.has_backdrop_of(&this.base.lib, i))
                     || this.base.window.backdrop.size != size
                 {
                     this.base.window.backdrop.of = None;

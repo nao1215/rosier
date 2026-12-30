@@ -3,14 +3,15 @@
 
 use gpui::{AnyElement, Context, Div, Window, div, img, list, prelude::*, px};
 
-use crate::app::Rosier;
+use crate::app::{Base, Rosier};
 use crate::assets::Icon;
 use crate::entries::EntryIx;
 use crate::i18n::{t, tf};
 use crate::jobs;
-use crate::library::{Library, Scope};
+use crate::library::{Library, ListOf, Scope, SortBy};
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
 use crate::ui_scrollbar::Bar;
+use crate::viewer::Viewer;
 use crate::{grid, theme};
 
 mod filter;
@@ -20,20 +21,21 @@ mod status;
 mod tags;
 mod tile;
 
+pub(crate) use tags::tag_list;
 pub(crate) use tile::tile_badge;
 
 /// The row the search box takes above the tiles when rosier draws no title
 /// bar, which is its 8 px margin and its 26 px height (`search.rs`).
 const SEARCH_ROW_H: f32 = 34.0;
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// With picture in picture open, the files clicked here go to one of its panes.
     /// This picks which.
     fn pip_banner(&self, cx: &mut Context<Rosier>) -> Option<gpui::Div> {
-        self.has_pip().then(|| {
+        self.pip.is_open().then(|| {
             banner(Icon::Pip, t("grid.pip_banner").into()).border_b_1().border_color(theme::line()).child(
-                segmented().children((0..self.split()).map(|k| {
-                    segment(("pip-target", k), self.focused() == k)
+                segmented().children((0..self.panes.len()).map(|k| {
+                    segment(("pip-target", k), self.panes.focused() == k)
                         .h(px(22.0))
                         .child((k + 1).to_string())
                         .on_click(cx.listener(move |this, _, _, cx| this.aim_pip(k, cx)))
@@ -54,16 +56,11 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl crate::browser::Browser {
-    /// The search box, with the searches kept under it.
-    pub(crate) fn search_box(&self, lib: &Library, cx: &mut Context<Rosier>) -> AnyElement {
-        div().relative().child(self.search.clone()).children(self.searches_kept(lib, cx)).into_any_element()
-    }
-
+impl crate::browser::Grid {
     /// The year and month of the topmost tiles beside the scrollbar's thumb, in
     /// a list sorted by date. It shows while the grid is scrolled and a moment
     /// longer.
-    fn month_label(&mut self, lib: &Library, cx: &mut Context<Rosier>) -> Option<AnyElement> {
+    fn month_label(&mut self, lib: &Library, sort: SortBy, cx: &mut Context<Rosier>) -> Option<AnyElement> {
         const STAYS: std::time::Duration = std::time::Duration::from_millis(900);
         const H: f32 = 32.0;
         let row_h = self.cell_w.max(1.0);
@@ -71,7 +68,7 @@ impl crate::browser::Browser {
         // More of a row on screen than not is the topmost.
         let last = self.rows.rows.len().checked_sub(1)?;
         let row = &self.rows.rows[((top / row_h).round() as usize).min(last)];
-        let at = lib.dated(*row.first()?, self.listing.sort)?;
+        let at = lib.dated(*row.first()?, sort)?;
         let (before, since) = self.month_shown;
         let moved = before.is_some_and(|b| (b - top).abs() > 0.5);
         self.month_shown.0 = Some(top);
@@ -81,12 +78,12 @@ impl crate::browser::Browser {
             // One timer for a scroll, however many frames it takes.
             if since.is_none() {
                 // Again in what is left of it since the last move.
-                jobs::repeat(cx, STAYS, |this: &mut crate::app::Rosier, cx| {
+                jobs::repeat(cx, STAYS, |this: &mut Rosier, cx| {
                     let held = this.shell.bars.held(Bar::Library).is_some();
-                    let since = this.browser.month_shown.1?.elapsed();
+                    let since = this.browser.grid.month_shown.1?.elapsed();
                     let left = if held { STAYS } else { STAYS.saturating_sub(since) };
                     if left.is_zero() {
-                        this.browser.month_shown.1 = None;
+                        this.browser.grid.month_shown.1 = None;
                         cx.notify();
                         return None;
                     }
@@ -122,6 +119,13 @@ impl crate::browser::Browser {
     }
 }
 
+impl crate::browser::saved::SearchBox {
+    /// The search box, with the searches kept under it.
+    pub(crate) fn render(&self, lib: &Library, listing: &ListOf, cx: &mut Context<Rosier>) -> AnyElement {
+        div().relative().child(self.input.clone()).children(self.list(lib, listing, cx)).into_any_element()
+    }
+}
+
 impl crate::window::MainWindow {
     /// The library's backdrop, which is the stage and on it the
     /// selection blurred to a wash of its colors under a scrim.
@@ -144,7 +148,7 @@ impl crate::window::MainWindow {
     }
 }
 
-impl crate::browser::Browser {
+impl crate::browser::tiles::Grid {
     /// Queues thumbnails for the rows past the screen, nearest first.
     ///
     /// At rest that is two screens below and one above. While the grid moves it
@@ -154,11 +158,11 @@ impl crate::browser::Browser {
     ///
     /// The list draws its overdraw rows only on its first frame after a
     /// rebuild, so they cannot be relied on to ask for them.
-    pub(crate) fn want_rows_ahead(&mut self, base: &mut crate::app::Base) {
+    pub(crate) fn want_rows_ahead(&mut self, base: &mut Base) {
         let h = self.cell_w.max(1.0);
         let n = self.rows.rows.len();
         let top = self.scroll_top();
-        let moving = self.grid_motion.at(top);
+        let moving = self.motion.at(top);
         // Tiles on screen still waiting come first: made alongside them,
         // the rows ahead slowed a folder's first screen by a tenth.
         if n == 0 || moving.is_none() && !base.pictures.grid().wanted.is_empty() {
@@ -166,7 +170,7 @@ impl crate::browser::Browser {
         }
         let page = self.page_rows();
         let first = ((top / h).floor() as usize).min(n - 1);
-        let last = (((top + self.grid_h) / h).ceil() as usize).min(n);
+        let last = (((top + self.height) / h).ceil() as usize).min(n);
         // The screen's own rows too while it moves. A key may have moved the
         // grid since the frame was drawn, and the page it moved to is then
         // neither among the tiles drawn nor past the screen. Left out, it was
@@ -232,7 +236,7 @@ impl Rosier {
                                 .w(px(theme::SEARCH_W))
                                 .min_w(px(120.0))
                                 .flex_shrink_1()
-                                .child(self.browser.search_box(&self.base.lib, cx)),
+                                .child(self.browser.search.render(&self.base.lib, &self.browser.listing, cx)),
                         ),
                 )
             })
@@ -247,9 +251,9 @@ impl Rosier {
                 .flex_row()
                 .gap(px(theme::GUTTER))
                 .p(px(theme::GUTTER))
-                .when(self.browser.sidebar_drawn(), |d| d.child(self.render_sidebar(cx)))
+                .when(self.browser.sidebar.is_drawn(), |d| d.child(self.render_sidebar(cx)))
                 .child(div().flex_grow_1().min_w_0().h_full().flex().flex_col().child(grid_panel))
-                .when(self.browser.sidebar_drawn(), |d| d.child(self.browser.render_sidebar_edge(cx))),
+                .when(self.browser.sidebar.is_drawn(), |d| d.child(self.browser.sidebar.render_edge(cx))),
         );
         div().relative().size_full().flex().flex_row().child(library).children(self.dock(cx)).into_any_element()
     }
@@ -264,7 +268,7 @@ impl Rosier {
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(icon(ic, 16.0, theme::text_dim()))
         };
-        let (side, board) = (self.browser.sidebar.visible, self.boards.board_open());
+        let (side, board) = (self.browser.sidebar.visible, self.boards.stand.is_open());
         div()
             .flex()
             .flex_row()
@@ -282,7 +286,7 @@ impl Rosier {
                 })),
             )
             // In a window of its own the board is nothing of this one.
-            .when(!self.boards.has_window(), |d| {
+            .when(!self.boards.stand.has_window(), |d| {
                 d.child(
                     one(
                         "board-open",
@@ -299,39 +303,40 @@ impl Rosier {
         let vp = window.viewport_size();
         // The board beside it leaves the library room for a column or two.
         let all_w = f32::from(vp.width);
-        let library_w = all_w - self.boards.lay_out_dock(all_w);
+        let library_w = all_w - self.boards.stand.lay_out_dock(all_w);
         self.browser.sidebar.shown_width = theme::sidebar_fit(self.browser.sidebar.width, library_w);
         // In a small window the board and the sidebar left no tile in view.
         let left = library_w - self.browser.sidebar.shown_width - 3.0 * theme::GUTTER - 2.0 * theme::GRID_PAD;
-        self.browser.sidebar.gives_way = self.boards.is_beside_library() && left < 120.0;
-        let side_w = if self.browser.sidebar_drawn() { self.browser.sidebar.shown_width + theme::GUTTER } else { 0.0 };
+        self.browser.sidebar.gives_way = self.boards.stand.is_beside_library() && left < 120.0;
+        let side_w =
+            if self.browser.sidebar.is_drawn() { self.browser.sidebar.shown_width + theme::GUTTER } else { 0.0 };
         let main_w = library_w - side_w - 2.0 * theme::GUTTER;
         let avail = (main_w - 2.0 * theme::GRID_PAD).max(120.0);
-        let (cols, cell_w) = grid::columns(avail, self.browser.tile_size, theme::TILE_GAP);
-        let dragged = self.browser.sidebar.drag.is_some() || self.boards.is_being_sized();
-        if dragged && !self.browser.justified && cols != self.browser.cols {
-            self.browser.anchor_top_left();
+        let (cols, cell_w) = grid::columns(avail, self.browser.grid.tile_size, theme::TILE_GAP);
+        let dragged = self.browser.sidebar.drag.is_some() || self.boards.stand.is_being_sized();
+        if dragged && !self.browser.grid.justified && cols != self.browser.grid.cols {
+            self.browser.grid.anchor_top_left();
         }
-        (self.browser.cols, self.browser.cell_w) = (cols, cell_w);
-        self.browser.grid_w = avail + theme::TILE_GAP;
-        if self.browser.justified {
+        (self.browser.grid.cols, self.browser.grid.cell_w) = (cols, cell_w);
+        self.browser.grid.width = avail + theme::TILE_GAP;
+        if self.browser.grid.justified {
             // Rows as tall as the slider's tile; their widths follow the
             // pictures.
-            self.browser.cell_w = (self.browser.tile_size + theme::TILE_GAP).round();
+            self.browser.grid.cell_w = (self.browser.grid.tile_size + theme::TILE_GAP).round();
         }
         // Without a title bar of rosier's the search box takes a row above
         // the tiles.
         let search_row = if self.base.window.titlebar_h() == 0.0 { SEARCH_ROW_H } else { 0.0 };
-        self.browser.grid_h = f32::from(vp.height)
+        self.browser.grid.height = f32::from(vp.height)
             - self.base.window.titlebar_h()
             - 2.0 * theme::GUTTER
             - theme::STATUS_H
             - 16.0
             - search_row;
         // Thumbnails at least as sharp as the tiles they fill.
-        let side = crate::thumb::side_for(self.browser.cell_w * window.scale_factor());
+        let side = crate::thumb::side_for(self.browser.grid.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
-        let side = if self.browser.justified { side | crate::thumb::WHOLE } else { side };
+        let side = if self.browser.grid.justified { side | crate::thumb::WHOLE } else { side };
         self.base.pictures.set_thumb_side(side, cx);
         self.browser.ensure_rows(&self.base.lib);
     }
@@ -347,20 +352,21 @@ impl Rosier {
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
-            if std::mem::take(&mut this.browser.reveal_again)
-                && let Some(i) = this.browser.selected
+            if std::mem::take(&mut this.browser.grid.reveal_again)
+                && let Some(i) = this.browser.tiles.selected
             {
-                this.browser.reveal(i);
+                this.browser.grid.reveal(i);
                 cx.notify();
             }
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
             let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.base.pictures.grid().visible.contains(&i));
-            if off(this.browser.pointed.tile) || off(this.browser.pointed.play.as_ref().map(|tp| tp.entry)) {
-                this.hover_tile(None, (0, 0), cx);
+            if off(this.browser.plays.pointed.tile) || off(this.browser.plays.pointed.play.as_ref().map(|tp| tp.entry))
+            {
+                this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
             }
-            this.tiles_drawn(cx);
-            this.browser.want_rows_ahead(&mut this.base);
+            this.browser.tiles_drawn(&mut this.base, cx);
+            this.browser.grid.want_rows_ahead(&mut this.base);
             this.base.flush_wanted();
             this.base.count_pages(cx);
             this.browser.update_backdrop(&mut this.base, backdrop_size, cx);
@@ -370,7 +376,7 @@ impl Rosier {
     /// The tiles, with their scrollbar and the month scrolled to.
     fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        if self.base.ingest.is_loaded() && self.browser.shown.is_empty() && !self.base.ingest.is_reading() {
+        if self.base.ingest.is_loaded() && self.browser.tiles.shown.is_empty() && !self.base.ingest.is_reading() {
             div()
                 .flex_grow_1()
                 .flex()
@@ -390,14 +396,14 @@ impl Rosier {
                 .pt(px(8.0))
                 .pb(px(4.0))
                 .child(
-                    list(self.browser.list.clone(), move |ix, _window, app| {
+                    list(self.browser.grid.list.clone(), move |ix, _window, app| {
                         let row = view.update(app, |this, cx| this.render_row(ix, cx));
                         row.unwrap_or_else(|_| div().into_any_element())
                     })
                     .flex_grow_1(),
                 )
                 .children(self.scrollbar(cx))
-                .children(self.browser.month_label(&self.base.lib, cx))
+                .children(self.browser.grid.month_label(&self.base.lib, self.browser.listing.sort, cx))
                 .child(self.resizes_tiles(cx))
                 .into_any_element()
         }
@@ -414,7 +420,7 @@ impl Rosier {
                 // Around the tile under the pointer: it stays put.
                 let resize = move |factor: f32, at: gpui::Point<gpui::Pixels>, app: &mut gpui::App| {
                     let _ = zoom_view.update(app, |this, cx| {
-                        this.browser.resize_tiles(
+                        this.browser.grid.resize_tiles(
                             factor,
                             f32::from(at.x - bounds.origin.x) - theme::GRID_PAD,
                             f32::from(at.y - bounds.origin.y),
@@ -452,14 +458,14 @@ impl Rosier {
     /// Rows all have the same height, so the position is computed from the row
     /// count instead of the list's measured (partial) heights.
     fn scrollbar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let row_h = self.browser.cell_w.max(1.0);
-        let content = self.browser.rows.rows.len() as f32 * row_h;
-        let view = f32::from(self.browser.list.viewport_bounds().size.height);
+        let row_h = self.browser.grid.cell_w.max(1.0);
+        let content = self.browser.grid.rows.rows.len() as f32 * row_h;
+        let view = f32::from(self.browser.grid.list.viewport_bounds().size.height);
         // Nothing to scroll: no scrollbar (the track's height is not known
         // yet, so any will do here).
         grid::Scrollbar::new(1.0, view, content, 0.0)?;
-        let top = self.browser.scroll_top();
-        let list = self.browser.list.clone();
+        let top = self.browser.grid.scroll_top();
+        let list = self.browser.grid.list.clone();
         let bar = self.shell.bars.draw(
             Bar::Library,
             move || (view, content, top),
@@ -476,7 +482,7 @@ impl Rosier {
     /// calls this for rows on screen and, on its first frame, in the
     /// overdraw band.
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(items) = self.browser.rows.rows.get(ix).cloned() else { return div().into_any_element() };
+        let Some(items) = self.browser.grid.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {
             self.base.pictures.saw(i);
         }
@@ -502,9 +508,9 @@ fn banner(mark: Icon, says: String) -> gpui::Div {
         .child(div().flex_grow_1().child(says))
 }
 
-impl crate::app::Browser {
+impl crate::browser::sidebar::Sidebar {
     /// Whether the sidebar is there, which the board beside the library may leave no room for.
-    pub(crate) fn sidebar_drawn(&self) -> bool {
-        self.sidebar.visible && !self.sidebar.gives_way
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.visible && !self.gives_way
     }
 }

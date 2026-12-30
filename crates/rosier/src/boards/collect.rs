@@ -208,6 +208,13 @@ impl Incoming {
 }
 
 impl Boards {
+    /// The folder of the board on screen. Private mode's has none.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        self.shelf.folder_of(self.desk.id?)
+    }
+}
+
+impl crate::boards::list::Shelf {
     /// The folder with what was put on board `id` from elsewhere.
     fn folder_of(&self, id: i64) -> Option<PathBuf> {
         Some(self.home.as_ref()?.join(id.to_string()))
@@ -216,11 +223,6 @@ impl Boards {
     /// Whether the file at `path` is in the folder of a board.
     pub(crate) fn owns(&self, path: &Path) -> bool {
         self.home.as_ref().is_some_and(|home| path.starts_with(home))
-    }
-
-    /// The folder of the board on screen. Private mode's has none.
-    pub(crate) fn folder(&self) -> Option<PathBuf> {
-        self.folder_of(self.id?)
     }
 }
 
@@ -239,28 +241,45 @@ impl crate::boards::Boards {
     }
 }
 
-impl Rosier {
+impl crate::boards::Boards {
     /// Puts what the clipboard has on the board, around `at` of its plane or where it is
     /// seen (Ctrl+V).
-    pub(crate) fn paste_on_board(&mut self, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    pub(crate) fn paste(
+        &mut self,
+        base: &mut crate::app::Base,
+        at: Option<(f32, f32)>,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
         let all = cx.read_from_clipboard().map_or_default(from_clipboard);
         if all.is_empty() {
-            return self.board_note("board.nothing", cx);
+            return self.say(base, "board.nothing", cx);
         }
-        self.bring_to_board(all, at, cx);
+        self.bring(base, all, at, cx);
     }
 
     /// Puts files and folders from elsewhere on the board, where they were let go of.
-    pub(crate) fn drop_files_on_board(&mut self, paths: &[PathBuf], at: (f32, f32), cx: &mut Context<Self>) {
-        self.bring_to_board(paths.iter().cloned().map(Incoming::file).collect(), Some(at), cx);
+    pub(crate) fn drop_files(
+        &mut self,
+        base: &mut crate::app::Base,
+        paths: &[PathBuf],
+        at: (f32, f32),
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        self.bring(base, paths.iter().cloned().map(Incoming::file).collect(), Some(at), cx);
     }
 
-    fn bring_to_board(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        self.boards.have_board(&mut self.base);
-        if self.boards.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
-            return self.board_note("board.private-files", cx);
+    fn bring(
+        &mut self,
+        base: &mut crate::app::Base,
+        all: Vec<Incoming>,
+        at: Option<(f32, f32)>,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        self.have_board(base);
+        if self.private() && all.iter().any(|i| matches!(i, Incoming::Picture { .. })) {
+            return self.say(base, "board.private-files", cx);
         }
-        self.put_there(all, at, cx);
+        self.put_there(base, all, at, cx);
     }
 }
 

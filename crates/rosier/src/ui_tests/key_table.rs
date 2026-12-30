@@ -85,7 +85,7 @@ fn all_keys() -> Vec<String> {
 /// All that a key can change, by name.
 pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
     let full = h.cx.update(|window, _| window.is_fullscreen());
-    let searched = h.cx.update(|window, cx| h.view.read(cx).browser.search().read(cx).is_focused(window));
+    let searched = h.cx.update(|window, cx| h.view.read(cx).browser.search.input().read(cx).is_focused(window));
     h.read(|r| {
         let mut s = BTreeMap::new();
         let mut put = |k: &str, v: String| _ = s.insert(k.to_string(), v);
@@ -96,7 +96,7 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("screen", format!("{:?}", r.base.screen));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
-        put("lists", r.browser.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
+        put("lists", r.browser.tiles.shown().iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
         put("picks", {
             let mut names: Vec<_> = r.browser.picks().files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
             names.sort_unstable();
@@ -104,19 +104,25 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         });
         put("set aside", {
             let of = |p: &crate::pane::Pane| name(p.current());
-            r.viewer.set_aside().iter().map(|(at, a)| format!("{at} {}", of(&a.pane))).collect::<Vec<_>>().join(" ")
+            r.viewer
+                .panes
+                .set_aside()
+                .iter()
+                .map(|(at, a)| format!("{at} {}", of(&a.pane)))
+                .collect::<Vec<_>>()
+                .join(" ")
         });
-        put("selected", name(r.browser.selected()));
+        put("selected", name(r.browser.tiles.selected()));
         put(
             "scope",
-            if matches!(r.browser.scope(), Scope::Folder(_)) {
+            if matches!(&r.browser.listing().scope, Scope::Folder(_)) {
                 "Folder".into()
             } else {
-                format!("{:?}", r.browser.scope())
+                format!("{:?}", r.browser.listing().scope)
             },
         );
-        put("focused pane", r.viewer.focused().to_string());
-        put("panes", format!("{} side by side {}", r.viewer.panes().len(), r.viewer.split_side()));
+        put("focused pane", r.viewer.panes.focused().to_string());
+        put("panes", format!("{} side by side {}", r.viewer.panes.len(), r.viewer.panes.split_side()));
         put("sidebar", format!("{} cursor {}", r.browser.sidebar().visible, r.browser.sidebar().cursor.is_some()));
         put("help", r.shell.help_open().to_string());
         put("settings", r.shell.settings_open().to_string());
@@ -129,17 +135,17 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("more menu", r.shell.menus.more_open().to_string());
         put("locked", r.shell.lock.is_locked().to_string());
         put("private", r.base.saver.private().to_string());
-        put("info", format!("{} clipping {}", r.viewer.show_info(), r.viewer.show_clipping()));
-        put("in sync", format!("{} settings {}", r.viewer.sync_view(), r.viewer.sync_settings()));
-        put("magnifier", r.viewer.loupe().is_some().to_string());
-        put("board", r.boards.board_open().to_string());
+        put("info", format!("{} clipping {}", r.viewer.details.info_open(), r.viewer.details.show_clipping()));
+        put("in sync", format!("{} settings {}", r.viewer.panes.sync_view(), r.viewer.panes.sync_settings()));
+        put("magnifier", r.viewer.magnifier.loupe().is_some().to_string());
+        put("board", r.boards.stand.is_open().to_string());
         put("on the board", r.boards.board().items().len().to_string());
-        put("little window", (r.viewer.pip().is_some() || r.viewer.pip_opening()).to_string());
+        put("little window", (r.viewer.pip.window().is_some() || r.viewer.pip.opening()).to_string());
         put("ratings", r.base.lib.ratings().values().map(|&n| usize::from(n)).sum::<usize>().to_string());
         put("favorites", r.base.lib.favorites().len().to_string());
         put("hidden", r.base.lib.entries().numbers().filter(|&i| r.base.lib.is_hidden(i)).count().to_string());
-        put("turned", format!("{:?}", r.viewer.panes().iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
-        for (k, p) in r.viewer.panes().iter().enumerate() {
+        put("turned", format!("{:?}", r.viewer.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
+        for (k, p) in r.viewer.panes.iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
             put("shows", format!("{} page {}", name(p.current()), p.page));
             put("goes through", p.items.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
@@ -207,7 +213,7 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut TestAppContext
 
 fn library_open(cx: &mut TestAppContext) -> Harness {
     let mut h = Harness::open(cx, true);
-    let i = h.read(|r| r.browser.shown()[4]);
+    let i = h.read(|r| r.browser.tiles.shown()[4]);
     h.update(|r, _| r.browser.select(i));
     h
 }
@@ -216,7 +222,7 @@ fn library_open(cx: &mut TestAppContext) -> Harness {
 fn viewer_open(cx: &mut TestAppContext) -> Harness {
     let mut h = library_open(cx);
     h.keys("enter");
-    assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+    assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     h
 }
 
@@ -246,7 +252,7 @@ fn keys_with_tiles_picked(cx: &mut TestAppContext) {
         let mut h = library_open(cx);
         h.update(|r, _| {
             let two: Vec<_> =
-                r.browser.shown()[1..3].iter().map(|&i| r.base.lib.path(i).unwrap().to_path_buf()).collect();
+                r.browser.tiles.shown()[1..3].iter().map(|&i| r.base.lib.path(i).unwrap().to_path_buf()).collect();
             r.browser.picks_mut().files.extend(two);
         });
         h
@@ -277,11 +283,9 @@ fn keys_on_a_book(cx: &mut TestAppContext) {
         h.update(|r, cx| r.base.rescan(cx));
         let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
         h.update(|r, cx| r.play_in_pane(0, i, cx));
-        assert!(
-            h.wait_for(|r| (r.viewer.panes()[0].on_screen() && r.viewer.panes()[0].resumed).then_some(())).is_some()
-        );
+        assert!(h.wait_for(|r| (r.viewer.panes[0].on_screen() && r.viewer.panes[0].resumed).then_some(())).is_some());
         h.update(|r, cx| r.go_to_page(0, 3, cx));
-        assert!(h.wait_for(|r| r.viewer.panes()[0].on_screen().then_some(())).is_some());
+        assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
         h
     });
 }

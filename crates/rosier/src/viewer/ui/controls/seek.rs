@@ -11,12 +11,12 @@ use gpui::{
 
 use super::slider::slider_along;
 use super::{SliderStyle, follow_drag};
-use crate::app::{Rosier, WheelOver};
+use crate::app::{Base, Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::i18n::{clock, t};
 use crate::theme;
 use crate::ui::icon;
-use crate::viewer::Slider;
+use crate::viewer::{Slider, Viewer};
 
 /// The ridge of `profile` along the bottom of `b`. It is as high over the middle of
 /// each stretch as that was watched, and curves from one to the next.
@@ -95,7 +95,7 @@ fn frames_w(count: usize) -> f32 {
     20.0 + 14.0 * count.to_string().len() as f32
 }
 
-impl crate::viewer::Viewer {
+impl Viewer {
     /// The number of the frame on screen in pane `ix`, between buttons to the
     /// one before and after it.
     pub(super) fn frame_steps(&self, ix: usize, shown: bool, cx: &mut Context<Rosier>) -> AnyElement {
@@ -127,213 +127,7 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
-    /// The seek bar of video pane `ix`, with what was watched most, the
-    /// chapters, and the frame under the pointer while it hovers.
-    pub(super) fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.viewer.panes[ix];
-        let (pos, dur) = pane.bar_time();
-        // Scenes have a notch where each begins, as chapters do.
-        let marks = match &pane.reel {
-            Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
-            None => {
-                seek_marks(pane.current().and_then(|i| self.base.lib.heat_profile(i)), &pane.chapters, dur, pane.ab)
-            }
-        };
-        let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-        let b1 = bounds.clone();
-        let at = move |x: Pixels| {
-            let b = bounds.get();
-            crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width))
-        };
-        let preview = pane.seek_preview.at.filter(|_| dur > 0.0).map(|f| {
-            div()
-                .absolute()
-                .bottom(px(30.0))
-                .left(gpui::relative(f))
-                .ml(px(-PREVIEW_W / 2.0 - 4.0))
-                .p_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_1()
-                .rounded(px(theme::RADIUS))
-                .bg(gpui::rgba(0x1c1c21f2))
-                .border_1()
-                .border_color(theme::glass_edge())
-                .shadow_lg()
-                .children(pane.seek_preview.image.as_ref().map(|(_, image)| {
-                    let (w, h) = crate::render_images::size_of(image);
-                    img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
-                }))
-                .child(div().text_xs().text_color(gpui::white()).child(clock(f64::from(f) * dur)))
-        });
-        div()
-            .id(("seek-wrap", ix))
-            .relative()
-            .flex_grow_1()
-            .min_w(px(40.0))
-            .mx_1()
-            .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
-            .child(slider_along(
-                Slider::Seek(ix),
-                if dur > 0.0 { pos / dur } else { 0.0 },
-                // In a loop, what plays starts at A.
-                pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
-                SliderStyle::on_glass(),
-                Some(marks),
-                false,
-                cx,
-                move |this, f| this.viewer.seek_pane(ix, f),
-            ))
-            .children(preview)
-            .children(match pane.ab_marks() {
-                Some((a, b)) if dur > 0.0 => Some(self.ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
-                _ => None,
-            })
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
-                    return;
-                }
-                this.viewer.hover_seek(&mut this.base, ix, Some(at(ev.position.x)), cx);
-            }))
-            .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !*hovered {
-                    this.viewer.hover_seek(&mut this.base, ix, None, cx);
-                }
-            }))
-            // Wheel over the seek bar: 5 s forward (up) or back (down).
-            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-                cx.stop_propagation();
-                let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
-                if n != 0 {
-                    this.viewer.seek_pane_by(ix, 5.0 * f64::from(n));
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
-    }
-
-    /// The seek bar of an animation in pane `ix`, over its frames. The wheel over
-    /// it steps through them.
-    pub(super) fn frame_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let pane = &self.viewer.panes[ix];
-        let n = pane.animation().map_or(1, |image| image.frame_count());
-        div()
-            .id(("frame-wrap", ix))
-            .relative()
-            .flex_grow_1()
-            .min_w(px(40.0))
-            .mx_1()
-            .child(slider_along(
-                Slider::Frames(ix),
-                pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
-                0.0,
-                SliderStyle::on_glass(),
-                None,
-                false,
-                cx,
-                move |this, f| {
-                    if let Some(p) = this.viewer.panes.get_mut(ix) {
-                        p.seek_frame(f);
-                    }
-                },
-            ))
-            .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
-                cx.stop_propagation();
-                let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
-                if n != 0
-                    && let Some(p) = this.viewer.panes.get_mut(ix)
-                {
-                    p.frame_step(n > 0);
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
-    }
-
-    /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
-    /// `b` of the video. Each is a mark in the accent with its letter above, dragged
-    /// along the bar to set where the loop starts and ends.
-    fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
-        let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
-        let b1 = bounds.clone();
-        let view = cx.entity().downgrade();
-        let mark = |end: bool, f: f32| {
-            let held = Slider::Mark(ix, end);
-            div()
-                .id(held.name())
-                .absolute()
-                .top(px(-12.0))
-                .left(gpui::relative(f))
-                .ml(px(-8.0))
-                .w(px(16.0))
-                .h(px(36.0))
-                .flex()
-                .flex_col()
-                .items_center()
-                .cursor_ew_resize()
-                .child(
-                    div()
-                        .h(px(12.0))
-                        .text_size(px(11.0))
-                        .line_height(px(12.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(gpui::white())
-                        .child(if end { "B" } else { "A" }),
-                )
-                .child(div().w(px(4.0)).h(px(18.0)).rounded_full().bg(theme::accent()))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        this.viewer.controls.slider = Some(held);
-                        cx.stop_propagation();
-                        cx.notify();
-                    }),
-                )
-        };
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .child(
-                canvas(
-                    move |bb, _, _| b1.set(bb),
-                    // Held: followed over the whole window, as a slider is.
-                    move |_, _, window, _| {
-                        let held =
-                            move |this: &Rosier| matches!(this.viewer.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
-                        let b2 = bounds.clone();
-                        follow_drag(
-                            window,
-                            view.clone(),
-                            held,
-                            move |this, at, cx| {
-                                let bb = b2.get();
-                                let f = f64::from(crate::pane::fraction_at(
-                                    f32::from(at.x),
-                                    f32::from(bb.origin.x),
-                                    f32::from(bb.size.width),
-                                ));
-                                let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
-                                this.viewer.drag_ab(&mut this.base, ix, end, f, cx);
-                            },
-                            move |this, cx| this.ab_dropped(ix, cx),
-                        );
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
-            .child(mark(false, a))
-            .child(mark(true, b))
-            .into_any_element()
-    }
-}
-
-impl crate::viewer::Viewer {
+impl Viewer {
     /// Seeks video pane `ix` by `secs` (negative goes back).
     pub(crate) fn seek_pane_by(&mut self, ix: usize, secs: f64) {
         if let Some(p) = self.panes.get_mut(ix) {
@@ -347,6 +141,208 @@ impl crate::viewer::Viewer {
             p.seek(f);
         }
     }
+}
+
+/// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
+/// `b` of the video. Each is a mark in the accent with its letter above, dragged
+/// along the bar to set where the loop starts and ends.
+fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
+    let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+    let b1 = bounds.clone();
+    let view = cx.entity().downgrade();
+    let mark = |end: bool, f: f32| {
+        let held = Slider::Mark(ix, end);
+        div()
+            .id(held.name())
+            .absolute()
+            .top(px(-12.0))
+            .left(gpui::relative(f))
+            .ml(px(-8.0))
+            .w(px(16.0))
+            .h(px(36.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .cursor_ew_resize()
+            .child(
+                div()
+                    .h(px(12.0))
+                    .text_size(px(11.0))
+                    .line_height(px(12.0))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(gpui::white())
+                    .child(if end { "B" } else { "A" }),
+            )
+            .child(div().w(px(4.0)).h(px(18.0)).rounded_full().bg(theme::accent()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    this.viewer.controls.slider = Some(held);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(
+            canvas(
+                move |bb, _, _| b1.set(bb),
+                // Held: followed over the whole window, as a slider is.
+                move |_, _, window, _| {
+                    let held =
+                        move |this: &Rosier| matches!(this.viewer.controls.slider, Some(Slider::Mark(of, _)) if of == ix);
+                    let b2 = bounds.clone();
+                    follow_drag(
+                        window,
+                        view.clone(),
+                        held,
+                        move |this, at, cx| {
+                            let bb = b2.get();
+                            let f = f64::from(crate::pane::fraction_at(
+                                f32::from(at.x),
+                                f32::from(bb.origin.x),
+                                f32::from(bb.size.width),
+                            ));
+                            let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
+                            this.viewer.drag_ab(&mut this.base, ix, end, f, cx);
+                        },
+                        move |this, cx| this.ab_dropped(ix, cx),
+                    );
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(mark(false, a))
+        .child(mark(true, b))
+        .into_any_element()
+}
+
+/// The seek bar of video pane `ix`, with what was watched most, the
+/// chapters, and the frame under the pointer while it hovers.
+pub(super) fn seek_bar(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+    let pane = &viewer.panes[ix];
+    let (pos, dur) = pane.bar_time();
+    // Scenes have a notch where each begins, as chapters do.
+    let marks = match &pane.reel {
+        Some(playing) => seek_marks(None, &playing.reel.cuts(), dur, None),
+        None => seek_marks(pane.current().and_then(|i| base.lib.heat_profile(i)), &pane.chapters, dur, pane.ab),
+    };
+    let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
+    let b1 = bounds.clone();
+    let at = move |x: Pixels| {
+        let b = bounds.get();
+        crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width))
+    };
+    let preview = pane.seek_preview.at.filter(|_| dur > 0.0).map(|f| {
+        div()
+            .absolute()
+            .bottom(px(30.0))
+            .left(gpui::relative(f))
+            .ml(px(-PREVIEW_W / 2.0 - 4.0))
+            .p_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .rounded(px(theme::RADIUS))
+            .bg(gpui::rgba(0x1c1c21f2))
+            .border_1()
+            .border_color(theme::glass_edge())
+            .shadow_lg()
+            .children(pane.seek_preview.image.as_ref().map(|(_, image)| {
+                let (w, h) = crate::render_images::size_of(image);
+                img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
+            }))
+            .child(div().text_xs().text_color(gpui::white()).child(clock(f64::from(f) * dur)))
+    });
+    div()
+        .id(("seek-wrap", ix))
+        .relative()
+        .flex_grow_1()
+        .min_w(px(40.0))
+        .mx_1()
+        .child(canvas(move |b, _, _| b1.set(b), |_, _, _, _| {}).absolute().size_full())
+        .child(slider_along(
+            Slider::Seek(ix),
+            if dur > 0.0 { pos / dur } else { 0.0 },
+            // In a loop, what plays starts at A.
+            pane.ab.filter(|_| dur > 0.0).map_or(0.0, |(a, _)| a / dur),
+            SliderStyle::on_glass(),
+            Some(marks),
+            false,
+            cx,
+            move |this, f| this.viewer.seek_pane(ix, f),
+        ))
+        .children(preview)
+        .children(match pane.ab_marks() {
+            Some((a, b)) if dur > 0.0 => Some(ab_marks(ix, (a / dur) as f32, (b / dur) as f32, cx)),
+            _ => None,
+        })
+        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+            if matches!(this.viewer.controls.slider, Some(Slider::Mark(..))) {
+                return;
+            }
+            this.viewer.hover_seek(&mut this.base, ix, Some(at(ev.position.x)), cx);
+        }))
+        .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            if !*hovered {
+                this.viewer.hover_seek(&mut this.base, ix, None, cx);
+            }
+        }))
+        // Wheel over the seek bar: 5 s forward (up) or back (down).
+        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+            cx.stop_propagation();
+            let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+            if n != 0 {
+                this.viewer.seek_pane_by(ix, 5.0 * f64::from(n));
+                cx.notify();
+            }
+        }))
+        .into_any_element()
+}
+
+/// The seek bar of an animation in pane `ix`, over its frames. The wheel over
+/// it steps through them.
+pub(super) fn frame_bar(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElement {
+    let pane = &viewer.panes[ix];
+    let n = pane.animation().map_or(1, |image| image.frame_count());
+    div()
+        .id(("frame-wrap", ix))
+        .relative()
+        .flex_grow_1()
+        .min_w(px(40.0))
+        .mx_1()
+        .child(slider_along(
+            Slider::Frames(ix),
+            pane.frames.at(n) as f64 / (n.max(2) - 1) as f64,
+            0.0,
+            SliderStyle::on_glass(),
+            None,
+            false,
+            cx,
+            move |this, f| {
+                if let Some(p) = this.viewer.panes.get_mut(ix) {
+                    p.seek_frame(f);
+                }
+            },
+        ))
+        .on_scroll(cx.listener(move |this, ev: &gpui::ScrollEvent, _, cx| {
+            cx.stop_propagation();
+            let n = this.base.input.notches(WheelOver::SeekBar(ix), &ev.delta);
+            if n != 0
+                && let Some(p) = this.viewer.panes.get_mut(ix)
+            {
+                p.frame_step(n > 0);
+                cx.notify();
+            }
+        }))
+        .into_any_element()
 }
 
 #[cfg(test)]

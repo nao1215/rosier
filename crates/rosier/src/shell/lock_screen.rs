@@ -400,28 +400,28 @@ impl Rosier {
     pub(crate) fn lock(&mut self, cx: &mut Context<Self>) {
         // The first screen has nothing to hide, unless picture in picture or the
         // board is open over it.
-        let bare = self.base.screen == Screen::Onboarding && !self.viewer.has_pip() && !self.boards.board_open();
+        let bare = self.base.screen == Screen::Onboarding && !self.viewer.pip.is_open() && !self.boards.stand.is_open();
         if self.shell.lock.is_locked() || bare {
             return;
         }
         self.shell.lock.read_password_again(self.base.saver.db_path());
-        self.viewer.note_video_places(&mut self.base);
+        self.viewer.panes.note_video_places(&mut self.base);
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
-        self.viewer.pause_all();
+        self.viewer.panes.pause_all();
         self.close_menus();
-        self.viewer.close_loupe(cx);
-        self.boards.drop_dragged_tiles();
+        self.viewer.magnifier.close(cx);
+        self.boards.carried.drop_all();
         // The button let go over the lock screen is not heard.
-        self.viewer.let_go_of_slider();
-        self.viewer.let_go_of_interval();
+        self.viewer.controls.let_go_of_slider();
+        self.viewer.controls.let_go_of_interval();
         self.shell.bars.let_go();
         // What was typed in it is not kept.
         self.shell.close_password_dialog(&mut self.base, cx);
-        self.hover_tile(None, (0, 0), cx);
+        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
         self.shell.lock.start(&mut self.base, cx);
         self.hide_board(cx);
-        if let Some(pip) = self.viewer.take_pip() {
+        if let Some(pip) = self.viewer.pip.take() {
             let me = cx.entity();
             cx.defer(move |app| {
                 let at = pip.update(app, |_, window, _| {
@@ -442,7 +442,7 @@ impl Rosier {
         self.viewer.count_slides_anew(&mut self.base);
         self.base.window.give_keys_back();
         if let Some(at) = locked.pip {
-            self.viewer.open_pip(at, cx);
+            self.viewer.pip.open(&self.viewer.panes, at, cx);
         }
         if locked.board {
             self.open_board(cx);

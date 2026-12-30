@@ -31,7 +31,7 @@ fn a_shape_comes_from_the_file_and_follows_the_turn() {
     assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [1, 4], "pictures only");
     // A header that gives no size leaves the usual one.
     for unread in [(0, 0), (0, 5), (5, 0)] {
-        lib.shapes.insert(1, unread);
+        lib.learned.shapes.insert(1, unread);
         assert_eq!(lib.shape(nr(0)), 1.0);
     }
     assert_eq!(lib.without_shape().iter().map(|e| e.id).collect::<Vec<_>>(), [4], "read already");
@@ -42,15 +42,15 @@ fn a_shape_comes_from_the_file_and_follows_the_turn() {
     assert!(!lib.learn_shape(nr(0), (100, 200)), "known already");
     assert_eq!(lib.shape(nr(0)), 1.5);
     assert!(!lib.learn_shape(nr(3), (300, 300)), "a square looks as it did");
-    assert_eq!(lib.shapes.get(&4), Some(&(300, 300)));
+    assert_eq!(lib.learned.shapes.get(&4), Some(&(300, 300)));
     // Turned by the user, the sides swap, and a thumbnail comes turned.
     rosier_media::turn::turn(Path::new("/shapes/1.jpg"), 1);
     assert!((lib.shape(nr(0)) - 200.0 / 300.0).abs() < 1e-6);
-    lib.shapes.remove(&1);
+    lib.learned.shapes.remove(&1);
     assert!(lib.learn_shape(nr(0), (200, 300)));
-    assert_eq!(lib.shapes.get(&1), Some(&(300, 200)), "kept as the file has it");
+    assert_eq!(lib.learned.shapes.get(&1), Some(&(300, 200)), "kept as the file has it");
     rosier_media::turn::forget(Path::new("/shapes/1.jpg"));
-    lib.shapes.insert(1, (300, 100));
+    lib.learned.shapes.insert(1, (300, 100));
     assert_eq!(lib.shape(nr(0)), 3.0);
 }
 
@@ -91,7 +91,7 @@ fn watched_seconds_go_to_their_stretch() {
     lib.add_watched(nr(0), 7.0, dur, 4.0);
     lib.add_watched(nr(0), 7.5, dur, 1.0);
     lib.add_watched(nr(0), dur - 0.1, dur, 3.0);
-    let bins = &lib.heat[&1];
+    let bins = &lib.marks.heat[&1];
     assert_eq!((bins[0], bins[3], bins[HEAT_BINS - 1]), (2.0, 5.0, 3.0));
     assert_eq!(bins.iter().sum::<f32>(), 10.0);
 }
@@ -157,28 +157,34 @@ fn a_reload_keeps_what_was_noted_for_files_looked_at() {
     let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1)];
     let mut lib = Library::default();
     for id in [1, -5] {
-        lib.ratings.insert(id, 4);
-        lib.favorites.push(id);
-        lib.favorite_set.insert(id);
-        lib.hidden.insert(id);
-        lib.taken.insert(id, 9);
-        lib.watch.insert(id, Watch { duration: Some(60.0), ..Default::default() });
-        lib.heat.insert(id, vec![1.0]);
+        lib.marks.ratings.insert(id, 4);
+        lib.marks.favorites.push(id);
+        lib.marks.favorite_set.insert(id);
+        lib.marks.hidden.insert(id);
+        lib.learned.taken.insert(id, 9);
+        lib.marks.watch.insert(id, Watch { duration: Some(60.0), ..Default::default() });
+        lib.marks.heat.insert(id, vec![1.0]);
     }
     let (inside, outside) = (PathBuf::from("/a/in.cbz"), PathBuf::from("/out/side.cbz"));
     for p in [&inside, &outside] {
-        lib.bookmarks.extend([(p.clone(), [3].into())]);
-        lib.shifts.extend([(p.clone(), Default::default())]);
-        lib.layouts.extend([(p.clone(), rosier_media::book::Layout::from_bits(1))]);
+        lib.kept.bookmarks.extend([(p.clone(), [3].into())]);
+        lib.kept.shifts.extend([(p.clone(), Default::default())]);
+        lib.kept.layouts.extend([(p.clone(), rosier_media::book::Layout::from_bits(1))]);
     }
     lib.apply(snapshot(&sources, items));
     fn only<K: Clone + Ord, V>(m: &HashMap<K, V>) -> Vec<K> {
         m.keys().cloned().collect()
     }
-    assert_eq!([only(&lib.ratings), only(&lib.taken), only(&lib.watch), only(&lib.heat)], [[-5]; 4]);
-    assert_eq!(lib.hidden, HashSet::from([-5]));
-    assert_eq!(lib.favorites, [-5]);
-    assert_eq!([only(&lib.bookmarks), only(&lib.shifts), only(&lib.layouts)], [(); 3].map(|()| [outside.clone()]));
+    assert_eq!(
+        [only(&lib.marks.ratings), only(&lib.learned.taken), only(&lib.marks.watch), only(&lib.marks.heat)],
+        [[-5]; 4]
+    );
+    assert_eq!(lib.marks.hidden, HashSet::from([-5]));
+    assert_eq!(lib.marks.favorites, [-5]);
+    assert_eq!(
+        [only(&lib.kept.bookmarks), only(&lib.kept.shifts), only(&lib.kept.layouts)],
+        [(); 3].map(|()| [outside.clone()])
+    );
 }
 
 #[test]
@@ -187,10 +193,10 @@ fn a_reload_keeps_the_shapes_learned_from_thumbnails() {
     let items = vec![entry(1, "/a/1.webp", Kind::Image, 1, 1)];
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![], vec![]);
-    lib.shapes.insert(1, (300, 200));
+    lib.learned.shapes.insert(1, (300, 200));
     let snapshot = Snapshot { ratings: HashMap::from([(2, 3)]), ..snapshot(&sources, items) };
     lib.apply(snapshot);
-    assert_eq!(lib.shapes.get(&1), Some(&(300, 200)));
+    assert_eq!(lib.learned.shapes.get(&1), Some(&(300, 200)));
 }
 
 /// A database read of `items` with nothing marked.
@@ -225,19 +231,19 @@ fn snapshot(sources: &[Source], items: Vec<Entry>) -> Snapshot {
 fn a_scans_changes_reach_what_is_kept_in_memory() {
     let mut lib = Library::default();
     for id in 1..=3 {
-        lib.ratings.insert(id, 4);
-        lib.favorites.push(id);
-        lib.favorite_set.insert(id);
-        lib.hidden.insert(id);
-        lib.taken.insert(id, 9);
-        lib.shapes.insert(id, (2, 1));
-        lib.watch.insert(id, Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
-        lib.heat.insert(id, vec![1.0]);
+        lib.marks.ratings.insert(id, 4);
+        lib.marks.favorites.push(id);
+        lib.marks.favorite_set.insert(id);
+        lib.marks.hidden.insert(id);
+        lib.learned.taken.insert(id, 9);
+        lib.learned.shapes.insert(id, (2, 1));
+        lib.marks.watch.insert(id, Watch { duration: Some(60.0), position: 30.0, at: 1, ..Default::default() });
+        lib.marks.heat.insert(id, vec![1.0]);
     }
     let path = |n: &str| PathBuf::from(format!("/scan-changes/{n}"));
     for n in ["gone.cbz", "old.cbz", "same.cbz"] {
-        lib.bookmarks.extend([(path(n), Default::default())]);
-        lib.layouts.extend([(path(n), rosier_media::book::Layout::from_bits(1))]);
+        lib.kept.bookmarks.extend([(path(n), Default::default())]);
+        lib.kept.layouts.extend([(path(n), rosier_media::book::Layout::from_bits(1))]);
         rosier_media::turn::turn(&path(n), 1);
     }
     lib.apply_sync(&crate::db::SyncStats {
@@ -249,21 +255,25 @@ fn a_scans_changes_reach_what_is_kept_in_memory() {
     });
     let kept = |id: i64| {
         (
-            [lib.ratings.contains_key(&id), lib.favorite_set.contains(&id), lib.hidden.contains(&id)],
+            [lib.marks.ratings.contains_key(&id), lib.marks.favorite_set.contains(&id), lib.marks.hidden.contains(&id)],
             [
-                lib.taken.contains_key(&id),
-                lib.shapes.contains_key(&id),
-                lib.watch.contains_key(&id),
-                lib.heat.contains_key(&id),
+                lib.learned.taken.contains_key(&id),
+                lib.learned.shapes.contains_key(&id),
+                lib.marks.watch.contains_key(&id),
+                lib.marks.heat.contains_key(&id),
             ],
         )
     };
     assert_eq!(kept(1), ([true; 3], [false; 4]), "edited");
     assert_eq!(kept(2), ([false; 3], [false; 4]), "replaced");
     assert_eq!(kept(3), ([true; 3], [true; 4]), "untouched");
-    assert_eq!(lib.favorites, vec![1, 3]);
+    assert_eq!(lib.marks.favorites, vec![1, 3]);
     let of = |n: &str| {
-        (lib.bookmarks.contains_key(&path(n)), lib.layouts.contains_key(&path(n)), rosier_media::turn::of(&path(n)))
+        (
+            lib.kept.bookmarks.contains_key(&path(n)),
+            lib.kept.layouts.contains_key(&path(n)),
+            rosier_media::turn::of(&path(n)),
+        )
     };
     assert!(!of("gone.cbz").0 && of("gone.cbz").2 == 0, "replaced");
     assert_eq!(of("old.cbz"), (false, false, 0));
@@ -273,8 +283,8 @@ fn a_scans_changes_reach_what_is_kept_in_memory() {
         rosier_media::turn::forget(&path(n));
     }
     // One moved to where another was, deleted before, has nothing of that.
-    lib.bookmarks.extend([(path("there.cbz"), Default::default())]);
-    lib.layouts.extend([(path("there.cbz"), rosier_media::book::Layout::from_bits(1))]);
+    lib.kept.bookmarks.extend([(path("there.cbz"), Default::default())]);
+    lib.kept.layouts.extend([(path("there.cbz"), rosier_media::book::Layout::from_bits(1))]);
     rosier_media::turn::turn(&path("there.cbz"), 1);
     rosier_media::turn::turn(&path("moves.cbz"), 2);
     lib.apply_sync(&crate::db::SyncStats {
@@ -282,18 +292,18 @@ fn a_scans_changes_reach_what_is_kept_in_memory() {
         renamed: vec![(path("moves.cbz"), path("there.cbz"))],
         ..Default::default()
     });
-    assert!(!lib.bookmarks.contains_key(&path("there.cbz")) && !lib.layouts.contains_key(&path("there.cbz")));
+    assert!(!lib.kept.bookmarks.contains_key(&path("there.cbz")) && !lib.kept.layouts.contains_key(&path("there.cbz")));
     assert_eq!(rosier_media::turn::of(&path("there.cbz")), 2, "its own");
     rosier_media::turn::forget(&path("there.cbz"));
     // Another file came under a deleted one's name in another case. It is renamed and
     // then replaced, and has nothing of the deleted one.
-    lib.bookmarks.extend([(path("Case.cbz"), Default::default())]);
+    lib.kept.bookmarks.extend([(path("Case.cbz"), Default::default())]);
     lib.apply_sync(&crate::db::SyncStats {
         replaced: vec![path("CASE.cbz")],
         renamed: vec![(path("Case.cbz"), path("CASE.cbz"))],
         ..Default::default()
     });
-    assert!(!lib.bookmarks.contains_key(&path("CASE.cbz")));
+    assert!(!lib.kept.bookmarks.contains_key(&path("CASE.cbz")));
 }
 
 /// A favorite given stars keeps its place among the favorites when the
@@ -309,10 +319,10 @@ fn stars_do_not_move_a_favorite() {
     lib.toggle_favorite(nr(3));
     lib.toggle_favorite(nr(1));
     // One from outside the library, which the database does not have.
-    lib.favorites.push(-1);
-    lib.touched.insert(-1);
+    lib.marks.favorites.push(-1);
+    lib.since.touched.insert(-1);
     lib.apply(Snapshot { favorites: vec![1, 2, 3], ..snapshot(&sources, items) });
-    assert_eq!(lib.favorites, vec![1, 3, 5, 4, -1]);
+    assert_eq!(lib.marks.favorites, vec![1, 3, 5, 4, -1]);
 }
 
 /// A renamed file kept its id, and is the same file. Another file under the id is
@@ -426,7 +436,7 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
     let items = vec![entry(1, "/a/1.jpg", Kind::Image, 1, 1), entry(2, "/a/2.jpg", Kind::Image, 1, 1)];
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items.clone()), vec![], vec![]);
-    lib.ratings.insert(2, 3);
+    lib.marks.ratings.insert(2, 3);
     // Read from the database now; the marks below come after.
     let snapshot = Snapshot {
         tags: HashMap::new(),
@@ -455,9 +465,9 @@ fn marks_made_while_the_library_was_read_stay_when_it_arrives() {
     let _ = lib.toggle_hidden(nr(0));
     let _ = lib.set_rating(nr(1), 0);
     lib.apply(snapshot);
-    assert_eq!(lib.ratings.get(&1), Some(&5));
-    assert!(lib.favorites.contains(&1) && lib.hidden.contains(&1));
-    assert_eq!(lib.ratings.get(&2), None, "the stars taken away stay away");
+    assert_eq!(lib.marks.ratings.get(&1), Some(&5));
+    assert!(lib.marks.favorites.contains(&1) && lib.marks.hidden.contains(&1));
+    assert_eq!(lib.marks.ratings.get(&2), None, "the stars taken away stay away");
 }
 
 /// So do what is kept by path. A bookmark added while a folder came in was
@@ -468,14 +478,14 @@ fn what_is_kept_by_path_and_set_while_the_library_was_read_stays() {
     let book = Path::new("/by-path-read/a.cbz");
     let mut lib = Library::default();
     let before = snapshot(&sources, vec![]);
-    lib.bookmarks.set(book, Some([3].into()));
-    lib.crops.set(book, Some(true));
-    lib.shifts.set(book, Some(BookShift::default()));
-    lib.layouts.set(book, Some(rosier_media::book::Layout::from_bits(1)));
+    lib.kept.bookmarks.set(book, Some([3].into()));
+    lib.kept.crops.set(book, Some(true));
+    lib.kept.shifts.set(book, Some(BookShift::default()));
+    lib.kept.layouts.set(book, Some(rosier_media::book::Layout::from_bits(1)));
     rosier_media::turn::turn(book, 1);
     lib.apply(before);
     let kept = |lib: &Library| {
-        let maps = [lib.bookmarks.len(), lib.crops.len(), lib.shifts.len(), lib.layouts.len()];
+        let maps = [lib.kept.bookmarks.len(), lib.kept.crops.len(), lib.kept.shifts.len(), lib.kept.layouts.len()];
         (maps, rosier_media::turn::of(book))
     };
     assert_eq!(kept(&lib), ([1; 4], 1));
@@ -541,7 +551,7 @@ pub(crate) fn photos(files: &[(&str, i64)]) -> Library {
     let sources = vec![Source { id: 1, path: "/".into() }];
     let mut lib = Library::default();
     lib.replace(sources.clone(), Index::build(&sources, items), Vec::new(), Vec::new());
-    lib.taken = files.iter().enumerate().map(|(k, &(_, at))| (k as i64 + 1, at)).collect();
+    lib.learned.taken = files.iter().enumerate().map(|(k, &(_, at))| (k as i64 + 1, at)).collect();
     lib
 }
 
@@ -725,7 +735,7 @@ fn a_file_taken_off_continue_keeps_its_length() {
 fn parts_watched_again_stand_out() {
     let mut lib = sample();
     let clip = lib.find(Path::new("/v/clip.mkv")).unwrap();
-    lib.set_duration(5, 100.0);
+    lib.marks.set_duration(5, 100.0);
     // Once through, a second at a time: flat, nothing to show.
     for s in 0..100 {
         lib.add_watched(clip, f64::from(s), 100.0, 1.0);
@@ -779,9 +789,9 @@ fn a_word_may_be_in_the_name_or_the_prompt() {
         ids(lib, &v)
     };
     assert_eq!(found(&lib, "fox"), Vec::<i64>::new());
-    lib.prompts.insert(2, crate::query::fold("A red fox, in the snow").into());
-    lib.prompts.insert(4, crate::query::fold("a lighthouse").into());
-    lib.prompts.insert(1, "".into());
+    lib.learned.prompts.insert(2, crate::query::fold("A red fox, in the snow").into());
+    lib.learned.prompts.insert(4, crate::query::fold("a lighthouse").into());
+    lib.learned.prompts.insert(1, "".into());
     assert_eq!(found(&lib, "Fox"), vec![2]);
     assert_eq!(found(&lib, "trip fox"), vec![2], "one word in each");
     assert_eq!(found(&lib, "fox lighthouse"), Vec::<i64>::new(), "every word in one file");
@@ -795,10 +805,10 @@ fn a_prompt_kept_for_a_file_edited_since_is_not_taken() {
     let (a, b) = (lib.entries[nr(0)].clone(), lib.entries[nr(1)].clone());
     let edited = rosier_media::media::Version { size: b.size + 1, ..b.version() };
     lib.take_prompts(HashMap::from([(a.id, (a.version(), "fox".into())), (b.id, (edited, "bear".into()))]));
-    assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![a.id]);
+    assert_eq!(lib.learned.prompts.keys().copied().collect::<Vec<_>>(), vec![a.id]);
     // What was read here meanwhile stays.
     lib.take_prompts(HashMap::from([(a.id, (a.version(), "old".into()))]));
-    assert_eq!(&*lib.prompts[&a.id], "fox");
+    assert_eq!(&*lib.learned.prompts[&a.id], "fox");
 }
 
 /// A database read has no prompts, so those read earlier stay, but only
@@ -811,14 +821,14 @@ fn prompts_stay_with_their_files_across_a_read() {
     let sources = std::slice::from_ref(&source);
     lib.apply(snapshot(sources, vec![entry(1, "/p/a.png", 1), entry(2, "/p/b.png", 1), entry(3, "/p/c.png", 1)]));
     for id in 1..=3 {
-        lib.prompts.insert(id, "fox".into());
+        lib.learned.prompts.insert(id, "fox".into());
     }
     // The second was edited, and the third's id went to another file.
     lib.apply(snapshot(sources, vec![entry(1, "/p/a.png", 1), entry(2, "/p/b.png", 2), entry(3, "/p/d.png", 1)]));
-    assert_eq!(lib.prompts.keys().copied().collect::<Vec<_>>(), vec![1]);
+    assert_eq!(lib.learned.prompts.keys().copied().collect::<Vec<_>>(), vec![1]);
     assert_eq!(lib.without_prompt().iter().map(|e| e.id).collect::<Vec<_>>(), vec![2, 3]);
     lib.source_removed(&HashSet::from([1]));
-    assert!(lib.prompts.is_empty());
+    assert!(lib.learned.prompts.is_empty());
 }
 
 /// Prints how long one keystroke's search takes over 200,000 files. Run it
@@ -876,7 +886,7 @@ fn video_lengths_are_read_once() {
     let mut lib = sample();
     let ids_missing = |lib: &Library| lib.without_duration().iter().map(|e| e.id).collect::<Vec<_>>();
     assert_eq!(ids_missing(&lib), vec![3, 5], "only videos");
-    lib.set_duration(5, 42.0);
+    lib.marks.set_duration(5, 42.0);
     assert_eq!(ids_missing(&lib), vec![3]);
     assert_eq!(lib.duration(lib.find(Path::new("/v/clip.mkv")).unwrap()), Some(42.0));
 }
@@ -917,7 +927,7 @@ fn each_sort_runs_both_ways() {
     assert_eq!(shown(&lib, &Scope::All, SortBy::Name, asc), vec![1, 2, 3, 4, 5]);
     assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, desc), vec![2, 5], "the last added first");
     assert_eq!(shown(&lib, &Scope::Favorites, SortBy::Name, asc), vec![5, 2]);
-    lib.taken = HashMap::from([(1, 7), (2, 7), (4, 7)]);
+    lib.learned.taken = HashMap::from([(1, 7), (2, 7), (4, 7)]);
     let photos = |dir| ids(&lib, &lib.shown(&Scope::All, Subfolders::Included, KindFilter::Photos, SortBy::Taken, dir));
     assert_eq!(photos(desc), vec![1, 2, 4], "the same date stays in path order");
     assert_eq!(photos(asc), vec![1, 2, 4]);
@@ -987,7 +997,7 @@ fn list_counts_match_the_lists() {
     let _ = lib.set_rating(clip, 3);
     let _ = lib.toggle_hidden(b);
     // The lists are those opened after it was hidden.
-    lib.lingering.clear();
+    lib.marks.lingering.clear();
     for kind in [KindFilter::All, KindFilter::Photos, KindFilter::Videos, KindFilter::Books] {
         assert_eq!(
             lib.list_counts(kind),
@@ -1012,7 +1022,7 @@ fn sorting_by_date_taken_falls_back_to_the_file_time() {
     // mtimes: a 3, b 1, c.mp4 2, d 5, clip 4. b was taken last, d has
     // no date (0) and sorts by its mtime.
     let clock = rosier_media::camera::on_local_clock;
-    lib.taken = HashMap::from([(1, clock(100)), (2, clock(900)), (4, 0)]);
+    lib.learned.taken = HashMap::from([(1, clock(100)), (2, clock(900)), (4, 0)]);
     let order = lib.shown(&Scope::All, Subfolders::Included, KindFilter::All, SortBy::Taken, None);
     assert_eq!(ids(&lib, &order), vec![2, 1, 4, 5, 3]);
     assert_eq!(
@@ -1020,7 +1030,7 @@ fn sorting_by_date_taken_falls_back_to_the_file_time() {
         vec![2, 1, 4]
     );
     // Pictures not read yet; videos are never read.
-    lib.taken.remove(&4);
+    lib.learned.taken.remove(&4);
     let todo: Vec<i64> = lib.without_taken().iter().map(|e| e.id).collect();
     assert_eq!(todo, vec![4]);
 }
@@ -1032,15 +1042,15 @@ fn favorites_toggle_and_ignore_files_no_longer_indexed() {
     assert!(!lib.is_favorite(a));
     assert!(matches!(lib.toggle_favorite(a).unwrap().mark(), Mark::Favorite(1, true)));
     assert!(lib.is_favorite(a));
-    assert_eq!(lib.favorites, vec![5, 2, 1]);
+    assert_eq!(lib.marks.favorites, vec![5, 2, 1]);
     assert!(matches!(lib.toggle_favorite(a).unwrap().mark(), Mark::Favorite(1, false)));
-    assert_eq!(lib.favorites, vec![5, 2]);
+    assert_eq!(lib.marks.favorites, vec![5, 2]);
     assert!(lib.toggle_favorite(nr(99)).is_none());
     // id 5 leaves the index: it stays saved but is not shown.
     let kept: Vec<Entry> = lib.entries.iter().filter(|e| e.id != 5).cloned().collect();
     lib.set_index(Index::build(&lib.sources, kept));
     assert_eq!(ids(&lib, &lib.favorite_entries()), vec![2]);
-    assert_eq!(lib.favorites, vec![5, 2]);
+    assert_eq!(lib.marks.favorites, vec![5, 2]);
 }
 
 /// A file dropped for a new one under its name gives its id away. The new
@@ -1051,14 +1061,18 @@ fn forgotten_ids_lose_their_marks() {
     let a = lib.find(Path::new("/p/a.jpg")).unwrap();
     let id = lib.entries[a].id;
     lib.toggle_favorite(a);
-    lib.ratings.insert(id, 4);
-    lib.hidden.insert(id);
-    lib.shapes.insert(id, (3, 2));
+    lib.marks.ratings.insert(id, 4);
+    lib.marks.hidden.insert(id);
+    lib.learned.shapes.insert(id, (3, 2));
     lib.forget_ids(&[id]);
-    assert!(!lib.is_favorite(a) && !lib.favorites.contains(&id));
-    assert!(!lib.ratings.contains_key(&id) && !lib.hidden.contains(&id) && !lib.shapes.contains_key(&id));
+    assert!(!lib.is_favorite(a) && !lib.marks.favorites.contains(&id));
+    assert!(
+        !lib.marks.ratings.contains_key(&id)
+            && !lib.marks.hidden.contains(&id)
+            && !lib.learned.shapes.contains_key(&id)
+    );
     // Others keep theirs.
-    assert_eq!(lib.favorites, vec![5, 2]);
+    assert_eq!(lib.marks.favorites, vec![5, 2]);
 }
 
 #[test]

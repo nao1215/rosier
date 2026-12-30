@@ -7,49 +7,40 @@ use std::path::{Path, PathBuf};
 use super::index::kept;
 use super::{BookShift, Library, Mark, Marked};
 use crate::entries::EntryIx;
-use crate::tags::Tags;
+use crate::recent::Recent;
 use rosier_media::book::Layout;
+use rosier_media::by_path::ByPath;
 use rosier_media::media::Kind;
 
-impl Library {
-    pub fn tags(&self) -> &Tags {
-        &self.tags
-    }
+/// What is kept for folders and books by their paths, and the searches kept.
+#[derive(Default)]
+pub struct Kept {
+    /// Book view per folder or book, as the user left it. A folder with no
+    /// entry is shown one item at a time, and a book with none as a spread,
+    /// read right to left unless it says otherwise.
+    pub(super) layouts: ByPath<rosier_media::book::Layout>,
+    /// Whether a book's margins are cropped, where the user said so for that
+    /// book.
+    pub(super) crops: ByPath<bool>,
+    /// Bookmarked pages, by book.
+    pub(super) bookmarks: ByPath<std::collections::BTreeSet<usize>>,
+    /// Pages set alone in a spread, by book.
+    pub(super) shifts: ByPath<BookShift>,
+    /// The folders and books opened last.
+    pub(super) recent: Recent,
+    /// The searches kept under a name.
+    pub(super) searches: crate::saved::Searches,
+}
 
-    /// Makes `change` to the tags. None when it was none.
-    #[must_use]
-    pub fn change_tags(&mut self, change: crate::tags::Change) -> Option<Marked> {
-        self.tags.change(&change).then(|| self.marked(Mark::Tag(change)))
-    }
-
+impl Kept {
     /// The searches kept under a name.
     pub fn searches(&self) -> &[crate::saved::Search] {
         self.searches.all()
     }
 
-    pub fn change_searches(&mut self, change: crate::saved::Change) -> Marked {
-        self.searches.change(change.clone());
-        self.marked(Mark::Search(change))
-    }
-
     /// The folders and books opened last, newest first.
     pub fn recent(&self) -> impl Iterator<Item = &Path> {
         self.recent.paths()
-    }
-
-    /// Takes note that the file at `i` was opened at `at`, for its folder or the book. None when
-    /// that is the newest already.
-    #[must_use]
-    pub fn opened(&mut self, i: EntryIx, at: i64) -> Option<Marked> {
-        let path = self.opened_as(i)?.to_path_buf();
-        let at = self.recent.open(&path, at)?;
-        Some(self.marked(Mark::Recent(path, Some(at))))
-    }
-
-    /// Takes `path` off the folders and books opened last, at the time `at`.
-    pub fn forget_opened(&mut self, path: &Path, at: i64) -> Marked {
-        self.recent.forget(path, at);
-        self.marked(Mark::Recent(path.to_path_buf(), None))
     }
 
     /// Forgets what was opened in `dir`, which went from the library.
@@ -62,46 +53,74 @@ impl Library {
         self.layouts.get(path).copied()
     }
 
+    /// Whether the book at `path` has bookmarked pages.
+    pub fn has_bookmarks(&self, path: &Path) -> bool {
+        self.bookmarks.contains_key(path)
+    }
+}
+
+impl Library {
+    /// Makes `change` to the tags. None when it was none.
+    #[must_use]
+    pub fn change_tags(&mut self, change: crate::tags::Change) -> Option<Marked> {
+        self.marks.tags.change(&change).then(|| self.marked(Mark::Tag(change)))
+    }
+
+    pub fn change_searches(&mut self, change: crate::saved::Change) -> Marked {
+        self.kept.searches.change(change.clone());
+        self.marked(Mark::Search(change))
+    }
+
+    /// Takes note that the file at `i` was opened at `at`, for its folder or the book. None when
+    /// that is the newest already.
+    #[must_use]
+    pub fn opened(&mut self, i: EntryIx, at: i64) -> Option<Marked> {
+        let path = self.files.opened_as(i)?.to_path_buf();
+        let at = self.kept.recent.open(&path, at)?;
+        Some(self.marked(Mark::Recent(path, Some(at))))
+    }
+
+    /// Takes `path` off the folders and books opened last, at the time `at`.
+    pub fn forget_opened(&mut self, path: &Path, at: i64) -> Marked {
+        self.kept.recent.forget(path, at);
+        self.marked(Mark::Recent(path.to_path_buf(), None))
+    }
+
     /// Keeps how the book at `i`, or the folder of the file there, is laid out (None: one item at a
     /// time).
     #[must_use]
     pub fn set_layout(&mut self, i: EntryIx, layout: Option<Layout>) -> Option<Marked> {
-        let e = self.entries.get(i)?;
+        let e = self.files.entries.get(i)?;
         let key = if e.kind == Kind::Book { e.path.clone() } else { e.path.parent().map(PathBuf::from)? };
         // Not of a folder only looked at, though one of the library's is around it.
         let visited = !kept(e.id);
-        self.layouts.set(&key, layout);
+        self.kept.layouts.set(&key, layout);
         let marked = self.marked(Mark::Layout(key, layout.map(Layout::to_bits)));
         Some(if visited { marked.only_here() } else { marked })
     }
 
     /// Whether the margins of the book at `i` are cropped, if the user said so for it.
     pub fn crop_of(&self, i: EntryIx) -> Option<bool> {
-        self.crops.get(self.path(i)?).copied()
+        self.kept.crops.get(self.files.path(i)?).copied()
     }
 
     #[must_use]
     pub fn set_crop(&mut self, i: EntryIx, crop: bool) -> Option<Marked> {
-        let path = self.path(i)?.to_path_buf();
-        self.crops.set(&path, Some(crop));
+        let path = self.files.path(i)?.to_path_buf();
+        self.kept.crops.set(&path, Some(crop));
         Some(self.marked(Mark::Crop(path, crop)))
     }
 
     /// The bookmarked pages of the book at `i`, in its own page numbers.
     pub fn bookmarks_of(&self, i: EntryIx) -> Option<&BTreeSet<usize>> {
-        self.bookmarks.get(self.path(i)?)
-    }
-
-    /// Whether the book at `path` has bookmarked pages.
-    pub fn has_bookmarks(&self, path: &Path) -> bool {
-        self.bookmarks.contains_key(path)
+        self.kept.bookmarks.get(self.files.path(i)?)
     }
 
     /// Bookmarks pages of the book at `i` (true), or takes their bookmarks off.
     #[must_use]
     pub fn bookmark(&mut self, i: EntryIx, changes: Vec<(usize, bool)>) -> Option<Marked> {
-        let path = self.path(i)?.to_path_buf();
-        let before = self.bookmarks.get(&path);
+        let path = self.files.path(i)?.to_path_buf();
+        let before = self.kept.bookmarks.get(&path);
         if before.is_some() || changes.iter().any(|&(_, on)| on) {
             let mut pages = before.cloned().unwrap_or_default();
             for &(page, on) in &changes {
@@ -111,31 +130,31 @@ impl Library {
                     pages.remove(&page);
                 }
             }
-            self.bookmarks.set(&path, (!pages.is_empty()).then_some(pages));
+            self.kept.bookmarks.set(&path, (!pages.is_empty()).then_some(pages));
         }
         Some(self.marked(Mark::Bookmarks(path, changes)))
     }
 
     /// The pages set alone or skipped in the book at `i`, if set for this very file.
     pub fn shift_of(&self, i: EntryIx) -> Option<&BookShift> {
-        let e = self.entries.get(i)?;
-        self.shifts.get(&e.path).filter(|s| s.is_for(e))
+        let e = self.files.entries.get(i)?;
+        self.kept.shifts.get(&e.path).filter(|s| s.is_for(e))
     }
 
     /// Sets the pages of the book at `i` that stand alone or are skipped.
     #[must_use]
     pub fn set_shift(&mut self, i: EntryIx, shift: BookShift) -> Option<Marked> {
-        let e = self.entries.get(i)?;
+        let e = self.files.entries.get(i)?;
         let path = e.path.clone();
         let was = self.shift_of(i).cloned().unwrap_or_else(|| BookShift::of(e));
-        self.shifts.set(&path, Some(shift.clone()));
+        self.kept.shifts.set(&path, Some(shift.clone()));
         Some(self.marked(Mark::Shift(path, was, shift)))
     }
 
     /// Turns the picture at `i` by `by`, a number of quarters or `turn::MIRROR`.
     #[must_use]
     pub fn turn(&mut self, i: EntryIx, by: u8) -> Option<Marked> {
-        let path = self.path(i)?.to_path_buf();
+        let path = self.files.path(i)?.to_path_buf();
         let now = rosier_media::turn::turn(&path, by);
         Some(self.marked(Mark::Turn(path, now)))
     }

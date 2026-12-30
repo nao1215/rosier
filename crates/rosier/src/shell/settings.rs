@@ -345,7 +345,7 @@ impl Rosier {
             return;
         }
         self.close_menus();
-        self.viewer.close_loupe(cx);
+        self.viewer.magnifier.close(cx);
         self.shell.close_help();
         self.shell.settings_window = Some(SettingsWindow::new());
         cx.notify();
