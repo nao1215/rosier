@@ -32,7 +32,7 @@ fn a_small_photo_is_sharp_only_while_it_is_set(cx: &mut TestAppContext) {
     let long = h.read(long_side);
     assert!(size.0.max(size.1) <= long && size.0.max(size.1) > long * 3 / 4, "{size:?} in {long}");
     // Zoomed in twice, its pixels show as they are.
-    h.update(|r, cx| r.viewer.zoom_pane(&mut r.base, 0, 8.0, (0.0, 0.0), cx));
+    h.update(|r, cx| r.viewer.sight_of(&mut r.base, 0).zoom(8.0, (0.0, 0.0), cx));
     h.settle();
     assert_eq!(h.read(drawn), None);
     h.keys("0 0");
@@ -67,7 +67,7 @@ fn the_pages_of_a_book_are_sharp_before_they_are_turned_to(cx: &mut TestAppConte
     h.update(|r, cx| r.base.toggle_sharp(true, cx));
     assert!(h.wait_for(drawn).is_some());
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
-    h.update(|r, cx| r.set_layout(0, Some(vertical), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(vertical), cx));
     let sharp = |r: &Rosier| {
         let strip = &r.viewer.panes[0].reading.column.pages;
         (strip.len() > 1 && strip.iter().all(|s| r.viewer.crisp(&r.base, 0, &s.image).id != s.image.id)).then_some(())
@@ -109,7 +109,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     let vertical = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: false };
     h.update(|r, cx| {
-        r.set_layout(0, Some(vertical), cx);
+        r.viewer.reader_of(&mut r.base, 0).set_layout(Some(vertical), cx);
         r.base.toggle_sharp(true, cx);
     });
     let width = |r: &Rosier| {
@@ -118,7 +118,7 @@ fn a_column_made_wider_is_made_sharp_again(cx: &mut TestAppContext) {
         (sharp.id != page.image.id).then(|| i32::from(sharp.size(0).width))
     };
     let before = h.wait_for(width).expect("made sharp");
-    h.update(|r, cx| r.zoom_strip(0, 0.6, cx));
+    h.update(|r, cx| r.viewer.strip_of(&mut r.base, 0).zoom(0.6, cx));
     let after = h.wait_for(|r| width(r).filter(|&w| w != before)).expect("made anew");
     assert!((f64::from(after) / f64::from(before) - 0.6).abs() < 0.03, "{before} to {after}");
 }
@@ -160,7 +160,7 @@ fn a_picture_too_large_for_the_gpu_is_left(cx: &mut TestAppContext) {
     h.keys("enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.set_fit(0, crate::pane::Fit::Cover, cx);
+        r.viewer.sight_of(&mut r.base, 0).set_fit(crate::pane::Fit::Cover, cx);
         r.base.toggle_sharp(false, cx);
     });
     h.settle();
@@ -182,7 +182,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
         for ix in 0..2 {
             r.play_in_pane(ix, nr(ix), cx);
             // As on a screen of 8K.
-            r.set_fit(ix, crate::pane::Fit::Cover, cx);
+            r.viewer.sight_of(&mut r.base, ix).set_fit(crate::pane::Fit::Cover, cx);
         }
         r.base.toggle_sharp(false, cx);
     });

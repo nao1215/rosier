@@ -66,12 +66,12 @@ impl crate::viewer::Viewer {
     }
 }
 
-impl Rosier {
+impl crate::viewer::Viewer {
     /// Ends the drag of an A-B mark of pane `ix`, and keeps the loop with the
     /// video.
-    pub(crate) fn ab_dropped(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.viewer.hover_seek(&mut self.base, ix, None, cx);
-        self.viewer.enter_loop(ix, cx);
-        self.keep_loop(ix);
+    pub(crate) fn ab_dropped(&mut self, base: &mut crate::app::Base, ix: usize, cx: &mut Context<Rosier>) {
+        self.hover_seek(base, ix, None, cx);
+        self.enter_loop(ix, cx);
+        self.keep_loop(base, ix);
     }
 }

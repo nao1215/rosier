@@ -11,6 +11,7 @@ use crate::jobs;
 use crate::library::{PaneSource, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
+use crate::viewer::jobs_on_a_pane::Opener;
 use rosier_media::media::Entry;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
@@ -211,13 +212,6 @@ impl crate::viewer::Viewer {
 }
 
 impl Rosier {
-    /// Has the panes go past the files hidden in the library, once its list is without them. The
-    /// one on screen stays, and a pane that goes through the hidden files keeps them.
-    pub(crate) fn panes_leave_out_hidden(&mut self, cx: &mut Context<Self>) {
-        let keeps = |p: &Pane| p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden);
-        self.panes_leave_out(|lib, _, p, k| !keeps(p) && lib.is_hidden(k), cx);
-    }
-
     /// Hides the picture or video on screen in pane `ix`, which goes on to the
     /// next file. A page of a book is left alone, and so are a file only looked
     /// at, which the library does not hold, and one that is hidden already.
@@ -262,7 +256,7 @@ impl Rosier {
                 continue;
             }
             let Some(mut queue) = take_out(&mut self.viewer.panes[k], &files) else { continue };
-            if k != ix && self.pair_again(k, pair, cx) {
+            if k != ix && self.viewer.opener_of(&mut self.base, k).pair_again(pair, cx) {
                 let path = |i: Option<EntryIx>| Some(self.base.lib.path(i?)?.to_path_buf());
                 queue.paired = path(here).zip(path(self.viewer.panes[k].current()));
             }
@@ -288,7 +282,7 @@ impl Rosier {
         if p.items.is_empty() {
             p.clear(cx);
         } else {
-            self.load_current(ix, cx);
+            self.viewer.opener_of(&mut self.base, ix).load(cx);
         }
         // Gone while the note shows.
         self.viewer.let_go_of_strip();
@@ -305,21 +299,6 @@ impl Rosier {
             self.go_browse(None, cx);
         }
         cx.notify();
-    }
-
-    /// Reads the two pages side by side in pane `ix` again when they are no
-    /// longer those of `before`, as its list changed and with it what goes
-    /// beside what. Returns whether they are others. A column gets the pages it
-    /// lacks.
-    pub(crate) fn pair_again(&mut self, ix: usize, before: Option<Vec<PathBuf>>, cx: &mut Context<Self>) -> bool {
-        let others = before.is_some() && self.viewer.panes[ix].pages(&self.base.lib).pair_shown() != before;
-        if others {
-            self.reload_current(ix, cx);
-        } else if self.viewer.panes.in_column(&self.base.lib, ix) {
-            // Pages that moved up in a column.
-            self.viewer.fill_strip(&mut self.base, ix, cx);
-        }
-        others
     }
 
     /// Shows what was hidden last again, in the lists and places it had. In the
@@ -390,11 +369,11 @@ impl Rosier {
                 p.reading_mut()
                     .come_back_to(place.map(|((_, place), now)| BackAt { path: now.path.clone(), ..place.clone() }));
                 now.into_iter().for_each(|now| p.meet_in_reel(now.id));
-                self.load_current(ix, cx);
+                self.viewer.opener_of(&mut self.base, ix).load(cx);
                 self.viewer.panes[ix].also_seen_in(queue.private);
                 self.viewer.panes[ix].reading_mut().noted_mut().quiet_at = queue.quiet_at;
             } else {
-                let _ = self.pair_again(ix, pair, cx);
+                let _ = self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx);
             }
         }
         cx.notify();
@@ -405,5 +384,31 @@ impl crate::viewer::panes::Panes {
     /// The pane that still has the list `queue` is about.
     fn with_list(&self, queue: &Queue) -> Option<usize> {
         self.list.iter().position(|p| queue.is_of(p))
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Has the panes go past the files hidden in the library, once its list is without them. The
+    /// one on screen stays, and a pane that goes through the hidden files keeps them.
+    pub(crate) fn panes_leave_out_hidden(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
+        let keeps = |p: &Pane| p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden);
+        self.panes_leave_out(base, |lib, _, p, k| !keeps(p) && lib.is_hidden(k), cx);
+    }
+}
+
+impl Opener<'_> {
+    /// Reads the two pages side by side in the pane again when they are no
+    /// longer those of `before`, as its list changed and with it what goes
+    /// beside what. Returns whether they are others. A column gets the pages it
+    /// lacks.
+    pub(crate) fn pair_again(&mut self, before: Option<Vec<PathBuf>>, cx: &mut Context<Rosier>) -> bool {
+        let others = before.is_some() && self.pages().pair_shown() != before;
+        if others {
+            self.reload(cx);
+        } else if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+            // Pages that moved up in a column.
+            self.viewer.strip_of(self.base, self.ix).fill(cx);
+        }
+        others
     }
 }

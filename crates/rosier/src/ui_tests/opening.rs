@@ -908,7 +908,7 @@ fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppCont
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: true };
-    h.update(|r, cx| r.set_layout(0, Some(column), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(column), cx));
     h.settle();
     let dir = h.close();
     let db_path = dir.0.join("data/rosier.db");
@@ -1282,7 +1282,7 @@ fn a_pair_follows_its_second_picture(cx: &mut TestAppContext) {
     let (mut h, src) = four_pictures(cx, "pair-second");
     h.update(|r, cx| r.open(r.base.lib.find(&src.join("a.png")).unwrap(), cx));
     let two = rosier_media::book::Layout { spread: true, cover: false, ..Default::default() };
-    h.update(|r, cx| r.set_layout(0, Some(two), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(two), cx));
     h.settle();
     let drawn = |h: &mut Harness| h.read(|r| (r.viewer.panes[0].generation, r.viewer.panes[0].view.full));
     let before = drawn(&mut h);

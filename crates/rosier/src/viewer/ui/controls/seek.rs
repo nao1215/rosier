@@ -210,7 +210,7 @@ fn ab_marks(ix: usize, a: f32, b: f32, cx: &mut Context<Rosier>) -> AnyElement {
                             let end = this.viewer.controls.slider == Some(Slider::Mark(ix, true));
                             this.viewer.drag_ab(&mut this.base, ix, end, f, cx);
                         },
-                        move |this, cx| this.ab_dropped(ix, cx),
+                        move |this, cx| this.viewer.ab_dropped(&mut this.base, ix, cx),
                     );
                 },
             )

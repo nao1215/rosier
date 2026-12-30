@@ -1121,11 +1121,11 @@ fn comparing_pages_leaves_the_reading_alone(cx: &mut TestAppContext) {
     let book = put_pages(&mut b, "long.cbz", &[7, 8, 20]);
     play(&mut b, 0, "long.cbz");
     assert!(b.h.wait_for(|r| r.viewer.panes[0].reading.book.as_ref().map(|_| ())).is_some());
-    b.h.update(|r, cx| r.go_to_page(0, 11, cx));
+    b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(11, cx));
     wait_panes(&mut b, &[&["long.cbz#11", "long.cbz#12"]]);
     b.h.update(|r, cx| {
         r.viewer.panes.note_book_pages(&mut r.base, super::super::app::now_secs());
-        r.toggle_skip(0, 20, cx);
+        r.viewer.reader_of(&mut r.base, 0).toggle_skip(20, cx);
     });
     let place = |r: &Rosier| r.base.lib.resume_page(r.base.lib.find(&book).unwrap());
     let was = b.h.read(place);
@@ -1711,7 +1711,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     b.put(&["trip/img_0.jpg"]);
     b.keys("ctrl-a p");
     wait_panes(&mut b, &[&["long.cbz#7"], &["img_0.jpg"]]);
-    b.h.update(|r, cx| r.go_to_page(0, 15, cx));
+    b.h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(15, cx));
     b.h.update(|r, cx| {
         r.set_focus(1);
         r.set_split(1, cx);
@@ -1720,7 +1720,7 @@ fn a_compared_comic_stays_where_it_is_turned_to(cx: &mut TestAppContext) {
     wait_panes(&mut b, &[&["long.cbz#15"], &["img_0.jpg"]]);
     // So does one that is skipped when the book is read.
     b.h.update(|r, cx| {
-        r.toggle_skip(0, 7, cx);
+        r.viewer.reader_of(&mut r.base, 0).toggle_skip(7, cx);
         r.back_from_board(cx);
         r.boards.pick(HashSet::from([1, 2]));
         r.board_to_panes(cx);

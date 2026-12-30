@@ -6,6 +6,7 @@
 
 use crate::prefs::Settings;
 use crate::viewer::Viewer;
+use crate::viewer::jobs_on_a_pane::Sight;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
     prelude::*, px,
@@ -120,82 +121,6 @@ impl crate::window::MainWindow {
 }
 
 impl Viewer {
-    /// Takes pane `ix`'s drag on to `(x, y)` in a window `window` in size. The
-    /// picture, or a 360° or 180° view, follows the pointer from where the drag
-    /// last was. Nothing without a drag.
-    fn drag_to(
-        &mut self,
-        base: &mut Base,
-        ix: usize,
-        (x, y): (f32, f32),
-        window: (f32, f32),
-        cx: &mut Context<Rosier>,
-    ) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
-        let Some((lx, ly)) = p.view.drag else { return };
-        if (x, y) == (lx, ly) {
-            return;
-        }
-        // Outside the window: left out, and the drag goes on from the last
-        // point inside, so nothing of a real drag out and back is lost. On
-        // the Windows runner one move of a drag came at the screen's (0, 0)
-        // while the pointer stayed on its path; a turn stopped at its limit
-        // on the way there did not come back, and the view ended turned
-        // sideways.
-        if x < 0.0 || y < 0.0 || x > window.0 || y > window.1 {
-            log::info!("pane {ix}: drag move at ({x:.0}, {y:.0}) outside the window left out");
-            return;
-        }
-        p.view_mut().drag_from((x, y));
-        if p.around.mode.is_some() {
-            self.turn_sphere(base, ix, x - lx, y - ly, cx);
-            cx.notify();
-            return;
-        }
-        p.view_mut().pan_by(x - lx, y - ly);
-        self.update_detail(base, ix, cx);
-        self.mirror_view(base, ix, cx);
-        cx.notify();
-    }
-
-    /// Makes the picture follow the pointer that moved during a pan drag in
-    /// pane `ix`. A move with the button up (let go outside the window) ends
-    /// the drag.
-    fn pan_drag_moved(
-        &mut self,
-        base: &mut Base,
-        ix: usize,
-        ev: &MouseMoveEvent,
-        window: (f32, f32),
-        cx: &mut Context<Rosier>,
-    ) {
-        let Some(p) = self.panes.get_mut(ix) else { return };
-        match (p.view.drag, ev.pressed_button) {
-            (Some(_), Some(MouseButton::Left)) => {
-                self.drag_to(base, ix, (f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
-            }
-            (Some((lx, ly)), button) => {
-                // A move without the button ends the drag. Logged so a drag
-                // that turned or panned less than it should shows whether a
-                // move came before the press was seen (Windows CI, sphere).
-                log::warn!(
-                    "pane {ix}: drag ended by a move at ({:.0}, {:.0}) with {button:?}, last at ({lx:.0}, {ly:.0})",
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y)
-                );
-                p.view_mut().end_drag();
-            }
-            (None, Some(MouseButton::Left)) => {
-                log::info!(
-                    "pane {ix}: move at ({:.0}, {:.0}) with the button down and no drag",
-                    f32::from(ev.position.x),
-                    f32::from(ev.position.y)
-                );
-            }
-            _ => {}
-        }
-    }
-
     /// Gives each pane its place in the window. Returns the columns and rows.
     fn lay_panes_out(&mut self, base: &mut Base, window: &mut Window, cx: &mut Context<Rosier>) -> (usize, usize) {
         let (cols, rows) = pane::layout(self.panes.len(), self.panes.split_side);
@@ -241,7 +166,7 @@ impl Rosier {
         }
         self.viewer.panes.play_frames(window);
         if self.viewer.panes.settings_differ() {
-            cx.defer_in(window, |this, _, cx| this.share_settings(cx));
+            cx.defer_in(window, |this, _, cx| this.viewer.share_settings(&mut this.base, cx));
         }
         let (cols, rows) = self.viewer.lay_panes_out(&mut self.base, window, cx);
         // A slideshow in vertical scroll glides a little every frame.
@@ -411,15 +336,21 @@ impl Rosier {
         let marked = self.viewer.panes.pages(&self.base.lib, ix).is_some_and(|p| p.view_bookmarked());
         let rtl = pane.reading.layout.is_some_and(|l| l.rtl);
         // In vertical scroll, the column's top corner.
-        let (left, right, top) =
-            match self.viewer.panes.pages(&self.base.lib, ix).and_then(|p| p.column().rows()).filter(|_| column) {
-                Some((_, _, cw, _)) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
-                None => (
-                    layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
-                    layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
-                    layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
-                ),
-            };
+        let (left, right, top) = match self
+            .viewer
+            .panes
+            .pages(&self.base.lib, ix)
+            .and_then(|p| p.column().laid_out())
+            .filter(|_| column)
+            .map(|laid| laid.width)
+        {
+            Some(cw) => (((w - cw) / 2.0).max(0.0), f32::midpoint(w, cw).min(w), 0.0),
+            None => (
+                layers.iter().map(|l| l.rect.0).fold(f32::MAX, f32::min).max(0.0),
+                layers.iter().map(|l| l.rect.0 + l.rect.2).fold(f32::MIN, f32::max).min(w),
+                layers.iter().map(|l| l.rect.1).fold(f32::MAX, f32::min).max(0.0),
+            ),
+        };
         let x = if rtl { left + RIBBON_INSET } else { right - RIBBON_INSET - RIBBON_W };
         let tip = if marked { "bookmarks.remove" } else { "tip.bookmark" };
         let shape = |ic: Icon, color: gpui::Rgba| {
@@ -449,7 +380,7 @@ impl Rosier {
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.toggle_bookmark(ix, cx);
+                    this.viewer.reader_of(&mut this.base, ix).toggle_bookmark(cx);
                 }))
                 .into_any_element(),
         )
@@ -482,7 +413,7 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
             }
             let size = window.viewport_size();
             let size = (f32::from(size.width), f32::from(size.height));
-            let _ = moved.update(app, |this, cx| this.viewer.pan_drag_moved(&mut this.base, ix, ev, size, cx));
+            let _ = moved.update(app, |this, cx| this.viewer.sight_of(&mut this.base, ix).pan_drag_moved(ev, size, cx));
         });
         let released = view.clone();
         window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, window, app| {
@@ -496,7 +427,7 @@ fn pan_drag_follower(ix: usize, cx: &mut Context<Rosier>) -> impl IntoElement {
                 // The last moves may not have come before the
                 // release (two of five on the Windows runner): the
                 // drag goes on to where the button was let go.
-                this.viewer.drag_to(&mut this.base, ix, at, size, cx);
+                this.viewer.sight_of(&mut this.base, ix).drag_to(at, size, cx);
                 if let Some(p) = this.viewer.panes.get_mut(ix) {
                     p.view_mut().end_drag();
                 }
@@ -625,7 +556,7 @@ fn pane_frame(viewer: &Viewer, ix: usize, w: f32, h: f32, cx: &mut Context<Rosie
             // What the fingers scrolled on the way into the pinch is not
             // the start of a step to the next picture.
             this.base.input.forget_scrolled();
-            this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
+            this.viewer.sight_of(&mut this.base, ix).zoom_under(pinch_factor(ev.delta), ev.position, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,
@@ -669,3 +600,69 @@ fn hidden_note(viewer: &Viewer, ix: usize, w: f32, cx: &mut Context<Rosier>) -> 
 
 #[cfg(test)]
 mod tests;
+
+impl Sight<'_> {
+    /// Takes the pane's drag on to `(x, y)` in a window `window` in size. The
+    /// picture, or a 360° or 180° view, follows the pointer from where the drag
+    /// last was. Nothing without a drag.
+    fn drag_to(&mut self, (x, y): (f32, f32), window: (f32, f32), cx: &mut Context<Rosier>) {
+        let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
+        let Some((lx, ly)) = p.view.drag else { return };
+        if (x, y) == (lx, ly) {
+            return;
+        }
+        // Outside the window: left out, and the drag goes on from the last
+        // point inside, so nothing of a real drag out and back is lost. On
+        // the Windows runner one move of a drag came at the screen's (0, 0)
+        // while the pointer stayed on its path; a turn stopped at its limit
+        // on the way there did not come back, and the view ended turned
+        // sideways.
+        if x < 0.0 || y < 0.0 || x > window.0 || y > window.1 {
+            log::info!("pane {}: drag move at ({x:.0}, {y:.0}) outside the window left out", self.ix);
+            return;
+        }
+        p.view_mut().drag_from((x, y));
+        if p.around.mode.is_some() {
+            self.turn_sphere(x - lx, y - ly, cx);
+            cx.notify();
+            return;
+        }
+        p.view_mut().pan_by(x - lx, y - ly);
+        self.update_detail(cx);
+        self.mirror_view(cx);
+        cx.notify();
+    }
+
+    /// Makes the picture follow the pointer that moved during a pan drag in
+    /// the pane. A move with the button up (let go outside the window) ends
+    /// the drag.
+    fn pan_drag_moved(&mut self, ev: &MouseMoveEvent, window: (f32, f32), cx: &mut Context<Rosier>) {
+        let Some(p) = self.viewer.panes.get_mut(self.ix) else { return };
+        match (p.view.drag, ev.pressed_button) {
+            (Some(_), Some(MouseButton::Left)) => {
+                self.drag_to((f32::from(ev.position.x), f32::from(ev.position.y)), window, cx);
+            }
+            (Some((lx, ly)), button) => {
+                // A move without the button ends the drag. Logged so a drag
+                // that turned or panned less than it should shows whether a
+                // move came before the press was seen (Windows CI, sphere).
+                log::warn!(
+                    "pane {}: drag ended by a move at ({:.0}, {:.0}) with {button:?}, last at ({lx:.0}, {ly:.0})",
+                    self.ix,
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y)
+                );
+                p.view_mut().end_drag();
+            }
+            (None, Some(MouseButton::Left)) => {
+                log::info!(
+                    "pane {}: move at ({:.0}, {:.0}) with the button down and no drag",
+                    self.ix,
+                    f32::from(ev.position.x),
+                    f32::from(ev.position.y)
+                );
+            }
+            _ => {}
+        }
+    }
+}

@@ -194,11 +194,7 @@ impl PipView {
             .px_2()
             .child(crate::ui::glass_sheen(20.0))
             .child(round("pip-prev", Icon::Prev).on_click(act(|this, ix, cx| {
-                this.step_by_hand(
-                    ix,
-                    this.viewer.panes.pages(&this.base.lib, ix).map_or(-1, |p| p.screen_step(false)),
-                    cx,
-                );
+                this.viewer.stepper_of(&mut this.base, ix).sideways(false, cx);
             })))
             .child(round("pip-play", if playing { Icon::Pause } else { Icon::Play }).on_click(act(|this, ix, _| {
                 if let Some(p) = this.viewer.panes.get_mut(ix).filter(|p| p.current().is_some()) {
@@ -206,11 +202,7 @@ impl PipView {
                 }
             })))
             .child(round("pip-next", Icon::Next).on_click(act(|this, ix, cx| {
-                this.step_by_hand(
-                    ix,
-                    this.viewer.panes.pages(&this.base.lib, ix).map_or(1, |p| p.screen_step(true)),
-                    cx,
-                );
+                this.viewer.stepper_of(&mut this.base, ix).sideways(true, cx);
             })))
             .children(pane_buttons.map(|b| {
                 div()
@@ -665,18 +657,10 @@ impl Rosier {
             "space" if self.viewer.panes[ix].current().is_none() => return false,
             "space" => self.viewer.panes.focused_pane_mut().play_pause(),
             "right" => {
-                self.step_by_hand(
-                    ix,
-                    self.viewer.panes.pages(&self.base.lib, ix).map_or(1, |p| p.screen_step(true)),
-                    cx,
-                );
+                self.viewer.stepper_of(&mut self.base, ix).sideways(true, cx);
             }
             "left" => {
-                self.step_by_hand(
-                    ix,
-                    self.viewer.panes.pages(&self.base.lib, ix).map_or(-1, |p| p.screen_step(false)),
-                    cx,
-                );
+                self.viewer.stepper_of(&mut self.base, ix).sideways(false, cx);
             }
             _ => return false,
         }

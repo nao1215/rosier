@@ -148,7 +148,7 @@ impl crate::viewer::Viewer {
             let visible: Vec<(usize, bool)> = visible.into_iter().map(|(_, k)| (k, false)).collect();
             let below = visible.last().map_or(0, |v| v.0 + 1);
             let further = (below..below + visible.len().max(2)).map(|k| (k, true));
-            let Some((_, _, _, pw)) = column.rows() else { return Vec::new() };
+            let Some(pw) = column.laid_out().map(|laid| laid.page_w) else { return Vec::new() };
             return visible
                 .iter()
                 .copied()

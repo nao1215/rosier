@@ -64,7 +64,7 @@ impl Rosier {
         self.viewer.panes.let_go_of_full_size(away);
         self.viewer.keep_ready_while_seen(&mut self.base, away, cx);
         self.viewer.keep_scenes(&mut self.base, cx);
-        self.settle_scenes(cx);
+        self.viewer.settle_scenes(&mut self.base, cx);
         self.viewer.open_scenes_ahead(&self.base.lib);
         if away {
             return;
@@ -95,7 +95,7 @@ impl Rosier {
         if let Some(generation) = self.browser.tagging.take_ended() {
             self.on_video(generation, rosier_media::video::Msg::Ended, cx);
         }
-        self.move_slides_on(cx);
+        self.viewer.move_slides_on(&mut self.base, cx);
         if self.viewer.controls.are_over() {
             changed = true;
         }

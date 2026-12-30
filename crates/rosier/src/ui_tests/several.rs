@@ -314,7 +314,7 @@ fn one_file_gets_a_tag_in_the_viewer(cx: &mut TestAppContext) {
     press(&mut h, "tag-pick-0", left);
     assert!(h.read(|r| r.base.lib.marks.tags().of(id).is_empty() && r.browser.tagging().open.is_some()));
     // The next file is another, and the list goes.
-    h.update(|r, cx| r.step_by_hand(0, 1, cx));
+    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));
     h.settle();
     assert!(h.read(|r| r.browser.tagging().open.is_none()));
 }

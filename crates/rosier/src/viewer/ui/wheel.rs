@@ -2,6 +2,7 @@
 
 use crate::library::Library;
 use crate::prefs::Settings;
+use crate::viewer::jobs_on_a_pane::Sight;
 use gpui::Context;
 
 use crate::app::{Rosier, WheelOver};
@@ -52,22 +53,6 @@ impl crate::viewer::Viewer {
 }
 
 impl Rosier {
-    /// Makes pane `ix`'s picture `factor` times as large around `at` in the
-    /// window, for Ctrl + wheel or a pinch. A video stays as it is.
-    pub(super) fn zoom_under(&mut self, ix: usize, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
-        if self.viewer.panes[ix].around.mode.is_some() {
-            // A sphere's camera sees narrower (closer) or wider.
-            self.viewer.zoom_sphere(&mut self.base, ix, Some(1.0 / factor), cx);
-        } else if self.viewer.panes[ix].play.video.is_some() {
-        } else if self.viewer.panes.in_column(&self.base.lib, ix) {
-            // A column of pages grows or shrinks instead.
-            self.zoom_strip(ix, factor, cx);
-        } else {
-            let at = from_pane_center(at, self.viewer.panes[ix].view.rect, self.base.window.titlebar_h());
-            self.viewer.zoom_pane(&mut self.base, ix, factor, at, cx);
-        }
-    }
-
     /// Handles the wheel turned over pane `ix`, or over its filmstrip, where it
     /// steps whatever the settings say.
     pub(crate) fn wheel_over_pane(
@@ -95,13 +80,13 @@ impl Rosier {
             // reports many small moves.
             let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
             if n != 0 {
-                self.zoom_under(ix, 1.15_f32.powi(n), ev.position, cx);
+                self.viewer.sight_of(&mut self.base, ix).zoom_under(1.15_f32.powi(n), ev.position, cx);
             }
             return;
         }
         if held && !swapped {
             if let Some(factor) = wheel_factor(1.15, &ev.delta) {
-                self.zoom_under(ix, factor, ev.position, cx);
+                self.viewer.sight_of(&mut self.base, ix).zoom_under(factor, ev.position, cx);
             }
             return;
         }
@@ -113,13 +98,31 @@ impl Rosier {
             };
             // Scrolled back from the end, a slideshow glides on.
             self.viewer.panes[ix].reading_mut().column_mut().stopped = false;
-            self.scroll_strip(ix, dy, cx);
+            self.viewer.strip_of(&mut self.base, ix).scroll(dy, cx);
             return;
         }
         let n = self.base.input.notches(WheelOver::Picture(ix), &ev.delta);
         if n != 0 {
             // Wheel up (away from the user) goes back.
-            self.step_by_hand(ix, -n as isize, cx);
+            self.viewer.stepper_of(&mut self.base, ix).by_hand(-n as isize, cx);
+        }
+    }
+}
+
+impl Sight<'_> {
+    /// Makes the pane's picture `factor` times as large around `at` in the
+    /// window, for Ctrl + wheel or a pinch. A video stays as it is.
+    pub(super) fn zoom_under(&mut self, factor: f32, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Rosier>) {
+        if self.viewer.panes[self.ix].around.mode.is_some() {
+            // A sphere's camera sees narrower (closer) or wider.
+            self.zoom_sphere(Some(1.0 / factor), cx);
+        } else if self.viewer.panes[self.ix].play.video.is_some() {
+        } else if self.viewer.panes.in_column(&self.base.lib, self.ix) {
+            // A column of pages grows or shrinks instead.
+            self.viewer.strip_of(self.base, self.ix).zoom(factor, cx);
+        } else {
+            let at = from_pane_center(at, self.viewer.panes[self.ix].view.rect, self.base.window.titlebar_h());
+            self.zoom(factor, at, cx);
         }
     }
 }

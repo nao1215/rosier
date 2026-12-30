@@ -528,7 +528,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| {
         r.viewer.drag_ab(&mut r.base, 0, false, 0.25, cx);
         r.viewer.drag_ab(&mut r.base, 0, true, 0.75, cx);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab).unwrap();
     assert!((a - dur * 0.25).abs() < 0.01 && (b - dur * 0.75).abs() < 0.01, "{a:?} {b:?}");
@@ -545,7 +545,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| {
         r.viewer.drag_ab(&mut r.base, 0, false, 0.0, cx);
         r.viewer.drag_ab(&mut r.base, 0, true, 1.0, cx);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
     });
     assert_eq!(h.read(|r| (r.viewer.panes[0].play.ab, r.viewer.panes[0].play.ab_marks())), (None, h.read(whole)));
     h.update(|r, cx| r.viewer.toggle_ab(0, cx));
@@ -557,7 +557,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
         r.viewer.toggle_ab(0, cx);
         r.viewer.drag_ab(&mut r.base, 0, false, 0.25, cx);
         r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
         r.tick(cx);
     });
     h.update(|r, _| r.viewer.seek_pane(0, 0.1));
@@ -572,14 +572,14 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     h.update(|r, cx| {
         r.viewer.drag_ab(&mut r.base, 0, false, 0.0, cx);
         r.viewer.drag_ab(&mut r.base, 0, true, 1.0, cx);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
     });
     h.update(|r, _| r.viewer.seek_pane_by(0, dur));
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), h.read(whole), "the end is not past a B at the end");
     h.update(|r, cx| r.viewer.toggle_ab(0, cx));
     // A loop on, then another item: none.
     h.update(|r, cx| r.viewer.toggle_ab(0, cx));
-    h.update(|r, cx| r.load_current(0, cx));
+    h.update(|r, cx| r.viewer.opener_of(&mut r.base, 0).load(cx));
     assert_eq!(h.read(|r| r.viewer.panes[0].play.ab), None);
 }
 
@@ -610,7 +610,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
             }
             r.viewer.drag_ab(&mut r.base, 0, false, a, cx);
             r.viewer.drag_ab(&mut r.base, 0, true, b, cx);
-            r.ab_dropped(0, cx);
+            r.viewer.ab_dropped(&mut r.base, 0, cx);
         });
     };
     open(&mut h, &clip);
@@ -690,7 +690,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     .unwrap();
     h.update(|r, cx| {
         r.viewer.drag_ab(&mut r.base, 0, true, 0.5, cx);
-        r.ab_dropped(0, cx);
+        r.viewer.ab_dropped(&mut r.base, 0, cx);
     });
     let (a, b) = h.read(|r| r.viewer.panes[0].play.ab).unwrap();
     h.wait_for(|r| {
@@ -1278,7 +1278,7 @@ fn regression_frame_before_the_last_was_drawn_shows_once_it_is(cx: &mut TestAppC
     // let go and the pane stayed on the old view for good.
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.load_current(0, cx);
+        r.viewer.opener_of(&mut r.base, 0).load(cx);
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
         assert!(r.on_video(generation, video_frame(4), cx));
@@ -1300,7 +1300,7 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
     // (30 1080p frames a second held that long came to about 1 GiB).
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.load_current(0, cx);
+        r.viewer.opener_of(&mut r.base, 0).load(cx);
         let generation = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
         assert!(r.on_video(generation, video_frame(4), cx));
@@ -1321,7 +1321,7 @@ fn regression_replaced_waiting_frame_is_freed_at_once(cx: &mut TestAppContext) {
 fn regression_waiting_frame_never_shows_over_another_item(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
-        r.load_current(0, cx);
+        r.viewer.opener_of(&mut r.base, 0).load(cx);
         let old = r.viewer.panes[0].generation;
         r.viewer.panes[0].screen.next_frame.was_drawn();
         assert!(r.on_video(old, video_frame(4), cx));

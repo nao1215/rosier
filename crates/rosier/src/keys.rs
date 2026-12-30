@@ -38,7 +38,9 @@ impl Rosier {
             && !self.shell.dialog_open()
             && self.viewer.panes.get(self.viewer.panes.focused()).is_some()
         {
-            self.step_by_hand(self.viewer.panes.focused(), if forward { 1 } else { -1 }, cx);
+            self.viewer
+                .stepper_of(&mut self.base, self.viewer.panes.focused())
+                .by_hand(if forward { 1 } else { -1 }, cx);
         }
     }
 
@@ -391,35 +393,31 @@ impl Rosier {
             Command::Info => self.viewer.details.toggle_info(&self.viewer.panes, &self.base.lib, cx),
             Command::Clipping => self.viewer.details.toggle_clipping(&mut self.viewer.panes, cx),
             Command::SyncView => self.viewer.toggle_sync_view(&mut self.base, cx),
-            Command::SyncSettings => self.toggle_sync_settings(cx),
+            Command::SyncSettings => self.viewer.toggle_sync_settings(&mut self.base, cx),
             // Up until X is let go.
             Command::Magnifier => self.loupe_at(window.mouse_position(), HeldBy::Key, cx),
-            Command::Sphere => self.viewer.cycle_sphere(&mut self.base, f, cx),
+            Command::Sphere => self.viewer.sight_of(&mut self.base, f).cycle_sphere(cx),
             Command::Library => self.go_browse(None, cx),
             Command::LeaveScenes => self.leave_scenes(f, cx),
             Command::NextPane => self.set_focus((f + 1) % self.viewer.panes.len()),
             // A book read right to left turns its pages the other way.
-            Command::Step { right } => self.step_by_hand(
-                f,
-                self.viewer.panes.pages(&self.base.lib, f).map_or(if right { 1 } else { -1 }, |p| p.screen_step(right)),
-                cx,
-            ),
+            Command::Step { right } => self.viewer.stepper_of(&mut self.base, f).sideways(right, cx),
             Command::Mirror => self.turn_picture(f, rosier_media::turn::MIRROR, cx),
             // A quarter clockwise, or three.
             Command::Turn { back } => self.turn_picture(f, if back { 3 } else { 1 }, cx),
             // Over a picture it starts the slideshow, then pauses and resumes it.
             Command::PlayPause => self.viewer.panes.focused_pane_mut().play_pause(),
-            Command::ActualSize => self.toggle_actual_size(f, cx),
+            Command::ActualSize => self.viewer.sight_of(&mut self.base, f).toggle_actual_size(cx),
             Command::Slideshow => self.viewer.panes.focused_pane_mut().play_mut().toggle_slideshow(),
-            Command::Order => self.cycle_play_order(f, cx),
+            Command::Order => self.viewer.stepper_of(&mut self.base, f).cycle_play_order(cx),
             Command::Hide => self.hide_shown(f, cx),
             Command::LockView => {
                 self.viewer.panes[f].view_mut().toggle_lock();
                 cx.notify();
             }
-            Command::ShiftPairs => self.shift_pages(f, cx),
-            Command::BookView => self.toggle_book(f, cx),
-            Command::Bookmark => self.toggle_bookmark(f, cx),
+            Command::ShiftPairs => self.viewer.reader_of(&mut self.base, f).shift_pages(cx),
+            Command::BookView => self.viewer.reader_of(&mut self.base, f).toggle(cx),
+            Command::Bookmark => self.viewer.reader_of(&mut self.base, f).toggle_bookmark(cx),
             Command::Mute => {
                 self.viewer.panes[f].play_mut().toggle_mute();
                 cx.notify();
@@ -432,9 +430,9 @@ impl Rosier {
                     self.toggle_favorite(i, cx);
                 }
             }
-            Command::Scroll { down } => self.scroll_by_key(f, down, cx),
-            Command::Page(by) => self.step_by_hand(f, by, cx),
-            Command::End(last) => self.end_by_hand(f, last, cx),
+            Command::Scroll { down } => self.viewer.scroll_by_key(&mut self.base, f, down, cx),
+            Command::Page(by) => self.viewer.stepper_of(&mut self.base, f).by_hand(by, cx),
+            Command::End(last) => self.viewer.stepper_of(&mut self.base, f).end_by_hand(last, cx),
             Command::Volume { up } => {
                 let p = self.viewer.panes.focused_pane_mut();
                 let volume = p.play.volume + if up { 5.0 } else { -5.0 };
@@ -443,7 +441,7 @@ impl Rosier {
             }
             Command::ColumnWidth { wider } => {
                 if self.viewer.panes.in_column(&self.base.lib, f) {
-                    self.zoom_strip(f, if wider { 1.15 } else { 1.0 / 1.15 }, cx);
+                    self.viewer.strip_of(&mut self.base, f).zoom(if wider { 1.15 } else { 1.0 / 1.15 }, cx);
                 }
             }
             Command::Interval(by) => self.viewer.panes.focused_pane_mut().play_mut().step_interval(by),
@@ -452,7 +450,7 @@ impl Rosier {
                 self.viewer.note_speed(f, cx);
             }
             Command::Frame { forward } => self.viewer.panes.focused_pane_mut().frame_step(forward),
-            Command::Chapter(by) => self.step_chapter(f, by, cx),
+            Command::Chapter(by) => self.viewer.step_chapter(&mut self.base, f, by, cx),
             Command::NextTrack { audio } => {
                 self.viewer.cycle_track(f, if audio { TrackKind::Audio } else { TrackKind::Sub }, cx);
             }

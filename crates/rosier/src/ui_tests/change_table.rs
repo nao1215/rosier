@@ -246,7 +246,7 @@ fn changes_under_a_spread_of_a_folder(cx: &mut TestAppContext) {
     check(cx, "spread", |h, dir| {
         play(h, 0, &dir.join("c.jpg"));
         let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
-        h.update(|r, cx| r.set_layout(0, Some(spread), cx));
+        h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx));
     });
 }
 
@@ -312,9 +312,9 @@ fn changes_under_a_shuffle(cx: &mut TestAppContext) {
         let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
         h.update(|r, cx| {
             r.viewer.set_rng(crate::queue::Rng::of(7));
-            r.set_layout(0, Some(spread), cx);
+            r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread), cx);
             while r.viewer.panes[0].order != crate::prefs::PlayOrder::Shuffle {
-                r.cycle_play_order(0, cx);
+                r.viewer.stepper_of(&mut r.base, 0).cycle_play_order(cx);
             }
         });
     });

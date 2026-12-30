@@ -193,7 +193,7 @@ impl crate::ingest::Ingest {
         }
         let (watch, changed, attributes) = watch::Watch::start(dirs, away);
         self.watch = Some(watch);
-        jobs::listen(cx, changed, |this: &mut crate::app::Rosier, (), cx| {
+        jobs::listen(cx, changed, |this: &mut Rosier, (), cx| {
             this.base.rescan(cx);
             true
         });

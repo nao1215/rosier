@@ -16,6 +16,7 @@ mod early;
 pub(crate) mod follow;
 mod frames;
 mod hide;
+mod jobs_on_a_pane;
 mod keys;
 mod little_window;
 mod load;

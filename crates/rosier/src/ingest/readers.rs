@@ -909,7 +909,7 @@ impl Rosier {
                 self.browser.reshow(&mut self.base);
             }
             // The search may leave out one that it let through before its prompt was known.
-            self.leave_out_unfit(&following, cx);
+            self.viewer.leave_out_unfit(&mut self.base, &following, cx);
             self.take_in_new(following, cx);
             self.base.lib.learned.listed_learned();
         }

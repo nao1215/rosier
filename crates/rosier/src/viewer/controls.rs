@@ -296,7 +296,7 @@ impl Controls {
         let press = (ix, dir, Instant::now());
         self.interval = Some(press);
         self.interval_repeated = false;
-        jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut crate::app::Rosier, cx| {
+        jobs::repeat(cx, std::time::Duration::from_millis(400), move |this: &mut Rosier, cx| {
             // Its button is gone with the viewer, and hears no button let go.
             this.viewer.controls.interval.take_if(|_| this.base.screen != crate::app::Screen::Split);
             if this.viewer.controls.interval != Some(press) {

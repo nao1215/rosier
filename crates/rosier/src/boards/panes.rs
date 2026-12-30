@@ -96,7 +96,7 @@ impl Rosier {
         }
         // Picture in picture shows them over the library too.
         if before.in_player || self.viewer.pip.is_open() {
-            self.load_waiting_panes(cx);
+            self.viewer.load_waiting_panes(&mut self.base, cx);
             self.viewer.resume_videos(self.shell.lock.is_locked());
         }
         // To the board as well, which the main window may cover. It has the keys again.

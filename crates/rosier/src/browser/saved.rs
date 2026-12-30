@@ -195,12 +195,7 @@ impl Rosier {
 }
 
 impl crate::browser::Browser {
-    pub(crate) fn finish_search_name(
-        &mut self,
-        base: &mut crate::app::Base,
-        keep: bool,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn finish_search_name(&mut self, base: &mut crate::app::Base, keep: bool, cx: &mut Context<Rosier>) {
         let Some((from, input)) = self.search.writing.take() else { return };
         base.window.give_keys_back();
         self.search.close();
@@ -229,12 +224,7 @@ impl crate::browser::Browser {
     }
 
     /// Deletes the kept search `name` once its × is clicked a second time.
-    pub(crate) fn delete_search(
-        &mut self,
-        base: &mut crate::app::Base,
-        name: &str,
-        cx: &mut Context<crate::app::Rosier>,
-    ) {
+    pub(crate) fn delete_search(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<Rosier>) {
         if self.search.sure.as_deref() == Some(name) {
             self.search.sure = None;
             if let Some(search) = base.lib.kept.searches().iter().find(|s| s.name == name).cloned() {

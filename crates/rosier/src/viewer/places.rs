@@ -167,9 +167,9 @@ impl Rosier {
                 let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
                 if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
                     self.viewer.panes[ix].screen_mut().forget_shown();
-                    self.load_current(ix, cx);
+                    self.viewer.opener_of(&mut self.base, ix).load(cx);
                 } else {
-                    self.pair_again(ix, pair, cx);
+                    self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx);
                 }
                 // Read as pages in a random order, it keeps that and the way back.
                 if let Some(order) = random {

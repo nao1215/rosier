@@ -98,9 +98,9 @@ impl crate::viewer::details::Details {
                 if this.viewer.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
                     // The motion is drawn over the whole picture, not over a part of it.
                     this.viewer.panes[ix].view_mut().reset();
-                    this.viewer.update_detail(&mut this.base, ix, cx);
-                    this.viewer.mirror_view(&mut this.base, ix, cx);
-                    this.viewer.start_motion(&mut this.base, ix, cx);
+                    this.viewer.sight_of(&mut this.base, ix).update_detail(cx);
+                    this.viewer.sight_of(&mut this.base, ix).mirror_view(cx);
+                    this.viewer.opener_of(&mut this.base, ix).start_motion(cx);
                 }
             }));
         Some(chip.into_any_element())
@@ -436,11 +436,7 @@ fn transport(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) 
     vec![
         bar_button(format!("prev-{ix}").into(), Icon::Prev, 16.0, left_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.step_by_hand(
-                    ix,
-                    this.viewer.panes.pages(&this.base.lib, ix).map_or(-1, |p| p.screen_step(false)),
-                    cx,
-                );
+                this.viewer.stepper_of(&mut this.base, ix).sideways(false, cx);
             }))
             .into_any_element(),
         bar_button(format!("play-{ix}").into(), if playing { Icon::Pause } else { Icon::Play }, 18.0, "help.play")
@@ -452,11 +448,7 @@ fn transport(viewer: &Viewer, base: &Base, ix: usize, cx: &mut Context<Rosier>) 
             .into_any_element(),
         bar_button(format!("next-{ix}").into(), Icon::Next, 16.0, right_tip)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.step_by_hand(
-                    ix,
-                    this.viewer.panes.pages(&this.base.lib, ix).map_or(1, |p| p.screen_step(true)),
-                    cx,
-                );
+                this.viewer.stepper_of(&mut this.base, ix).sideways(true, cx);
             }))
             .into_any_element(),
     ]
@@ -651,7 +643,7 @@ fn order_button(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> AnyElem
     };
     bar_toggle(format!("shuffle-{ix}").into(), order_icon, false, Some(order_tip))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.cycle_play_order(ix, cx);
+            this.viewer.stepper_of(&mut this.base, ix).cycle_play_order(cx);
         }))
         .into_any_element()
 }

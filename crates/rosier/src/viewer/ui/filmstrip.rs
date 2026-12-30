@@ -3,6 +3,7 @@
 use super::menus::page_menu_el;
 use crate::library::Library;
 use crate::viewer::Viewer;
+use crate::viewer::jobs_on_a_pane::Stepper;
 use rosier_media::book::Together;
 use std::sync::Arc;
 use std::time::Instant;
@@ -418,7 +419,7 @@ impl Viewer {
                 let Some(reel) = this.viewer.reel(&this.base.lib, ix) else { return };
                 let same = reel.book.as_ref().is_some_and(|(_, now)| Arc::ptr_eq(now, &pages));
                 if same && !reel.on_screen.contains(&reel.flip(k)) {
-                    this.go_to_strip_page(ix, k, cx);
+                    this.viewer.reader_of(&mut this.base, ix).go_to_place(k, cx);
                 }
             }))
             .on_mouse_down(
@@ -465,22 +466,12 @@ impl Viewer {
                 let Some(items) = this.viewer.panes.get(ix).map(|p| &p.items) else { return };
                 let at = if items.get(k) == Some(&i) { Some(k) } else { items.iter().position(|&n| n == i) };
                 let Some(k) = at else { return };
-                this.pick_in_strip(ix, k, cx);
+                this.viewer.stepper_of(&mut this.base, ix).pick_in_filmstrip(k, cx);
             }))
     }
 }
 
 impl Rosier {
-    /// Shows the `k`th file of pane `ix`'s list, which was clicked in its filmstrip.
-    pub(crate) fn pick_in_strip(&mut self, ix: usize, k: usize, cx: &mut Context<Self>) {
-        if self.viewer.panes[ix].pos != k {
-            // A jump by the user, like a key: shown at once, no fade.
-            self.viewer.panes[ix].jump_by_hand(k);
-            self.load_current(ix, cx);
-            self.note_opened(ix);
-        }
-    }
-
     /// The filmstrip of pane `ix`, just above the player bar in an area `w`
     /// wide starting at window x `origin_x`.
     ///
@@ -651,6 +642,18 @@ impl Viewer {
     pub(crate) fn let_go_of_strip(&mut self) {
         self.strip.x = None;
         self.strip.edge.0 = 0;
+    }
+}
+
+impl Stepper<'_> {
+    /// Shows the `k`th file of the pane's list, which was clicked in its filmstrip.
+    pub(crate) fn pick_in_filmstrip(&mut self, k: usize, cx: &mut Context<Rosier>) {
+        if self.viewer.panes[self.ix].pos != k {
+            // A jump by the user, like a key: shown at once, no fade.
+            self.pane().jump_by_hand(k);
+            self.viewer.opener_of(self.base, self.ix).load(cx);
+            self.viewer.note_opened(self.base, self.ix);
+        }
     }
 }
 

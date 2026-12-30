@@ -105,19 +105,6 @@ impl Recent {
 }
 
 impl Rosier {
-    /// Takes note that the user opened a file in pane `ix` or went on to it.
-    /// Its folder, or the book, is then the one opened last.
-    ///
-    /// Not in private mode, nor for a file only looked at or one still showing
-    /// that was opened in private mode.
-    pub(crate) fn note_opened(&mut self, ix: usize) {
-        let Some(p) = self.viewer.panes.get(ix).filter(|p| !self.base.saver.private() && !p.opened_private) else {
-            return;
-        };
-        let marked = p.current().and_then(|i| self.base.lib.opened(i, crate::app::now_ms()));
-        self.base.keep(marked);
-    }
-
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let marked = self.base.lib.forget_opened(path, crate::app::now_ms());
@@ -274,5 +261,20 @@ impl Rosier {
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
             self.set_focus(next);
         }
+    }
+}
+
+impl crate::viewer::Viewer {
+    /// Takes note that the user opened a file in pane `ix` or went on to it.
+    /// Its folder, or the book, is then the one opened last.
+    ///
+    /// Not in private mode, nor for a file only looked at or one still showing
+    /// that was opened in private mode.
+    pub(crate) fn note_opened(&mut self, base: &mut crate::app::Base, ix: usize) {
+        let Some(p) = self.panes.get(ix).filter(|p| !base.saver.private() && !p.opened_private) else {
+            return;
+        };
+        let marked = p.current().and_then(|i| base.lib.opened(i, crate::app::now_ms()));
+        base.keep(marked);
     }
 }

@@ -296,7 +296,7 @@ impl Rosier {
                         on,
                     )
                     .child(crate::ui::keycap("E"))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sync_settings(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.viewer.toggle_sync_settings(&mut this.base, cx))),
                 )
                 .into_any_element()
         });

@@ -11,25 +11,25 @@ mod plays;
 mod preview;
 
 impl crate::boards::Boards {
-    fn say_error(&mut self, base: &mut crate::app::Base, e: &anyhow::Error, cx: &mut Context<crate::app::Rosier>) {
+    fn say_error(&mut self, base: &mut crate::app::Base, e: &anyhow::Error, cx: &mut Context<Rosier>) {
         base.flash_note(i18n::tf("status.index_error", &[("error", format!("{e:#}"))]), cx);
     }
 
     /// Keeps the note that is written and where the board is looked at, before another board
     /// comes or this one goes.
-    fn flush(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    fn flush(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         self.keep_draft(base, cx);
         self.save_board_view(base);
     }
 
     /// The same as rosier ends, with what was read for the boards so far.
-    pub(crate) fn flush_at_quit(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn flush_at_quit(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         self.keep_what_came(base, cx);
         self.flush(base, cx);
     }
 
     /// Shows board `id`.
-    pub(crate) fn open_board(&mut self, base: &mut crate::app::Base, id: i64, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn open_board(&mut self, base: &mut crate::app::Base, id: i64, cx: &mut Context<Rosier>) {
         if self.desk.id == Some(id) || self.private() {
             return;
         }
@@ -48,7 +48,7 @@ impl crate::boards::Boards {
         }
     }
 
-    pub(crate) fn new_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn new_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
@@ -61,7 +61,7 @@ impl crate::boards::Boards {
 
     /// Deletes the board on screen, and shows the one before it. It can be brought
     /// back for a while. The padlock keeps it.
-    pub(crate) fn delete_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn delete_board(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         let Some(id) = self.desk.id.filter(|_| !self.desk.board.locked) else { return };
         self.keep_draft(base, cx);
         self.put_by();
@@ -88,7 +88,7 @@ impl crate::boards::Boards {
         self.board_changed(cx);
     }
 
-    pub(crate) fn bring_board_back(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn bring_board_back(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         if self.private() || self.shelf.unread.is_some() {
             return;
         }
@@ -111,7 +111,7 @@ impl crate::boards::Boards {
         &mut self,
         base: &mut crate::app::Base,
         change: impl FnOnce(&mut Boards) -> bool,
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) {
         if let Some(why) = self.shelf.unread {
             return self.say(base, why, cx);
@@ -130,7 +130,7 @@ impl crate::boards::Boards {
 
     /// Puts the note that is being written on the board. All that takes the board or its
     /// window away does it first, so that no text is lost.
-    pub(crate) fn keep_draft(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+    pub(crate) fn keep_draft(&mut self, base: &mut crate::app::Base, cx: &mut Context<Rosier>) {
         let Some(Draft { id, on, at: (x, y, w, h), color, text, tall }) = self.desk.draft.take() else { return };
         self.change(
             base,
@@ -150,7 +150,7 @@ impl crate::boards::Boards {
     /// A note in both windows.
     /// Says why something was not done, also on the board's own window, as the main one may be
     /// behind it or another app.
-    fn say(&mut self, base: &mut crate::app::Base, key: &'static str, cx: &mut Context<crate::app::Rosier>) {
+    fn say(&mut self, base: &mut crate::app::Base, key: &'static str, cx: &mut Context<Rosier>) {
         if let Some(window) = self.stand.window {
             cx.defer(move |app| _ = window.update(app, |board, _, cx| board.say(key, cx)));
         }

@@ -7,6 +7,7 @@ use gpui::RenderImage;
 
 use super::Pages;
 use crate::prefs::Settings;
+use crate::strip::Pos;
 use rosier_media::book::{Layout, Rows};
 use rosier_media::media::Entry;
 
@@ -40,7 +41,7 @@ pub(crate) fn strip_max(w: f32, cw: f32) -> f32 {
 #[derive(Clone, Copy)]
 pub(crate) struct ColumnView<'a>(pub(super) Pages<'a>);
 
-impl ColumnView<'_> {
+impl<'a> ColumnView<'a> {
     /// The top page of the column and how many pages it has, when the pane scrolls its
     /// book vertically.
     pub(crate) fn at(self) -> Option<(usize, usize)> {
@@ -72,12 +73,6 @@ impl ColumnView<'_> {
         }
     }
 
-    /// The last of the column's rows `among` that is no picture but a video or a book of
-    /// the folder, which opens in place of the column once it is at the top.
-    pub(crate) fn last_that_opens(self, rows: &Rows, among: std::ops::Range<usize>) -> Option<usize> {
-        among.rev().find(|&r| self.0.pane.reading.book.is_none() && !self.0.is_picture(rows.start(r)))
-    }
-
     /// The height of page `k` when it is `pw` wide, as decoded, or a common page's until
     /// it is.
     pub(crate) fn height(self, k: usize, pw: f32) -> f32 {
@@ -97,7 +92,7 @@ impl ColumnView<'_> {
     }
 
     /// The height of the row starting at page `start`, which is that of its tallest page.
-    pub(crate) fn row_height(self, start: usize, pw: f32) -> f32 {
+    fn row_height(self, start: usize, pw: f32) -> f32 {
         let (layout, n) = (self.0.pane.reading.layout.unwrap_or_default(), self.at().map_or(0, |s| s.1));
         layout
             .row_pages_in(start, n, &self.0.alone())
@@ -106,9 +101,8 @@ impl ColumnView<'_> {
             .fold(0.0, f32::max)
     }
 
-    /// The rows of the column (their first pages), the row the top page is in, the
-    /// column's width and a page's width in it.
-    pub(crate) fn rows(self) -> Option<(Rows, usize, f32, f32)> {
+    /// The rows of the column as they lie now.
+    pub(crate) fn laid_out(self) -> Option<LaidOut<'a>> {
         let (top, n) = self.at()?;
         let p = self.0.pane;
         let layout = p.reading.layout?;
@@ -117,7 +111,7 @@ impl ColumnView<'_> {
         let row = rows.holding(top);
         let (cw, pw) = strip_base(layout, w, h);
         let s = self.scale().clamp(crate::strip::MIN_SCALE, strip_max(w, cw));
-        Some((rows, row, cw * s, pw * s))
+        Some(LaidOut { column: self, rows, row, width: cw * s, page_w: pw * s })
     }
 
     /// The column's width, and the pages shown in it, with where each sits, how big, and
@@ -134,16 +128,13 @@ impl ColumnView<'_> {
 
     /// Where the pages of the column are now, with their numbers, and the column's width.
     pub(crate) fn pages(self) -> Option<(f32, Vec<PlacedPage>)> {
-        let (rows, row, cw, pw) = self.rows()?;
+        let laid = self.laid_out()?;
         let (_, n) = self.at()?;
-        let p = self.0.pane;
-        let layout = p.reading.layout?;
-        let (_, _, w, h) = p.view.rect;
-        let pos = crate::strip::Pos { top: row, offset: p.reading.column.scroll };
-        let shown = crate::strip::visible(pos, rows.count(), h, |r| self.row_height(rows.start(r), pw));
+        let layout = self.0.pane.reading.layout?;
+        let (w, pw) = (self.0.pane.view.rect.2, laid.page_w);
         let mut pages = Vec::new();
-        for (r, y, _) in shown {
-            let in_row = layout.row_pages_in(rows.start(r), n, &self.0.alone());
+        for (r, y, _) in laid.on_screen() {
+            let in_row = layout.row_pages_in(laid.rows.start(r), n, &self.0.alone());
             // A row of one (the cover, a last odd page) sits in the middle.
             let row_w: f32 = in_row.iter().map(|&k| self.width(k, pw)).sum();
             let mut x = (w - row_w) / 2.0;
@@ -153,32 +144,25 @@ impl ColumnView<'_> {
                 x += kw;
             }
         }
-        Some((cw, pages))
+        Some((laid.width, pages))
     }
 
     /// Whether the column is scrolled to its end. It can then go no further down, though
     /// its last row may sit below a row at the top.
     pub(crate) fn at_end(self) -> bool {
-        let Some((rows, row, _, pw)) = self.rows() else { return false };
-        let p = self.0.pane;
-        let pos = crate::strip::Pos { top: row, offset: p.reading.column.scroll };
-        let (after, stopped) =
-            crate::strip::scroll(pos, 1.0, rows.count(), p.view.rect.3, |r| self.row_height(rows.start(r), pw));
-        stopped && after.top == pos.top && after.offset <= pos.offset
+        let Some(laid) = self.laid_out() else { return false };
+        let (after, stopped) = laid.scroll(1.0);
+        stopped && after.top == laid.row && after.offset <= laid.pos().offset
     }
 
     /// The pages the column needs decoded, the nearest first, each with the width it is
     /// drawn at (a wide page in a column of spreads takes two places).
     pub(crate) fn wanted(self, settings: &Settings) -> Option<Vec<(Entry, f32)>> {
-        let (rows, row, _, pw) = self.rows()?;
+        let laid = self.laid_out()?;
+        let (rows, row, pw) = (&laid.rows, laid.row, laid.page_w);
         let (_, n) = self.at()?;
-        let p = self.0.pane;
-        let layout = p.reading.layout.unwrap_or_default();
-        let h = p.view.rect.3;
-        let pos = crate::strip::Pos { top: row, offset: p.reading.column.scroll };
-        let last = crate::strip::visible(pos, rows.count(), h, |r| self.row_height(rows.start(r), pw))
-            .last()
-            .map_or(row, |v| v.0);
+        let layout = self.0.pane.reading.layout.unwrap_or_default();
+        let last = laid.on_screen().last().map_or(row, |v| v.0);
         // One ahead while memory comes before speed, as a row would come up
         // empty without it.
         let (behind, ahead) = if settings.save_memory { (0, 1) } else { (crate::strip::BEHIND, crate::strip::AHEAD) };
@@ -193,5 +177,72 @@ impl ColumnView<'_> {
             .chain((row + 1..=hi).chain(lo..row).flat_map(|r| layout.row_pages_in(rows.start(r), n, &alone)))
             .filter_map(|k| Some((self.entry(k)?, self.width(k, pw))));
         Some(pages.collect())
+    }
+}
+
+/// The rows of a column as they lie in the pane.
+pub(crate) struct LaidOut<'a> {
+    column: ColumnView<'a>,
+    pub(crate) rows: Rows,
+    /// The one the top page is in.
+    pub(crate) row: usize,
+    /// How wide the column is.
+    pub(crate) width: f32,
+    /// How wide a page is in it.
+    pub(crate) page_w: f32,
+}
+
+/// Where the column goes, as its top page and how far that is above the top of the pane.
+impl LaidOut<'_> {
+    fn height(&self, row: usize) -> f32 {
+        self.column.row_height(self.rows.start(row), self.page_w)
+    }
+
+    fn pane_h(&self) -> f32 {
+        self.column.0.pane.view.rect.3
+    }
+
+    fn pos(&self) -> Pos {
+        Pos { top: self.row, offset: self.column.0.pane.reading.column.scroll }
+    }
+
+    fn scroll(&self, dy: f32) -> (Pos, bool) {
+        crate::strip::scroll(self.pos(), dy, self.rows.count(), self.pane_h(), |r| self.height(r))
+    }
+
+    /// The rows on screen, each with its top and height.
+    fn on_screen(&self) -> Vec<(usize, f32, f32)> {
+        crate::strip::visible(self.pos(), self.rows.count(), self.pane_h(), |r| self.height(r))
+    }
+
+    /// `pos`, but below the last video or book of a folder from there to the row `until`. One of
+    /// those at the top would open in place of the column.
+    fn below_what_opens(&self, pos: Pos, until: usize) -> (usize, f32) {
+        let pages = self.column.0;
+        let opens = |&r: &usize| pages.pane.reading.book.is_none() && !pages.is_picture(self.rows.start(r));
+        match (pos.top..until).rev().find(opens) {
+            Some(r) => (self.rows.start(r + 1), 0.0),
+            None => (self.rows.start(pos.top), pos.offset),
+        }
+    }
+
+    /// Where it is after `dy` more pixels down, and whether it stopped at the top or the end. Its
+    /// end may have the item before a short last picture at the top.
+    pub(crate) fn scrolled(&self, dy: f32) -> ((usize, f32), bool) {
+        let (pos, stopped) = self.scroll(dy);
+        (self.below_what_opens(pos, if dy >= 0.0 { self.row } else { 0 }), stopped)
+    }
+
+    /// Where its end is.
+    pub(crate) fn end(&self) -> (usize, f32) {
+        let end = crate::strip::end(self.rows.count(), self.pane_h(), |r| self.height(r));
+        self.below_what_opens(end, self.rows.count().saturating_sub(1))
+    }
+
+    /// Where it is with pages `page_w` wide, for the page in the middle of the pane to stay there.
+    pub(crate) fn resized(&self, page_w: f32) -> (usize, f32) {
+        let after = |r| self.column.row_height(self.rows.start(r), page_w);
+        let pos = crate::strip::rescale(self.pos(), self.rows.count(), self.pane_h(), |r| self.height(r), after);
+        self.below_what_opens(pos, self.row)
     }
 }

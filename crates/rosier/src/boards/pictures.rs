@@ -323,7 +323,7 @@ impl crate::boards::Boards {
         base: &mut crate::app::Base,
         (id, turn): (u64, u64),
         path: &Path,
-        cx: &mut Context<crate::app::Rosier>,
+        cx: &mut Context<Rosier>,
     ) {
         let Some(was) = self.desk.board.item(id).and_then(|i| i.source.clone()) else { return };
         let source = Source { path: media::canonical_or_original(path), page: was.page };

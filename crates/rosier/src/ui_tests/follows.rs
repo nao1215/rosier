@@ -15,7 +15,7 @@ fn comic_of(h: &mut Harness, widths: &[u32], layout: Layout, halves: bool) {
     let i = h.wait_for(|r| r.base.lib.find(&path)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
-    h.update(|r, cx| r.set_layout(0, Some(layout), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(layout), cx));
     assert!(h.wait_frame(0));
 }
 
@@ -42,11 +42,11 @@ fn end_shows_the_last_page_after_a_look_at_a_skipped_one(cx: &mut TestAppContext
     let mut h = Harness::open(cx, true);
     comic_of(&mut h, &[60; 7], spread(), false);
     h.update(|r, cx| {
-        r.toggle_skip(0, 2, cx);
-        r.go_to_strip_page(0, 2, cx);
+        r.viewer.reader_of(&mut r.base, 0).toggle_skip(2, cx);
+        r.viewer.reader_of(&mut r.base, 0).go_to_place(2, cx);
     });
     assert_eq!(h.read(pages_shown), [2.0]);
-    h.update(|r, cx| r.go_to_end(0, true, cx));
+    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).go_to_end(true, cx));
     assert!(h.read(pages_shown).contains(&6.0), "{:?}", h.read(pages_shown));
 }
 
@@ -55,9 +55,9 @@ fn end_shows_the_last_page_after_a_look_at_a_skipped_one(cx: &mut TestAppContext
 fn the_half_that_is_read_stays_in_another_view(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     comic_of(&mut h, &[60, 60, 120, 60], Layout { spread: false, ..spread() }, true);
-    h.update(|r, cx| r.go_to_page(0, 3, cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
     assert_eq!(h.read(pages_shown), [2.5]);
-    h.update(|r, cx| r.set_layout(0, Some(spread()), cx));
+    h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(Some(spread()), cx));
     assert!(h.read(pages_shown).contains(&2.5), "{:?}", h.read(pages_shown));
 }
 
@@ -72,7 +72,9 @@ fn a_row_of_a_column_is_all_that_goes_on_the_board(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.find(&long.join("7.jpg"))).is_some());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Folder(long.clone()), cx));
     open_named(&mut h, "2.jpg");
-    h.update(|r, cx| r.set_layout(0, Some(Layout { vertical: true, cover: false, ..spread() }), cx));
+    h.update(|r, cx| {
+        r.viewer.reader_of(&mut r.base, 0).set_layout(Some(Layout { vertical: true, cover: false, ..spread() }), cx);
+    });
     assert!(h.wait_for(|r| (!r.viewer.panes[0].reading.column.pages.is_empty()).then_some(())).is_some());
     h.read(|r| {
         let p = &r.viewer.panes[0];
@@ -99,7 +101,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
     h.update(|r, cx| r.go_browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&trip.join("img_1.jpg"))).unwrap();
     h.update(|r, cx| r.open(i, cx));
-    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
+    h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).advance(Step::by_hand(1), cx));
     let now = h.read(|r| r.viewer.panes[0].current());
     assert_eq!(h.name(now), "img_3.jpg");
 }

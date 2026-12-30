@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Instant;
 
-impl Viewer {
+impl crate::viewer::Viewer {
     pub(crate) fn early_page(&self) -> Option<&crate::viewer::EarlyPage> {
         self.early_page.as_ref()
     }
