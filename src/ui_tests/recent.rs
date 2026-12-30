@@ -1,6 +1,7 @@
 //! The row of folders and books opened last in an empty pane.
 
 use super::*;
+use crate::entries::nr;
 
 /// Opens ten folders f0 to f9 of three pictures each and a comic in turn from
 /// the library (the comic last), then two panes, the second empty.
@@ -16,8 +17,8 @@ fn opened_all(cx: &mut TestAppContext, tag: &str) -> Harness {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     let first = h.read(|r| {
         let named =
-            |i: &usize| r.lib.path(*i).unwrap().ends_with("p0.png") || r.lib.path(*i).unwrap().ends_with("vol.cbz");
-        (0..r.lib.entries.len()).filter(named).collect::<Vec<_>>()
+            |i: &EntryIx| r.lib.path(*i).unwrap().ends_with("p0.png") || r.lib.path(*i).unwrap().ends_with("vol.cbz");
+        r.lib.entries.numbers().filter(named).collect::<Vec<_>>()
     });
     assert_eq!(first.len(), 11);
     for i in first {
@@ -83,7 +84,7 @@ fn the_row_is_clear_when_the_library_is_blurred(cx: &mut TestAppContext) {
     let bars = image::RgbImage::from_fn(256, 256, |x, _| image::Rgb([if x / 8 % 2 == 0 { 0 } else { 255 }; 3]));
     bars.save(src.join("bars/bars.png")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    h.update(|r, cx| r.open(0, cx));
+    h.update(|r, cx| r.open(nr(0), cx));
     assert!(h.wait_frame(0));
     h.keys("2");
     let fan = |r: &Rosier| r.recent.as_ref()?.fans.values().next().map(|f| f.image.clone());
@@ -105,7 +106,7 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
     let mut h = opened_all(cx, "recent-sweep");
     h.update(|r, _| r.settings.blur_thumbs = true);
     let files = h.read(|r| {
-        let at = |end: &str| r.lib.entries.iter().position(|e| e.path.ends_with(end)).unwrap();
+        let at = |end: &str| r.lib.entries.named(end).unwrap();
         [at("f3/p1.png"), at("vol.cbz")]
     });
     let (mut strips, mut rows) = (0, 0);
@@ -255,7 +256,7 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.keys("1 escape");
     let last_of = |h: &mut Harness, folder: &str| {
         let end = Path::new(folder).join("p2.png");
-        h.read(|r| (0..r.lib.entries.len()).find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
+        h.read(|r| r.lib.entries.numbers().find(|&i| r.lib.path(i).unwrap().ends_with(&end)).unwrap())
     };
     let i = last_of(&mut h, "f3");
     h.update(|r, cx| r.open(i, cx));

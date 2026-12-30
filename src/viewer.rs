@@ -32,6 +32,7 @@ use around::sphere_size;
 use gpui::{Context, RenderImage};
 
 use crate::app::{FADE, PaneMenu, Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::i18n;
 use crate::media::{Entry, Kind};
 use crate::open_book::OpenBook;
@@ -250,7 +251,7 @@ impl Rosier {
     ///
     /// The pane may have moved (1 pane kept from a split), and a rescan may
     /// have moved the file, or found it renamed.
-    fn still_showing(&self, generation: u64, file: &Entry) -> Option<(usize, usize)> {
+    fn still_showing(&self, generation: u64, file: &Entry) -> Option<(usize, EntryIx)> {
         let ix = self.pane_of(generation)?;
         let entry = self.panes[ix]
             .current()
@@ -260,7 +261,7 @@ impl Rosier {
 
     /// Lists the pages of the book `entry`, the `entry_ix`th file, and shows
     /// it in pane `ix`.
-    fn read_book(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
+    fn read_book(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
         let generation = self.panes[ix].generation;
         let path = entry.path.clone();
         let upto = self.sizes_to_open(ix, entry_ix);
@@ -332,7 +333,7 @@ impl Rosier {
 
     /// Shows the picture `entry`, the `entry_ix`th file, in pane `ix`. One
     /// decoded ahead shows at once, another once it is decoded.
-    fn read_picture(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
+    fn read_picture(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
         let pane = &mut self.panes[ix];
         let generation = pane.generation;
         let long = view_long(pane);
@@ -348,10 +349,8 @@ impl Rosier {
             let gate = self.gate_once("picture");
             cx.spawn(async move |this, cx| {
                 let res = match early {
-                    Some(rx) => {
-                        rx.recv().await.unwrap_or_else(|e| Err(e.into())).map(|r| Ready { entry: entry_ix, ..r })
-                    }
-                    None => cx.background_executor().spawn(async move { decode_ready(&entry, entry_ix, long) }).await,
+                    Some(rx) => rx.recv().await.unwrap_or_else(|e| Err(e.into())),
+                    None => cx.background_executor().spawn(async move { decode_ready(&entry, long) }).await,
                 };
                 gate.pass().await;
                 // Off this thread too, as a share that is gone answers after half a minute.
@@ -375,7 +374,7 @@ impl Rosier {
                     }
                     match res {
                         Ok(mut r) => {
-                            r.entry = entry;
+                            r.entry = Some(entry);
                             // The early picture can be smaller than a
                             // large screen needs: shown now, sharpened.
                             let short = r.long < long;
@@ -401,7 +400,7 @@ impl Rosier {
 
     /// Starts decoding the picture at `i`, which the mouse button went down on in
     /// the library. Most of a click is over by the time the button is let go.
-    pub(crate) fn press_picture(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn press_picture(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let ix = self.picking_for.unwrap_or(self.focused).min(self.panes.len() - 1);
         let (Some(entry), Some(pane)) = (self.lib.entries.get(i), self.panes.get(ix)) else { return };
         // The one given on the command line waits for the library to be read.
@@ -417,13 +416,13 @@ impl Rosier {
         self.early = Some(Early { entry: entry.clone(), what: EarlyFile::Picture(rx), pressed: Some(Instant::now()) });
         cx.background_executor()
             .spawn(async move {
-                let _ = tx.send(decode_ready(&read, 0, long)).await;
+                let _ = tx.send(decode_ready(&read, long)).await;
             })
             .detach();
     }
 
     /// Plays the video `entry`, the `entry_ix`th file, in pane `ix`.
-    fn start_video(&mut self, ix: usize, entry_ix: usize, entry: Entry, cx: &mut Context<Self>) {
+    fn start_video(&mut self, ix: usize, entry_ix: EntryIx, entry: Entry, cx: &mut Context<Self>) {
         // A pane behind the library (its file went in a rescan) gets its
         // next video paused, as going to the library paused the one before;
         // going back to the player resumes it.
@@ -507,7 +506,7 @@ impl Rosier {
         }
         let lib = &self.lib;
         let pane = &mut self.panes[ix];
-        let keep = |k: usize| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
+        let keep = |k: EntryIx| lib.path(k).is_some_and(|p| p != path && !(folder_gone && p.parent() == path.parent()));
         let kept_before = pane.queue.retain(keep);
         // The library catches up in the background.
         self.rescan(cx);
@@ -530,15 +529,15 @@ impl Rosier {
         #[cfg(feature = "devtools")]
         crate::optrace::decoded(self, ix, &r);
         // For packaging/macos/check-open.sh.
-        if let Some(path) = self.lib.path(r.entry) {
+        if let Some(path) = r.entry.and_then(|i| self.lib.path(i)) {
             log::info!("shows {}", self.name_in_log(path));
         }
         let pane = &mut self.panes[ix];
         // A picture new on screen that says it is a 360° one (a sharper
         // decode of the same picture keeps the mode the user chose).
         let detect =
-            pane.shown != Some(r.entry) && pane.around.mode.is_none() && pane.book.is_none() && pane.layout.is_none();
-        pane.shown = Some(r.entry);
+            pane.shown != r.entry && pane.around.mode.is_none() && pane.book.is_none() && pane.layout.is_none();
+        pane.shown = r.entry;
         pane.around.told = r.sphere.or(pane.around.told);
         pane.decoded_long = r.long;
         pane.frame_long = r.long;

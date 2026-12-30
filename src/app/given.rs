@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::library::{Library, Scope};
 use crate::session::{self, Session};
 use crate::{db, i18n};
@@ -63,8 +64,8 @@ impl Opening {
 
     /// Which entries of `lib` they are, once they can open. Several wait for each
     /// other until they are read.
-    pub(super) fn found(&self, lib: &Library) -> Option<Vec<usize>> {
-        let found: Vec<usize> = self.files.iter().filter_map(|f| lib.find(f)).collect();
+    pub(super) fn found(&self, lib: &Library) -> Option<Vec<EntryIx>> {
+        let found: Vec<EntryIx> = self.files.iter().filter_map(|f| lib.find(f)).collect();
         (!found.is_empty() && (self.read || found.len() == self.files.len())).then_some(found)
     }
 }
@@ -268,11 +269,11 @@ impl Rosier {
             let ix = pane.unwrap_or(self.focused);
             // One only looked at is read again when it was written over since.
             let now: HashMap<&std::path::Path, _> = now.iter().map(|e| (e.path.as_path(), e)).collect();
-            let as_it_was = |i: &usize| {
+            let as_it_was = |i: &EntryIx| {
                 let e = &self.lib.entries[*i];
                 crate::library::kept(e.id) || now.get(e.path.as_path()).is_some_and(|now| now.same_version(e))
             };
-            let found: Vec<usize> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();
+            let found: Vec<EntryIx> = files.iter().filter_map(|f| self.lib.find(f)).filter(as_it_was).collect();
             if found.len() == files.len() {
                 self.play_files(ix, found, several, cx);
             } else {

@@ -1,6 +1,7 @@
 //! Small pictures enlarged sharply, in place of what the GPU makes of them.
 
 use super::*;
+use crate::entries::nr;
 
 /// The size of the sharp picture drawn in pane 0, if there is one.
 fn drawn(r: &Rosier) -> Option<(i32, i32)> {
@@ -179,7 +180,7 @@ fn sharp_pictures_stay_within_their_memory(cx: &mut TestAppContext) {
     h.keys("2");
     h.update(|r, cx| {
         for ix in 0..2 {
-            r.play_in_pane(ix, ix, cx);
+            r.play_in_pane(ix, nr(ix), cx);
             // As on a screen of 8K.
             r.set_fit(ix, crate::pane::Fit::Cover, cx);
         }
@@ -241,7 +242,7 @@ fn a_very_small_picture_is_made_sharp_ahead(cx: &mut TestAppContext) {
     h.update(|r, cx| r.toggle_sharp(false, cx));
     let ahead = |r: &Rosier| {
         let p = &r.panes[0];
-        p.ready.iter().any(|r| r.entry == 1 && p.crisps.iter().any(|c| c.of == r.image.id)).then_some(())
+        p.ready.iter().any(|r| r.entry == Some(nr(1)) && p.crisps.iter().any(|c| c.of == r.image.id)).then_some(())
     };
     assert!(h.wait_for(ahead).is_some());
 }

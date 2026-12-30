@@ -4,16 +4,16 @@ use crate::glass;
 use crate::pane::Ready;
 use crate::render_images::{render_shown, to_render_image};
 
-/// Decodes entry `i` for the viewer, with its glass strip. An animation comes
+/// Decodes `e` for the viewer, with its glass strip. An animation comes
 /// as its first frame (`partial`), and `show_ready` decodes the rest.
-pub(super) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
+pub(super) fn decode_ready(e: &crate::media::Entry, long: u32) -> anyhow::Result<Ready> {
     let d = crate::picture::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
     // Only 2:1 pictures are read for it.
     let sphere = (full.0 == full.1 * 2).then(|| crate::sphere::detect(&e.path, false)).flatten();
     let image = render_shown(d, long).ok_or_else(|| anyhow::anyhow!("cannot draw the picture"))?;
-    Ok(Ready { entry: i, long, image, strip, full, partial, complete: true, first_missing: false, sphere })
+    Ok(Ready { entry: None, long, image, strip, full, partial, complete: true, first_missing: false, sphere })
 }
 
 /// Decodes the pages of a book view and puts them side by side, each
@@ -81,7 +81,7 @@ fn join_decoded_pages(
     let strip = glass::strip(&image);
     let image = to_render_image(crate::resize::roomy(image, full, long))
         .ok_or_else(|| anyhow::anyhow!("cannot draw the pages"))?;
-    Ok(Ready { entry: usize::MAX, long, image, strip, full, partial: false, complete, first_missing, sphere: None })
+    Ok(Ready { entry: None, long, image, strip, full, partial: false, complete, first_missing, sphere: None })
 }
 
 /// The pages in `results` side by side, how large they are at full size, and
@@ -196,7 +196,7 @@ mod tests {
                 assert_eq!(ready.full, (3, 4));
                 assert_eq!(i32::from(ready.image.size(0).width), 3);
                 assert_eq!(ready.long, 256);
-                assert_eq!(ready.entry, usize::MAX);
+                assert!(ready.entry.is_none());
                 assert!(!ready.partial);
                 assert_eq!(ready.complete, !fail);
             }

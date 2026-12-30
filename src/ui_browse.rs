@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, Div, Window, div, img, list, prelude::*, px};
 
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::entries::EntryIx;
 use crate::i18n::{t, tf};
 use crate::library::Scope;
 use crate::ui::{DrawnAs, button, icon, segment, segmented};
@@ -274,7 +275,7 @@ impl Rosier {
             }
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
-            let off = |i: Option<usize>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
+            let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.thumbs.visible.contains(&i));
             if off(this.pointed.tile) || off(this.pointed.play.as_ref().map(|tp| tp.entry)) {
                 this.hover_tile(None, (0, 0), cx);
             }

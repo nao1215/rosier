@@ -1,6 +1,7 @@
 //! Private mode, which leaves nothing behind.
 
 use super::*;
+use crate::entries::nr;
 
 /// A picture opened in private mode and written over after the mode ended is
 /// still the one opened in private when it is shown again, and stays out of the
@@ -419,7 +420,7 @@ fn a_private_folder_leaves_no_thumbnails_after_the_mode(cx: &mut TestAppContext)
     // One of the library's own is kept on disk.
     h.update(|r, cx| r.set_scope(Scope::All, cx));
     let own = h.wait_for(|r| {
-        let i = (0..r.lib.entries.len()).find(|&i| r.lib.path(i).unwrap().ends_with("img_1.jpg"))?;
+        let i = r.lib.entries.numbers().find(|&i| r.lib.path(i).unwrap().ends_with("img_1.jpg"))?;
         r.thumbs.get(i).is_some().then(|| r.lib.entries[i].clone())
     });
     let side = h.read(|r| r.thumbs.side());
@@ -873,7 +874,7 @@ fn a_folder_hidden_in_private_mode_is_not_named_elsewhere(cx: &mut TestAppContex
 #[gpui::test]
 fn the_log_names_nothing_private(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let public = h.read(|r| r.lib.path(0).unwrap().to_path_buf());
+    let public = h.read(|r| r.lib.path(nr(0)).unwrap().to_path_buf());
     let name = |h: &mut Harness, path: &Path| h.read(|r| r.name_in_log(path));
     assert_eq!(name(&mut h, &public), public.display().to_string());
     let secret = h._dir.0.join("Secret");

@@ -308,7 +308,7 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     std::fs::copy(fixtures.join("clip.webm"), src.join("clip.webm")).unwrap();
     comic(&src.join("a.cbz"), (0..2u8).map(|k| png(60, 90, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)));
+    let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name));
     let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
     let hovered = |h: &mut Harness, i| {
         h.update(|r, cx| {

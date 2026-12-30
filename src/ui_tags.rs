@@ -1,6 +1,7 @@
 //! What is done to the tiles chosen, in the bar under the library, with the list of tags
 //! that opens there and in the viewer, and the tags in the sidebar.
 
+use crate::entries::EntryIx;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, Stateful, div, prelude::*, px};
 
 use crate::app::Rosier;
@@ -29,7 +30,7 @@ impl Rosier {
         let (names, stars) = (w >= WITH_NAMES, w >= WITH_STARS);
         let n = chosen.len();
         let count = if names { tn("chosen.count", n, &[("n", thousands(n))]) } else { thousands(n) };
-        let all = |is: &dyn Fn(usize) -> bool| chosen.iter().all(|&i| is(i));
+        let all = |is: &dyn Fn(EntryIx) -> bool| chosen.iter().all(|&i| is(i));
         let (loved, hidden) = (all(&|i| self.lib.is_favorite(i)), all(&|i| self.lib.is_hidden(i)));
         let line = || div().flex_none().w(px(1.0)).h(px(18.0)).bg(theme::glass_edge());
         let action = |id: &'static str, ic: Icon, name: &'static str, on: bool| {
@@ -121,7 +122,7 @@ impl Rosier {
 
     /// Five stars, lit as those chosen have them in common. A click gives all of them so many,
     /// or takes them away.
-    fn chosen_stars(&self, chosen: &[usize], cx: &mut Context<Self>) -> Div {
+    fn chosen_stars(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> Div {
         let first = chosen.first().map_or(0, |&i| self.lib.rating(i));
         let same = if chosen.iter().all(|&i| self.lib.rating(i) == first) { first } else { 0 };
         let lit = self.tagging.star_over.unwrap_or(same);
@@ -153,7 +154,7 @@ impl Rosier {
 
     /// The tags to put on the files `chosen`, each with a box that is checked when all have it
     /// and has a line when some do.
-    pub(crate) fn tag_list(&self, chosen: &[usize], cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn tag_list(&self, chosen: &[EntryIx], cx: &mut Context<Self>) -> AnyElement {
         let names = self.lib.tags.names();
         let last = names.len();
         let keyed = |k: usize| self.tagging.cursor == Some(k);

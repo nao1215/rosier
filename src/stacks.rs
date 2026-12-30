@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 
+use crate::entries::EntryIx;
 use crate::library::Library;
 use crate::media::Kind;
 use crate::prefs::Settings;
@@ -23,42 +24,42 @@ const BURST_GAP: i64 = 1;
 #[derive(Default)]
 pub struct Stacks {
     /// The JPEGs whose RAW file is left out.
-    with_raw: HashSet<usize>,
+    with_raw: HashSet<EntryIx>,
     /// The photos of each burst in the list's order, by the first, whose tile
     /// it is.
-    bursts: HashMap<usize, Vec<usize>>,
+    bursts: HashMap<EntryIx, Vec<EntryIx>>,
     /// The file whose tile stands for one left out.
-    under: HashMap<usize, usize>,
+    under: HashMap<EntryIx, EntryIx>,
 }
 
 impl Stacks {
     /// Whether the tile of `i` is also for its RAW file.
-    pub fn has_raw(&self, i: usize) -> bool {
+    pub fn has_raw(&self, i: EntryIx) -> bool {
         self.with_raw.contains(&i)
     }
 
     /// The photos of the burst the tile of `i` stands for.
-    pub fn burst(&self, i: usize) -> Option<&[usize]> {
+    pub fn burst(&self, i: EntryIx) -> Option<&[EntryIx]> {
         self.bursts.get(&i).map(Vec::as_slice)
     }
 
     /// The file whose tile stands for `i`, which is its own unless it was left
     /// out. The RAW file of a photo in a burst is under the burst's.
-    pub fn tile_of(&self, i: usize) -> usize {
-        let up = |i: usize| self.under.get(&i).copied().unwrap_or(i);
+    pub fn tile_of(&self, i: EntryIx) -> EntryIx {
+        let up = |i: EntryIx| self.under.get(&i).copied().unwrap_or(i);
         up(up(i))
     }
 
     /// What the viewer goes through for the tiles in `shown`, which is every
     /// photo of a burst in the place of its tile.
-    pub fn opened(&self, shown: &[usize]) -> Vec<usize> {
+    pub fn opened(&self, shown: &[EntryIx]) -> Vec<EntryIx> {
         shown.iter().flat_map(|i| self.burst(*i).unwrap_or(std::slice::from_ref(i))).copied().collect()
     }
 }
 
 /// Leaves out of `shown` the files that another one's tile stands for, as far
 /// as `settings` want that.
-pub fn fold(lib: &Library, shown: &mut Vec<usize>, settings: &Settings) -> Stacks {
+pub fn fold(lib: &Library, shown: &mut Vec<EntryIx>, settings: &Settings) -> Stacks {
     let mut stacks = Stacks::default();
     if settings.raw_with_jpeg {
         fold_pairs(lib, shown, &mut stacks);
@@ -69,13 +70,14 @@ pub fn fold(lib: &Library, shown: &mut Vec<usize>, settings: &Settings) -> Stack
     stacks
 }
 
-fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
-    let pairs: Vec<(usize, usize)> = shown.par_iter().filter_map(|&raw| Some((raw, lib.jpeg_beside(raw)?))).collect();
+fn fold_pairs(lib: &Library, shown: &mut Vec<EntryIx>, stacks: &mut Stacks) {
+    let pairs: Vec<(EntryIx, EntryIx)> =
+        shown.par_iter().filter_map(|&raw| Some((raw, lib.jpeg_beside(raw)?))).collect();
     if pairs.is_empty() {
         return;
     }
     // One left out by a search or a filter leaves the other its own tile.
-    let listed: HashSet<usize> = shown.iter().copied().collect();
+    let listed: HashSet<EntryIx> = shown.iter().copied().collect();
     for (raw, jpeg) in pairs {
         if listed.contains(&jpeg) {
             stacks.under.insert(raw, jpeg);
@@ -85,11 +87,11 @@ fn fold_pairs(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     shown.retain(|i| !stacks.under.contains_key(i));
 }
 
-fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
+fn fold_bursts(lib: &Library, shown: &mut Vec<EntryIx>, stacks: &mut Stacks) {
     // Folder and camera, time taken and place in the list of each photo.
     // It is done at each letter typed in the search box, which took 25 ms with 100,000 photos
     // on one core.
-    let photo = |(at, &i): (usize, &usize)| {
+    let photo = |(at, &i): (usize, &EntryIx)| {
         let e = &lib.entries[i];
         let taken = lib.taken.get(&e.id).copied().filter(|&t| t != 0 && e.kind == Kind::Image)?;
         // One hidden just now keeps its own tile, for the eye on it to say so.
@@ -101,7 +103,7 @@ fn fold_bursts(lib: &Library, shown: &mut Vec<usize>, stacks: &mut Stacks) {
     for burst in photos.chunk_by(together).filter(|b| b.len() >= BURST_MIN) {
         let mut places: Vec<usize> = burst.iter().map(|p| p.2).collect();
         places.sort_unstable();
-        let photos: Vec<usize> = places.into_iter().map(|at| shown[at]).collect();
+        let photos: Vec<EntryIx> = places.into_iter().map(|at| shown[at]).collect();
         stacks.under.extend(photos[1..].iter().map(|&i| (i, photos[0])));
         stacks.bursts.insert(photos[0], photos);
     }
@@ -132,11 +134,12 @@ fn camera(path: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entries::nr;
     use crate::library::tests::photos;
 
     fn folded(files: &[(&str, i64)], settings: Settings) -> (Vec<String>, Library, Stacks) {
         let lib = photos(files);
-        let mut shown: Vec<usize> = (0..lib.entries.len()).collect();
+        let mut shown: Vec<EntryIx> = lib.entries.numbers().collect();
         let stacks = fold(&lib, &mut shown, &settings);
         let names = shown.iter().map(|&i| lib.entries[i].path.display().to_string()).collect();
         (names, lib, stacks)
@@ -211,13 +214,13 @@ mod tests {
         ];
         let (names, lib, stacks) = folded(&files, Settings::default());
         assert_eq!(names.len(), files.len() - 2);
-        assert_eq!(stacks.burst(0), Some(&[0, 1, 2][..]));
-        assert_eq!((stacks.tile_of(2), stacks.tile_of(3)), (0, 3));
+        assert_eq!(stacks.burst(nr(0)), Some(&[0, 1, 2].map(nr)[..]));
+        assert_eq!((stacks.tile_of(nr(2)), stacks.tile_of(nr(3))), (nr(0), nr(3)));
         // The other way round, the last one taken has the tile.
-        let mut shown: Vec<usize> = (0..lib.entries.len()).rev().collect();
+        let mut shown: Vec<EntryIx> = lib.entries.numbers().rev().collect();
         let stacks = fold(&lib, &mut shown, &Settings::default());
-        assert_eq!(stacks.burst(2), Some(&[2, 1, 0][..]));
-        assert_eq!(stacks.opened(&shown), (0..lib.entries.len()).rev().collect::<Vec<_>>());
+        assert_eq!(stacks.burst(nr(2)), Some(&[2, 1, 0].map(nr)[..]));
+        assert_eq!(stacks.opened(&shown), lib.entries.numbers().rev().collect::<Vec<_>>());
         let off = Settings { stack_bursts: false, ..Settings::default() };
         assert_eq!(folded(&files, off).0.len(), files.len());
     }
@@ -234,8 +237,8 @@ mod tests {
         ];
         let (names, _, stacks) = folded(&files, Settings::default());
         assert_eq!(names, ["/p/D1.JPG"]);
-        assert_eq!(stacks.burst(1), Some(&[1, 3, 5][..]));
-        assert_eq!(stacks.tile_of(4), 1);
+        assert_eq!(stacks.burst(nr(1)), Some(&[1, 3, 5].map(nr)[..]));
+        assert_eq!(stacks.tile_of(nr(4)), 1);
         // With the pairs apart, the RAW files and the JPEGs are a burst each.
         let apart = Settings { raw_with_jpeg: false, ..Settings::default() };
         assert_eq!(folded(&files, apart).0, ["/p/D1.ARW", "/p/D1.JPG"]);
@@ -256,7 +259,7 @@ mod tests {
         ] {
             let mut took: Vec<_> = (0..15)
                 .map(|_| {
-                    let mut shown: Vec<usize> = (0..lib.entries.len()).collect();
+                    let mut shown: Vec<EntryIx> = lib.entries.numbers().collect();
                     let t = std::time::Instant::now();
                     fold(&lib, &mut shown, &s);
                     t.elapsed()

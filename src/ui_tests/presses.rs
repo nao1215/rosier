@@ -23,9 +23,9 @@ struct Under {
     screen: Screen,
     focused: usize,
     held: Vec<bool>,
-    shown: Vec<Option<usize>>,
+    shown: Vec<Option<EntryIx>>,
     magnified: bool,
-    selected: Option<usize>,
+    selected: Option<EntryIx>,
     scope: Scope,
 }
 
@@ -118,15 +118,15 @@ fn show_bars(h: &mut Harness, ix: usize) {
 }
 
 /// Opens something over pane `ix`.
-type Open = fn(&mut Rosier, usize);
+type Open = fn(&mut Rosier, EntryIx);
 const OPEN: [(&str, Open); 7] = [
     ("the bars", |_, _| {}),
     ("the details", |r, _| r.show_info = true),
     ("private mode", |r, _| r.private = true),
     ("the layouts", |r, _| r.layout_open = true),
-    ("the fit menu", |r, ix| r.pane_menu = Some((ix, PaneMenu::Fit))),
-    ("the book menu", |r, ix| r.pane_menu = Some((ix, PaneMenu::Book))),
-    ("the more menu", |r, ix| r.pane_menu = Some((ix, PaneMenu::More))),
+    ("the fit menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::Fit))),
+    ("the book menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::Book))),
+    ("the more menu", |r, ix| r.pane_menu = Some((ix.row(), PaneMenu::More))),
 ];
 
 #[gpui::test]
@@ -149,7 +149,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
                     });
                     show_bars(h, ix);
                     h.update(|r, cx| {
-                        open(r, ix);
+                        open(r, nr(ix));
                         cx.notify();
                     });
                     h.settle();

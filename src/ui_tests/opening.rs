@@ -1,6 +1,7 @@
 //! Files and folders given to rosier on the command line, dropped, or picked.
 
 use super::*;
+use crate::entries::nr;
 
 /// Double-clicking a photo (rosier started with the file) opens that photo, not
 /// the library, with the other files of its folder to step through.
@@ -782,7 +783,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
     });
     crate::thumb::make(&entry, crate::thumb::SQUARE_PX).unwrap();
     h.update(|r, cx| {
-        r.selected = Some(i);
+        r.selected = Some(nr(i));
         cx.notify();
     });
     let before = h.wait_for(|r| r.backdrop.image.as_ref().map(|a| a.id)).expect("selection backdrop");
@@ -974,7 +975,7 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
 /// The names in the list of pane 0, in its order.
 fn given(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let name = |&i: &usize| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
         r.panes[0].items.iter().map(name).collect()
     })
 }

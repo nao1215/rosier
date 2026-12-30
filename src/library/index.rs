@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::VISIT_IDS;
 use crate::db::Source;
+use crate::entries::{Entries, EntryIx};
 use crate::filters::KindFilter;
 use crate::media::{self, Entry, Kind};
 
@@ -37,10 +38,10 @@ pub struct SideFolder {
 /// `Library::set_index`.
 #[derive(Default)]
 pub struct Index {
-    pub(super) entries: Arc<Vec<Entry>>,
-    pub(super) id_index: HashMap<i64, usize>,
+    pub(super) entries: Entries,
+    pub(super) id_index: HashMap<i64, EntryIx>,
     /// Files directly in each folder, in natural order.
-    pub(super) dirs: HashMap<PathBuf, Vec<usize>>,
+    pub(super) dirs: HashMap<PathBuf, Vec<EntryIx>>,
     pub(super) source_counts: Vec<Counts>,
     /// Folders under each source, each followed by its subfolders.
     pub(super) side_folders: Vec<Vec<SideFolder>>,
@@ -51,7 +52,7 @@ pub struct Index {
 /// What the search compares each file with, which is its path below the library
 /// folder that holds it, folded (`query::key`). The folders above say nothing
 /// about the file, and would match every file at once.
-fn search_keys(sources: &[Source], items: &[Entry]) -> Vec<Box<str>> {
+fn search_keys(sources: &[Source], items: &Entries) -> Vec<Box<str>> {
     items
         .iter()
         .map(|e| {
@@ -148,8 +149,8 @@ pub fn kept(id: i64) -> bool {
 /// subfolders hold. A folder that holds only folders gets a row too.
 fn sidebar(
     sources: &[Source],
-    dirs: &HashMap<PathBuf, Vec<usize>>,
-    items: &[Entry],
+    dirs: &HashMap<PathBuf, Vec<EntryIx>>,
+    items: &Entries,
 ) -> (Vec<Counts>, Vec<Vec<SideFolder>>) {
     let mut counts = vec![Counts::default(); sources.len()];
     let mut folders: Vec<HashMap<PathBuf, Counts>> = vec![HashMap::new(); sources.len()];
@@ -285,17 +286,18 @@ impl std::ops::AddAssign for Counts {
 impl Index {
     /// The files indexed, to build another index from.
     pub fn into_entries(self) -> Vec<Entry> {
-        Arc::unwrap_or_clone(self.entries)
+        self.entries.into_vec()
     }
 
     /// Indexes `items` (in natural path order) for the given sources.
     pub fn build(sources: &[Source], items: Vec<Entry>) -> Self {
-        let id_index = items.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
-        let mut dirs: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+        let entries = Entries::new(items);
+        let id_index = entries.numbered().map(|(i, e)| (e.id, i)).collect();
+        let mut dirs: HashMap<PathBuf, Vec<EntryIx>> = HashMap::new();
         // Files of one folder are mostly next to each other, so the folder
         // is looked up only when it changes.
-        let mut run: Option<(&Path, Vec<usize>)> = None;
-        for (i, e) in items.iter().enumerate() {
+        let mut run: Option<(&Path, Vec<EntryIx>)> = None;
+        for (i, e) in entries.numbered() {
             let parent = e.path.parent().unwrap_or(Path::new(""));
             match &mut run {
                 Some((dir, files)) if *dir == parent => files.push(i),
@@ -309,9 +311,9 @@ impl Index {
         if let Some((dir, files)) = run {
             dirs.entry(dir.to_path_buf()).or_default().extend(files);
         }
-        let (source_counts, side_folders) = sidebar(sources, &dirs, &items);
-        let keys = Arc::new(search_keys(sources, &items));
-        Index { entries: Arc::new(items), id_index, dirs, source_counts, side_folders, keys }
+        let (source_counts, side_folders) = sidebar(sources, &dirs, &entries);
+        let keys = Arc::new(search_keys(sources, &entries));
+        Index { entries, id_index, dirs, source_counts, side_folders, keys }
     }
 }
 

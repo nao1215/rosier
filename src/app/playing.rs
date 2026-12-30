@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::library::{KindFilter, Orientation, Scope, SortBy, Subfolders};
 use crate::pane::{Pane, PaneSource};
 
@@ -53,9 +54,9 @@ impl Rosier {
         &mut self,
         ix: usize,
         current: Option<PathBuf>,
-        next: Option<usize>,
-        kept: Option<Vec<usize>>,
-        moved: &std::collections::HashMap<usize, usize>,
+        next: Option<EntryIx>,
+        kept: Option<Vec<EntryIx>>,
+        moved: &std::collections::HashMap<EntryIx, EntryIx>,
     ) -> bool {
         let Some(source) = self.panes[ix].source.clone() else { return false };
         let items = match kept {
@@ -80,7 +81,7 @@ impl Rosier {
 
     /// Plays entry `i` in pane `ix`, with the rest of its folder (or of the
     /// favorites, when picked from there) queued around it.
-    pub(crate) fn play_in_pane(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn play_in_pane(&mut self, ix: usize, i: EntryIx, cx: &mut Context<Self>) {
         self.play(ix, i, None, cx);
     }
 
@@ -90,29 +91,29 @@ impl Rosier {
     ///
     /// What the library happens to list has nothing to do with it, and right
     /// after start the library lists the file alone.
-    pub(super) fn play_files(&mut self, ix: usize, given: Vec<usize>, several: bool, cx: &mut Context<Self>) {
+    pub(super) fn play_files(&mut self, ix: usize, given: Vec<EntryIx>, several: bool, cx: &mut Context<Self>) {
         if let Some(&first) = given.first() {
             self.play(ix, first, Some((given, several)), cx);
         }
     }
 
     /// Plays `videos` in pane `ix`, a list of their own.
-    pub(super) fn play_several(&mut self, ix: usize, videos: Vec<usize>, cx: &mut Context<Self>) {
+    pub(super) fn play_several(&mut self, ix: usize, videos: Vec<EntryIx>, cx: &mut Context<Self>) {
         self.play_files(ix, videos, true, cx);
     }
 
     /// Plays entry `i` in pane `ix` with the rest of its folder.
-    pub(crate) fn play_with_folder(&mut self, ix: usize, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn play_with_folder(&mut self, ix: usize, i: EntryIx, cx: &mut Context<Self>) {
         self.play_files(ix, vec![i], false, cx);
     }
 
     /// Plays entry `i` in the first pane as a file opened from a file manager.
     #[cfg(test)]
-    pub(crate) fn open_from_outside_for_test(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn open_from_outside_for_test(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.play_files(0, vec![i], false, cx);
     }
 
-    fn play(&mut self, ix: usize, i: usize, given: Option<(Vec<usize>, bool)>, cx: &mut Context<Self>) {
+    fn play(&mut self, ix: usize, i: EntryIx, given: Option<(Vec<EntryIx>, bool)>, cx: &mut Context<Self>) {
         let from_outside = given.is_some();
         let several = given.filter(|(_, several)| *several).map(|(given, _)| given);
         let is_given = several.is_some();
@@ -204,7 +205,7 @@ impl Rosier {
 
     /// Opens entry `i` from the grid: into the pane being picked for, or the
     /// focused pane.
-    pub(crate) fn open(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn open(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let as_left = |(id, list): &(i64, ListShown)| self.lib.entries[i].id == *id && self.list_shown() == *list;
         // Picture in picture may have gone on to another file since.
         let there = self.panes.get(self.focused).and_then(|p| p.current()).map(|k| self.stacks.tile_of(k)) == Some(i);

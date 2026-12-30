@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui::{Context, RenderImage};
 
 use super::{Rosier, no_backdrop};
+use crate::entries::EntryIx;
 use crate::render_images::{clear_image, swap_image, to_render_image};
 use crate::{glass, thumb};
 
@@ -32,7 +33,7 @@ impl Backdrop {
 
 impl Rosier {
     /// Whether the backdrop is of the file at `i` as it is now, made or being made.
-    pub(super) fn has_backdrop_of(&self, i: usize) -> bool {
+    pub(super) fn has_backdrop_of(&self, i: EntryIx) -> bool {
         let of = self.backdrop.of.zip(self.lib.entries.get(i));
         of.is_some_and(|((id, version), e)| id == e.id && version.same_as(e.version()))
     }
@@ -90,7 +91,7 @@ impl Rosier {
 
     /// Has the backdrop made when the selection's thumbnail arrives, which is the file at `i`. A
     /// lookup under way may have missed it, so that one is done again too.
-    pub(super) fn backdrop_may_be_made(&mut self, i: usize) {
+    pub(super) fn backdrop_may_be_made(&mut self, i: EntryIx) {
         if (self.backdrop.missing || self.backdrop.making) && self.has_backdrop_of(i) {
             self.backdrop.missing = false;
             self.backdrop.of = None;

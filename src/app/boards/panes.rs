@@ -1,6 +1,7 @@
 //! The panes, which are lent to pictures of the board to compare them.
 
 use super::*;
+use crate::entries::EntryIx;
 
 /// The panes as they were before pictures of the board took them.
 pub(crate) struct Before {
@@ -117,7 +118,7 @@ impl Rosier {
     }
 
     /// The tile of the only picture picked, unless its file is not in the library.
-    pub(crate) fn board_tile(&self) -> Option<usize> {
+    pub(crate) fn board_tile(&self) -> Option<EntryIx> {
         let picked = self.boards.picked_pictures();
         let [id] = picked[..] else { return None };
         let path = &self.boards.board.item(id)?.source.as_ref()?.path;

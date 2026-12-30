@@ -9,6 +9,7 @@ use std::time::Instant;
 use gpui::{Context, RenderImage};
 
 use super::{Mark, Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::media::Kind;
 use crate::render_images::drop_images;
 use crate::ui_recent::{COVER_W, PITCH, SIDE, Track, slide_speed};
@@ -179,7 +180,7 @@ impl Rosier {
     }
 
     /// Whether the row has the pointer on the book `i`, for its pages.
-    pub(super) fn recent_flips(&self, i: usize) -> bool {
+    pub(super) fn recent_flips(&self, i: EntryIx) -> bool {
         self.screen == Screen::Split
             && self.recent.as_ref().and_then(|row| row.flips.as_deref()).is_some_and(|p| self.lib.path(i) == Some(p))
     }

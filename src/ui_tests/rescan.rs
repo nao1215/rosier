@@ -1,6 +1,7 @@
 //! What changes on the disk, or in another rosier, while rosier shows it.
 
 use super::*;
+use crate::entries::nr;
 
 /// When the picture on screen is written over by another under the same name,
 /// the pane shows the new one after the rescan, not the one decoded before.
@@ -279,19 +280,19 @@ fn regression_a_length_read_from_a_file_since_replaced_is_not_kept(cx: &mut Test
     // replaced). An answer for the file as it was is not kept.
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let mut was = r.lib.entries[0].clone();
+        let mut was = r.lib.entries[nr(0)].clone();
         was.size += 1;
         r.apply_probes(vec![(was.clone(), Err(false))], cx);
         assert!(
-            r.reading.failed.to_read(crate::app::readers::Part::Length, &r.lib.entries[0]),
+            r.reading.failed.to_read(crate::app::readers::Part::Length, &r.lib.entries[nr(0)]),
             "the file there now is read again"
         );
         r.apply_probes(vec![(was, Ok(12.0))], cx);
-        assert_ne!(r.lib.duration(0), Some(12.0), "nor the old file's length kept for it");
+        assert_ne!(r.lib.duration(nr(0)), Some(12.0), "nor the old file's length kept for it");
         // An answer for the file as it is now is kept.
-        let now = r.lib.entries[0].clone();
+        let now = r.lib.entries[nr(0)].clone();
         r.apply_probes(vec![(now, Ok(7.0))], cx);
-        assert_eq!(r.lib.duration(0), Some(7.0));
+        assert_eq!(r.lib.duration(nr(0)), Some(7.0));
     });
 }
 
@@ -352,7 +353,7 @@ fn regression_recreated_pane_rejects_old_generation(cx: &mut TestAppContext) {
 fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
-        let i = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
+        let i = r.lib.entries.named("img_1.jpg").unwrap();
         r.play_in_pane(0, i, cx);
     });
     assert!(h.wait_frame(0));
@@ -389,11 +390,11 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
     let (tx, rx) = async_channel::unbounded();
     h.update(|r, cx| {
         r.test_gates.insert("prefetch", rx);
-        r.play_in_pane(0, 0, cx);
+        r.play_in_pane(0, nr(0), cx);
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| remove_from_library(r, &src.join("b.png"), cx));
-    assert!(h.wait_for(|r| r.panes[0].is_ready(1).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].is_ready(nr(1)).then_some(())).is_some());
     let completed = h.read(|r| r.test_decode_completed.get("prefetch").copied().unwrap_or(0));
     tx.close();
     assert!(
@@ -406,7 +407,7 @@ fn regression_late_prefetch_cannot_fill_another_files_slot(cx: &mut TestAppConte
         1280,
     )
     .unwrap();
-    assert!(h.wait_for(|r| (r.panes[0].shown == Some(1)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.panes[0].shown == Some(nr(1))).then_some(())).is_some());
     let expected = crate::resize::roomy(read.image, read.full, h.read(|r| r.panes[0].decoded_long));
     assert_eq!(h.read(|r| r.panes[0].frame.as_ref().unwrap().as_bytes(0).unwrap().to_vec()), expected.pixels);
 }
@@ -420,7 +421,7 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
             &[],
             vec![crate::library::tests::entry(1, "/missing.webm", crate::media::Kind::Video, 1, 1)],
         ));
-        r.hover_tile(Some(0), (96, 96), cx);
+        r.hover_tile(Some(nr(0)), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
         assert!(r.pointed.tile.is_none());
     });
@@ -476,7 +477,7 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         let p = &mut r.panes[1];
         prepare_detail(p, 0);
         p.sharp.whole = Some((
-            0,
+            nr(0),
             std::sync::Arc::new(crate::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
         ));
         r.update_detail(1, cx);
@@ -523,7 +524,7 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
         h.read(|r| r.lib.find(&path).unwrap())
     };
     let moved = before_it(&mut h, "a1.png");
-    assert_ne!(moved, i);
+    assert_ne!(moved.row(), i.row());
     tx.close();
     assert!(h.wait_for(|r| r.panes[0].sharp.cut.is_some().then_some(())).is_some(), "the decode under way is used");
     let full =
@@ -572,8 +573,8 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         r.set_split(2, cx);
         r.screen = Screen::Browse;
         r.test_gates.insert("full_res", rx);
-        let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
-        prepare_detail(&mut r.panes[1], entry);
+        let entry = r.lib.entries.named("img_1.jpg").unwrap();
+        prepare_detail(&mut r.panes[1], entry.row());
         r.update_detail(1, cx);
         assert_eq!(r.panes[1].sharp.loading, Some(entry));
         let generation = r.panes[1].generation;
@@ -581,7 +582,7 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         r.set_split(2, cx);
         r.screen = Screen::Browse;
         assert_ne!(r.panes[1].generation, generation);
-        prepare_detail(&mut r.panes[1], entry);
+        prepare_detail(&mut r.panes[1], entry.row());
         r.panes[1].sharp.loading = Some(entry);
         entry
     });
@@ -601,14 +602,14 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
     let img = h.wait_for(|r| r.lib.find(&src.join("trip/img_3.jpg")).filter(|_| !r.indexing)).unwrap();
     h.update(|r, cx| r.open(img, cx));
     assert!(h.read(|r| r.panes[0].listed));
-    let order = h.read(|r| r.panes[0].items.clone());
-    let mut shuffled = order.clone();
-    shuffled.reverse();
+    let rows = |v: &[EntryIx]| v.iter().map(|i| i.row()).collect::<Vec<_>>();
+    let order = h.read(|r| rows(&r.panes[0].items));
+    let shuffled = order.iter().rev().copied().collect::<Vec<_>>();
     h.update(|r, _| {
         let p = &mut r.panes[0];
         p.order = PlayOrder::Shuffle;
         p.queue.unshuffled = Some(p.items.clone());
-        p.queue.items = shuffled.clone();
+        p.queue.items.reverse();
     });
     // Something changes elsewhere in the library.
     h.update(|r, cx| {
@@ -620,9 +621,10 @@ fn regression_a_rescan_keeps_a_shuffled_lists_order(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert_eq!(h.read(|r| r.panes[0].items.clone()), shuffled, "the order made stays");
+    assert_eq!(h.read(|r| rows(&r.panes[0].items)), shuffled, "the order made stays");
     assert!(!h.read(|r| r.panes[0].steps_at_random()), "steps go through it, not at random");
-    assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(order), "shuffle off goes back to the list");
+    let list = h.read(|r| r.panes[0].unshuffled.as_deref().map(rows));
+    assert_eq!(list, Some(order), "shuffle off goes back to the list");
 }
 
 /// A rescan keeps the random order of a pane that goes through its folder (a
@@ -653,7 +655,7 @@ fn a_rescan_keeps_a_shuffled_folders_order(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&added).filter(|_| !r.indexing)).is_some());
     h.settle();
-    let names = |h: &mut Harness, items: fn(&crate::pane::Pane) -> Vec<usize>| {
+    let names = |h: &mut Harness, items: fn(&crate::pane::Pane) -> Vec<EntryIx>| {
         h.read(|r| items(&r.panes[0]).iter().filter_map(|&k| r.lib.path(k)).map(Path::to_path_buf).collect::<Vec<_>>())
     };
     let now = names(&mut h, |p| p.items.clone());
@@ -681,11 +683,11 @@ fn a_rescan_moves_a_long_list_without_searching_for_each_file(cx: &mut TestAppCo
             ..model.clone()
         }));
         entries.sort_by(|a, b| crate::media::natural_cmp(&a.path, &b.path));
-        r.lib.set_index(crate::library::Index::build(&r.lib.sources, entries.clone()));
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, entries.clone())), cx);
         let p = &mut r.panes[0];
-        p.queue.items = (0..entries.len()).rev().collect();
+        p.queue.items = r.lib.entries.numbers().rev().collect();
         p.listed = true;
-        p.queue.pos = p.items.iter().position(|&i| entries[i].path == img).unwrap();
+        p.queue.pos = p.items.iter().position(|&i| r.lib.entries[i].path == img).unwrap();
         // One file at the front goes: every place moves up.
         let index = crate::library::Index::build(&r.lib.sources, entries[1..].to_vec());
         crate::media::COMPARES.set(0);
@@ -710,11 +712,11 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
     h.update(|r, cx| {
         let (y, i) = (0..40)
             .map(|k| k as f32 * 20.0)
-            .find_map(|y| r.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > 0).map(|a| (y, a.0)))
+            .find_map(|y| r.anchor_at(crate::theme::GRID_PAD + 1.0, y).filter(|a| a.0 > nr(0)).map(|a| (y, a.0)))
             .expect("a second row");
         let path = r.lib.path(i).unwrap().to_path_buf();
         r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
-        let left = r.lib.entries[1..].to_vec();
+        let left = r.lib.entries.iter().skip(1).cloned().collect::<Vec<_>>();
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
         let anchor = r.packing.anchor.expect("a tile to keep in place");
         assert_eq!((r.lib.path(anchor.0), anchor.2), (Some(path.as_path()), y));
@@ -722,10 +724,49 @@ fn resizing_tiles_as_a_rescan_lands_keeps_the_tile_under_the_pointer(cx: &mut Te
         r.resize_tiles(1.2, crate::theme::GRID_PAD + 1.0, y);
         let at = r.packing.anchor.unwrap().0;
         let mut left = r.lib.entries.to_vec();
-        left.remove(at);
+        left.remove(at.row());
         r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
         assert!(r.packing.anchor.is_none() && r.packing.scroll_keep.is_some());
     });
+}
+
+/// Two changes on the disk before the grid is drawn again. The rows are of the first list
+/// until then, and neither the tile kept in place nor the next key goes by them.
+#[gpui::test]
+fn the_grid_goes_by_the_last_of_two_lists(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    assert!(h.wait_for(|r| (!r.indexing && r.shown.len() > 5).then_some(())).is_some());
+    let without_first = |r: &mut Rosier, cx: &mut gpui::Context<Rosier>| {
+        let left = r.lib.entries.iter().skip(1).cloned().collect::<Vec<_>>();
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, left)), cx);
+    };
+    h.update(|r, cx| {
+        r.selected = r.shown.get(2).copied();
+        let next = r.lib.path(r.shown[3]).unwrap().to_path_buf();
+        // The tile at the top goes, both times.
+        without_first(r, cx);
+        without_first(r, cx);
+        assert!(r.packing.anchor.is_none() && r.packing.scroll_keep.is_some());
+        r.step_selection(1);
+        assert_eq!(r.selected.and_then(|i| r.lib.path(i)), Some(next.as_path()));
+    });
+}
+
+/// The note over the picture stays as a file comes into the library before it.
+#[gpui::test]
+fn a_note_stays_over_its_picture_through_a_rescan(cx: &mut TestAppContext) {
+    let mut h = Harness::open(cx, true);
+    let src = h.read(|r| r.lib.sources[0].path.clone());
+    let i = h.wait_for(|r| r.lib.find(&src.join("trip/img_2.jpg")).filter(|_| !r.indexing)).unwrap();
+    h.update(|r, cx| r.play_in_pane(0, i, cx));
+    assert!(h.wait_frame(0));
+    h.keys("end right");
+    let over = |r: &Rosier| r.panes[0].note.is_some_and(|n| n.over.0 == r.panes[0].current());
+    assert!(h.read(over), "it went round to the first");
+    picture(&src.join("0first.png"), 16, 16, 1);
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&src.join("0first.png"))).is_some());
+    assert!(h.read(over));
 }
 
 /// A folder added shows as soon as it is read, however long the others take.
@@ -1073,9 +1114,9 @@ fn a_rescan_brings_the_nanoseconds_of_an_older_library(cx: &mut TestAppContext) 
     }
     let db = h.read(|r| r.db_path.clone());
     crate::db::open(&db).unwrap().execute_batch("UPDATE item SET mtime_ns = 0").unwrap();
-    h.update(|r, _| {
+    h.update(|r, cx| {
         let old = r.lib.entries.iter().map(|e| crate::media::Entry { mtime_ns: 0, ..e.clone() }).collect();
-        r.lib.set_index(crate::library::Index::build(&r.lib.sources, old));
+        r.replace_library(|lib| lib.set_index(crate::library::Index::build(&lib.sources, old)), cx);
     });
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| (!r.indexing).then_some(())).is_some());
@@ -1093,8 +1134,8 @@ fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
     h.settle();
     let clicked = h.read(|r| r.selected.and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).expect("a tile is there");
     h.update(|r, cx| r.go_browse(None, cx));
-    let (first, place) = h.read(|r| (r.lib.entries[0].id, r.lib.find(&clicked).unwrap()));
-    assert!(place > 0, "a file is listed before it");
+    let (first, place) = h.read(|r| (r.lib.entries[nr(0)].id, r.lib.find(&clicked).unwrap()));
+    assert!(place > nr(0), "a file is listed before it");
     click_across_a_rescan(&mut h, at, first);
     let opened = h.read(|r| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(opened, Some(clicked));
@@ -1245,7 +1286,7 @@ fn regression_a_scan_with_another_queued_still_shows_its_files(cx: &mut TestAppC
 /// The names of the files pane 0 goes through.
 fn way_of(h: &mut Harness) -> Vec<String> {
     h.read(|r| {
-        let name = |&i: &usize| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
         r.panes[0].items.iter().map(name).collect()
     })
 }
@@ -1322,7 +1363,7 @@ fn a_new_file_comes_last_in_a_shuffled_list(cx: &mut TestAppContext) {
     read_again(&mut h, 6);
     assert_eq!(way_of(&mut h), ["p5.png", "p4.png", "p3.png", "p2.png", "p1.png", "p2b.png"]);
     let list = h.read(|r| {
-        let name = |&i: &usize| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let name = |&i: &EntryIx| r.lib.path(i).unwrap().file_name().unwrap().to_string_lossy().into_owned();
         r.panes[0].unshuffled.as_ref().unwrap().iter().map(name).collect::<Vec<_>>()
     });
     assert_eq!(list, ["p1.png", "p2.png", "p2b.png", "p3.png", "p4.png", "p5.png"]);
@@ -1353,7 +1394,8 @@ fn a_new_file_joins_the_list_of_a_pane_put_away(cx: &mut TestAppContext) {
 fn a_new_file_leaves_a_list_of_favorites_alone(cx: &mut TestAppContext) {
     let (mut h, src) = opened_from_the_library(cx, "favorites-list");
     h.update(|r, cx| {
-        for i in 0..r.lib.entries.len() {
+        let all: Vec<_> = r.lib.entries.numbers().collect();
+        for i in all {
             r.toggle_favorite(i, cx);
         }
         r.go_browse(None, cx);

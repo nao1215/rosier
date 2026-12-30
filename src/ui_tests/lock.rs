@@ -432,7 +432,7 @@ pub(super) fn lines(image: &gpui::RenderImage) -> Option<u64> {
 #[gpui::test]
 fn blurred_thumbnails_stay_blurred_until_a_file_is_open(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let name = |r: &Rosier, n: &str| r.lib.entries.iter().position(|e| e.path.ends_with(n)).unwrap();
+    let name = |r: &Rosier, n: &str| r.lib.entries.named(n).unwrap();
     // How much neighboring pixels differ across the thumbnail of `n`.
     let detail = |h: &mut Harness, n: &'static str| {
         let i = h.read(|r| name(r, n));

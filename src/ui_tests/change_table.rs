@@ -5,6 +5,7 @@
 use super::key_table::{compare, state};
 use super::*;
 use crate::book::Layout;
+use crate::entries::nr;
 use crate::library::Scope;
 
 /// The files are a.jpg to f.jpg, each filled with its own gray.
@@ -52,8 +53,8 @@ fn middle(image: &gpui::RenderImage) -> i32 {
 
 /// Checks that every thumbnail and picture has the gray of the file it is kept for.
 fn is_of_its_file(r: &Rosier) {
-    let file = |i: usize| image::open(&r.lib.entries[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
-    let same = |what: &str, i: usize, image: &gpui::RenderImage| {
+    let file = |i: EntryIx| image::open(&r.lib.entries[i].path).ok().map(|p| i32::from(p.to_rgb8().get_pixel(1, 1)[0]));
+    let same = |what: &str, i: EntryIx, image: &gpui::RenderImage| {
         if r.lib.entries[i].path.extension().is_some_and(|e| e == "jpg")
             && let Some(want) = file(i)
         {
@@ -61,16 +62,16 @@ fn is_of_its_file(r: &Rosier) {
             assert!((is - want).abs() < 6, "{what} of {:?} is {is}, the file {want}", r.lib.entries[i].path);
         }
     };
-    let ours = |i: &usize| r.lib.entries[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
-    for i in (0..r.lib.entries.len()).filter(ours) {
+    let ours = |i: &EntryIx| r.lib.entries[*i].path.file_stem().is_some_and(|s| s.len() <= 2);
+    for i in r.lib.entries.numbers().filter(ours) {
         if let Some(image) = r.thumbs.get(i) {
-            same("the tile", i, image);
+            same("the tile", nr(i.row()), image);
         }
     }
     for p in r.panes.iter().filter(|p| p.book.is_none() && p.on_screen() && p.layout.is_none()) {
         if let (Some(i), Some(image)) = (p.shown.filter(&ours), &p.frame) {
             assert_eq!(p.current(), Some(i));
-            same("the pane", i, image);
+            same("the pane", nr(i.row()), image);
         }
     }
 }

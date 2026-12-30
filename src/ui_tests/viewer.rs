@@ -1,6 +1,7 @@
 //! One picture on screen, with steps, zoom, the controls and slideshows.
 
 use super::*;
+use crate::entries::nr;
 
 /// A file the viewer cannot show says why, here that its contents cannot be
 /// read.
@@ -10,7 +11,7 @@ fn a_file_that_cannot_be_opened_says_why(cx: &mut TestAppContext) {
     // From a picture that shows to the broken one: the reason and its name.
     h.keys("right enter");
     assert!(h.wait_frame(0));
-    let broken = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("broken.jpg"))).unwrap();
+    let broken = h.read(|r| r.lib.entries.named("broken.jpg")).unwrap();
     h.update(|r, cx| r.play_in_pane(0, broken, cx));
     let error = h.wait_for(|r| r.panes[0].error.clone()).unwrap();
     assert_eq!((error.reason, error.name.as_deref()), ("pane.reason_format", Some("broken.jpg")));
@@ -484,7 +485,7 @@ fn a_slideshow_counts_from_the_return_however_it_comes(cx: &mut TestAppContext) 
         let was = h.read(|r| r.panes[0].current());
         h.update(|r, _| r.panes[0].shown_at = Instant::now() - Duration::from_secs(60));
         match way {
-            "choose" => h.update(|r, cx| r.play_in_pane(1, 0, cx)),
+            "choose" => h.update(|r, cx| r.play_in_pane(1, nr(0), cx)),
             _ => h.keys(way),
         }
         h.update(|r, cx| r.tick(cx));
@@ -705,11 +706,12 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     h.update(|r, cx| r.folders_picked(vec![other], cx));
     assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
     h.update(|r, cx| {
-        let theirs = |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries[i].path.starts_with(&src)).collect::<Vec<_>>();
+        let theirs =
+            |r: &Rosier| (0..n + 4).filter(|&i| !r.lib.entries[nr(i)].path.starts_with(&src)).collect::<Vec<_>>();
         for i in theirs(r) {
-            r.toggle_favorite(i, cx);
-            r.set_rating(i, 4, cx);
-            r.toggle_hidden(i, cx);
+            r.toggle_favorite(nr(i), cx);
+            r.set_rating(nr(i), 4, cx);
+            r.toggle_hidden(nr(i), cx);
         }
     });
     h.settle();
@@ -726,7 +728,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| (r.lib.entries.len() == n + 4 && !r.indexing).then_some(())).is_some());
     for i in 0..n + 4 {
-        let marks = h.read(|r| (r.lib.is_favorite(i), r.lib.rating(i), r.lib.is_hidden(i)));
+        let marks = h.read(|r| (r.lib.is_favorite(nr(i)), r.lib.rating(nr(i)), r.lib.is_hidden(nr(i))));
         assert_eq!(marks, (false, 0, false), "picture {i}, just come in, has marks");
     }
 }
@@ -735,7 +737,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_folder_that_stays_keeps_its_unsaved_places(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let (source, item) = h.read(|r| (r.lib.sources[0].id, r.lib.entries[0].id));
+    let (source, item) = h.read(|r| (r.lib.sources[0].id, r.lib.entries[nr(0)].id));
     let conn = crate::db::open(&h.read(|r| r.db_path.clone())).unwrap();
     conn.execute_batch("CREATE TRIGGER stay BEFORE DELETE ON source BEGIN SELECT RAISE(ABORT, 'locked'); END").unwrap();
     h.update(|r, cx| {
@@ -1518,7 +1520,7 @@ fn the_last_picture_is_as_sharp_as_the_window(cx: &mut TestAppContext) {
     let file = dir.0.join("Pictures/large.png");
     picture(&file, 5000, 3000, 7);
     let mut h = Harness::open_in(cx, dir, vec![file.parent().unwrap().to_path_buf()]);
-    let i = h.wait_for(|r| r.lib.entries.first().map(|_| 0)).unwrap();
+    let i = h.wait_for(|r| r.lib.entries.nth(0)).unwrap();
     h.update(|r, cx| r.open(i, cx));
     let sharp = |r: &Rosier| {
         let p = &r.panes[0];

@@ -339,7 +339,7 @@ impl Rosier {
         let turn = crate::turn::of(&entry.path);
         let gate = self.gate_once("prefetch");
         cx.spawn(async move |this, cx| {
-            let res = cx.background_executor().spawn(async move { decode_ready(&read, next, long) }).await;
+            let res = cx.background_executor().spawn(async move { decode_ready(&read, long) }).await;
             gate.pass().await;
             let _ = this.update(cx, |this, cx| {
                 this.came_in("prefetch");
@@ -351,7 +351,7 @@ impl Rosier {
                     // Written over meanwhile, it is not what the file holds.
                     && let Some(next) = this.lib.unchanged(&entry).filter(|i| this.panes[ix].items.contains(i))
                 {
-                    r.entry = next;
+                    r.entry = Some(next);
                     let evicted = this.panes[ix].keep(r);
                     drop_images(evicted, cx);
                 }

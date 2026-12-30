@@ -3,13 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui::Context;
 
 use super::Rosier;
+use crate::entries::{Entries, EntryIx};
 use crate::library::{Index, Looked, Scope, SourceIssue};
-use crate::media::Entry;
 use crate::{db, i18n, watch};
 
 /// What the folders are read again with.
@@ -24,7 +23,7 @@ struct ReadAgain {
     shown: Option<db::Stamp>,
     looked: Looked,
     /// The list on screen.
-    entries: Arc<Vec<Entry>>,
+    entries: Entries,
     /// The folders added here in private mode.
     own: Vec<PathBuf>,
     away: Option<watch::Away>,
@@ -259,7 +258,7 @@ impl Rosier {
 
     /// Reads the details in an open info panel again when their file was edited.
     fn read_info_of_edited(&mut self, changed: &[i64], cx: &mut Context<Self>) {
-        let edited = |i: usize| self.lib.entries.get(i).is_some_and(|e| changed.contains(&e.id));
+        let edited = |i: EntryIx| self.lib.entries.get(i).is_some_and(|e| changed.contains(&e.id));
         let stale: Vec<usize> =
             (0..self.panes.len()).filter(|&ix| self.panes[ix].info.as_ref().is_some_and(|(i, _)| edited(*i))).collect();
         for ix in stale {

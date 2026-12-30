@@ -67,6 +67,7 @@ pub(crate) use folder_colors::FolderMenu;
 #[cfg(test)]
 pub(crate) use clock::video_moved;
 
+use crate::entries::EntryIx;
 use crate::library::{KindFilter, Library, Orientation, Scope, SortBy, Subfolders};
 use crate::pane::Pane;
 use crate::queue::Rng;
@@ -346,7 +347,7 @@ pub struct Rosier {
     /// Target tile width in logical pixels (status bar slider).
     pub(crate) tile_size: f32,
     /// Entry indices the grid shows, in display order.
-    pub(crate) shown: Vec<usize>,
+    pub(crate) shown: Vec<EntryIx>,
     pub(crate) rows: grid::Layout,
     /// Pictures kept in shape and packed into rows (the status bar's
     /// layout button) instead of square tiles.
@@ -357,7 +358,7 @@ pub struct Rosier {
     /// Width the grid's rows fill, tiles and the gap after each, in px.
     pub(crate) grid_w: f32,
     pub(crate) list: ListState,
-    pub(crate) selected: Option<usize>,
+    pub(crate) selected: Option<EntryIx>,
     /// The scrollbar being dragged, and where on its thumb it was grabbed.
     pub(crate) scroll_drag: Option<(crate::ui_scrollbar::Bar, f32)>,
     pub(crate) cols: usize,
@@ -978,6 +979,11 @@ impl Rosier {
 /// then waits for the writer.
 impl Drop for Rosier {
     fn drop(&mut self) {
+        // A test that failed has nothing to save, and a second panic here would stop the others.
+        #[cfg(test)]
+        if std::thread::panicking() {
+            return;
+        }
         self.save_video_places();
         self.save_session();
         self.forget_private_sources();

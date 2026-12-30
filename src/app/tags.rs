@@ -3,6 +3,7 @@
 use gpui::{Context, Entity, Pixels, Point, Window, prelude::*};
 
 use super::{Mark, Rosier, Screen};
+use crate::entries::EntryIx;
 use crate::i18n;
 use crate::library::Scope;
 use crate::search::{SearchEvent, SearchInput};
@@ -83,8 +84,8 @@ impl Rosier {
     }
 
     /// How many of the tiles chosen have the tag `name`, as all, some or none.
-    pub(crate) fn tag_on_chosen(&self, chosen: &[usize], name: &str) -> Option<bool> {
-        let on = |i: &usize| self.lib.entries.get(*i).is_some_and(|e| self.lib.tags.is_on(e.id, name));
+    pub(crate) fn tag_on_chosen(&self, chosen: &[EntryIx], name: &str) -> Option<bool> {
+        let on = |i: &EntryIx| self.lib.entries.get(*i).is_some_and(|e| self.lib.tags.is_on(e.id, name));
         let n = chosen.iter().filter(|i| on(i)).count();
         if n == 0 { Some(false) } else { (n == chosen.len()).then_some(true) }
     }
@@ -102,7 +103,7 @@ impl Rosier {
 
     /// Opens the tags for the file pane `ix` shows, if the library keeps it.
     pub(crate) fn open_pane_tags(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let kept = |i: &usize| self.lib.entries.get(*i).is_some_and(|e| crate::library::kept(e.id));
+        let kept = |i: &EntryIx| self.lib.entries.get(*i).is_some_and(|e| crate::library::kept(e.id));
         let Some(path) = self.mark_target(ix).filter(kept).and_then(|i| self.lib.path(i)) else { return };
         self.open_tag_list(TagsOf::Pane(ix, path.to_path_buf()), window, cx);
     }
@@ -125,7 +126,7 @@ impl Rosier {
     }
 
     /// The files the open list of tags is for.
-    fn files_to_tag(&self) -> Vec<usize> {
+    fn files_to_tag(&self) -> Vec<EntryIx> {
         match &self.tagging.open {
             Some(TagsOf::Pane(_, path)) => self.lib.find(path).into_iter().collect(),
             _ => self.tiles_to_mark(),
@@ -219,7 +220,7 @@ impl Rosier {
     /// Puts the tag `name` on all files the list is for, or takes it off them.
     pub(crate) fn tag_chosen(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
         let mut files = self.files_to_tag();
-        let raws: Vec<usize> = files.iter().flat_map(|&i| self.raws_with(i)).collect();
+        let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(i)).collect();
         files.extend(raws);
         for i in files {
             let Some(id) = self.lib.entries.get(i).map(|e| e.id) else { continue };

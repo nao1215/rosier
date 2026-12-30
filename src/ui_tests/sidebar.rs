@@ -108,14 +108,13 @@ fn a_folder_sharing_a_row_puts_the_sidebar_cursor_on_that_row(cx: &mut TestAppCo
     use crate::media::Kind;
     let mut h = Harness::open(cx, true);
     let (s, year, trip) = (PathBuf::from("/s"), PathBuf::from("/s/2024"), PathBuf::from("/s/2024/trip"));
-    h.update(|r, _| {
+    h.update(|r, cx| {
         let items = vec![
             entry(1, "/s/2024/trip/day1/1.jpg", Kind::Image, 1, 1),
             entry(2, "/s/2024/trip/day2/2.jpg", Kind::Image, 1, 1),
         ];
         let sources = vec![Source { id: 1, path: s.clone() }];
-        r.lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]);
-        r.recompute_shown();
+        r.replace_library(|lib| lib.replace(sources.clone(), Index::build(&sources, items), vec![], vec![]), cx);
     });
     // 2024 holds only trip, so the row "2024/trip" stands for both. 2024
     // opened from the status bar puts the cursor there, not on the source.

@@ -1,6 +1,7 @@
 //! The search in the prompts of AI-generated pictures, once it is turned on.
 
 use super::*;
+use crate::entries::nr;
 
 /// A library of three pictures named by number, two with a prompt.
 fn generated(cx: &mut TestAppContext, name: &str) -> Harness {
@@ -176,16 +177,16 @@ fn the_info_panel_reads_a_generated_video(cx: &mut TestAppContext) {
     std::fs::copy("tests/fixtures/clip.webm", src.join("b.webm")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries.len() == 2).then_some(())).is_some());
-    h.update(|r, cx| r.play_in_pane(0, 0, cx));
+    h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     assert!(h.read(|r| r.panes[0].info.is_none()), "read only for the panel");
-    let info = |h: &mut Harness, i: usize| {
+    let info = |h: &mut Harness, i: EntryIx| {
         h.wait_for(|r| r.panes[0].info.clone().filter(|(at, _)| *at == i).map(|(_, info)| info.generation))
     };
     h.keys("i");
-    let made = info(&mut h, 0).unwrap().unwrap();
+    let made = info(&mut h, nr(0)).unwrap().unwrap();
     assert_eq!((made.tool, made.prompt.as_str()), ("ComfyUI", "an owl on a snowy branch, 梟"));
     h.keys("right");
-    assert_eq!(info(&mut h, 1), Some(None));
+    assert_eq!(info(&mut h, nr(1)), Some(None));
 }
 
 #[gpui::test]

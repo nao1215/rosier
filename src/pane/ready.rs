@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui::RenderImage;
 
 use super::{Pane, READY_MAX, Ready};
+use crate::entries::EntryIx;
 
 /// A book view's pages, direction and decode size.
 pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
@@ -13,8 +14,8 @@ pub type BookKey = (Vec<PathBuf>, bool, u32, bool);
 impl Pane {
     /// Takes the ready picture of `entry` if it was decoded at `long` or
     /// sharper.
-    pub fn take_ready(&mut self, entry: usize, long: u32) -> Option<Ready> {
-        let k = self.ready.iter().position(|r| r.entry == entry && r.long >= long)?;
+    pub fn take_ready(&mut self, entry: EntryIx, long: u32) -> Option<Ready> {
+        let k = self.ready.iter().position(|r| r.entry == Some(entry) && r.long >= long)?;
         Some(self.ready.remove(k))
     }
 
@@ -51,8 +52,8 @@ impl Pane {
         out
     }
 
-    pub fn is_ready(&self, entry: usize) -> bool {
-        self.ready.iter().any(|r| r.entry == entry)
+    pub fn is_ready(&self, entry: EntryIx) -> bool {
+        self.ready.iter().any(|r| r.entry == Some(entry))
     }
 
     /// Keeps `r` ready, replacing an older copy of the same entry. Returns

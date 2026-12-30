@@ -90,8 +90,8 @@ fn delete_held_hides_one_file(cx: &mut TestAppContext) {
     assert!(!h.read(|r| r.lib.is_hidden(second)));
 }
 
-fn hidden(h: &mut Harness) -> Vec<usize> {
-    h.read(|r| (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).collect())
+fn hidden(h: &mut Harness) -> Vec<EntryIx> {
+    h.read(|r| r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).collect())
 }
 
 /// The last one leaves the pane empty, and rosier goes back to the library with
@@ -188,7 +188,7 @@ fn the_order_from_before_a_shuffle_stays(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.mark_target(0)).is_some());
     let one = h.read(|r| r.panes[0].current().unwrap());
     h.keys("delete");
-    let rest: Vec<usize> = list.iter().copied().filter(|&i| i != one).collect();
+    let rest: Vec<EntryIx> = list.iter().copied().filter(|&i| i != one).collect();
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(rest));
     h.keys("secondary-z");
     assert_eq!(h.read(|r| r.panes[0].unshuffled.clone()), Some(list));
@@ -209,8 +209,7 @@ fn undo_takes_back_what_delete_did_and_no_more(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
     // By name: Windows keeps the folder under another path than it was given.
-    let at =
-        |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with(name)).unwrap());
+    let at = |h: &mut Harness, name: &str| h.read(|r| r.lib.entries.named(name).unwrap());
     let (jpeg, cr2, dng) = (at(&mut h, "a.jpg"), at(&mut h, "a.cr2"), at(&mut h, "a.dng"));
     h.update(|r, cx| r.toggle_hidden(dng, cx));
     // From a file manager: the folder's list has the RAW files too.
@@ -445,7 +444,7 @@ fn a_pane_with_a_comic_goes_past_the_hidden_file(cx: &mut TestAppContext) {
     assert_eq!(hidden(&mut h), [b]);
     let first =
         |r: &Rosier| (r.panes[0].items.clone(), r.panes[0].current(), r.panes[0].book.as_ref().map(|b| b.entry));
-    let rest: Vec<usize> = list.iter().copied().filter(|&i| i != b).collect();
+    let rest: Vec<EntryIx> = list.iter().copied().filter(|&i| i != b).collect();
     assert_eq!(h.read(first), (rest, Some(a), Some(a)));
     h.keys("secondary-z");
     assert_eq!(h.read(first), (list, Some(a), Some(a)));

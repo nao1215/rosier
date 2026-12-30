@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::book::Layout;
+use crate::entries::nr;
 use crate::ui::drawn_bounds;
 
 /// Opens a book of `n` pages, each a shade of its own, read as `layout`.
@@ -245,7 +246,7 @@ fn end_in_one_folder_leaves_the_next_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
     assert!(h.wait_for(|r| (!r.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     h.keys("end");
-    let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("b0.png"))).unwrap();
+    let i = h.read(|r| r.lib.entries.named("b0.png")).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
         r.set_layout(0, Some(COLUMN), cx);
@@ -510,13 +511,13 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     comic(&dir.join("b.cbz"), (0..4).map(|k| png(60, 90, k * 30)));
     h.update(|r, cx| r.rescan(cx));
     let [a, b] = ["a.cbz", "b.cbz"].map(|n| h.wait_for(|r| r.lib.find(&dir.join(n).canonicalize().ok()?)).unwrap());
-    let open = |h: &mut Harness, i: usize| {
+    let open = |h: &mut Harness, i: EntryIx| {
         h.update(|r, cx| r.play_in_pane(0, i, cx));
         assert!(h.wait_for(|r| r.panes[0].book.as_ref().is_some_and(|o| o.entry == i).then_some(())).is_some());
         h.update(|r, cx| r.set_layout(0, Some(Layout { spread: false, ..LTR }), cx));
         show_bars(h);
     };
-    open(&mut h, a);
+    open(&mut h, nr(a.row()));
     h.update(|r, cx| r.toggle_split_wide(cx));
     h.update(|r, cx| r.go_to_page(0, 2, cx));
     h.update(|r, cx| r.toggle_skip(0, 3, cx));
@@ -531,7 +532,7 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
         assert!(h.read(|r| r.menu_open()));
     };
     with_menu(&mut h);
-    open(&mut h, b);
+    open(&mut h, nr(b.row()));
     assert_eq!(h.read(|r| r.pane_menu), None);
     with_menu(&mut h);
     h.update(|r, cx| {

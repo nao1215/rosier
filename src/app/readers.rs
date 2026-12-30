@@ -2,6 +2,7 @@
 //! are, when pictures were taken and their shapes, and how many pages books
 //! have.
 
+use crate::entries::EntryIx;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -759,7 +760,7 @@ impl Rosier {
         if self.reading.pages {
             return;
         }
-        let mut on_screen: Vec<usize> = self.thumbs.visible.iter().copied().collect();
+        let mut on_screen: Vec<EntryIx> = self.thumbs.visible.iter().copied().collect();
         on_screen.sort_unstable();
         let todo: Vec<Entry> = on_screen
             .into_iter()

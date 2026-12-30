@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use gpui::{ImageId, RenderImage};
 
+use crate::entries::EntryIx;
 use crate::pixels::Bgra;
 use crate::sphere;
 use crate::video::Video;
@@ -90,11 +91,11 @@ pub struct SentToEnd {
 /// The full-size picture, decoded once a zoom needs more than `Pane::frame` has.
 pub struct Sharp {
     /// The entry and its pixels.
-    pub whole: Option<(usize, Arc<Bgra>)>,
+    pub whole: Option<(EntryIx, Arc<Bgra>)>,
     /// When that was last of use. It takes 4 bytes a pixel, and goes a while after.
     pub wanted_at: Instant,
     /// The entry whose full-size picture is being decoded.
-    pub loading: Option<usize>,
+    pub loading: Option<EntryIx>,
     /// The visible part cut out at screen resolution, and where it lies ([x0, y0, x1, y1] as
     /// fractions of the picture).
     pub cut: Option<(Arc<RenderImage>, [f32; 4])>,

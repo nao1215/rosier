@@ -4,6 +4,7 @@
 //! ROSIER_WRITE_KEYS=1 writes the files again. Read the diff then. Each line is something a
 //! user sees.
 
+use crate::entries::nr;
 use std::collections::BTreeMap;
 
 use super::*;
@@ -88,14 +89,14 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
     h.read(|r| {
         let mut s = BTreeMap::new();
         let mut put = |k: &str, v: String| _ = s.insert(k.to_string(), v);
-        let name = |i: Option<usize>| {
+        let name = |i: Option<EntryIx>| {
             let path = i.and_then(|i| r.lib.path(i)).and_then(|p| p.file_name());
             path.map_or_else(|| "-".into(), |n| n.to_string_lossy().into_owned())
         };
         put("screen", format!("{:?}", r.screen));
         put("full screen", full.to_string());
         put("search has the keys", searched.to_string());
-        put("lists", r.shown.iter().map(|&i| name(Some(i))).collect::<Vec<_>>().join(" "));
+        put("lists", r.shown.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
         put("picks", {
             let mut names: Vec<_> = r.picks.files.iter().filter_map(|p| p.file_name()?.to_str()).collect();
             names.sort_unstable();
@@ -129,12 +130,12 @@ pub(super) fn state(h: &mut Harness) -> BTreeMap<String, String> {
         put("little window", (r.pip.is_some() || r.pip_opening).to_string());
         put("ratings", r.lib.ratings.values().map(|&n| usize::from(n)).sum::<usize>().to_string());
         put("favorites", r.lib.favorites.len().to_string());
-        put("hidden", (0..r.lib.entries.len()).filter(|&i| r.lib.is_hidden(i)).count().to_string());
+        put("hidden", r.lib.entries.numbers().filter(|&i| r.lib.is_hidden(i)).count().to_string());
         put("turned", format!("{:?}", r.panes.iter().map(|p| p.turning.is_some()).collect::<Vec<_>>()));
         for (k, p) in r.panes.iter().enumerate() {
             let mut put = |what: &str, v: String| put(&format!("pane {k} {what}"), v);
             put("shows", format!("{} page {}", name(p.current()), p.page));
-            put("goes through", p.items.iter().map(|&i| name(Some(i))).collect::<Vec<_>>().join(" "));
+            put("goes through", p.items.iter().map(|&i| name(Some(nr(i.row())))).collect::<Vec<_>>().join(" "));
             put("plays", format!("paused {} slideshow {} order {:?}", p.paused, p.slideshow, p.order));
             put("view", format!("{:?} zoom {} lock {}", p.fit, p.zoom, p.lock_view));
             put("layout", format!("{:?}", p.layout.map(|l| (l.spread, l.vertical))));

@@ -6,8 +6,8 @@ use std::path::Path;
 use gpui::Context;
 
 use super::{Rosier, Screen};
+use crate::entries::{Entries, EntryIx};
 use crate::library::{Library, PaneSource};
-use crate::media::Entry;
 use crate::pane::{Compared, Pane, PanePreferences};
 use crate::render_images::drop_images;
 
@@ -66,11 +66,11 @@ impl SetAside {
     }
 
     /// Points the pane at the same files after the library changed from `old`.
-    pub(super) fn follow(&mut self, lib: &Library, old: &[Entry], raw_with_jpeg: bool) {
+    pub(super) fn follow(&mut self, lib: &Library, old: &Entries, raw_with_jpeg: bool) {
         let p = &mut self.pane;
         let was = p.current();
         let on = was.and_then(|i| lib.moved(old, i));
-        let to: std::collections::HashMap<usize, usize> =
+        let to: std::collections::HashMap<EntryIx, EntryIx> =
             p.items.iter().filter_map(|&i| Some((i, super::follow::went_to(p, lib, old, i, raw_with_jpeg)?))).collect();
         p.queue.follow(|i| to.get(&i).copied());
         self.moved_on |= was.is_some() && on.is_none();
@@ -125,7 +125,7 @@ impl SetAside {
 
     /// File `i` was taken off Continue watching. The place the pane comes back to does
     /// not bring it back.
-    pub(super) fn dropped(&mut self, i: usize) {
+    pub(super) fn dropped(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.current() == Some(i) {
             p.noted.quiet_at = p.back_at.as_ref().map(|b| b.at);
@@ -139,7 +139,7 @@ impl SetAside {
 
     /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
     /// screen.
-    pub(super) fn made_favorite(&mut self, i: usize) {
+    pub(super) fn made_favorite(&mut self, i: EntryIx) {
         let p = &mut self.pane;
         if p.listed && p.source == Some(PaneSource::Favorites) {
             p.queue.add(i);

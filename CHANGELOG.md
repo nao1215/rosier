@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Switching between single pages and spreads keeps the half of a wide page you were reading on screen.
 - Pressing Shift + B twice on the cover or a wide page puts the pairs back.
 - Shift + G in vertical scroll puts both pictures of a row on the board.
+- When files are added or removed twice in a moment, the library keeps its place and the arrow keys go on from the selected file.
+- The note over a picture no longer disappears when a file is added before it in the library.
 
 ## [0.27.0] - 2026-12-30
 

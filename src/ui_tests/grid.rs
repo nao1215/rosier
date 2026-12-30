@@ -22,11 +22,11 @@ fn tiled_planar_tiff_finishes_and_other_images_still_open(cx: &mut TestAppContex
     picture(&src.join("b.png"), 32, 32, 1);
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.thumbs.pending == 0).then_some(())).is_some());
-    assert!(h.read(|r| r.thumbs.get(0).is_some() || r.thumbs.failed(0)));
-    assert!(h.read(|r| r.thumbs.get(1).is_some()));
-    h.update(|r, cx| r.open(0, cx));
+    assert!(h.read(|r| r.thumbs.get(nr(0)).is_some() || r.thumbs.failed(nr(0))));
+    assert!(h.read(|r| r.thumbs.get(nr(1)).is_some()));
+    h.update(|r, cx| r.open(nr(0), cx));
     assert!(h.wait_for(|r| (r.panes[0].frame.is_some() || r.panes[0].error.is_some()).then_some(())).is_some());
-    h.update(|r, cx| r.open(1, cx));
+    h.update(|r, cx| r.open(nr(1), cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.panes[0].error.is_none()));
 }
@@ -70,8 +70,8 @@ fn the_grid_moves_with_the_keyboard(cx: &mut TestAppContext) {
     h.update(|r, _| r.indexing = false);
     // Thumbnails were made for every readable tile on screen.
     let (made, failed) = h.read(|r| {
-        let made = (0..11).filter(|&i| r.thumbs.get(i).is_some()).count();
-        let failed = (0..11).filter(|&i| r.thumbs.failed(i)).count();
+        let made = (0..11).filter(|&i| r.thumbs.get(nr(i)).is_some()).count();
+        let failed = (0..11).filter(|&i| r.thumbs.failed(nr(i))).count();
         (made, failed)
     });
     assert_eq!((made, failed), (10, 1));
@@ -410,14 +410,14 @@ fn a_frame_takes_every_thumbnail_made_before_it(cx: &mut TestAppContext) {
         r.thumbs_made = rx;
         for i in 0..40 {
             let image = crate::pixels::Bgra { width: 1, height: 1, pixels: vec![255; 4] };
-            tx.try_send(crate::thumbpool::Done { i, side, epoch, image: Some(image) }).ok().unwrap();
+            tx.try_send(crate::thumbpool::Done { i: nr(i), side, epoch, image: Some(image) }).ok().unwrap();
         }
         tx
     });
     h.update(|_, cx| cx.notify());
     h.settle();
     assert!(sent.is_empty(), "{} left", sent.len());
-    assert!(h.read(|r| (0..40).all(|i| r.thumbs.get(i).is_some())));
+    assert!(h.read(|r| (0..40).all(|i| r.thumbs.get(nr(i)).is_some())));
 }
 
 #[gpui::test]
@@ -727,7 +727,7 @@ fn ctrl_0_says_it_took_the_stars_off(cx: &mut TestAppContext) {
 #[gpui::test]
 fn unmarking_in_a_filtered_list_keeps_the_place(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let some: Vec<usize> = h.read(|r| {
+    let some: Vec<EntryIx> = h.read(|r| {
         r.shown.iter().copied().filter(|&i| !r.lib.entries[i].path.ends_with("broken.jpg")).take(5).collect()
     });
     for &i in &some {
@@ -885,7 +885,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
         r.sort = SortBy::Taken;
         r.recompute_shown();
     });
-    let names: Vec<String> = h.read(|r| r.shown.clone()).into_iter().map(|i| h.name(Some(i))).collect();
+    let names: Vec<String> = h.read(|r| r.shown.clone()).into_iter().map(|i| h.name(Some(nr(i.row())))).collect();
     assert_eq!(names, vec!["a_last.jpg", "c_middle.jpg", "b_first.jpg"], "newest taken first");
 }
 
@@ -986,7 +986,7 @@ fn a_tile_under_a_pointer_that_never_moved_waits_for_it_to_move(cx: &mut TestApp
 #[gpui::test]
 fn the_viewer_takes_the_keys_from_the_search_box(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let i = h.wait_for(|r| r.lib.entries.iter().position(|e| e.path.ends_with("img_0.jpg"))).unwrap();
+    let i = h.wait_for(|r| r.lib.entries.named("img_0.jpg")).unwrap();
     h.keys("ctrl-f");
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
@@ -1061,7 +1061,7 @@ fn dates_are_read_again_once_the_drive_is_back(cx: &mut TestAppContext) {
     let dir = h.close();
     std::fs::rename(&out, &drive).unwrap();
     let mut h = Harness::open_in(cx, dir, Vec::new());
-    let date = |r: &Rosier| r.lib.taken.get(&r.lib.entries.first()?.id).copied();
+    let date = |r: &Rosier| r.lib.taken.get(&r.lib.entries.iter().next()?.id).copied();
     assert!(h.wait_for(date).unwrap() > 0);
 }
 

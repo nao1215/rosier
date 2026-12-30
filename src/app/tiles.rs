@@ -8,6 +8,7 @@ use std::time::Instant;
 use gpui::{Context, ListOffset, RenderImage, Window, px};
 
 use super::Rosier;
+use crate::entries::EntryIx;
 use crate::library::{Scope, Subfolders};
 use crate::render_images::{drop_images, to_render_image};
 use crate::{grid, theme, thumb, thumbpool};
@@ -16,6 +17,8 @@ use crate::{grid, theme, thumb, thumbpool};
 pub(crate) struct Packing {
     /// The rows must be rebuilt (filters, entries or columns changed).
     pub(crate) dirty: bool,
+    /// The library was replaced since the rows were built, so their numbers are of the list before.
+    pub(super) of_old_list: bool,
     /// The columns, width and layout the rows were built for.
     of: (usize, u32, bool),
     /// Shapes came in since the justified rows were packed.
@@ -25,10 +28,10 @@ pub(crate) struct Packing {
     /// Whether a packing already waits for its turn.
     pub(super) waiting: bool,
     /// The tile the last reflow kept in place.
-    pub(super) flow_anchor: Option<(usize, f32, f32)>,
+    pub(super) flow_anchor: Option<(EntryIx, f32, f32)>,
     /// The entry a resize keeps under the pointer, as (entry, the pointer's place in the tile as a
     /// fraction of its height, pointer y in the list).
-    pub(crate) anchor: Option<(usize, f32, f32)>,
+    pub(crate) anchor: Option<(EntryIx, f32, f32)>,
     /// Where the grid was scrolled, in pixels, for a rebuild that has no
     /// tile to keep in place (the one at the top went).
     pub(crate) scroll_keep: Option<f32>,
@@ -38,6 +41,7 @@ impl Default for Packing {
     fn default() -> Self {
         Self {
             dirty: true,
+            of_old_list: false,
             of: (0, 0, false),
             reflow: false,
             last: None,
@@ -51,7 +55,7 @@ impl Default for Packing {
 
 impl Packing {
     /// Moves both anchors to where their entries are now, as `to` says.
-    pub(super) fn follow(&mut self, to: impl Fn(usize) -> Option<usize>) {
+    pub(super) fn follow(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) {
         for kept in [&mut self.anchor, &mut self.flow_anchor] {
             *kept = kept.and_then(|(i, frac, y)| Some((to(i)?, frac, y)));
         }
@@ -73,7 +77,7 @@ impl Rosier {
     /// Switches the grid between square tiles and justified rows, keeping
     /// the tile at the screen's top left in view.
     pub(crate) fn toggle_justified(&mut self, cx: &mut Context<Self>) {
-        self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0);
+        self.packing.anchor = self.anchor_at(theme::GRID_PAD, 0.0).or(self.packing.anchor);
         self.justified = !self.justified;
         self.packing.dirty = true;
         self.read_shapes(cx);
@@ -117,7 +121,7 @@ impl Rosier {
         self.stacks = crate::stacks::fold(&self.lib, &mut self.shown, &self.settings);
         // None is picked that is not seen. One that went under another's tile is that one.
         if !self.picks.files.is_empty() || self.picks.from.is_some() {
-            let shown: std::collections::HashSet<usize> = self.shown.iter().copied().collect();
+            let shown: std::collections::HashSet<EntryIx> = self.shown.iter().copied().collect();
             let tile = |p: &Path| {
                 let i = self.lib.find(p).map(|i| self.stacks.tile_of(i)).filter(|i| shown.contains(i))?;
                 self.lib.path(i).map(Path::to_path_buf)
@@ -280,6 +284,7 @@ impl Rosier {
         };
         self.packing.of = key;
         self.packing.dirty = false;
+        self.packing.of_old_list = false;
         self.list.reset(self.rows.rows.len());
         match self.selected {
             Some(i) if self.rows.contains(i) => self.reveal(i),
@@ -311,7 +316,11 @@ impl Rosier {
 
     /// The entry at (x, y) in the grid list's coordinates, with where in its
     /// tile the point falls (as a fraction of the row height) and y itself.
-    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(usize, f32, f32)> {
+    /// None while the rows are of the list before.
+    pub(crate) fn anchor_at(&self, x: f32, y: f32) -> Option<(EntryIx, f32, f32)> {
+        if self.packing.of_old_list {
+            return None;
+        }
         let (entry, frac) = self.rows.hit(self.scroll_top(), x, y, self.cell_w.max(1.0))?;
         Some((entry, frac, y))
     }
@@ -319,7 +328,7 @@ impl Rosier {
     /// Grows or shrinks the tiles by the factor `step`, keeping the tile at (x,
     /// y) under the pointer (Ctrl + wheel over the grid).
     pub(crate) fn resize_tiles(&mut self, step: f32, x: f32, y: f32) {
-        self.packing.anchor = self.anchor_at(x, y);
+        self.packing.anchor = self.anchor_at(x, y).or(self.packing.anchor);
         self.tile_size = (self.tile_size * step).clamp(theme::TILE_MIN, theme::TILE_MAX);
         self.packing.dirty = true;
     }
@@ -482,11 +491,14 @@ impl Rosier {
         {
             self.reflow_soon(cx);
         }
-        self.backdrop_may_be_made(d.i);
+        // One asked for before the library was replaced has a number of the list then.
+        if used {
+            self.backdrop_may_be_made(d.i);
+        }
         (used, old)
     }
 
-    pub(crate) fn select(&mut self, i: usize) {
+    pub(crate) fn select(&mut self, i: EntryIx) {
         self.selected = Some(i);
         self.selected_first = false;
         self.reveal(i);
@@ -498,8 +510,9 @@ impl Rosier {
     /// list's own `scroll_to_reveal_item` counts only rows it has drawn since
     /// the last rebuild, so End stopped a page or so down instead of at the
     /// end.
-    pub(crate) fn reveal(&mut self, i: usize) {
-        let Some(row) = self.rows.row_of(i) else { return };
+    pub(crate) fn reveal(&mut self, i: EntryIx) {
+        // Building the rows shows the tile selected.
+        let Some(row) = self.rows.row_of(i).filter(|_| !self.packing.of_old_list) else { return };
         let h = self.cell_w.max(1.0);
         let top = self.scroll_top();
         let view = f32::from(self.list.viewport_bounds().size.height);
@@ -539,7 +552,7 @@ impl Rosier {
         let n = self.rows.rows.len();
         let row_h = self.cell_w.max(1.0);
         let view_h = self.rows_view_h();
-        if n == 0 || view_h <= 0.0 {
+        if n == 0 || view_h <= 0.0 || self.packing.of_old_list {
             return Vec::new();
         }
         let lo = ((top / row_h).floor() as usize).min(n - 1);
@@ -554,13 +567,13 @@ impl Rosier {
 
     /// The tiles of which more than `part` of the height is on screen, in the
     /// grid's order.
-    pub(crate) fn tiles_on_screen(&self, part: f32) -> Vec<usize> {
+    pub(crate) fn tiles_on_screen(&self, part: f32) -> Vec<EntryIx> {
         let rows = self.rows_on_screen().into_iter().filter(|&(_, shown)| shown > part);
         rows.flat_map(|(r, _)| self.rows.rows[r].iter().copied()).collect()
     }
 
     /// The tiles that come into view next when the grid scrolls on by `by` points.
-    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<usize> {
+    pub(super) fn tiles_ahead(&self, by: f32) -> Vec<EntryIx> {
         let seen = |rows: Vec<(usize, f32)>| rows.into_iter().filter(|&(_, part)| part > 0.0).map(|(r, _)| r);
         let on: Vec<usize> = seen(self.rows_on_screen()).collect();
         let next = seen(self.rows_at((self.scroll_top() + by).max(0.0))).filter(|r| !on.contains(r));
@@ -573,6 +586,7 @@ impl Rosier {
     /// The keys then go on from what is in view and do not jump back to where
     /// the selection was left.
     pub(crate) fn select_in_view(&mut self) -> bool {
+        self.rows_of_new_list();
         let shown = self.rows_on_screen();
         // Of the rows on screen the first at least half shown (or the first,
         // when none is).
@@ -588,7 +602,16 @@ impl Rosier {
         true
     }
 
+    /// Builds the rows of a library that was replaced now, for a key that came before they are
+    /// drawn.
+    fn rows_of_new_list(&mut self) {
+        if self.packing.of_old_list {
+            self.ensure_rows();
+        }
+    }
+
     pub(crate) fn step_selection(&mut self, delta: isize) {
+        self.rows_of_new_list();
         let n = self.rows.order.len();
         if n == 0 || self.select_in_view() {
             return;
@@ -641,6 +664,7 @@ impl Rosier {
 
     /// Selects the first (`last` false) or last tile.
     pub(crate) fn select_end(&mut self, last: bool) {
+        self.rows_of_new_list();
         let end = if last { self.rows.order.last() } else { self.rows.order.first() };
         if let Some(&i) = end {
             self.select(i);

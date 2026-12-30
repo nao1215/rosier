@@ -9,6 +9,7 @@ use gpui::{Context, RenderImage};
 use super::decode::decode_pages;
 use super::page_long;
 use crate::app::{PaneMenu, Rosier};
+use crate::entries::EntryIx;
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneError};
 use crate::render_images::drop_images;
@@ -650,7 +651,7 @@ impl Rosier {
     ///
     /// At its start, that is the first page, or the first two when they make a
     /// pair. Further on, the pairs depend on every page before.
-    pub(crate) fn sizes_to_open(&self, ix: usize, i: usize) -> usize {
+    pub(crate) fn sizes_to_open(&self, ix: usize, i: EntryIx) -> usize {
         let (p, path) = (&self.panes[ix], &self.lib.entries[i].path);
         let layout = self.book_layout(path, &Default::default());
         // An EPUB may yet say that its first page is one of a pair.
@@ -693,7 +694,7 @@ impl Rosier {
     /// sets the book view the folder or book was left in.
     ///
     /// Returns false while a book's pages still have to be listed.
-    pub(super) fn open_book(&mut self, ix: usize, i: usize) -> bool {
+    pub(super) fn open_book(&mut self, ix: usize, i: EntryIx) -> bool {
         // A skipped page that was looked at goes once another is on screen.
         let p = &mut self.panes[ix];
         let at = p.orig_page(p.page);

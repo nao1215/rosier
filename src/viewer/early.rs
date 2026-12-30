@@ -73,7 +73,7 @@ impl Early {
                     if let Ok(conn) = db::open(&db_path) {
                         load_turns(&conn);
                     }
-                    tx.send_blocking(decode_ready(&entry, 0, long))
+                    tx.send_blocking(decode_ready(&entry, long))
                 });
                 EarlyFile::Picture(rx)
             }

@@ -1,6 +1,7 @@
 //! What comes back after a restart or a smaller split.
 
 use super::*;
+use crate::entries::nr;
 
 /// When a library folder empties while one of its pictures shows, the
 /// library comes back instead of a pane left on "Loading" with nothing to load.
@@ -317,7 +318,7 @@ fn new_files_appear_without_a_restart(cx: &mut TestAppContext) {
     // settle gives up after about a second; under coverage on CI the ten
     // thumbnails can take longer than that.
     let kept = h.wait_for(|r| {
-        let n = (0..11).filter(|&i| r.thumbs.get(i).is_some()).count();
+        let n = (0..11).filter(|&i| r.thumbs.get(nr(i)).is_some()).count();
         (n == 10).then_some(n)
     });
     assert_eq!(kept, Some(10));
@@ -372,12 +373,13 @@ fn a_pane_opened_from_the_library_keeps_its_list_after_a_restart(cx: &mut TestAp
         r.recompute_shown();
         r.open(img, cx);
     });
-    let before = h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos));
-    assert_eq!(before.0, h.read(|r| r.shown.clone()));
+    let list = |r: &Rosier| (r.panes[0].items.iter().map(|i| i.row()).collect::<Vec<_>>(), r.panes[0].pos);
+    let before = h.read(list);
+    assert!(h.read(|r| r.panes[0].items == r.shown));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(h.wait_frame(0));
-    assert_eq!(h.read(|r| (r.panes[0].items.clone(), r.panes[0].pos)), before);
+    assert_eq!(h.read(list), before);
     assert!(h.read(|r| r.panes[0].listed), "a change to the library keeps the list too");
 }
 
@@ -407,17 +409,17 @@ fn the_library_selects_the_file_the_viewer_showed_last(cx: &mut TestAppContext) 
 fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let first = h.read(|r| r.shown[0]);
-    let folder = |r: &Rosier, i: usize| r.lib.path(i).unwrap().parent().unwrap().to_path_buf();
+    let folder = |r: &Rosier, i: EntryIx| r.lib.path(i).unwrap().parent().unwrap().to_path_buf();
     h.keys("home enter");
     assert!(h.wait_for(|r| r.panes[0].on_screen().then_some(())).is_some());
     for _ in 0..h.read(|r| r.shown.len()) {
-        if h.read(|r| folder(r, r.panes[0].current().unwrap()) != folder(r, first)) {
+        if h.read(|r| folder(r, nr(r.panes[0].current().unwrap().row())) != folder(r, nr(first.row()))) {
             break;
         }
         h.update(|r, cx| r.step_by_hand(0, 1, cx));
     }
     let on = |r: &Rosier| r.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
-    let (file, began) = h.read(|r| (on(r).unwrap(), folder(r, first)));
+    let (file, began) = h.read(|r| (on(r).unwrap(), folder(r, nr(first.row()))));
     assert_ne!(file.parent(), Some(began.as_path()));
     assert!(h.read(|r| r.panes[0].listed));
     h.update(|r, cx| {
@@ -538,7 +540,7 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     picture(&src.join("a.png"), 20, 20, 1);
     picture(&dir.0.join("Other/b.png"), 20, 20, 2);
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    let (db, id, source) = h.read(|r| (r.db_path.clone(), r.lib.entries[0].id, r.lib.sources[0].id));
+    let (db, id, source) = h.read(|r| (r.db_path.clone(), r.lib.entries[nr(0)].id, r.lib.sources[0].id));
     h.update(|r, _| r.hold_rescans = true);
     let mut conn = crate::db::open(&db).unwrap();
     crate::db::remove_source(&conn, source).unwrap();
@@ -547,7 +549,7 @@ fn stars_do_not_go_to_a_file_with_the_same_number(cx: &mut TestAppContext) {
     let other = crate::db::sources(&conn).unwrap().remove(0);
     crate::db::sync_source(&mut conn, &other).unwrap();
     assert_eq!(crate::db::present_items(&conn).unwrap()[0].id, id);
-    h.update(|r, cx| r.set_rating(0, 5, cx));
+    h.update(|r, cx| r.set_rating(nr(0), 5, cx));
     h.settle();
     let saved = h.update(|r, _| r.saved());
     h.settle();

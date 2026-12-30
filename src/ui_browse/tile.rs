@@ -7,6 +7,7 @@ use gpui::{AnyElement, ClickEvent, Context, Div, HoverListenerMode, Window, div,
 
 use crate::app::Rosier;
 use crate::assets::Icon;
+use crate::entries::EntryIx;
 use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
 use crate::media::Kind;
@@ -36,7 +37,7 @@ fn tile_button(id: (&'static str, usize), right: gpui::Pixels, stays: bool, mark
 fn on_file(
     file: &std::rc::Rc<Path>,
     view: &gpui::WeakEntity<Rosier>,
-    what: fn(&mut Rosier, usize, &mut Context<Rosier>),
+    what: fn(&mut Rosier, EntryIx, &mut Context<Rosier>),
 ) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
     let (file, view) = (file.clone(), view.clone());
     move |_, _, cx| {
@@ -50,13 +51,13 @@ fn on_file(
 }
 
 /// The heart of tile `i`. A click makes its file a favorite, or no longer.
-fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
+fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     let mark = icon(
         if is_fav { Icon::HeartFill } else { Icon::Heart },
         14.0,
         if is_fav { theme::heart() } else { gpui::rgba(0xffffffe0) },
     );
-    tile_button(("tile-fav", i), px(8.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
+    tile_button(("tile-fav", i.row()), px(8.0), is_fav, mark).floats_as(|| format!("tile-fav-{i}")).on_click(on_file(
         file,
         view,
         |this, i, cx| {
@@ -72,21 +73,19 @@ fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEnti
 /// file from the library or shows it again. The tile stays until the grid
 /// changes list.
 fn hide_button(
-    i: usize,
+    i: EntryIx,
     file: &std::rc::Rc<Path>,
     hidden: bool,
     view: &gpui::WeakEntity<Rosier>,
 ) -> gpui::Stateful<Div> {
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
-    tile_button(("tile-hide", i), px(36.0), hidden, mark).floats_as(|| format!("tile-hide-{i}")).on_click(on_file(
-        file,
-        view,
-        |this, i, cx| this.toggle_tile_hidden(i, cx),
-    ))
+    tile_button(("tile-hide", i.row()), px(36.0), hidden, mark)
+        .floats_as(|| format!("tile-hide-{i}"))
+        .on_click(on_file(file, view, |this, i, cx| this.toggle_tile_hidden(i, cx)))
 }
 
 /// Says that the picture is on the board already.
-fn board_mark(i: usize) -> Div {
+fn board_mark(i: EntryIx) -> Div {
     div()
         .floats_as(move || format!("tile-board-{i}"))
         .absolute()
@@ -100,8 +99,8 @@ fn board_mark(i: usize) -> Div {
 
 /// The × left of the eye, in Continue watching only. A click takes the file off
 /// the list.
-fn drop_button(i: usize, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
-    tile_button(("tile-drop", i), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
+fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
+    tile_button(("tile-drop", i.row()), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
         .on_click(on_file(file, view, |this, i, cx| this.drop_from_continue(i, cx)))
 }
@@ -164,7 +163,7 @@ impl Rosier {
     /// watched or read to its end. A click takes it off.
     fn finished_check(
         &self,
-        i: usize,
+        i: EntryIx,
         file: &std::rc::Rc<Path>,
         tip: &'static str,
         cx: &mut Context<Self>,
@@ -172,7 +171,7 @@ impl Rosier {
         let file = file.clone();
         self.lib.is_finished(i).then(|| {
             div()
-                .id(("tile-finished", i))
+                .id(("tile-finished", i.row()))
                 .cursor_pointer()
                 .tooltip(crate::ui::tip(t(tip)))
                 .child(icon(Icon::Check, 12.0, gpui::white()))
@@ -189,7 +188,7 @@ impl Rosier {
     /// One tile, square or (justified) as wide as its slot. It has the
     /// thumbnail cropped to fill it, name and size on hover, a ring when
     /// selected and a heart when it is a favorite.
-    pub(super) fn tile(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn tile(&self, i: EntryIx, cx: &mut Context<Self>) -> AnyElement {
         let entry = &self.lib.entries[i];
         // What a click acts on. A rescan can land after the tiles were drawn
         // and before the click is delivered, which leaves `i` to another
@@ -225,7 +224,7 @@ impl Rosier {
         let (frame, keys_here) = (picked || selected && self.picks.files.is_empty(), selected && !picked);
         div()
             .drawn_as(|| format!("tile-{i}"))
-            .id(("tile", i))
+            .id(("tile", i.row()))
             .group("tile")
             .relative()
             .flex_none()
@@ -302,7 +301,7 @@ impl Rosier {
     fn tile_drag(
         &self,
         d: gpui::Stateful<Div>,
-        i: usize,
+        i: EntryIx,
         file: &std::rc::Rc<Path>,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
@@ -348,7 +347,7 @@ impl Rosier {
 
     /// What tile `i` shows, which is its thumbnail, or the video or book that moves in
     /// its place.
-    fn tile_picture(&self, i: usize, tile_w: f32, side: f32) -> AnyElement {
+    fn tile_picture(&self, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
         let entry = &self.lib.entries[i];
         let playing = self.tile_frame(i);
         match playing.or(self.thumbs.get(i)) {
@@ -387,7 +386,13 @@ impl Rosier {
 
     /// The mark at the corner of tile `i`. A video shows its length and a book its page
     /// count, once known.
-    fn tile_mark(&self, i: usize, file: &std::rc::Rc<Path>, tile_w: f32, cx: &mut Context<Self>) -> Option<gpui::Div> {
+    fn tile_mark(
+        &self,
+        i: EntryIx,
+        file: &std::rc::Rc<Path>,
+        tile_w: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
         let entry = &self.lib.entries[i];
         match entry.kind {
             // A check after it when it was watched to its end.
@@ -427,7 +432,7 @@ impl Rosier {
     }
 
     /// How far the video or book of tile `i` was watched or read, along the bottom.
-    fn tile_progress(&self, i: usize, tile_w: f32) -> Option<gpui::Div> {
+    fn tile_progress(&self, i: EntryIx, tile_w: f32) -> Option<gpui::Div> {
         self.lib.progress(i).map(|f| {
             div()
                 .absolute()
@@ -441,7 +446,7 @@ impl Rosier {
     }
 
     /// The stars of a rated file, at the bottom right of tile `i`.
-    fn tile_stars(&self, i: usize) -> Option<gpui::Div> {
+    fn tile_stars(&self, i: EntryIx) -> Option<gpui::Div> {
         let stars = self.lib.rating(i);
         (stars > 0).then(|| {
             div()

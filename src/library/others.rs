@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use super::kept;
 use crate::db::{self, Marked, SyncStats};
+use crate::entries::Entries;
 use crate::media::Entry;
 
 /// Adds the files another rosier found written over, made anew or renamed to `total`, the result of
@@ -12,7 +13,7 @@ use crate::media::Entry;
 /// is now. `marked` reads which files have marks there.
 pub fn add_found_by_another(
     total: &mut SyncStats,
-    entries: &[Entry],
+    entries: &Entries,
     items: &[Entry],
     marked: impl FnOnce() -> anyhow::Result<Marked>,
 ) -> anyhow::Result<()> {
@@ -81,7 +82,7 @@ mod tests {
     /// What the other one found when the files `marked` still have marks.
     fn found(entries: &[Entry], items: &[Entry], marked: &[i64]) -> SyncStats {
         let mut total = SyncStats::default();
-        add_found_by_another(&mut total, entries, items, || Ok(Marked::of(marked))).unwrap();
+        add_found_by_another(&mut total, &Entries::new(entries.to_vec()), items, || Ok(Marked::of(marked))).unwrap();
         total
     }
 

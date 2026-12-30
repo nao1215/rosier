@@ -8,6 +8,7 @@ use gpui::Context;
 
 use super::hide::order_of;
 use super::{Rosier, Screen};
+use crate::entries::{Entries, EntryIx};
 use crate::library::{Library, Scope};
 use crate::media::{Entry, Kind};
 use crate::pane::{Pane, PaneSource};
@@ -32,32 +33,32 @@ struct PaneBefore {
     /// Its name now (it may have been renamed).
     current: Option<PathBuf>,
     /// The library's list it goes through.
-    kept: Option<Vec<usize>>,
+    kept: Option<Vec<EntryIx>>,
     /// Where it goes on when its file went, at the next one still there.
-    next: Option<usize>,
+    next: Option<EntryIx>,
     /// The random order of a pane going through its folder, which is made again
     /// from the folder.
-    random: Option<Vec<usize>>,
+    random: Option<Vec<EntryIx>>,
     /// A shuffled list's own order, to go back to with shuffle off.
-    unshuffled: Option<Vec<usize>>,
+    unshuffled: Option<Vec<EntryIx>>,
     /// The pictures of a folder it shows side by side.
     pair: Option<Vec<Entry>>,
 }
 
 /// Where file `i` of `old`, in the list of `p`, is in `lib` now. With
 /// `raw_with_jpeg` a RAW file takes over from its JPEG that went.
-pub(super) fn went_to(p: &Pane, lib: &Library, old: &[Entry], i: usize, raw_with_jpeg: bool) -> Option<usize> {
+pub(super) fn went_to(p: &Pane, lib: &Library, old: &Entries, i: EntryIx, raw_with_jpeg: bool) -> Option<EntryIx> {
     // Not among files given together, nor where it is no favorite itself.
-    let of_it = |k: &usize| p.source != Some(PaneSource::Favorites) || lib.is_favorite(*k);
+    let of_it = |k: &EntryIx| p.source != Some(PaneSource::Favorites) || lib.is_favorite(*k);
     lib.moved(old, i).or_else(|| lib.moved_or_raw(old, i).filter(|_| raw_with_jpeg && !p.given).filter(of_it))
 }
 
 impl PaneBefore {
     /// Of pane `p`, which was on `wanted`, now that the library changed from
     /// `old`. With `raw_with_jpeg`, a RAW file takes over from its JPEG that went.
-    fn of(p: &Pane, wanted: Option<Entry>, lib: &Library, old: &[Entry], raw_with_jpeg: bool) -> Self {
-        let went = |i: usize| went_to(p, lib, old, i, raw_with_jpeg);
-        let moved = |v: &[usize]| -> Vec<usize> {
+    fn of(p: &Pane, wanted: Option<Entry>, lib: &Library, old: &Entries, raw_with_jpeg: bool) -> Self {
+        let went = |i: EntryIx| went_to(p, lib, old, i, raw_with_jpeg);
+        let moved = |v: &[EntryIx]| -> Vec<EntryIx> {
             let mut seen = HashSet::new();
             v.iter().filter_map(|&i| went(i)).filter(|&k| seen.insert(k)).collect()
         };
@@ -142,11 +143,12 @@ impl Rosier {
         }
         let list = self.stacks.opened(&self.shown);
         // A camera's JPEG that came after its RAW file stands for it now.
-        let listed: HashSet<usize> = list.iter().copied().collect();
-        let gives_way = |k: usize| self.lib.jpeg_beside(k).filter(|jpeg| !listed.contains(&k) && listed.contains(jpeg));
+        let listed: HashSet<EntryIx> = list.iter().copied().collect();
+        let gives_way =
+            |k: EntryIx| self.lib.jpeg_beside(k).filter(|jpeg| !listed.contains(&k) && listed.contains(jpeg));
         let in_panes = following.panes.iter().filter_map(|&ix| self.panes.get(ix));
         let in_aside = following.aside.iter().filter_map(|place| self.set_aside.get(place)).map(|a| &a.pane);
-        let swaps: HashMap<usize, usize> =
+        let swaps: HashMap<EntryIx, EntryIx> =
             in_panes.chain(in_aside).flat_map(|p| &p.items).filter_map(|&k| Some((k, gives_way(k)?))).collect();
         for place in following.aside {
             if let Some(aside) = self.set_aside.get_mut(&place) {
@@ -214,6 +216,7 @@ impl Rosier {
         let following = self.following();
         let pairs: Vec<_> = (0..self.panes.len()).map(|ix| self.pair_versions(ix)).collect();
         update(&mut self.lib);
+        self.packing.of_old_list = true;
         let pairs_raw = self.settings.raw_with_jpeg;
         let before: Vec<PaneBefore> = self
             .panes
@@ -235,7 +238,7 @@ impl Rosier {
         // Thumbnails follow their files to their new places; a file that
         // changed on disk gets a new one.
         let lib = &self.lib;
-        let to = |i: usize| {
+        let to = |i: EntryIx| {
             let k = lib.moved(&old, i)?;
             lib.entries[k].same_version(&old[i]).then_some(k)
         };
@@ -245,7 +248,7 @@ impl Rosier {
         drop_images(gone, cx);
         // So do the small pictures of a book's pages.
         let written_over = |page: &PathBuf| {
-            let was = |book: &Path| old.binary_search_by(|e| crate::media::natural_cmp(&e.path, book)).ok();
+            let was = |book: &Path| old.find(book);
             page.ancestors().skip(1).find_map(was).is_some_and(|i| to(i).is_none())
         };
         let pages = self.bookmark_thumbs.extract_if(|page, _| written_over(page)).filter_map(|(_, image)| image);
@@ -255,7 +258,7 @@ impl Rosier {
         self.selected = self.selected.and_then(|i| self.lib.moved(&old, i));
         // The tiles picked are known by their paths.
         let now = |p: &Path| {
-            let i = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, p)).ok()?;
+            let i = old.find(p)?;
             self.lib.path(self.lib.moved(&old, i)?).map(Path::to_path_buf)
         };
         let picked = self.picks.files.iter().filter_map(|p| now(p)).collect();
@@ -375,10 +378,10 @@ impl Rosier {
 
     /// Lets go of the pages of pane `ix`'s column that were written over since `old`, so that
     /// they are read again.
-    fn drop_rewritten_pages(&mut self, ix: usize, old: &[Entry], cx: &mut Context<Self>) {
+    fn drop_rewritten_pages(&mut self, ix: usize, old: &Entries, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let rewritten = |path: &Path| {
-            let was = old.binary_search_by(|e| crate::media::natural_cmp(&e.path, path)).ok();
+            let was = old.find(path);
             was.is_some_and(|i| self.lib.rewritten(&old[i]))
         };
         let pages: Vec<_> = p.column.pages.extract_if(.., |s| rewritten(&s.path)).collect();
@@ -413,7 +416,7 @@ impl Rosier {
 
     /// Has pane `ix` follow its files after the library changed from `old`. A file
     /// that went gives way to the next, and one written over is read again.
-    fn follow_in_pane(&mut self, ix: usize, old: &[Entry], was: PaneBefore, cx: &mut Context<Self>) {
+    fn follow_in_pane(&mut self, ix: usize, old: &Entries, was: PaneBefore, cx: &mut Context<Self>) {
         let PaneBefore { wanted, current, kept, next, random, unshuffled, pair } = was;
         let shown = self.panes[ix].shown.and_then(|i| old.get(i)).cloned();
         // Given at the start, it was shown before anything was known of its folder.
@@ -424,6 +427,10 @@ impl Rosier {
         let ways = p.shuffle_back.iter().chain(&p.shuffle_ahead).filter_map(|&at| p.items.get(at).copied());
         let ways = ways.filter_map(|i| Some((i, self.lib.moved(old, i)?))).collect();
         let book_was = p.book.as_ref().and_then(|b| old.get(b.entry)).cloned();
+        // The note over the picture goes with its file.
+        if let Some(note) = &mut self.panes[ix].note {
+            note.over.0 = note.over.0.and_then(|i| self.lib.moved(old, i));
+        }
         let moved = self.refresh_pane_items(ix, current, next, kept, &ways);
         if let Some(order) = &random {
             // The order made stays, the files new to the folder at its
@@ -455,7 +462,7 @@ impl Rosier {
         p.shown = p.shown.and_then(|i| self.lib.moved(old, i));
         // Its full-size picture too: decoded again, it took a second and
         // hundreds of MB beside the one it had.
-        let same = |i: usize| self.lib.same_file(old.get(i)?);
+        let same = |i: EntryIx| self.lib.same_file(old.get(i)?);
         p.sharp.whole = p.sharp.whole.take().and_then(|(i, full)| Some((same(i)?, full)));
         p.sharp.loading = p.sharp.loading.and_then(same);
         // The info panel's details follow their file to its new place;

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui::Context;
 
 use super::{About, Mark, Rosier, Screen, now_secs};
+use crate::entries::EntryIx;
 use crate::library::Scope;
 use crate::pane::PaneSource;
 use crate::render_images::drop_images;
@@ -20,7 +21,7 @@ const SAVE_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 ///
 /// When the file was written over (a new export under its name), the old one
 /// plays on and its place is not the new file's.
-pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
     match (&p.video_of, lib.entries.get(i)) {
         (Some(was), Some(now)) => was.path == now.path && was.same_version(now),
         _ => true,
@@ -29,7 +30,7 @@ pub(crate) fn plays_listed(lib: &crate::library::Library, p: &crate::pane::Pane,
 
 /// Whether entry `i` is in pane `p` only to be compared, or for scenes of it. Where
 /// it was left stays as it is.
-pub(super) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::Pane, i: usize) -> bool {
+pub(super) fn only_looked_into(lib: &crate::library::Library, p: &crate::pane::Pane, i: EntryIx) -> bool {
     p.reel.is_some() || lib.path(i).is_some_and(|path| p.compared.as_ref().is_some_and(|c| c.is_of(path)))
 }
 
@@ -139,7 +140,7 @@ impl Rosier {
         let listed = match self.scope {
             Scope::Continue => true,
             Scope::Unfinished => {
-                let id = |&i: &usize| self.lib.entries.get(i).map(|e| e.id);
+                let id = |&i: &EntryIx| self.lib.entries.get(i).map(|e| e.id);
                 saved.iter().any(|(k, w)| w.finished && self.shown.iter().any(|i| id(i) == Some(*k)))
             }
             _ => false,
@@ -252,12 +253,12 @@ impl Rosier {
         p.on_screen() && p.error.is_none() && !p.page_missing
     }
 
-    pub(crate) fn set_rating(&mut self, i: usize, stars: u8, cx: &mut Context<Self>) {
+    pub(crate) fn set_rating(&mut self, i: EntryIx, stars: u8, cx: &mut Context<Self>) {
         self.set_ratings(&[i], stars, cx);
     }
 
     /// Gives all of `files` `stars`, and the list its order once after.
-    pub(crate) fn set_ratings(&mut self, files: &[usize], stars: u8, cx: &mut Context<Self>) {
+    pub(crate) fn set_ratings(&mut self, files: &[EntryIx], stars: u8, cx: &mut Context<Self>) {
         let mut rated = false;
         for &i in files {
             let Some((id, stars)) = self.lib.set_rating(i, stars) else { continue };
@@ -282,7 +283,7 @@ impl Rosier {
     /// The RAW files of the JPEG at `i` while they are one tile. What is marked
     /// is the photo, so it goes to all of them. A search that finds the JPEG alone is for
     /// that file.
-    pub(super) fn raws_with(&self, i: usize) -> Vec<usize> {
+    pub(super) fn raws_with(&self, i: EntryIx) -> Vec<EntryIx> {
         let alone = !self.query.is_empty() && !self.stacks.has_raw(i) && self.shown.contains(&self.stacks.tile_of(i));
         if self.settings.raw_with_jpeg && !alone { self.lib.raws_beside(i) } else { Vec::new() }
     }
@@ -305,7 +306,7 @@ impl Rosier {
     }
 
     /// Keeps `ab` as the loop of the video at entry `i`, or that it has none.
-    pub(crate) fn give_loop(&mut self, i: usize, ab: Option<(f64, f64)>) {
+    pub(crate) fn give_loop(&mut self, i: EntryIx, ab: Option<(f64, f64)>) {
         if let Some(id) = self.lib.set_loop(i, ab) {
             self.save(Mark::Loop(id, ab));
             // It is a scene.
@@ -318,7 +319,7 @@ impl Rosier {
     ///
     /// None while the item stepped to has not shown yet. A key pressed then
     /// would mark a file not seen.
-    pub(crate) fn mark_target(&self, ix: usize) -> Option<usize> {
+    pub(crate) fn mark_target(&self, ix: usize) -> Option<EntryIx> {
         // Of a pair whose first picture cannot be read, only the other shows.
         let seen = |p: &&crate::pane::Pane| p.book.is_some() || !p.first_missing;
         self.mark_ready(ix).then(|| self.panes.get(ix).filter(seen)?.current()).flatten()
@@ -440,12 +441,12 @@ impl Rosier {
         told
     }
 
-    pub(crate) fn toggle_favorite(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_favorite(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.set_favorites(&[i], !self.lib.is_favorite(i), cx);
     }
 
     /// Makes all of `files` favorites, or takes them out.
-    pub(crate) fn set_favorites(&mut self, files: &[usize], on: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_favorites(&mut self, files: &[EntryIx], on: bool, cx: &mut Context<Self>) {
         let mut changed = Vec::new();
         for &i in files {
             if self.lib.is_favorite(i) == on {
@@ -471,8 +472,8 @@ impl Rosier {
         }
         self.narrowed_stale = true;
         // Not a file only looked at, nor a hidden one, which the favorites leave out.
-        let joins = |(i, id): &(usize, i64)| on && crate::library::kept(*id) && !self.lib.is_hidden(*i);
-        let joining: Vec<usize> = changed.iter().filter(|c| joins(c)).map(|(i, _)| *i).collect();
+        let joins = |(i, id): &(EntryIx, i64)| on && crate::library::kept(*id) && !self.lib.is_hidden(*i);
+        let joining: Vec<EntryIx> = changed.iter().filter(|c| joins(c)).map(|(i, _)| *i).collect();
         for &i in &joining {
             for aside in self.set_aside.values_mut().filter(|a| self.lib.fits(i, &a.pane.only)) {
                 aside.made_favorite(i);
@@ -486,7 +487,7 @@ impl Rosier {
                 // last, as it does in the favorites.
                 let kept = self.panes[ix].listed.then(|| {
                     let pane = &self.panes[ix];
-                    let mut keep: Vec<usize> =
+                    let mut keep: Vec<EntryIx> =
                         pane.items.iter().copied().filter(|&k| self.lib.is_favorite(k)).collect();
                     for &i in &joining {
                         if self.lib.fits(i, &pane.only) && !keep.contains(&i) {
@@ -531,7 +532,7 @@ impl Rosier {
 
     /// Hides tile `i` from the library, or shows it again. The tile stays
     /// where it is until the grid changes list.
-    pub(crate) fn toggle_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, on)) = self.lib.toggle_hidden(i) else { return };
         self.boards.library += 1;
         self.save(Mark::Hidden(id, on));
@@ -553,12 +554,12 @@ impl Rosier {
     }
 
     /// Hides all that the tile of entry `i` stands for, or shows it again.
-    pub(crate) fn toggle_tile_hidden(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_tile_hidden(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         self.set_tiles_hidden(&[i], !self.lib.is_hidden(i), cx);
     }
 
     /// Hides all that `tiles` stand for, or shows it again.
-    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[usize], hide: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_tiles_hidden(&mut self, tiles: &[EntryIx], hide: bool, cx: &mut Context<Self>) {
         for k in self.stacks.opened(tiles) {
             if self.lib.is_hidden(k) != hide {
                 self.toggle_hidden(k, cx);
@@ -567,7 +568,7 @@ impl Rosier {
     }
 
     /// Shows entry `i` again if it is hidden, and nothing with it.
-    pub(super) fn show_again(&mut self, i: usize) {
+    pub(super) fn show_again(&mut self, i: EntryIx) {
         if self.lib.is_hidden(i)
             && let Some((id, on)) = self.lib.toggle_hidden(i)
         {
@@ -578,7 +579,7 @@ impl Rosier {
 
     /// Takes entry `i` off Continue watching (its button on the tile). The list
     /// shows without it at once.
-    pub(crate) fn drop_from_continue(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn drop_from_continue(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, mut w)) = self.lib.forget_place(i) else { return };
         w.finished = self.unsaved.watch.remove(&id).is_some_and(|w| w.finished);
         self.narrowed_stale = true;
@@ -603,7 +604,7 @@ impl Rosier {
     /// Takes the mark of a finished video or book off file `i`. The panes
     /// that show it do not put it back until another part of it is seen
     /// there, or it is opened again.
-    pub(crate) fn unfinish(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn unfinish(&mut self, i: EntryIx, cx: &mut Context<Self>) {
         let Some((id, w)) = self.lib.unfinish(i) else { return };
         // Only a place not saved yet. Another rosier may have saved a later one.
         let place = self.unsaved.watch.remove(&id).map(|_| Mark::Watch(id, w));
