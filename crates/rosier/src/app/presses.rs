@@ -14,6 +14,8 @@ pub(crate) struct OnScreen {
     side_by_side: bool,
     /// The dialogs and menus that are open.
     open: Open,
+    /// Whether the menu of a pane is open.
+    pane_menu: bool,
     details: bool,
     /// Which of the tags and the kept searches are open.
     lists: [bool; 3],
@@ -28,6 +30,7 @@ impl Rosier {
             panes: self.viewer.panes.iter().map(|p| p.source.is_none()).collect(),
             side_by_side: self.viewer.look().side_by_side,
             open: self.shell.open_now(),
+            pane_menu: self.viewer.controls.menu().is_some(),
             details: self.viewer.details.info_open(),
             lists: self.browser.open_now(),
             recent: self.viewer.recent.len(),
