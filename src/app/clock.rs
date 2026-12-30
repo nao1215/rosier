@@ -230,7 +230,7 @@ impl Rosier {
         match self.away_since {
             None if away => self.away_since = Some(Instant::now()),
             Some(since) if away && since.elapsed() >= FULL_KEPT => {
-                let ready = self.panes.iter_mut().flat_map(Pane::take_all_ready).collect();
+                let ready = self.panes.iter_mut().flat_map(Pane::clear_ready).collect();
                 crate::render_images::drop_images(ready, cx);
             }
             Some(since) if !away => {

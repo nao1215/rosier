@@ -111,11 +111,7 @@ impl Rosier {
         self.set_scope(Scope::All, cx);
         // It has the list made anew as it hears of the text, unless that is the same.
         self.search.update(cx, |input, cx| input.search_for(&s.text, window, cx));
-        self.recompute_shown();
-        self.select_only_shown();
-        self.settle_side_cursor();
-        self.read_sizes(cx);
-        self.read_shapes(cx);
+        self.filters_changed(cx);
         self.keys_back = true;
         if !self.private {
             self.change_searches(Change::Used(s, super::now_secs() * 1000));

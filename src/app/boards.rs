@@ -344,11 +344,6 @@ impl Boards {
     }
 }
 
-/// Milliseconds since 1970.
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
 fn stamp_of(e: &Entry) -> Stamp {
     (e.size, e.mtime, e.mtime_ns)
 }
@@ -486,7 +481,7 @@ impl Rosier {
 
     /// Board `id`, as it was left here or from the database.
     fn find_board(&mut self, conn: &rusqlite::Connection, id: i64) -> anyhow::Result<Put> {
-        if let Err(e) = boards::used(conn, id, now_ms()) {
+        if let Err(e) = boards::used(conn, id, super::now_ms()) {
             log::warn!("noting the board shown: {e:#}");
         }
         if let Some(put) = self.boards.kept.remove(&id) {
@@ -500,7 +495,7 @@ impl Rosier {
     /// Makes an empty board and shows it.
     fn start_board(&mut self, conn: &rusqlite::Connection) -> anyhow::Result<()> {
         let (name, board) = (new_name(&self.boards.list), Board::default());
-        let id = boards::create(conn, &name, now_ms(), &board)?;
+        let id = boards::create(conn, &name, super::now_ms(), &board)?;
         self.boards.put_by();
         self.boards.list.insert(0, Listed { id, name: name.clone() });
         self.boards.show(id, Put { name, board });

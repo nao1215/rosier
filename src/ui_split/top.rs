@@ -12,12 +12,7 @@ use crate::ui::{DrawnAs as _, button, icon};
 
 /// The bar of a `corner`, known to the tests as `name`.
 fn corner_bar(name: &'static str) -> gpui::Div {
-    crate::ui::floating_bar(theme::R_PANEL)
-        .floats_as(|| name.into())
-        .flex()
-        .items_center()
-        .h(px(theme::TOOLBAR_H - 8.0))
-        .px_2()
+    crate::ui::floating_bar().floats_as(|| name.into()).flex().items_center().h(px(theme::TOOLBAR_H - 8.0)).px_2()
 }
 
 impl Rosier {
@@ -85,7 +80,7 @@ impl Rosier {
                 }))
         });
 
-        let toolbar = crate::ui::floating_bar(theme::R_PANEL)
+        let toolbar = crate::ui::floating_bar()
             .floats_as(|| "top-bar".into())
             .flex()
             .flex_row()
@@ -189,7 +184,7 @@ impl Rosier {
         let shown = self.boards.before.as_ref()?.shown;
         Some(
             div().absolute().top(px(60.0)).left_0().w_full().flex().justify_center().child(
-                crate::ui::floating_bar(theme::R_PANEL)
+                crate::ui::floating_bar()
                     .occlude()
                     .flex()
                     .flex_row()

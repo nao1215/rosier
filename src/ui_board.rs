@@ -884,20 +884,22 @@ impl BoardView {
         });
     }
 
-    /// Turns or mirrors the pictures picked.
-    fn turn(&mut self, by: u8, cx: &mut Context<Self>) {
+    /// Does `change` to what is picked, unless the board is closed to it.
+    fn change_picked(&mut self, change: impl FnOnce(&mut Boards) -> bool, cx: &mut Context<Self>) {
         if self.rosier.read(cx).boards.board.locked {
             return self.say("board.closed", cx);
         }
-        self.on_board(|b| b.board.turn(&b.picked, by), cx);
+        self.on_board(change, cx);
+    }
+
+    /// Turns or mirrors the pictures picked.
+    fn turn(&mut self, by: u8, cx: &mut Context<Self>) {
+        self.change_picked(|b| b.board.turn(&b.picked, by), cx);
     }
 
     /// Shows the pictures picked in black and white, or in color again.
     fn toggle_gray(&mut self, cx: &mut Context<Self>) {
-        if self.rosier.read(cx).boards.board.locked {
-            return self.say("board.closed", cx);
-        }
-        self.on_board(|b| b.board.toggle_gray(&b.picked), cx);
+        self.change_picked(|b| b.board.toggle_gray(&b.picked), cx);
     }
 
     /// Lines up the pictures picked, or all of them when there are not two, which are then
@@ -915,10 +917,7 @@ impl BoardView {
     }
 
     fn take_off(&mut self, cx: &mut Context<Self>) {
-        if self.rosier.read(cx).boards.board.locked {
-            return self.say("board.closed", cx);
-        }
-        self.on_board(|b| b.board.take_off(&b.picked), cx);
+        self.change_picked(|b| b.board.take_off(&b.picked), cx);
     }
 }
 
@@ -1157,7 +1156,7 @@ impl Render for BoardView {
                         let at = this.view(cx).on_board((x, y - BAR));
                         this.finish_writing(true, cx);
                         window.focus(&this.focus, cx);
-                        this.rosier.update(cx, |r, cx| r.drop_files_on_board(files.paths(), Some(at), cx));
+                        this.rosier.update(cx, |r, cx| r.drop_files_on_board(files.paths(), at, cx));
                     }))
                     .when(!some, |d| d.child(self.empty(plane)))
                     .children(items)

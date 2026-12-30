@@ -25,7 +25,7 @@ pub(crate) struct Packing {
     /// Whether a packing is already waiting for its turn.
     pub(super) waiting: bool,
     /// The tile the last reflow kept in place.
-    flow_anchor: Option<(usize, f32, f32)>,
+    pub(super) flow_anchor: Option<(usize, f32, f32)>,
     /// The entry a tile resize keeps under the pointer, as (entry, where in the
     /// tile the pointer was as a fraction of its height, pointer y in the
     /// list).
@@ -51,6 +51,18 @@ impl Default for Packing {
 }
 
 impl Packing {
+    /// Follows the tiles kept in place as the list changed. `to` says where an entry is now.
+    pub(super) fn follow(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        for kept in [&mut self.anchor, &mut self.flow_anchor] {
+            *kept = kept.and_then(|(i, frac, y)| Some((to(i)?, frac, y)));
+        }
+    }
+
+    /// Lets go of the tile, and the place, kept for the next rows.
+    pub(super) fn let_go(&mut self) {
+        (self.anchor, self.flow_anchor, self.scroll_keep) = (None, None, None);
+    }
+
     /// Has the justified rows packed again for the shapes that came in.
     pub(super) fn pack_again(&mut self) {
         self.dirty = true;
@@ -117,7 +129,7 @@ impl Rosier {
         }
         // One that went under another's tile, as dates taken came in.
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
-        self.packing.anchor = self.packing.anchor.map(|(i, x, y)| (self.stacks.tile_of(i), x, y));
+        self.packing.follow(|i| Some(self.stacks.tile_of(i)));
         self.packing.dirty = true;
         // The list going to its place is no scrolling.
         self.month_shown.0 = None;
@@ -221,6 +233,16 @@ impl Rosier {
     pub(super) fn reveal_folder(&mut self, dir: &Path) {
         let Some(si) = crate::db::source_of(&self.lib.sources, dir) else { return };
         self.sidebar.reveal(dir, &self.lib.sources[si].path);
+    }
+
+    /// Lists the files anew after the kind or the orientation changed.
+    pub(crate) fn filters_changed(&mut self, cx: &mut Context<Self>) {
+        self.recompute_shown();
+        self.select_only_shown();
+        // A list with nothing left in it goes from the sidebar.
+        self.settle_side_cursor();
+        self.read_sizes(cx);
+        self.read_shapes(cx);
     }
 
     /// Rebuilds grid rows when filters, entries or the column count changed.

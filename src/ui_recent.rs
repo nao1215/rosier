@@ -117,7 +117,7 @@ impl Rosier {
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| self.lib.path(i) == Some(path));
             let picture = match book {
-                Some(i) if self.recent_page(i).is_some() => self.recent_flipping(i),
+                Some(i) if self.tile_frame(i).is_some() => self.recent_flipping(i),
                 // A cover is a fan of one, as high as the row.
                 Some(_) => self.recent_fan((path, &files), SIDE, on, scale, &mut row.fans, cx),
                 None => self.recent_fan((path, &files), CARD_H, on, scale, &mut row.fans, cx),
@@ -263,11 +263,6 @@ impl Rosier {
         )
     }
 
-    /// The page the book `i` shows while it flips.
-    fn recent_page(&self, i: usize) -> Option<&std::sync::Arc<gpui::RenderImage>> {
-        self.tile_frame(i)
-    }
-
     /// The book `i` while it flips, each page whole in the cover's place. It
     /// has the white edge, as the pointer is on it.
     fn recent_flipping(&self, i: usize) -> AnyElement {
@@ -282,7 +277,7 @@ impl Rosier {
             .flex()
             .items_center()
             .justify_center()
-            .children(self.recent_page(i).map(|page| {
+            .children(self.tile_frame(i).map(|page| {
                 let (w, h) = crate::render_images::size_of(page);
                 let k = ((COVER_W - 4.0) / w).min((SIDE - 4.0) / h);
                 img(page.clone()).w(px(w * k)).h(px(h * k)).flex_none()

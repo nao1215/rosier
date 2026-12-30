@@ -152,8 +152,8 @@ impl Library {
         (w.position >= 1.0).then_some(w.position as usize)
     }
 
-    /// Notes that book entry `i` of `pages` pages shows `page` first. `last` is
-    /// the first page of its last view. Returns the item id and what to save,
+    /// Notes that book entry `i` of `pages` pages shows `page` first, which is
+    /// its last view with `last`. Returns the item id and what to save,
     /// when that changed.
     ///
     /// On the first page nothing is kept, and on the last view it opens at its
@@ -164,7 +164,7 @@ impl Library {
         i: usize,
         page: usize,
         pages: usize,
-        last: usize,
+        last: bool,
         finished: bool,
         now: i64,
     ) -> Option<(i64, Watch)> {
@@ -173,7 +173,7 @@ impl Library {
         }
         let id = self.entries.get(i)?.id;
         let w = self.watch.entry(id).or_default();
-        let position = if page >= last { 0.0 } else { page as f64 };
+        let position = if last { 0.0 } else { page as f64 };
         w.finished |= finished;
         let ended = note_end(&mut self.ended, id, finished);
         if w.position == position && !ended && (position == 0.0 || w.duration == Some(pages as f64)) {

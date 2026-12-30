@@ -743,7 +743,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
     let finished = || crate::db::watch(&conn).unwrap()[&id].finished;
     let read_to = |h: &mut Harness, page, end| {
         h.update(|r, _| {
-            let noted = r.lib.record_page(0, page, 10, 9, end, 1);
+            let noted = r.lib.record_page(0, page, 10, page >= 9, end, 1);
             r.unsaved.note(noted);
         });
     };

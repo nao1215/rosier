@@ -400,8 +400,8 @@ impl Rosier {
     }
 
     /// Puts files and folders from elsewhere on the board, where they were let go of.
-    pub(crate) fn drop_files_on_board(&mut self, paths: &[PathBuf], at: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        self.bring_to_board(paths.iter().cloned().map(Incoming::file).collect(), at, cx);
+    pub(crate) fn drop_files_on_board(&mut self, paths: &[PathBuf], at: (f32, f32), cx: &mut Context<Self>) {
+        self.bring_to_board(paths.iter().cloned().map(Incoming::file).collect(), Some(at), cx);
     }
 
     fn bring_to_board(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {

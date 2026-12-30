@@ -10,7 +10,6 @@ use crate::media::Kind;
 use crate::prefs::{FirstBook, FirstView, ScenesOf, TileMotion};
 use crate::theme;
 use crate::ui::{DrawnAs as _, button, icon, shortcut_key};
-use crate::ui_controls::SliderStyle;
 use crate::ui_menus::menu_row;
 
 /// A quiet button in a row.
@@ -267,7 +266,7 @@ impl Rosier {
         let sample = self.sample(div().absolute().size_full().children(strip));
         let at = f64::from(self.settings.filmstrip_size) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.filmstrip_size = (f * 100.0).round() as u8;
-        let slider = self.slider("filmstrip-size".into(), at, SliderStyle::on_chrome(), None, cx, set);
+        let slider = self.slider("filmstrip-size".into(), at, cx, set);
         // Its place stays while it is off.
         let slider = div().drawn_as(|| "settings-filmstrip-size".into()).w(px(SIZE_W)).children(on.then_some(slider));
         let switch = self.switch("settings-filmstrip", on, cx, |this, _| this.settings.filmstrip ^= true);
@@ -293,7 +292,7 @@ impl Rosier {
         let sample = self.sample(glass);
         let at = f64::from(self.settings.magnifier) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.magnifier = (f * 100.0).round() as u8;
-        let slider = self.slider("magnifier-size".into(), at, SliderStyle::on_chrome(), None, cx, set);
+        let slider = self.slider("magnifier-size".into(), at, cx, set);
         let slider = div().drawn_as(|| "settings-magnifier".into()).w(px(SIZE_W)).child(slider);
         // Under those of the filmstrip, which has a switch after them.
         let control = div().flex().flex_none().flex_row().items_center().gap(px(14.0));
@@ -518,7 +517,7 @@ impl Rosier {
     fn blur_slider(&self, cx: &mut Context<Self>) -> Div {
         let at = f64::from(self.settings.blur_strength) / 100.0;
         let set = |this: &mut Self, f: f64| this.settings.blur_strength = (f * 100.0).round() as u8;
-        let slider = self.slider(BLUR_SLIDER.into(), at, SliderStyle::on_chrome(), None, cx, set);
+        let slider = self.slider(BLUR_SLIDER.into(), at, cx, set);
         div().drawn_as(|| "settings-blur-strength".into()).w(px(SIZE_W)).child(slider)
     }
 

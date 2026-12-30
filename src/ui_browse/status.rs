@@ -187,8 +187,6 @@ impl Rosier {
             .child(div().w(px(96.0)).child(self.slider(
                 "tile-size".into(),
                 f64::from((self.tile_size - theme::TILE_MIN) / range),
-                crate::ui_controls::SliderStyle::on_chrome(),
-                None,
                 cx,
                 move |this, f| {
                     // Larger or smaller tiles, the one at the top left stays.

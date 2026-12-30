@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use gpui::{Context, RenderImage};
 
@@ -76,14 +76,14 @@ impl Rosier {
     pub(crate) fn note_opened(&mut self, ix: usize) {
         let Some(p) = self.panes.get(ix).filter(|p| !self.private && !p.opened_private) else { return };
         let Some(path) = p.current().and_then(|i| self.lib.opened_as(i)).map(Path::to_path_buf) else { return };
-        if let Some(at) = self.lib.recent.open(&path, now_ms()) {
+        if let Some(at) = self.lib.recent.open(&path, super::now_ms()) {
             self.save(Mark::Recent(path, Some(at)));
         }
     }
 
     /// Takes `path` off the folders and books opened last.
     pub(crate) fn forget_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
-        self.lib.recent.forget(path, now_ms());
+        self.lib.recent.forget(path, super::now_ms());
         self.save(Mark::Recent(path.to_path_buf(), None));
         if let Some(row) = &mut self.recent {
             row.opened.retain(|p| p != path);
@@ -96,7 +96,7 @@ impl Rosier {
 
     /// Forgets what was opened in `dir`, which went from the library.
     pub(super) fn forget_recent_under(&mut self, dir: &Path) {
-        self.lib.recent.forget_under(dir, now_ms());
+        self.lib.recent.forget_under(dir, super::now_ms());
     }
 
     /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
@@ -243,8 +243,4 @@ impl Rosier {
             self.set_focus(next);
         }
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }

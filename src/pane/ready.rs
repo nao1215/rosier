@@ -71,8 +71,7 @@ impl Pane {
         out
     }
 
-    /// Lets go of every ready picture, as the file list changed. Returns their
-    /// images.
+    /// Takes the pictures kept ready beside what is shown, to let go of.
     pub fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
         let ready = std::mem::take(&mut self.ready);
         let ahead = std::mem::take(&mut self.book_ready);
@@ -102,13 +101,6 @@ impl Pane {
         .chain(self.book_ready.iter().map(|(_, r)| &r.image))
         .chain(self.column.pages.iter().map(|s| &s.image))
         .any(|retained| Arc::ptr_eq(retained, image))
-    }
-
-    /// Takes the pictures kept ready beside what is shown, to let go of.
-    pub fn take_all_ready(&mut self) -> Vec<Arc<RenderImage>> {
-        let ready = self.ready.drain(..).chain(self.book_ready.drain(..).map(|(_, r)| r));
-        let images: Vec<_> = ready.map(|r| r.image).collect();
-        images.into_iter().filter(|image| !self.retains_image(image)).collect()
     }
 
     /// Takes every uploaded image, once even when caches share the frame.

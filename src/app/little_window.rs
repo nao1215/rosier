@@ -75,11 +75,7 @@ impl Rosier {
         self.screen = self.library_screen();
         self.controls.on_bar = None;
         self.picking_for = None;
-        if let Some(main) = self.main_window {
-            cx.defer(move |app| {
-                let _ = main.update(app, |_, window, _| window.activate_window());
-            });
-        }
+        self.show_main(cx);
         cx.notify();
     }
 }

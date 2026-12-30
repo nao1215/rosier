@@ -115,6 +115,7 @@ impl Unsaved {
     pub(super) fn forget(&mut self, ids: &HashSet<i64>) {
         self.watch.retain(|id, _| !ids.contains(id));
         self.heat.retain(|id| !ids.contains(id));
+        self.dropped.retain(|id, _| !ids.contains(id));
     }
 }
 
@@ -224,11 +225,10 @@ impl Rosier {
                 continue;
             }
             let finished = read && self.last_page_shows(ix);
-            let last = if read { page } else { usize::MAX };
             if self.panes[ix].noted.page.replace((page, read, finished)) == Some((page, read, finished)) {
                 continue;
             }
-            if let Some((id, w)) = self.lib.record_page(b, page, n, last, finished, now) {
+            if let Some((id, w)) = self.lib.record_page(b, page, n, read, finished, now) {
                 self.unsaved.note(Some((id, w)));
                 noted = true;
             }

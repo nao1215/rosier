@@ -137,11 +137,6 @@ impl SetAside {
         self.pane.paused = true;
     }
 
-    /// See `Queue::take_in`.
-    pub(super) fn take_in(&mut self, list: &[usize]) {
-        self.pane.queue.take_in(list);
-    }
-
     /// Adds file `i`, made a favorite, at the end of the list, as in a pane on
     /// screen.
     pub(super) fn made_favorite(&mut self, i: usize) {

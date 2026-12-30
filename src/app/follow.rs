@@ -148,7 +148,7 @@ impl Rosier {
             if let Some(aside) = self.set_aside.get_mut(&place) {
                 aside.pane.queue.swap(|k| swaps.get(&k).copied());
                 let before = order_of(&aside.pane);
-                aside.take_in(&list);
+                aside.pane.queue.take_in(&list);
                 if let Some(hidden) = &mut self.just_hidden {
                     hidden.took_in(place, &before, &order_of(&aside.pane));
                 }
@@ -219,8 +219,8 @@ impl Rosier {
         }
         // The tile to keep in place: the one tiles were just resized around,
         // if the rows are still to be built for that, or the topmost.
-        let anchor = self.packing.anchor.take().or(old_top.map(|(i, frac)| (i, frac, 0.0)));
-        self.packing.anchor = anchor.and_then(|(i, frac, y)| Some((self.lib.moved(&old, i)?, frac, y)));
+        self.packing.anchor = self.packing.anchor.or(old_top.map(|(i, frac)| (i, frac, 0.0)));
+        self.packing.follow(|i| self.lib.moved(&old, i));
         if self.packing.anchor.is_none() {
             self.packing.scroll_keep = Some(old_scroll);
         }
