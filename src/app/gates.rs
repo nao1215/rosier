@@ -9,13 +9,6 @@ pub(crate) struct Gate {
     until: Option<async_channel::Receiver<()>>,
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The gates that the next rosier a test opens starts with.
-    pub(crate) static AT_START: std::cell::RefCell<std::collections::HashMap<&'static str, async_channel::Receiver<()>>> =
-        std::cell::RefCell::default();
-}
-
 impl Gate {
     pub(crate) async fn pass(self) {
         #[cfg(test)]

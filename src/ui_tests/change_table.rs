@@ -112,7 +112,7 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
 fn open_after_a_change(cx: &mut TestAppContext, dir: TempDir) -> Harness {
     let (open_library, library) = async_channel::bounded::<()>(1);
     let (open_pictures, pictures) = async_channel::bounded::<()>(1);
-    crate::app::GATES_AT_START.set([("library", library), ("every picture", pictures)].into());
+    GATES_AT_START.set([("library", library), ("every picture", pictures)].into());
     let mut h = Harness::begin_in(cx, dir, Vec::new());
     h.cx.run_until_parked();
     drop(open_library);

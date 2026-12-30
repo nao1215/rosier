@@ -71,8 +71,6 @@ pub(crate) use folder_colors::FolderMenu;
 
 #[cfg(test)]
 pub(crate) use clock::video_moved;
-#[cfg(test)]
-pub(crate) use gates::AT_START as GATES_AT_START;
 
 use crate::library::Library;
 use crate::viewer::loupe::HeldBy;
@@ -380,7 +378,7 @@ impl Rosier {
             #[cfg(test)]
             test_seek_requests: 0,
             #[cfg(test)]
-            test_gates: gates::AT_START.take(),
+            test_gates: crate::ui_tests::GATES_AT_START.take(),
             lib: Library::default(),
             screen: Screen::Browse,
             settings: Default::default(),
