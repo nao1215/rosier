@@ -1,0 +1,293 @@
+//! What moves in a pane, which is a video, an animation or a slideshow.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::RenderImage;
+
+use super::parts::PreviewOf;
+use super::{MAX_VOLUME, Pane, PlayOrder, SPEEDS};
+
+impl Pane {
+    /// Whether the play button shows "pause": a video, an animated picture or a
+    /// slideshow running.
+    pub fn playing(&self) -> bool {
+        !self.paused && (self.video.is_some() || self.slideshow || self.is_animation())
+    }
+
+    /// Whether an animated GIF, WebP or PNG is on screen, which plays and pauses
+    /// as a video does. In vertical scroll the pages move on their own.
+    pub fn is_animation(&self) -> bool {
+        self.animation().is_some() || (self.partial && self.frame.is_some() && self.shows_one_picture())
+    }
+
+    fn shows_one_picture(&self) -> bool {
+        // Looked around in (V), it is a view of the first frame.
+        let still = self.around.mode.is_some() || self.layout.is_some_and(|l| l.vertical);
+        self.video.is_none() && self.error.is_none() && !still
+    }
+
+    /// The animation on screen, once all of its frames are there.
+    pub fn animation(&self) -> Option<&Arc<RenderImage>> {
+        self.frame.as_ref().filter(|f| f.frame_count() > 1 && self.shows_one_picture())
+    }
+
+    /// The blurred picture for the bars over it. An animation has none, as it
+    /// would be of the first frame, whose colors stayed there over the others.
+    pub fn blur_under_bars(&self) -> Option<Arc<RenderImage>> {
+        self.glass.clone().filter(|_| !self.is_animation())
+    }
+
+    /// Moves the animation on to the frame due now, or keeps it still while the
+    /// pane is paused. Returns whether it plays.
+    pub fn play_frames(&mut self) -> bool {
+        let Some(image) = self.animation().filter(|_| !self.paused).cloned() else {
+            self.frames.stop();
+            return false;
+        };
+        let delay = |k| Duration::from(image.delay(k));
+        self.frames.play(Instant::now(), image.frame_count(), self.speed, delay);
+        true
+    }
+
+    /// Puts the animation at the fraction `f` of its frames.
+    pub fn seek_frame(&mut self, f: f64) {
+        if let Some(n) = self.animation().map(|image| image.frame_count()) {
+            self.frames.go((f.clamp(0.0, 1.0) * (n - 1) as f64).round() as usize);
+        }
+    }
+
+    /// Handles the play button and Space. On a still image the first press
+    /// starts the slideshow. After that, and for a video or an animation, it
+    /// pauses and resumes.
+    pub fn play_pause(&mut self) {
+        if self.video.is_none() && !self.is_animation() && !self.slideshow {
+            self.toggle_slideshow();
+            self.paused = false;
+        } else {
+            self.toggle_pause();
+        }
+    }
+
+    pub(super) fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        self.shown_at = Instant::now();
+        if let Some(v) = &self.video {
+            v.set_paused(self.paused);
+        }
+    }
+
+    /// Makes pictures move on by themselves (Play), or stay (Pause).
+    ///
+    /// A video plays to its end and the next item follows either way, unless
+    /// the pane repeats one.
+    pub fn toggle_slideshow(&mut self) {
+        self.slideshow = !self.slideshow;
+        self.shown_at = Instant::now();
+        // Paused at one of its frames, an animation would hold it up unseen.
+        if self.slideshow && self.is_animation() {
+            self.paused = false;
+        }
+    }
+
+    /// Goes to the next play order, as the play order button does.
+    ///
+    /// They are, in turn, in order stopping after the last, shuffled, round and
+    /// round (after the last the first), and, for a video (`video`), that one
+    /// again and again. A picture has no "one again", as it would only stay.
+    pub fn next_mode(&mut self, video: bool) {
+        self.order = match self.mode(video) {
+            PlayOrder::InOrder => PlayOrder::Shuffle,
+            PlayOrder::Shuffle => PlayOrder::Loop,
+            PlayOrder::Loop if video => PlayOrder::RepeatOne,
+            PlayOrder::Loop | PlayOrder::RepeatOne => PlayOrder::InOrder,
+        };
+        self.shown_at = Instant::now();
+        if let Some(v) = &self.video {
+            v.set_looping(self.repeats_video());
+        }
+    }
+
+    /// Steps the slideshow interval by one second, within 1 to 60.
+    pub fn step_interval(&mut self, dir: i32) {
+        self.interval = crate::prefs::step_interval(self.interval, dir);
+        self.shown_at = Instant::now();
+    }
+
+    pub fn seek_by(&mut self, secs: f64) {
+        if self.reel.is_some() {
+            return self.seek_to(self.bar_time().0 + secs);
+        }
+        let (pos, dur) = self.time;
+        if let Some(v) = &self.video {
+            v.seek(secs);
+            if let Some(back) = &mut self.back_at {
+                back.at = (back.at + secs).max(0.0);
+                back.sent_back |= secs < 0.0;
+            }
+            self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+            self.leave_ab_past(self.time.0);
+        }
+    }
+
+    /// The time that goes with the seek bar, and how long that is. For scenes it is
+    /// that of all of them.
+    pub fn bar_time(&self) -> (f64, f64) {
+        self.reel.as_ref().map_or(self.time, |playing| playing.time(self.time.0))
+    }
+
+    /// Which frame shows for `f` of the seek bar, and how far into its video that is.
+    pub fn preview_at(&self, f: f32) -> (PreviewOf, f64) {
+        let secs = preview_second(f, self.bar_time().1);
+        let Some(playing) = &self.reel else { return ((0, secs as u32), secs) };
+        let (k, pos) = playing.reel.find(secs);
+        ((playing.reel.item(k), pos as u32), pos)
+    }
+
+    /// Goes to `secs` of the scenes, or notes it for `Rosier::settle_scenes` when that
+    /// is in another one.
+    pub fn seek_to(&mut self, secs: f64) {
+        if let (Some(playing), Some(video)) = (&mut self.reel, &self.video)
+            && let Some(pos) = playing.seek(secs)
+        {
+            video.seek_to(pos);
+            if let Some(back) = &mut self.back_at {
+                back.sent_back |= pos < back.at;
+                back.at = pos;
+            }
+            self.time.0 = pos;
+        }
+    }
+
+    pub fn seek(&mut self, f: f64) {
+        if self.reel.is_some() {
+            return self.seek_to(f * self.bar_time().1);
+        }
+        let dur = self.time.1;
+        if let Some(v) = &self.video
+            && dur > 0.0
+        {
+            v.seek_to(f * dur);
+            if let Some(back) = &mut self.back_at {
+                back.sent_back |= f * dur < back.at;
+                back.at = f * dur;
+            }
+            self.time.0 = f * dur;
+            self.leave_ab_past(self.time.0);
+        }
+    }
+
+    /// Ends the A-B loop on a seek to `t` past its B.
+    ///
+    /// mpv loops only when playback crosses B, so from there the video played
+    /// on to its end with the loop still lit. Before A is fine, as
+    /// playback comes to the loop.
+    pub(crate) fn leave_ab_past(&mut self, t: f64) {
+        if let Some((_, b)) = self.ab
+            && t > b
+        {
+            self.end_ab();
+        }
+    }
+
+    /// Ends the A-B loop. Its marks stay, unless they are at the ends of the
+    /// video.
+    pub(crate) fn end_ab(&mut self) {
+        self.ab_off = self.ab.take().filter(|&ab| !self.is_whole(ab));
+        if let Some(v) = &self.video {
+            v.set_ab(None);
+        }
+    }
+
+    /// The A and B marks on the seek bar, with the loop on or off.
+    pub(crate) fn ab_marks(&self) -> Option<(f64, f64)> {
+        self.ab.or(self.ab_off)
+    }
+
+    /// How long the video is, by the longer of mpv's length and the last one
+    /// noted. With mpv's alone, a little under the one seeks clamp to, a seek
+    /// to the end went past B and ended the loop.
+    pub(crate) fn video_length(&self) -> f64 {
+        self.time.1.max(self.video.as_ref().map_or(0.0, |v| v.status().1))
+    }
+
+    /// Whether an A-B loop goes over the whole video, as one just made does.
+    pub(crate) fn is_whole(&self, (a, b): (f64, f64)) -> bool {
+        a <= 0.05 && b >= self.video_length() - 0.05
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if let Some(v) = &self.video {
+            v.set_muted(self.muted);
+        }
+    }
+
+    pub fn set_volume(&mut self, vol: f64) {
+        self.volume = vol.clamp(0.0, MAX_VOLUME);
+        if let Some(v) = &self.video {
+            v.set_volume(self.volume);
+        }
+    }
+
+    /// Plays a video at `speed` (one of `SPEEDS`), here and in the videos
+    /// after it.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+        if let Some(v) = &self.video {
+            v.set_speed(self.speed);
+        }
+    }
+
+    /// Goes one step faster (`dir` > 0) or slower along `SPEEDS`. 0 goes back
+    /// to normal speed.
+    pub fn step_speed(&mut self, dir: i32) {
+        let k = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(SPEEDS.len() - 1);
+        self.speed = match dir.signum() {
+            0 => 1.0,
+            1 => SPEEDS[(k + 1).min(SPEEDS.len() - 1)],
+            _ => SPEEDS[k.saturating_sub(1)],
+        };
+        if let Some(v) = &self.video {
+            v.set_speed(self.speed);
+        }
+    }
+
+    /// Moves the video or animation one frame back or forward and pauses there
+    /// ("," and "."). An animation goes round.
+    pub fn frame_step(&mut self, forward: bool) {
+        if let Some(n) = self.animation().map(|image| image.frame_count()) {
+            let at = self.frames.at(n);
+            self.frames.go(if forward { (at + 1) % n } else { (at + n - 1) % n });
+            self.paused = true;
+        }
+        if let Some(v) = &self.video {
+            v.frame_step(forward);
+            self.paused = true;
+        }
+    }
+}
+
+/// The second the seek preview shows for fraction `f` of a `dur` second video.
+///
+/// It goes in whole seconds (or 1% steps of a long video), so nearby pointer
+/// positions share one grabbed frame. It is never the very end, where there may
+/// be no frame to grab.
+pub(super) fn preview_second(f: f32, dur: f64) -> f64 {
+    let step = (dur / 100.0).max(1.0);
+    ((f64::from(f) * dur / step).round() * step).min(dur - 0.5).max(0.0)
+}
+
+/// The shortest A-B loop the marks can be dragged to, in seconds.
+pub const AB_MIN: f64 = 0.5;
+
+/// The A-B loop `ab` of a video `dur` long once its end (`b`) or its start is
+/// dragged to `t` seconds. It is kept inside the video and `AB_MIN` from the
+/// other end. None while the length is not known yet, right after the video was
+/// opened. B went to 0 then, before A.
+pub fn drag_ab(ab: (f64, f64), b: bool, t: f64, dur: f64) -> Option<(f64, f64)> {
+    let (a0, b0) = ab;
+    (dur > 0.0).then(|| {
+        if b { (a0, t.min(dur).max(a0 + AB_MIN).min(dur)) } else { (t.max(0.0).min(b0 - AB_MIN).max(0.0), b0) }
+    })
+}

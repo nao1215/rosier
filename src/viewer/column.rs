@@ -91,7 +91,7 @@ impl Rosier {
     /// How many times its usual width pane `ix`'s column is wide.
     pub(crate) fn strip_scale(&self, ix: usize) -> f32 {
         let p = &self.panes[ix];
-        match &p.strip_scale {
+        match &p.column.scale {
             Some((book, s)) if book.as_deref() == p.book.as_ref().and_then(|b| self.lib.path(b.entry)) => *s,
             _ => 1.0,
         }
@@ -111,11 +111,11 @@ impl Rosier {
         let now = self.strip_scale(ix).clamp(crate::strip::MIN_SCALE, max);
         let to = (now * factor).clamp(crate::strip::MIN_SCALE, max);
         let key = self.panes[ix].book.as_ref().and_then(|b| self.lib.path(b.entry)).map(PathBuf::from);
-        self.panes[ix].strip_scale = Some((key, to));
+        self.panes[ix].column.scale = Some((key, to));
         if (to - now).abs() < 1e-4 {
             return;
         }
-        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].column.scroll };
         let mut pos = crate::strip::rescale(
             pos,
             rows.len(),
@@ -140,7 +140,7 @@ impl Rosier {
     /// Puts page `top` of pane `ix`'s column `offset` pixels above the top of the
     /// pane.
     fn move_strip(&mut self, ix: usize, top: usize, offset: f32, cx: &mut Context<Self>) {
-        let place = |p: &Pane| (p.current(), p.page, p.scroll);
+        let place = |p: &Pane| (p.current(), p.page, p.column.scroll);
         let (before, page, scroll) = place(&self.panes[ix]);
         let from = self.panes[ix].pos;
         self.panes[ix].put_at_top(top, offset);
@@ -149,7 +149,7 @@ impl Rosier {
         // of the record if that was in private mode (see `load_current`).
         let another = p.current() != before;
         // So is another page of a book, or more of a tall one.
-        if another || (p.book.is_some() && (p.page, p.scroll) != (page, scroll)) {
+        if another || (p.book.is_some() && (p.page, p.column.scroll) != (page, scroll)) {
             p.opened_private = self.private;
         }
         // A video or a book among a folder's pictures: shown as itself.
@@ -189,7 +189,7 @@ impl Rosier {
         let last = rows.len().saturating_sub(1);
         let opens = self.last_that_opens(ix, &rows, end.top..last);
         let (top, offset) = opens.map_or((end.top, end.offset), |r| (r + 1, 0.0));
-        let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.scroll)));
+        let place = |p: &Pane| (p.current(), p.book.is_some().then_some((p.page, p.column.scroll)));
         let (was, before) = (self.panes[ix].opened_private, place(&self.panes[ix]));
         self.move_strip(ix, rows.start(top), offset, cx);
         let p = &mut self.panes[ix];
@@ -214,7 +214,7 @@ impl Rosier {
     pub(super) fn strip_height(&self, ix: usize, k: usize, pw: f32) -> f32 {
         let aspect = self
             .strip_entry(ix, k)
-            .and_then(|e| self.panes[ix].aspects.get(&e.path).copied())
+            .and_then(|e| self.panes[ix].column.aspects.get(&e.path).copied())
             .unwrap_or(crate::strip::GUESS);
         pw * aspect
     }
@@ -242,7 +242,7 @@ impl Rosier {
     /// sits, how big, and the picture once decoded.
     pub(crate) fn strip_visible(&self, ix: usize) -> Option<(f32, Vec<StripShown>)> {
         let (cw, pages) = self.strip_pages(ix)?;
-        let strip = &self.panes[ix].strip;
+        let strip = &self.panes[ix].column.pages;
         let image = |k| {
             let e = self.strip_entry(ix, k)?;
             strip.iter().find(|s| s.path == e.path).map(|s| s.image.clone())
@@ -258,7 +258,7 @@ impl Rosier {
         let p = &self.panes[ix];
         let layout = p.layout?;
         let (_, _, w, h) = p.rect;
-        let pos = crate::strip::Pos { top: row, offset: p.scroll };
+        let pos = crate::strip::Pos { top: row, offset: p.column.scroll };
         let shown = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
         let mut pages = Vec::new();
         for (r, y, _) in shown {
@@ -280,7 +280,7 @@ impl Rosier {
     pub(crate) fn strip_at_end(&self, ix: usize) -> bool {
         let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return false };
         let p = &self.panes[ix];
-        let pos = crate::strip::Pos { top: row, offset: p.scroll };
+        let pos = crate::strip::Pos { top: row, offset: p.column.scroll };
         let (after, stopped) =
             crate::strip::scroll(pos, 1.0, rows.len(), p.rect.3, |r| self.row_height(ix, rows.start(r), pw));
         stopped && after.top == pos.top && after.offset <= pos.offset
@@ -291,7 +291,7 @@ impl Rosier {
     pub(crate) fn scroll_strip(&mut self, ix: usize, dy: f32, cx: &mut Context<Self>) -> bool {
         let Some((rows, row, _, pw)) = self.strip_rows(ix) else { return true };
         let h = self.panes[ix].rect.3;
-        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].column.scroll };
         let (mut pos, stopped) =
             crate::strip::scroll(pos, dy, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw));
         // The end of a column whose last picture is short has the item before at
@@ -320,7 +320,7 @@ impl Rosier {
         p.slideshow
             && !p.paused
             && p.video.is_none()
-            && !p.glide_stopped
+            && !p.column.stopped
             && !self.magnified(ix)
             // Moved on, the list of tags would close with what is written in it.
             && !self.pane_tags_open(ix)
@@ -341,7 +341,7 @@ impl Rosier {
                     this.glide_strip(ix, cx);
                 });
             } else {
-                self.panes[ix].glided_at = None;
+                self.panes[ix].column.glided_at = None;
             }
         }
     }
@@ -354,26 +354,26 @@ impl Rosier {
     /// to the next item, as a slideshow does.
     pub(crate) fn glide_strip(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         if !self.gliding(ix) {
-            self.panes[ix].glided_at = None;
+            self.panes[ix].column.glided_at = None;
             return false;
         }
         let now = Instant::now();
         let p = &mut self.panes[ix];
         // The first frame only starts the clock; a long gap (the window
         // hidden) moves no more than a short one.
-        let Some(last) = p.glided_at.replace(now) else {
+        let Some(last) = p.column.glided_at.replace(now) else {
             p.shown_at = now;
             return true;
         };
         let dt = now.duration_since(last).as_secs_f32().min(0.1);
         let dy = p.rect.3 * dt / p.interval.as_secs_f32().max(1.0);
-        let at = |p: &Pane| (p.page, p.pos, p.scroll);
+        let at = |p: &Pane| (p.page, p.pos, p.column.scroll);
         let before = at(p);
         self.scroll_strip(ix, dy, cx);
         let p = &mut self.panes[ix];
         if at(p) == before {
             // At the end: the beat counts from here.
-            p.glide_stopped = true;
+            p.column.stopped = true;
             return false;
         }
         p.shown_at = now;
@@ -390,9 +390,9 @@ impl Rosier {
         // as reading a page elsewhere took the error away.
         let p = &mut self.panes[ix];
         if let Some((e, _)) = want.first()
-            && p.strip.is_empty()
-            && p.strip_loading.is_empty()
-            && want.iter().all(|(e, _)| p.strip_failed.contains(&e.path))
+            && p.column.pages.is_empty()
+            && p.column.loading.is_empty()
+            && want.iter().all(|(e, _)| p.column.failed.contains(&e.path))
         {
             p.error = Some(cannot_open(&e.path));
         }
@@ -400,7 +400,7 @@ impl Rosier {
         for (e, width) in want {
             let p = &self.panes[ix];
             // Wide enough for the column; a tall page needs a longer side.
-            let aspect = p.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
+            let aspect = p.column.aspects.get(&e.path).copied().unwrap_or(crate::strip::GUESS).max(1.0);
             let long = strip_long(width * px_scale, aspect);
             // A page decoded before its shape was known (at the guessed
             // aspect) is decoded again once it turns out taller.
@@ -410,9 +410,9 @@ impl Rosier {
                 s.long >= long || crate::render_images::image_long(&s.image) + 2 >= long.min(s.full.0.max(s.full.1))
             };
             if e.kind == Kind::Image
-                && !p.strip.iter().any(|s| s.path == e.path && sharp(s))
-                && !p.strip_loading.contains(&e.path)
-                && !p.strip_failed.contains(&e.path)
+                && !p.column.pages.iter().any(|s| s.path == e.path && sharp(s))
+                && !p.column.loading.contains(&e.path)
+                && !p.column.failed.contains(&e.path)
             {
                 self.read_strip_page(ix, e, long, cx);
             }
@@ -427,7 +427,7 @@ impl Rosier {
         let (_, n) = self.strip_at(ix)?;
         let layout = self.panes[ix].layout.unwrap_or_default();
         let h = self.panes[ix].rect.3;
-        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].scroll };
+        let pos = crate::strip::Pos { top: row, offset: self.panes[ix].column.scroll };
         let last = crate::strip::visible(pos, rows.len(), h, |r| self.row_height(ix, rows.start(r), pw))
             .last()
             .map_or(row, |v| v.0);
@@ -454,7 +454,7 @@ impl Rosier {
     fn trim_strip(&mut self, ix: usize, want: &[(Entry, f32)], cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let mut gone = Vec::new();
-        p.strip.retain(|s| {
+        p.column.pages.retain(|s| {
             let keep = want.iter().any(|(e, _)| e.path == s.path);
             if !keep {
                 gone.push(s.image.clone());
@@ -464,7 +464,7 @@ impl Rosier {
         // Scrolling within the top page reuses the uploaded backdrop; only a
         // different frame needs expansion.
         let mut glass_changed = false;
-        if let Some(s) = want.first().and_then(|(e, _)| p.strip.iter().find(|s| s.path == e.path)) {
+        if let Some(s) = want.first().and_then(|(e, _)| p.column.pages.iter().find(|s| s.path == e.path)) {
             p.gray_left = None;
             if !p.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &s.image)) {
                 p.glass_src = Some(s.glass.clone());
@@ -487,7 +487,7 @@ impl Rosier {
     fn read_strip_page(&mut self, ix: usize, e: Entry, long: u32, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let generation = p.generation;
-        p.strip_loading.push(e.path.clone());
+        p.column.loading.push(e.path.clone());
         #[cfg(test)]
         {
             self.test_strip_requests += 1;
@@ -514,7 +514,7 @@ impl Rosier {
                 if turn != crate::turn::of(&read.path) {
                     drop_images(page.into_iter().map(|page| page.image).collect(), cx);
                     if let Some(ix) = this.pane_of(generation) {
-                        this.panes[ix].strip_loading.retain(|q| *q != read.path);
+                        this.panes[ix].column.loading.retain(|q| *q != read.path);
                         this.fill_strip(ix, cx);
                     }
                     return;
@@ -533,7 +533,7 @@ impl Rosier {
             drop_images(page.into_iter().map(|page| page.image).collect(), cx);
             return;
         };
-        self.panes[ix].strip_loading.retain(|q| *q != read.path);
+        self.panes[ix].column.loading.retain(|q| *q != read.path);
         // Written over meanwhile: read again as it is now.
         if self.lib.rewritten(read) {
             drop_images(page.into_iter().map(|page| page.image).collect(), cx);
@@ -542,10 +542,10 @@ impl Rosier {
         }
         let p = &mut self.panes[ix];
         let Some(page) = page else {
-            p.strip_failed.push(read.path.clone());
+            p.column.failed.push(read.path.clone());
             // Nothing to show around here: the pane says why
             // it is black, until a page further on is read.
-            if p.strip.is_empty() && p.strip_loading.is_empty() {
+            if p.column.pages.is_empty() && p.column.loading.is_empty() {
                 p.error = Some(cannot_open(&read.path));
                 cx.notify();
             }
@@ -553,13 +553,13 @@ impl Rosier {
         };
         p.error = None;
         let end = p.at_end_since();
-        p.aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
+        p.column.aspects.insert(read.path.clone(), page.full.1 as f32 / page.full.0.max(1) as f32);
         if self.strip_at(ix).is_none() {
             drop_images(vec![page.image], cx);
             return;
         }
         let p = &mut self.panes[ix];
-        match p.strip.iter_mut().find(|s| s.path == page.path) {
+        match p.column.pages.iter_mut().find(|s| s.path == page.path) {
             // A sharper decode of a page already shown.
             Some(s) => {
                 let old = std::mem::replace(s, page).image;
@@ -567,7 +567,7 @@ impl Rosier {
                     drop_images(vec![old], cx);
                 }
             }
-            None => p.strip.push(page),
+            None => p.column.pages.push(page),
         }
         match end {
             Some(private) => self.strip_to_end(ix, private, cx),
@@ -582,7 +582,7 @@ impl Rosier {
     pub(crate) fn clear_strip(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         let gone: Vec<_> =
-            std::mem::take(&mut p.strip).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
+            std::mem::take(&mut p.column.pages).into_iter().map(|s| s.image).filter(|i| !p.retains_image(i)).collect();
         drop_images(gone, cx);
     }
 }

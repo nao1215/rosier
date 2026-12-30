@@ -1143,11 +1143,11 @@ impl Rosier {
         if self.boards.playing() {
             self.used(cx);
         }
-        for p in self.panes.iter_mut().filter(|p| p.full_res.is_some()) {
-            if !away && (p.wants_detail() || p.sphere.is_some()) {
-                p.full_wanted = Instant::now();
-            } else if p.full_wanted.elapsed() >= FULL_KEPT {
-                p.full_res = None;
+        for p in self.panes.iter_mut().filter(|p| p.sharp.whole.is_some()) {
+            if !away && (p.wants_detail() || p.around.mode.is_some()) {
+                p.sharp.wanted_at = Instant::now();
+            } else if p.sharp.wanted_at.elapsed() >= FULL_KEPT {
+                p.sharp.whole = None;
             }
         }
         self.keep_ready_while_seen(away, cx);
@@ -1252,12 +1252,12 @@ impl Rosier {
             (self.page_thumbs.busy(), "pages in the filmstrip"),
             (flip_pending, "book flip"),
             (waiting_pane, "pane picture"),
-            (self.panes.iter().any(|p| p.detail_busy || p.full_res_loading.is_some()), "full resolution"),
+            (self.panes.iter().any(|p| p.sharp.busy || p.sharp.loading.is_some()), "full resolution"),
             // A picture decoded again at a larger size swaps in over the one
             // on screen. A shot taken before it lands has the first decode,
             // whose edges resample differently.
             (self.panes.iter().any(crate::optrace::sharpening), "sharper picture"),
-            (self.panes.iter().any(|p| p.sphere_busy || p.sphere_again), "sphere view"),
+            (self.panes.iter().any(|p| p.around.busy || p.around.again), "sphere view"),
             (self.crisping.is_some(), "sharp enlarging"),
             (self.loupe_busy(), "magnifier"),
             (self.boards.busy(), "board"),
@@ -1577,7 +1577,9 @@ impl Rosier {
         }
         // In a column of pictures it is the topmost, which may still be read.
         let path = p.current().and_then(|i| self.lib.path(i));
-        path.is_some_and(|path| p.strip.iter().any(|s| s.path == path) || p.strip_failed.iter().any(|f| f == path))
+        path.is_some_and(|path| {
+            p.column.pages.iter().any(|s| s.path == path) || p.column.failed.iter().any(|f| f == path)
+        })
     }
 
     /// The pane loading or showing `generation`'s item, wherever it is now.
@@ -1965,17 +1967,17 @@ impl Rosier {
     pub(crate) fn show_waiting_frame(&mut self, generation: u64, cx: &mut Context<Self>) {
         let Some(ix) = self.pane_of(generation) else { return };
         let pane = &mut self.panes[ix];
-        if !pane.frame_drawn.get() {
+        if !pane.next_frame.drawn.get() {
             return;
         }
-        let Some((came_for, image)) = pane.frame_waiting.take() else { return };
+        let Some((came_for, image)) = pane.next_frame.waiting.take() else { return };
         // A waiting frame was never drawn, so the renderer holds nothing
         // of it: dropped here, not queued like an uploaded image.
         if came_for != generation {
             return;
         }
         swap_image(&mut pane.frame, image, cx);
-        pane.frame_drawn.set(false);
+        pane.next_frame.drawn.set(false);
         cx.notify();
     }
 
@@ -2039,11 +2041,11 @@ impl Rosier {
             } => {
                 // Named like a VR video, and in the shape of one: this frame
                 // is flat still, and the next comes looked around in.
-                if let Some((mode, degrees)) = pane.sphere_named.take()
+                if let Some((mode, degrees)) = pane.around.named.take()
                     && let Some(size) = pane.video.as_ref().and_then(crate::video::Video::decoded_size)
                     && crate::sphere::shape_fits(degrees, size)
                 {
-                    pane.sphere = Some(mode);
+                    pane.around.mode = Some(mode);
                     self.apply_sphere(ix, cx);
                     return true;
                 }
@@ -2053,16 +2055,16 @@ impl Rosier {
                 // The frame it replaces was never drawn: dropped at once. Put
                 // in the release queue it was held 5 s, and a minimized
                 // player at 30 frames a second held about 1 GiB at 1080p.
-                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.frame_drawn.get() {
+                if pane.shown_gen == pane.generation && pane.frame.is_some() && !pane.next_frame.drawn.get() {
                     if let Some(image) = to_render_image(b) {
-                        pane.frame_waiting = Some((pane.generation, image));
+                        pane.next_frame.waiting = Some((pane.generation, image));
                     }
                     return true;
                 }
                 if let Some(image) = to_render_image(b) {
-                    pane.frame_waiting = None;
+                    pane.next_frame.waiting = None;
                     swap_image(&mut pane.frame, image, cx);
-                    pane.frame_drawn.set(false);
+                    pane.next_frame.drawn.set(false);
                     pane.frame_arrived();
                     #[cfg(feature = "devtools")]
                     crate::optrace::video_received(pane, epoch);

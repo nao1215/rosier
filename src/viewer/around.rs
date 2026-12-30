@@ -27,10 +27,10 @@ impl Rosier {
         if (p.shown.is_none() && p.video.is_none()) || p.book.is_some() || p.layout.is_some() {
             return;
         }
-        p.sphere_named = None;
-        p.sphere = crate::sphere::Mode::next(p.sphere);
-        p.sphere_view = crate::sphere::View::default();
-        let text = crate::i18n::t(p.sphere.map_or("sphere.flat", |m| m.label_key())).to_string();
+        p.around.named = None;
+        p.around.mode = crate::sphere::Mode::next(p.around.mode);
+        p.around.view = crate::sphere::View::default();
+        let text = crate::i18n::t(p.around.mode.map_or("sphere.flat", |m| m.label_key())).to_string();
         self.note_key(ix, text, cx);
         self.apply_sphere(ix, cx);
     }
@@ -41,17 +41,17 @@ impl Rosier {
         let Some(p) = self.panes.get_mut(ix) else { return };
         if let Some(v) = &p.video {
             let (w, h) = sphere_size(p.px_size);
-            let filter = p.sphere.map(|m| crate::sphere::video_filter(m, p.sphere_view, w, h));
+            let filter = p.around.mode.map(|m| crate::sphere::video_filter(m, p.around.view, w, h));
             v.set_sphere(filter.as_deref());
             return;
         }
         // The camera turns instead of the picture zooming and moving.
         p.reset_view();
-        if p.sphere.is_none() {
-            clear_image(p.sphere_image.take(), cx);
+        if p.around.mode.is_none() {
+            clear_image(p.around.image.take(), cx);
             // A view asked for while one was being made is not wanted any
             // more; left set, it kept the pane busy for good.
-            p.sphere_again = false;
+            p.around.again = false;
             cx.notify();
             return;
         }
@@ -65,10 +65,10 @@ impl Rosier {
         // turned sideways after a straight up drag.
         log::info!(
             "pane {ix}: turn by ({dx:.1}, {dy:.1}) from yaw {:.1} pitch {:.1}",
-            p.sphere_view.yaw,
-            p.sphere_view.pitch
+            p.around.view.yaw,
+            p.around.view.pitch
         );
-        p.sphere_view.drag(dx, dy, p.rect.2);
+        p.around.view.drag(dx, dy, p.rect.2);
         self.sphere_view_changed(ix, cx);
     }
 
@@ -77,24 +77,24 @@ impl Rosier {
     pub(crate) fn zoom_sphere(&mut self, ix: usize, factor: Option<f32>, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         match factor {
-            Some(f) => p.sphere_view.zoom(f),
-            None => p.sphere_view = crate::sphere::View::default(),
+            Some(f) => p.around.view.zoom(f),
+            None => p.around.view = crate::sphere::View::default(),
         }
         self.sphere_view_changed(ix, cx);
     }
 
     pub(super) fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
-        let Some(mode) = p.sphere else { return };
+        let Some(mode) = p.around.mode else { return };
         // A 180° view has an edge, and the wider the view, the less room to
         // turn.
-        p.sphere_view.keep_in(mode.cover, p.rect.2, p.rect.3);
+        p.around.view.keep_in(mode.cover, p.rect.2, p.rect.3);
         if let Some(v) = &p.video {
             let (w, h) = sphere_size(p.px_size);
             // The whole filter is set again: v360 takes its angles as
             // commands one at a time, each turning from where the last left
             // the camera, so absolute angles sent as commands do not add up.
-            v.set_sphere(Some(&crate::sphere::video_filter(mode, p.sphere_view, w, h)));
+            v.set_sphere(Some(&crate::sphere::video_filter(mode, p.around.view, w, h)));
             return;
         }
         self.update_sphere(ix, cx);
@@ -105,17 +105,17 @@ impl Rosier {
     /// full size. One view is made at a time, the newest next.
     pub(crate) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(ix) else { return };
-        let (Some(mode), None, Some(entry)) = (pane.sphere, pane.video.as_ref(), pane.shown) else { return };
+        let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
         let generation = pane.generation;
         let Some(full) = self.full_picture(ix, cx) else { return };
         let pane = &mut self.panes[ix];
-        if pane.sphere_busy {
-            pane.sphere_again = true;
+        if pane.around.busy {
+            pane.around.again = true;
             return;
         }
-        let (view, size) = (pane.sphere_view, sphere_size(pane.px_size));
-        pane.sphere_busy = true;
-        pane.sphere_again = false;
+        let (view, size) = (pane.around.view, sphere_size(pane.px_size));
+        pane.around.busy = true;
+        pane.around.again = false;
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
@@ -128,21 +128,21 @@ impl Rosier {
                     return;
                 };
                 let p = &mut this.panes[ix];
-                p.sphere_busy = false;
-                if p.shown != Some(entry) || p.sphere != Some(mode) {
+                p.around.busy = false;
+                if p.shown != Some(entry) || p.around.mode != Some(mode) {
                     clear_image(image, cx);
-                    p.sphere_again = false;
+                    p.around.again = false;
                     // Turned flat, or another kind, while this one was made.
-                    if p.sphere.is_some() {
+                    if p.around.mode.is_some() {
                         this.update_sphere(ix, cx);
                     }
                     return;
                 }
                 if let Some(image) = image {
-                    let old = p.sphere_image.replace(image);
+                    let old = p.around.image.replace(image);
                     clear_image(old, cx);
                 }
-                if p.sphere_again {
+                if p.around.again {
                     this.update_sphere(ix, cx);
                 }
                 cx.notify();

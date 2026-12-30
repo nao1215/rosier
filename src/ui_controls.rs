@@ -688,7 +688,7 @@ impl Rosier {
             let b = bounds.get();
             crate::pane::fraction_at(f32::from(x), f32::from(b.origin.x), f32::from(b.size.width))
         };
-        let preview = pane.seek_hover.filter(|_| dur > 0.0).map(|f| {
+        let preview = pane.seek_preview.at.filter(|_| dur > 0.0).map(|f| {
             div()
                 .absolute()
                 .bottom(px(30.0))
@@ -704,7 +704,7 @@ impl Rosier {
                 .border_1()
                 .border_color(theme::glass_edge())
                 .shadow_lg()
-                .children(pane.preview.as_ref().map(|(_, image)| {
+                .children(pane.seek_preview.image.as_ref().map(|(_, image)| {
                     let (w, h) = crate::render_images::size_of(image);
                     img(image.clone()).w(px(PREVIEW_W)).h(px(PREVIEW_W * h / w)).rounded(px(theme::R_SMALL))
                 }))
@@ -909,7 +909,7 @@ impl Rosier {
     /// "LIVE" in the corner of a motion photo, which plays its motion again.
     /// None while the info panel covers the width of a narrow pane.
     pub(crate) fn live_chip(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let playing = self.panes[ix].motion.is_some();
+        let playing = self.panes[ix].motion.video.is_some();
         // Clear of the bar along the top, and of the info panel below that.
         let top = if self.panes[ix].rect.1 == 0.0 { 52.0 + theme::GUTTER } else { 16.0 };
         let right = live_right(self.panes[ix].rect.2, self.show_info)?;
@@ -934,7 +934,7 @@ impl Rosier {
             .child(icon(Icon::Play, 10.0, if playing { theme::accent().into() } else { gpui::white() }))
             .child(t("motion.live"))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if this.panes.get(ix).is_some_and(|p| p.motion.is_none()) {
+                if this.panes.get(ix).is_some_and(|p| p.motion.video.is_none()) {
                     this.start_motion(ix, cx);
                 }
             }));

@@ -264,7 +264,7 @@ fn right_pictures(h: &mut Harness) {
         let one = |ix: usize| {
             let p = &r.panes[ix];
             let e = r.lib.entries.get(p.current()?)?;
-            let whole = p.video.is_none() && p.error.is_none() && p.sphere.is_none() && !p.partial;
+            let whole = p.video.is_none() && p.error.is_none() && p.around.mode.is_none() && !p.partial;
             let plain = p.layout.is_none_or(|l| !l.vertical) && p.fade_from.is_none();
             let here = |e: &crate::media::Entry| {
                 std::fs::metadata(&e.path).is_ok_and(|m| {
@@ -310,7 +310,8 @@ fn right_pictures(h: &mut Harness) {
 fn right_columns(h: &mut Harness) {
     let lacks = |r: &Rosier, ix: usize| -> Vec<PathBuf> {
         let p = &r.panes[ix];
-        let there = |path: &Path| p.strip.iter().any(|s| s.path == path) || p.strip_failed.iter().any(|f| f == path);
+        let there =
+            |path: &Path| p.column.pages.iter().any(|s| s.path == path) || p.column.failed.iter().any(|f| f == path);
         let want = r.strip_wanted(ix).filter(|_| p.error.is_none()).unwrap_or_default();
         want.into_iter().filter(|(e, _)| e.kind == Kind::Image && !there(&e.path)).map(|(e, _)| e.path).collect()
     };
@@ -326,7 +327,7 @@ fn right_columns(h: &mut Harness) {
                 let file = file.unwrap_or(&e);
                 let now = crate::media::entry(file.path.clone(), || std::fs::metadata(&file.path).ok());
                 if now.is_some_and(|now| now.same_version(file))
-                    && let Some(s) = r.panes[ix].strip.iter().find(|s| s.path == e.path)
+                    && let Some(s) = r.panes[ix].column.pages.iter().find(|s| s.path == e.path)
                 {
                     pages.push((ix, e, s.long, s.image.clone()));
                 }
@@ -1409,7 +1410,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     // be read.
     let waiting = |r: &Rosier| -> Vec<String> {
         let waits = |ix: usize, p: &crate::pane::Pane| {
-            p.current().is_some() && !p.on_screen() && (p.strip.is_empty() || r.strip_at(ix).is_none())
+            p.current().is_some() && !p.on_screen() && (p.column.pages.is_empty() || r.strip_at(ix).is_none())
         };
         let mut out = Vec::new();
         for (ix, p) in r.panes.iter().enumerate().filter(|(ix, p)| waits(*ix, p)) {

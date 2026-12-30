@@ -59,8 +59,8 @@ impl Rosier {
             let before = pane.reel.as_ref().map(|playing| playing.reel.len());
             keep_scenes(pane, &self.lib, true);
             // Another scene can be under the pointer now.
-            if before != pane.reel.as_ref().map(|playing| playing.reel.len()) && pane.seek_hover.is_some() {
-                let f = pane.seek_hover;
+            if before != pane.reel.as_ref().map(|playing| playing.reel.len()) && pane.seek_preview.at.is_some() {
+                let f = pane.seek_preview.at;
                 self.hover_seek(ix, f, cx);
             }
         }

@@ -180,14 +180,14 @@ fn end_reaches_the_bottom_of_a_tall_last_page(cx: &mut TestAppContext) {
         assert!(h.wait_frame(0));
         h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
         assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some());
-        assert!(h.read(|r| r.panes[0].aspects.keys().all(|p| !p.ends_with("09.png"))), "not read yet");
+        assert!(h.read(|r| r.panes[0].column.aspects.keys().all(|p| !p.ends_with("09.png"))), "not read yet");
         h.update(|r, cx| {
             r.go_to_end(0, true, cx);
             if scrolled {
                 r.scroll_strip(0, -40.0, cx);
             }
         });
-        let read = |r: &Rosier| r.panes[0].aspects.values().any(|&a| a > 9.0).then_some(());
+        let read = |r: &Rosier| r.panes[0].column.aspects.values().any(|&a| a > 9.0).then_some(());
         assert!(h.wait_for(read).is_some(), "the last page is read");
         assert_eq!(h.read(|r| r.strip_at_end(0)), !scrolled);
     }
@@ -206,7 +206,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     h.keys("p");
     let pip = h.read(|r| r.pip.unwrap());
     h.update(|r, cx| r.show_library_for_pip(cx));
@@ -219,15 +219,15 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
         r.panes[0].auto_step_next = true;
         r.advance(0, 1, cx);
     });
-    assert!(h.read(|r| !r.panes[0].paused && r.panes[0].scroll > 0.0), "it went on");
-    let before = h.read(|r| (r.panes[0].pos, r.panes[0].scroll));
+    assert!(h.read(|r| !r.panes[0].paused && r.panes[0].column.scroll > 0.0), "it went on");
+    let before = h.read(|r| (r.panes[0].pos, r.panes[0].column.scroll));
     h.update(|r, _| r.hold_glides = false);
     for _ in 0..4 {
         h.cx.update(|_, cx| pip.update(cx, |_, window, _| window.refresh()).unwrap());
         h.settle();
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(h.read(|r| (r.panes[0].pos, r.panes[0].scroll)) > before, "it glides");
+    assert!(h.read(|r| (r.panes[0].pos, r.panes[0].column.scroll)) > before, "it glides");
 }
 
 /// What End did in one folder is not done again in the next, which starts at the
@@ -243,15 +243,15 @@ fn end_in_one_folder_leaves_the_next_alone(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "a.png");
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     h.keys("end");
     let i = h.read(|r| r.lib.entries.iter().position(|e| e.path.ends_with("b0.png"))).unwrap();
     h.update(|r, cx| {
         r.play_in_pane(0, i, cx);
         r.set_layout(0, Some(COLUMN), cx);
     });
-    assert!(h.wait_for(|r| (r.panes[0].aspects.len() > 2).then_some(())).is_some());
-    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].scroll)), (Some(i), 0.0));
+    assert!(h.wait_for(|r| (r.panes[0].column.aspects.len() > 2).then_some(())).is_some());
+    assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].column.scroll)), (Some(i), 0.0));
 }
 
 /// End pressed in private mode keeps what it shows out of the session, also when
@@ -269,14 +269,14 @@ fn end_stays_private_and_on_the_last_picture(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "a0.png");
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
-    assert!(h.wait_for(|r| (!r.panes[0].aspects.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.panes[0].column.aspects.is_empty()).then_some(())).is_some());
     let last = h.read(|r| r.panes[0].items.last().copied());
     h.update(|r, cx| {
         r.toggle_private(cx);
         r.go_to_end(0, true, cx);
         r.toggle_private(cx);
     });
-    assert!(h.wait_for(|r| r.panes[0].aspects.values().any(|&a| a < 0.5).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].column.aspects.values().any(|&a| a < 0.5).then_some(())).is_some());
     assert_eq!(h.read(|r| (r.panes[0].current(), r.panes[0].book.is_none())), (last, true));
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
@@ -295,13 +295,13 @@ fn end_stays_public_when_the_page_is_read_in_private(cx: &mut TestAppContext) {
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.set_layout(0, Some(COLUMN), cx));
     assert!(h.wait_for(|r| r.strip_at(0).map(|_| ())).is_some());
-    let place = |r: &Rosier| (r.panes[0].page, r.panes[0].scroll);
+    let place = |r: &Rosier| (r.panes[0].page, r.panes[0].column.scroll);
     let before = h.update(|r, cx| {
         r.go_to_end(0, true, cx);
         r.toggle_private(cx);
         place(r)
     });
-    assert!(h.wait_for(|r| r.panes[0].aspects.values().any(|&a| a > 5.0).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes[0].column.aspects.values().any(|&a| a > 5.0).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(|r| (place(r) != before, r.strip_at_end(0))), (true, true), "{before:?}");
     h.update(|r, cx| r.toggle_private(cx));
@@ -579,12 +579,12 @@ fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     let open = |r: &Rosier| r.panes.iter().all(|p| p.book.is_some() && !p.items.is_empty()).then_some(());
     assert!(h.wait_for(open).is_some());
     h.update(|r, cx| (0..2).for_each(|ix| r.set_layout(ix, Some(COLUMN), cx)));
-    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.strip.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.column.pages.is_empty()).then_some(())).is_some());
     h.update(|r, cx| _ = r.scroll_strip(1, 120.0, cx));
-    let at = |r: &Rosier| (r.panes[1].page, r.panes[1].scroll);
+    let at = |r: &Rosier| (r.panes[1].page, r.panes[1].column.scroll);
     let before = h.read(at);
     assert!(before.1 > 50.0, "{before:?}");
     h.update(|r, cx| r.toggle_skip(0, 3, cx));
-    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.strip.is_empty()).then_some(())).is_some());
+    assert!(h.wait_for(|r| r.panes.iter().all(|p| !p.column.pages.is_empty()).then_some(())).is_some());
     assert_eq!(h.read(at), before);
 }

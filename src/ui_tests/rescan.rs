@@ -439,10 +439,10 @@ fn regression_removed_pane_evicts_all_distinct_images(cx: &mut TestAppContext) {
         p.frame = Some(images[0].clone());
         p.glass = Some(images[1].clone());
         p.fade_from = Some((images[2].clone(), Instant::now()));
-        p.detail = Some((images[3].clone(), [0.0; 4]));
-        p.preview = Some(((0, 0), images[4].clone()));
-        p.motion_frame = Some(images[5].clone());
-        p.strip.push(crate::pane::StripPage {
+        p.sharp.cut = Some((images[3].clone(), [0.0; 4]));
+        p.seek_preview.image = Some(((0, 0), images[4].clone()));
+        p.motion.frame = Some(images[5].clone());
+        p.column.pages.push(crate::pane::StripPage {
             path: PathBuf::new(),
             long: 8,
             image: images[6].clone(),
@@ -475,25 +475,25 @@ fn regression_recreated_pane_rejects_old_detail(cx: &mut TestAppContext) {
         r.test_gates.insert("detail", rx);
         let p = &mut r.panes[1];
         prepare_detail(p, 0);
-        p.full_res = Some((
+        p.sharp.whole = Some((
             0,
             std::sync::Arc::new(crate::pixels::Bgra { width: 64, height: 64, pixels: vec![20; 64 * 64 * 4] }),
         ));
         r.update_detail(1, cx);
-        assert!(r.panes[1].detail_busy);
+        assert!(r.panes[1].sharp.busy);
         let generation = r.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
         r.screen = Screen::Browse;
         assert_ne!(r.panes[1].generation, generation);
         prepare_detail(&mut r.panes[1], 0);
-        r.panes[1].detail_busy = true;
+        r.panes[1].sharp.busy = true;
     });
     crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
     tx.close();
     assert!(h.wait_for(|r| r.test_decode_completed.get("detail").copied()).is_some());
-    assert!(h.read(|r| r.panes[1].detail.is_none()), "old crop must not enter the new pane");
-    assert!(h.read(|r| r.panes[1].detail_busy), "old completion must not clear the new request");
+    assert!(h.read(|r| r.panes[1].sharp.cut.is_none()), "old crop must not enter the new pane");
+    assert!(h.read(|r| r.panes[1].sharp.busy), "old completion must not clear the new request");
     crate::render_images::DROPPED_IMAGES.with_borrow(|v| assert_eq!(v.len(), 1));
 }
 
@@ -515,7 +515,7 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.toggle_actual_size(0, cx));
-    assert_eq!(h.read(|r| r.panes[0].full_res_loading), Some(i));
+    assert_eq!(h.read(|r| r.panes[0].sharp.loading), Some(i));
     let before_it = |h: &mut Harness, name: &str| {
         picture(&src.join(name), 8, 8, 1);
         h.update(|r, cx| r.rescan(cx));
@@ -525,8 +525,9 @@ fn a_rescan_keeps_the_full_size_picture(cx: &mut TestAppContext) {
     let moved = before_it(&mut h, "a1.png");
     assert_ne!(moved, i);
     tx.close();
-    assert!(h.wait_for(|r| r.panes[0].detail.is_some().then_some(())).is_some(), "the decode under way is used");
-    let full = |h: &mut Harness| h.read(|r| r.panes[0].full_res.as_ref().map(|(i, b)| (*i, std::sync::Arc::as_ptr(b))));
+    assert!(h.wait_for(|r| r.panes[0].sharp.cut.is_some().then_some(())).is_some(), "the decode under way is used");
+    let full =
+        |h: &mut Harness| h.read(|r| r.panes[0].sharp.whole.as_ref().map(|(i, b)| (*i, std::sync::Arc::as_ptr(b))));
     let (at, pixels) = full(&mut h).unwrap();
     assert_eq!(at, moved);
     let moved = before_it(&mut h, "a2.png");
@@ -554,13 +555,13 @@ fn a_pane_emptied_during_a_full_size_decode_is_done(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(1));
     h.update(|r, cx| r.toggle_actual_size(1, cx));
-    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(i));
+    assert_eq!(h.read(|r| r.panes[1].sharp.loading), Some(i));
     std::fs::remove_file(&path).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| r.lib.find(&path).is_none().then_some(())).is_some());
     tx.close();
     h.settle();
-    assert_eq!(h.read(|r| r.panes.get(1).and_then(|p| p.full_res_loading)), None);
+    assert_eq!(h.read(|r| r.panes.get(1).and_then(|p| p.sharp.loading)), None);
 }
 
 #[gpui::test]
@@ -574,20 +575,20 @@ fn regression_recreated_pane_rejects_old_full_resolution(cx: &mut TestAppContext
         let entry = r.lib.entries.iter().position(|e| e.path.ends_with("img_1.jpg")).unwrap();
         prepare_detail(&mut r.panes[1], entry);
         r.update_detail(1, cx);
-        assert_eq!(r.panes[1].full_res_loading, Some(entry));
+        assert_eq!(r.panes[1].sharp.loading, Some(entry));
         let generation = r.panes[1].generation;
         r.set_split(1, cx);
         r.set_split(2, cx);
         r.screen = Screen::Browse;
         assert_ne!(r.panes[1].generation, generation);
         prepare_detail(&mut r.panes[1], entry);
-        r.panes[1].full_res_loading = Some(entry);
+        r.panes[1].sharp.loading = Some(entry);
         entry
     });
     tx.close();
     assert!(h.wait_for(|r| r.test_decode_completed.get("full_res").copied()).is_some());
-    assert!(h.read(|r| r.panes[1].full_res.is_none()), "old pixels must not enter the new pane");
-    assert_eq!(h.read(|r| r.panes[1].full_res_loading), Some(entry));
+    assert!(h.read(|r| r.panes[1].sharp.whole.is_none()), "old pixels must not enter the new pane");
+    assert_eq!(h.read(|r| r.panes[1].sharp.loading), Some(entry));
 }
 
 /// Shuffled pages of a list opened from the library stay in the order

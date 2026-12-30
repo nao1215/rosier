@@ -291,13 +291,13 @@ impl Rosier {
     /// with nothing to show.
     fn loupe_parts(&self, ix: usize) -> Option<Vec<Part>> {
         let p = self.panes.get(ix)?;
-        if p.video.is_some() || p.sphere.is_some() || p.error.is_some() || p.source.is_none() {
+        if p.video.is_some() || p.around.mode.is_some() || p.error.is_some() || p.source.is_none() {
             return None;
         }
         if let Some((_, pages)) = self.strip_pages(ix) {
             let images = pages.into_iter().filter_map(|(rect, k)| {
                 let e = self.strip_entry(ix, k)?;
-                let page = p.strip.iter().find(|s| s.path == e.path);
+                let page = p.column.pages.iter().find(|s| s.path == e.path);
                 // Not an animation, nor a page not known yet to be none.
                 let page = page.filter(|s| !s.animated)?;
                 Some(Part { rect, drawn: Some(page.image.clone()), from: From::File(Box::new(e)) })

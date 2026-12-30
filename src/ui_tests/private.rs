@@ -827,9 +827,9 @@ fn a_column_made_larger_stays_private(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_page(0, 1, cx));
     h.settle();
     h.keys("ctrl-shift-n");
-    let before = h.read(|r| r.panes[0].scroll);
+    let before = h.read(|r| r.panes[0].column.scroll);
     h.update(|r, cx| r.zoom_strip(0, 0.7, cx));
-    assert_ne!(h.read(|r| r.panes[0].scroll), before);
+    assert_ne!(h.read(|r| r.panes[0].column.scroll), before);
     assert!(h.read(|r| r.session().panes[0].is_none()));
 }
 

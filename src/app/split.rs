@@ -128,7 +128,7 @@ impl SetAside {
     pub(super) fn dropped(&mut self, i: usize) {
         let p = &mut self.pane;
         if p.current() == Some(i) {
-            p.quiet_at = p.back_at.as_ref().map(|b| b.at);
+            p.noted.quiet_at = p.back_at.as_ref().map(|b| b.at);
         }
     }
 
@@ -208,7 +208,7 @@ impl Rosier {
             return;
         };
         if private {
-            aside.pane.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
+            aside.pane.noted.quiet_at = aside.pane.back_at.as_ref().map(|b| b.at);
         }
         self.set_aside.insert(key, aside);
     }

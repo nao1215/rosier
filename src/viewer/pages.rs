@@ -366,9 +366,9 @@ impl Rosier {
         };
         let p = &mut self.panes[ix];
         p.page = start;
-        p.scroll = 0.0;
+        p.column.scroll = 0.0;
         // A slideshow stopped at the end of a column glides on from here.
-        p.glide_stopped = false;
+        p.column.stopped = false;
         self.load_current(ix, cx);
     }
 
@@ -409,13 +409,13 @@ impl Rosier {
     /// Cuts pane `ix`'s book again and reads what is on screen. Says whether that is
     /// the page of before, which then stays scrolled as it was.
     pub(crate) fn cut_again_in_place(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let (before, scroll) = (self.panes[ix].orig_page(self.panes[ix].page), self.panes[ix].scroll);
+        let (before, scroll) = (self.panes[ix].orig_page(self.panes[ix].page), self.panes[ix].column.scroll);
         self.cut_again(ix);
         self.reload_current(ix, cx);
         let p = &mut self.panes[ix];
         let same = p.orig_page(p.page) == before;
         if same {
-            p.scroll = scroll;
+            p.column.scroll = scroll;
         }
         same
     }
@@ -791,18 +791,18 @@ impl Rosier {
             if !p.resumed {
                 if let Some(page) = asked {
                     p.page = p.shown_page(page);
-                    (p.scroll, p.end_seen) = (0.0, true);
+                    (p.column.scroll, p.end_seen) = (0.0, true);
                     // Once. Opened again, it is where the user went from there.
                     p.compared.iter_mut().for_each(|c| c.page = None);
                 } else if let Some(back) = p.back_at.take() {
                     p.page = p.page_back_at(back.at);
-                    p.scroll = back.scroll;
+                    p.column.scroll = back.scroll;
                     p.end_seen = back.end_seen;
                 } else if p.page == 0
                     && let Some(r) = self.lib.resume_page(i).filter(|&r| r < p.orig_count())
                 {
                     p.page = p.shown_page(r);
-                    p.scroll = 0.0;
+                    p.column.scroll = 0.0;
                     p.end_seen = false;
                 } else {
                     p.end_seen = p.page != 0;

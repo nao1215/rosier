@@ -646,7 +646,7 @@ fn a_picture_is_turned_in_every_pane(cx: &mut TestAppContext) {
     });
     assert!(h.wait_frame(0));
     h.settle();
-    let page = |h: &mut Harness| h.read(|r| r.panes[1].strip.iter().find(|s| s.path == file).map(|s| s.full));
+    let page = |h: &mut Harness| h.read(|r| r.panes[1].column.pages.iter().find(|s| s.path == file).map(|s| s.full));
     let pair = |h: &mut Harness| h.read(|r| r.panes[2].full);
     let before = pair(&mut h);
     assert_eq!(page(&mut h), Some((80, 30)));
@@ -687,7 +687,7 @@ fn favorites_come_back_as_favorites(cx: &mut TestAppContext) {
 fn column_is_whole(h: &mut Harness, ix: usize) -> bool {
     h.read(|r| {
         let want = r.strip_wanted(ix).unwrap();
-        want.iter().all(|(e, _)| r.panes[ix].strip.iter().any(|s| s.path == e.path))
+        want.iter().all(|(e, _)| r.panes[ix].column.pages.iter().any(|s| s.path == e.path))
     })
 }
 

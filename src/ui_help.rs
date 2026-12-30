@@ -330,7 +330,7 @@ impl Rosier {
         let (book, scenes) = (pane.is_some_and(|p| p.book.is_some()), pane.is_some_and(|p| p.reel.is_some()));
         let layout = pane.and_then(|p| p.layout);
         let animation = pane.is_some_and(crate::pane::Pane::is_animation);
-        let round = pane.is_some_and(|p| p.sphere.is_some());
+        let round = pane.is_some_and(|p| p.around.mode.is_some());
         let column = self.strip_at(f).is_some();
         // The settings can give the wheel the zoom, and Ctrl + wheel the steps.
         let zooms = pane.is_some_and(|p| p.video.is_none()) && self.wheel_zooms(f);
