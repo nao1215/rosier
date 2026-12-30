@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The sidebar scrolls along at once when you go through its folders with the keys. It stayed behind until the next key or move of the pointer.
+- When you go on to the next password box with Tab, the one before no longer keeps its cursor.
 - Move a paused video back to its very start, and it begins there the next time. It went on from the earlier place before.
 - Undoing a hide no longer saves the place where you left a video in private mode, whether you left that mode before the hide or after it.
 - When another file replaces the video that is open, the preview over the seek bar no longer shows frames of the new file. If you leave a scene of that video, the new file starts from its beginning.

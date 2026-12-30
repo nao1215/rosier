@@ -158,6 +158,8 @@ impl Render for SecretInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.wants_keys) {
             window.focus(&self.focus, cx);
+            // The box that had the keys may be drawn already, with its cursor.
+            cx.defer_in(window, |_, _, cx| cx.notify());
         }
         let focused = self.focus.is_focused(window);
         let text = if self.shown { self.text.clone() } else { "•".repeat(self.text.len()) };
