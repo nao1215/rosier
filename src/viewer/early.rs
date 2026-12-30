@@ -1,0 +1,153 @@
+//! The picture given on the command line, decoded while the window opens.
+
+use super::decode::decode_ready;
+use super::{PRESS_HELD, decode, view_long};
+use crate::db;
+use crate::media::Entry;
+use crate::media::Kind;
+use crate::pane::Pane;
+use crate::pane::Ready;
+use std::path::PathBuf;
+use std::time::Instant;
+
+/// Long side the early picture decodes at, a full HD screen's.
+const EARLY_LONG: u32 = 1920;
+
+/// The picture or book given on the command line, decoding on its own thread
+/// from the moment rosier starts. The window and the library take long enough
+/// that it is usually ready when its pane asks for it.
+///
+/// A picture pressed in the library decodes the same way until the button is let
+/// go, which opens it.
+pub(crate) struct Early {
+    pub(super) entry: Entry,
+    pub(super) what: EarlyFile,
+    /// When it was pressed in the library.
+    pub(super) pressed: Option<Instant>,
+}
+
+pub(super) enum EarlyFile {
+    Picture(async_channel::Receiver<anyhow::Result<Ready>>),
+    Book(EarlyBook),
+}
+
+pub(super) struct EarlyBook {
+    /// Whether no library folder holds it, so nothing is known of it to wait
+    /// for (the page reading stopped at, its layout).
+    outside: async_channel::Receiver<bool>,
+    pub(super) pages: async_channel::Receiver<anyhow::Result<Vec<String>>>,
+    pub(super) first: EarlyPage,
+}
+
+/// A book's first page, decoded early.
+pub(crate) struct EarlyPage {
+    /// The page's path, there as soon as the book is listed.
+    page: async_channel::Receiver<PathBuf>,
+    rx: async_channel::Receiver<anyhow::Result<Ready>>,
+}
+
+impl Early {
+    /// Starts decoding the first file in `args`.
+    ///
+    /// The window's size is not known yet, so the decode fills a maximized full
+    /// HD window (a JPEG costs about the same at that size as at a smaller one,
+    /// other formats decode whole either way). A larger screen sharpens a
+    /// picture after it shows and decodes a page itself.
+    pub(crate) fn start(args: &[PathBuf], db_path: &std::path::Path) -> Option<Self> {
+        let path = args.iter().find(|p| p.is_file())?;
+        let path = crate::media::canonical_or_original(path);
+        let entry = crate::media::entry(path.clone(), || std::fs::metadata(&path).ok())?;
+        let early = entry.clone();
+        let long = view_long(&Pane::empty()).max(EARLY_LONG);
+        let db_path = db_path.to_path_buf();
+        // A picture turned before (Ctrl+R) shows turned at once: the turns
+        // are read here, before the library is.
+        let load_turns = |conn: &rusqlite::Connection| {
+            if let Ok(turns) = db::turns(conn) {
+                crate::turn::add_read(turns);
+            }
+        };
+        let what = match entry.kind {
+            Kind::Image => {
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    if let Ok(conn) = db::open(&db_path) {
+                        load_turns(&conn);
+                    }
+                    tx.send_blocking(decode_ready(&entry, 0, long))
+                });
+                EarlyFile::Picture(rx)
+            }
+            Kind::Book => {
+                let (tell_outside, outside) = async_channel::bounded(1);
+                let (tell_pages, pages) = async_channel::bounded(1);
+                let (tell_page, page) = async_channel::bounded(1);
+                let (tell_first, rx) = async_channel::bounded(1);
+                let known = std::thread::spawn(move || {
+                    // Not made here if there is none: that takes a while.
+                    let conn = db_path.exists().then(|| db::open(&db_path).ok()).flatten();
+                    let held = |c: &rusqlite::Connection| {
+                        db::sources(c).map_or(true, |v| v.iter().any(|s| entry.path.starts_with(&s.path)))
+                    };
+                    let _ = tell_outside.send_blocking(!conn.as_ref().is_some_and(held));
+                    if let Some(conn) = &conn {
+                        load_turns(conn);
+                    }
+                    entry
+                });
+                let book = path;
+                std::thread::spawn(move || {
+                    let list = crate::book::pages(&book);
+                    let name = list.as_ref().ok().and_then(|v| v.first().cloned());
+                    if let Some(name) = &name {
+                        let _ = tell_page.send_blocking(book.join(name));
+                    }
+                    // Has a solid 7z unpacked from its first page on.
+                    if let Ok(list) = &list {
+                        crate::book::wide_pages(&book, list, 1);
+                    }
+                    let _ = tell_pages.send_blocking(list);
+                    let (Some(name), Ok(entry)) = (name, known.join()) else { return };
+                    let page = crate::book::page_entry(&entry, &name);
+                    let ready = decode::decode_pages(std::slice::from_ref(&page), true, long, false);
+                    let _ = tell_first.send_blocking(ready);
+                });
+                EarlyFile::Book(EarlyBook { outside, pages, first: EarlyPage { page, rx } })
+            }
+            Kind::Video => return None,
+        };
+        Some(Self { entry: early, what, pressed: None })
+    }
+
+    /// Whether it was pressed in the library and never opened.
+    pub(crate) fn left(&self) -> bool {
+        self.pressed.is_some_and(|at| at.elapsed() > PRESS_HELD)
+    }
+
+    /// Whether it was read from the file as `entry` has it.
+    pub(super) fn is_of(&self, entry: &Entry) -> bool {
+        self.entry.path == entry.path && self.entry.same_version(entry)
+    }
+
+    /// Tells whether the pane can show it before the library is read. None
+    /// means at once. A book's answer takes a look at the database.
+    pub(crate) fn outside(&self) -> Option<async_channel::Receiver<bool>> {
+        match &self.what {
+            EarlyFile::Picture(_) => None,
+            EarlyFile::Book(book) => Some(book.outside.clone()),
+        }
+    }
+}
+
+impl EarlyPage {
+    /// The page, if it is the one of `view`, which shows it alone and
+    /// uncropped at `long` or less. Another page, as of a book read before,
+    /// does not wait for this one.
+    pub(crate) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
+        let [page] = view else { return None };
+        if crop || self.page.recv().await.ok()? != page.path {
+            return None;
+        }
+        self.rx.recv().await.ok()?.ok().filter(|r| r.long >= long)
+    }
+}
