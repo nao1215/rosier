@@ -80,14 +80,14 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Scenes, cx);
         r.browser.filter_kind(crate::library::KindFilter::Photos);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(|r| r.base.scenes.scene_count()), 0, "pictures have none");
     h.update(|r, _| {
         r.browser.filter_kind(crate::library::KindFilter::All);
         r.base.settings.scenes = crate::prefs::ScenesOf::None;
         r.browser.list(Scope::All);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(row), None);
 }

@@ -233,12 +233,12 @@ impl Rosier {
         match what {
             Writes::ForChosen => {
                 let name = there.unwrap_or(name);
-                self.make_tag(&name);
-                self.tag_chosen(&name, true, cx);
+                self.browser.make_tag(&mut self.base, &name);
+                self.browser.tag_chosen(&mut self.base, &name, true, cx);
             }
             Writes::New => {
                 if there.is_none() {
-                    self.make_tag(&name);
+                    self.browser.make_tag(&mut self.base, &name);
                 }
             }
             Writes::Rename(from) if from == name => {}
@@ -251,13 +251,6 @@ impl Rosier {
             }
         }
         self.browser.count_tags(&self.base.lib);
-    }
-
-    fn make_tag(&mut self, name: &str) {
-        if self.base.saver.private() {
-            self.browser.tagging.private.push(name.into());
-        }
-        self.change_tag(Change::New { name: name.into(), private: self.base.saver.private() });
     }
 
     /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
@@ -273,33 +266,8 @@ impl Rosier {
         let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
         public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
         self.browser.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
-        self.change_tag(Change::Rename { from, to });
-    }
-
-    pub(crate) fn change_tag(&mut self, change: Change) {
-        if let Some(marked) = self.base.lib.change_tags(change) {
-            self.marked(marked);
-        }
-    }
-
-    /// Puts the tag `name` on all files the list is for, or takes it off them.
-    pub(crate) fn tag_chosen(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
-        let mut files = self.browser.files_to_tag(&self.base.lib);
-        let raws: Vec<EntryIx> =
-            files.iter().flat_map(|&i| self.browser.raws_with(&self.base.lib, &self.base.settings, i)).collect();
-        files.extend(raws);
-        for i in files {
-            let Some(id) = self.base.lib.entries().get(i).map(|e| e.id) else { continue };
-            self.change_tag(Change::Put { id, name: name.into(), on });
-        }
-        self.tags_changed(cx);
-    }
-
-    fn tags_changed(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.browser.listing.scope, Scope::Tag(_)) {
-            self.recompute_keeping_place();
-        }
-        cx.notify();
+        let marked = self.base.lib.change_tags(Change::Rename { from, to });
+        self.base.keep(marked);
     }
 
     /// Deletes the tag `name` once its × is clicked a second time.
@@ -314,10 +282,11 @@ impl Rosier {
     }
 
     pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Self>) {
-        self.change_tag(Change::Delete(name.into()));
+        let marked = self.base.lib.change_tags(Change::Delete(name.into()));
+        self.base.keep(marked);
         self.leave_gone_tag(cx);
         self.browser.count_tags(&self.base.lib);
-        self.tags_changed(cx);
+        self.browser.tags_changed(&mut self.base, cx);
     }
 
     /// Leaves the list of a tag that is no more, here or by another rosier.
@@ -340,7 +309,7 @@ impl Rosier {
             self.base.lib.marks.settle_hidden();
             self.panes_leave_out_hidden(cx);
             self.browser.tiles.deselect();
-            self.recompute_shown();
+            self.browser.recompute_shown(&mut self.base);
         }
     }
 
@@ -355,15 +324,6 @@ impl Rosier {
             self.write_tag(Writes::Rename(name), window, cx);
         } else {
             self.delete_tag(&name, cx);
-        }
-    }
-
-    /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
-    pub(crate) fn pick_tag(&mut self, name: &str, cx: &mut Context<Self>) {
-        // Another rosier may have deleted it since the list was drawn.
-        if self.base.lib.marks.tags().has(name) {
-            let on = self.base.tag_on_chosen(&self.browser.files_to_tag(&self.base.lib), name) != Some(true);
-            self.tag_chosen(name, on, cx);
         }
     }
 
@@ -389,7 +349,7 @@ impl Rosier {
                 }
                 // After the last comes the row for a new one.
                 match self.base.lib.marks.tags().names().get(k) {
-                    Some(name) => self.pick_tag(name, cx),
+                    Some(name) => self.browser.pick_tag(&mut self.base, name, cx),
                     None => self.write_tag(Writes::ForChosen, window, cx),
                 }
             }
@@ -440,5 +400,50 @@ impl Browser {
             base.window.give_keys_back();
         }
         self.tagging.close();
+    }
+}
+
+impl Browser {
+    fn make_tag(&mut self, base: &mut crate::app::Base, name: &str) {
+        if base.saver.private() {
+            self.tagging.private.push(name.into());
+        }
+        let marked = base.lib.change_tags(Change::New { name: name.into(), private: base.saver.private() });
+        base.keep(marked);
+    }
+
+    /// Puts the tag `name` on all files the list is for, or takes it off them.
+    pub(crate) fn tag_chosen(
+        &mut self,
+        base: &mut crate::app::Base,
+        name: &str,
+        on: bool,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        let mut files = self.files_to_tag(&base.lib);
+        let raws: Vec<EntryIx> = files.iter().flat_map(|&i| self.raws_with(&base.lib, &base.settings, i)).collect();
+        files.extend(raws);
+        for i in files {
+            let Some(id) = base.lib.entries().get(i).map(|e| e.id) else { continue };
+            let marked = base.lib.change_tags(Change::Put { id, name: name.into(), on });
+            base.keep(marked);
+        }
+        self.tags_changed(base, cx);
+    }
+
+    fn tags_changed(&mut self, base: &mut crate::app::Base, cx: &mut Context<crate::app::Rosier>) {
+        if matches!(self.listing.scope, Scope::Tag(_)) {
+            self.recompute_keeping_place(base);
+        }
+        cx.notify();
+    }
+
+    /// Puts the tag `name` on the files the list is for, or takes it off once all have it.
+    pub(crate) fn pick_tag(&mut self, base: &mut crate::app::Base, name: &str, cx: &mut Context<crate::app::Rosier>) {
+        // Another rosier may have deleted it since the list was drawn.
+        if base.lib.marks.tags().has(name) {
+            let on = base.tag_on_chosen(&self.files_to_tag(&base.lib), name) != Some(true);
+            self.tag_chosen(base, name, on, cx);
+        }
     }
 }

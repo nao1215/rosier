@@ -207,7 +207,7 @@ fn a_pane_put_away_from_the_library_saves_no_older_place(cx: &mut TestAppContext
     h.update(|r, cx| r.go_browse(None, cx));
     let id = h.read(|r| r.base.lib.entries()[r.base.lib.find(&film).unwrap()].id);
     h.update(|r, _| {
-        r.save_watch();
+        r.browser.save_watch(&mut r.base);
         r.base.saver.places_mut().clear();
     });
     h.update(|r, cx| r.set_split(1, cx));
@@ -385,7 +385,7 @@ fn pages_another_rosier_set_alone_come_in_with_a_read(cx: &mut TestAppContext) {
         |pages: &[usize]| crate::library::BookShift { pages: pages.iter().copied().collect(), ..Default::default() };
     h.update(|r, cx| {
         r.base.lib.shifts_mut().set(&book, Some(alone(&[1])));
-        r.save(crate::library::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
+        r.base.save(crate::library::Mark::Shift(book.clone(), alone(&[]), alone(&[1])));
         cx.notify();
     });
     h.settle();
@@ -769,7 +769,7 @@ fn a_mark_another_rosier_took_off_stays_off(cx: &mut TestAppContext) {
         });
     };
     let save = |h: &mut Harness| {
-        h.update(|r, _| r.save_watch());
+        h.update(|r, _| r.browser.save_watch(&mut r.base));
         h.settle();
     };
     read_to(&mut h, 9, true);

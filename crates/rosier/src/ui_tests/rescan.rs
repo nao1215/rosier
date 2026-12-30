@@ -89,7 +89,7 @@ fn the_library_opens_when_the_viewers_folder_is_gone(cx: &mut TestAppContext) {
     h.update(|r, _| r.base.hold_rescans = true);
     std::fs::remove_dir_all(&outside).unwrap();
     // Far enough that nothing was decoded ahead.
-    h.update(|r, cx| r.advance(0, 7, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(7), cx));
     assert!(h.wait_for(|r| (r.base.screen == Screen::Onboarding).then_some(())).is_some(), "back in the library");
 }
 
@@ -268,7 +268,7 @@ fn a_date_taken_changed_elsewhere_is_read_again(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| r.base.lib.learned.taken(mid_id)).is_some());
     h.update(|r, _| {
         r.browser.set_sort(crate::library::SortBy::Taken);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     let order = |r: &Rosier, a: &std::path::Path, b: &std::path::Path| {
         let at = |p: &std::path::Path| r.browser.tiles.shown().iter().position(|&k| r.base.lib.entries()[k].path == p);
@@ -331,7 +331,7 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, false);
     h.update(|r, cx| {
         r.set_split(4, cx);
-        r.shell.menus.open_pane_menu(3, PaneMenu::Fit);
+        r.viewer.controls.open_menu(3, PaneMenu::Fit);
         r.viewer.controls.set_stars(Some(3));
         r.viewer.controls.set_volume(Some(3));
         r.viewer.set_picking_for(Some(3));
@@ -339,7 +339,7 @@ fn regression_removed_pane_menus_close(cx: &mut TestAppContext) {
         r.set_split(1, cx);
         assert!(
             [
-                r.shell.menus.pane_menu().map(|m| m.0),
+                r.viewer.controls.menu().map(|m| m.0),
                 r.viewer.controls.stars(),
                 r.viewer.controls.volume(),
                 r.viewer.picking_for(),
@@ -382,7 +382,7 @@ fn regression_deleted_photo_does_not_relabel_old_pixels(cx: &mut TestAppContext)
         )
     });
     h.update(|r, cx| {
-        r.viewer.panes[0].clear_ready();
+        r.viewer.panes[0].clear_ready(cx);
         r.viewer.panes[0].state_mut().screen.decoded_long = u32::MAX;
         remove_from_library(r, &removed, cx);
     });
@@ -881,7 +881,7 @@ fn a_rename_in_case_another_rosier_found_first_is_followed(cx: &mut TestAppConte
     assert!(h.wait_for(|r| r.base.lib.find(&old).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, _| {
         r.base.lib.bookmarks_mut().set(&old, Some(std::collections::BTreeSet::from([1])));
-        r.save(crate::library::Mark::Bookmarks(old.clone(), vec![(1, true)]));
+        r.base.save(crate::library::Mark::Bookmarks(old.clone(), vec![(1, true)]));
         r.base.hold_rescans = true;
     });
     h.settle();
@@ -916,7 +916,7 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
     let [shown, hidden, book] =
         ["shown.png", "hidden.png", "book.cbz"].map(|name| find(&mut h, old.join(name)).unwrap());
     h.update(|r, cx| {
-        r.set_rating(shown, 5, cx);
+        r.browser.set_rating(&mut r.base, shown, 5, cx);
         r.toggle_favorite(shown, cx);
         r.toggle_hidden(hidden, cx);
         r.browser.set_hidden(&mut r.base, old.join("extra"), true, cx);
@@ -970,7 +970,7 @@ fn a_file_of_a_renamed_folder_opened_first_keeps_its_stars(cx: &mut TestAppConte
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let names = ["img_1.jpg", "img_2.jpg"];
     let old = names.map(|name| h.read(|r| r.base.lib.find(&root.join("trip").join(name)).unwrap()));
-    h.update(|r, cx| old.iter().for_each(|&i| r.set_rating(i, 4, cx)));
+    h.update(|r, cx| old.iter().for_each(|&i| r.browser.set_rating(&mut r.base, i, 4, cx)));
     h.update(|r, cx| r.browser.set_hidden(&mut r.base, root.join("trip/day2"), true, cx));
     h.settle();
     h.update(|r, _| r.base.hold_rescans = true);
@@ -1003,7 +1003,7 @@ fn a_moved_picture_keeps_its_stars(cx: &mut TestAppContext) {
         h.wait_for(|r| r.base.lib.find(file).filter(|_| !r.base.ingest.is_reading())).unwrap()
     };
     let i = find(&mut h, &a);
-    h.update(|r, cx| r.set_rating(i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
     h.settle();
     std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
     for (from, to) in [(&a, &moved), (&moved, &renamed)] {
@@ -1056,7 +1056,7 @@ fn a_folder_another_rosier_added_comes_in(cx: &mut TestAppContext) {
         .wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading()))
         .expect("the folder is not known here");
     assert_eq!(h.read(|r| r.base.lib.sources().len()), 2);
-    h.update(|r, cx| r.set_rating(i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
     h.settle();
     assert_eq!(crate::db::ratings(&conn).unwrap().len(), 1);
 }

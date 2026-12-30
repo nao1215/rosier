@@ -115,8 +115,8 @@ impl SearchBox {
                 return;
             }
             match ev {
-                SearchEvent::Confirm => this.finish_search_name(true, cx),
-                SearchEvent::Leave => this.finish_search_name(false, cx),
+                SearchEvent::Confirm => this.browser.finish_search_name(&mut this.base, true, cx),
+                SearchEvent::Leave => this.browser.finish_search_name(&mut this.base, false, cx),
                 _ => {}
             }
         })
@@ -187,20 +187,23 @@ impl Rosier {
         self.filters_changed(cx);
         self.base.window.give_keys_back();
         if !self.base.saver.private() {
-            self.change_searches(Change::Used(s, crate::app::now_secs() * 1000));
+            let marked = self.base.lib.change_searches(Change::Used(s, crate::app::now_secs() * 1000));
+            self.base.keep([marked]);
         }
         cx.notify();
     }
+}
 
-    fn change_searches(&mut self, change: Change) {
-        let marked = self.base.lib.change_searches(change);
-        self.marked(marked);
-    }
-
-    pub(crate) fn finish_search_name(&mut self, keep: bool, cx: &mut Context<Self>) {
-        let Some((from, input)) = self.browser.search.writing.take() else { return };
-        self.base.window.give_keys_back();
-        self.browser.search.close();
+impl crate::browser::Browser {
+    pub(crate) fn finish_search_name(
+        &mut self,
+        base: &mut crate::app::Base,
+        keep: bool,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        let Some((from, input)) = self.search.writing.take() else { return };
+        base.window.give_keys_back();
+        self.search.close();
         cx.notify();
         let Some(name) = crate::tags::named(&input.read(cx).written()).filter(|_| keep) else { return };
         if from.as_ref() == Some(&name) {
@@ -208,31 +211,38 @@ impl Rosier {
         }
         let low = name.to_lowercase();
         let taken = |s: &&Search| s.name.to_lowercase() == low && Some(&s.name) != from.as_ref();
-        if self.base.lib.kept.searches().iter().any(|s| taken(&s)) {
-            return self.base.flash_note(i18n::tf("keep.taken", &[("name", name)]), cx);
+        if base.lib.kept.searches().iter().any(|s| taken(&s)) {
+            return base.flash_note(i18n::tf("keep.taken", &[("name", name)]), cx);
         }
         let change = match from {
-            Some(from) => match self.base.lib.kept.searches().iter().find(|s| s.name == from).cloned() {
+            Some(from) => match base.lib.kept.searches().iter().find(|s| s.name == from).cloned() {
                 Some(search) => Change::Rename { search, to: name },
                 None => return,
             },
             None => {
-                let (text, kind, orientation) = self.browser.search.now(&self.browser.listing, cx);
+                let (text, kind, orientation) = self.search.now(&self.listing, cx);
                 Change::New(Search { name, text, kind, orientation, used: crate::app::now_secs() * 1000 })
             }
         };
-        self.change_searches(change);
+        let marked = base.lib.change_searches(change);
+        base.keep([marked]);
     }
 
     /// Deletes the kept search `name` once its × is clicked a second time.
-    pub(crate) fn delete_search(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.browser.search.sure.as_deref() == Some(name) {
-            self.browser.search.sure = None;
-            if let Some(search) = self.base.lib.kept.searches().iter().find(|s| s.name == name).cloned() {
-                self.change_searches(Change::Delete(search));
+    pub(crate) fn delete_search(
+        &mut self,
+        base: &mut crate::app::Base,
+        name: &str,
+        cx: &mut Context<crate::app::Rosier>,
+    ) {
+        if self.search.sure.as_deref() == Some(name) {
+            self.search.sure = None;
+            if let Some(search) = base.lib.kept.searches().iter().find(|s| s.name == name).cloned() {
+                let marked = base.lib.change_searches(Change::Delete(search));
+                base.keep([marked]);
             }
         } else {
-            self.browser.search.sure = Some(name.into());
+            self.search.sure = Some(name.into());
         }
         cx.notify();
     }

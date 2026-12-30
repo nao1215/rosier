@@ -369,9 +369,9 @@ fn a_folder_added_inside_a_private_one_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
-        r.set_rating(i, 5, cx);
-        r.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
-        r.save(crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
+        r.browser.set_rating(&mut r.base, i, 5, cx);
+        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.base.save(crate::library::Mark::Bookmarks(secret.join("d.cbz"), vec![(1, true)]));
     });
     assert!(h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &secret.join("a.png"))
         && !r.base.ingest.in_private_source(&r.base.lib, &photo)));
@@ -465,7 +465,7 @@ fn a_bookmark_made_as_rosier_quits_goes_with_the_private_folder(cx: &mut TestApp
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.keys("ctrl-shift-n");
     h.update(|r, _| {
-        r.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
+        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)]));
         r.browser.tagging.forget_private_sources(&mut r.base);
     });
     let mut h = h.restart(cx);
@@ -485,7 +485,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     let book = out.canonicalize().unwrap().join("a.cbz");
     h.update(|r, cx| r.folders_picked(vec![out.clone()], cx));
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
-    h.update(|r, _| r.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)])));
+    h.update(|r, _| r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(1, true)])));
     h.settle();
     h.update(|r, cx| {
         let id = r.base.lib.sources().iter().find(|s| book.starts_with(&s.path)).unwrap().id;
@@ -496,7 +496,7 @@ fn private_mode_leaves_older_bookmarks(cx: &mut TestAppContext) {
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&out), None, cx));
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, _| {
-        r.save(crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
+        r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(0, true)]));
         r.browser.tagging.forget_private_sources(&mut r.base);
     });
     let mut h = h.restart(cx);
@@ -521,9 +521,9 @@ fn a_mark_made_just_before_a_private_folder_goes_is_gone_too(cx: &mut TestAppCon
     assert!(h.wait_for(|r| r.base.lib.find(&book).filter(|_| !r.base.ingest.is_reading())).is_some());
     h.update(|r, cx| {
         for page in 0..40 {
-            r.save(crate::library::Mark::Bookmarks(book.clone(), vec![(page, true)]));
+            r.base.save(crate::library::Mark::Bookmarks(book.clone(), vec![(page, true)]));
         }
-        r.save(crate::library::Mark::Crop(book.clone(), true));
+        r.base.save(crate::library::Mark::Crop(book.clone(), true));
         let id = r.base.lib.sources().iter().find(|s| book.starts_with(&s.path)).unwrap().id;
         r.browser.remove_source(&mut r.base, id, cx);
     });
@@ -542,7 +542,7 @@ fn a_folder_picked_in_private_mode_around_the_library_keeps_its_stars(cx: &mut T
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.base.lib.sources()[0].path.join("trip/img_2.jpg"));
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
-    h.update(|r, cx| r.set_rating(i, 5, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 5, cx));
     let parent = h.read(|r| r.base.lib.sources()[0].path.parent().unwrap().to_path_buf());
     h.update(|r, cx| {
         r.toggle_private(cx);
@@ -773,8 +773,7 @@ fn a_slideshow_stopping_after_private_mode_records_nothing(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].play.paused && r.viewer.panes[0].pos == last));
@@ -937,7 +936,7 @@ fn a_private_drop_dropped_again_in_public_stays(cx: &mut TestAppContext) {
     h.settle();
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     assert!(!h.read(|r| r.base.ingest.in_private_source(&r.base.lib, &photo)));
-    h.update(|r, cx| r.set_rating(i, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 4, cx));
     let mut h = h.restart(cx);
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).expect("the folder stays");
     assert_eq!(h.read(|r| r.base.lib.rating(i)), 4);

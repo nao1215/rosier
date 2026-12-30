@@ -4,10 +4,9 @@
 use crate::library::Library;
 use crate::viewer::Viewer;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{Context, RenderImage};
+use gpui::Context;
 
 use super::decode::decode_ready;
 use super::early::{Early, EarlyFile};
@@ -79,14 +78,10 @@ impl Viewer {
     /// Lets go of pictures that finished fading out.
     pub(crate) fn end_fades(&mut self, cx: &mut Context<Rosier>) {
         for p in self.panes.iter_mut() {
-            let Some(o) = p.screen_mut().take_faded(|at| at.elapsed() >= FADE) else { continue };
             // Its sharp picture goes with the next frame, and may have kept
             // another from being made.
-            if p.crisps.iter().any(|c| c.of == o.id) {
+            if p.end_fade(FADE, cx) {
                 cx.notify();
-            }
-            if !p.retains_image(&o) {
-                drop_images(vec![o], cx);
             }
         }
     }
@@ -326,8 +321,7 @@ impl Rosier {
         let pane = &mut self.viewer.panes[ix];
         let item = pane.current().and_then(|i| self.base.lib.entries().get(i)).cloned();
         pane.reading_mut().begin_with(item.as_ref());
-        let images = pane.begin_item(video_next);
-        drop_images(images, cx);
+        pane.begin_item(video_next, cx);
         // In sync, it keeps the view it has with the others: when all of
         // them step, none is left to take it from once its picture comes.
         let pane = &mut self.viewer.panes[ix];
@@ -427,9 +421,12 @@ impl Rosier {
         self.base.rescan(cx);
         if self.viewer.panes[ix].items.is_empty() {
             self.viewer.panes[ix].notes_mut().fail(error);
-            if self.viewer.panes.iter().all(|p| p.items.is_empty()) {
-                self.go_browse(None, cx);
-            }
+            // After the caller is done, which may still set up what it opened.
+            jobs::next(cx, |this, cx| {
+                if this.viewer.panes.iter().all(|p| p.items.is_empty()) {
+                    this.go_browse(None, cx);
+                }
+            });
             return true;
         }
         let pane = &mut self.viewer.panes[ix];
@@ -444,7 +441,7 @@ impl Rosier {
     pub(crate) fn set_fit(&mut self, ix: usize, fit: crate::pane::Fit, cx: &mut Context<Self>) {
         let Some(p) = self.viewer.panes.get_mut(ix) else { return };
         p.view_mut().set_fit(fit);
-        self.shell.menus.close_pane_menu_if(|_, menu| menu == PaneMenu::Fit);
+        self.viewer.controls.close_menu_if(|_, menu| menu == PaneMenu::Fit);
         // Actual size and fill can show more of a big picture than was
         // decoded: decode again and cut the full-size part as zooming does.
         self.viewer.sharpen_for_size(&mut self.base, ix, cx);
@@ -473,28 +470,24 @@ impl Rosier {
         let marked = self.base.lib.turn(i, by);
         // Read ahead as its tile was pressed, it has the turn before.
         self.viewer.early.take_if(|e| e.is_of(&entry));
-        marked.into_iter().for_each(|m| self.marked(m));
+        self.base.keep(marked);
         // Each turn has thumbnails of its own in the cache, so none is deleted.
         // A quarter turn swaps its sides in the justified grid, and what the
         // orientation filter makes of it.
         self.browser.grid.pack_again();
         if self.browser.listing().sifts_shapes() {
-            self.reshow();
+            self.browser.reshow(&mut self.base);
         }
         drop_images(self.base.pictures.make_again(i), cx);
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.viewer.panes.len() {
             let p = &mut self.viewer.panes[j];
-            let old = p.clear_ready();
-            drop_images(old, cx);
+            p.clear_ready(cx);
             // A page of its column.
             p.reading_mut().column_mut().aspects.remove(&entry.path);
             p.reading_mut().column_mut().loading.retain(|path| *path != entry.path);
-            let mut pages: Vec<_> =
-                p.reading_mut().column_mut().pages.extract_if(.., |s| s.path == entry.path).map(|s| s.image).collect();
-            pages.retain(|image| !p.retains_image(image));
-            drop_images(pages, cx);
+            p.leave_pages(|s| s.path == entry.path, cx);
             let beside = !self.viewer.panes.in_column(&self.base.lib, j)
                 && self.viewer.panes[j]
                     .pages(&self.base.lib)
@@ -607,28 +600,13 @@ impl Viewer {
             && pane.reading.book.is_none()
             && pane.reading.layout.is_none();
         let (sphere, partial) = (r.sphere, r.partial);
-        let old = pane.put_up(r);
+        // Only a slideshow fades; a picture the user steps to shows at once.
+        let fades = self.fade && pane.view.zoom <= 1.0 && pane.reading.auto_step;
+        pane.put_up(r, fades, cx);
         // Turned, an animation stays at its frame.
         if pane.turning.is_none() {
             pane.screen_mut().restart_frames();
         }
-        // The picture before fades out over the new one; one that was
-        // still fading is let go.
-        // Only a slideshow fades; a picture the user steps to shows at once.
-        let mut gone: Vec<Arc<RenderImage>> = Vec::new();
-        let fading_out = if self.fade && pane.view.zoom <= 1.0 && pane.reading.auto_step {
-            old.map(|o| (o, Instant::now()))
-        } else {
-            gone.extend(old);
-            None
-        };
-        if let Some(o) = pane.screen_mut().fade_out(fading_out)
-            && !gone.iter().any(|i| Arc::ptr_eq(i, &o))
-        {
-            gone.push(o);
-        }
-        gone.retain(|o| !pane.retains_image(o));
-        drop_images(gone, cx);
         self.refresh_glass(&base.settings, ix, cx);
         // Zoom and pan in sync (Y): the new picture takes the view the other
         // panes show, instead of the fitted view a step starts from.

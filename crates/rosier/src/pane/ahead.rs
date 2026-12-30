@@ -9,6 +9,7 @@ pub struct Ahead {
     pub(super) s: AheadState,
 }
 
+#[derive(Default)]
 pub struct AheadState {
     /// Pictures decoded ahead (and the last one shown), oldest first.
     pub ready: Vec<Ready>,

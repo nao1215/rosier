@@ -53,6 +53,50 @@ pub enum Rows {
     From(Vec<usize>),
 }
 
+/// The pages shown together, which are none, one or two, in the order they are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Together {
+    pages: [usize; 2],
+    len: usize,
+}
+
+impl Together {
+    pub const NONE: Self = Self { pages: [0; 2], len: 0 };
+
+    pub fn one(page: usize) -> Self {
+        Self { pages: [page, 0], len: 1 }
+    }
+
+    pub fn two(first: usize, second: usize) -> Self {
+        Self { pages: [first, second], len: 2 }
+    }
+
+    /// The same, the earlier page first.
+    pub fn in_reading_order(self) -> Self {
+        match *self {
+            [a, b] => Self::two(a.min(b), a.max(b)),
+            _ => self,
+        }
+    }
+}
+
+impl std::ops::Deref for Together {
+    type Target = [usize];
+
+    fn deref(&self) -> &[usize] {
+        &self.pages[..self.len]
+    }
+}
+
+impl IntoIterator for Together {
+    type Item = usize;
+    type IntoIter = std::iter::Take<std::array::IntoIter<usize, 2>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.pages.into_iter().take(self.len)
+    }
+}
+
 /// How a book is laid out in a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -177,15 +221,15 @@ impl Layout {
     /// cover and a last odd page stay alone).
     #[cfg(any(test, feature = "testing"))]
     pub(super) fn view(self, start: usize, n: usize) -> Vec<usize> {
-        self.view_in(start, n, &|_| false)
+        self.view_in(start, n, &|_| false).to_vec()
     }
 
     /// As `view`, with the pages `alone` says stand alone never paired.
-    pub fn view_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    pub fn view_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Together {
         if start >= n {
-            return Vec::new();
+            return Together::NONE;
         }
-        if self.pairs(self.two(), start, n, alone) { vec![start, start + 1] } else { vec![start] }
+        if self.pairs(self.two(), start, n, alone) { Together::two(start, start + 1) } else { Together::one(start) }
     }
 
     /// Whether it shows two pages side by side, one spread at a time.
@@ -218,22 +262,22 @@ impl Layout {
     /// screen (the later page on the left when right to left).
     #[cfg(any(test, feature = "testing"))]
     pub(super) fn row_pages(self, start: usize, n: usize) -> Vec<usize> {
-        self.row_pages_in(start, n, &|_| false)
+        self.row_pages_in(start, n, &|_| false).to_vec()
     }
 
     /// The pages shown from `start` (the first page of a view), in the order
     /// they are drawn. They are a row of the column in vertical scroll,
     /// otherwise a spread or one page.
-    pub fn shown_pages(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    pub fn shown_pages(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Together {
         if self.vertical { self.row_pages_in(start, n, alone) } else { self.view_in(start, n, alone) }
     }
 
     /// As `row_pages`, with the pages `alone` says stand alone never paired.
-    pub fn row_pages_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    pub fn row_pages_in(self, start: usize, n: usize, alone: &dyn Fn(usize) -> bool) -> Together {
         if self.pairs(self.spread, start, n, alone) {
-            if self.rtl { vec![start + 1, start] } else { vec![start, start + 1] }
+            if self.rtl { Together::two(start + 1, start) } else { Together::two(start, start + 1) }
         } else {
-            vec![start]
+            Together::one(start)
         }
     }
 

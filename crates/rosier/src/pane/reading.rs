@@ -52,10 +52,8 @@ pub struct ReadingState {
     /// The item loaded last, as it was then.
     pub begun: Option<rosier_media::media::Entry>,
     /// Whether the item on screen came from the slideshow, and so fades in. One
-    /// the user stepped to shows at once. `auto_step_next` marks the coming
-    /// step.
+    /// the user stepped to shows at once.
     pub auto_step: bool,
-    pub auto_step_next: bool,
 }
 
 read_through!(Reading, ReadingState);
@@ -75,7 +73,6 @@ impl Default for Reading {
             noted: Noted::default(),
             begun: None,
             auto_step: false,
-            auto_step_next: false,
         };
         Self { s }
     }
@@ -200,15 +197,10 @@ impl Reading {
         (self.s.page, self.s.column.scroll) = (page, scroll);
     }
 
-    /// Begins a step, by the slideshow if that was said just before.
-    pub fn begin_step(&mut self) {
-        self.s.auto_step = std::mem::take(&mut self.s.auto_step_next);
+    /// Begins a step, which the user asked for unless it is `auto`.
+    pub fn begin_step(&mut self, auto: bool) {
+        self.s.auto_step = auto;
         self.s.column.stopped = false;
-    }
-
-    /// Says whether the step to come is the slideshow's.
-    pub fn next_step_is_auto(&mut self, auto: bool) {
-        self.s.auto_step_next = auto;
     }
 
     /// Standing at the end of the book does not make it a finished one.
@@ -336,7 +328,6 @@ impl Reading {
             noted: _,
             begun: _,
             auto_step: _,
-            auto_step_next: _,
         } = &self.s;
     }
 
@@ -355,7 +346,6 @@ impl Reading {
             noted: _,
             begun: _,
             auto_step: _,
-            auto_step_next: _,
         } = &mut self.s;
         *book = None;
     }
@@ -375,7 +365,6 @@ impl Reading {
             noted,
             begun: _,
             auto_step: _,
-            auto_step_next: _,
         } = &mut self.s;
         noted.sought_start = false;
         column.begin();

@@ -4,27 +4,10 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-use super::{Crisp, Pane, Tones};
+use super::Pane;
 use crate::entries::EntryIx;
 
 impl Pane {
-    /// Lets go of the sharp pictures `goes` picks.
-    pub fn drop_crisps(&mut self, goes: impl FnMut(&mut Crisp) -> bool) -> Vec<Arc<RenderImage>> {
-        self.state.crisps.extract_if(.., goes).filter_map(|c| c.image).collect()
-    }
-
-    /// Takes a sharp picture in place of those of the same one, which are returned.
-    pub fn take_crisp(&mut self, crisp: Crisp) -> Vec<Arc<RenderImage>> {
-        let old = self.drop_crisps(|c| c.of == crisp.of);
-        self.state.crisps.push(crisp);
-        old
-    }
-
-    /// Takes the tones of the picture on screen, and returns those before.
-    pub fn take_tones(&mut self, tones: Tones) -> Option<Tones> {
-        self.state.tones.replace(tones)
-    }
-
     /// Takes the note down unless it came up over the item there now.
     pub fn drop_note_of_another(&mut self) {
         let current = self.current();

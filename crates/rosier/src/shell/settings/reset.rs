@@ -99,7 +99,7 @@ impl Rosier {
         self.apply_memory(cx);
         let stacks = |s: &Settings| (s.raw_with_jpeg, s.stack_bursts);
         if stacks(&now.settings) != stacks(&to.settings) {
-            self.reshow();
+            self.browser.reshow(&mut self.base);
         }
         if now.settings.scenes != to.settings.scenes {
             self.scenes_switched(cx);

@@ -222,8 +222,7 @@ fn a_column_glides_in_picture_in_picture(cx: &mut TestAppContext) {
         r.viewer.panes[0].state_mut().play.interval = Duration::from_secs(1);
         r.viewer.panes[0].state_mut().play.paused = false;
         r.viewer.panes[0].state_mut().list.order = PlayOrder::InOrder;
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert!(h.read(|r| !r.viewer.panes[0].play.paused && r.viewer.panes[0].reading.column.scroll > 0.0), "it went on");
     let before = h.read(|r| (r.viewer.panes[0].pos, r.viewer.panes[0].reading.column.scroll));
@@ -344,7 +343,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     h.cx.simulate_click(at("contents-button"), Modifiers::none());
     h.settle();
     assert_eq!(
-        h.read(|r| (r.shell.menus.pane_menu(), r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.chapter_shown()))),
+        h.read(|r| (r.viewer.controls.menu(), r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.chapter_shown()))),
         (Some((0, PaneMenu::Contents)), Some(0))
     );
     assert!(h.wait_for(|r| r.viewer.books.thumb(&r.base.lib, &r.viewer.panes[0], 8)).is_some(), "the pages' pictures");
@@ -353,7 +352,7 @@ fn the_table_of_contents_goes_to_a_chapter(cx: &mut TestAppContext) {
     assert_eq!(
         h.read(|r| (
             r.viewer.panes[0].reading.page,
-            r.shell.menus.pane_menu(),
+            r.viewer.controls.menu(),
             r.viewer.panes.pages(&r.base.lib, 0).and_then(|p| p.chapter_shown())
         )),
         (2, None, Some(1))
@@ -405,13 +404,13 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
         h.cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
         h.settle();
         assert_eq!(
-            h.read(|r| (r.shell.menus.pane_menu(), r.viewer.books.menu_page().0)),
+            h.read(|r| (r.viewer.controls.menu(), r.viewer.books.menu_page().0)),
             (Some((0, PaneMenu::Page)), k)
         );
         let row = drawn_bounds("page-skip").expect("the menu is drawn").center();
         h.cx.simulate_click(row, Modifiers::none());
         h.settle();
-        assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
+        assert_eq!(h.read(|r| r.viewer.controls.menu()), None);
     };
     let turned = |h: &mut Harness| {
         h.keys("home");
@@ -572,7 +571,7 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     let with_menu = |h: &mut Harness| {
         show_bars(h);
         h.update(|r, cx| {
-            r.shell.menus.open_pane_menu(0, PaneMenu::Page);
+            r.viewer.controls.open_menu(0, PaneMenu::Page);
             cx.notify();
         });
         h.settle();
@@ -580,14 +579,14 @@ fn the_page_menu_goes_with_its_book(cx: &mut TestAppContext) {
     };
     with_menu(&mut h);
     open(&mut h, nr(b.row()));
-    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
+    assert_eq!(h.read(|r| r.viewer.controls.menu()), None);
     with_menu(&mut h);
     h.update(|r, cx| {
         r.base.settings.filmstrip = false;
         cx.notify();
     });
     h.settle();
-    assert!(h.read(|r| r.shell.menus.pane_menu().is_none() && !r.menu_open()));
+    assert!(h.read(|r| r.viewer.controls.menu().is_none() && !r.menu_open()));
 }
 
 /// The page before the last is skipped in private mode, in a comic opened before

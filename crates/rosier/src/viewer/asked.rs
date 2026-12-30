@@ -1,14 +1,12 @@
 //! What the rest of rosier asks of the viewer, and has it do.
 
 use std::path::PathBuf;
-use std::sync::Arc;
-
-use gpui::RenderImage;
 
 use super::{Early, Pane, Viewer};
 use crate::entries::EntryIx;
 use crate::library::Library;
 use crate::pane::Pages;
+use crate::viewer::follow::Seat;
 
 /// What is chosen for all the panes.
 #[derive(Clone, Copy, Debug)]
@@ -47,12 +45,22 @@ impl crate::viewer::panes::Panes {
     }
 
     /// The panes on screen and those a smaller split took away.
+    pub(crate) fn seats(&self) -> impl Iterator<Item = (Seat, &Pane)> {
+        let aside = self.set_aside.iter().map(|(key, a)| (Seat::Aside(*key), &a.pane));
+        self.list.iter().enumerate().map(|(ix, p)| (Seat::Shown(ix), p)).chain(aside)
+    }
+
+    pub(crate) fn seats_mut(&mut self) -> impl Iterator<Item = (Seat, &mut Pane)> {
+        let aside = self.set_aside.iter_mut().map(|(key, a)| (Seat::Aside(*key), &mut a.pane));
+        self.list.iter_mut().enumerate().map(|(ix, p)| (Seat::Shown(ix), p)).chain(aside)
+    }
+
     pub(crate) fn all(&self) -> impl Iterator<Item = &Pane> {
-        self.list.iter().chain(self.set_aside.values().map(|a| &a.pane))
+        self.seats().map(|(_, p)| p)
     }
 
     pub(crate) fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
-        self.list.iter_mut().chain(self.set_aside.values_mut().map(|a| &mut a.pane))
+        self.seats_mut().map(|(_, p)| p)
     }
 
     /// The folders that the panes a smaller split took away are of.
@@ -96,11 +104,6 @@ impl crate::viewer::panes::Panes {
 
 /// How the panes follow the files they show.
 impl crate::viewer::panes::Panes {
-    /// Lets go of the pictures the panes have ready to step to, for the caller to drop.
-    pub(crate) fn clear_ready(&mut self) -> Vec<Arc<RenderImage>> {
-        self.list.iter_mut().flat_map(Pane::clear_ready).collect()
-    }
-
     /// Has the pictures compared go by the names their files have now.
     pub(crate) fn compared_were_renamed(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         for p in self.all_mut() {

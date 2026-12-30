@@ -97,6 +97,7 @@ impl Rosier {
                     if self.shell.menus.more_open() { theme::accent() } else { theme::text_dim() },
                 ))
                 .on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
+                    this.viewer.controls.close_menu_if(|_, menu| menu.below_top_bar());
                     this.shell.menus.toggle_more(ev);
                     cx.notify();
                 }))
@@ -161,12 +162,13 @@ impl Rosier {
                     .relative()
                     .when(
                         !self.viewer.controls.shown
-                            && !self.shell.menus.top_menu_open()
+                            && !self.shell.menus.more_open()
+                            && !self.viewer.controls.menu().is_some_and(|(_, menu)| menu.below_top_bar())
                             && !self.shell.menus.layouts_open(),
                         |d| d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0)),
                     )
                     .child(toolbar)
-                    .children(match self.shell.menus.pane_menu() {
+                    .children(match self.viewer.controls.menu() {
                         Some((ix, PaneMenu::Fit)) => Some(fit_menu_el(&self.viewer, &self.base, ix, cx)),
                         Some((ix, PaneMenu::Book)) => Some(book_menu_el(&self.viewer, &self.base, ix, cx)),
                         _ => None,

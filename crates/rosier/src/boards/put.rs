@@ -81,8 +81,8 @@ impl crate::viewer::Viewer {
             return before.map(|path| Source { path, page: None }).into_iter().collect();
         }
         let Some(path) = path(now) else { return Vec::new() };
-        if let (Some(book), Some(l)) = (&p.reading.book, p.reading.layout) {
-            let shown = l.shown_pages(p.reading.page, book.len(), &self.panes[ix].pages(lib).alone());
+        if p.reading.book.is_some() && p.reading.layout.is_some() {
+            let shown = p.pages(lib).shown();
             let mut pages: Vec<usize> = shown.into_iter().map(|k| p.reading.orig_page(k)).collect();
             pages.dedup();
             return pages.into_iter().map(|page| Source { path: path.clone(), page: Some(page) }).collect();
@@ -92,9 +92,8 @@ impl crate::viewer::Viewer {
             return Vec::new();
         }
         // The row at the top of a column of a folder.
-        if let Some(l) = p.reading.layout.filter(|l| l.vertical && picture) {
-            let row = l.shown_pages(p.pos, p.items.len(), &self.panes[ix].pages(lib).alone());
-            let paths = row.into_iter().filter_map(|k| lib.path(p.items[k]));
+        if picture && p.reading.layout.is_some_and(|l| l.vertical) {
+            let paths = p.pages(lib).shown().into_iter().filter_map(|k| lib.path(p.items[k]));
             return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
         }
         // Pictures of a folder side by side.

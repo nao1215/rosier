@@ -83,7 +83,7 @@ impl Rosier {
         }
         changed |= self.viewer.panes.note_book_pages(&mut self.base, now);
         if self.base.window.ticks().is_multiple_of(25) {
-            changed |= self.save_watch();
+            changed |= self.browser.save_watch(&mut self.base);
         }
         // What is looked at through the magnifier stays, and has its whole time again once the
         // magnifier is gone. So does the one whose tags are open, which would close with it.

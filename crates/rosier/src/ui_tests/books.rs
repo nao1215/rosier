@@ -189,7 +189,7 @@ fn a_wide_page_stands_alone_and_shift_b_moves_the_pairs(cx: &mut TestAppContext)
     let rows = h.read(|r| {
         let alone = r.viewer.panes[0].pages(&r.base.lib).alone();
         let rows = column.rows_in(7, &alone).to_vec();
-        rows.iter().map(|&s| column.row_pages_in(s, 7, &alone)).collect::<Vec<_>>()
+        rows.iter().map(|&s| column.row_pages_in(s, 7, &alone).to_vec()).collect::<Vec<_>>()
     });
     assert_eq!(rows, vec![vec![0], vec![2, 1], vec![3], vec![4], vec![6, 5]], "page 4 still set alone");
 }
@@ -215,8 +215,8 @@ fn shift_b_past_wide_pages_moves_the_next_pair_in_both_panes(cx: &mut TestAppCon
     }
     h.update(|r, _| r.set_focus(0));
     // Pane 0 on the first wide page, pane 1 on 3-4.
-    h.update(|r, cx| r.advance(0, 1, cx));
-    h.update(|r, cx| r.advance(1, 3, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
+    h.update(|r, cx| r.advance(1, Step::by_hand(3), cx));
     assert_eq!(h.read(|r| (r.viewer.panes[0].reading.page, r.viewer.panes[1].reading.page)), (1, 3));
     assert_eq!(h.read(|r| r.viewer.panes[1].pages(&r.base.lib).view().map(|v| v.0.len())), Some(2));
     h.keys("shift-b");
@@ -476,7 +476,7 @@ fn a_book_opens_again_where_reading_stopped(cx: &mut TestAppContext) {
     // Saved for the next start.
     let db = h.read(|r| r.base.saver.db_path().clone());
     let id = h.read(|r| r.base.lib.entries()[a].id);
-    h.update(|r, _| r.save_watch());
+    h.update(|r, _| r.browser.save_watch(&mut r.base));
     let saved = h.wait_for(|_| {
         let w = crate::db::watch(&crate::db::open(&db).ok()?).ok()?.get(&id).copied()?;
         (w.position == 3.0 && w.duration == Some(6.0)).then_some(())
@@ -704,8 +704,7 @@ fn the_next_volume_earlier_in_the_list_is_not_a_wrap(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
         p.state_mut().list.order = PlayOrder::InOrder;
-        p.state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert!(on(&mut h, nr(v2.row())), "the slideshow stopped at vol1's end");
 }
@@ -1016,8 +1015,7 @@ fn page_keys_step_through_pictures_in_the_viewer(cx: &mut TestAppContext) {
     // A slideshow's own steps say nothing.
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().notes.note = None;
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert_eq!(h.read(note), "");
 }
@@ -1699,8 +1697,7 @@ fn a_slideshow_in_order_ends_with_volumes_listed_from_the_last(cx: &mut TestAppC
             // A column has its pages in the strip.
             h.wait_for(|r| (vertical || r.viewer.panes[0].on_screen()).then_some(()));
             h.update(|r, cx| {
-                r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-                r.advance(0, 1, cx);
+                r.advance(0, Step::AUTO, cx);
             });
             h.settle();
             seen.push(h.read(|r| r.viewer.panes[0].pos));
@@ -1891,7 +1888,7 @@ fn a_book_comes_back_at_the_page_it_was_on(cx: &mut TestAppContext) {
                 }
                 match end {
                     true => r.go_to_end(0, true, cx),
-                    false => r.advance(0, 2, cx),
+                    false => r.advance(0, Step::by_hand(2), cx),
                 }
                 r.set_focus(1);
             });
@@ -2298,8 +2295,7 @@ fn a_slideshow_in_vertical_scroll_glides_down_and_then_moves_on(cx: &mut TestApp
         r.viewer.panes[0].state_mut().play.shown_at = std::time::Instant::now() - std::time::Duration::from_secs(6);
         // What the tick does with a slideshow that is due.
         assert!(r.viewer.panes[0].slide_due());
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert!(h.wait_frame(0));
     assert_ne!(h.read(|r| r.viewer.panes[0].current()), Some(i), "then the next item");
@@ -2561,7 +2557,7 @@ fn a_book_given_at_the_start_opens_where_it_was_left(cx: &mut TestAppContext) {
                 r.go_to_page(0, left_at, cx);
             });
             assert!(h.wait_frame(0));
-            h.update(|r, _| r.save_watch());
+            h.update(|r, _| r.browser.save_watch(&mut r.base));
             h.settle();
         }
         let dir = h.close();
@@ -2635,14 +2631,13 @@ fn stopping_at_the_end_of_a_shuffled_folder_stays_on_the_book(cx: &mut TestAppCo
         r.set_layout(0, Some(two), cx);
     });
     assert_eq!(h.read(|r| (named(r), r.viewer.panes[0].pos)), ("b.png".into(), 0), "shuffled, the picture first");
-    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
     assert!(h.wait_for(|r| r.viewer.panes[0].reading.book.is_some().then_some(())).is_some());
     h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
         p.state_mut().list.order = PlayOrder::InOrder;
         p.state_mut().reading.page = 2;
-        p.state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     h.settle();
     assert_eq!(h.read(named), "a.cbz");
@@ -2701,8 +2696,8 @@ fn playing_in_order_stops_at_the_bottom_of_a_tall_last_page(cx: &mut TestAppCont
     assert_eq!(h.read(|r| r.base.lib.resume_page(a)), None, "read through");
     h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
-        (p.state_mut().list.order, p.state_mut().reading.auto_step_next) = (PlayOrder::InOrder, true);
-        r.advance(0, 1, cx);
+        p.state_mut().list.order = PlayOrder::InOrder;
+        r.advance(0, Step::AUTO, cx);
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].play.paused));
@@ -2732,18 +2727,18 @@ fn shuffle_keeps_its_way_when_another_folder_gets_a_file(cx: &mut TestAppContext
     h.update(|r, _| r.viewer.panes[0].state_mut().list.order = PlayOrder::Shuffle);
     let mut seen = vec![on(&mut h)];
     for _ in 0..3 {
-        h.update(|r, cx| r.advance(0, 1, cx));
+        h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
         seen.push(on(&mut h));
     }
-    h.update(|r, cx| r.advance(0, -1, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(-1), cx));
     assert_eq!(on(&mut h), seen[2]);
     picture(&root.join("aaa/new.jpg"), 40, 30, 7);
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&root.join("aaa/new.jpg"))).is_some());
-    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
     assert_eq!(on(&mut h), seen[3]);
     for k in [2, 1, 0] {
-        h.update(|r, cx| r.advance(0, -1, cx));
+        h.update(|r, cx| r.advance(0, Step::by_hand(-1), cx));
         assert_eq!(on(&mut h), seen[k]);
     }
 }
@@ -2957,7 +2952,7 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
     drop(open);
     h.settle();
     std::thread::sleep(Duration::from_millis(50));
-    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
     let shown = h.wait_for(|r| {
         (r.viewer.panes[0].pos == 1 && r.viewer.panes[0].on_screen()).then(|| r.viewer.panes[0].view.full)
     });
@@ -3198,8 +3193,8 @@ fn a_slideshow_ends_on_the_last_page_of_a_book_with_one_skipped(cx: &mut TestApp
     assert_eq!(h.read(|r| r.viewer.panes[0].reading.orig_page(r.viewer.panes[0].reading.page)), 4);
     h.update(|r, cx| {
         let p = &mut r.viewer.panes[0];
-        (p.state_mut().list.order, p.state_mut().reading.auto_step_next) = (PlayOrder::InOrder, true);
-        r.advance(0, 1, cx);
+        p.state_mut().list.order = PlayOrder::InOrder;
+        r.advance(0, Step::AUTO, cx);
     });
     let last = |r: &Rosier| {
         let p = &r.viewer.panes[0];

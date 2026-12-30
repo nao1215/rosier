@@ -99,8 +99,7 @@ impl Details {
                 masked: false,
                 busy: true,
             };
-            let old = p.take_tones(tones);
-            crate::render_images::clear_image(old.and_then(|t| t.mask), cx);
+            p.take_tones(tones, cx);
             let picture = frame.clone();
             run_for(
                 p,

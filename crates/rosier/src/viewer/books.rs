@@ -136,7 +136,8 @@ impl Books {
             for k in near {
                 let next = this.update(cx, |this, cx| {
                     let book = this.viewer.panes.get(ix)?.reading.book.as_ref()?;
-                    if !this.shell.menus.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents) {
+                    if !this.viewer.controls.menu_of(ix, PaneMenu::Contents) || !Arc::ptr_eq(book.contents(), &contents)
+                    {
                         return None;
                     }
                     let name = book.own_pages().get(contents[k].page)?;

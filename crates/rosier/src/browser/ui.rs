@@ -241,7 +241,7 @@ impl Rosier {
                 )
             })
             .child(grid)
-            .child(self.render_status(cx));
+            .child(self.browser.render_status(&mut self.base, cx));
 
         let library = div().relative().flex_1().min_w_0().h_full().child(
             div()

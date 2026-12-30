@@ -284,8 +284,7 @@ fn only_what_the_user_opens_counts(cx: &mut TestAppContext) {
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert!(h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().ends_with("f7/p0.png")));
     assert_eq!(newest(&mut h), "f6", "the slideshow went on by itself");

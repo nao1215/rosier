@@ -35,9 +35,6 @@ pub struct ListState {
     pub order: PlayOrder,
     /// The last step went back, so the next one likely does too.
     pub went_back: bool,
-    /// Whether a step from one book to another (see `book_step`) went round the
-    /// list. The step's caller takes it.
-    pub went_round: Option<bool>,
 }
 
 read_through!(List, ListState);
@@ -55,7 +52,6 @@ impl Default for List {
             asked: None,
             order: preferences.order,
             went_back: false,
-            went_round: None,
         };
         Self { s }
     }
@@ -69,11 +65,6 @@ impl List {
         {
             *dir = now;
         }
-    }
-
-    /// Whether the last step from one book to another went round the list, told once.
-    pub fn take_went_round(&mut self) -> Option<bool> {
-        self.s.went_round.take()
     }
 
     /// Goes through `items` of `source` again, as in the last session, or of the library's list
@@ -93,12 +84,6 @@ impl List {
     /// The file it was opened with is in the lists as any other now.
     pub fn no_longer_asked(&mut self) {
         self.s.asked = None;
-    }
-
-    /// Goes to `pos`, and notes whether that was round the end of the list.
-    pub fn go_round_to(&mut self, pos: usize, round: bool) {
-        self.go_to(pos);
-        self.s.went_round = Some(round);
     }
 
     pub fn queue_mut(&mut self) -> &mut crate::queue::Queue {
@@ -188,7 +173,6 @@ impl List {
             asked: _,
             order: _,
             went_back: _,
-            went_round: _,
         } = &self.s;
     }
 }

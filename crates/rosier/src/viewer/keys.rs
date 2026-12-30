@@ -47,12 +47,11 @@ impl Rosier {
     /// Moves the column of pane `f` a little.
     pub(crate) fn scroll_by_key(&mut self, f: usize, down: bool, cx: &mut Context<Self>) {
         let step = self.viewer.panes[f].view.rect.3 * ARROW_SCROLL;
-        let at = |p: &crate::pane::Pane| (p.reading.page, p.pos, p.reading.column.scroll);
-        let before = at(&self.viewer.panes[f]);
+        let before = self.viewer.panes[f].cursor();
         self.scroll_strip(f, if down { step } else { -step }, cx);
         // Scrolled back from the end, a slideshow glides on, as with
         // the wheel. Still at the end, its wait goes on.
-        if at(&self.viewer.panes[f]) != before {
+        if self.viewer.panes[f].cursor() != before {
             self.viewer.panes[f].reading_mut().column_mut().stopped = false;
         }
     }

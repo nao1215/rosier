@@ -88,7 +88,7 @@ pub(super) fn speaker(viewer: &Viewer, ix: usize, cx: &mut Context<Rosier>) -> A
         .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             // Not under an open menu of the bar, which would cover it.
-            let menu = this.shell.menus.pane_menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
+            let menu = this.viewer.controls.menu().is_some_and(|(at, menu)| at == ix && !menu.below_top_bar());
             if *hovered && !menu && this.viewer.controls.volume != Some(ix) {
                 this.viewer.controls.volume = Some(ix);
                 cx.notify();

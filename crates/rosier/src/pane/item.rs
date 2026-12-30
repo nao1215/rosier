@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::RenderImage;
+use gpui::App;
 
-use super::{BackAt, Compared, Note, Pane, PaneSource, Ready};
+use super::{BackAt, Compared, Cursor, Note, Pane, PaneSource, Ready, Step};
 use crate::entries::EntryIx;
 use crate::library::ListOf;
 use rosier_media::camera::Info;
@@ -71,8 +71,9 @@ impl Pane {
         self.state.turning = Some(path);
     }
 
-    /// Puts the decoded picture `r` on screen. Returns the one before.
-    pub fn put_up(&mut self, r: Ready) -> Option<Arc<RenderImage>> {
+    /// Puts the decoded picture `r` on screen. The one before fades out over it with `fades`, and
+    /// one that was still fading is let go.
+    pub fn put_up(&mut self, r: Ready, fades: bool, cx: &mut App) {
         self.state.screen.s.shown = r.entry;
         self.state.around.told = r.sphere.or(self.around.told);
         (self.state.screen.s.decoded_long, self.state.screen.s.frame_long) = (r.long, r.long);
@@ -82,12 +83,15 @@ impl Pane {
         self.state.play.count_slide_anew();
         self.state.screen.s.fades_gray = self.screen.draws_gray();
         self.frame_arrived();
-        self.state.screen.s.frame.replace(r.image)
+        let old = self.state.screen.s.frame.replace(r.image);
+        let (fading, gone) = if fades { (old, None) } else { (None, old) };
+        let faded = std::mem::replace(&mut self.state.screen.s.fade_from, fading.map(|old| (old, Instant::now())));
+        self.let_go(gone.into_iter().chain(faded.map(|(image, _)| image)), cx);
     }
 
-    /// Puts the page of the column at `path` under the glass controls, and the picture before
-    /// it in `gone`. Returns whether they differ.
-    pub fn put_up_page(&mut self, path: &Path, gone: &mut Vec<Arc<RenderImage>>) -> bool {
+    /// Puts the page of the column at `path` under the glass controls. Returns whether another
+    /// picture was there.
+    pub fn put_up_page(&mut self, path: &Path, cx: &mut App) -> bool {
         let Some(page) = self.state.reading.s.column.pages.iter().find(|s| s.path == path) else { return false };
         self.state.screen.s.gray_left = None;
         if self.state.screen.s.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &page.image)) {
@@ -95,7 +99,8 @@ impl Pane {
         }
         self.state.screen.s.glass_src = Some(page.glass.clone());
         self.state.view.s.full = page.full;
-        gone.extend(self.state.screen.s.frame.replace(page.image.clone()));
+        let old = self.state.screen.s.frame.replace(page.image.clone());
+        self.let_go(old, cx);
         true
     }
 
@@ -123,16 +128,16 @@ impl Pane {
         }
     }
 
-    /// `begin_step` for one of `delta` items.
-    pub fn begin_step_by(&mut self, delta: isize) {
-        self.state.reading.begin_step();
-        self.state.list.s.went_back = delta < 0;
+    pub fn begin_step(&mut self, step: Step) {
+        self.state.reading.begin_step(step.auto);
+        self.state.list.s.went_back = step.delta < 0;
     }
 
-    /// Stops after the last item, at `pos`, instead of going round. In a book it goes `back`.
-    pub fn stop_at_end(&mut self, pos: usize, (page, scroll): (usize, f32), back: Option<BackAt>) {
-        self.state.list.go_to(pos);
-        self.state.reading.stand_at(page, scroll);
+    /// Stops after the last item, where it was `at`, instead of going round. In a book it goes
+    /// `back`.
+    pub fn stop_at_end(&mut self, at: Cursor, back: Option<BackAt>) {
+        self.state.list.go_to(at.pos);
+        self.state.reading.stand_at(at.page, at.scroll);
         self.state.play.s.paused = true;
         if back.is_some() {
             self.state.reading.s.back_at = back;

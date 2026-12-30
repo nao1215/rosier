@@ -124,14 +124,14 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
             Box::new(|h| {
                 h.update(|r, cx| {
                     r.browser.filter_kind(KindFilter::Photos);
-                    r.recompute_shown();
+                    r.browser.recompute_shown(&mut r.base);
                     cx.notify();
                 });
             }),
             Box::new(|h| {
                 h.update(|r, cx| {
                     r.browser.filter_kind(KindFilter::All);
-                    r.recompute_shown();
+                    r.browser.recompute_shown(&mut r.base);
                     cx.notify();
                 });
             }),
@@ -521,7 +521,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
     let Some(mut h) = videos_that_move(cx, "tiles-ahead", &clips, 60 * HD) else { return };
     h.update(|r, cx| {
         r.browser.filter_kind(KindFilter::Videos);
-        r.recompute_keeping_place();
+        r.browser.recompute_keeping_place(&mut r.base);
         cx.notify();
     });
     ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.base.pictures.grid().pending == 0);
@@ -564,7 +564,7 @@ fn a_video_ahead_waits_for_room_and_plays_through_the_gap(cx: &mut TestAppContex
     let Some(mut h) = videos_that_move(cx, "tiles-gap", &clips, 60 * HD) else { return };
     h.update(|r, cx| {
         r.browser.filter_kind(KindFilter::Videos);
-        r.recompute_keeping_place();
+        r.browser.recompute_keeping_place(&mut r.base);
         cx.notify();
     });
     let row_h = h.read(|r| r.browser.cell_w());

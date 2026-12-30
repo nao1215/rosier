@@ -73,10 +73,54 @@ impl Mark {
     }
 }
 
+/// How often the lists of the library were changed. What shows them keeps the number they were made
+/// at, and makes them again when the number is another.
+#[derive(Default)]
+pub struct Revisions {
+    lists: u64,
+    hidden: u64,
+}
+
+impl Revisions {
+    /// Counts what `mark` changes.
+    pub fn count(&mut self, mark: &Mark) {
+        let moves = match mark {
+            Mark::Rating(..) | Mark::Favorite(..) | Mark::Hidden(..) | Mark::Tag(_) => true,
+            // Files begun or finished do, and a loop is a scene.
+            Mark::Watch(..) | Mark::Unfinished(_) | Mark::Loop(..) => true,
+            Mark::Search(_)
+            | Mark::Heat(..)
+            | Mark::Turn(..)
+            | Mark::Bookmarks(..)
+            | Mark::Shift(..)
+            | Mark::Layout(..)
+            | Mark::Crop(..)
+            | Mark::Recent(..) => false,
+        };
+        self.lists += u64::from(moves);
+        self.hidden += u64::from(matches!(mark, Mark::Hidden(..)));
+    }
+
+    /// Files may have been hidden or shown again, as they were listed anew.
+    pub fn listed_anew(&mut self) {
+        self.hidden += 1;
+    }
+
+    /// How often a mark may have moved a file from one list to another.
+    pub fn lists(&self) -> u64 {
+        self.lists
+    }
+
+    /// How often a file may have been hidden or shown again.
+    pub fn hidden(&self) -> u64 {
+        self.hidden
+    }
+}
+
 /// A mark the library has taken. Only the library makes one, so nothing is saved that it does
 /// not have.
 #[derive(Clone, Debug)]
-#[must_use = "it has to be saved, and the parts that list the file told"]
+#[must_use = "it has to be saved (see `Base::keep`)"]
 pub struct Marked {
     mark: Mark,
     /// The file it was given to as that was then, for one kept by the file's number.

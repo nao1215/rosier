@@ -75,7 +75,7 @@ fn sort_control(listing: &ListOf, cx: &mut Context<Rosier>) -> gpui::Div {
             .on_click(cx.listener(move |this, _, _, cx| {
                 (this.browser.listing.sort, this.browser.listing.dir) =
                     crate::library::next_sort((this.browser.listing.sort, this.browser.listing.dir), s);
-                this.recompute_shown();
+                this.browser.recompute_shown(&mut this.base);
                 cx.notify();
             }))
     }))
@@ -100,7 +100,7 @@ fn subfolders_control(listing: &ListOf, cx: &mut Context<Rosier>) -> Option<gpui
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.browser.listing.subfolders != choice {
                             this.browser.list_subfolders(choice);
-                            this.recompute_shown();
+                            this.browser.recompute_shown(&mut this.base);
                             cx.notify();
                         }
                     }))
@@ -224,9 +224,9 @@ impl Browser {
     }
 }
 
-impl Rosier {
+impl Browser {
     /// The slider of the tiles' size.
-    fn tile_size_control(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+    fn tile_size_control(&mut self, cx: &mut Context<crate::app::Rosier>) -> gpui::Div {
         let range = theme::TILE_MAX - theme::TILE_MIN;
         div()
             .flex()
@@ -237,7 +237,7 @@ impl Rosier {
             .child(icon(Icon::TilesSmall, 14.0, theme::text_faint()))
             .child(div().w(px(96.0)).child(slider(
                 Slider::TileSize,
-                f64::from((self.browser.grid.tile_size - theme::TILE_MIN) / range),
+                f64::from((self.grid.tile_size - theme::TILE_MIN) / range),
                 cx,
                 move |this, f| {
                     this.browser.grid.size_tiles(theme::TILE_MIN + f as f32 * range);
@@ -249,7 +249,11 @@ impl Rosier {
     /// The bottom bar. The sidebar toggle and where we are sit on the left,
     /// and the sort order and tile size on the right. While tiles are chosen it has what is
     /// done to them instead, so nothing above it moves.
-    pub(super) fn render_status(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_status(
+        &mut self,
+        base: &mut crate::app::Base,
+        cx: &mut Context<crate::app::Rosier>,
+    ) -> AnyElement {
         let bar = div()
             .h(px(theme::STATUS_H + 4.0))
             .flex_none()
@@ -264,29 +268,28 @@ impl Rosier {
             .border_color(theme::line())
             .text_xs()
             .text_color(theme::text_dim());
-        if let Some(chosen) = chosen_row(&self.browser, &self.base, self.browser.grid.width, cx) {
+        if let Some(chosen) = chosen_row(self, base, self.grid.width, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
-            let note =
-                div().min_w_0().truncate().text_color(theme::text_faint()).children(self.base.ingest.note().cloned());
-            let size = (self.browser.grid.width >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
+            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(base.ingest.note().cloned());
+            let size = (self.grid.width >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
                 .child(chosen)
                 .child(side().justify_end().children(size))
                 .into_any_element();
         }
-        let files = !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
-        let meta = if !files { Vec::new() } else { self.browser.status_meta(&self.base) };
-        bar.child(status_crumbs(&self.browser.listing.scope, &self.base, cx))
+        let files = !matches!(self.listing.scope, Scope::Boards | Scope::Scenes);
+        let meta = if !files { Vec::new() } else { self.status_meta(base) };
+        bar.child(status_crumbs(&self.listing.scope, base, cx))
             // A long file name gives way (cut with "…"), not the controls.
             .child(div().flex_shrink_1().min_w_0().truncate().text_color(theme::text_faint()).child(meta.join(" · ")))
             .child(div().flex_grow_1())
             // They are for files.
             .when(files, |d| {
-                d.children(subfolders_control(&self.browser.listing, cx))
-                    .child(self.browser.grid.layout_control(cx))
-                    .child(sort_control(&self.browser.listing, cx))
+                d.children(subfolders_control(&self.listing, cx))
+                    .child(self.grid.layout_control(cx))
+                    .child(sort_control(&self.listing, cx))
                     .child(self.tile_size_control(cx))
             })
             .into_any_element()

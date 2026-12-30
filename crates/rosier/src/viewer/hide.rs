@@ -1,6 +1,5 @@
 //! Delete in the viewer hides the file on screen, and Ctrl+Z brings it back.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -12,7 +11,6 @@ use crate::jobs;
 use crate::library::{PaneSource, Scope};
 use crate::pane::{BackAt, Pane};
 use crate::reel::Playing;
-use crate::render_images::drop_images;
 use rosier_media::media::Entry;
 
 /// How long the note about a hidden file stays, and Ctrl+Z brings it back. In a
@@ -216,16 +214,8 @@ impl Rosier {
     /// Has the panes go past the files hidden in the library, once its list is without them. The
     /// one on screen stays, and a pane that goes through the hidden files keeps them.
     pub(crate) fn panes_leave_out_hidden(&mut self, cx: &mut Context<Self>) {
-        let lib = &self.base.lib;
-        let hidden = |p: &Pane| -> HashSet<EntryIx> {
-            if p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden) {
-                return HashSet::new();
-            }
-            p.items.iter().copied().filter(|&i| lib.is_hidden(i) && p.current() != Some(i)).collect()
-        };
-        let aside = self.viewer.panes.set_aside.iter().map(|(key, a)| (*key, hidden(&a.pane))).collect();
-        let panes = self.viewer.panes.iter().enumerate().map(|(ix, p)| (ix, hidden(p))).collect();
-        self.panes_let_go(aside, panes, cx);
+        let keeps = |p: &Pane| p.given || p.list().is_some_and(|list| list.scope == Scope::Hidden);
+        self.panes_leave_out(|lib, _, p, k| !keeps(p) && lib.is_hidden(k), cx);
     }
 
     /// Hides the picture or video on screen in pane `ix`, which goes on to the
@@ -261,7 +251,7 @@ impl Rosier {
         for &k in &files {
             self.base.lib.leaves_now(k);
         }
-        self.reshow();
+        self.browser.reshow(&mut self.base);
         let mut queues = Vec::new();
         // The other panes go past them too, but for one that has one on screen.
         let others = (0..self.viewer.panes.len()).filter(|&k| k != ix);
@@ -296,7 +286,7 @@ impl Rosier {
         let p = &mut self.viewer.panes[ix];
         p.screen_mut().forget_shown();
         if p.items.is_empty() {
-            drop_images(p.clear(), cx);
+            p.clear(cx);
         } else {
             self.load_current(ix, cx);
         }
@@ -340,9 +330,13 @@ impl Rosier {
         let files: Vec<Option<EntryIx>> =
             last.files.iter().map(|f| self.base.lib.find(f).filter(|&i| self.base.lib.is_hidden(i))).collect();
         for &i in files.iter().flatten() {
-            self.show_again(i);
+            // Two of them may be the same file by now, which would be hidden again.
+            if self.base.lib.is_hidden(i) {
+                let marked = self.base.lib.toggle_hidden(i);
+                self.base.keep(marked);
+            }
         }
-        self.reshow();
+        self.browser.reshow(&mut self.base);
         let tile = files[0].and_then(|i| self.browser.tiles.listed_tile_of(i));
         if let Some(i) = tile.filter(|_| self.base.screen == Screen::Browse) {
             self.browser.select(i);

@@ -28,7 +28,10 @@ impl Rosier {
             }
             _ => true,
         };
-        self.shell.menus.any_open(drawn) || self.browser.tagging.is_open() || self.browser.search.is_open()
+        self.viewer.controls.menu().is_some_and(|(ix, menu)| drawn(ix, menu))
+            || self.shell.menus.any_open()
+            || self.browser.tagging.is_open()
+            || self.browser.search.is_open()
     }
 
     /// Closes the menus the screen, `width` wide, has no place for. Left
@@ -40,16 +43,16 @@ impl Rosier {
             self.shell.menus.close_those_of_library();
         }
         if self.base.screen != Screen::Split {
-            self.shell.menus.close_pane_menu();
+            self.viewer.controls.close_menu();
             self.shell.menus.close_layouts();
         }
         self.settle_tagging();
         // What came after a video or an animation may need no "…".
-        self.shell.menus.close_pane_menu_if(|ix, menu| {
+        self.viewer.controls.close_menu_if(|ix, menu| {
             menu == PaneMenu::More && !self.viewer.panes.get(ix).is_some_and(crate::viewer::ui::controls::bar_has_more)
         });
         // Nor does one of a speed or a track come back with the next video.
-        self.shell.menus.close_pane_menu_if(|ix, menu| {
+        self.viewer.controls.close_menu_if(|ix, menu| {
             let on_screen = self.viewer.panes.get(ix).filter(|p| p.on_screen());
             on_screen.is_some_and(|p| match menu {
                 PaneMenu::Speed => p.play.video.is_none() && !p.is_animation(),
@@ -62,10 +65,22 @@ impl Rosier {
         }
     }
 
+    /// Opens `menu` for pane `ix` from its button, or closes it, also when this very press
+    /// already closed it.
+    pub(crate) fn toggle_pane_menu(&mut self, ev: &gpui::ClickEvent, ix: usize, menu: PaneMenu) {
+        let closed = self.shell.menus.click_closed(ev, menu.id()) || self.viewer.controls.menu_of(ix, menu);
+        self.shell.menus.close_top_more();
+        self.viewer.controls.close_menu();
+        if !closed {
+            self.viewer.controls.open_menu(ix, menu);
+        }
+    }
+
     /// Closes every open menu. Returns whether one was open.
     pub(crate) fn close_menus(&mut self) -> bool {
         let open = self.menu_open() || self.shell.menus.layouts_open();
         self.shell.menus.close_all();
+        self.viewer.controls.close_menu();
         self.browser.close_lists();
         open
     }
@@ -74,7 +89,6 @@ impl Rosier {
     /// stars, tags and volume. Left open, they still acted on that pane, or were not
     /// drawn and kept the keys.
     pub(crate) fn close_over_panes(&mut self, goes: impl Fn(usize) -> bool) {
-        self.shell.menus.close_pane_menu_if(|ix, _| goes(ix));
         self.viewer.controls.close_over_panes(&goes);
         if self.browser.tagging.pane().is_some_and(goes) {
             self.browser.drop_tag_list(&mut self.base);

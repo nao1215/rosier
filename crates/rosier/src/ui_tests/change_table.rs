@@ -214,7 +214,7 @@ fn changes_under_a_picture_with_its_menu(cx: &mut TestAppContext) {
         play(h, 0, &dir.join("c.jpg"));
         h.update(|r, cx| {
             r.viewer.details.toggle_info(&r.viewer.panes, &r.base.lib, cx);
-            r.shell.menus.open_pane_menu(0, crate::app::PaneMenu::Fit);
+            r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit);
         });
     });
 }
@@ -272,8 +272,8 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
 fn mark(h: &mut Harness, dir: &Path) {
     h.update(|r, cx| {
         let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.base.lib.find(&dir.join(n)).unwrap());
-        r.set_ratings(&[a, c], 2, cx);
-        r.set_rating(d, 5, cx);
+        r.browser.set_ratings(&mut r.base, &[a, c], 2, cx);
+        r.browser.set_rating(&mut r.base, d, 5, cx);
         r.set_favorites(&[c, d], true, cx);
     });
 }
@@ -298,7 +298,7 @@ fn changes_under_a_list_by_date(cx: &mut TestAppContext) {
         h.update(|r, cx| {
             r.browser.set_sort(SortBy::Date);
             r.browser.set_sort_dir(Some(Dir::Desc));
-            r.recompute_shown();
+            r.browser.recompute_shown(&mut r.base);
             cx.notify();
         });
         play(h, 0, &dir.join("c.jpg"));

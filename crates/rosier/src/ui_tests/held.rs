@@ -212,7 +212,7 @@ fn the_fit_menus_keys_work_in_it(cx: &mut TestAppContext) {
     open_named(&mut h, "img_1.jpg");
     assert!(h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
     let path = h.read(|r| r.base.lib.path(r.viewer.panes[0].current().unwrap()).unwrap().to_path_buf());
-    h.update(|r, _| r.shell.menus.open_pane_menu(0, PaneMenu::Fit));
+    h.update(|r, _| r.viewer.controls.open_menu(0, PaneMenu::Fit));
     h.keys("ctrl-r");
     assert_eq!(rosier_media::turn::of(&path), 1);
     h.keys("shift-h");

@@ -207,19 +207,19 @@ fn filters_and_sort_change_what_the_grid_shows(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 7);
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Videos);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 0, "no videos here");
     h.update(|r, cx| {
         r.browser.filter_kind(KindFilter::Photos);
         r.browser.set_sort(SortBy::Size);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         r.set_scope(Scope::All, cx);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 11);
     h.update(|r, _| {
         r.browser.set_sort(SortBy::Date);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     // The sidebar lists the source's folders, each before its subfolders,
     // with their counts.
@@ -298,7 +298,7 @@ fn sorting_again_keeps_the_grid_where_it_was_scrolled(cx: &mut TestAppContext) {
     let before = h.read(|r| r.browser.grid.scroll_top());
     assert!(before > 0.0);
     // What a batch of dates read does (`read_taken`).
-    h.update(|r, _| r.reshow());
+    h.update(|r, _| r.browser.reshow(&mut r.base));
     h.settle();
     assert_eq!(h.read(|r| r.browser.grid.scroll_top()), before);
 }
@@ -491,7 +491,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
         }
         r.set_scope(Scope::Favorites, cx);
         r.browser.filter_kind(KindFilter::Photos);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![a, c]);
     h.update(|r, cx| r.open(a, cx));
@@ -600,7 +600,7 @@ fn enter_goes_back_to_the_panes_as_they_were(cx: &mut TestAppContext) {
     h.keys("escape");
     h.update(|r, _| {
         r.browser.filter_kind(KindFilter::Photos);
-        r.recompute_keeping_place();
+        r.browser.recompute_keeping_place(&mut r.base);
     });
     h.keys("enter");
     h.settle();
@@ -832,7 +832,7 @@ fn the_fit_menu_replaces_the_narrow_more_menu(cx: &mut TestAppContext) {
             cx.notify();
         });
         press(&mut h, point(px(*x), px(y)), 1);
-        h.read(|r| r.shell.menus.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit))
+        h.read(|r| r.viewer.controls.menu().is_some_and(|m| m.1 == PaneMenu::Fit))
     });
     assert!(opened.is_some(), "the fit button");
     assert!(!h.read(|r| r.shell.menus.more_open()));
@@ -888,7 +888,7 @@ fn a_narrow_window_moves_controls_into_more_menus(cx: &mut TestAppContext) {
     for (open, name) in [(true, "bar"), (false, "top")] {
         h.update(|r, cx| {
             if open {
-                r.shell.menus.open_pane_menu(0, PaneMenu::More);
+                r.viewer.controls.open_menu(0, PaneMenu::More);
             } else {
                 r.shell.menus.open_more();
             }
@@ -932,7 +932,7 @@ fn sorting_by_date_taken_reads_the_photos_dates(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.set_scope(Scope::Folder(dir.clone()), cx);
         r.browser.set_sort(SortBy::Taken);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     let names: Vec<String> =
         h.read(|r| r.browser.tiles.shown().to_vec()).into_iter().map(|i| h.name(Some(nr(i.row())))).collect();
@@ -1254,14 +1254,14 @@ fn a_rated_picture_opened_again_goes_through_the_rated_ones(cx: &mut TestAppCont
     let root = h.read(|r| r.base.lib.sources()[0].path.join("trip"));
     let [a, b] = [1, 2].map(|k| h.read(|r| r.base.lib.find(&root.join(format!("img_{k}.jpg"))).unwrap()));
     h.update(|r, cx| {
-        r.set_rating(a, 5, cx);
-        r.set_rating(b, 5, cx);
+        r.browser.set_rating(&mut r.base, a, 5, cx);
+        r.browser.set_rating(&mut r.base, b, 5, cx);
         r.set_scope(Scope::Rated, cx);
         r.open(a, cx);
     });
     assert!(h.wait_frame(0));
     h.keys("escape");
-    h.update(|r, cx| r.set_rating(b, 0, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, b, 0, cx));
     h.settle();
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), [a]);
     h.update(|r, cx| r.open(a, cx));

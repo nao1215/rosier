@@ -133,6 +133,7 @@ impl Rosier {
         // into a box, such as a password in the settings, is in no log.
         if self.base.window.focus().is_focused(window) {
             log::info!("key {} on {:?}: {}", press.key, self.base.screen, self.shell.in_words());
+            log::info!("the menu of a pane: {:?}", self.viewer.controls.menu());
         }
         // Over whatever is open, but not while a letter goes into a box.
         if crate::shell::lock_screen::is_lock_key(&ev.keystroke) && self.base.window.focus().is_focused(window) {
@@ -236,7 +237,9 @@ impl Rosier {
             _ if over == Over::Folder => self.folder_menu_key(press.key, cx),
             _ if over == Over::Tags => self.tags_key(press.key, window, cx),
             // The fit menu shows the keys of some of its rows.
-            _ if over == Over::Menu && !(self.shell.menus.fit_menu_open() && command::is_in_fit_menu(press)) => {}
+            _ if over == Over::Menu
+                && !(self.viewer.controls.menu().is_some_and(|(_, menu)| menu == crate::app::PaneMenu::Fit)
+                    && command::is_in_fit_menu(press)) => {}
             Some(Command::Settings) => self.run(Command::Settings, window, cx),
             _ => return false,
         }
@@ -277,7 +280,8 @@ impl Rosier {
     /// Gives the file the keys are for `stars`. 0 takes them away.
     fn rate_by_key(&mut self, stars: u8, cx: &mut Context<Self>) {
         if self.base.screen != Screen::Split && self.browser.tiles.picked_any() {
-            return self.set_ratings(&self.browser.tiles.tiles_to_mark(&self.base.lib), stars, cx);
+            let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
+            return self.browser.set_ratings(&mut self.base, &tiles, stars, cx);
         }
         let target = match self.base.screen {
             Screen::Split => {
@@ -287,7 +291,7 @@ impl Rosier {
         };
         if let Some(i) = target {
             let had = self.base.lib.rating(i);
-            self.set_rating(i, stars, cx);
+            self.browser.set_rating(&mut self.base, i, stars, cx);
             // Ctrl+0 is also "actual size" elsewhere: say what it did.
             if stars == 0 && had > 0 {
                 let text = match self.base.lib.path(i).and_then(|p| self.base.names().file_name_of(p)) {

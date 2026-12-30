@@ -83,7 +83,7 @@ impl Base {
 impl Browser {
     pub(crate) fn render_scene_list(&mut self, base: &mut Base, cx: &mut Context<Rosier>) -> AnyElement {
         // The sidebar, which does it otherwise, may be hidden.
-        if self.counts_are_old() {
+        if self.counts_are_old(base) {
             self.count_narrowed(base);
         }
         if base.scenes.lists.is_empty() {

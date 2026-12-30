@@ -1,8 +1,6 @@
 //! A pane whose file went to another number, or that goes on to another file.
 
-use std::sync::Arc;
-
-use gpui::RenderImage;
+use gpui::App;
 
 use super::{Ahead, AheadState, Making, Pane, Ready, Sharp, State};
 use crate::library::Replaced;
@@ -92,9 +90,9 @@ impl Pane {
     }
 
     /// Begins loading the selected item without changing the queue or book page.
-    /// Returns uploaded images that the caller must release.
-    pub fn begin_item(&mut self, video_next: bool) -> Vec<Arc<RenderImage>> {
-        let mut gone = self.keep_leaving();
+    pub fn begin_item(&mut self, video_next: bool, cx: &mut App) {
+        let mut gone = Vec::new();
+        self.keep_leaving(cx);
         self.invalidate();
         #[cfg(feature = "devtools")]
         crate::optrace::reset(self);
@@ -131,18 +129,17 @@ impl Pane {
         gone.extend(tones.take().and_then(|t| t.mask));
         notes.begin_item();
         reading.begin_item();
-        gone
+        self.let_go(gone, cx);
     }
 
-    /// Keeps the picture leaving the screen, for stepping back to it. Returns the images let
-    /// go for it.
-    fn keep_leaving(&mut self) -> Vec<Arc<RenderImage>> {
+    /// Keeps the picture leaving the screen, for stepping back to it.
+    fn keep_leaving(&mut self, cx: &mut App) {
         let (Some(entry), Some(image), Some(strip)) = (self.screen.shown, &self.screen.frame, &self.screen.glass_src)
         else {
-            return Vec::new();
+            return;
         };
         if self.ahead.is_ready(entry) {
-            return Vec::new();
+            return;
         }
         let r = Ready {
             sphere: self.around.told,
@@ -157,6 +154,6 @@ impl Pane {
             full: self.view.full,
             partial: self.screen.partial,
         };
-        self.keep(r)
+        self.keep(r, cx);
     }
 }

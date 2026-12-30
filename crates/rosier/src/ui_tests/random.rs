@@ -145,7 +145,7 @@ fn check(r: &Rosier) {
             assert!(set.all(|s| s == first), "in sync, but the settings differ");
         }
     }
-    for menu in [r.shell.menus.pane_menu().map(|m| m.0), r.viewer.controls.stars(), r.viewer.controls.volume()] {
+    for menu in [r.viewer.controls.menu().map(|m| m.0), r.viewer.controls.stars(), r.viewer.controls.volume()] {
         assert!(menu.is_none_or(|ix| ix < r.viewer.panes.len()), "the menu of a pane that went");
     }
     assert!(r.base.lib.loops().values().all(|(a, b)| 0.0 <= *a && a < b), "{:?}", r.base.lib.loops());
@@ -169,7 +169,7 @@ fn check(r: &Rosier) {
     assert!(r.browser.tiles.shown().iter().all(|&i| i < nr(files)), "the grid lists a file past the library's");
     // What is kept for the sidebar is what it would be now, or is known not to be. Each of
     // them stood still once when a file was hidden, tagged or written over elsewhere.
-    if !r.browser.counts_are_old() {
+    if !r.browser.counts_are_old(&r.base) {
         assert_eq!(r.base.scenes.lists(), r.base.scene_lists(r.browser.listing().kind), "the scenes in the sidebar");
         assert_eq!(
             r.browser.tagging().counts,
@@ -203,7 +203,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                 let tiles =
                     r.browser.tiles.shown().iter().skip(from % r.browser.tiles.shown().len().max(1)).take(n + 1);
                 r.browser.picks_mut().files = tiles.filter_map(|&i| r.base.lib.path(i)).map(PathBuf::from).collect();
-                r.tag_chosen(name, on, cx);
+                r.browser.tag_chosen(&mut r.base, name, on, cx);
             });
             format!("{} {name} on {} tiles", if on { "put" } else { "took" }, n + 1)
         }
@@ -220,7 +220,10 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
             let to = ["owl", "bear", "to print"][rng.below(3)];
             h.update(|r, cx| {
                 if r.base.lib.marks.tags().has(name) && !r.base.lib.marks.tags().has(to) {
-                    r.change_tag(Change::Rename { from: name.into(), to: to.into() });
+                    {
+                        let marked = r.base.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
+                        r.base.keep(marked);
+                    }
                     r.leave_gone_tag(cx);
                 }
             });
@@ -248,7 +251,8 @@ fn scenes(h: &mut Harness, rng: &mut Rng) -> String {
             let i = videos[n % videos.len()];
             let ab = (r.base.lib.loop_of(i).is_none() && crate::library::kept(r.base.lib.entries()[i].id))
                 .then_some((0.2, 0.5));
-            r.give_loop(i, ab);
+            let marked = r.base.lib.set_loop(i, ab);
+            r.base.keep(marked);
             return format!("the loop of {:?} is {ab:?}", r.base.lib.path(i));
         }
         r.base.settings.scenes = crate::prefs::ScenesOf::Both;
@@ -1105,7 +1109,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let (i, stars) = (rng.below(1000), rng.below(6) as u8);
             h.update(|r, cx| {
                 if !r.base.lib.entries().is_empty() {
-                    r.set_rating(nr(i % r.base.lib.entries().len()), stars, cx);
+                    let i = nr(i % r.base.lib.entries().len());
+                    r.browser.set_rating(&mut r.base, i, stars, cx);
                 }
             });
             format!("{stars} stars for {i}")
@@ -1468,9 +1473,9 @@ fn the_list_is_up_to_date(h: &mut Harness) {
     };
     let (before, after) = h.update(|r, _| {
         // The places reached are listed as they are saved, every few seconds.
-        r.save_watch();
+        r.browser.save_watch(&mut r.base);
         let before = names(r);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         (before, names(r))
     });
     let what = h.read(|r| format!("{:?} by {:?}", r.browser.listing().scope, r.browser.listing().sort));

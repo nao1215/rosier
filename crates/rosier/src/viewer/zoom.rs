@@ -19,7 +19,7 @@ impl crate::viewer::Viewer {
     /// spread, as it is fitted and zoomed.
     fn long_drawn(&self, lib: &Library, ix: usize) -> u32 {
         let p = &self.panes[ix];
-        let pages = self.panes[ix].pages(lib).view().map(|(pages, _)| pages.len());
+        let pages = p.pages(lib).side_by_side(p.place().0).map(|pages| pages.len());
         let whole = pages.map_or(view_long(p), |n| page_long(p, n)) as f32;
         let fitted = if p.view.full.0 > 0 && p.view.rect.2 > 0.0 {
             let (.., w, h) = p.view.base(p.view.full.0 as f32, p.view.full.1 as f32);

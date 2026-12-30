@@ -638,7 +638,7 @@ impl Rosier {
         {
             self.shell.menus.close_folder_menu();
         }
-        if self.browser.narrowed_stale {
+        if self.browser.counts_are_old(&self.base) {
             self.browser.count_narrowed(&mut self.base);
         }
         let mut rows: Vec<AnyElement> = vec![self.sidebar_header(cx).into_any_element()];

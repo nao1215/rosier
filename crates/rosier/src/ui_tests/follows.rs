@@ -99,7 +99,7 @@ fn a_renamed_picture_has_its_new_place_as_the_folder_is_opened_again(cx: &mut Te
     h.update(|r, cx| r.go_browse(None, cx));
     let i = h.read(|r| r.base.lib.find(&trip.join("img_1.jpg"))).unwrap();
     h.update(|r, cx| r.open(i, cx));
-    h.update(|r, cx| r.advance(0, 1, cx));
+    h.update(|r, cx| r.advance(0, Step::by_hand(1), cx));
     let now = h.read(|r| r.viewer.panes[0].current());
     assert_eq!(h.name(now), "img_3.jpg");
 }

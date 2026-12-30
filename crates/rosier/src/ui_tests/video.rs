@@ -230,7 +230,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
+        r.viewer.controls.open_menu(0, PaneMenu::Speed);
         cx.notify();
     });
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].view.rect);
@@ -241,7 +241,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     let middle = point(px(x), px(top + y0 + ph / 2.0));
     h.cx.simulate_mouse_move(middle, None, Modifiers::none());
     wheel(&mut h, middle, 50.0, Modifiers::none());
-    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), Some((0, PaneMenu::Speed)));
+    assert_eq!(h.read(|r| r.viewer.controls.menu()), Some((0, PaneMenu::Speed)));
     let row = (0..40).map(|k| 4.0 + 6.0 * k as f32).find(|y| {
         let at = point(px(x), px(top + y0 + y));
         if to_board(at) {
@@ -250,12 +250,12 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
         h.settle();
         assert!(
-            !h.read(|r| r.shell.menus.layouts_open() && r.shell.menus.pane_menu().is_some() && *y > 56.0),
+            !h.read(|r| r.shell.menus.layouts_open() && r.viewer.controls.menu().is_some() && *y > 56.0),
             "the layout over the speeds"
         );
         h.update(|r, cx| {
             r.shell.menus.close_layouts();
-            r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
+            r.viewer.controls.open_menu(0, PaneMenu::Speed);
             cx.notify();
         });
         press(&mut h, at, 1);
@@ -1052,11 +1052,11 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     go(&mut h, 0.5);
     assert!(!h.read(|r| r.base.lib.is_finished(i)), "half way");
     let listed = h.read(|r| r.base.test_recomputed);
-    h.update(|r, _| assert!(!r.save_watch() && r.base.saver.places().is_empty()));
+    h.update(|r, _| assert!(!r.browser.save_watch(&mut r.base) && r.base.saver.places().is_empty()));
     assert_eq!(h.read(|r| r.base.test_recomputed), listed, "a place in it changes nothing in the list");
     go(&mut h, 0.98);
     assert!(h.read(|r| r.base.lib.is_finished(i)));
-    h.update(|r, _| r.save_watch());
+    h.update(|r, _| r.browser.save_watch(&mut r.base));
     assert!(h.read(|r| r.browser.tiles.shown().is_empty()), "it left the list");
 
     h.update(|r, cx| r.unfinish(i, cx));
@@ -1260,7 +1260,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
 fn a_speed_chosen_from_the_menu_plays_the_videos_after_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     h.update(|r, _| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::Speed);
+        r.viewer.controls.open_menu(0, PaneMenu::Speed);
         r.viewer.panes[0].play_mut().set_speed(1.5);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].play.speed), 1.5);

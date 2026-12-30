@@ -18,7 +18,7 @@ fn a_deep_folder_opens_the_sidebar_folders_above_it_and_can_show_only_its_own_fi
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 7);
     h.update(|r, _| {
         r.browser.list_subfolders(Subfolders::Excluded);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 6, "day2's picture is left out");
     h.update(|r, cx| r.set_scope(Scope::Folder(day2.clone()), cx));
@@ -730,9 +730,12 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
     h.update(|r, cx| {
         let i = r.browser.tiles.shown()[0];
         r.toggle_hidden(i, cx);
-        r.change_tag(crate::tags::Change::New { name: "owl".into(), private: false });
+        {
+            let marked = r.base.lib.change_tags(crate::tags::Change::New { name: "owl".into(), private: false });
+            r.base.keep(marked);
+        }
         r.browser.list(Scope::Continue);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     h.settle();
     let scopes: Vec<Scope> = h.read(|r| r.side_rows().into_iter().map(|row| row.scope).collect());

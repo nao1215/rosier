@@ -293,7 +293,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     assert!(h.wait_frame(1));
     h.update(|r, cx| {
         r.set_focus(0);
-        r.shell.menus.open_pane_menu(0, PaneMenu::More);
+        r.viewer.controls.open_menu(0, PaneMenu::More);
         cx.notify();
     });
     let (x, y, w, ph) = h.read(|r| r.viewer.panes[1].view.rect);
@@ -301,7 +301,7 @@ fn menus_close_when_the_wheel_moves_the_focus(cx: &mut TestAppContext) {
     h.cx.simulate_mouse_move(at, None, Modifiers::none());
     wheel(&mut h, at, -1.0, Modifiers::none());
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 1);
-    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None);
+    assert_eq!(h.read(|r| r.viewer.controls.menu()), None);
     assert!(!h.read(|r| r.menu_open()), "the keys are back");
 }
 
@@ -329,17 +329,17 @@ fn another_menus_button_opens_it_at_once(cx: &mut TestAppContext) {
             })
             .expect("the button")
     };
-    let fit = at(&mut h, |r| r.shell.menus.pane_menu().is_some_and(|m| m.1 == PaneMenu::Fit));
-    let book = at(&mut h, |r| r.shell.menus.pane_menu().is_some_and(|m| m.1 == PaneMenu::Book));
+    let fit = at(&mut h, |r| r.viewer.controls.menu().is_some_and(|m| m.1 == PaneMenu::Fit));
+    let book = at(&mut h, |r| r.viewer.controls.menu().is_some_and(|m| m.1 == PaneMenu::Book));
     h.update(|r, cx| {
         r.close_menus();
         cx.notify();
     });
     press(&mut h, point(px(fit), px(y)), 1);
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), Some((0, PaneMenu::Book)), "one press");
+    assert_eq!(h.read(|r| r.viewer.controls.menu()), Some((0, PaneMenu::Book)), "one press");
     press(&mut h, point(px(book), px(y)), 1);
-    assert_eq!(h.read(|r| r.shell.menus.pane_menu()), None, "its own button closes it");
+    assert_eq!(h.read(|r| r.viewer.controls.menu()), None, "its own button closes it");
 }
 
 /// A move of a drag that comes late leaves the volume open.
@@ -733,7 +733,7 @@ fn marks_of_a_removed_folder_do_not_go_to_a_new_picture(cx: &mut TestAppContext)
         };
         for i in theirs(r) {
             r.toggle_favorite(nr(i), cx);
-            r.set_rating(nr(i), 4, cx);
+            r.browser.set_rating(&mut r.base, nr(i), 4, cx);
             r.toggle_hidden(nr(i), cx);
         }
     });
@@ -953,8 +953,7 @@ fn pictures_fade_into_the_next_unless_turned_off(cx: &mut TestAppContext) {
     let next = |h: &mut Harness, auto: bool| {
         if auto {
             h.update(|r, cx| {
-                r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-                r.advance(0, 1, cx);
+                r.advance(0, Step::AUTO, cx);
             });
         } else {
             h.keys("right");
@@ -1154,7 +1153,7 @@ fn regression_clear_ready_keeps_fading_image_uploaded(cx: &mut TestAppContext) {
         p.state_mut().ahead.ready.push(fading);
         p.state_mut().ahead.book_ready.push(((vec![], false, 1280, false), unused));
         crate::render_images::DROPPED_IMAGES.with_borrow_mut(Vec::clear);
-        crate::render_images::drop_images(p.clear_ready(), cx);
+        p.clear_ready(cx);
         ids
     });
     assert!(h.read(|r| r.viewer.panes[0].ahead.ready.is_empty() && r.viewer.panes[0].ahead.book_ready.is_empty()));
@@ -1182,16 +1181,14 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         r.viewer.panes[0].state_mut().list.order = PlayOrder::InOrder;
         r.viewer.panes[0].state_mut().play.slideshow = true;
         r.viewer.panes[0].state_mut().play.paused = false;
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), last, "stays on the last");
     assert!(h.read(|r| r.viewer.panes[0].play.paused), "and pauses");
     h.update(|r, cx| {
         r.viewer.panes[0].state_mut().list.order = PlayOrder::Loop;
         r.viewer.panes[0].state_mut().play.paused = false;
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0, "round to the first");
     // The only item of its list (a folder with one video) stops too, not
@@ -1202,8 +1199,7 @@ fn in_order_the_slideshow_stops_after_the_last_picture(cx: &mut TestAppContext) 
         p.jump(0);
         p.state_mut().list.order = PlayOrder::InOrder;
         p.state_mut().play.paused = false;
-        p.state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     assert!(h.read(|r| r.viewer.panes[0].play.paused), "a lone item stops at its end");
 }
@@ -1223,8 +1219,8 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.settle();
     assert!(!h.read(|r| r.menu_open()), "the window is not narrow");
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::More);
-        r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
+        r.viewer.controls.open_menu(0, PaneMenu::More);
+        r.viewer.controls.open_menu(0, PaneMenu::Fit);
         r.go_browse(None, cx);
     });
     h.settle();
@@ -1233,19 +1229,19 @@ fn a_menu_no_longer_drawn_gives_the_keys_back(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_split(cx));
     for menu in [PaneMenu::Speed, PaneMenu::Tracks] {
         h.update(|r, cx| {
-            r.shell.menus.open_pane_menu(0, menu);
+            r.viewer.controls.open_menu(0, menu);
             r.on_video(r.viewer.panes[0].generation, rosier_media::video::Msg::Ended, cx);
-            assert_eq!(r.shell.menus.pane_menu(), None);
+            assert_eq!(r.viewer.controls.menu(), None);
         });
     }
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::More);
+        r.viewer.controls.open_menu(0, PaneMenu::More);
         r.viewer.controls.set_volume(Some(0));
         r.viewer.controls.set_slider(Some(crate::viewer::Slider::Volume(0)));
         let playing = r.viewer.panes[0].generation;
         r.on_video(playing, rosier_media::video::Msg::Ended, cx);
         assert!(
-            r.shell.menus.pane_menu().is_none()
+            r.viewer.controls.menu().is_none()
                 && r.viewer.controls.volume().is_none()
                 && r.viewer.controls.slider().is_none()
         );
@@ -1421,13 +1417,13 @@ fn the_more_menu_closes_with_its_button(cx: &mut TestAppContext) {
     h.update(|r, _| {
         r.viewer.panes[0].state_mut().view.rect.2 = w;
         assert!(more(r));
-        r.shell.menus.open_pane_menu(0, PaneMenu::More);
+        r.viewer.controls.open_menu(0, PaneMenu::More);
         r.close_undrawn_menus(1200.0);
-        assert!(r.shell.menus.pane_menu().is_some());
+        assert!(r.viewer.controls.menu().is_some());
         r.viewer.panes[0].state_mut().screen.frame = None;
         assert!(!more(r));
         r.close_undrawn_menus(1200.0);
-        assert!(r.shell.menus.pane_menu().is_none());
+        assert!(r.viewer.controls.menu().is_none());
     });
 }
 
@@ -1758,14 +1754,14 @@ fn a_picture_is_mirrored_and_gray(cx: &mut TestAppContext) {
     open(&mut h);
     assert_eq!(h.wait_for(ends), Some(mirrored));
     // From the menu, which stays open to turn on.
-    h.update(|r, _| r.shell.menus.open_pane_menu(0, crate::app::PaneMenu::Fit));
+    h.update(|r, _| r.viewer.controls.open_menu(0, crate::app::PaneMenu::Fit));
     h.settle();
     h.update(|r, cx| {
         r.turn_picture(0, rosier_media::turn::MIRROR, cx);
         r.viewer.toggle_gray(&r.base.lib, 0, cx);
     });
     assert_eq!(h.wait_for(|r| ends(r).filter(|e| *e == was)), Some(was));
-    assert!(h.read(|r| r.shell.menus.pane_menu().is_some()
+    assert!(h.read(|r| r.viewer.controls.menu().is_some()
         && r.viewer.panes[0].screen.gray.is_some()
         && rosier_media::turn::of(&path) == 0));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -1852,8 +1848,7 @@ fn gray_stays_with_its_picture(cx: &mut TestAppContext) {
     assert_eq!(last, a);
     h.update(|r, cx| {
         r.viewer.toggle_gray(&r.base.lib, 0, cx);
-        r.viewer.panes[0].state_mut().reading.auto_step_next = true;
-        r.advance(0, 1, cx);
+        r.advance(0, Step::AUTO, cx);
     });
     h.settle();
     assert!(h.read(|r| r.viewer.panes[0].current() == Some(last)
@@ -1938,7 +1933,7 @@ fn a_picture_read_ahead_does_not_undo_its_turn(cx: &mut TestAppContext) {
     let was = h.read(shape).unwrap();
     assert_ne!(was.width, was.height);
     h.update(|r, cx| {
-        r.viewer.panes[0].clear_ready();
+        r.viewer.panes[0].clear_ready(cx);
         r.viewer.press_picture(&r.base.lib, i, cx);
     });
     h.settle();

@@ -50,14 +50,14 @@ fn open(h: &mut Harness, ix: usize, scope: Scope, i: EntryIx) {
 fn sort(h: &mut Harness, by: SortBy) {
     h.update(|r, _| {
         r.browser.set_sort(by);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
 }
 
 fn look_for(h: &mut Harness, text: &str) {
     h.update(|r, _| {
         r.browser.look_for(Query::new(text, false));
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
 }
 
@@ -74,13 +74,13 @@ fn another_picture_opened_brings_the_new_order_of_the_stars_too(cx: &mut TestApp
     let (mut h, dir) = library(cx, &["a.jpg", "b.jpg", "c.jpg", "d.jpg"]);
     let [a, b, c, d] = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| at(&mut h, &dir, n));
     h.update(|r, cx| {
-        [a, b, c, d].into_iter().for_each(|i| r.set_rating(i, 5, cx));
+        [a, b, c, d].into_iter().for_each(|i| r.browser.set_rating(&mut r.base, i, 5, cx));
         r.set_split(2, cx);
     });
     open(&mut h, 0, Scope::Rated, b);
     open(&mut h, 1, Scope::Rated, a);
     h.keys("escape");
-    h.update(|r, cx| r.set_rating(c, 4, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, c, 4, cx));
     h.update(|r, cx| r.open(b, cx));
     assert_eq!([list(&mut h, 0), list(&mut h, 1)], [["a.jpg", "b.jpg", "d.jpg", "c.jpg"]; 2]);
 }
@@ -211,7 +211,10 @@ fn hidden_pictures_leave_a_pane_that_is_on_one_of_them(cx: &mut TestAppContext) 
         if by_tag {
             for i in all {
                 let id = h.read(|r| r.base.lib.entries()[i].id);
-                h.update(|r, _| r.change_tag(crate::tags::Change::Put { id, name: "owl".into(), on: true }));
+                h.update(|r, _| {
+                    let marked = r.base.lib.change_tags(crate::tags::Change::Put { id, name: "owl".into(), on: true });
+                    r.base.keep(marked);
+                });
             }
             scope = Scope::Tag(Some("owl".into()));
         }
@@ -292,7 +295,7 @@ fn a_prompt_read_later_joins_a_list_that_is_not_shown(cx: &mut TestAppContext) {
         r.toggle_search_prompts(cx);
         r.set_scope(Scope::Folder(folder.clone()), cx);
         r.browser.look_for(Query::new("fox", true));
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         r.open(fox, cx);
         r.go_browse(None, cx);
         r.set_scope(Scope::All, cx);
@@ -329,7 +332,7 @@ fn a_hide_undone_follows_the_new_order_of_the_dates(cx: &mut TestAppContext) {
         let id = r.base.lib.entries()[first].id;
         let late = r.base.lib.learned.taken(id).unwrap() + 9 * 86_400;
         r.base.lib.learned.learn_taken(id, late);
-        r.reshow();
+        r.browser.reshow(&mut r.base);
         r.order_panes(|_| true, cx);
         r.unhide_last(cx);
     });

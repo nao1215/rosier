@@ -2202,10 +2202,10 @@ fn the_tile_held_goes_under_the_pointer(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.browser.picks().files.len()), 2, "with the one dragged last, which has the frame");
     h.update(|r, _| {
         r.browser.filter_kind(crate::library::KindFilter::Videos);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
         assert!(r.browser.picks().files.is_empty(), "one is picked that is not seen");
         r.browser.filter_kind(crate::library::KindFilter::All);
-        r.recompute_shown();
+        r.browser.recompute_shown(&mut r.base);
     });
     h.cx.simulate_click(at(tiles[0].row()), shortcut_mods());
     h.update(|r, cx| r.set_scope(crate::library::Scope::Favorites, cx));

@@ -115,9 +115,9 @@ const OPEN: [(&str, Open); 7] = [
     ("the details", |r, _| r.viewer.details.set_show_info(true)),
     ("private mode", |r, _| r.base.saver.go_private(&Scope::All)),
     ("the layouts", |r, _| r.shell.menus.open_layouts()),
-    ("the fit menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::Fit)),
-    ("the book menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::Book)),
-    ("the more menu", |r, ix| r.shell.menus.open_pane_menu(ix.row(), PaneMenu::More)),
+    ("the fit menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Fit)),
+    ("the book menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::Book)),
+    ("the more menu", |r, ix| r.viewer.controls.open_menu(ix.row(), PaneMenu::More)),
 ];
 
 #[gpui::test]
@@ -185,8 +185,8 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     open(&mut h, "films/a.mkv");
     let menus: [fn(&mut Rosier); 3] = [
         |r| r.viewer.controls.set_volume(Some(0)),
-        |r| r.shell.menus.open_pane_menu(0, PaneMenu::Speed),
-        |r| r.shell.menus.open_pane_menu(0, PaneMenu::Tracks),
+        |r| r.viewer.controls.open_menu(0, PaneMenu::Speed),
+        |r| r.viewer.controls.open_menu(0, PaneMenu::Tracks),
     ];
     for open in menus {
         pressed.extend(press_all_that_floats(&mut h, "a video", |h| {
@@ -352,12 +352,12 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     // The key shown in the fit menu works with the menu open.
     h.update(|r, cx| r.go_split(cx));
     h.update(|r, cx| {
-        r.shell.menus.open_pane_menu(0, PaneMenu::Fit);
+        r.viewer.controls.open_menu(0, PaneMenu::Fit);
         cx.notify();
     });
     let zoom = h.read(|r| r.viewer.panes[0].view.zoom);
     let i = h.read(|r| r.viewer.panes[0].current()).unwrap();
-    h.update(|r, cx| r.set_rating(i, 3, cx));
+    h.update(|r, cx| r.browser.set_rating(&mut r.base, i, 3, cx));
     h.keys("ctrl-0");
     assert_eq!(h.read(|r| (r.base.lib.rating(i), r.viewer.panes[0].view.zoom)), (3, zoom), "only 0 itself");
     h.keys("0");
