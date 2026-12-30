@@ -7,11 +7,7 @@ use std::path::Path;
 ///
 /// That is the book in its folder that comes right after it, or right before
 /// it, in name order, whatever order the list is in.
-pub fn volume_beside<'a>(
-    current: &Path,
-    items: impl IntoIterator<Item = (usize, &'a Path)>,
-    fwd: bool,
-) -> Option<usize> {
+fn volume_beside<'a>(current: &Path, items: impl IntoIterator<Item = (usize, &'a Path)>, fwd: bool) -> Option<usize> {
     use std::cmp::Ordering;
     let folder = current.parent()?;
     let mut best: Option<(usize, &Path)> = None;

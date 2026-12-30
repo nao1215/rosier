@@ -1,33 +1,24 @@
 //! The seek bar, its frames and the A-B marks on it.
 
-use super::{SliderStyle, follow_drag};
-use crate::app::Rosier;
-use crate::app::WheelOver;
-use crate::assets::Icon;
-use crate::i18n::clock;
-use crate::i18n::t;
-use crate::theme;
-use crate::ui::icon;
-use gpui::AnyElement;
-use gpui::Bounds;
-use gpui::Context;
-use gpui::HoverListenerMode;
-use gpui::MouseButton;
-use gpui::MouseDownEvent;
-use gpui::MouseMoveEvent;
-use gpui::Pixels;
-use gpui::SharedString;
-use gpui::canvas;
-use gpui::div;
-use gpui::img;
-use gpui::prelude::*;
-use gpui::px;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Bounds, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString,
+    canvas, div, img, px,
+};
+
+use super::{SliderStyle, follow_drag};
+use crate::app::{Rosier, WheelOver};
+use crate::assets::Icon;
+use crate::i18n::{clock, t};
+use crate::theme;
+use crate::ui::icon;
+
 /// The ridge of `profile` along the bottom of `b`. It is as high over the middle of
 /// each stretch as that was watched, and curves from one to the next.
-pub(super) fn ridge_over(profile: &[f32], b: Bounds<Pixels>) -> Option<gpui::Path> {
+fn ridge_over(profile: &[f32], b: Bounds<Pixels>) -> Option<gpui::Path> {
     let (w, h) = (f32::from(b.size.width) / profile.len() as f32, f32::from(b.size.height));
     let at = |x: f32, v: f32| b.origin + gpui::point(px(x * w), px(h * (1.0 - v)));
     let mut path = gpui::PathBuilder::fill();
@@ -105,7 +96,7 @@ fn frames_w(count: usize) -> f32 {
 impl Rosier {
     /// The seek bar of video pane `ix`, with what was watched most, the
     /// chapters, and the frame under the pointer while it hovers.
-    pub(crate) fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn seek_bar(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let pane = &self.panes[ix];
         let (pos, dur) = pane.bar_time();
         // Scenes have a notch where each begins, as chapters do.
@@ -259,7 +250,7 @@ impl Rosier {
     /// The A-B loop's ends over the seek bar of pane `ix`, at fractions `a` and
     /// `b` of the video. Each is a mark in the accent with its letter above, dragged
     /// along the bar to set where the loop starts and ends.
-    pub(super) fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn ab_marks(&self, ix: usize, a: f32, b: f32, cx: &mut Context<Self>) -> AnyElement {
         let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
         let b1 = bounds.clone();
         let view = cx.entity().downgrade();

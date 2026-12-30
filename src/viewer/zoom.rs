@@ -1,17 +1,15 @@
 //! Zooming into a picture, and the sharper decodes and cuts that needs.
 
+use std::sync::Arc;
+
+use gpui::Context;
+
 use super::decode::decode_pages_zoomed;
 use super::{page_long, view_long};
 use crate::app::Rosier;
-use crate::glass;
 use crate::pane::Fit;
-use crate::render_images::clear_image;
-use crate::render_images::render_shown;
-use crate::render_images::swap_image;
-use crate::render_images::to_render_image;
-use crate::thumb;
-use gpui::Context;
-use std::sync::Arc;
+use crate::render_images::{clear_image, render_shown, swap_image, to_render_image};
+use crate::{glass, thumb};
 
 impl Rosier {
     /// Zooms pane `ix` by `factor` around `at` (relative to the pane's

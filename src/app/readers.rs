@@ -31,7 +31,7 @@ const PAGES_BATCH: usize = 8;
 /// A failure can be temporary, when the file is still being written or a busy
 /// machine ran past the read's deadline. A video that fails twice is left
 /// without a length until its file changes.
-pub(super) fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOnce()) -> Option<f64> {
+fn probe_with_retry(probe: impl Fn() -> Option<f64>, pause: impl FnOnce()) -> Option<f64> {
     probe().or_else(|| {
         pause();
         probe()
@@ -55,7 +55,7 @@ async fn after_the_thumbnails(path: &std::path::Path) {
 ///
 /// A value is kept only while the item is still the file read. The background
 /// readers of dates taken and picture sizes use this.
-pub(super) async fn read_and_keep<T>(
+async fn read_and_keep<T>(
     db_path: &std::path::Path,
     batch: Vec<Entry>,
     read: impl Fn(&Entry) -> T,
@@ -218,7 +218,7 @@ pub(crate) struct Failed {
 impl Failed {
     /// `part` of `e` could not be read. It is tried again once the file
     /// changes, or if it was `away`, once the library is read again.
-    pub(crate) fn note(&mut self, part: Part, e: &Entry, away: bool) {
+    fn note(&mut self, part: Part, e: &Entry, away: bool) {
         if away {
             self.away.insert(e.id);
         } else {
@@ -236,7 +236,7 @@ impl Failed {
     }
 
     /// Has those that were away tried again. Returns whether there were any.
-    pub(crate) fn try_away_again(&mut self) -> bool {
+    pub(super) fn try_away_again(&mut self) -> bool {
         !std::mem::take(&mut self.away).is_empty()
     }
 }

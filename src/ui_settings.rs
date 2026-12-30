@@ -212,7 +212,7 @@ impl Rosier {
     }
 
     /// Goes one step back, which closes the settings from any of their pages.
-    pub(crate) fn settings_back(&mut self, cx: &mut Context<Self>) {
+    fn settings_back(&mut self, cx: &mut Context<Self>) {
         let Some(window) = &mut self.settings_window else { return };
         if window.lock.dialog.is_some() {
             self.close_password_dialog(cx);

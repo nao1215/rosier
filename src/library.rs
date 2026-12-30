@@ -444,7 +444,7 @@ impl Library {
 
     /// Forgets what is kept by id for `ids`. These are files dropped for new
     /// ones under their names, and SQLite may give the new files the same ids.
-    pub fn forget_ids(&mut self, ids: &[i64]) {
+    fn forget_ids(&mut self, ids: &[i64]) {
         self.forget_content(ids);
         let ids: HashSet<i64> = ids.iter().copied().collect();
         self.favorites.retain(|id| !ids.contains(id));

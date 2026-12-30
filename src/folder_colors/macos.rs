@@ -20,7 +20,7 @@ const TAGS: &CStr = c"com.apple.metadata:_kMDItemUserTags";
 const FINDER_INFO: &CStr = c"com.apple.FinderInfo";
 
 /// The colors of the tags of each of `folders` whose tags can be read.
-pub fn read(folders: &[PathBuf]) -> HashMap<PathBuf, Vec<Color>> {
+fn read(folders: &[PathBuf]) -> HashMap<PathBuf, Vec<Color>> {
     let colors_of = |folder: &PathBuf| {
         let colors = match attribute(folder, TAGS).ok()? {
             Some(data) => tag_list::colors(&tag_list(&data)?),
@@ -33,7 +33,7 @@ pub fn read(folders: &[PathBuf]) -> HashMap<PathBuf, Vec<Color>> {
 
 /// The names of the tags macOS has for the colors, in the system's
 /// language, by color number. Call it on the main thread.
-pub fn tag_names() -> Vec<String> {
+fn tag_names() -> Vec<String> {
     let english = ["", "Gray", "Green", "Purple", "Blue", "Yellow", "Red", "Orange"];
     file_labels().filter(|labels| labels.len() >= english.len()).unwrap_or_else(|| english.map(String::from).to_vec())
 }
@@ -41,7 +41,7 @@ pub fn tag_names() -> Vec<String> {
 /// Makes `change` to the tags of the folder `dir`, with `names` from
 /// `tag_names`, and sets the folder's label to match. A tag list rosier
 /// cannot read is left as it is.
-pub fn change(dir: &Path, change: Change, names: &[String]) -> io::Result<()> {
+fn change(dir: &Path, change: Change, names: &[String]) -> io::Result<()> {
     change_with(dir, change, names, set_label)
 }
 
@@ -275,20 +275,20 @@ mod tests {
             }
         }
 
-        pub fn tag_names(dir: &Path) -> Vec<String> {
+        fn tag_names(dir: &Path) -> Vec<String> {
             // SAFETY: the key is a constant of Core Foundation.
             let names = property(dir, unsafe { kCFURLTagNamesKey });
             names.map_or_else(Vec::new, |names| super::strings(&names.downcast_into::<CFArray>().unwrap()).unwrap())
         }
 
-        pub fn label(dir: &Path) -> i64 {
+        fn label(dir: &Path) -> i64 {
             // SAFETY: the key is a constant of Core Foundation.
             let label = property(dir, unsafe { kCFURLLabelNumberKey });
             label.map_or(0, |label| label.downcast_into::<CFNumber>().unwrap().to_i64().unwrap())
         }
 
         /// Tags the folder as Finder does.
-        pub fn set_tag_names(dir: &Path, names: &[&str]) {
+        fn set_tag_names(dir: &Path, names: &[&str]) {
             let url = CFURL::from_path(dir, true).unwrap();
             let names: Vec<CFString> = names.iter().map(|n| CFString::new(n)).collect();
             let names = CFArray::from_CFTypes(&names);

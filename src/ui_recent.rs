@@ -80,7 +80,7 @@ impl Track {
     }
 
     /// How much of item `k` is in sight, 0 to 1.
-    pub(crate) fn in_sight(&self, k: usize, scroll: f32) -> f32 {
+    fn in_sight(&self, k: usize, scroll: f32) -> f32 {
         let left = k as f32 * PITCH - scroll;
         ((left + SIDE).min(self.w) - left.max(0.0)).clamp(0.0, SIDE) / SIDE
     }

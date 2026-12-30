@@ -19,7 +19,7 @@ const KEEP: f32 = 0.5;
 /// width and height. The whole page when its corners do not share a color,
 /// as on a page printed to the edge.
 #[cfg(test)]
-pub fn content(b: &Bgra) -> [f32; 4] {
+fn content(b: &Bgra) -> [f32; 4] {
     let [x0, y0, x1, y1] = content_px(b);
     let (w, h) = (b.width as f32, b.height as f32);
     [x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h]

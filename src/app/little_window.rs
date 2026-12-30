@@ -1,8 +1,9 @@
 //! Picture in picture, which plays a pane in a small window of its own.
 
+use gpui::Context;
+
 use super::Rosier;
 use crate::pip;
-use gpui::Context;
 
 impl Rosier {
     /// Opens picture in picture (the split view in a small, chrome-less window

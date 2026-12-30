@@ -1,10 +1,11 @@
 //! What the user marked, and where they stopped watching or reading.
 
+use std::collections::BTreeSet;
+
 use super::index::kept;
 use super::{HEAT_BINS, Library, RESUME_MARGIN, note_end};
 use crate::db::Watch;
 use crate::media::Kind;
-use std::collections::BTreeSet;
 
 /// Whether a video of `dur` seconds is watched to its end at `pos`. The credits
 /// need not be.

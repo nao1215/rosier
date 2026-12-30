@@ -322,7 +322,7 @@ impl Board {
     }
 
     /// The sticky notes that are stuck on the pictures `ids` and go where those go.
-    pub fn stuck_on(&self, ids: &HashSet<u64>) -> HashSet<u64> {
+    fn stuck_on(&self, ids: &HashSet<u64>) -> HashSet<u64> {
         self.stuck().filter(|(_, on)| ids.contains(on)).map(|(note, _)| note).collect()
     }
 

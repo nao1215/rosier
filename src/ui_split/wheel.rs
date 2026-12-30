@@ -1,8 +1,8 @@
 //! The wheel and the touchpad over the panes.
 
-use crate::app::Rosier;
-use crate::app::WheelOver;
 use gpui::Context;
+
+use crate::app::{Rosier, WheelOver};
 
 /// How many times larger one step of a pinch makes things.
 pub(crate) fn pinch_factor(delta: f32) -> f32 {

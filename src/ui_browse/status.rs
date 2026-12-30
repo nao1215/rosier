@@ -1,30 +1,19 @@
 //! The row under the tiles.
 
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, SharedString, div, px};
+
 use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::grid;
-use crate::i18n::human_size;
-use crate::i18n::t;
-use crate::i18n::tf;
-use crate::i18n::thousands;
-use crate::library::Scope;
-use crate::library::SortBy;
-use crate::library::Subfolders;
-use crate::theme;
-use crate::ui::icon;
-use crate::ui::segment;
-use crate::ui::segmented;
-use gpui::AnyElement;
-use gpui::Context;
-use gpui::SharedString;
-use gpui::div;
-use gpui::prelude::*;
-use gpui::px;
+use crate::i18n::{human_size, t, tf, thousands};
+use crate::library::{Scope, SortBy, Subfolders};
+use crate::ui::{icon, segment, segmented};
+use crate::{grid, theme};
 
 /// The message key naming a list's own order, the first of the sort buttons. It
 /// is by path for folders, when added for favorites, stars for rated, and most
 /// recent first for videos and books to continue.
-pub(super) fn own_order(scope: &Scope) -> &'static str {
+fn own_order(scope: &Scope) -> &'static str {
     match scope {
         Scope::Favorites => "tool.sort.added",
         Scope::Rated => "tool.sort.stars",

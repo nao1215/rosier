@@ -1,16 +1,15 @@
 //! Files and folders that come from outside, which are those given on the command line and those
 //! dropped on the window.
 
-use super::{Rosier, Screen};
-use crate::db;
-use crate::i18n;
-use crate::library::Library;
-use crate::library::Scope;
-use crate::session;
-use crate::session::Session;
-use gpui::Context;
 use std::collections::HashMap;
 use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::{Rosier, Screen};
+use crate::library::{Library, Scope};
+use crate::session::{self, Session};
+use crate::{db, i18n};
 
 /// Files given from outside that open in a pane once the library has them.
 pub(super) struct Opening {
@@ -72,7 +71,7 @@ impl Opening {
 }
 
 impl Dropped {
-    pub(crate) fn look(paths: &[PathBuf]) -> Self {
+    pub(super) fn look(paths: &[PathBuf]) -> Self {
         let folders_as_given: Vec<PathBuf> = paths.iter().filter(|p| p.is_dir()).cloned().collect();
         let dirs = folders_as_given.iter().map(|p| crate::media::canonical_or_original(p)).collect();
         let files = given_files(paths);
@@ -231,7 +230,7 @@ impl Rosier {
     /// video or book opens in `pane` or the focused one. One from outside the
     /// library opens with its folder, which is only looked at (see `looked`).
     /// Without `show` a folder is only added.
-    pub(crate) fn take_dropped(&mut self, dropped: Dropped, pane: Option<usize>, show: bool, cx: &mut Context<Self>) {
+    pub(super) fn take_dropped(&mut self, dropped: Dropped, pane: Option<usize>, show: bool, cx: &mut Context<Self>) {
         // The first screen lists the folders to add, in the order dropped
         // (the list leaves out repeats). It takes folders only. A picture
         // dropped there brought in its whole folder, more than was chosen.

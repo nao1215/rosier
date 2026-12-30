@@ -1,14 +1,14 @@
 //! What comes from the videos of the panes, which are their frames and how they go.
 
-use super::marks::only_looked_into;
-use super::marks::plays_listed;
+use std::path::PathBuf;
+
+use gpui::Context;
+
+use super::marks::{only_looked_into, plays_listed};
 use super::menus::PaneMenu;
 use super::{Rosier, now_secs};
-use crate::render_images::swap_image;
-use crate::render_images::to_render_image;
+use crate::render_images::{swap_image, to_render_image};
 use crate::video::Msg;
-use gpui::Context;
-use std::path::PathBuf;
 
 impl Rosier {
     /// Calls `show_waiting_frame` once the drawing under way is done.
@@ -156,7 +156,7 @@ impl Rosier {
         }
     }
 
-    pub(crate) fn pause_videos(&self) {
+    pub(super) fn pause_videos(&self) {
         // Picture in picture keeps everything playing.
         if self.pip.is_some() {
             return;

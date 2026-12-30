@@ -83,7 +83,7 @@ impl Rosier {
         self.sphere_view_changed(ix, cx);
     }
 
-    pub(super) fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
+    fn sphere_view_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(p) = self.panes.get_mut(ix) else { return };
         let Some(mode) = p.around.mode else { return };
         // A 180° view has an edge, and the wider the view, the less room to
@@ -103,7 +103,7 @@ impl Rosier {
 
     /// Makes what the camera sees of pane `ix`'s picture, from the picture at
     /// full size. One view is made at a time, the newest next.
-    pub(crate) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn update_sphere(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get(ix) else { return };
         let (Some(mode), None, Some(entry)) = (pane.around.mode, pane.video.as_ref(), pane.shown) else { return };
         let generation = pane.generation;

@@ -125,7 +125,7 @@ impl Rosier {
     }
 
     /// The files the open list of tags is for.
-    pub(crate) fn files_to_tag(&self) -> Vec<usize> {
+    fn files_to_tag(&self) -> Vec<usize> {
         match &self.tagging.open {
             Some(TagsOf::Pane(_, path)) => self.lib.find(path).into_iter().collect(),
             _ => self.tiles_to_mark(),

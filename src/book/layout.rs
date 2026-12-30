@@ -1,8 +1,7 @@
 //! How the pages of a book lie on screen, one or two at a time.
 
 use super::Says;
-use crate::prefs::FirstBook;
-use crate::prefs::FirstView;
+use crate::prefs::{FirstBook, FirstView};
 
 /// The rows of a vertical column.
 #[derive(Debug)]
@@ -137,7 +136,7 @@ impl Layout {
     /// The pages of the view starting at `start`, one, or two in a spread (the
     /// cover and a last odd page stay alone).
     #[cfg(test)]
-    pub fn view(self, start: usize, n: usize) -> Vec<usize> {
+    pub(super) fn view(self, start: usize, n: usize) -> Vec<usize> {
         self.view_in(start, n, &|_| false)
     }
 
@@ -157,7 +156,7 @@ impl Layout {
     /// The first page of each row of a vertical column of `n` pages. That is
     /// every page, or with `spread` every second one (after the cover, alone).
     #[cfg(test)]
-    pub fn rows(self, n: usize) -> Vec<usize> {
+    pub(super) fn rows(self, n: usize) -> Vec<usize> {
         self.rows_in(n, &|_| false).to_vec()
     }
 
@@ -201,7 +200,7 @@ impl Layout {
     /// Where the view `delta` views away from the one starting at `start`
     /// starts, or None past either end.
     #[cfg(test)]
-    pub fn step(self, start: usize, delta: isize, n: usize) -> Option<usize> {
+    pub(super) fn step(self, start: usize, delta: isize, n: usize) -> Option<usize> {
         self.step_in(start, delta, n, &|_| false)
     }
 

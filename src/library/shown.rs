@@ -1,14 +1,12 @@
 //! Which files each view of the library lists, and in what order.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use super::index::kept;
 use super::{Library, Only, PaneSource, RATED_MIN, Scope, Subfolders, is_square};
-use crate::filters::KindFilter;
-use crate::filters::Orientation;
-use crate::media;
-use crate::media::Kind;
-use std::collections::HashMap;
-use std::path::Path;
-use std::path::PathBuf;
+use crate::filters::{KindFilter, Orientation};
+use crate::media::{self, Kind};
 
 /// The numbers next to the lists at the top of the sidebar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -99,7 +97,7 @@ impl Library {
     }
 
     /// The shape of entry `i`. None while it is not known.
-    pub(super) fn orientation(&self, i: usize) -> Option<Orientation> {
+    fn orientation(&self, i: usize) -> Option<Orientation> {
         let wh = *self.shapes.get(&self.entries.get(i)?.id).filter(|wh| wh.0 > 0 && wh.1 > 0)?;
         Some(match self.shape(i) {
             _ if is_square(wh) => Orientation::Square,
@@ -204,7 +202,7 @@ impl Library {
     }
 
     /// Files rated `RATED_MIN` or more that are in the library now.
-    pub fn rated_entries(&self) -> Vec<usize> {
+    pub(super) fn rated_entries(&self) -> Vec<usize> {
         let mut v: Vec<usize> = self.rated_iter().collect();
         v.sort_unstable();
         v
@@ -258,7 +256,7 @@ impl Library {
 
     /// `shown_matching` with nothing typed in the search box.
     #[cfg(test)]
-    pub fn shown(
+    pub(super) fn shown(
         &self,
         scope: &Scope,
         subfolders: Subfolders,
@@ -367,7 +365,7 @@ impl Library {
     }
 
     /// Keeps the files of `shown` that match `query`, in their order.
-    pub fn search(&self, shown: &mut Vec<usize>, query: &crate::query::Query) {
+    pub(super) fn search(&self, shown: &mut Vec<usize>, query: &crate::query::Query) {
         if query.is_empty() {
             return;
         }

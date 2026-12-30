@@ -1,8 +1,9 @@
 //! The A-B loop of a video.
 
+use gpui::Context;
+
 use crate::app::Rosier;
 use crate::i18n;
-use gpui::Context;
 
 impl Rosier {
     /// Handles the A-B button of video pane `ix`. It starts a loop between the

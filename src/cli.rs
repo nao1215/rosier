@@ -51,7 +51,7 @@ pub fn argument(message: impl Into<String>) -> anyhow::Error {
     failure(2, message)
 }
 
-pub fn exit_code(error: &anyhow::Error) -> u8 {
+fn exit_code(error: &anyhow::Error) -> u8 {
     for cause in error.chain() {
         if let Some(e) = cause.downcast_ref::<Failure>() {
             return e.code;

@@ -50,7 +50,7 @@ impl Rosier {
 
     /// Whether what is searched for now is kept, or None when there is nothing to keep. In
     /// private mode nothing is.
-    pub(crate) fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
+    fn search_kept(&self, cx: &Context<Self>) -> Option<bool> {
         let (text, kind, orientation) = self.searches_now(cx);
         let any = !text.is_empty() || kind != KindFilter::All || orientation != Orientation::All;
         any.then(|| self.kept_now(cx).is_some()).filter(|kept| *kept || !self.private)

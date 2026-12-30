@@ -203,7 +203,7 @@ fn draw(pieces: &[(Arc<RenderImage>, Rect)], area: Rect, size: (u32, u32)) -> Bg
 impl Rosier {
     /// Puts the magnifier up in pane `ix` with the pointer `at` (from the
     /// pane's corner), if it shows a still picture or pages.
-    pub(crate) fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
+    fn loupe_up(&mut self, ix: usize, at: (f32, f32), held_by: HeldBy, cx: &mut Context<Self>) {
         if self.loupe.is_some() || self.screen != Screen::Split || self.dialog_open() || self.menu_open() {
             return;
         }
@@ -236,7 +236,7 @@ impl Rosier {
     }
 
     /// Whether the magnifier is up over pane `ix`. Its slideshow waits.
-    pub(crate) fn magnified(&self, ix: usize) -> bool {
+    pub(super) fn magnified(&self, ix: usize) -> bool {
         self.loupe.as_ref().is_some_and(|l| l.pane == ix)
     }
 

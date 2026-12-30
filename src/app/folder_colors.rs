@@ -81,14 +81,14 @@ impl Rosier {
     }
 
     /// Reads the colors of every folder the sidebar lists.
-    pub(crate) fn read_folder_colors(&mut self, cx: &mut Context<Self>) {
+    fn read_folder_colors(&mut self, cx: &mut Context<Self>) {
         let all = self.sidebar_folders().cloned().collect();
         self.read_colors(all, cx);
     }
 
     /// Reads the colors of the folders new to the sidebar, and forgets
     /// those of the folders that left it.
-    pub(crate) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn read_new_folder_colors(&mut self, cx: &mut Context<Self>) {
         // Not for the one picture shown before the library is loaded: its
         // folders are not watched yet.
         if !self.loaded {
@@ -109,7 +109,7 @@ impl Rosier {
     }
 
     /// Reads again the colors of those of `paths` the sidebar lists.
-    pub(crate) fn reread_folder_colors(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn reread_folder_colors(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let paths: HashSet<PathBuf> = paths.into_iter().collect();
         let changed = self.sidebar_folders().filter(|folder| paths.contains(*folder)).cloned().collect();
         self.read_colors(changed, cx);
@@ -120,7 +120,7 @@ impl Rosier {
     ///
     /// It reads those of the changed folders, or of every folder when the
     /// watcher cannot say where.
-    pub(crate) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
+    pub(super) fn attributes_changed(&mut self, changed: Changed, cx: &mut Context<Self>) {
         match changed {
             Changed::Paths(paths) => self.reread_folder_colors(paths, cx),
             Changed::Unknown => self.read_folder_colors(cx),
@@ -169,7 +169,7 @@ impl Rosier {
     /// Starts the one writer of folder colors. It runs apart from the view,
     /// so a change given to it is made even when the window closes first,
     /// and quitting waits for it as for the marks (a few seconds at most).
-    pub(crate) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
+    pub(super) fn start_color_writer(cx: &mut Context<Self>) -> async_channel::Sender<ColorSave> {
         let (tx, rx) = async_channel::unbounded::<ColorSave>();
         let (saved_tx, saved_rx) = async_channel::unbounded::<(PathBuf, anyhow::Result<()>)>();
         let (stopped_tx, stopped_rx) = std::sync::mpsc::channel::<()>();

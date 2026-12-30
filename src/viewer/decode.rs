@@ -6,7 +6,7 @@ use crate::{glass, thumb};
 
 /// Decodes entry `i` for the viewer, with its glass strip. An animation comes
 /// as its first frame (`partial`), and `show_ready` decodes the rest.
-pub(crate) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
+pub(super) fn decode_ready(e: &crate::media::Entry, i: usize, long: u32) -> anyhow::Result<Ready> {
     let d = thumb::decode_first(e, long)?;
     let strip = glass::strip(&d.image);
     let (full, partial) = (d.full, d.more);
@@ -23,7 +23,7 @@ pub(crate) fn decode_pages(pages: &[crate::media::Entry], rtl: bool, long: u32, 
 }
 
 /// `decode_pages` for pages zoomed in on. A PDF's are drawn anew at `long`.
-pub(crate) fn decode_pages_zoomed(
+pub(super) fn decode_pages_zoomed(
     pages: &[crate::media::Entry],
     rtl: bool,
     long: u32,

@@ -1,14 +1,13 @@
 //! The picture given on the command line, decoded while the window opens.
 
-use super::decode::decode_ready;
-use super::{PRESS_HELD, decode, view_long};
-use crate::db;
-use crate::media::Entry;
-use crate::media::Kind;
-use crate::pane::Pane;
-use crate::pane::Ready;
 use std::path::PathBuf;
 use std::time::Instant;
+
+use super::decode::{self, decode_ready};
+use super::{PRESS_HELD, view_long};
+use crate::db;
+use crate::media::{Entry, Kind};
+use crate::pane::{Pane, Ready};
 
 /// Long side the early picture decodes at, a full HD screen's.
 const EARLY_LONG: u32 = 1920;
@@ -143,7 +142,7 @@ impl EarlyPage {
     /// The page, if it is the one of `view`, which shows it alone and
     /// uncropped at `long` or less. Another page, as of a book read before,
     /// does not wait for this one.
-    pub(crate) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
+    pub(super) async fn take(self, view: &[crate::media::Entry], long: u32, crop: bool) -> Option<Ready> {
         let [page] = view else { return None };
         if crop || self.page.recv().await.ok()? != page.path {
             return None;

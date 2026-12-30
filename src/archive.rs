@@ -548,7 +548,7 @@ impl Archive {
         Ok(self.picture(name, max)?.into_bytes())
     }
 
-    pub(crate) fn picture(&mut self, name: &str, max: u64) -> Result<Picture> {
+    fn picture(&mut self, name: &str, max: u64) -> Result<Picture> {
         self.picture_at(name, max, PageSize::Viewer)
     }
 

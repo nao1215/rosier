@@ -1,28 +1,18 @@
 //! A tile of the library, with its marks and buttons.
 
+use std::path::Path;
+
+use gpui::prelude::*;
+use gpui::{AnyElement, ClickEvent, Context, Div, HoverListenerMode, Window, div, img, px};
+
 use crate::app::Rosier;
 use crate::assets::Icon;
-use crate::i18n::clock;
-use crate::i18n::human_size;
-use crate::i18n::t;
+use crate::i18n::{clock, human_size, t};
 use crate::library::Scope;
 use crate::media::Kind;
 use crate::theme;
-use crate::ui::DrawnAs as _;
-use crate::ui::icon;
-use crate::ui_board::TileDrag;
-use crate::ui_board::TileGhost;
-use gpui::AnyElement;
-use gpui::ClickEvent;
-use gpui::Context;
-use gpui::Div;
-use gpui::HoverListenerMode;
-use gpui::Window;
-use gpui::div;
-use gpui::img;
-use gpui::prelude::*;
-use gpui::px;
-use std::path::Path;
+use crate::ui::{DrawnAs as _, icon};
+use crate::ui_board::{TileDrag, TileGhost};
 
 /// A round button at the top of the tile of `file`. Unless it `stays`, it shows
 /// while the pointer is on the tile.
@@ -60,12 +50,7 @@ fn on_file(
 }
 
 /// The heart of tile `i`. A click makes its file a favorite, or no longer.
-pub(super) fn heart(
-    i: usize,
-    file: &std::rc::Rc<Path>,
-    is_fav: bool,
-    view: &gpui::WeakEntity<Rosier>,
-) -> gpui::Stateful<Div> {
+fn heart(i: usize, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     let mark = icon(
         if is_fav { Icon::HeartFill } else { Icon::Heart },
         14.0,
@@ -170,7 +155,7 @@ const RAW_BADGE_ROOM: f32 = 180.0;
 
 /// How much a picture `w` x `h` is scaled in a tile `tile_w` x `side`. It
 /// covers the tile, 2 px over on every side, or with `whole` fits inside it.
-pub(crate) fn tile_scale(tile_w: f32, side: f32, w: f32, h: f32, whole: bool) -> f32 {
+fn tile_scale(tile_w: f32, side: f32, w: f32, h: f32, whole: bool) -> f32 {
     if whole { (tile_w / w).min(side / h) } else { ((tile_w + 4.0) / w).max((side + 4.0) / h) }
 }
 

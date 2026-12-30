@@ -1,20 +1,14 @@
 //! The bar at the top of the viewer.
 
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, HoverListenerMode, div, px};
+
 use super::info::i18n_count;
-use crate::app::PaneMenu;
-use crate::app::Rosier;
+use crate::app::{PaneMenu, Rosier};
 use crate::assets::Icon;
 use crate::i18n::t;
 use crate::theme;
-use crate::ui::DrawnAs as _;
-use crate::ui::button;
-use crate::ui::icon;
-use gpui::AnyElement;
-use gpui::Context;
-use gpui::HoverListenerMode;
-use gpui::div;
-use gpui::prelude::*;
-use gpui::px;
+use crate::ui::{DrawnAs as _, button, icon};
 
 /// The bar of a `corner`, known to the tests as `name`.
 fn corner_bar(name: &'static str) -> gpui::Div {
@@ -151,7 +145,7 @@ impl Rosier {
 
     /// A place at the top for a bar of its own, seen while the controls or the
     /// layouts show, or `stays`, and under the pointer.
-    pub(super) fn corner(&self, stays: bool) -> gpui::Div {
+    fn corner(&self, stays: bool) -> gpui::Div {
         div().absolute().top(px(theme::GUTTER)).when(!self.controls.shown && !self.layout_open && !stays, |d| {
             d.opacity(0.0).group_hover("topbar", |s| s.opacity(1.0))
         })

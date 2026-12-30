@@ -130,7 +130,7 @@ impl Rosier {
 
     /// The panes a step by hand in pane `ix` moves, that one, or every pane
     /// while the settings are in sync.
-    pub(super) fn stepped_with(&self, ix: usize) -> std::ops::Range<usize> {
+    fn stepped_with(&self, ix: usize) -> std::ops::Range<usize> {
         match self.sync_settings && ix < self.panes.len() {
             true => 0..self.panes.len(),
             false => ix..ix + 1,

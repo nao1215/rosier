@@ -14,6 +14,8 @@ use gpui::{
 
 mod backdrop;
 pub(crate) mod boards;
+#[cfg(feature = "devtools")]
+mod busy;
 mod clock;
 mod controls;
 mod details;
@@ -51,7 +53,8 @@ use playing::ListShown;
 pub(crate) use given::Dropped;
 use given::Opening;
 
-pub use clock::report_busy;
+#[cfg(feature = "devtools")]
+pub(crate) use busy::report_busy;
 
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};

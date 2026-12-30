@@ -267,7 +267,7 @@ fn spread_ready(p: &Pane, key: &BookKey) -> bool {
         && p.trace.book.as_ref().is_some_and(|k| k.0 == key.0 && k.1 == key.1 && k.3 == key.3 && p.trace.long >= key.2)
 }
 
-pub fn settled(r: &Rosier) -> bool {
+fn settled(r: &Rosier) -> bool {
     // Those of the tiles on screen are looked at below. The others are made
     // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
     // steps in the player read 65 ms slower than they are, and the wheel over

@@ -19,7 +19,7 @@ pub(crate) struct OnScreen {
 }
 
 impl Rosier {
-    pub(crate) fn on_screen(&self) -> OnScreen {
+    fn on_screen(&self) -> OnScreen {
         OnScreen {
             screen: self.screen,
             panes: self.panes.iter().map(|p| p.source.is_none()).collect(),

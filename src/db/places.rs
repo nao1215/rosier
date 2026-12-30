@@ -1,13 +1,12 @@
 //! Where watching and reading stopped, and how each video and book is shown.
 
-use super::{blob_path, path_blob};
-use anyhow::Result;
-use rusqlite::Connection;
-use rusqlite::OptionalExtension as _;
-use rusqlite::params;
 use std::collections::HashMap;
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension as _, params};
+
+use super::{blob_path, path_blob};
 
 /// Where the user is in a video or a book.
 ///

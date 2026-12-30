@@ -175,7 +175,7 @@ pub(crate) mod tests {
     }
 
     /// An animated PNG of `n` frames of `w`x`h`, each `delay_ms` long.
-    pub fn apng(n: u8, w: u32, h: u32, delay_ms: u16) -> Vec<u8> {
+    fn apng(n: u8, w: u32, h: u32, delay_ms: u16) -> Vec<u8> {
         let mut out = Vec::new();
         {
             let mut enc = png::Encoder::new(&mut out, w, h);

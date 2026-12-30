@@ -302,7 +302,7 @@ pub fn in_own_dirs(path: &Path, own: &[PathBuf]) -> bool {
 
 /// [`scan`], leaving out the folders in `skip` and what is under them. A root
 /// inside one of them is still walked, because the user chose it.
-pub fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
+fn scan_skipping(root: &Path, skip: &[PathBuf]) -> Scan {
     scan_with_metadata(root, skip, None, &|p| std::fs::metadata(p))
 }
 

@@ -1,9 +1,11 @@
 //! The info panel, the histogram and the clipping overlay.
 
+use std::sync::Arc;
+
+use gpui::Context;
+
 use super::Rosier;
 use crate::media::Kind;
-use gpui::Context;
-use std::sync::Arc;
 
 impl Rosier {
     /// Opens or closes the info panel in every pane (I).

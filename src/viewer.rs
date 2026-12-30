@@ -76,7 +76,7 @@ pub(crate) const NOTE_TIME: std::time::Duration = std::time::Duration::from_mill
 
 /// Long side to decode a picture at for pane `p`, which is that of the pane in
 /// pixels.
-pub(crate) fn view_long(p: &Pane) -> u32 {
+fn view_long(p: &Pane) -> u32 {
     p.px_size.0.max(p.px_size.1).max(256)
 }
 
@@ -733,7 +733,7 @@ impl Rosier {
 
     /// Shows a note over pane `ix` for a moment. It says that a step went
     /// round, or what `note_key` puts there (see `note_over`).
-    pub(crate) fn note(&mut self, ix: usize, round_to_first: Option<bool>, cx: &mut Context<Self>) {
+    fn note(&mut self, ix: usize, round_to_first: Option<bool>, cx: &mut Context<Self>) {
         let at = Instant::now();
         let p = &mut self.panes[ix];
         p.note = Some(Note { at, round_to_first, over: (p.current(), p.page) });

@@ -1,18 +1,14 @@
 //! The speaker button and the volume over it.
 
+use gpui::prelude::*;
+use gpui::{AnyElement, Context, HoverListenerMode, div, px};
+
 use super::bar_toggle;
 use super::slider::SliderStyle;
-use crate::app::Rosier;
-use crate::app::WheelOver;
+use crate::app::{Rosier, WheelOver};
 use crate::assets::Icon;
 use crate::pane::MAX_VOLUME;
 use crate::ui::DrawnAs as _;
-use gpui::AnyElement;
-use gpui::Context;
-use gpui::HoverListenerMode;
-use gpui::div;
-use gpui::prelude::*;
-use gpui::px;
 
 impl Rosier {
     /// The speaker: a click mutes; resting on it brings up the volume

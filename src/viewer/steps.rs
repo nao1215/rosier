@@ -1,5 +1,9 @@
 //! Going from one file to the next.
 
+use std::path::Path;
+
+use gpui::Context;
+
 use super::decode::decode_ready;
 use super::view_long;
 use crate::app::Rosier;
@@ -7,8 +11,6 @@ use crate::media::Kind;
 use crate::pane::Pane;
 use crate::prefs::PlayOrder;
 use crate::render_images::drop_images;
-use gpui::Context;
-use std::path::Path;
 
 impl Rosier {
     /// Steps pane `ix` `delta` items (pages, a screen in vertical scroll). A
@@ -295,7 +297,7 @@ impl Rosier {
     }
 
     /// Shows what pane `ix` has in the order it was just given (see `cycle_play_order`).
-    pub(crate) fn order_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
+    pub(super) fn order_changed(&mut self, ix: usize, cx: &mut Context<Self>) {
         let p = &mut self.panes[ix];
         if p.layout.is_none() || p.book.is_some() {
             return;

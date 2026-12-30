@@ -68,7 +68,7 @@ impl Password {
     }
 
     /// Notes what `is` answered for a password given at `now`.
-    pub fn answered(&mut self, right: bool, now: u64) {
+    fn answered(&mut self, right: bool, now: u64) {
         (self.wrong, self.wrong_at) = if right { (0, 0) } else { (self.wrong.saturating_add(1), now) };
     }
 
@@ -265,13 +265,13 @@ pub fn screen(db_path: &Path, own: bool, background: Background) -> Option<Bgra>
 }
 
 /// The picture kept, or None without one.
-pub fn own_picture(db_path: &Path) -> Option<Bgra> {
+fn own_picture(db_path: &Path) -> Option<Bgra> {
     decoded(&std::fs::read(picture_file(db_path)).ok()?, image::ImageFormat::Jpeg)
 }
 
 /// One of the pictures that come with rosier. They were drawn for it by a
 /// program, with nothing in them from elsewhere.
-pub fn builtin(background: Background) -> Option<Bgra> {
+fn builtin(background: Background) -> Option<Bgra> {
     let webp: &[u8] = match background {
         Background::Paper => include_bytes!("../assets/lock/paper.webp"),
         Background::Crystal => include_bytes!("../assets/lock/crystal.webp"),

@@ -447,7 +447,7 @@ impl Session {
 }
 
 impl PaneState {
-    pub fn new(source: PaneSource) -> Self {
+    fn new(source: PaneSource) -> Self {
         PaneState { source, file: None, listed: false, preferences: PanePreferences::default() }
     }
 

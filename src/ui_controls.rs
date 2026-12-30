@@ -72,7 +72,7 @@ fn bar_toggle(
 impl Rosier {
     /// Five stars on the control bar of pane `ix`. Clicking the nth gives the
     /// shown file n stars, clicking its own rating again takes it away.
-    pub(crate) fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
+    fn star_row(&self, ix: usize, stars: u8, cx: &mut Context<Self>) -> AnyElement {
         let open = self.controls.stars == Some(ix);
         let row = crate::ui::identified(SharedString::from(format!("stars-{ix}")))
             .occlude()

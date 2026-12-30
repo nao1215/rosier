@@ -61,7 +61,7 @@ pub(crate) struct SupportRow {
 
 /// The places to support rosier. A review can be written only by who got
 /// rosier from the Store.
-pub(crate) fn support_rows(from_store: bool) -> Vec<SupportRow> {
+fn support_rows(from_store: bool) -> Vec<SupportRow> {
     let mut rows = vec![
         SupportRow {
             id: "support-sponsor",

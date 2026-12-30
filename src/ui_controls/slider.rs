@@ -1,23 +1,17 @@
 //! Sliders, and drags that go on outside of what was pressed.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString, canvas, div, px,
+};
+
 use super::PILL_H;
 use crate::app::Rosier;
 use crate::theme;
 use crate::ui::DrawnAs as _;
-use gpui::AnyElement;
-use gpui::Bounds;
-use gpui::Context;
-use gpui::MouseButton;
-use gpui::MouseDownEvent;
-use gpui::MouseMoveEvent;
-use gpui::Pixels;
-use gpui::SharedString;
-use gpui::canvas;
-use gpui::div;
-use gpui::prelude::*;
-use gpui::px;
-use std::cell::Cell;
-use std::rc::Rc;
 
 /// Colors for `slider`.
 #[derive(Clone, Copy)]
@@ -95,7 +89,7 @@ pub(crate) fn follow_drag(
 
 impl SliderStyle {
     /// White on glass, for the player controls.
-    pub fn on_glass() -> Self {
+    pub(super) fn on_glass() -> Self {
         SliderStyle {
             track: gpui::rgba(0xffffff40),
             fill: gpui::rgba(0xffffffff),

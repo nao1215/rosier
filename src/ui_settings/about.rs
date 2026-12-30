@@ -179,7 +179,7 @@ impl Rosier {
 
     /// Opens the licenses over the About page. They are unpacked in the
     /// background.
-    pub(crate) fn open_licenses(&mut self, cx: &mut Context<Self>) {
+    fn open_licenses(&mut self, cx: &mut Context<Self>) {
         let back = self.focus.clone();
         let Some(window) = self.settings_window.as_mut().filter(|w| w.licenses.is_none()) else { return };
         let search = cx.new(|cx| SearchInput::new(t("licenses.search").into(), back, cx).in_dialog());
@@ -217,7 +217,7 @@ impl Rosier {
     }
 
     /// Opens the license of the `i`th library.
-    pub(crate) fn open_license(&mut self, i: usize, cx: &mut Context<Self>) {
+    fn open_license(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(licenses) = self.settings_window.as_mut().and_then(|w| w.licenses.as_mut()) else { return };
         let Some(all) = &licenses.all else { return };
         let Some(library) = all.libraries.get(i) else { return };

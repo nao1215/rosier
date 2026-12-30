@@ -12,7 +12,7 @@ use super::{Change, Color};
 use crate::db::path_blob;
 
 /// The colors of each of `folders`.
-pub fn read(conn: &Connection, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color>>> {
+pub(super) fn read(conn: &Connection, folders: &[PathBuf]) -> Result<HashMap<PathBuf, Vec<Color>>> {
     let mut of_folder = conn.prepare("SELECT color FROM folder_color WHERE path = ?1 ORDER BY rowid")?;
     let mut found = HashMap::new();
     for folder in folders {
@@ -23,7 +23,7 @@ pub fn read(conn: &Connection, folders: &[PathBuf]) -> Result<HashMap<PathBuf, V
 }
 
 /// Makes `change` to the colors of the folder `dir`.
-pub fn change(conn: &Connection, dir: &Path, change: Change) -> Result<()> {
+pub(super) fn change(conn: &Connection, dir: &Path, change: Change) -> Result<()> {
     let path = path_blob(dir);
     match change {
         // Not for a folder whose library folder is gone. A save that waited
