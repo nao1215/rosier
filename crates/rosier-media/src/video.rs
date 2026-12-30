@@ -653,7 +653,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/hdr_ramp.mkv");
+        let clip = crate::test_dir::from_root("tests/fixtures/hdr_ramp.mkv");
         let player = Player::new(&[("loop-file", "inf"), ("mute", "yes")]).unwrap();
         player.command(&["loadfile", &clip.to_string_lossy()]).unwrap();
         let mut hdr = Hdr::Unchecked;
@@ -679,7 +679,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+        let clip = crate::test_dir::from_root("tests/fixtures/clip.webm");
         let frame = |threads: &str| {
             let opts: Vec<_> =
                 LIGHT.iter().map(|&(k, v)| if k == "zimg-threads" { (k, threads) } else { (k, v) }).collect();
@@ -706,7 +706,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/replaced/long.webm");
+        let clip = crate::test_dir::from_root("tests/screens/replaced/long.webm");
         let (video, rx) = Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
         video.set_target(64, 48);
         video.set_paused(true);
@@ -742,7 +742,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/replaced/long.webm");
+        let clip = crate::test_dir::from_root("tests/screens/replaced/long.webm");
         let (video, _rx) = Video::start(&clip, true, false, 0.0, 1.0, 0.0).unwrap();
         video.set_paused(true);
         video.seek(30.0);
@@ -763,7 +763,7 @@ mod tests {
             return;
         }
         // Its pictures last a second, its sound 30.
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv");
+        let clip = crate::test_dir::from_root("tests/fixtures/tracks.mkv");
         let no_sound = [("ao", "pcm"), ("ao-pcm-file", "/no/such/folder/sound.wav")];
         let (video, rx) = Video::open(&clip, false, None, &no_sound, (64, 36), (false, false)).unwrap();
         video.set_paused(true);
@@ -788,7 +788,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4");
+        let clip = crate::test_dir::from_root("tests/fixtures/motion.mp4");
         let (video, rx) = Video::start(&clip, true, false, 0.0, 1.0, 0.0).unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -814,7 +814,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+        let clip = crate::test_dir::from_root("tests/fixtures/clip.webm");
         let moves: [fn(&Video); 5] = [
             |v| v.seek(5.0),
             |v| {
@@ -951,7 +951,7 @@ mod tests {
             eprintln!("libmpv not found: skipped");
             return;
         }
-        let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv");
+        let clip = crate::test_dir::from_root("tests/fixtures/tracks.mkv");
         for (from, to) in [(0.0, 0.3), (0.2, 0.6), (12.34, 12.7)] {
             let (video, rx) = Video::start_part(&clip, (true, 0.0, 1.0), (from, to)).unwrap();
             let first = within(&rx, 5.0);

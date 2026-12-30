@@ -6,7 +6,7 @@ use crate::library::PaneSource;
 use rosier_media::mpv::TrackKind;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests").join(name)
+    rosier_media::test_dir::from_root("tests").join(name)
 }
 
 /// A picture in pane 0, which has the focus, and a film of 30 s with its
@@ -402,11 +402,7 @@ fn a_mark_let_go_before_the_length_is_known_keeps_the_loop(cx: &mut TestAppConte
     let clips = h.read(|r| r.lib.sources[0].path.join("clips"));
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.join("a.webm");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
     let kept = h.update(|r, cx| {

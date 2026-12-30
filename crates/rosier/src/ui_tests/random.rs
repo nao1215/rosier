@@ -1331,7 +1331,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     std::fs::write(src.join("mixed/2.gif"), rosier_media::anim::tests::gif(3, 40, 30, 4)).unwrap();
     comic(&src.join("mixed/5.cbz"), (0..4).map(|k| png(40, 60, k)));
     if rosier_media::mpv::can_load() {
-        let clip = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+        let clip = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
         std::fs::create_dir_all(src.join("clips")).unwrap();
         std::fs::copy(&clip, src.join("clips/a.webm")).unwrap();
         std::fs::copy(&clip, src.join("trip/z.webm")).unwrap();
@@ -1359,7 +1359,7 @@ fn walk(cx: &mut TestAppContext, seed: u64, steps: usize) {
     }
     comic(&hushed.join("c.cbz"), (0..4).map(|k| png(40, 60, k * 50)));
     if rosier_media::mpv::can_load() {
-        let clip = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+        let clip = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
         std::fs::copy(&clip, hushed.join("d.webm")).unwrap();
     }
     // As rosier keeps it (/private/var on macOS).

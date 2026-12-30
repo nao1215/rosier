@@ -206,11 +206,7 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
 fn favorite_pictures_take_no_video(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources[0].path.join("clip.webm"));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     read_again(&mut h);
     let video = h.read(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| {

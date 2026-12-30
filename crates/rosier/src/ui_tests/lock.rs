@@ -94,11 +94,7 @@ fn a_video_stops_and_stays_stopped(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.indexing)).unwrap();
     // Over and over: it is a second long, and once over the next file shows.
@@ -680,11 +676,7 @@ fn a_video_puts_the_lock_off_while_it_plays(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {

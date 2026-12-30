@@ -1490,7 +1490,7 @@ fn comparing_a_video_to_its_end_leaves_its_place(cx: &mut TestAppContext) {
         return;
     }
     let mut b = open(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv");
     let movie = b.h.read(|r| r.lib.sources[0].path.join("movie.mkv"));
     std::fs::copy(fixture, &movie).unwrap();
     b.h.update(|r, cx| r.rescan(cx));
@@ -1527,7 +1527,7 @@ fn a_video_on_the_board_puts_the_lock_off(cx: &mut TestAppContext) {
         return;
     }
     let mut b = open(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.put(&["clip.webm"]);
@@ -1833,7 +1833,7 @@ fn a_video_plays_on_the_board(cx: &mut TestAppContext) {
         return;
     }
     let mut b = open(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
@@ -2196,7 +2196,7 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
         return;
     }
     let mut h = docked(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     let clip = h.read(|r| r.lib.sources[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     h.update(|r, cx| r.put_on_board(vec![Source { path: clip.clone(), page: None }], cx));
@@ -2224,7 +2224,7 @@ fn a_video_out_of_sight_rests(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_button_under_a_picture_is_not_there(cx: &mut TestAppContext) {
     let mut b = open(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));
@@ -2402,7 +2402,7 @@ fn a_video_is_turned_on_the_board(cx: &mut TestAppContext) {
         return;
     }
     let mut b = open(cx);
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     let clip = b.h.read(|r| r.lib.sources[0].path.join("clip.webm"));
     std::fs::copy(fixture, &clip).unwrap();
     b.h.update(|r, cx| r.put_on_board(vec![Source { path: clip, page: None }], cx));

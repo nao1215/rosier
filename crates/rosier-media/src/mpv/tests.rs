@@ -68,7 +68,7 @@ fn grids_are_composed_by_ffmpeg_9_and_git_builds() {
 }
 
 pub fn clip() -> std::path::PathBuf {
-    std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm")
+    crate::test_dir::from_root("tests/fixtures/clip.webm")
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn hdr_video_is_tone_mapped_to_sdr() {
     }
     // A PQ ramp from black to 10000 nits: without tone mapping everything
     // above 100 nits (half of it) is white; with it, only the very top.
-    let clip = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/hdr_ramp.mkv");
+    let clip = crate::test_dir::from_root("tests/fixtures/hdr_ramp.mkv");
     let (video, rx) = crate::video::Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
     video.set_target(256, 16);
     // The filter goes in once mpv has read the transfer, a few frames
@@ -121,8 +121,7 @@ fn hdr_stills_are_tone_mapped_to_sdr() {
     // says it is HDR in its color box and is tone-mapped from the start,
     // the JPEG XL only once open. Untouched, 9 of 16 steps were white.
     for name in ["hdr_ramp.avif", "hdr_ramp.jxl"] {
-        let path =
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures").join(name);
+        let path = crate::test_dir::from_root("tests/fixtures").join(name);
         // 100 makes the 4:1 ramp 25 tall: an odd side, which zscale
         // could not tone-map in 4:2:0 until the scale kept sides even.
         for (viewer, long) in [(true, 1024), (false, 1024), (false, 128), (false, 100)] {
@@ -159,7 +158,7 @@ fn quarter_turned_videos_play_and_grab_upright_without_aborting() {
         eprintln!("libmpv not found: skipped");
         return;
     }
-    let clip = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/rotated.mp4");
+    let clip = crate::test_dir::from_root("tests/fixtures/rotated.mp4");
     // Before, libmpv's own rotation aborted the process right here.
     let (video, rx) = crate::video::Video::start(&clip, true, true, 0.0, 1.0, 0.0).unwrap();
     video.set_target(400, 400);
@@ -186,7 +185,7 @@ fn grab_as_is(path: &std::path::Path, max_long: u32) -> Result<(Bgra, (u32, u32)
 }
 
 fn heif_fixture(name: &str) -> std::path::PathBuf {
-    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/heif").join(name)
+    crate::test_dir::from_root("tests/fixtures/heif").join(name)
 }
 
 fn assert_pixels_close(actual: &Bgra, expected: &Bgra) {
@@ -257,7 +256,7 @@ fn a_heic_photos_color_profile_is_applied_once() {
         eprintln!("libmpv not found: skipped");
         return;
     }
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/heif");
+    let fixtures = crate::test_dir::from_root("tests/fixtures/heif");
     for name in ["p3-tagged.heic", "p3-untagged.heic", "p3-grid.heic"] {
         let path = fixtures.join(name);
         // The same without its profile: the red as stored.
@@ -357,7 +356,7 @@ fn a_kept_player_takes_nothing_from_the_file_before() {
         return;
     }
     let heif = |name: &str| heif_fixture(name);
-    let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = crate::test_dir::from_root("tests/fixtures");
     let mut files = vec![clip()];
     for dir in [fixtures, heif("")] {
         files.extend(std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()));
@@ -410,7 +409,7 @@ fn hdr_thumbnails_are_never_black_on_a_busy_computer() {
     // Between the filter going in and the picture coming out of it, mpv
     // hands over an empty frame. With more players than cores, about one
     // grab in a hundred took it for the picture.
-    let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = crate::test_dir::from_root("tests/fixtures");
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()) * 4;
     std::thread::scope(|s| {
         for t in 0..threads.min(64) {

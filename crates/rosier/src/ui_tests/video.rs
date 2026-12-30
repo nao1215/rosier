@@ -31,11 +31,7 @@ fn a_slideshow_goes_on_after_a_video_that_fails(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open(cx, true);
     let clip = h.read(|r| r.lib.sources[0].path.join("trip/a_clip.mp4"));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| {
@@ -78,10 +74,7 @@ fn a_motion_photo_plays_its_motion_once_over_the_still(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/phone");
     std::fs::create_dir_all(&dir).unwrap();
-    let mp4 = std::fs::read(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-    )
-    .unwrap();
+    let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     let path = dir.join("PXL_20240101_120000.MP.jpg");
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     let path = path.canonicalize().unwrap();
@@ -185,10 +178,7 @@ fn live_plays_the_motion_and_nothing_else(cx: &mut TestAppContext) {
         return;
     }
     let mut h = Harness::open(cx, true);
-    let mp4 = std::fs::read(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-    )
-    .unwrap();
+    let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     let path = h.read(|r| r.lib.sources[0].path.join("PXL_live.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -228,11 +218,7 @@ fn the_speed_menu_of_an_upper_pane_stays_below_the_top_bar(cx: &mut TestAppConte
     let films = h._dir.0.join("Pictures/films");
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
     h.update(|r, cx| {
@@ -308,11 +294,7 @@ fn a_video_comes_back_where_it_was(cx: &mut TestAppContext) {
     let src = library(&dir.0);
     let film = src.join("films/long.webm");
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/replaced/long.webm"),
-        &film,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
     let i = h.read(|r| r.lib.entries.named("long.webm")).unwrap();
@@ -341,11 +323,7 @@ fn a_video_put_away_twice_keeps_its_place(cx: &mut TestAppContext) {
     let src = library(&dir.0);
     let film = src.join("films/long.webm");
     std::fs::create_dir_all(film.parent().unwrap()).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/replaced/long.webm"),
-        &film,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
     let i = h.read(|r| r.lib.entries.named("long.webm")).unwrap();
@@ -526,11 +504,7 @@ fn the_ab_button_puts_marks_to_drag_then_takes_them_away(cx: &mut TestAppContext
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clips = clips.canonicalize().unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        clips.join("a.webm"),
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), clips.join("a.webm")).unwrap();
     h.update(|r, cx| r.folders_picked(Vec::new(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
@@ -614,11 +588,7 @@ fn a_video_keeps_its_ab_loop(cx: &mut TestAppContext) {
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     fn open(h: &mut Harness, clip: &Path) -> f64 {
         let i = h.wait_for(|r| r.lib.find(clip)).unwrap();
@@ -695,11 +665,7 @@ fn b_dropped_before_the_playhead_takes_it_back_into_the_loop(cx: &mut TestAppCon
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clips = clips.canonicalize().unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        clips.join("a.webm"),
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), clips.join("a.webm")).unwrap();
     h.update(|r, cx| r.folders_picked(Vec::new(), cx));
     h.update(|r, cx| r.set_scope(Scope::Folder(clips.clone()), cx));
     h.keys("enter");
@@ -755,7 +721,7 @@ fn video_plays_seeks_and_moves_on(cx: &mut TestAppContext) {
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clips = clips.canonicalize().unwrap();
-    let fixture = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+    let fixture = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
     for n in ["a.webm", "b.webm"] {
         std::fs::copy(&fixture, clips.join(n)).unwrap();
     }
@@ -882,11 +848,7 @@ fn video_lengths_are_read_together_and_kept(cx: &mut TestAppContext) {
     let films = films.canonicalize().unwrap();
     let movies: Vec<PathBuf> = (0..7).map(|k| films.join(format!("clip_{k}.mkv"))).collect();
     for m in &movies {
-        std::fs::copy(
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-            m,
-        )
-        .unwrap();
+        std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), m).unwrap();
     }
     h.update(|r, cx| r.rescan(cx));
     let all = |r: &Rosier| movies.iter().all(|m| r.lib.find(m).is_some_and(|i| r.lib.duration(i).is_some()));
@@ -904,7 +866,7 @@ fn a_replaced_video_forgets_the_old_ones_length_and_place(cx: &mut TestAppContex
     let mut h = Harness::open(cx, true);
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let clip = root.join("clip.webm");
-    let screens = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens");
+    let screens = rosier_media::test_dir::from_root("tests/screens");
     std::fs::copy(screens.join("replaced/long.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip)).expect("found");
@@ -944,11 +906,7 @@ fn regression_chapter_jump_inside_the_ab_loop_keeps_it(cx: &mut TestAppContext) 
     let films = h._dir.0.join("Pictures/films");
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -998,11 +956,7 @@ fn a_video_taken_off_continue_watching_stays_off_while_paused(cx: &mut TestAppCo
     let films = h._dir.0.join("Pictures/films");
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -1056,11 +1010,7 @@ fn a_video_seen_to_its_end_is_finished_until_the_mark_is_taken_off(cx: &mut Test
     let films = h._dir.0.join("Pictures/films");
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some())).expect("indexed");
     h.update(|r, cx| r.set_scope(Scope::Unfinished, cx));
@@ -1120,11 +1070,7 @@ fn videos_continue_where_they_stopped_and_switch_tracks(cx: &mut TestAppContext)
     std::fs::create_dir_all(&films).unwrap();
     let films = films.canonicalize().unwrap();
     let movie = films.join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     // The length is read in the background, for the tile.
     let i = h.wait_for(|r| r.lib.find(&movie).filter(|&i| r.lib.duration(i).is_some()));
@@ -1270,11 +1216,7 @@ fn video_tiles_play_while_the_pointer_rests_on_them(cx: &mut TestAppContext) {
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip));
     let i = i.unwrap();
@@ -1411,11 +1353,7 @@ fn regression_closing_pip_in_library_pauses_video(cx: &mut TestAppContext) {
     let dir = TempDir::new("pip-video");
     let src = dir.0.join("clips");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        src.join("a.webm"),
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| r.play_in_pane(0, nr(0), cx));
     assert!(h.wait_frame(0));
@@ -1439,11 +1377,7 @@ fn regression_removed_video_restarts_and_rejects_old_progress(cx: &mut TestAppCo
         let src = dir.0.join("clips");
         std::fs::create_dir_all(&src).unwrap();
         for name in ["a.webm", "b.webm"] {
-            std::fs::copy(
-                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-                src.join(name),
-            )
-            .unwrap();
+            std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), src.join(name)).unwrap();
         }
         let src = src.canonicalize().unwrap();
         let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
@@ -1494,11 +1428,7 @@ fn a_video_replaced_behind_the_library_stays_paused(cx: &mut TestAppContext) {
     let src = dir.0.join("clips");
     std::fs::create_dir_all(&src).unwrap();
     for name in ["a.webm", "b.webm"] {
-        std::fs::copy(
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-            src.join(name),
-        )
-        .unwrap();
+        std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), src.join(name)).unwrap();
     }
     let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src.clone()]);
@@ -1528,11 +1458,7 @@ fn regression_a_video_written_over_while_playing_records_nothing_for_the_new_fil
     let dir = TempDir::new("rewritten-video");
     let src = dir.0.join("clips");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        src.join("a.webm"),
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), src.join("a.webm")).unwrap();
     let src = src.canonicalize().unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     h.update(|r, cx| {
@@ -1585,11 +1511,7 @@ fn a_frame_step_at_the_end_does_not_play_on(cx: &mut TestAppContext) {
     let clips = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&clips).unwrap();
     let clip = clips.canonicalize().unwrap().join("a.webm");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&clip)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -1624,11 +1546,7 @@ pub(super) fn a_long_video(cx: &mut TestAppContext, name: &str) -> Option<(Harne
     }
     let mut h = Harness::open(cx, true);
     let film = h.read(|r| r.lib.sources[0].path.join(name));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/replaced/long.webm"),
-        &film,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/screens/replaced/long.webm"), &film).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -1742,11 +1660,7 @@ fn page_up_names_the_chapter_it_goes_to(cx: &mut TestAppContext) {
     }
     let mut h = Harness::open(cx, true);
     let film = h.read(|r| r.lib.sources[0].path.join("tracks.mkv"));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &film,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &film).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&film).filter(|_| !r.ingest.indexing)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));

@@ -284,8 +284,7 @@ fn videos_that_move(cx: &mut TestAppContext, name: &str, videos: &[(&str, &str)]
     let dir = TempDir::new(name);
     let src = library(&dir.0);
     for (from, to) in videos {
-        let from =
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures").join(from);
+        let from = rosier_media::test_dir::from_root("tests/fixtures").join(from);
         std::fs::copy(from, src.join(to)).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);

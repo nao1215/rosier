@@ -418,7 +418,7 @@ mod tests {
     fn a_jpeg_that_starts_anew_is_cut_at_its_marks() {
         // 352 by 256, 22 MCUs by 16, with a mark after as many as the name says.
         let read = |every: u32| {
-            let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+            let dir = crate::test_dir::from_root("tests/fixtures");
             std::fs::read(dir.join(format!("restart-{every}.jpg"))).unwrap()
         };
         for every in [22, 44, 11, 33] {

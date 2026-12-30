@@ -167,8 +167,7 @@ pub(super) fn compare(before: &BTreeMap<String, String>, after: &BTreeMap<String
 
 /// Compares `lines` with the table in the file `name`, or writes that file again.
 pub(super) fn keep(name: &str, lines: &str) {
-    let file =
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(format!("tests/fixtures/{name}.txt"));
+    let file = rosier_media::test_dir::from_root(format!("tests/fixtures/{name}.txt"));
     if std::env::var_os("ROSIER_WRITE_KEYS").is_some() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, lines).unwrap();

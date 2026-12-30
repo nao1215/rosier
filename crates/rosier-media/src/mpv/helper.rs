@@ -525,7 +525,7 @@ mod tests {
     #[test]
     fn spawn_failure_allows_fallback_and_releases_the_reservation() {
         let pool = Pool::new(1);
-        let missing = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("no-such-helper/rosier");
+        let missing = crate::test_dir::from_root("no-such-helper/rosier");
         let reply = pool.call_with_executable(Request::Sleep(0), START, || Ok(missing)).unwrap();
         assert!(reply.is_none(), "only spawn failure requests in-process fallback");
         assert_eq!(pool.state.lock().unwrap().count, 0);
@@ -573,7 +573,7 @@ mod tests {
         let reply = pool.call(Request::Probe("/no/such/video.webm".into()), START).unwrap().unwrap();
         assert!(reply.result().is_err());
         assert_eq!(ping(&pool), pid, "an ordinary decoder error leaves a usable helper");
-        let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+        let fixtures = crate::test_dir::from_root("tests/fixtures");
         for (name, start) in [
             ("still.avif", "0"),
             ("still.heic", "0"),
@@ -605,10 +605,8 @@ mod tests {
             return;
         }
         let pool = Pool::new(1);
-        let fixtures = std::env::var_os("ROSIER_MPV_BENCH_DIR").map_or_else(
-            || Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures"),
-            PathBuf::from,
-        );
+        let fixtures = std::env::var_os("ROSIER_MPV_BENCH_DIR")
+            .map_or_else(|| crate::test_dir::from_root("tests/fixtures"), PathBuf::from);
         let stem = std::env::var("ROSIER_MPV_BENCH_STEM").unwrap_or_else(|_| "still".into());
         for extension in ["heic", "avif", "jxl"] {
             let path = fixtures.join(format!("{stem}.{extension}"));

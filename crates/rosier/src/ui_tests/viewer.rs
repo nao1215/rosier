@@ -344,11 +344,7 @@ fn a_move_late_from_a_drag_leaves_the_volume_open(cx: &mut TestAppContext) {
     let films = h._dir.0.join("Pictures/films");
     std::fs::create_dir_all(&films).unwrap();
     let movie = films.canonicalize().unwrap().join("movie.mkv");
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv"),
-        &movie,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv"), &movie).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let i = h.wait_for(|r| r.lib.find(&movie)).unwrap();
     h.update(|r, cx| r.play_in_pane(0, i, cx));
@@ -564,7 +560,7 @@ fn a_name_ending_in_360_is_vr_only_in_the_shape_of_one(cx: &mut TestAppContext) 
     let mut h = Harness::open(cx, true);
     let dir = h._dir.0.join("Pictures/clips");
     std::fs::create_dir_all(&dir).unwrap();
-    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests");
+    let root = rosier_media::test_dir::from_root("tests");
     let (flat, wide) = (root.join("fixtures/clip.webm"), root.join("screens/sphere/stage_180_LR.webm"));
     for (from, name) in [(&flat, "DASH_360.webm"), (&wide, "city_360.webm"), (&flat, "flat_180_LR.webm")] {
         std::fs::copy(from, dir.join(name)).unwrap();

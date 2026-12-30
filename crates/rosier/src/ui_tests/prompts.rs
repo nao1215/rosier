@@ -153,7 +153,8 @@ fn a_word_with_a_name_looks_in_one_setting(cx: &mut TestAppContext) {
     let mut h = generated(cx, "prompts-named");
     let src = h.read(|r| r.lib.sources[0].path.clone());
     picture(&src.join("steps 15.png"), 8, 8, 5);
-    std::fs::copy("tests/fixtures/generated/comfyui.webm", src.join("clip.webm")).unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/generated/comfyui.webm"), src.join("clip.webm"))
+        .unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(h.wait_for(|r| (r.lib.entries.len() == 5).then_some(())).is_some());
     assert_eq!(found(&mut h, "steps:15"), ["steps 15.png"], "off at first");
@@ -176,8 +177,9 @@ fn the_info_panel_reads_a_generated_video(cx: &mut TestAppContext) {
     let dir = TempDir::new("prompts-video-info");
     let src = dir.0.join("Videos");
     std::fs::create_dir_all(&src).unwrap();
-    std::fs::copy("tests/fixtures/generated/comfyui.mp4", src.join("a.mp4")).unwrap();
-    std::fs::copy("tests/fixtures/clip.webm", src.join("b.webm")).unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/generated/comfyui.mp4"), src.join("a.mp4"))
+        .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), src.join("b.webm")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(h.wait_for(|r| (r.lib.entries.len() == 2).then_some(())).is_some());
     h.update(|r, cx| r.play_in_pane(0, nr(0), cx));

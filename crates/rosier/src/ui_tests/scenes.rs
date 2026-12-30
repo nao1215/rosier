@@ -13,7 +13,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
     }
     let mut h = Harness::open(cx, true);
     let root = h.read(|r| r.lib.sources[0].path.clone());
-    let clip = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/tracks.mkv");
+    let clip = rosier_media::test_dir::from_root("tests/fixtures/tracks.mkv");
     let videos: Vec<PathBuf> = ["trip/a_one.mkv", "walk/a_two.mkv"].map(|name| root.join(name)).into();
     for video in &videos {
         std::fs::create_dir_all(video.parent().unwrap()).unwrap();
@@ -292,11 +292,7 @@ fn scenes_to_come_go_when_their_video_does(cx: &mut TestAppContext) {
     });
     paused_in_the_first(&mut h);
     assert_eq!(h.read(reel), Some((0, 2)));
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &videos[1],
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &videos[1]).unwrap();
     h.update(|r, cx| r.rescan(cx));
     assert!(ticked(&mut h, |r| (reel(r) == Some((0, 1))).then_some(())).is_some(), "{:?}", h.read(reel));
 }

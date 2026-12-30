@@ -53,8 +53,7 @@ mod tests {
 
     #[test]
     fn files_are_found_by_their_prompt_and_settings() {
-        let folder =
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/generated");
+        let folder = rosier_media::test_dir::from_root("tests/fixtures/generated");
         for (file, size) in
             [("comfyui.webp", "128x96"), ("comfyui.mp4", "128x96"), ("easy.png", "64x64"), ("easy.jpg", "64x64")]
         {

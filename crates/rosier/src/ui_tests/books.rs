@@ -1855,11 +1855,7 @@ fn a_page_step_from_a_lone_video_moves_the_panes_in_sync(cx: &mut TestAppContext
     let src = library(&dir.0).canonicalize().unwrap();
     let films = src.join("films");
     std::fs::create_dir_all(&films).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        films.join("only.webm"),
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), films.join("only.webm")).unwrap();
     let mut h = Harness::open_in(cx, dir, vec![src]);
     open_named(&mut h, "img_0.jpg");
     let film = h.read(|r| r.lib.find(&r.lib.sources[0].path.join("films/only.webm"))).unwrap();

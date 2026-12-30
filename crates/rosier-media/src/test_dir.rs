@@ -43,6 +43,11 @@ impl Drop for TempDir {
     }
 }
 
+/// `path` in this repository, whichever crate is tested and wherever the tests are run.
+pub fn from_root(path: impl AsRef<Path>) -> PathBuf {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(path)
+}
+
 pub fn entry(id: i64, path: &str, kind: crate::media::Kind, size: u64, mtime: u64) -> crate::media::Entry {
     crate::media::Entry { id, path: PathBuf::from(path), kind, size, mtime, mtime_ns: 0 }
 }

@@ -464,11 +464,7 @@ fn favorites_opened_with_a_filter_keep_it(cx: &mut TestAppContext) {
     let root = h.read(|r| r.lib.sources[0].path.clone());
     let clip = root.join("clips/a.webm");
     std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
-    std::fs::copy(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm"),
-        &clip,
-    )
-    .unwrap();
+    std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/clip.webm"), &clip).unwrap();
     h.update(|r, cx| r.rescan(cx));
     let video = h.wait_for(|r| r.lib.find(&clip)).unwrap();
     let find = |h: &mut Harness, name: &str| h.read(|r| r.lib.find(&root.join("trip").join(name)).unwrap());
@@ -1104,11 +1100,7 @@ fn pages_and_lengths_are_read_again_once_the_drive_is_back(cx: &mut TestAppConte
     comic(&files[0], (0..3).map(|_| png(60, 90, 80)));
     if rosier_media::mpv::can_load() {
         files.push(dir.join("0.mp4"));
-        std::fs::copy(
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-            &files[1],
-        )
-        .unwrap();
+        std::fs::copy(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4"), &files[1]).unwrap();
     }
     h.update(|r, cx| r.rescan(cx));
     let known =

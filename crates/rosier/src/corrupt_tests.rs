@@ -105,11 +105,11 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     ];
     // DDS, OpenEXR, Radiance HDR and JPEG 2000 as the rasters screen spec
     // opens them (tests/screens/rasters/make.py).
-    let rasters = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/rasters/lib");
+    let rasters = rosier_media::test_dir::from_root("tests/screens/rasters/lib");
     for name in ["d-squares.dds", "e-ramp.exr", "f-sun.hdr", "g-bars.jp2"] {
         seeds.push((name.to_string(), std::fs::read(rasters.join(name)).unwrap()));
     }
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     let mut names = vec!["still.png", "still.psd", "still.svg"];
     if rosier_media::mpv::can_load() {
         names.extend(["still.avif", "still.heic", "still.jxl", "heif/color_grid_alpha_grid_tile_shared_in_dimg.avif"]);
