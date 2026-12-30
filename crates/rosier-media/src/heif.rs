@@ -2,7 +2,7 @@
 //!
 //! FFmpeg 8's `mov_read_infe` creates streams for av01/hvc1/jpeg in iinf order,
 //! not item-ID, iloc, or dimg order. Grid cells, in contrast, follow dimg.
-//! https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/mov.c
+//! <https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavformat/mov.c>
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};

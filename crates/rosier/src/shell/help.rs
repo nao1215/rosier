@@ -131,7 +131,7 @@ const PANES: Group = (
     ],
 );
 
-/// Left and Right go to the next file, not through the video, which is what [ and ] do.
+/// Left and Right go to the next file, not through the video, which is what `[` and `]` do.
 /// Page Up and Down are its chapters and Up and Down its volume.
 const VIDEO: &[Group] = &[
     ("help.moving", &[(&["←", "→"], "help.prevnextfile"), (&["Wheel"], "help.prevnext"), (&["Esc"], "help.back")]),
@@ -219,13 +219,14 @@ fn columns(groups: Vec<(Option<&'static str>, Rows)>, wide: f32) -> Vec<Vec<(Opt
         .filter(|&h| h >= highest && fill(h).len() < count)
         .fold(f32::INFINITY, f32::min);
     let ends = fill(limit);
-    let mut columns = vec![Vec::new()];
+    let (mut columns, mut column) = (Vec::new(), Vec::new());
     for (k, group) in groups.into_iter().enumerate() {
         if ends.contains(&k) {
-            columns.push(Vec::new());
+            columns.push(std::mem::take(&mut column));
         }
-        columns.last_mut().expect("starts with one").push(group);
+        column.push(group);
     }
+    columns.push(column);
     columns
 }
 

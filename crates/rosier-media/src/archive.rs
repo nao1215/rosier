@@ -797,6 +797,7 @@ fn tar_file(src: &mut dyn Source, files: &[TarFile], name: &str, max: u64, limit
 ///
 /// One met before gets its place in the archive before its extension
 /// ("p~3.jpg"), or a higher number when another file already has that name.
+#[expect(clippy::expect_used, reason = "the numbers do not run out before the names do")]
 fn unique(names: impl Iterator<Item = String>) -> Vec<String> {
     let names: Vec<String> = names.collect();
     let mut taken: std::collections::HashSet<String> = names.iter().cloned().collect();

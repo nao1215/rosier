@@ -233,19 +233,24 @@ fn play(root: &Path, panes: usize, secs: u64, size: (u32, u32)) -> Result<()> {
 
 /// The user and system CPU time this process has used, in seconds.
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "a call of the C library")]
 fn cpu_seconds() -> f64 {
     // SAFETY: a struct of integers, for which all zeros is a value.
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: getrusage only fills `ru`.
     let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut ru) };
     assert_eq!(rc, 0, "getrusage: {}", std::io::Error::last_os_error());
-    #[allow(clippy::cast_lossless, reason = "microseconds are 32 bits wide on macOS only")]
+    #[cfg_attr(
+        target_os = "macos",
+        expect(clippy::cast_lossless, reason = "microseconds are 32 bits wide on macOS only")
+    )]
     let secs = |t: &libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
     secs(&ru.ru_utime) + secs(&ru.ru_stime)
 }
 
 /// The user and system CPU time this process has used, in seconds.
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "a call of kernel32")]
 fn cpu_seconds() -> f64 {
     // FILETIME: 100 ns intervals, split in two 32-bit halves.
     #[repr(C)]

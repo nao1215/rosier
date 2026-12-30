@@ -199,6 +199,7 @@ impl std::ops::Index<EntryIx> for Entries {
     type Output = Entry;
 
     #[cfg_attr(test, track_caller)]
+    #[expect(clippy::expect_used, reason = "as with a slice, a number that is not of this list is a mistake here")]
     fn index(&self, i: EntryIx) -> &Entry {
         self.get(i).expect("a file of this list")
     }

@@ -48,6 +48,7 @@ pub fn init() -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg_attr(target_os = "linux", expect(unsafe_code, reason = "a call of the C library"))]
 fn launch_start(now: Instant) -> Instant {
     #[cfg(target_os = "linux")]
     if let Some(ns) = std::env::var("ROSIER_OPTRACE_START_NS").ok().and_then(|s| s.parse::<u64>().ok()) {
@@ -202,7 +203,7 @@ pub fn decoded(r: &mut Rosier, ix: usize, ready: &Ready) {
         .viewer
         .book_view(&r.base.lib, ix)
         .map(|(pages, rtl)| crate::viewer::pages::book_key(&pages, rtl, ready.long, r.viewer.crops(&r.base.lib, ix)));
-    let p = r.viewer.pane_mut(ix).unwrap();
+    let Some(p) = r.viewer.pane_mut(ix) else { return };
     let now = p.generation;
     p.trace_mut().generation = Some(now);
     p.trace_mut().book = book;
@@ -243,7 +244,7 @@ fn picture_ready(p: &Pane) -> bool {
     let need = need.min(p.full.0.max(p.full.1));
     // Detail is the viewer's full-resolution crop path. Never use
     // decoded_long here: it is advanced when a decode is *requested*.
-    p.trace.long.min(crate::render_images::image_long(p.frame.as_ref().unwrap())) >= need || detail_ready(p)
+    p.frame.as_ref().is_some_and(|f| p.trace.long.min(crate::render_images::image_long(f)) >= need) || detail_ready(p)
 }
 
 fn detail_ready(p: &Pane) -> bool {

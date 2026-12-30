@@ -1,6 +1,8 @@
 [package]
 name = "rosier"
 version.workspace = true
+# gpui needs it. It is the one in rust-toolchain.toml, which CI builds with.
+rust-version = "1.100"
 edition.workspace = true
 description = "A fast viewer for huge folders of pictures, videos and comics"
 homepage = "https://rosierviewer.com/"

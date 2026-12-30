@@ -1,5 +1,5 @@
 //! What a comic archive says about itself in its ComicInfo.xml
-//! (https://anansi-project.github.io/docs/comicinfo/documentation).
+//! (<https://anansi-project.github.io/docs/comicinfo/documentation>).
 
 use crate::xml::attr;
 

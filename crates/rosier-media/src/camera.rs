@@ -156,6 +156,7 @@ fn trim(v: f64) -> String {
 
 /// The time `t`, in seconds since 1970, as a clock here showed it, counted
 /// as [`taken`] counts a camera's.
+#[expect(unsafe_code, reason = "a call of the C library")]
 pub fn on_local_clock(t: i64) -> i64 {
     let time = t as libc::time_t;
     // SAFETY: both only read `time` and fill `tm`, whose fields are numbers

@@ -220,6 +220,10 @@ fn unfilter(above: &[u8], bytes: &mut [u8], channels: usize) -> Option<()> {
 }
 
 /// `unfilter` for `N` bytes a pixel.
+#[cfg_attr(
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    expect(unsafe_code, reason = "calls of functions for the vector units of the processor")
+)]
 fn unfilter_by<const N: usize>(before: &[u8], bytes: &mut [u8]) -> Option<()> {
     let row = before.len() + 1;
     let mut at = 0;
@@ -558,6 +562,7 @@ mod tests {
     /// corner.
     #[test]
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    #[expect(unsafe_code, reason = "a call of a function for the vector unit of the processor")]
     fn both_paeths_pick_the_same_pixel() {
         #[cfg_attr(target_arch = "x86_64", target_feature(enable = "sse2"))]
         #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]

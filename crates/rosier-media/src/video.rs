@@ -420,6 +420,7 @@ impl Video {
 }
 
 impl Drop for Video {
+    #[expect(unsafe_code, reason = "the player is moved out of what is dropped")]
     fn drop(&mut self) {
         self.shared.stop.store(true, Relaxed);
         // The last share of the player shuts mpv down, which takes 0.2 s: a

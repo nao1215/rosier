@@ -50,9 +50,13 @@ jobs:
       # The advisory database is intentionally not pinned.
       - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
-          tool: cargo-deny@0.20.2
+          tool: cargo-deny@0.20.2,cargo-shear@1.14.1
 
       # --all-features: the release builds with vendored-turbojpeg, and a
       # license or advisory behind a feature flag still ships.
       - name: cargo deny check ${{ matrix.checks }}
         run: cargo deny --locked --all-features check --hide-inclusion-graph ${{ matrix.checks }}
+
+      - name: Look for dependencies nothing uses
+        if: matrix.checks != 'advisories'
+        run: cargo shear --deny-warnings

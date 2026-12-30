@@ -5,6 +5,8 @@
 //! decoding a 12 MP photo at full size and shrinking it afterwards. It also
 //! encodes the cached thumbnails, several times faster than the image crate.
 
+#![expect(unsafe_code, reason = "the binding to libjpeg-turbo")]
+
 use std::ffi::{CStr, c_char, c_int, c_uchar, c_ulong, c_void};
 
 use anyhow::{Result, bail};

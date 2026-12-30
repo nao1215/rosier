@@ -377,7 +377,8 @@ impl Pool {
                 }
             }
         }
-        let result = lease.helper.as_ref().unwrap().call(request, timeout);
+        let Some(helper) = &lease.helper else { return Ok(None) };
+        let result = helper.call(request, timeout);
         if result.is_err() {
             // Reap outside the pool lock, then let Lease release the slot.
             drop(lease.helper.take());
