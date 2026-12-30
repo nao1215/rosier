@@ -287,7 +287,7 @@ impl Rosier {
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.input.tile_pressed_at = ev.position;
+                    this.input.tile_pressed(ev.position);
                     this.press_picture(i, cx);
                 }),
             )
@@ -306,7 +306,7 @@ impl Rosier {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         const SLIP: f32 = 10.0;
-        let (image, view) = (self.pictures.thumbs.get(i).cloned(), cx.entity().downgrade());
+        let (image, view) = (self.pictures.grid().get(i).cloned(), cx.entity().downgrade());
         let own = file.clone();
         d.on_drag(TileDrag { own: file.to_path_buf() }, move |tile, _, window, app| {
             let dragged = view.update(app, |this, cx| {
@@ -323,7 +323,7 @@ impl Rosier {
         .on_drop(cx.listener(move |this, tile: &TileDrag, window, cx| {
             this.boards.dragged = None;
             cx.notify();
-            let by = window.mouse_position() - this.input.tile_pressed_at;
+            let by = window.mouse_position() - this.input.tile_pressed_at();
             if *tile.own == *own && f32::from(by.x).hypot(f32::from(by.y)) < SLIP {
                 this.tile_clicked(&own, window.modifiers(), cx);
             }
@@ -349,7 +349,7 @@ impl Rosier {
     fn tile_picture(&self, i: EntryIx, tile_w: f32, side: f32) -> AnyElement {
         let entry = &self.lib.entries()[i];
         let playing = self.tile_frame(i);
-        match playing.or(self.pictures.thumbs.get(i)) {
+        match playing.or(self.pictures.grid().get(i)) {
             Some(image) => {
                 // Cover: the shorter side fills the tile and the tile clips
                 // the rest. Sized by hand; object_fit did not constrain.
@@ -376,7 +376,7 @@ impl Rosier {
                     pic.into_any_element()
                 }
             }
-            None if self.pictures.thumbs.failed(i) => {
+            None if self.pictures.grid().failed(i) => {
                 div().text_xs().text_color(theme::text_faint()).child(t("grid.unreadable")).into_any_element()
             }
             None => div().into_any_element(),

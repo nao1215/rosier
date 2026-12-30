@@ -157,11 +157,11 @@ impl Rosier {
     /// it. Private mode shows its eye there too, for videos as well.
     fn details_bar(&self, tix: usize, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let picture = self.viewer.panes[tix].video.is_none() && self.viewer.panes[tix].current().is_some();
-        (picture || self.saver.private).then(|| {
+        (picture || self.saver.private()).then(|| {
             self.corner(self.viewer.show_info).right(px(theme::GUTTER)).child(
                 corner_bar("private-bar")
                     // Private mode: nothing watched here is kept.
-                    .when(self.saver.private, |d| {
+                    .when(self.saver.private(), |d| {
                         d.child(
                             div().id("private-mark").px_1().tooltip(crate::ui::tip(t("status.private"))).child(icon(
                                 Icon::EyeOff,

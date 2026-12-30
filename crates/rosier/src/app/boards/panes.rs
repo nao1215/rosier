@@ -38,13 +38,13 @@ impl Rosier {
         // Taken out while the panes change, which would end it otherwise.
         let before = if let Some(before) = self.boards.before.take() {
             self.empty_lent_panes(cx);
-            Before { private: before.private || self.saver.private, shown: sources.len(), ..before }
+            Before { private: before.private || self.saver.private(), shown: sources.len(), ..before }
         } else {
             self.save_session();
             let (in_player, picking) =
                 (self.screen == Screen::Split, (self.viewer.picking_for, self.viewer.pick_asked));
             let lent = self.lend_panes(cx);
-            Before { lent, in_player, picking, private: self.saver.private, shown: sources.len() }
+            Before { lent, in_player, picking, private: self.saver.private(), shown: sources.len() }
         };
         self.viewer.put_side_by_side(sources.len() == 2 || self.viewer.split_side);
         self.set_split(if sources.len() > 2 { 4 } else { sources.len() }, cx);
@@ -64,7 +64,7 @@ impl Rosier {
     }
 
     pub(in crate::app) fn show_main(&self, cx: &mut Context<Self>) {
-        if let Some(main) = self.window.main_window {
+        if let Some(main) = self.window.main() {
             cx.defer(move |app| {
                 let _ = main.update(app, |_, window, _| window.activate_window());
             });
@@ -105,7 +105,7 @@ impl Rosier {
             // The box is emptied after. What it says of that is no news then, which
             // would select nothing.
             self.browser.look_for(crate::query::Query::new("", false));
-            if let (Some(main), search) = (self.window.main_window, self.browser.search.clone()) {
+            if let (Some(main), search) = (self.window.main(), self.browser.search.clone()) {
                 cx.defer(move |app| {
                     let _ = main.update(app, |_, window, app| search.update(app, |s, cx| s.clear(window, cx)));
                 });

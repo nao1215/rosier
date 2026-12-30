@@ -178,13 +178,15 @@ impl Harness {
         let db_path = dir.0.join("data/rosier.db");
         let window = cx.add_window(|_, cx| {
             let mut r = Rosier::new(db_path, initial, None, cx);
-            r.window.register_app = false;
+            if r.window.registers_app() {
+                r.window.toggle_registering();
+            }
             r
         });
         let view = window.root(cx).unwrap();
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         vcx.update(|window, cx| {
-            let focus = view.read(cx).window.focus.clone();
+            let focus = view.read(cx).window.focus().clone();
             window.focus(&focus, cx);
         });
         Harness { view, cx: vcx, _dir: dir }
@@ -196,7 +198,7 @@ impl Harness {
             self.cx.run_until_parked();
             self.cx.update(|window, _| window.refresh());
             self.cx.run_until_parked();
-            let busy = self.read(|r| r.ingest.indexing || r.pictures.thumbs.pending > 0);
+            let busy = self.read(|r| r.ingest.is_reading() || r.pictures.grid().pending > 0);
             if !busy {
                 break;
             }
@@ -338,7 +340,7 @@ fn over_the_strip(h: &mut Harness) -> gpui::Point<gpui::Pixels> {
         h.read(|r| (r.viewer.panes[0].rect, r.viewer.panes[0].pos, r.viewer.panes[0].items.len()));
     let slots = crate::ui_filmstrip::strip_slots(w, n);
     let (centre, _, _) = crate::ui_filmstrip::strip_window(pos, n, slots, 0.0);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     point(px(x0 + w / 2.0 + ((pos + 2) as f32 - centre) * 62.0), px(top + y0 + ph - 108.0))
 }
 
@@ -356,7 +358,7 @@ impl Harness {
     /// magnifier to have all it shows.
     fn magnify(&mut self) -> (f32, f32) {
         let (x, y, w, h) = self.read(|r| r.viewer.panes[0].rect);
-        let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.window.titlebar_h));
+        let at = (x + w / 2.0, y + h / 2.0 + self.read(|r| r.window.titlebar_h()));
         self.cx.simulate_mouse_move(point(px(at.0), px(at.1)), None, Modifiers::none());
         self.cx.simulate_mouse_down(point(px(at.0), px(at.1)), gpui::MouseButton::Right, Modifiers::none());
         assert!(self.loupe_done(), "the magnifier is up");

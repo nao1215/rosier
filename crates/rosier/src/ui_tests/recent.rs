@@ -131,11 +131,11 @@ fn nothing_in_the_viewer_is_blurred(cx: &mut TestAppContext) {
                     h.settle();
                 }
                 h.update(|r, cx| {
-                    r.pictures.thumbs.blurred_drawn.set(0);
+                    r.pictures.grid().blurred_drawn.set(0);
                     cx.notify();
                 });
                 h.settle();
-                let (blurred, row) = h.read(|r| (r.pictures.thumbs.blurred_drawn.get(), r.viewer.recent.is_some()));
+                let (blurred, row) = h.read(|r| (r.pictures.grid().blurred_drawn.get(), r.viewer.recent.is_some()));
                 assert_eq!(blurred, 0, "{file} in {panes} panes, filmstrip {size}");
                 strips += usize::from(h.read(|r| r.viewer.strip.slots > 0));
                 rows += usize::from(row);

@@ -29,7 +29,7 @@ impl Rosier {
     }
 
     fn onboard_folders(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let list: AnyElement = if self.ingest.pending_sources.is_empty() {
+        let list: AnyElement = if self.ingest.picked_folders().is_empty() {
             // A drop target has to be seen: a dashed edge in the dim text
             // color, a folder in the middle, on a slightly raised ground.
             // A click on it opens the folder picker, as "Add folder" does.
@@ -63,7 +63,7 @@ impl Rosier {
                 .flex_col()
                 .rounded(px(theme::RADIUS))
                 .bg(theme::raised())
-                .children(self.ingest.pending_sources.clone().into_iter().enumerate().map(|(k, p)| {
+                .children(self.ingest.picked_folders().to_vec().into_iter().enumerate().map(|(k, p)| {
                     div()
                         .flex()
                         .flex_row()
@@ -76,8 +76,8 @@ impl Rosier {
                         .child(div().flex_grow_1().text_sm().truncate().child(rosier_media::media::shown(&p)))
                         .child(button(("onboard-remove", k)).child(t("onboard.folders.remove")).on_click(cx.listener(
                             move |this, _, _, cx| {
-                                if k < this.ingest.pending_sources.len() {
-                                    this.ingest.pending_sources.remove(k);
+                                if k < this.ingest.picked_folders().len() {
+                                    this.ingest.unpick_folder(k);
                                 }
                                 cx.notify();
                             },
@@ -93,7 +93,7 @@ impl Rosier {
             .drag_over::<gpui::ExternalPaths>(|style, _, _, _| style.bg(theme::accent_soft()))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.dropped(paths.paths(), None, cx)))
             .child(list);
-        let can_continue = !self.ingest.pending_sources.is_empty();
+        let can_continue = !self.ingest.picked_folders().is_empty();
         div()
             .flex()
             .flex_col()
@@ -103,7 +103,7 @@ impl Rosier {
             .child(div().text_color(theme::text_dim()).line_height(px(24.0)).child(t("onboard.folders.body")))
             .child(list)
             .when(crate::desktop::supported(), |d| {
-                let on = self.window.register_app;
+                let on = self.window.registers_app();
                 d.child(
                     div()
                         .id("onboard-register")
@@ -128,7 +128,7 @@ impl Rosier {
                         )
                         .child(t("onboard.folders.register"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.window.register_app = !this.window.register_app;
+                            this.window.toggle_registering();
                             cx.notify();
                         })),
                 )
@@ -154,7 +154,7 @@ impl Rosier {
                         primary_button("onboard-continue", t("onboard.folders.next"))
                             .when(!can_continue, |b| b.opacity(0.4).cursor_default())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.ingest.pending_sources.is_empty() {
+                                if !this.ingest.picked_folders().is_empty() {
                                     this.finish_folder_step(cx);
                                 }
                             })),

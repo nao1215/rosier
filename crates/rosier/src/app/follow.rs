@@ -16,7 +16,7 @@ use rosier_media::media::{Entry, Kind};
 
 /// Which panes go through what the library lists (see `Rosier::following`).
 #[derive(Default)]
-pub(super) struct Following {
+pub(crate) struct Following {
     /// What it listed then.
     scope: Option<Scope>,
     panes: Vec<usize>,
@@ -47,7 +47,7 @@ struct PaneBefore {
 
 /// Where file `i` of `old`, in the list of `p`, is in `lib` now. With
 /// `raw_with_jpeg` a RAW file takes over from its JPEG that went.
-pub(super) fn went_to(p: &Pane, lib: &Library, old: &Entries, i: EntryIx, raw_with_jpeg: bool) -> Option<EntryIx> {
+pub(crate) fn went_to(p: &Pane, lib: &Library, old: &Entries, i: EntryIx, raw_with_jpeg: bool) -> Option<EntryIx> {
     // Not among files given together, nor where it is no favorite itself.
     let of_it = |k: &EntryIx| p.source != Some(PaneSource::Favorites) || lib.is_favorite(*k);
     lib.moved(old, i).or_else(|| lib.moved_or_raw(old, i).filter(|_| raw_with_jpeg && !p.given).filter(of_it))
@@ -86,11 +86,11 @@ fn folder_now(dir: &Path, renamed: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
 
 impl Rosier {
     /// Has the library and the panes stay in the folders `renamed` under their new names.
-    pub(super) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
+    pub(crate) fn follow_folders(&mut self, renamed: &[(PathBuf, PathBuf)]) {
         if renamed.is_empty() {
             return;
         }
-        for scope in std::iter::once(&mut self.browser.scope).chain(&mut self.saver.public_scope) {
+        for scope in std::iter::once(&mut self.browser.scope).chain(self.saver.public_scope_mut()) {
             if let Scope::Folder(dir) = scope
                 && let Some(now) = folder_now(dir, renamed)
             {
@@ -111,7 +111,7 @@ impl Rosier {
 
     /// The panes that go through what the library lists now, and the places of
     /// those set aside that do.
-    pub(super) fn following(&self) -> Following {
+    pub(crate) fn following(&self) -> Following {
         if !self.viewer.panes.iter().any(|p| p.listed) && self.viewer.set_aside.is_empty() {
             return Following::default();
         }
@@ -136,7 +136,7 @@ impl Rosier {
 
     /// Has the panes that went through the library's list take in the files new
     /// to it. What each shows stays.
-    pub(super) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
+    pub(crate) fn take_in_new(&mut self, following: Following, cx: &mut Context<Self>) {
         // Its folder went, and the library lists another.
         if following.scope.as_ref() != Some(&self.browser.scope) {
             return;
@@ -229,7 +229,7 @@ impl Rosier {
         gone.extend(self.pictures.follow(&to));
         gone.extend(self.browser.follow(&to, old_top, old_scroll));
         drop_images(gone, cx);
-        let found = self.ingest.opening.iter().any(|o| o.found(&self.lib).is_some());
+        let found = self.ingest.some_ready(&self.lib);
         let showed_something = before.iter().any(|was| was.current.is_some());
         for (ix, was) in before.into_iter().enumerate() {
             self.follow_in_pane(ix, &old, was, cx);
@@ -251,21 +251,15 @@ impl Rosier {
         }
         // Once the library is read: before it, the list is the one picture
         // rosier was started on.
-        if self.ingest.loaded {
-            self.ingest.reading.failed.try_away_again();
+        if self.ingest.is_loaded() {
+            self.ingest.try_away_again();
             self.probe_durations(cx);
             self.read_taken(cx);
             self.read_prompts(cx);
             self.read_shapes(cx);
             self.read_new_folder_colors(cx);
         }
-        // Each in its own pane, and the one given last has the keys.
-        for o in self.ingest.take_ready(&self.lib) {
-            if let Some(files) = o.found(&self.lib) {
-                self.viewer.compare(o.compared);
-                self.play_files(o.pane.min(self.viewer.panes.len() - 1), files, o.several, cx);
-            }
-        }
+        self.open_ready(cx);
         cx.notify();
     }
 

@@ -16,7 +16,7 @@ const OF_A_FOLDER: usize = 300;
 
 /// Something to be put on a board.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Incoming {
+pub(crate) enum Incoming {
     /// It stays where it is, as what the library has.
     There(Source),
     /// A file or a folder from elsewhere, or a page of a book there.
@@ -79,27 +79,27 @@ fn ext_of(format: ImageFormat) -> &'static str {
 
 /// What decides where something from elsewhere goes, as it was when that came. It is looked at
 /// in the background, as a drive may be slow.
-pub(super) struct Known {
+pub(crate) struct Known {
     /// The board is private mode's, which keeps nothing.
     private: bool,
     /// The folder of the board.
-    pub(super) own: Option<PathBuf>,
+    pub(crate) own: Option<PathBuf>,
     sources: Vec<crate::db::Source>,
     excluded: Vec<PathBuf>,
     hidden: HashSet<PathBuf>,
-    of_private: super::super::private::PrivateFiles,
+    of_private: crate::ingest::PrivateFiles,
 }
 
 /// What came, sorted by what is done with it.
 #[derive(Default)]
-pub(super) struct Sorted {
-    pub(super) go: Vec<Incoming>,
+pub(crate) struct Sorted {
+    pub(crate) go: Vec<Incoming>,
     /// Some are of private mode, and stay off the board that is kept.
-    pub(super) private: bool,
+    pub(crate) private: bool,
     /// A folder had more than are put on the board at once.
-    pub(super) left_out: bool,
+    pub(crate) left_out: bool,
     /// A part of a folder could not be read.
-    pub(super) unread: bool,
+    pub(crate) unread: bool,
 }
 
 impl Known {
@@ -107,12 +107,12 @@ impl Known {
         crate::library::held_by(&self.sources, &self.excluded, path)
     }
 
-    pub(super) fn is_hidden(&self, path: &Path) -> bool {
+    pub(crate) fn is_hidden(&self, path: &Path) -> bool {
         self.hidden.contains(path) || self.excluded.iter().any(|x| path.starts_with(x))
     }
 
     /// `all` with the files in the place of each folder, and each as it is used.
-    pub(super) fn sorted(&self, all: Vec<Incoming>) -> Sorted {
+    pub(crate) fn sorted(&self, all: Vec<Incoming>) -> Sorted {
         let mut out = Sorted::default();
         for i in all {
             match i {
@@ -173,7 +173,7 @@ impl Incoming {
     /// Has it be where it stays, copied into the folder `dir` when it is from elsewhere, and
     /// reads its shape. None when it is nothing that can be shown, of which nothing is
     /// copied. `lost` says that it could not be kept.
-    pub(super) fn measured(self, dir: Option<&Path>, lost: &AtomicBool) -> Option<New> {
+    pub(crate) fn measured(self, dir: Option<&Path>, lost: &AtomicBool) -> Option<New> {
         let kept = match (self, dir) {
             (Incoming::There(source), _) | (Incoming::File(source), None) => return super::measured(source),
             (Incoming::File(source), Some(dir)) => {
@@ -213,7 +213,7 @@ impl Boards {
     }
 
     /// Whether the file at `path` is in the folder of a board.
-    pub(super) fn owns(&self, path: &Path) -> bool {
+    pub(crate) fn owns(&self, path: &Path) -> bool {
         self.home.as_ref().is_some_and(|home| path.starts_with(home))
     }
 
@@ -248,7 +248,7 @@ impl Rosier {
     }
 
     /// What decides where something from elsewhere goes, as it is now.
-    pub(super) fn known(&self) -> Known {
+    pub(crate) fn known(&self) -> Known {
         let hidden = self.lib.entries().numbered().filter(|(i, _)| self.lib.is_hidden(*i));
         Known {
             private: self.boards.private(),
@@ -256,7 +256,7 @@ impl Rosier {
             sources: self.lib.sources().to_vec(),
             excluded: self.lib.excluded().to_vec(),
             hidden: hidden.map(|(_, e)| e.path.clone()).collect(),
-            of_private: self.ingest.private_files.clone(),
+            of_private: self.ingest.private_files().clone(),
         }
     }
 }

@@ -62,12 +62,12 @@ pub(crate) struct Browser {
     /// The search box over the sidebar, and what it narrows the grid to.
     pub(crate) search: Entity<crate::search::SearchInput>,
     pub(crate) sidebar: sidebar::Sidebar,
-    pub(super) colors: folder_colors::Colors,
+    pub(crate) colors: folder_colors::Colors,
     pub(crate) tagging: tags::Tagging,
     pub(crate) keeping: saved::Keeping,
     /// The tile the player was left at, and the list it is in. Opened again from
     /// there, the panes go on as they were.
-    pub(super) left_at: Option<(i64, ListShown)>,
+    pub(crate) left_at: Option<(i64, ListShown)>,
     /// The file hidden last from the viewer, while it can be brought back.
     pub(crate) just_hidden: Option<hide::JustHidden>,
     pub(crate) pointed: tile_play::PointedTile,
@@ -77,7 +77,7 @@ pub(crate) struct Browser {
 
 impl Browser {
     /// Lists what the last session did, in the same order and size.
-    pub(super) fn restore(&mut self, s: &Session) {
+    pub(crate) fn restore(&mut self, s: &Session) {
         self.scope = s.scope.clone();
         (self.kind, self.orientation) = (s.kind, s.orientation);
         (self.sort, self.sort_dir) = (s.sort, s.sort_dir);
@@ -88,7 +88,7 @@ impl Browser {
     }
 
     /// Changes what is listed, before the list is made again.
-    pub(super) fn list(&mut self, scope: Scope) {
+    pub(crate) fn list(&mut self, scope: Scope) {
         self.scope = scope;
     }
 
@@ -100,7 +100,7 @@ impl Browser {
         self.orientation = orientation;
     }
 
-    pub(super) fn look_for(&mut self, query: Query) {
+    pub(crate) fn look_for(&mut self, query: Query) {
         self.query = query;
     }
 
@@ -118,7 +118,7 @@ impl Browser {
 
     /// Puts the frame of the selection on tile `i`. It is `chosen` by the user, or else only
     /// where Enter or an arrow begins from.
-    pub(super) fn put_frame(&mut self, i: Option<EntryIx>, chosen: bool) {
+    pub(crate) fn put_frame(&mut self, i: Option<EntryIx>, chosen: bool) {
         (self.selected, self.selected_first) = (i, !chosen);
     }
 
@@ -128,18 +128,18 @@ impl Browser {
     }
 
     /// Puts the frame on a tile nobody chose.
-    pub(super) fn start_on(&mut self, i: Option<EntryIx>) {
+    pub(crate) fn start_on(&mut self, i: Option<EntryIx>) {
         self.put_frame(i, false);
     }
 
     /// Keeps the frame on the first tile, which was `was` before others came.
-    pub(super) fn stay_on_first(&mut self, was: Option<EntryIx>) {
+    pub(crate) fn stay_on_first(&mut self, was: Option<EntryIx>) {
         self.selected = self.shown.first().copied();
         self.selected_first |= self.selected != was;
     }
 
     /// Goes on from the tiles that the files are under now, as those of a burst share one.
-    pub(super) fn follow_stacks(&mut self) {
+    pub(crate) fn follow_stacks(&mut self) {
         self.selected = self.selected.map(|i| self.stacks.tile_of(i));
         self.packing.follow(|i| Some(self.stacks.tile_of(i)));
         self.pack_again();
@@ -156,7 +156,7 @@ impl Browser {
     }
 
     /// Has the narrowed lists counted again if `marked` moves a file from one to another.
-    pub(super) fn marked(&mut self, marked: &Marked) {
+    pub(crate) fn marked(&mut self, marked: &Marked) {
         self.narrowed_stale |= match marked.mark() {
             Mark::Rating(..) | Mark::Favorite(..) | Mark::Hidden(..) | Mark::Tag(_) => true,
             // Files begun or finished do, and a loop is a scene.
@@ -172,7 +172,7 @@ impl Browser {
         };
     }
 
-    pub(super) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
+    pub(crate) fn new(search: Entity<crate::search::SearchInput>, colors: folder_colors::Colors) -> Self {
         Self {
             scope: Scope::All,
             kind: KindFilter::All,
@@ -217,7 +217,7 @@ impl Browser {
 
     /// Points everything at the same files after the library was replaced. `top` is the tile at the
     /// top of the grid, scrolled down `scrolled` px. Returns the pictures let go.
-    pub(super) fn follow(
+    pub(crate) fn follow(
         &mut self,
         to: &Replaced,
         top: Option<(EntryIx, f32)>,

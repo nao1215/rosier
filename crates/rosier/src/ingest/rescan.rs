@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use gpui::Context;
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::entries::{Entries, EntryIx};
 use crate::jobs;
 use crate::library::{Fresh, Index, Looked, Scope, SourceIssue};
@@ -126,12 +126,12 @@ impl ReadAgain {
 
 /// Keeps the reads of the library and the scans of its folders in order.
 #[derive(Default)]
-pub(crate) struct IndexReads {
+pub(super) struct IndexReads {
     /// How many reads of the library began, and which of them is the latest shown.
     pub(super) begun: u64,
     pub(super) latest: u64,
     /// Another rescan was asked for while one ran.
-    pub(crate) again: bool,
+    pub(super) again: bool,
     /// The folders added since the library's were read, which the next read begins with.
     pub(super) added: Vec<PathBuf>,
     /// A rescan wrote changes to the database but left the library as it was.
@@ -180,7 +180,7 @@ impl Rosier {
         self.ingest.index.again |= only.is_some();
         let gate = self.gate(if only.is_some() { "new folders" } else { "folders" });
         let again = ReadAgain {
-            db_path: self.saver.db_path.clone(),
+            db_path: self.saver.db_path().clone(),
             sources: sources.clone(),
             only: only.clone(),
             stale: self.ingest.index.stale,
@@ -309,7 +309,7 @@ impl Rosier {
             let grows = p.video_tail.is_some();
             p.ab_off.take_if(|_| !grows && id.is_some_and(|id| total.changed_ids.contains(&id)));
         }
-        self.saver.unsaved.forget(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
+        self.saver.forget_files(&total.replaced_ids.iter().chain(&total.changed_ids).copied().collect());
         // A folder that just went missing or unreadable says
         // so, in place of the count of files gone.
         let new_issue = self.lib.sources().iter().find_map(|s| {

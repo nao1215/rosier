@@ -5,20 +5,15 @@ use std::path::PathBuf;
 
 use gpui::{Context, PathPromptOptions};
 
-use super::{Order, Rosier, Screen};
+use crate::app::{Order, Rosier, Screen};
 use crate::jobs;
 use crate::library::Scope;
 use crate::{db, desktop, i18n};
 
 impl Rosier {
-    /// Whether the library holds the file at `path`, or the book it is a page of.
-    pub(crate) fn held(&self, path: &std::path::Path) -> bool {
-        crate::library::held_by(self.lib.sources(), self.lib.excluded(), path)
-    }
-
     /// What the log says for the file at `path`. Nothing seen in private mode is named there.
     pub(crate) fn name_in_log(&self, path: &std::path::Path) -> String {
-        if self.saver.private || self.in_private_source(path) {
+        if self.saver.private() || self.in_private_source(path) {
             "a private file".into()
         } else {
             path.display().to_string()
@@ -29,7 +24,7 @@ impl Rosier {
     /// made of it stays off the disk after the mode too, as the folder is
     /// forgotten on quit.
     pub(crate) fn in_private_source(&self, path: &std::path::Path) -> bool {
-        self.ingest.private_files.has(path, || self.held(path))
+        self.ingest.private_files.has(path, || self.lib.holds(path))
     }
 
     /// Forgets the folders a drop added in private mode (see `dropped`), as
@@ -86,7 +81,7 @@ impl Rosier {
     /// Onboarding: register the picked folders and start indexing.
     pub(crate) fn finish_folder_step(&mut self, cx: &mut Context<Self>) {
         let add = std::mem::take(&mut self.ingest.pending_sources);
-        if self.window.register_app && desktop::supported() {
+        if self.window.registers_app() && desktop::supported() {
             // Off the UI thread: Windows starts PowerShell for the shortcut.
             std::thread::spawn(|| {
                 if let Err(e) = desktop::install() {
@@ -121,7 +116,7 @@ impl Rosier {
                 }
                 this.ingest.private_files.retain_kept(|k| !k.starts_with(dir));
             }
-            this.saver.unsaved.forget(&ids);
+            this.saver.forget_files(&ids);
         };
         // Another rosier may have taken it out, and added one that has its number.
         let same = move |s: &db::Source| s.id == id && dir_asked.as_ref() == Some(&s.path);

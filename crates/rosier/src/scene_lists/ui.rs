@@ -4,9 +4,9 @@
 use gpui::{AnyElement, Context, div, img, prelude::*, px};
 
 use crate::app::Rosier;
-use crate::app::scenes::Listed;
 use crate::assets::Icon;
 use crate::i18n::{clock, t, tn};
+use crate::scene_lists::Listed;
 use crate::theme;
 use crate::ui::{icon, identified};
 
@@ -65,7 +65,7 @@ impl Rosier {
                 continue;
             }
             for i in row.iter().filter_map(|l| self.lib.find_id(l.face)) {
-                self.pictures.thumbs.saw(i);
+                self.pictures.saw(i);
             }
             rows.push(line.children(row.iter().enumerate().map(|(k, l)| self.scene_tile(r * cols + k, l, w, cx))));
         }
@@ -92,7 +92,7 @@ impl Rosier {
             Some(dir) => self.folder_title(dir),
             None => t("scenes.all").to_string(),
         };
-        let picture = self.lib.find_id(list.face).and_then(|i| self.pictures.thumbs.get(i)).map(|image| {
+        let picture = self.lib.find_id(list.face).and_then(|i| self.pictures.grid().get(i)).map(|image| {
             // Fills it, and what is over is cut off.
             let (iw, ih) = crate::render_images::size_of(image);
             let by = (pw / iw).max(ph / ih);

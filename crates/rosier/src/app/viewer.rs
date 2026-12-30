@@ -68,7 +68,7 @@ pub(crate) struct Viewer {
     /// The first page of the book opened from it, until the book shows.
     pub(crate) early_page: Option<crate::viewer::EarlyPage>,
     /// What the file opened next is compared as, from the board.
-    pub(super) comparing: Option<crate::pane::Compared>,
+    pub(crate) comparing: Option<crate::pane::Compared>,
     /// Two panes side by side instead of stacked (stacked fits wide video better).
     pub(crate) split_side: bool,
     /// The user chose how many panes there are in this run.
@@ -93,7 +93,7 @@ pub(crate) struct Viewer {
 
 impl Viewer {
     /// Has the next file played be one of those compared, or none.
-    pub(super) fn compare(&mut self, with: Option<crate::pane::Compared>) {
+    pub(crate) fn compare(&mut self, with: Option<crate::pane::Compared>) {
         self.comparing = with;
     }
 
@@ -106,12 +106,12 @@ impl Viewer {
         self.recent = Some(row);
     }
 
-    pub(super) fn forget_recent_click(&mut self) {
+    pub(crate) fn forget_recent_click(&mut self) {
         self.recent_clicked = None;
     }
 
     /// Lays the panes out as in the last session, empty until the library is read.
-    pub(super) fn restore(&mut self, s: &Session) {
+    pub(crate) fn restore(&mut self, s: &Session) {
         self.fade = s.fade;
         (self.sync_view, self.sync_settings) = (s.sync_view, s.sync_settings);
         (self.crop_margins, self.split_wide, self.split_side) = (s.crop_margins, s.split_wide, s.split_side);
@@ -122,11 +122,11 @@ impl Viewer {
 
     /// Has pane `ix` wait for a file to be picked in the library. It was `asked` for from the
     /// pane, or else is only the first empty one.
-    pub(super) fn pick_for(&mut self, ix: Option<usize>, asked: bool) {
+    pub(crate) fn pick_for(&mut self, ix: Option<usize>, asked: bool) {
         (self.picking_for, self.pick_asked) = (ix, asked);
     }
 
-    pub(super) fn stop_picking(&mut self) {
+    pub(crate) fn stop_picking(&mut self) {
         self.picking_for = None;
     }
 
@@ -135,7 +135,7 @@ impl Viewer {
         self.split_side = side;
     }
 
-    pub(super) fn new(early: Option<crate::viewer::Early>) -> Self {
+    pub(crate) fn new(early: Option<crate::viewer::Early>) -> Self {
         Self {
             panes: vec![Pane::empty()],
             focused: 0,
@@ -177,7 +177,7 @@ impl Viewer {
 
     /// Points the panes set aside at the same files after the library was replaced, and lets go of
     /// the pictures of books written over.
-    pub(super) fn follow(&mut self, to: &Replaced, raw_with_jpeg: bool) -> Vec<Arc<RenderImage>> {
+    pub(crate) fn follow(&mut self, to: &Replaced, raw_with_jpeg: bool) -> Vec<Arc<RenderImage>> {
         let Self {
             panes,
             set_aside,

@@ -9,7 +9,7 @@ use crate::library::{KindFilter, PaneSource};
 
 fn read_again(h: &mut Harness) {
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.settle();
 }
 
@@ -195,7 +195,7 @@ fn a_picture_made_meanwhile_joins_the_search(cx: &mut TestAppContext) {
     prompted(&src.join("03.png"), "saffron again");
     prompted(&src.join("04.png"), "a whale");
     read_again(&mut h);
-    assert!(h.wait_for(|r| (r.ingest.reading.prompts.is_none() && r.browser.shown.len() == 3).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.prompts_left().is_none() && r.browser.shown.len() == 3).then_some(())).is_some());
     h.settle();
     assert_eq!(names(&mut h, |r| r.viewer.panes[0].items.clone()), ["01.png", "02.png", "03.png"]);
 }
@@ -252,7 +252,7 @@ fn wide_favorites_take_no_tall_one_after_a_restart(cx: &mut TestAppContext) {
         r.read_shapes(cx);
     });
     // Once its shape is read.
-    let listed = |r: &Rosier| (r.browser.shown == [wide] && !r.ingest.reading.shapes).then_some(());
+    let listed = |r: &Rosier| (r.browser.shown == [wide] && !r.ingest.reads("picture sizes")).then_some(());
     assert!(h.wait_for(listed).is_some());
     h.settle();
     h.update(|r, cx| r.open(wide, cx));
@@ -595,8 +595,10 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
     let file = trip.join("img_3.jpg");
     let window = cx.add_window(|_, cx| {
         let mut r = Rosier::new(db_path, Vec::new(), None, cx);
-        r.window.register_app = false;
-        assert!(r.ingest.restore.is_some());
+        if r.window.registers_app() {
+            r.window.toggle_registering();
+        }
+        assert!(r.ingest.last_session().is_some());
         r.open_given(std::slice::from_ref(&file), cx);
         r
     });
@@ -604,7 +606,7 @@ fn a_file_given_as_rosier_starts_stays(cx: &mut TestAppContext) {
     let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
     assert!(h.wait_frame(0));
     h.settle();
-    assert!(h.wait_for(|r| (r.ingest.loaded && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.is_loaded() && !r.ingest.is_reading()).then_some(())).is_some());
     let on = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(on, Some(file));
 }

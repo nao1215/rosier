@@ -474,7 +474,7 @@ fn the_tiles_start_together(cx: &mut TestAppContext) {
     let mut h = books_that_move(cx, "tiles-together", 6);
     h.update(|r, _| r.browser.moving_tiles.room.books = 6);
     let mut before = 0;
-    ticks_until(&mut h, "they start", |r| !moving(r).is_empty() || r.pictures.thumbs.pending > 0);
+    ticks_until(&mut h, "they start", |r| !moving(r).is_empty() || r.pictures.grid().pending > 0);
     for _ in 0..100 {
         let now = h.read(|r| moving(r).len());
         assert!(now == 0 || now == 6, "{now} after {before}");
@@ -518,7 +518,7 @@ fn videos_start_ahead_of_a_slow_scroll(cx: &mut TestAppContext) {
         r.recompute_keeping_place();
         cx.notify();
     });
-    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.pictures.thumbs.pending == 0);
+    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.pictures.grid().pending == 0);
     let (row_h, view_h) = h.read(|r| (r.browser.cell_w, r.browser.rows_view_h()));
     let to = |h: &mut Harness, top: f32| {
         h.update(|r, cx| {
@@ -571,7 +571,7 @@ fn a_video_ahead_waits_for_room_and_plays_through_the_gap(cx: &mut TestAppContex
         ticks(h, 1);
     };
     to(&mut h, row_h * 1.5);
-    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.pictures.thumbs.pending == 0);
+    ticks_until(&mut h, "those on screen play", |r| !moving(r).is_empty() && r.pictures.grid().pending == 0);
     // Up to the first row, by a few points a tick.
     let first = h.read(|r| r.browser.rows.rows[0][0]);
     to(&mut h, row_h + 40.0);

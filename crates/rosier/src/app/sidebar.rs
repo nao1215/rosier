@@ -91,7 +91,7 @@ impl Sidebar {
     }
 
     /// Puts the cursor on the row of `scope`.
-    pub(super) fn put_cursor(&mut self, scope: Scope) {
+    pub(crate) fn put_cursor(&mut self, scope: Scope) {
         self.cursor = Some(scope);
     }
 
@@ -131,7 +131,7 @@ impl Sidebar {
     }
 
     /// Opens the folders from the library folder `source` down to `dir`, so that `dir` is listed.
-    pub(super) fn reveal(&mut self, dir: &Path, source: &Path) {
+    pub(crate) fn reveal(&mut self, dir: &Path, source: &Path) {
         if dir != source {
             self.closed.remove(source);
         }
@@ -166,7 +166,7 @@ impl Rosier {
         let all = lib.count_in_sources(self.browser.kind);
         let all = self.browser.narrowed.as_ref().map_or(all, |n| n.all);
         // Private mode has a board of its own, which is in no list.
-        let boards = if self.saver.private { 0 } else { self.boards.list.len() };
+        let boards = if self.saver.private() { 0 } else { self.boards.list.len() };
         let lists = [
             (Scope::All, "side-all", Icon::Library, "side.all", all, true),
             (Scope::Boards, "side-boards", Icon::Board, "side.boards", boards, false),
@@ -292,7 +292,7 @@ impl Rosier {
     /// Puts the cursor on the row that shows its folder. A folder sharing a
     /// row with its subfolder (opened from the status bar) or inside a
     /// closed one has no row of its own.
-    pub(super) fn settle_side_cursor(&mut self) {
+    pub(crate) fn settle_side_cursor(&mut self) {
         if self.browser.sidebar.cursor.is_some() {
             let rows = self.side_rows();
             if !rows.is_empty() {

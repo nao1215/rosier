@@ -36,7 +36,7 @@ const RTL: Layout = Layout { rtl: true, ..LTR };
 /// Has the pointer rest over the pane, away from the bars, so they show.
 fn show_bars(h: &mut Harness) {
     let (x0, y0, w, ph) = h.read(|r| r.viewer.panes[0].rect);
-    let top = h.read(|r| r.window.titlebar_h);
+    let top = h.read(|r| r.window.titlebar_h());
     h.cx.simulate_mouse_move(point(px(x0 + w / 2.0), px(top + y0 + ph / 3.0)), None, Modifiers::none());
     h.settle();
 }
@@ -63,12 +63,12 @@ fn click_page(h: &mut Harness, page: usize) {
 fn a_page_picked_in_the_filmstrip_opens_with_its_pair(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     open_book(&mut h, 12, LTR);
-    assert!(!h.read(|r| r.pictures.page_thumbs.busy()), "none made before the strip shows");
+    assert!(!h.read(|r| r.pictures.page_thumbs().busy()), "none made before the strip shows");
     show_bars(&mut h);
     let name = |k: usize| format!("{k:03}.png");
     let made = |r: &Rosier, k: usize| {
         let b = &r.viewer.panes[0].book.as_ref().unwrap().entry;
-        r.pictures.page_thumbs.get(&r.lib.entries()[*b], &name(k)).is_some()
+        r.pictures.page_thumbs().get(&r.lib.entries()[*b], &name(k)).is_some()
     };
     assert!(h.wait_for(|r| (0..8).all(|k| made(r, k)).then_some(())).is_some(), "the pages have their pictures");
     let (left, right) = (middle(&mut h, 2).unwrap(), middle(&mut h, 5).unwrap());
@@ -121,7 +121,7 @@ fn the_filmstrip_of_a_book_stops_at_its_ends(cx: &mut TestAppContext) {
     });
     h.settle();
     assert!(drawn_bounds("strip-page-39").is_some(), "the last page is in the strip");
-    let held = h.read(|r| r.pictures.page_thumbs.shown_count());
+    let held = h.read(|r| r.pictures.page_thumbs().shown_count());
     assert!(held <= 17, "{held} pages held as on screen");
 }
 
@@ -156,11 +156,11 @@ fn a_huge_7z_has_numbers_without_pictures(cx: &mut TestAppContext) {
     assert!(!rosier_media::book::starts_over(&both, "b.cbz/1.png"));
     open_archive(&mut h, "huge.cb7", Some(single), huge);
     show_bars(&mut h);
-    assert!(h.wait_for(|r| (!r.pictures.page_thumbs.busy()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.pictures.page_thumbs().busy()).then_some(())).is_some());
     let any = h.read(|r| {
         let book = r.viewer.panes[0].book.as_ref().unwrap();
         let (b, pages) = (&book.entry, book.pages());
-        pages.iter().any(|p| r.pictures.page_thumbs.get(&r.lib.entries()[*b], p).is_some())
+        pages.iter().any(|p| r.pictures.page_thumbs().get(&r.lib.entries()[*b], p).is_some())
     });
     assert!(!any, "none was unpacked for the strip");
     click_page(&mut h, 4);
@@ -416,7 +416,7 @@ fn a_page_skipped_in_the_filmstrip_is_passed_over(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_to_orig_page(0, 2, cx));
     assert_eq!(h.read(|r| r.counter(0)), "3 / 7");
     // Kept, in the database too, and taken away from the menu.
-    let db = h.read(|r| r.saver.db_path.clone());
+    let db = h.read(|r| r.saver.db_path().clone());
     let kept = h.wait_for(|_| {
         let shifts = crate::db::shifts(&crate::db::open(&db).ok()?).ok()?;
         shifts.values().any(|s| s.skipped == [2].into()).then_some(())
@@ -571,7 +571,7 @@ fn skipping_a_page_leaves_another_pane_where_it_was(cx: &mut TestAppContext) {
     let path = h.read(|r| r.lib.sources()[0].path.join("tall.cbz"));
     comic(&path, (1..=5).map(|k| png(60, 900, k * 30)));
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
     h.keys("2");
     h.update(|r, cx| {
         for ix in 0..2 {

@@ -113,7 +113,7 @@ impl Rosier {
         for (k, path) in row.items.iter().enumerate().filter(|&(k, _)| near(k)) {
             let files = self.lib.stand_for(path, 3);
             for &i in &files {
-                self.pictures.viewer_thumbs_mut().saw(i);
+                self.pictures.viewer_saw(i);
             }
             let on = marked == Some(k);
             let book = files.first().copied().filter(|&i| self.lib.path(i) == Some(path));

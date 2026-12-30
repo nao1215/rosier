@@ -4,7 +4,6 @@
 //! filmstrip along its bottom. The top bar holds the layout and how the chosen
 //! pane shows pictures.
 
-use crate::app::WheelOver;
 use gpui::{
     AnyElement, Context, HoverListenerMode, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, Window, div,
     prelude::*, px,
@@ -22,7 +21,6 @@ mod layers;
 mod top;
 mod wheel;
 
-use wheel::notches;
 pub(crate) use wheel::{pinch_factor, wheel_factor};
 
 pub(crate) use layers::Layer;
@@ -191,7 +189,7 @@ impl Rosier {
         // Panes fill the window below rosier's own title bar (if any); the
         // toolbar floats over them.
         let w = f32::from(vp.width) / cols as f32;
-        let h = (f32::from(vp.height) - self.window.titlebar_h) / rows as f32;
+        let h = (f32::from(vp.height) - self.window.titlebar_h()) / rows as f32;
         (w, h, ((w * scale) as u32, (h * scale) as u32))
     }
 
@@ -236,7 +234,7 @@ impl Rosier {
         let gone = strip.is_none();
         self.shell.pane_menu.take_if(|(ix, menu)| *menu == PaneMenu::Page && (gone || *ix != tix));
         if strip.is_none() {
-            self.pictures.page_thumbs.rest();
+            self.pictures.page_thumbs_mut().rest();
             self.viewer.let_go_of_strip();
         } else if self.tick_strip(tix) {
             window.request_animation_frame();
@@ -394,7 +392,7 @@ impl Rosier {
                 }
                 // What the fingers scrolled on the way into the pinch is not
                 // the start of a step to the next picture.
-                this.input.wheel_rest.1 = 0.0;
+                this.input.forget_scrolled();
                 this.zoom_under(ix, pinch_factor(ev.delta), ev.position, cx);
             }))
             .on_mouse_down(
@@ -612,24 +610,11 @@ const RIBBON_H: f32 = 41.6;
 const RIBBON_INSET: f32 = 16.0;
 const RIBBON_OPACITY: f32 = 0.75;
 
-impl Rosier {}
-
 /// Narrower windows get a top bar with the layout and full screen only.
 pub(crate) const NARROW_W: f32 = 720.0;
 
 fn focus_ring() -> gpui::Div {
     div().absolute().top_0().left_0().size_full().border_2().border_color(theme::accent())
-}
-
-impl crate::app::Input {
-    /// Whole wheel notches in `delta` over `over` (see `notches`). What a touchpad scrolled
-    /// over something else does not count.
-    pub(crate) fn notches(&mut self, over: WheelOver, delta: &gpui::ScrollDelta) -> i32 {
-        if self.wheel_rest.0 != over {
-            self.wheel_rest = (over, 0.0);
-        }
-        notches(&mut self.wheel_rest.1, delta)
-    }
 }
 
 #[cfg(test)]

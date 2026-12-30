@@ -6,8 +6,8 @@ use super::*;
 pub(crate) struct Play {
     pub(crate) id: u64,
     /// Tells it from an earlier one of the same picture.
-    pub(super) number: u64,
-    pub(super) source: Source,
+    pub(crate) number: u64,
+    pub(crate) source: Source,
     pub(crate) video: Option<rosier_media::video::Video>,
     pub(crate) frame: Option<Arc<RenderImage>>,
     pub(crate) paused: bool,
@@ -15,7 +15,7 @@ pub(crate) struct Play {
     /// The turn of the frame (see `Picture`).
     pub(crate) turn: u8,
     /// How wide its frames are made.
-    pub(super) width: u32,
+    pub(crate) width: u32,
 }
 
 /// How many videos play on the board at once.
@@ -165,7 +165,7 @@ impl Rosier {
         }
     }
 
-    pub(super) fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
+    pub(crate) fn end_board_plays(&mut self, ends: impl Fn(&Play) -> bool, cx: &mut Context<Self>) {
         let mut images = Vec::new();
         self.boards.plays.retain_mut(|p| {
             let ends = ends(p);

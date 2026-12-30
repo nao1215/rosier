@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
 
-use super::Rosier;
+use crate::app::Rosier;
 use crate::jobs;
 use crate::render_images::{drop_images, to_render_image};
 use rosier_media::media::Entry;

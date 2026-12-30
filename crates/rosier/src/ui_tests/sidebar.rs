@@ -221,7 +221,7 @@ fn a_missing_folder_is_marked_until_it_is_back(cx: &mut TestAppContext) {
     h.update(|r, cx| r.rescan(cx));
     let issue = h.wait_for(|r| r.lib.source_issues().get(&id).copied());
     assert_eq!(issue, Some(SourceIssue::Missing));
-    let note = h.read(|r| r.ingest.sync_note.clone()).unwrap_or_default();
+    let note = h.read(|r| r.ingest.note().cloned()).unwrap_or_default();
     assert!(note.contains("Pictures"), "{note}");
     std::fs::rename(&away, &src).unwrap();
     h.update(|r, cx| r.rescan(cx));
@@ -345,9 +345,9 @@ fn a_narrow_window_takes_dragged_width_back_from_the_sidebar(cx: &mut TestAppCon
 fn a_tag_set_outside_rosier_shows_on_the_folder(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path.clone()));
+    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path().clone()));
     // Only changes after every folder is registered are reported.
-    let ready = h.read(|r| r.ingest.watch.as_ref().map(crate::watch::Watch::ready)).expect("the sources are watched");
+    let ready = h.read(|r| r.ingest.watch_ready()).expect("the sources are watched");
     assert!(ready.recv_blocking().is_err());
     change(&db, &src, Change::Put(Color::Green))().unwrap();
     assert!(h.wait_for(|r| (r.lib.colors_of(&src) == [Color::Green]).then_some(())).is_some());
@@ -505,7 +505,7 @@ fn the_sidebar_lists_the_folders_of_its_rows(cx: &mut TestAppContext) {
 fn a_folder_new_to_the_library_shows_its_colors(cx: &mut TestAppContext) {
     use crate::folder_colors::{Change, Color, change};
     let mut h = Harness::open(cx, true);
-    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path.clone()));
+    let (src, db) = h.read(|r| (r.lib.sources()[0].path.clone(), r.saver.db_path().clone()));
     let later = src.join("later");
     picture(&later.join("p.jpg"), 32, 32, 1);
     change(&db, &later, Change::Put(Color::Purple))().unwrap();
@@ -633,7 +633,7 @@ fn colors_that_cannot_be_saved_are_said_so(cx: &mut TestAppContext) {
     h.update(|r, cx| r.change_folder_colors(src.clone(), Change::Put(Color::Blue), cx));
     let name = src.file_name().unwrap().to_string_lossy().into_owned();
     let said = crate::i18n::tf("status.colors_error", &[("name", name)]);
-    assert!(h.wait_for(|r| (r.ingest.sync_note.as_ref() == Some(&said)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.ingest.note() == Some(&said)).then_some(())).is_some());
     std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(h.read(|r| r.lib.colors_of(&src).to_vec()), [Color::Red]);
 }
@@ -647,7 +647,7 @@ fn the_keys_leave_a_folder_that_is_hidden(cx: &mut TestAppContext) {
     h.keys("tab");
     assert_eq!(h.read(|r| r.browser.sidebar.cursor.clone()), Some(Scope::Folder(trip.clone())));
     h.update(|r, cx| r.set_hidden(trip.clone(), true, cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.excluded().contains(&trip)).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.lib.excluded().contains(&trip)).then_some(())).is_some());
     h.settle();
     assert!(
         h.read(|r| r.side_rows().iter().any(|row| Some(&row.scope) == r.browser.sidebar.cursor.as_ref())),
@@ -663,14 +663,14 @@ fn removing_a_folder_leaves_one_with_its_number_alone(cx: &mut TestAppContext) {
     let (id, path) = h.read(|r| (r.lib.sources()[0].id, r.lib.sources()[0].path.clone()));
     let other = h._dir.0.join("other");
     picture(&other.join("a.png"), 20, 20, 1);
-    let conn = crate::db::open(&h.read(|r| r.saver.db_path.clone())).unwrap();
+    let conn = crate::db::open(&h.read(|r| r.saver.db_path().clone())).unwrap();
     crate::db::remove_source(&conn, id).unwrap();
     crate::db::add_source(&conn, &other).unwrap();
     let now = crate::db::sources(&conn).unwrap();
     assert!(now.len() == 1 && now[0].id == id && now[0].path != path, "{now:?}");
     h.update(|r, cx| r.remove_source(id, cx));
     h.settle();
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(crate::db::sources(&conn).unwrap().len(), 1);
 }
 

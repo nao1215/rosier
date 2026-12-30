@@ -41,7 +41,7 @@ impl Rosier {
         }
         self.boards.opening = true;
         let (me, at, above) = (cx.entity(), self.boards.place, !self.boards.unpinned);
-        let main = self.window.main_window;
+        let main = self.window.main();
         cx.defer(move |app| {
             let beside = main.and_then(|main| main.update(app, |_, window, _| window.bounds()).ok());
             let opening = ui_board::open(me.clone(), at, beside, above, app);
@@ -137,7 +137,7 @@ impl Rosier {
     /// The board's window is held at `at` of the desktop (see `ui::desk_scale`), by its bar. Close to the right
     /// edge of the main window, where the board was, it is about to go back.
     pub(crate) fn board_held_at(&mut self, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(main) = self.window.main_window else { return };
+        let Some(main) = self.window.main() else { return };
         let me = cx.entity();
         cx.defer(move |app| {
             let on_desk = |window: &gpui::Window| crate::ui::on_desk(window.bounds(), crate::ui::desk_scale(window));

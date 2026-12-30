@@ -5,7 +5,7 @@
 //! a press, a drop or a key.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, DispatchPhase, Entity, KeyDownEvent, MouseButton, ObjectFit,
@@ -103,7 +103,7 @@ impl Rosier {
     /// that was over already, and locked it.
     pub(crate) fn used(&mut self, cx: &mut Context<Self>) -> bool {
         let locked = self.lock_when_left(cx);
-        self.input.used_at = SystemTime::now();
+        self.input.used();
         locked
     }
 
@@ -111,13 +111,13 @@ impl Rosier {
     /// Returns whether it did.
     pub(crate) fn lock_when_left(&mut self, cx: &mut Context<Self>) -> bool {
         let after = Duration::from_secs(60 * u64::from(self.settings.lock_after));
-        // An error is a clock that was put back.
-        let left = self.input.used_at.elapsed();
-        if after.is_zero() || self.shell.locked.is_some() || left.is_err() {
-            self.input.used_at = SystemTime::now();
+        // None is a clock that was put back.
+        let left = self.input.unused_for();
+        if after.is_zero() || self.shell.locked.is_some() || left.is_none() {
+            self.input.used();
             return false;
         }
-        if left.is_ok_and(|left| left < after) {
+        if left.is_some_and(|left| left < after) {
             return false;
         }
         self.lock(cx);
@@ -133,7 +133,7 @@ impl Rosier {
         if self.shell.locked.is_some() || bare {
             return;
         }
-        self.shell.read_password_again(&self.saver.db_path);
+        self.shell.read_password_again(self.saver.db_path());
         self.note_video_places();
         // Paused, not only held: nothing starts by itself, with its sound,
         // when the window is unlocked.
@@ -186,12 +186,12 @@ impl Rosier {
 
     fn lock_picture(&self) -> Option<Arc<RenderImage>> {
         let s = &self.settings;
-        lock::screen(&self.saver.db_path, s.own_background, s.background).and_then(to_render_image)
+        lock::screen(self.saver.db_path(), s.own_background, s.background).and_then(to_render_image)
     }
 
     /// Takes the user's picture away once the file it was made from is deleted.
     pub(crate) fn check_lock_picture(&mut self, cx: &mut Context<Self>) {
-        let (pick, db_path) = (self.shell.lock_pick, self.saver.db_path.clone());
+        let (pick, db_path) = (self.shell.lock_pick, self.saver.db_path().clone());
         jobs::run(cx, async move { lock::origin_gone(&db_path) }, move |this, gone, cx| {
             // Unless another was picked meanwhile.
             if gone && this.shell.lock_pick == pick {
@@ -202,7 +202,7 @@ impl Rosier {
 
     /// Takes the user's picture away. One of rosier's is there again.
     pub(crate) fn remove_lock_picture(&mut self, cx: &mut Context<Self>) {
-        lock::forget_picture(&self.saver.db_path);
+        lock::forget_picture(self.saver.db_path());
         let shown = std::mem::take(&mut self.settings.own_background);
         self.forget_own_preview(cx);
         if shown && self.shell.locked.is_some() {
@@ -329,7 +329,7 @@ impl Rosier {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Option<bool>, &mut Context<Self>) + 'static,
     ) {
-        let db_path = self.saver.db_path.clone();
+        let db_path = self.saver.db_path().clone();
         let now = now_secs() as u64;
         jobs::run(cx, async move { lock::answer(&db_path, &given, now) }, |this: &mut Self, (password, right), cx| {
             this.shell.keep_password(password);
@@ -352,7 +352,7 @@ impl Rosier {
 
     /// Keeps `password` from now on, or none.
     pub(crate) fn set_password(&mut self, password: Option<Password>) -> anyhow::Result<()> {
-        lock::write(&self.saver.db_path, password.as_ref())?;
+        lock::write(self.saver.db_path(), password.as_ref())?;
         self.shell.keep_password(password);
         Ok(())
     }
@@ -412,7 +412,7 @@ impl Rosier {
         });
         div()
             .id("rosier")
-            .track_focus(&self.window.focus)
+            .track_focus(self.window.focus())
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, _| this.input.key_goes_down(ev)))
             .on_key_down(cx.listener(Self::on_key))
             .on_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| this.input.key_went_up()))

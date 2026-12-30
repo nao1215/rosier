@@ -34,7 +34,7 @@ fn names(h: &mut Harness) -> Vec<String> {
 
 /// Waits until `want` is listed, as shapes come in.
 fn lists(h: &mut Harness, want: &[&str]) {
-    h.wait_for(|r| (r.browser.shown.len() == want.len() && r.ingest.reading.sizes.is_none()).then_some(()));
+    h.wait_for(|r| (r.browser.shown.len() == want.len() && r.ingest.sizes_left().is_none()).then_some(()));
     assert_eq!(names(h), want);
 }
 
@@ -193,7 +193,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.lib.entries()[book].id;
         let place = crate::db::Watch { duration: Some(9.0), position: 3.0, at: 5, finished: false };
         r.lib.watch_mut().insert(id, place);
-        r.saver.unsaved.watch.insert(id, place);
+        r.saver.places_mut().insert(id, place);
         r.save_watch();
         cx.notify();
     });
@@ -206,7 +206,7 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         let id = r.lib.entries()[r.browser.shown[2]].id;
         let read = crate::db::Watch { duration: Some(9.0), position: 0.0, at: 6, finished: true };
         r.lib.watch_mut().insert(id, read);
-        r.saver.unsaved.watch.insert(id, read);
+        r.saver.places_mut().insert(id, read);
         r.save_watch();
         cx.notify();
     });

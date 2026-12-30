@@ -18,7 +18,7 @@ pub(crate) struct Picks {
 
 impl Picks {
     /// Has a range picked with Shift begin at `file`.
-    pub(super) fn begin_range(&mut self, file: &Path) {
+    pub(crate) fn begin_range(&mut self, file: &Path) {
         self.from = Some(file.to_path_buf());
     }
 }

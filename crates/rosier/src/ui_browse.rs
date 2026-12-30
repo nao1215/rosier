@@ -40,9 +40,8 @@ impl Rosier {
             .bg(theme::stage())
             .children(
                 self.window
-                    .backdrop
-                    .image
-                    .clone()
+                    .backdrop_image()
+                    .cloned()
                     .map(|a| img(a).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill)),
             )
             .child(div().absolute().top_0().left_0().size_full().bg(theme::backdrop_scrim()))
@@ -57,7 +56,7 @@ impl Rosier {
         self.lay_out_grid(window, cx);
         self.load_after_drawing(window, cx);
         // Rows drawn this frame say which tiles are on screen.
-        self.pictures.thumbs.begin_frame();
+        self.pictures.begin_grid_frame();
 
         let grid = match self.browser.scope {
             Scope::Boards => self.render_board_list(cx),
@@ -78,7 +77,7 @@ impl Rosier {
             .children(self.pick_banner(cx))
             // Without a title bar of rosier's (a Linux desktop draws it, or
             // full screen) the search box sits at the panel's top right.
-            .when(self.window.titlebar_h == 0.0, |d| {
+            .when(self.window.titlebar_h() == 0.0, |d| {
                 d.child(
                     div()
                         .flex_none()
@@ -242,9 +241,9 @@ impl Rosier {
         }
         // Without a title bar of rosier's the search box takes a row above
         // the tiles.
-        let search_row = if self.window.titlebar_h == 0.0 { SEARCH_ROW_H } else { 0.0 };
+        let search_row = if self.window.titlebar_h() == 0.0 { SEARCH_ROW_H } else { 0.0 };
         self.browser.grid_h =
-            f32::from(vp.height) - self.window.titlebar_h - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
+            f32::from(vp.height) - self.window.titlebar_h() - 2.0 * theme::GUTTER - theme::STATUS_H - 16.0 - search_row;
         // Thumbnails at least as sharp as the tiles they fill.
         let side = crate::thumb::side_for(self.browser.cell_w * window.scale_factor());
         // Justified tiles want the whole picture, not its middle square.
@@ -260,7 +259,7 @@ impl Rosier {
         let scale = window.scale_factor();
         let backdrop_size = rosier_media::glass::target_size(
             // Sized to the library under the title bar; stretched over both.
-            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.window.titlebar_h).max(1.0) * scale),
+            (f32::from(vp.width) * scale, (f32::from(vp.height) - self.window.titlebar_h()).max(1.0) * scale),
             (4096, 4096),
         );
         cx.defer_in(window, move |this, _, cx| {
@@ -272,7 +271,7 @@ impl Rosier {
             }
             // A tile scrolled out of sight gets no pointer-leave: a video
             // playing or a book flipping there stops here.
-            let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.pictures.thumbs.visible.contains(&i));
+            let off = |i: Option<EntryIx>| i.is_some_and(|i| !this.pictures.grid().visible.contains(&i));
             if off(this.browser.pointed.tile) || off(this.browser.pointed.play.as_ref().map(|tp| tp.entry)) {
                 this.hover_tile(None, (0, 0), cx);
             }
@@ -287,7 +286,7 @@ impl Rosier {
     /// The tiles, with their scrollbar and the month scrolled to.
     fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
-        if self.ingest.loaded && self.browser.shown.is_empty() && !self.ingest.indexing {
+        if self.ingest.is_loaded() && self.browser.shown.is_empty() && !self.ingest.is_reading() {
             div()
                 .flex_grow_1()
                 .flex()
@@ -492,7 +491,7 @@ impl Rosier {
         let moving = self.browser.grid_motion.at(top);
         // Tiles on screen still waiting come first: made alongside them,
         // the rows ahead slowed a folder's first screen by a tenth.
-        if n == 0 || moving.is_none() && !self.pictures.thumbs.wanted.is_empty() {
+        if n == 0 || moving.is_none() && !self.pictures.grid().wanted.is_empty() {
             return;
         }
         let page = self.browser.page_rows();
@@ -511,7 +510,7 @@ impl Rosier {
         let above = first.saturating_sub(up)..first;
         for row in screen.chain(below).chain(above.rev()) {
             for &i in &self.browser.rows.rows[row] {
-                if !self.pictures.thumbs.want_ahead(i) {
+                if !self.pictures.want_ahead(i) {
                     return;
                 }
             }
@@ -524,7 +523,7 @@ impl Rosier {
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let Some(items) = self.browser.rows.rows.get(ix).cloned() else { return div().into_any_element() };
         for &i in &items {
-            self.pictures.thumbs.saw(i);
+            self.pictures.saw(i);
         }
         let tiles: Vec<AnyElement> = items.iter().map(|&i| self.tile(i, cx)).collect();
         div().flex().flex_row().px(px(theme::GRID_PAD)).pb(px(theme::TILE_GAP)).children(tiles).into_any_element()

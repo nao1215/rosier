@@ -18,8 +18,8 @@ fn clear((w, h): (f32, f32)) -> (f32, f32) {
 impl Rosier {
     /// Whether the file at `path` may go on a board, which has pictures of the library
     /// alone. One that is only looked at would be forgotten by all but the board.
-    pub(super) fn may_go_on_board(&self, path: &Path) -> bool {
-        self.boards.private() || self.boards.owns(path) || self.held(path)
+    pub(crate) fn may_go_on_board(&self, path: &Path) -> bool {
+        self.boards.private() || self.boards.owns(path) || self.lib.holds(path)
     }
 
     /// Puts `sources` on the board, where it is seen, as one step to undo.
@@ -34,7 +34,7 @@ impl Rosier {
         }
     }
 
-    pub(super) fn put_there(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
+    pub(crate) fn put_there(&mut self, all: Vec<Incoming>, at: Option<(f32, f32)>, cx: &mut Context<Self>) {
         self.have_board();
         if let Some(why) = self.boards.unread {
             return self.board_note(why, cx);
@@ -110,7 +110,7 @@ impl Rosier {
 
     /// Puts on the boards what was read for them so far, as rosier ends. One slow file does
     /// not take the others with it.
-    pub(super) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn keep_what_came(&mut self, cx: &mut Context<Self>) {
         // More of them may come until all of rosier is gone, and this is asked again then.
         for coming in self.boards.coming.clone() {
             self.came_to_board(&coming, cx);
@@ -227,7 +227,7 @@ impl Rosier {
         if !self.boards.unpinned && crate::pip::can_be_above(cx) {
             return true;
         }
-        let (Some(board), Some(main)) = (self.boards.window, self.window.main_window) else { return false };
+        let (Some(board), Some(main)) = (self.boards.window, self.window.main()) else { return false };
         let stack = cx.window_stack().unwrap_or_default();
         let place = |id| stack.iter().position(|w| w.window_id() == id);
         place(board.window_id()).zip(place(main.window_id())).is_some_and(|(board, main)| board < main)

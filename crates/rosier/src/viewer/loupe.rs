@@ -227,7 +227,7 @@ impl Rosier {
 
     /// As `loupe_up`, in the pane under `at` (window coordinates).
     pub(crate) fn loupe_at(&mut self, at: gpui::Point<gpui::Pixels>, held_by: HeldBy, cx: &mut Context<Self>) {
-        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.window.titlebar_h);
+        let (x, y) = (f32::from(at.x), f32::from(at.y) - self.window.titlebar_h());
         let inside = |r: Rect| (r.0..r.0 + r.2).contains(&x) && (r.1..r.1 + r.3).contains(&y);
         if let Some(ix) = self.viewer.panes.iter().position(|p| inside(p.rect)) {
             let (px, py, ..) = self.viewer.panes[ix].rect;
@@ -253,7 +253,7 @@ impl Rosier {
     /// Moves the magnifier with the pointer to `at`, in window coordinates. It
     /// goes away when it was held by the button and `button` says that is up.
     pub(crate) fn loupe_moved(&mut self, at: gpui::Point<gpui::Pixels>, button: bool, cx: &mut Context<Self>) {
-        let top = self.window.titlebar_h;
+        let top = self.window.titlebar_h();
         let Some(loupe) = self.viewer.loupe.as_mut() else { return };
         // The button was let go where the window did not hear of it.
         if loupe.held_by == HeldBy::Button && !button {

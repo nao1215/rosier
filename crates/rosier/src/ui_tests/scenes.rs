@@ -21,7 +21,7 @@ fn with_scenes(cx: &mut TestAppContext) -> Option<(Harness, Vec<PathBuf>)> {
     }
     h.update(|r, cx| r.rescan(cx));
     let known = |r: &Rosier| videos.iter().map(|v| r.lib.find(v)).collect::<Option<Vec<_>>>();
-    let at = h.wait_for(|r| known(r).filter(|_| !r.ingest.indexing)).unwrap();
+    let at = h.wait_for(|r| known(r).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.lib.set_loop(at[0], Some((0.2, 1.7)));
         let _ = r.lib.set_loop(at[1], Some((0.5, 2.0)));
@@ -56,7 +56,7 @@ fn scenes_are_listed_once_the_settings_say_so(cx: &mut TestAppContext) {
     let Some((mut h, videos)) = with_scenes(cx) else { return };
     let row = |r: &Rosier| r.side_lists().into_iter().find(|l| l.0 == Scope::Scenes).map(|l| l.4);
     assert_eq!(h.read(row), Some(2));
-    let folders = |r: &Rosier| r.scenes.lists.iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
+    let folders = |r: &Rosier| r.scenes.lists().iter().map(|l| l.folder.clone()).collect::<Vec<_>>();
     let dirs: Vec<_> = videos.iter().map(|v| v.parent().map(Path::to_path_buf)).collect();
     assert_eq!(h.read(folders), [None, dirs[0].clone(), dirs[1].clone()]);
     // Turned off in private mode, the list noted before is not where the next start opens.
@@ -181,7 +181,7 @@ fn a_video_that_went_leaves_no_scene(cx: &mut TestAppContext) {
     h.wait_for(|r| playing(r).map(|_| ())).unwrap();
     std::fs::remove_file(&videos[0]).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    h.wait_for(|r| (r.lib.find(&videos[0]).is_none() && !r.ingest.indexing).then_some(())).unwrap();
+    h.wait_for(|r| (r.lib.find(&videos[0]).is_none() && !r.ingest.is_reading()).then_some(())).unwrap();
     let left = h.wait_for(|r| playing(r).filter(|now| now.1 == "a_two.mkv"));
     assert!(left.is_some(), "{:?}", h.read(playing));
     h.keys("pagedown");
@@ -305,9 +305,9 @@ fn private_mode_has_no_scenes(cx: &mut TestAppContext) {
         r.set_scope(Scope::Scenes, cx);
         r.toggle_private(cx);
     });
-    assert_eq!(h.read(|r| r.scenes.lists.len()), 0);
+    assert_eq!(h.read(|r| r.scenes.lists().len()), 0);
     h.update(|r, cx| r.toggle_private(cx));
-    assert_eq!(h.read(|r| r.scenes.lists.len()), 3);
+    assert_eq!(h.read(|r| r.scenes.lists().len()), 3);
 }
 
 /// Ctrl+Z after Delete goes on with the scenes where they were.
@@ -456,11 +456,11 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     std::fs::create_dir_all(first.parent().unwrap()).unwrap();
     std::fs::copy(&videos[0], &first).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let i = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         let _ = r.lib.set_loop(i, Some((1.0, 2.0)));
         r.count_narrowed();
-        r.scenes.at = Some(3);
+        r.scenes.put_at(Some(3));
         r.open_scenes(0, cx);
         r.viewer.panes[0].play_pause();
     });
@@ -468,7 +468,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
     h.keys("pagedown");
     h.wait_for(|r| playing(r).filter(|now| now.0 == 1)).unwrap();
     h.update(|r, cx| {
-        r.scenes.at = Some(3);
+        r.scenes.put_at(Some(3));
         r.viewer.controls.slider = Some(crate::app::Slider::Seek(0));
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
         r.viewer.seek_pane(0, 3.25 / 4.0);
@@ -478,7 +478,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         assert_eq!(reel(r), Some((0, 2)));
         assert!((r.viewer.panes[0].bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].bar_time().0);
     });
-    let on = |r: &Rosier| r.scenes.at.and_then(|k| r.scenes.lists[k].folder.clone());
+    let on = |r: &Rosier| r.scenes.at().and_then(|k| r.scenes.lists()[k].folder.clone());
     h.update(|r, _| r.count_narrowed());
     assert_eq!(h.read(on).as_deref(), videos[1].parent());
 }
@@ -490,7 +490,7 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     h.update(|r, cx| r.set_scope(Scope::Scenes, cx));
     h.update(|r, cx| {
         r.open_settings(cx);
-        r.show_settings_page(crate::ui_settings::Page::Library, cx);
+        r.show_settings_page(crate::shell::settings::Page::Library, cx);
     });
     h.click("settings-reset");
     assert!(h.read(|r| r.settings.scenes == crate::prefs::ScenesOf::None

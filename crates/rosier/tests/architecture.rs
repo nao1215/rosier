@@ -20,22 +20,29 @@ use std::sync::LazyLock;
 use archunit::{assert_passes, files_in, layers_in, pattern};
 
 /// The files that draw with gpui or answer its events.
-const SCREEN: [&str; 15] = [
+const SCREEN: [&str; 22] = [
     "src/app.rs",
     "src/assets.rs",
     "src/color_scheme.rs",
+    "src/ingest.rs",
+    "src/input.rs",
     "src/jobs.rs",
     "src/keys.rs",
     "src/optrace.rs",
     "src/pane.rs",
+    "src/pictures.rs",
     "src/pip.rs",
     "src/pointer.rs",
     "src/render_images.rs",
+    "src/saver.rs",
+    "src/scene_lists.rs",
     "src/search.rs",
+    "src/shell.rs",
     "src/theme.rs",
     "src/ui.rs",
     "src/ui_*.rs",
     "src/viewer.rs",
+    "src/window.rs",
 ];
 
 /// The files that start rosier, which are the window, the command line and the
@@ -181,7 +188,7 @@ fn the_viewer_does_not_depend_on_how_it_is_drawn() {
 /// thread.
 #[test]
 fn what_draws_does_not_use_the_database() {
-    for from in ["src/ui.rs", "src/ui_*.rs"] {
+    for from in ["src/ui.rs", "src/ui_*.rs", "src/shell.rs"] {
         stays_off(from, &["src/db.rs"]);
         let rule = files_in(&*SHIPPED).in_path(from).should_not().depend_on_external_modules().matching("rusqlite*");
         assert_passes!(rule);
@@ -201,6 +208,12 @@ fn the_grid_lays_out_files_without_the_database() {
 /// The owners of the window's state. Every new field goes into one of them.
 const OWNERS: [&str; 8] = ["browser", "viewer", "pictures", "shell", "input", "window", "ingest", "saver"];
 
+/// The file with the state of `owner`.
+fn file_of(owner: &str) -> String {
+    let folder = if ["browser", "viewer"].contains(&owner) { "app/" } else { "" };
+    format!("{folder}{owner}.rs")
+}
+
 /// `Rosier` holds the owners and what all of them read, and no state of its own.
 #[test]
 fn the_main_object_holds_only_the_owners() {
@@ -216,9 +229,9 @@ fn the_main_object_holds_only_the_owners() {
 #[test]
 fn the_owners_do_not_know_each_other() {
     for owner in OWNERS {
-        let text = source(&format!("app/{owner}.rs"));
+        let text = source(&file_of(owner));
         let known =
-            |other: &&str| text.contains(&format!("super::{other}::")) || text.contains(&format!("app::{other}::"));
+            |other: &&str| ["super", "app", "crate"].iter().any(|of| text.contains(&format!("{of}::{other}::")));
         assert_eq!(OWNERS.iter().find(|o| **o != owner && known(o)), None, "in {owner}");
         assert!(!text.contains("Rosier"), "{owner} knows the main object");
     }
@@ -228,7 +241,7 @@ fn the_owners_do_not_know_each_other() {
 /// so that a new one does not compile until it is settled what becomes of it.
 const NAME_EVERY_FIELD: [(&str, &str); 6] = [
     ("app/browser.rs", "follow"),
-    ("app/pictures.rs", "follow"),
+    ("pictures.rs", "follow"),
     ("app/viewer.rs", "follow"),
     ("pane/follow.rs", "follow"),
     ("pane/follow.rs", "forget_item"),
@@ -253,7 +266,7 @@ fn what_follows_a_change_names_every_field() {
 #[test]
 fn owners_with_numbers_of_files_follow_them() {
     for owner in OWNERS {
-        let text = source(&format!("app/{owner}.rs"));
+        let text = source(&file_of(owner));
         assert!(!text.contains("EntryIx") || text.contains("fn follow("), "{owner} does not follow its files");
     }
 }

@@ -18,7 +18,7 @@ pub(crate) struct Saving {
 }
 
 impl Saving {
-    pub(super) fn gave(&self) {
+    pub(crate) fn gave(&self) {
         self.waiting.fetch_add(1, Ordering::AcqRel);
     }
 
@@ -32,30 +32,30 @@ impl Saving {
     }
 
     /// Whether the last one was given up. What is given next has to have all of it.
-    pub(super) fn failed(&self) -> bool {
+    pub(crate) fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
     }
 
     /// Whether some are still to be saved.
-    pub(super) fn owes(&self) -> bool {
+    pub(crate) fn owes(&self) -> bool {
         self.waiting.load(Ordering::Acquire) > 0 || self.failed.load(Ordering::Acquire)
     }
 }
 
 /// Saves marks in the order given. One that finds the database out of reach
 /// waits, with all after it, to be tried again.
-pub(super) struct Writer {
+pub(crate) struct Writer {
     db_path: PathBuf,
     conn: Option<rusqlite::Connection>,
     waiting: VecDeque<Order>,
 }
 
 impl Writer {
-    pub(super) fn new(db_path: PathBuf) -> Self {
+    pub(crate) fn new(db_path: PathBuf) -> Self {
         Self { db_path, conn: None, waiting: VecDeque::new() }
     }
 
-    pub(super) fn give(&mut self, given: Order) {
+    pub(crate) fn give(&mut self, given: Order) {
         // A board is given whole, so that the last of several that wait is all of
         // them. A drive that is away for hours does not have one for every change.
         let place = |o: &Order| match o {
@@ -73,13 +73,13 @@ impl Writer {
     }
 
     /// Whether some are still to be tried again.
-    pub(super) fn owes(&self) -> bool {
+    pub(crate) fn owes(&self) -> bool {
         !self.waiting.is_empty()
     }
 
     /// Saves all given, and returns what went wrong. It stops at the first that
     /// may yet be saved.
-    pub(super) fn save(&mut self) -> Vec<String> {
+    pub(crate) fn save(&mut self) -> Vec<String> {
         let mut wrong = Vec::new();
         while let Some(order) = self.waiting.pop_front() {
             let done = self.save_one(&order);
@@ -123,7 +123,7 @@ impl Writer {
             Order::BoardName(id, name) => db::boards::rename(c, *id, name),
             Order::BoardGone(id) => db::boards::delete(c, *id),
             Order::BoardBack(id, name, board, _) => {
-                db::boards::bring_back(c, *id, name, super::now_secs() * 1000, board)
+                db::boards::bring_back(c, *id, name, crate::app::now_secs() * 1000, board)
             }
             Order::Saved(tell) => {
                 let _ = tell.try_send(());
@@ -261,7 +261,7 @@ mod tests {
         let other = rosier_media::media::Version { size: 99, mtime: 1, mtime_ns: 0 };
         for (version, saved) in [(other, [0; 3]), (e.version(), [1; 3])] {
             marks().into_iter().for_each(|m| {
-                writer.give(Order::Mark(Box::new(Marked::of_no_library(m, Some((e.path.clone(), version))))))
+                writer.give(Order::Mark(Box::new(Marked::of_no_library(m, Some((e.path.clone(), version))))));
             });
             assert_eq!(writer.save(), Vec::<String>::new());
             assert_eq!(kept(&c), saved);

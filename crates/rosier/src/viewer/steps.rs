@@ -207,7 +207,7 @@ impl Rosier {
         p.begin_step();
         if self.strip_at(ix).is_some() {
             if end {
-                self.strip_to_end(ix, self.saver.private, cx);
+                self.strip_to_end(ix, self.saver.private(), cx);
             } else {
                 self.scroll_strip(ix, f32::MIN, cx);
             }

@@ -103,7 +103,7 @@ impl Rosier {
             return;
         }
         let path = entry.path.clone();
-        let keep = !self.saver.private && !p.opened_private && !self.in_private_source(&path);
+        let keep = !self.saver.private() && !p.opened_private && !self.in_private_source(&path);
         self.run_for_pane(
             ix,
             cx,
@@ -170,7 +170,7 @@ impl Rosier {
         let view = self.viewer.synced_view(ix);
         let pane = &mut self.viewer.panes[ix];
         scenes::meet_scene(pane, &self.lib);
-        pane.come_to(pane.current().and_then(|i| self.lib.path(i)), self.saver.private);
+        pane.come_to(pane.current().and_then(|i| self.lib.path(i)), self.saver.private());
         let video_next = pane.current().and_then(|i| self.lib.entries().get(i)).is_some_and(|e| e.kind == Kind::Video);
         self.viewer.let_go_of_seek_bar(ix);
         let pane = &mut self.viewer.panes[ix];
@@ -582,9 +582,7 @@ impl Rosier {
         if self.browser.orientation != crate::library::Orientation::All {
             self.reshow();
         }
-        for cache in [&mut self.pictures.thumbs, &mut self.pictures.strip_thumbs] {
-            drop_images(cache.remap(|k| (k != i).then_some(k)), cx);
-        }
+        drop_images(self.pictures.make_again(i), cx);
         // What every pane decoded ahead (another may hold it), and every
         // pane showing it.
         for j in 0..self.viewer.panes.len() {

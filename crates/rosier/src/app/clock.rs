@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::marks::{note_place, plays_listed};
+use super::marks::plays_listed;
 use super::recent::RecentRow;
 use super::{FULL_KEPT, Rosier, Screen, controls_idle, now_secs, tags};
 use crate::jobs;
@@ -20,7 +20,7 @@ pub(crate) fn video_moved(was: (f64, f64), now: (f64, f64), was_volume: f64, vol
 impl Rosier {
     /// Calls `tick` five times a second, to advance image slideshows and
     /// refresh video position and volume for the controls.
-    pub(super) fn spawn_clock(cx: &mut Context<Self>) {
+    pub(crate) fn spawn_clock(cx: &mut Context<Self>) {
         const EVERY: Duration = Duration::from_millis(200);
         jobs::repeat(cx, EVERY, |this: &mut Self, cx| {
             this.tick(cx);
@@ -48,9 +48,9 @@ impl Rosier {
     /// This looks at each source off this thread, so a network drive
     /// that does not answer does not hold up the window.
     fn look_for_missed_source(&self, cx: &mut Context<Self>) {
-        if let Some(check) = self.ingest.watch.as_ref().and_then(crate::watch::Watch::missed_one_is_back) {
+        if let Some(check) = self.ingest.missed_source() {
             jobs::run(cx, async move { check() }, move |this, back, cx| {
-                if back && this.ingest.watch.is_some() {
+                if back && this.ingest.watches() {
                     this.watch_again(cx);
                     this.rescan(cx);
                 }
@@ -78,7 +78,7 @@ impl Rosier {
                 let last = p.time.0;
                 // Not one that waits for its file.
                 runs |= !p.paused && pos != last;
-                if !self.saver.private
+                if !self.saver.private()
                     && !p.opened_private
                     && plays_listed
                     // The scenes are what is watched most as it is.
@@ -88,7 +88,7 @@ impl Rosier {
                     && let Some(i) = p.current()
                     && let Some(id) = self.lib.add_watched(i, last, dur, pos - last)
                 {
-                    self.saver.unsaved.heat.insert(id);
+                    self.saver.note_watched(id);
                 }
                 // Redrawn only when something shown changed: a paused video
                 // redrew the whole window five times a second.
@@ -96,11 +96,10 @@ impl Rosier {
                     changed = true;
                 }
                 changed |= p.is_at((pos, dur, vol));
-                if self.saver.private {
+                if self.saver.private() {
                     p.video_finished(pos, dur);
                 } else {
-                    let noted = note_place(&mut self.lib, &mut self.saver.unsaved.dropped, p, (pos, dur), now);
-                    self.saver.unsaved.note(noted);
+                    self.saver.note_video(&mut self.lib, p, (pos, dur), now);
                 }
             }
         }
@@ -108,13 +107,13 @@ impl Rosier {
     }
 
     pub(crate) fn tick(&mut self, cx: &mut Context<Self>) {
-        self.window.ticks = self.window.ticks.wrapping_add(1);
+        self.window.tick();
         self.lock_when_left(cx);
         self.viewer.early.take_if(|e| e.left());
         self.let_boards_go();
         // A page turned or scrolled under the magnifier.
         self.update_loupe(cx);
-        if self.window.ticks.is_multiple_of(5) {
+        if self.window.ticks().is_multiple_of(5) {
             self.save_session();
             // A book left open keeps its drive from being ejected.
             let shown = self.books_on_screen();
@@ -122,7 +121,7 @@ impl Rosier {
                 .spawn(async move { rosier_media::book::close_unused(Instant::now(), &shown) })
                 .detach();
         }
-        if self.window.ticks.is_multiple_of(150) {
+        if self.window.ticks().is_multiple_of(150) {
             self.look_for_missed_source(cx);
         }
         self.browser.note_scroll();
@@ -166,7 +165,7 @@ impl Rosier {
             self.used(cx);
         }
         changed |= self.note_book_pages(now);
-        if self.window.ticks.is_multiple_of(25) {
+        if self.window.ticks().is_multiple_of(25) {
             changed |= self.save_watch();
         }
         // What is looked at through the magnifier stays, and has its whole

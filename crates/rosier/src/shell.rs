@@ -4,8 +4,13 @@ use std::path::{Path, PathBuf};
 
 use gpui::{Pixels, Point};
 
-use super::{PaneMenu, folder_colors};
+use crate::app::{PaneMenu, folder_colors};
 use crate::lock::{self, Password};
+
+pub(crate) mod help;
+pub(crate) mod lock_screen;
+mod remove;
+pub(crate) mod settings;
 
 pub(crate) struct Shell {
     /// Whether the shortcut sheet (?) is open.
@@ -13,7 +18,7 @@ pub(crate) struct Shell {
     /// Where the shortcut sheet is scrolled to (the keys scroll it too).
     pub(crate) help_scroll: gpui::ScrollHandle,
     /// The settings window, while it is open.
-    pub(crate) settings_window: Option<crate::ui_settings::SettingsWindow>,
+    pub(crate) settings_window: Option<crate::shell::settings::SettingsWindow>,
     /// The source folder the remove dialog asks about.
     pub(crate) confirm_remove: Option<i64>,
     /// The menu of the filter buttons that is open.
@@ -33,11 +38,11 @@ pub(crate) struct Shell {
     ///
     /// A press on the menu's own button closes it that way first, and its click
     /// must not open it again.
-    pub(super) menu_closed_at: Option<(Point<Pixels>, &'static str)>,
+    pub(crate) menu_closed_at: Option<(Point<Pixels>, &'static str)>,
     /// The scrollbar being dragged, and where on its thumb it was grabbed.
     pub(crate) scroll_drag: Option<(crate::ui_scrollbar::Bar, f32)>,
     /// The lock screen, while it is over everything.
-    pub(crate) locked: Option<crate::ui_lock::Locked>,
+    pub(crate) locked: Option<crate::shell::lock_screen::Locked>,
     /// Counts the pictures picked for the lock screen, so that only the last is kept.
     pub(crate) lock_pick: u32,
     /// What the lock screen asks for, if there is one.
@@ -108,12 +113,12 @@ impl Shell {
         self.pane_menu = None;
     }
 
-    pub(super) fn close_menus(&mut self) {
+    pub(crate) fn close_menus(&mut self) {
         (self.folder_menu, self.filter_menu, self.recent_menu, self.pane_menu) = (None, None, None, None);
         (self.layout_open, self.top_more) = (false, false);
     }
 
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             show_help: false,
             help_scroll: gpui::ScrollHandle::new(),

@@ -28,7 +28,7 @@ fn drag(h: &mut Harness, from: Point<Pixels>, to: &[Point<Pixels>]) {
 
 /// Moves the pointer over pane `ix`, which brings up its bars.
 pub(super) fn over_pane(h: &mut Harness, ix: usize) {
-    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h));
+    let ((x, y, w, ph), top) = h.read(|r| (r.viewer.panes[ix].rect, r.window.titlebar_h()));
     for dx in [0.0, 4.0] {
         let at = point(px(x + w / 2.0 + dx), px(top + y + ph / 2.0));
         h.cx.simulate_mouse_move(at, None, Modifiers::none());
@@ -58,7 +58,7 @@ fn files_dropped_on_a_pane_open_there(cx: &mut TestAppContext) {
     let (notes, dropped) = (src.join("notes.txt"), src.join("trip/img_4.jpg"));
     std::fs::write(&notes, b"not a picture").unwrap();
     let kept = h.read(|r| r.viewer.panes[0].current());
-    let (rect, top) = h.read(|r| (r.viewer.panes[1].rect, r.window.titlebar_h));
+    let (rect, top) = h.read(|r| (r.viewer.panes[1].rect, r.window.titlebar_h()));
     h.update(|r, _| r.set_focus(0));
     // The last thing done in the window was a key. What is no picture is
     // passed over, and the first that is one opens.
@@ -82,13 +82,13 @@ fn the_first_screen_is_done_with_the_mouse(cx: &mut TestAppContext) {
     assert!(h.cx.did_prompt_for_paths(), "Enter with no folder yet picks one");
     h.cx.simulate_path_prompt_response(|_| None);
     h.settle();
-    assert_eq!(h.read(|r| (r.screen, r.ingest.pending_sources.len())), (Screen::Onboarding, 0), "cancelled");
+    assert_eq!(h.read(|r| (r.screen, r.ingest.picked_folders().len())), (Screen::Onboarding, 0), "cancelled");
     h.update(|r, cx| r.dropped(&[src.clone(), other.clone()], None, cx));
     h.settle();
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| r.ingest.pending_sources.clone()), vec![other]);
+    assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![other]);
     h.click("onboard-remove-0");
-    assert_eq!(h.read(|r| (r.screen, r.ingest.pending_sources.len())), (Screen::Onboarding, 0));
+    assert_eq!(h.read(|r| (r.screen, r.ingest.picked_folders().len())), (Screen::Onboarding, 0));
 }
 
 /// The × of a library folder asks first. Beside the card, or with Cancel,
@@ -108,7 +108,7 @@ fn a_library_folder_is_removed_with_the_mouse(cx: &mut TestAppContext) {
     h.cx.simulate_click(card, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, true), "a click on the card keeps it open");
-    let beside = h.read(|r| point(px(8.0), px(r.window.titlebar_h + 8.0)));
+    let beside = h.read(|r| point(px(8.0), px(r.window.titlebar_h() + 8.0)));
     h.cx.simulate_click(beside, Modifiers::none());
     h.settle();
     assert_eq!(sources(&mut h), (1, false), "a click beside it closes it");

@@ -417,7 +417,7 @@ impl Rosier {
             book.peek(None);
             if !self.cut_again_in_place(k, cx) {
                 // The page that came up instead was seen in this mode.
-                self.viewer.panes[k].also_seen_in(self.saver.private);
+                self.viewer.panes[k].also_seen_in(self.saver.private());
             }
         }
         marked.into_iter().for_each(|m| self.marked(m));
@@ -457,7 +457,8 @@ impl Rosier {
             return;
         }
         // In private mode the picture stays in memory.
-        let keep = !self.saver.private && !self.viewer.panes[ix].opened_private && !self.in_private_source(&entry.path);
+        let keep =
+            !self.saver.private() && !self.viewer.panes[ix].opened_private && !self.in_private_source(&entry.path);
         jobs::steps(cx, async move |this, cx| Self::make_page_picture(&this, entry, keep, cx).await);
     }
 

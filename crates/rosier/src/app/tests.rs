@@ -1,25 +1,6 @@
-use crate::entries::nr;
-use std::collections::HashSet;
-
-use super::marks::Unsaved;
 use super::place_in;
 use super::tiles::Packing;
-
-/// A place taken off Continue watching goes with the file it was in.
-#[test]
-fn nothing_noted_of_a_file_outlives_it() {
-    let watch = crate::db::Watch { position: 7.0, ..Default::default() };
-    let mut unsaved = Unsaved::default();
-    for id in [1, 2] {
-        unsaved.note(Some((id, watch)));
-        unsaved.heat.insert(id);
-        unsaved.dropped.insert(id, 7.0);
-    }
-    unsaved.forget(&HashSet::from([1]));
-    assert!(!unsaved.watch.contains_key(&1) && !unsaved.heat.contains(&1));
-    assert_eq!(unsaved.dropped.keys().collect::<Vec<_>>(), [&2]);
-    assert!(unsaved.watch.contains_key(&2) && unsaved.heat.contains(&2));
-}
+use crate::entries::nr;
 
 /// Both anchors follow the list, or go with their file.
 #[test]

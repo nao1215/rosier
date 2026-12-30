@@ -219,8 +219,7 @@ impl Rosier {
         if let Some(chosen) = self.chosen_row(self.browser.grid_w, cx) {
             // As much on each side of it keeps it in the middle.
             let side = || div().flex_1().min_w_0().flex().flex_row();
-            let note =
-                div().min_w_0().truncate().text_color(theme::text_faint()).children(self.ingest.sync_note.clone());
+            let note = div().min_w_0().truncate().text_color(theme::text_faint()).children(self.ingest.note().cloned());
             let size = (self.browser.grid_w >= CHOSEN_WITH_SIZE).then(|| self.tile_size_control(cx));
             return bar
                 .child(side().child(note))
@@ -252,7 +251,7 @@ impl Rosier {
             self.browser.shown.len(),
             &[("n", thousands(self.browser.shown.len()))],
         )];
-        if self.saver.private {
+        if self.saver.private() {
             meta.insert(0, t("status.private").into());
         }
         // The selected file, so the keys need no pointer to say what is
@@ -264,26 +263,26 @@ impl Rosier {
             meta.push(self.file_name(e).map_or_else(|| size.clone(), |name| format!("{name} ({size})")));
         }
         // Folders being read: added ones show up as they are found.
-        if self.ingest.indexing && self.ingest.loaded {
+        if self.ingest.is_reading() && self.ingest.is_loaded() {
             meta.push(t("status.scanning").into());
         }
-        if let Some(n) = self.ingest.reading.prompts.filter(|&n| n > 0) {
+        if let Some(n) = self.ingest.prompts_left().filter(|&n| n > 0) {
             meta.push(tf("status.prompts", &[("n", crate::i18n::thousands(n))]));
         }
         if let Some(n) =
-            self.ingest.reading.sizes.filter(|_| self.browser.orientation != crate::library::Orientation::All)
+            self.ingest.sizes_left().filter(|_| self.browser.orientation != crate::library::Orientation::All)
         {
             meta.push(tf("status.shapes", &[("n", crate::i18n::thousands(n))]));
         }
-        if self.pictures.thumbs.pending > 0 {
-            meta.push(tf("status.thumbs", &[("n", self.pictures.thumbs.pending.to_string())]));
+        if self.pictures.grid().pending > 0 {
+            meta.push(tf("status.thumbs", &[("n", self.pictures.grid().pending.to_string())]));
         }
-        if !self.ingest.loaded {
+        if !self.ingest.is_loaded() {
             meta.push(t("grid.loading").into());
         }
         // What the last rescan found (files added or gone while running),
         // or why reading the library failed.
-        if let Some(note) = &self.ingest.sync_note {
+        if let Some(note) = self.ingest.note() {
             meta.push(note.clone());
         }
         meta

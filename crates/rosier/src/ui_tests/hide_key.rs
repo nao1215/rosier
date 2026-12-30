@@ -38,14 +38,14 @@ fn a_hidden_picture_renamed_in_case_comes_back(cx: &mut TestAppContext) {
     h.settle();
     h.update(|r, _| r.hold_rescans = true);
     std::fs::rename(&old, &new).unwrap();
-    let (db, source) = h.read(|r| (r.saver.db_path.clone(), r.lib.sources()[0].clone()));
+    let (db, source) = h.read(|r| (r.saver.db_path().clone(), r.lib.sources()[0].clone()));
     let found = crate::db::sync_source_with(&mut crate::db::open(&db).unwrap(), &source, true).unwrap();
     assert_eq!(found.renamed.len(), 1);
     h.update(|r, cx| {
         r.hold_rescans = false;
         r.rescan(cx);
     });
-    let i = h.wait_for(|r| r.lib.find(&new).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&new).filter(|_| !r.ingest.is_reading())).unwrap();
     assert!(h.read(|r| r.lib.is_hidden(i)));
     h.keys("secondary-z");
     assert!(h.read(|r| !r.lib.is_hidden(r.lib.find(&new).unwrap())));

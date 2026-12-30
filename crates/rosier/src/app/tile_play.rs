@@ -103,7 +103,7 @@ pub(crate) struct PointedTile {
 }
 
 impl PointedTile {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         // The tests drive the hover by hand, with no pointer.
         Self { moved: cfg!(test), ..Self::default() }
     }
@@ -175,7 +175,7 @@ impl MovingTiles {
 
     /// Moves everything to the tiles' new places after the file list changed.
     /// Returns the pictures of those gone.
-    pub(super) fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> Vec<Arc<RenderImage>> {
+    pub(crate) fn remap(&mut self, to: impl Fn(EntryIx) -> Option<EntryIx>) -> Vec<Arc<RenderImage>> {
         self.ended = self.ended.iter().filter_map(|(&i, &at)| Some((to(i)?, at))).collect();
         self.takes = self.takes.iter().filter_map(|(&i, &takes)| Some((to(i)?, takes))).collect();
         self.still = self.still.iter().filter_map(|&i| to(i)).collect();
@@ -271,7 +271,7 @@ impl Rosier {
     pub(crate) fn tile_pixels(&self, i: EntryIx) -> (u32, u32) {
         let side = self.browser.cell_w - theme::TILE_GAP;
         let w = self.browser.tile_size_of(i).0;
-        let k = self.window.scale.min(TILE_FRAME_MAX / w.max(side).max(1.0));
+        let k = self.window.scale().min(TILE_FRAME_MAX / w.max(side).max(1.0));
         (((w * k).ceil() as u32).max(2), ((side * k).ceil() as u32).max(2))
     }
 
@@ -355,14 +355,14 @@ impl Rosier {
     }
 
     pub(crate) fn window_seen(&mut self, visible: bool, cx: &mut Context<Self>) {
-        self.window.window_visible = visible;
+        self.window.seen(visible);
         self.stop_unwanted_tiles(cx);
     }
 
     /// Whether tiles of any kind move by themselves on what shows now.
     fn tiles_move(&self) -> bool {
         self.screen == Screen::Browse
-            && self.window.window_visible
+            && self.window.visible()
             && self.shell.locked.is_none()
             && !self.shell.dialog_open()
             && (self.moves_by_itself(Kind::Video) || self.moves_by_itself(Kind::Book))
@@ -371,7 +371,7 @@ impl Rosier {
     /// Stops the tiles that move without the pointer where they are not to:
     /// out of the library, under a dialog, in a window out of sight, or since
     /// the settings changed.
-    pub(super) fn stop_unwanted_tiles(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn stop_unwanted_tiles(&mut self, cx: &mut Context<Self>) {
         let on = self.tiles_move();
         if !on {
             // A file that could not be read may be there the next time.
@@ -416,7 +416,7 @@ impl Rosier {
         self.fit_hovered(cx);
         let top = self.browser.scroll_top();
         if top != self.browser.moving_tiles.scroll.0 {
-            self.browser.moving_tiles.scroll = (top, self.window.ticks);
+            self.browser.moving_tiles.scroll = (top, self.window.ticks());
         }
         if !self.browser.moving_tiles.plays.is_empty() {
             let mut shown = self.browser.tiles_on_screen(0.0);
@@ -430,20 +430,20 @@ impl Rosier {
 
     /// Whether the grid has not moved for a while.
     fn tiles_rest(&self) -> bool {
-        self.window.ticks.wrapping_sub(self.browser.moving_tiles.scroll.1) >= TILES_REST
+        self.window.ticks().wrapping_sub(self.browser.moving_tiles.scroll.1) >= TILES_REST
     }
 
     /// Has the next tile play or flip in the library where all of them are to.
     /// The clock calls it. All there is room for start together, as one after
     /// the other looked slow.
-    pub(super) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn turn_tiles(&mut self, cx: &mut Context<Self>) {
         self.stop_unwanted_tiles(cx);
         let (rest, slow) = (self.tiles_rest(), self.browser.moving_tiles.slow);
         // Rows still to be built have other files in their tiles.
         if !self.tiles_move() || self.browser.packing.dirty || !(rest || slow) {
             return;
         }
-        let now = self.window.ticks;
+        let now = self.window.ticks();
         let age = |p: &TilePlay| now.wrapping_sub(p.since);
         // Nothing to show for so long: the next one has its place.
         for p in self.browser.moving_tiles.plays.iter().filter(|p| p.frame.is_none() && age(p) > 2 * turns::TURN) {
@@ -475,7 +475,7 @@ impl Rosier {
     /// `beside`, none is stopped for it. Returns whether one started.
     fn turn_tiles_of(&mut self, kind: Kind, shown: &[EntryIx], beside: bool, cx: &mut Context<Self>) -> bool {
         let tiles = &self.browser.moving_tiles;
-        let (now, pointed) = (self.window.ticks, tiles.pointed);
+        let (now, pointed) = (self.window.ticks(), tiles.pointed);
         let of_kind = |i: EntryIx| self.lib.entries().get(i).is_some_and(|e| e.kind == kind);
         let room = if self.settings.save_memory { tiles.room.small() } else { tiles.room };
         let room = if kind == Kind::Book { room.books } else { room.pixels };
@@ -486,7 +486,7 @@ impl Rosier {
             })
         };
         // Thumbnails still being made come first.
-        let making = self.pictures.thumbs.pending > 0;
+        let making = self.pictures.grid().pending > 0;
         let waiting: Vec<Waiting> = shown
             .iter()
             .copied()
@@ -538,7 +538,7 @@ impl Rosier {
 
     fn new_play(&mut self, entry: EntryIx, px: (u32, u32)) -> TilePlay {
         self.browser.moving_tiles.ids += 1;
-        let (id, since) = (self.browser.moving_tiles.ids, self.window.ticks);
+        let (id, since) = (self.browser.moving_tiles.ids, self.window.ticks());
         TilePlay {
             entry,
             id,
@@ -579,7 +579,7 @@ impl Rosier {
 
     /// Puts `image` on the tile of the play `id`. False when it has stopped.
     fn show_in_tile(&mut self, id: u64, image: Bgra, cx: &mut Context<Self>) -> bool {
-        let now = self.window.ticks;
+        let now = self.window.ticks();
         let Some(p) = self.browser.play_of(id) else { return false };
         let first = p.frame.is_none();
         if let Some(image) = to_render_image(image) {
@@ -781,7 +781,7 @@ impl crate::app::Browser {
     }
 
     /// Takes note of how far the grid scrolled since the last tick.
-    pub(super) fn note_scroll(&mut self) {
+    pub(crate) fn note_scroll(&mut self) {
         let top = self.scroll_top();
         let by = top - self.moving_tiles.ticked.0;
         let slow = by.abs() <= self.rows_view_h() * SLOW_SCROLL;

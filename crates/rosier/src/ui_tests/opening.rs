@@ -70,7 +70,7 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     let file = dir.0.join("Downloads/dl_1.png");
     let mut h = Harness::open_in(cx, dir, vec![file.clone()]);
     assert!(h.wait_frame(0), "the photo is shown");
-    assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 3 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.viewer.panes[0].items.len() == 3 && !r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.lib.sources().len()), 1);
     h.keys("escape");
     assert_eq!(h.read(|r| (r.screen, r.browser.shown.len())), (Screen::Browse, 11), "the library lists its own files");
@@ -79,7 +79,7 @@ fn a_file_outside_the_library_is_looked_at_without_joining_it(cx: &mut TestAppCo
     // Added to the library after all, the folder's files are the library's
     // and the viewer stays on the photo.
     h.update(|r, cx| r.dropped(std::slice::from_ref(&elsewhere), None, cx));
-    let added = h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.indexing).then_some(()));
+    let added = h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.is_reading()).then_some(()));
     assert!(added.is_some(), "the dropped folder joins the library");
     assert_eq!(db_rows(&mut h).1, before.1 + 4);
     let shown = h.read(|r| r.viewer.panes[0].current().map(|i| r.lib.entries()[i].clone()));
@@ -103,7 +103,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     h.keys("2");
     h.update(|r, cx| r.dropped(std::slice::from_ref(&b), Some(1), cx));
     assert!(h.wait_frame(1));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()), "pane 1 keeps the first folder's file");
     assert_eq!(h.read(|r| shown(r, 1)), Some(b.canonicalize().unwrap()));
     h.update(|r, cx| {
@@ -113,7 +113,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
     let other = h._dir.0.join("More");
     picture(&other.join("x.png"), 20, 20, 3);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&other), None, cx));
-    assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| shown(r, 0)), Some(a.canonicalize().unwrap()));
     assert_eq!(
         h.read(|r| r.viewer.panes[0].current().map(|i| r.lib.rating(i))),
@@ -129,7 +129,7 @@ fn two_folders_looked_at_stay_side_by_side(cx: &mut TestAppContext) {
 fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     let dir = h.close();
@@ -150,7 +150,7 @@ fn a_file_looked_at_leaves_the_session_before_it(cx: &mut TestAppContext) {
 fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("4");
@@ -160,7 +160,7 @@ fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
     let started = |h: Harness, cx: &mut TestAppContext| {
         let mut h = Harness::open_in(cx, h.close(), vec![file.clone()]);
         assert!(
-            h.wait_for(|r| (!r.ingest.indexing && r.viewer.panes.iter().any(|p| p.frame.is_some())).then_some(()))
+            h.wait_for(|r| (!r.ingest.is_reading() && r.viewer.panes.iter().any(|p| p.frame.is_some())).then_some(()))
                 .is_some()
         );
         h
@@ -173,7 +173,7 @@ fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes.len()), 1);
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     assert_eq!(h.read(|r| r.viewer.panes.len()), 1);
 }
 
@@ -184,7 +184,7 @@ fn the_panes_chosen_over_a_file_looked_at_are_kept(cx: &mut TestAppContext) {
 fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     h.keys("right enter");
     assert!(h.wait_frame(0));
     h.keys("4");
@@ -195,10 +195,9 @@ fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext
     picture(&file, 20, 20, 1);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(3), cx));
     assert!(
-        h.wait_for(
-            |r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[3])).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[3]))
+            .then_some(()))
+            .is_some()
     );
     h.keys("1");
     for _ in 0..3 {
@@ -206,7 +205,7 @@ fn the_pane_kept_over_a_file_looked_at_keeps_what_it_had(cx: &mut TestAppContext
     }
     let mut h = h.restart(cx);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
             .then_some(()))
             .is_some()
     );
@@ -222,7 +221,7 @@ fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
     let trip = h.read(|r| r.lib.sources()[0].path.join("trip"));
     let at = |h: &mut Harness, name: &str| {
         let path = trip.join(name);
-        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap()
+        h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap()
     };
     let first = at(&mut h, "img_1.jpg");
     h.keys("4");
@@ -234,7 +233,7 @@ fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
     // Started again, the panes are as many as before without being chosen.
     let mut h = h.restart(cx);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
             .then_some(()))
             .is_some()
     );
@@ -242,17 +241,16 @@ fn the_other_panes_are_kept_beside_a_file_looked_at(cx: &mut TestAppContext) {
     picture(&file, 20, 20, 1);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
     assert!(
-        h.wait_for(
-            |r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[0])).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[0]))
+            .then_some(()))
+            .is_some()
     );
     let second = at(&mut h, "img_2.jpg");
     h.update(|r, cx| r.play_in_pane(1, second, cx));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.viewer.panes[0].current().is_some())
             .then_some(()))
             .is_some()
     );
@@ -271,7 +269,7 @@ fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppConte
     h.keys("2");
     for (ix, name) in ["img_1.jpg", "img_2.jpg"].into_iter().enumerate() {
         let path = trip.join(name);
-        let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.indexing)).unwrap();
+        let i = h.wait_for(|r| r.lib.find(&path).filter(|_| !r.ingest.is_reading())).unwrap();
         h.update(|r, cx| r.play_in_pane(ix, i, cx));
     }
     h.update(|r, cx| r.go_browse(None, cx));
@@ -280,11 +278,12 @@ fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppConte
     picture(&file, 20, 20, 1);
     let mut h = Harness::open_in(cx, h.close(), vec![file]);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && r.viewer.panes.iter().any(|p| r.looking_at(p))).then_some(())).is_some()
+        h.wait_for(|r| (!r.ingest.is_reading() && r.viewer.panes.iter().any(|p| r.looking_at(p))).then_some(()))
+            .is_some()
     );
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.viewer.panes[0].current().is_some()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.viewer.panes[0].current().is_some()).then_some(())).is_some());
     let shown = h.read(|r| -> Vec<Option<PathBuf>> {
         r.viewer.panes.iter().map(|p| p.current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf)).collect()
     });
@@ -298,16 +297,15 @@ fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppConte
 fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let photo = h.read(|r| r.lib.sources()[0].path.join("trip/img_1.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     h.keys("2");
     let file = h._dir.0.join("Downloads/a.png");
     picture(&file, 20, 20, 1);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), Some(0), cx));
     assert!(
-        h.wait_for(
-            |r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[0])).then_some(())
-        )
-        .is_some()
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.looking_at(&r.viewer.panes[0]))
+            .then_some(()))
+            .is_some()
     );
     let i = h.read(|r| r.lib.find(&photo)).unwrap_or(i);
     h.update(|r, cx| r.play_in_pane(1, i, cx));
@@ -316,7 +314,7 @@ fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.viewer.panes[1].current().is_some())
+        h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.viewer.panes[1].current().is_some())
             .then_some(()))
             .is_some()
     );
@@ -335,14 +333,15 @@ fn a_folder_looked_at_and_added_leaves_no_copy(cx: &mut TestAppContext) {
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| r.dropped(std::slice::from_ref(&trip), None, cx));
-    assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (r.lib.sources().len() == 2 && !r.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     let canon = file.canonicalize().unwrap();
     std::fs::remove_file(&file).unwrap();
     h.update(|r, cx| r.rescan(cx));
-    let gone = h
-        .wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.lib.find(&canon).is_none()).then_some(()));
+    let gone = h.wait_for(|r| {
+        (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.lib.find(&canon).is_none()).then_some(())
+    });
     let left: Vec<i64> =
         h.read(|r| r.lib.entries().iter().filter(|e| e.path.ends_with("Day/a.png")).map(|e| e.id).collect());
     assert!(gone.is_some(), "the deleted file is still listed: {left:?}");
@@ -372,7 +371,7 @@ fn a_new_file_in_a_folder_looked_at_opens(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     let out = h._dir.0.canonicalize().unwrap().join("Downloads");
     let (a, b) = (out.join("a.png"), out.join("b.png"));
     picture(&a, 20, 20, 1);
@@ -391,7 +390,7 @@ fn a_file_opened_later_outlives_an_earlier_read(cx: &mut TestAppContext) {
     assert!(h.wait_for(|r| shows(r, &b)).is_some());
     drop(open);
     h.settle();
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.settle();
     assert!(h.read(|r| shows(r, &b).is_some()), "the pane went back");
     assert!(h.read(|r| r.lib.find(&a).is_some() && r.lib.find(&b).is_some()));
@@ -406,14 +405,14 @@ fn a_tile_opened_after_a_drop_is_not_replaced_by_it(cx: &mut TestAppContext) {
     let outside = h._dir.0.join("Downloads/dl.png");
     picture(&outside, 20, 20, 1);
     let tile = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.is_reading())).unwrap();
     h.cx.update(|_, cx| {
         h.view.update(cx, |r, cx| {
             r.dropped(std::slice::from_ref(&outside), None, cx);
             r.open(i, cx);
         });
     });
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(tile));
@@ -427,7 +426,7 @@ fn the_tile_left_at_opened_after_a_drop_stays(cx: &mut TestAppContext) {
     let outside = h._dir.0.join("Downloads/dl.png");
     picture(&outside, 20, 20, 1);
     let tile = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     h.keys("escape");
@@ -436,7 +435,7 @@ fn the_tile_left_at_opened_after_a_drop_stays(cx: &mut TestAppContext) {
         r.dropped(std::slice::from_ref(&outside), None, cx);
         r.open(i, cx);
     });
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(tile));
@@ -487,7 +486,7 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
         r.dropped(std::slice::from_ref(&a), None, cx);
         r.dropped(std::slice::from_ref(&b), None, cx);
     });
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     assert_eq!(shown(&mut h, 0), Some(b.clone()));
     h.update(|r, cx| {
@@ -497,7 +496,7 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
     });
     let both = |r: &Rosier| {
         let on = |ix: usize| r.viewer.panes[ix].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
-        (on(0) == Some(b.clone()) && on(1) == Some(a.clone()) && !r.ingest.indexing && !r.ingest.looks_at_drops())
+        (on(0) == Some(b.clone()) && on(1) == Some(a.clone()) && !r.ingest.is_reading() && !r.ingest.looks_at_drops())
             .then_some(())
     };
     assert!(h.wait_for(both).is_some(), "{:?}", (shown(&mut h, 0), shown(&mut h, 1)));
@@ -508,7 +507,7 @@ fn drops_come_in_the_order_they_were_made(cx: &mut TestAppContext) {
         r.dropped(std::slice::from_ref(&folder), None, cx);
         r.open(tile, cx);
     });
-    assert!(h.wait_for(|r| r.lib.find(&folder.join("c.png")).filter(|_| !r.ingest.indexing)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&folder.join("c.png")).filter(|_| !r.ingest.is_reading())).is_some());
     assert!(h.read(|r| r.screen == Screen::Split && r.lib.is_source(&folder)));
 }
 
@@ -520,14 +519,14 @@ fn a_second_drop_on_a_pane_is_not_replaced_by_the_first(cx: &mut TestAppContext)
     let outside = h._dir.0.join("Downloads/dl.png");
     picture(&outside, 20, 20, 1);
     let tile = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    assert!(h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.indexing)).is_some());
+    assert!(h.wait_for(|r| r.lib.find(&tile).filter(|_| !r.ingest.is_reading())).is_some());
     h.cx.update(|_, cx| {
         h.view.update(cx, |r, cx| {
             r.dropped(std::slice::from_ref(&outside), Some(0), cx);
             r.dropped(std::slice::from_ref(&tile), Some(0), cx);
         });
     });
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     assert!(h.wait_frame(0));
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(tile));
@@ -550,7 +549,7 @@ fn folders_looked_at_and_left_are_let_go(cx: &mut TestAppContext) {
             .is_some()
         );
     }
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     let looked = h.read(|r| r.lib.entries().iter().filter(|e| !crate::library::kept(e.id)).count());
     assert_eq!(looked, 1, "only the folder on screen is kept");
 }
@@ -561,7 +560,7 @@ fn onboarding_adds_the_picked_folders(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding);
     let src = library(&h._dir.0);
     h.update(|r, cx| r.folders_picked(vec![src.clone(), src.clone()], cx));
-    assert_eq!(h.read(|r| r.ingest.pending_sources.len()), 1, "the same folder is listed once");
+    assert_eq!(h.read(|r| r.ingest.picked_folders().len()), 1, "the same folder is listed once");
     // The other keys do nothing on the first screen, and the shortcut sheet
     // says so: Enter and full screen only.
     h.keys("right 2 ctrl-enter");
@@ -583,7 +582,7 @@ fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
     // Windows, where a press moves the window.
     let size = h.cx.update(|window, _| window.viewport_size());
     let x = size.width / 2.0;
-    let mut y = px(h.read(|r| r.window.titlebar_h) + 4.0);
+    let mut y = px(h.read(|r| r.window.titlebar_h()) + 4.0);
     while y < size.height && !h.cx.did_prompt_for_paths() {
         h.cx.simulate_click(point(x, y), Modifiers::none());
         h.settle();
@@ -594,7 +593,7 @@ fn a_click_on_the_drop_area_opens_the_folder_picker(cx: &mut TestAppContext) {
     let picked = src.clone();
     h.cx.simulate_path_prompt_response(move |_| Some(vec![picked]));
     h.settle();
-    assert_eq!(h.read(|r| r.ingest.pending_sources.clone()), vec![src]);
+    assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![src]);
 }
 
 #[gpui::test]
@@ -608,16 +607,16 @@ fn onboarding_takes_dropped_folders_and_files(cx: &mut TestAppContext) {
     let dropped = [src.clone(), other, h._dir.0.join("missing")];
     h.update(|r, cx| r.dropped(&dropped, None, cx));
     assert_eq!(h.read(|r| r.screen), Screen::Onboarding, "nothing opens before Open is pressed");
-    assert_eq!(h.read(|r| r.ingest.pending_sources.clone()), vec![src.clone()]);
+    assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![src.clone()]);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&src), None, cx));
-    assert_eq!(h.read(|r| r.ingest.pending_sources.len()), 1, "dropped again: listed once");
+    assert_eq!(h.read(|r| r.ingest.picked_folders().len()), 1, "dropped again: listed once");
     // Two more folders dropped at once are both listed, each once.
     let (third, fourth) = (h._dir.0.join("Third"), h._dir.0.join("Fourth"));
     picture(&third.join("a.png"), 16, 16, 3);
     picture(&fourth.join("b.png"), 16, 16, 4);
     let more = [third.clone(), fourth.clone(), third.clone()];
     h.update(|r, cx| r.dropped(&more, None, cx));
-    assert_eq!(h.read(|r| r.ingest.pending_sources.clone()), vec![src.clone(), third, fourth]);
+    assert_eq!(h.read(|r| r.ingest.picked_folders().to_vec()), vec![src.clone(), third, fourth]);
     h.update(|r, cx| r.finish_folder_step(cx));
     assert_eq!(h.read(|r| r.lib.entries().len()), 13);
 }
@@ -635,9 +634,9 @@ fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext
     picture(&hidden, 20, 20, 5);
     let mut h = Harness::open_in(cx, dir, vec![src, hidden.clone()]);
     assert!(h.wait_frame(0));
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.settle();
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(hidden.canonicalize().unwrap()), "still shown after the scan");
@@ -652,8 +651,10 @@ fn a_file_in_a_hidden_folder_of_the_library_is_looked_at(cx: &mut TestAppContext
 fn a_new_file_in_a_library_folder_opens_when_dropped(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && !r.lib.entries().is_empty()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && !r.lib.entries().is_empty()).then_some(())
+        )
+        .is_some()
     );
     h.update(|r, _| r.hold_rescans = true);
     let root = h.read(|r| r.lib.sources()[0].path.clone());
@@ -681,9 +682,9 @@ fn settings_changed_while_a_file_from_outside_shows_are_saved(cx: &mut TestAppCo
     picture(&outside, 20, 20, 5);
     h.update(|r, cx| r.dropped(std::slice::from_ref(&outside), None, cx));
     assert!(h.wait_for(|r| r.viewer.panes.iter().any(|p| r.looking_at(p)).then_some(())).is_some());
-    h.update(|r, _| r.window.scheme_choice = Some(true));
+    h.update(|r, _| r.window.choose_scheme(Some(true)));
     h.update(|r, _| r.save_session());
-    let session = h.read(|r| crate::session::file(&r.saver.db_path));
+    let session = h.read(|r| crate::session::file(r.saver.db_path()));
     let text = std::fs::read_to_string(&session).unwrap();
     assert!(text.lines().any(|l| l == "scheme light"), "{text}");
     assert!(text.contains(&*before.to_string_lossy()), "the pane from before stays: {text}");
@@ -825,16 +826,16 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
         r.browser.selected = Some(nr(i));
         cx.notify();
     });
-    let before = h.wait_for(|r| r.window.backdrop.image.as_ref().map(|a| a.id)).expect("selection backdrop");
+    let before = h.wait_for(|r| r.window.backdrop_image().as_ref().map(|a| a.id)).expect("selection backdrop");
     let selected = h.read(|r| r.browser.selected);
     h.cx.simulate_resize(gpui::size(px(901.0), px(701.0)));
     // The backdrop covers the library under the title bar (drawn by rosier
     // on some platforms), at the 2x test scale.
-    let titlebar = h.read(|r| r.window.titlebar_h);
+    let titlebar = h.read(|r| r.window.titlebar_h());
     let want = rosier_media::glass::target_size((901.0 * 2.0, (701.0 - titlebar) * 2.0), (4096, 4096));
     assert!(
         h.wait_for(|r| {
-            let image = r.window.backdrop.image.as_ref()?;
+            let image = r.window.backdrop_image()?;
             let size = image.size(0);
             (image.id != before && (i32::from(size.width) as u32, i32::from(size.height) as u32) == want).then_some(())
         })
@@ -842,13 +843,13 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
         "the library's backdrop must be expanded again after resizing"
     );
     assert_eq!(h.read(|r| r.browser.selected), selected);
-    let stable = h.read(|r| r.window.backdrop.image.as_ref().unwrap().id);
+    let stable = h.read(|r| r.window.backdrop_image().as_ref().unwrap().id);
     h.settle();
-    assert_eq!(h.read(|r| r.window.backdrop.image.as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
+    assert_eq!(h.read(|r| r.window.backdrop_image().as_ref().unwrap().id), stable, "ordinary draws reuse the upload");
     // Written over in its place, it has the backdrop of what it is now.
     picture(&entry.path, 77, 55, 200);
     h.update(|r, cx| r.rescan(cx));
-    let of_now = |r: &Rosier| r.window.backdrop.image.as_ref().map(|a| a.id).filter(|&id| id != stable);
+    let of_now = |r: &Rosier| r.window.backdrop_image().as_ref().map(|a| a.id).filter(|&id| id != stable);
     assert!(h.wait_for(of_now).is_some(), "the backdrop of the picture before");
     assert_eq!(h.read(|r| r.browser.selected), selected);
 }
@@ -858,7 +859,7 @@ fn ambient_backdrop_tracks_resize_without_a_new_selection(cx: &mut TestAppContex
 fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     let file = h.read(|r| r.lib.sources()[0].path.join("trip/img_2.jpg"));
-    let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&file).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(i, cx));
     assert!(h.wait_frame(0));
     let column = rosier_media::book::Layout { spread: false, rtl: false, vertical: true, cover: true };
@@ -871,7 +872,7 @@ fn a_picture_given_at_the_start_shows_as_its_folder_is_read(cx: &mut TestAppCont
     let window = cx.add_window(|_, cx| Rosier::new(db_path, args, early, cx));
     let view = window.root(cx).unwrap();
     let mut h = Harness { view, cx: VisualTestContext::from_window(window.into(), cx), _dir: dir };
-    let read = |r: &Rosier| (!r.ingest.indexing && r.ingest.loaded && r.strip_at(0).is_some()).then_some(());
+    let read = |r: &Rosier| (!r.ingest.is_reading() && r.ingest.is_loaded() && r.strip_at(0).is_some()).then_some(());
     assert!(h.wait_for(read).is_some(), "{:?}", h.read(|r| r.viewer.panes[0].layout));
     let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
     assert_eq!(shown, Some(file));
@@ -892,7 +893,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
             }
         }
         let file = folder.canonicalize().unwrap().join("img_2.jpg");
-        if let Some(i) = h.wait_for(|r| (!r.ingest.indexing).then(|| r.lib.find(&file))).unwrap() {
+        if let Some(i) = h.wait_for(|r| (!r.ingest.is_reading()).then(|| r.lib.find(&file))).unwrap() {
             h.update(|r, cx| r.set_rating(i, 4, cx));
         }
         h.settle();
@@ -912,19 +913,20 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
         // Marked before the library is read, it keeps that.
         h.update(|r, cx| {
             let i = r.viewer.panes[0].current().unwrap();
-            assert!(!r.ingest.loaded && !crate::library::kept(r.lib.entries()[i].id));
+            assert!(!r.ingest.is_loaded() && !crate::library::kept(r.lib.entries()[i].id));
             r.set_rating(i, 5, cx);
             r.toggle_favorite(i, cx);
         });
         assert!(h.wait_frame(0));
-        let around =
-            h.wait_for(|r| (!r.ingest.indexing && r.ingest.loaded && r.viewer.panes[0].items.len() >= 3).then_some(()));
+        let around = h.wait_for(|r| {
+            (!r.ingest.is_reading() && r.ingest.is_loaded() && r.viewer.panes[0].items.len() >= 3).then_some(())
+        });
         assert!(around.is_some(), "the rest of the folder comes");
         let shown = h.read(|r| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf));
         assert_eq!(shown, Some(file.clone()));
         let i = h.read(|r| r.lib.find(&file).unwrap());
         assert_eq!(h.read(|r| (r.lib.rating(i), r.lib.is_favorite(i))), (5, true));
-        let (id, db_path) = h.read(|r| (r.lib.entries()[i].id, r.saver.db_path.clone()));
+        let (id, db_path) = h.read(|r| (r.lib.entries()[i].id, r.saver.db_path().clone()));
         assert_eq!(crate::library::kept(id), !outside);
         let saved = h.read(|r| r.saver.saved());
         assert!(h.wait_for(|_| saved.try_recv().ok()).is_some());
@@ -940,7 +942,7 @@ fn regression_a_picture_dropped_on_one_pane_leaves_the_other(cx: &mut TestAppCon
     let mut h = Harness::open(cx, true);
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     let first = src.join("trip/img_2.jpg");
-    let img = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.ingest.indexing)).unwrap();
+    let img = h.wait_for(|r| r.lib.find(&first).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| r.open(img, cx));
     assert!(h.wait_frame(0));
     h.keys("2");
@@ -963,15 +965,17 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     let file = h.read(|r| r.lib.entries().iter().find(|e| e.path.starts_with(&pngs)).unwrap().path.clone());
     h.update(|r, cx| r.set_hidden(pngs.clone(), true, cx));
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.lib.excluded().len() == 1).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.lib.excluded().len() == 1).then_some(())
+        )
+        .is_some()
     );
     h.update(|r, cx| r.dropped(std::slice::from_ref(&file), None, cx));
     assert!(h.wait_frame(0));
     let shown = |r: &Rosier| r.viewer.panes[0].current().and_then(|i| r.lib.path(i)).map(Path::to_path_buf);
     assert_eq!(h.read(shown), Some(file.clone()));
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     h.settle();
     assert_eq!(h.read(shown), Some(file.clone()), "still shown after the scan");
     // The library does not list it, nor its folder.
@@ -984,8 +988,10 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     // Shown in the library again, it is there once.
     h.update(|r, cx| r.set_hidden(pngs.clone(), false, cx));
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && r.lib.excluded().is_empty()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && r.lib.excluded().is_empty()).then_some(())
+        )
+        .is_some()
     );
     h.settle();
     assert_eq!(h.read(shown), Some(file.clone()));
@@ -1006,7 +1012,7 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     let mut h = Harness::open_in(cx, dir, vec![gone.clone()]);
     h.settle();
     assert_eq!(h.read(|r| r.screen), Screen::Browse);
-    assert!(h.read(|r| r.ingest.sync_note.clone()).is_some_and(|note| note.contains("gone.jpg")));
+    assert!(h.read(|r| r.ingest.note().cloned()).is_some_and(|note| note.contains("gone.jpg")));
     // With the names of files hidden, without its name.
     h.update(|r, _| {
         r.settings.hide_file_names = true;
@@ -1015,7 +1021,7 @@ fn a_file_that_is_not_there_is_named(cx: &mut TestAppContext) {
     let dir = h.close();
     let mut h = Harness::open_in(cx, dir, vec![gone]);
     h.settle();
-    assert!(h.read(|r| r.ingest.sync_note.clone()).is_some_and(|note| !note.contains("gone")));
+    assert!(h.read(|r| r.ingest.note().cloned()).is_some_and(|note| !note.contains("gone")));
 }
 
 /// The names in the list of pane 0, in its order.
@@ -1042,8 +1048,10 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     // Dropped on the window.
     let mut h = Harness::open_in(cx, dir, vec![src]);
     assert!(
-        h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops() && !r.lib.entries().is_empty()).then_some(()))
-            .is_some()
+        h.wait_for(
+            |r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops() && !r.lib.entries().is_empty()).then_some(())
+        )
+        .is_some()
     );
     h.update(|r, cx| r.dropped(&files, None, cx));
     assert!(h.wait_frame(0));
@@ -1051,9 +1059,9 @@ fn several_files_given_are_a_list_of_their_own(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| r.viewer.panes[0].pos), 0, "from the first");
     // They stay as the library is read again.
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     h.update(|r, cx| r.set_hidden(h_none(), false, cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing && !r.ingest.looks_at_drops()).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && !r.ingest.looks_at_drops()).then_some(())).is_some());
     h.settle();
     assert_eq!(given(&mut h), expected);
     h.keys("right right");
@@ -1102,14 +1110,14 @@ fn four_pictures(cx: &mut TestAppContext, name: &str) -> (Harness, PathBuf) {
         picture(&src.join(format!("{name}.png")), 60, 90, k as u8);
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
-    assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.entries().len() == 4).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading() && r.lib.entries().len() == 4).then_some(())).is_some());
     let src = h.read(|r| r.lib.sources()[0].path.clone());
     (h, src)
 }
 
 fn read_again(h: &mut Harness) {
     h.update(|r, cx| r.rescan(cx));
-    assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
+    assert!(h.wait_for(|r| (!r.ingest.is_reading()).then_some(())).is_some());
     h.settle();
 }
 
@@ -1280,7 +1288,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     let photo = folder.canonicalize().unwrap().join("one.png");
     h.update(|r, cx| r.dropped(std::slice::from_ref(&photo), None, cx));
     assert!(h.wait_frame(0));
-    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.indexing)).unwrap();
+    let i = h.wait_for(|r| r.lib.find(&photo).filter(|_| !r.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.set_rating(i, 5, cx);
         r.toggle_favorite(i, cx);
@@ -1288,7 +1296,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     h.keys("escape");
     h.update(|r, cx| r.dropped(std::slice::from_ref(&folder), None, cx));
     let marked = |r: &Rosier| {
-        let i = r.lib.find(&photo).filter(|&i| !r.ingest.indexing && r.lib.entries()[i].id > 0)?;
+        let i = r.lib.find(&photo).filter(|&i| !r.ingest.is_reading() && r.lib.entries()[i].id > 0)?;
         Some((r.lib.rating(i), r.lib.is_favorite(i)))
     };
     assert_eq!(h.wait_for(marked), Some((5, true)));

@@ -272,7 +272,7 @@ fn settled(r: &Rosier) -> bool {
     // ahead, or are the filmstrip's, and nobody waits for them. Counted in,
     // steps in the player read 65 ms slower than they are, and the wheel over
     // a long list 140 ms.
-    if !r.ingest.loaded
+    if !r.ingest.is_loaded()
         || r.busy_reason().is_some_and(|why| why != "thumbnails")
         // Those `busy_reason` names after the thumbnails.
         || r.viewer.loupe_busy()
@@ -284,8 +284,8 @@ fn settled(r: &Rosier) -> bool {
     }
     if r.screen == Screen::Browse
         && (r.browser.packing.dirty
-            || (!r.browser.shown.is_empty() && r.pictures.thumbs.visible.is_empty())
-            || r.pictures.thumbs.visible.iter().any(|&i| r.pictures.thumbs.needs(i)))
+            || (!r.browser.shown.is_empty() && r.pictures.grid().visible.is_empty())
+            || r.pictures.grid().visible.iter().any(|&i| r.pictures.grid().needs(i)))
     {
         return false;
     }

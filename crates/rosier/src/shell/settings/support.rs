@@ -21,10 +21,10 @@ pub(crate) const STORE_REVIEW_URL: &str = "ms-windows-store://review/?ProductId=
 const MAINTAINER: &str = "nao1215";
 
 /// The picture at the top, drawn twice as large as it shows.
-const PICTURE: &[u8] = include_bytes!("../../assets/support.webp");
+const PICTURE: &[u8] = include_bytes!("../../../assets/support.webp");
 const PICTURE_SHAPE: (f32, f32) = (568.0, 262.0);
 /// The maintainer's icon on GitHub.
-const ICON: &[u8] = include_bytes!("../../assets/maintainer.webp");
+const ICON: &[u8] = include_bytes!("../../../assets/maintainer.webp");
 /// Where on its height the picture starts to fade out, and where it is gone.
 const FADE: (f32, f32) = (0.6, 0.99);
 /// The width of the rows.
