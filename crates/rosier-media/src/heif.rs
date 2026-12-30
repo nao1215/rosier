@@ -709,7 +709,7 @@ mod tests {
     }
     #[test]
     fn a_pq_or_hlg_color_box_marks_the_picture_hdr() {
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+        let dir = crate::test_dir::from_root("tests/fixtures");
         assert!(read(&dir.join("hdr_ramp.avif")).unwrap().is_hdr());
         assert!(!read(&dir.join("still.avif")).unwrap().is_hdr());
         assert!(!read(&dir.join("still.heic")).unwrap().is_hdr());
@@ -936,8 +936,7 @@ mod tests {
         let mut file = Count { inner: Cursor::new([ftyp, mdat, atom(b"meta", atoms[1].1)].concat()), bytes: 0 };
         assert!(read_from(&mut file).is_some());
         assert!(file.bytes <= data.len() + 8, "{} bytes read", file.bytes);
-        let path =
-            Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/heif/sofa_grid1x5_420.avif");
+        let path = crate::test_dir::from_root("tests/fixtures/heif/sofa_grid1x5_420.avif");
         let mut file = Count { inner: Cursor::new(std::fs::read(path).unwrap()), bytes: 0 };
         let h = read_from(&mut file).unwrap();
         assert_eq!(h.grid.as_ref().unwrap().size, (1024, 770));
@@ -946,8 +945,7 @@ mod tests {
 
     #[test]
     fn real_grid_shared_across_color_and_alpha() {
-        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-            .join("tests/fixtures/heif/color_grid_alpha_grid_tile_shared_in_dimg.avif");
+        let path = crate::test_dir::from_root("tests/fixtures/heif/color_grid_alpha_grid_tile_shared_in_dimg.avif");
         let h = read(&path).unwrap();
         assert_eq!(h.grid.as_ref().unwrap().tiles, [2, 3, 4, 10]);
         assert_eq!(

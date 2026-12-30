@@ -647,10 +647,7 @@ pub mod tests {
         ] {
             assert!(!has_text(svg), "{}", String::from_utf8_lossy(svg));
         }
-        let fixture = std::fs::read(
-            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/still.svg"),
-        )
-        .unwrap();
+        let fixture = std::fs::read(crate::test_dir::from_root("tests/fixtures/still.svg")).unwrap();
         assert!(!has_text(&fixture), "the fixture draws shapes only");
     }
 

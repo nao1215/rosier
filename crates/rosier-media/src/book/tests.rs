@@ -1050,7 +1050,7 @@ fn books_inside_a_book_are_read_only_when_they_must_be() {
 #[test]
 #[ignore = "writes the screen spec's fixtures"]
 fn write_format_books() {
-    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens");
+    let root = crate::test_dir::from_root("tests/screens");
     let pic = |k: usize| std::fs::read(root.join(format!("library/pic_{k:02}.jpg"))).unwrap();
     let out = root.join("formats");
     std::fs::create_dir_all(&out).unwrap();
@@ -1109,7 +1109,7 @@ fn write_format_books() {
 /// wide one stands alone in a spread.
 #[test]
 fn avif_and_jpeg_xl_pages_say_their_sizes() {
-    let fixtures = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = crate::test_dir::from_root("tests/fixtures");
     let size = |name: &str| upright_size(&std::fs::read(fixtures.join(name)).unwrap());
     let png = size("still.png");
     assert!(png.is_some() && size("still.avif") == png && size("still.jxl") == png);

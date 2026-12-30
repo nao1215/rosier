@@ -197,7 +197,7 @@ fn avif_and_heic_decode_through_libmpv() {
         eprintln!("libmpv not found: skipped");
         return;
     }
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     for name in ["still.avif", "still.heic"] {
         let path = fixtures.join(name);
         let e = entry(1, path.to_str().unwrap(), Kind::Image, 1, 1);
@@ -313,7 +313,7 @@ fn a_picture_too_large_to_decode_is_refused_before_its_pixels() {
 
 #[test]
 fn exr_hdr_and_jpeg_2000_pictures_decode() {
-    let lib = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/screens/rasters/lib");
+    let lib = rosier_media::test_dir::from_root("tests/screens/rasters/lib");
     // A ramp from 0 to 4 times white. The left edge is black, the right
     // white, and the middle (2) neither clipped nor black.
     let ramp = decode_image(&entry(1, lib.join("e-ramp.exr").to_str().unwrap(), Kind::Image, 1, 1), 1000).unwrap();
@@ -343,7 +343,7 @@ fn exr_hdr_and_jpeg_2000_pictures_decode() {
         let e = entry(4, lib.join(name).to_str().unwrap(), Kind::Image, 1, 1);
         assert_eq!(header_shape(&e), Some((160, 120)), "{name}");
     }
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     for name in ["still.jxl", "still.avif", "still.heic"] {
         let e = entry(5, fixtures.join(name).to_str().unwrap(), Kind::Image, 1, 1);
         assert_eq!(header_shape(&e), Some((96, 64)), "{name}");
@@ -354,7 +354,7 @@ fn exr_hdr_and_jpeg_2000_pictures_decode() {
 /// (Homebrew's).
 #[test]
 fn jpeg_xl_decodes_without_libmpv() {
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     let e = entry(1, fixtures.join("still.jxl").to_str().unwrap(), Kind::Image, 1, 1);
     assert!(!e.decoded_by_mpv());
     let d = decode_image(&e, 48).unwrap();
@@ -383,7 +383,7 @@ fn pages_of_a_book_decode_through_libmpv() {
         eprintln!("libmpv not found: skipped");
         return;
     }
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     let dir = rosier_media::test_dir::TempDir::new("book-mpv");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("b.cbz");
@@ -431,7 +431,7 @@ fn pfm_pictures_decode_through_libmpv() {
 /// How far `b` is from the reference picture tests/fixtures/still.png,
 /// as the mean difference per channel (0 to 255).
 fn off_reference(b: &Bgra) -> f64 {
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     let want = decode_generic(&std::fs::read(fixtures.join("still.png")).unwrap(), None).unwrap();
     assert_eq!((b.width, b.height), (want.width, want.height));
     let sum: u64 = b
@@ -447,7 +447,7 @@ fn off_reference(b: &Bgra) -> f64 {
 
 #[test]
 fn svg_psd_and_raw_previews_match_the_reference_picture() {
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     // A raw file around a JPEG of the reference, turned a quarter by
     // the raw file's orientation tag (as cameras record portraits).
     let dir = rosier_media::test_dir::TempDir::new("formats");

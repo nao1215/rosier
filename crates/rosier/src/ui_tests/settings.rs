@@ -309,7 +309,7 @@ fn the_wheel_can_zoom(cx: &mut TestAppContext) {
 fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     let dir = TempDir::new("settings-hover");
     let src = library(&dir.0);
-    let fixtures = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
+    let fixtures = rosier_media::test_dir::from_root("tests/fixtures");
     std::fs::copy(fixtures.join("clip.webm"), src.join("clip.webm")).unwrap();
     comic(&src.join("a.cbz"), (0..2u8).map(|k| png(60, 90, k * 40)));
     let mut h = Harness::open_in(cx, dir, vec![src]);

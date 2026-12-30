@@ -871,8 +871,7 @@ fn the_board_survives_rough_hands(cx: &mut TestAppContext) {
         let src = library(&dir.0);
         comic(&src.join("book.cbz"), (1..=5).map(|k| png(40, 40 + 9 * k, k as u8 * 25)));
         if rosier_media::mpv::can_load() {
-            let clip =
-                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/clip.webm");
+            let clip = rosier_media::test_dir::from_root("tests/fixtures/clip.webm");
             std::fs::copy(clip, src.join("clip.webm")).unwrap();
         }
         let mut h = Harness::open_in(cx, dir, vec![src]);

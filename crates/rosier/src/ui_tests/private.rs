@@ -607,10 +607,7 @@ fn bookmarks_made_in_private_mode_leave_no_thumbnail(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_motion_photo_opened_in_private_mode_leaves_no_video(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
-    let mp4 = std::fs::read(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/motion.mp4"),
-    )
-    .unwrap();
+    let mp4 = std::fs::read(rosier_media::test_dir::from_root("tests/fixtures/motion.mp4")).unwrap();
     let path = h.read(|r| r.lib.sources[0].path.join("PXL_private.MP.jpg"));
     std::fs::write(&path, rosier_media::motion::tests::pixel_motion_photo(&mp4)).unwrap();
     h.update(|r, cx| r.rescan(cx));

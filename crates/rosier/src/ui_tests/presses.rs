@@ -173,7 +173,7 @@ fn a_press_on_what_floats_over_a_book_or_a_video_stays_there(cx: &mut TestAppCon
     let films = src.join("films");
     std::fs::create_dir_all(&films).unwrap();
     for (from, to) in [("tests/fixtures/tracks.mkv", "a.mkv"), ("tests/fixtures/clip.webm", "b.webm")] {
-        std::fs::copy(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(from), films.join(to)).unwrap();
+        std::fs::copy(rosier_media::test_dir::from_root(from), films.join(to)).unwrap();
     }
     let mut h = Harness::open_in(cx, dir, vec![src]);
     // As the library has it: macOS and Windows write temporary paths another way.

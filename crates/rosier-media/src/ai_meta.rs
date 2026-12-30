@@ -866,7 +866,7 @@ mod tests {
     /// the calls its sdkit makes to embed the settings, in both ways it names them.
     #[test]
     fn files_saved_by_comfyui_and_easydiffusion_are_read() {
-        let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures/generated");
+        let folder = crate::test_dir::from_root("tests/fixtures/generated");
         let comfyui = [
             ("info.model", "owl_motion_v2.safetensors"),
             ("info.lora", "feathers.safetensors 0.7"),

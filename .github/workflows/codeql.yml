@@ -58,6 +58,7 @@ jobs:
           # behind cfg(test) in the other files.
           config: |
             paths-ignore:
+              - crates/rosier/tests
               - crates/rosier/src/ui_tests.rs
               - crates/rosier/src/ui_tests
               - crates/rosier/src/corrupt_tests.rs
