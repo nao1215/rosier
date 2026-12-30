@@ -3,7 +3,7 @@
 //! frames.
 
 use crate::entries::{EntryIx, nr};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -114,6 +114,12 @@ struct Harness {
     view: Entity<Rosier>,
     cx: VisualTestContext,
     _dir: TempDir,
+}
+
+thread_local! {
+    /// The gates that the next rosier a test opens starts with.
+    pub(crate) static GATES_AT_START: std::cell::RefCell<HashMap<&'static str, async_channel::Receiver<()>>> =
+        std::cell::RefCell::default();
 }
 
 impl Harness {
