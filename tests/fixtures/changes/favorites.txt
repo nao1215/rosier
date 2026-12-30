@@ -1,0 +1,8 @@
+one before renamed to the end | marks of z.jpg: - > 2 favorite false | marks of a.jpg: 2 favorite false > -
+the one on renamed to the end | lists: c.jpg d.jpg > z.jpg d.jpg | marks of z.jpg: - > 2 favorite true | pane 0 goes through: c.jpg d.jpg > z.jpg d.jpg | pane 0 shows: c.jpg page 0 > z.jpg page 0 | selected: c.jpg > z.jpg | marks of c.jpg: 2 favorite true > -
+the one on renamed in case | lists: c.jpg d.jpg > C.jpg d.jpg | marks of C.jpg: - > 2 favorite true | pane 0 goes through: c.jpg d.jpg > C.jpg d.jpg | pane 0 shows: c.jpg page 0 > C.jpg page 0 | selected: c.jpg > C.jpg | marks of c.jpg: 2 favorite true > -
+one before deleted | marks of a.jpg: 2 favorite false > -
+the one on deleted | lists: c.jpg d.jpg > d.jpg | pane 0 goes through: c.jpg d.jpg > d.jpg | pane 0 shows: c.jpg page 0 > d.jpg page 0 | selected: c.jpg > - | marks of c.jpg: 2 favorite true > -
+the one after deleted | lists: c.jpg d.jpg > c.jpg | pane 0 goes through: c.jpg d.jpg > c.jpg | marks of d.jpg: 5 favorite true > -
+the last ones deleted | lists: c.jpg d.jpg >  | pane 0 goes through: c.jpg d.jpg >  | pane 0 shows: c.jpg page 0 > - page 0 | screen: Split > Browse | selected: c.jpg > - | marks of c.jpg: 2 favorite true > - | marks of d.jpg: 5 favorite true > -
+the folder deleted | lists: c.jpg d.jpg >  | pane 0 goes through: c.jpg d.jpg >  | pane 0 shows: c.jpg page 0 > - page 0 | screen: Split > Browse | selected: c.jpg > - | marks of a.jpg: 2 favorite false > - | marks of c.jpg: 2 favorite true > - | marks of d.jpg: 5 favorite true > -

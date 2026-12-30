@@ -2,11 +2,13 @@
 //! `tests/fixtures/changes/` has one file for each state. ROSIER_WRITE_KEYS=1 writes them
 //! again (see `key_table`).
 
+use std::collections::BTreeMap;
+
 use super::key_table::{compare, state};
 use super::*;
 use crate::book::Layout;
 use crate::entries::nr;
-use crate::library::Scope;
+use crate::library::{Dir, Scope, SortBy};
 
 /// The files are a.jpg to f.jpg, each filled with its own gray.
 const NAMES: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
@@ -76,13 +78,44 @@ fn is_of_its_file(r: &Rosier) {
     }
 }
 
+/// `state`, with the marks each file has.
+fn state_and_marks(h: &mut Harness) -> BTreeMap<String, String> {
+    let mut state = state(h);
+    h.read(|r| {
+        for i in r.lib.entries.numbers() {
+            let (stars, favorite) = (r.lib.rating(i), r.lib.is_favorite(i));
+            if stars > 0 || favorite {
+                let name = r.lib.entries[i].path.file_name().unwrap().to_string_lossy();
+                state.insert(format!("marks of {name}"), format!("{stars} favorite {favorite}"));
+            }
+        }
+    });
+    state
+}
+
+/// Whether rosier runs when the files change.
+#[derive(PartialEq)]
+enum When {
+    Running,
+    Closed,
+}
+
 fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path)) {
+    check_when(cx, table, When::Running, open);
+}
+
+fn check_when(cx: &mut TestAppContext, table: &str, when: When, open: impl Fn(&mut Harness, &Path)) {
     let mut lines = String::new();
     for (what, change) in CHANGES {
         let dir = TempDir::new("changes");
         let src = library(&dir.0);
         let trip = src.join("set");
-        NAMES.iter().for_each(|n| gray(&trip.join(format!("{n}.jpg")), gray_of(n)));
+        for (days, name) in NAMES.iter().enumerate() {
+            let file = trip.join(format!("{name}.jpg"));
+            gray(&file, gray_of(name));
+            let at = std::time::UNIX_EPOCH + Duration::new(86_400 * (10_000 + days as u64), 5_000 + days as u32);
+            std::fs::File::options().write(true).open(&file).unwrap().set_modified(at).unwrap();
+        }
         let mut h = Harness::open_in(cx, dir, vec![src]);
         let trip = trip.canonicalize().unwrap();
         assert!(
@@ -94,22 +127,29 @@ fn check(cx: &mut TestAppContext, table: &str, open: impl Fn(&mut Harness, &Path
         open(&mut h, &trip);
         h.settle();
         h.read(is_of_its_file);
-        let before = state(&mut h);
-        h.update(|r, _| r.hold_rescans = true);
-        change(&trip);
-        h.update(|r, cx| {
-            r.hold_rescans = false;
-            r.rescan(cx);
-        });
+        let before = state_and_marks(&mut h);
+        if when == When::Closed {
+            let dir = h.close();
+            change(&trip);
+            h = Harness::open_in(cx, dir, Vec::new());
+        } else {
+            h.update(|r, _| r.hold_rescans = true);
+            change(&trip);
+            h.update(|r, cx| {
+                r.hold_rescans = false;
+                r.rescan(cx);
+            });
+        }
         assert!(h.wait_for(|r| (!r.ingest.indexing).then_some(())).is_some());
-        // What the change has read again.
-        assert!(
-            h.wait_for(|r| r.viewer.panes.iter().all(|p| p.current().is_none() || p.on_screen()).then_some(()))
-                .is_some()
-        );
+        // What the change has read again. In the library the panes wait to be looked at.
+        let is_read = |p: &crate::pane::Pane| p.current().is_none() || p.on_screen();
+        let all_read = |r: &Rosier| r.screen != Screen::Split || r.viewer.panes.iter().all(is_read);
+        assert!(h.wait_for(|r| all_read(r).then_some(())).is_some());
         h.settle();
         h.read(is_of_its_file);
-        lines.push_str(&compare(&before, &state(&mut h)).map_or_else(String::new, |now| format!("{what} | {now}\n")));
+        lines.push_str(
+            &compare(&before, &state_and_marks(&mut h)).map_or_else(String::new, |now| format!("{what} | {now}\n")),
+        );
         h.close();
     }
     super::key_table::keep(&format!("changes/{table}"), &lines);
@@ -203,5 +243,87 @@ fn changes_under_a_board(cx: &mut TestAppContext) {
         let all = ["a.jpg", "c.jpg"].map(|n| dir.join(n));
         h.update(|r, cx| r.drop_tiles(&all, None, cx));
         assert!(h.wait_for(|r| (r.boards.board.items().len() == 2).then_some(())).is_some());
+    });
+}
+
+/// Gives stars and hearts to three of the files.
+fn mark(h: &mut Harness, dir: &Path) {
+    h.update(|r, cx| {
+        let [a, c, d] = ["a.jpg", "c.jpg", "d.jpg"].map(|n| r.lib.find(&dir.join(n)).unwrap());
+        r.set_ratings(&[a, c], 2, cx);
+        r.set_rating(d, 5, cx);
+        r.set_favorites(&[c, d], true, cx);
+    });
+}
+
+#[gpui::test]
+fn changes_under_marks(cx: &mut TestAppContext) {
+    check(cx, "marks", mark);
+}
+
+#[gpui::test]
+fn changes_under_the_favorites(cx: &mut TestAppContext) {
+    check(cx, "favorites", |h, dir| {
+        mark(h, dir);
+        h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
+        play(h, 0, &dir.join("c.jpg"));
+    });
+}
+
+#[gpui::test]
+fn changes_under_a_list_by_date(cx: &mut TestAppContext) {
+    check(cx, "dates", |h, dir| {
+        h.update(|r, cx| {
+            (r.browser.sort, r.browser.sort_dir) = (SortBy::Date, Some(Dir::Desc));
+            r.recompute_shown();
+            cx.notify();
+        });
+        play(h, 0, &dir.join("c.jpg"));
+    });
+}
+
+#[gpui::test]
+fn changes_under_a_shuffle(cx: &mut TestAppContext) {
+    check(cx, "shuffle", |h, dir| {
+        play(h, 0, &dir.join("c.jpg"));
+        let spread = Layout { spread: true, rtl: false, vertical: false, cover: false };
+        h.update(|r, cx| {
+            r.viewer.rng = crate::queue::Rng::of(7);
+            r.set_layout(0, Some(spread), cx);
+            while r.viewer.panes[0].order != crate::prefs::PlayOrder::Shuffle {
+                r.cycle_play_order(0, cx);
+            }
+        });
+    });
+}
+
+#[gpui::test]
+fn changes_under_a_raw_file_with_its_jpeg(cx: &mut TestAppContext) {
+    check(cx, "raw", |h, dir| {
+        for raw in ["a.cr2", "c.cr2", "c.dng"] {
+            std::fs::copy(dir.join(raw).with_extension("jpg"), dir.join(raw)).unwrap();
+        }
+        h.update(|r, cx| r.rescan(cx));
+        assert!(h.wait_for(|r| (!r.ingest.indexing && r.lib.entries.named("c.dng").is_some()).then_some(())).is_some());
+        mark(h, dir);
+        play(h, 0, &dir.join("c.jpg"));
+    });
+}
+
+#[gpui::test]
+fn changes_in_private_mode(cx: &mut TestAppContext) {
+    check(cx, "private", |h, dir| {
+        h.update(|r, cx| r.toggle_private(cx));
+        play(h, 0, &dir.join("c.jpg"));
+    });
+}
+
+#[gpui::test]
+fn changes_while_closed(cx: &mut TestAppContext) {
+    check_when(cx, "closed", When::Closed, |h, dir| {
+        mark(h, dir);
+        h.update(|r, cx| r.set_split(2, cx));
+        play(h, 0, &dir.join("c.jpg"));
+        play(h, 1, &dir.join("e.jpg"));
     });
 }
