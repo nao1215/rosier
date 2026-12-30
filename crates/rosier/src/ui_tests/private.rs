@@ -45,10 +45,10 @@ fn a_picture_opened_in_private_and_turned_after_stays_out_of_the_session(cx: &mu
     assert!(h.wait_frame(0));
     h.keys("ctrl-shift-n");
     assert!(!h.read(|r| r.base.saver.private()));
-    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.update(|r, cx| r.marker().turn(0, 1, cx));
     assert!(h.wait_frame(0));
     assert!(h.read(|r| r.session().panes[0].is_none()), "the picture opened in private is not recorded");
-    h.update(|r, cx| r.turn_picture(0, 3, cx));
+    h.update(|r, cx| r.marker().turn(0, 3, cx));
 }
 
 /// A picture scrolled to in private mode stays out of the session once the mode

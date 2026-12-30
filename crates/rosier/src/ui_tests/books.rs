@@ -440,7 +440,7 @@ fn a_book_taken_off_continue_watching_stays_off_until_a_page_turns(cx: &mut Test
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.base.lib.continue_entries()), vec![a]);
 
-    h.update(|r, cx| r.drop_from_continue(a, cx));
+    h.update(|r, cx| r.marker().drop_from_continue(a, cx));
     h.update(|r, cx| r.tick(cx));
     h.update(|r, cx| r.toggle_private(cx));
     h.update(|r, cx| r.toggle_private(cx));
@@ -782,7 +782,7 @@ fn the_first_half_of_a_wide_last_page_keeps_the_place(cx: &mut TestAppContext) {
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.base.lib.resume_page(i)), Some(2), "the last page, half read");
     // Taken off Continue there, its other half still ends it.
-    h.update(|r, cx| r.drop_from_continue(i, cx));
+    h.update(|r, cx| r.marker().drop_from_continue(i, cx));
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).go_to_page(3, cx));
     h.update(|r, cx| r.tick(cx));
     assert_eq!(h.read(|r| r.base.lib.resume_page(i)), None, "read through");
@@ -1153,7 +1153,7 @@ fn the_last_page_jumped_to_sits_at_the_bottom(cx: &mut TestAppContext) {
 fn pip_after_a_restart_reads_the_column(cx: &mut TestAppContext) {
     let mut h = Harness::open(cx, true);
     in_a_column(&mut h, (1..=12).map(|k| png(120, 60, k * 20)).collect());
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| r.viewer.panes[0].source.as_ref().map(|_| ())).is_some());
     h.keys("p");
@@ -1186,7 +1186,8 @@ fn a_flipping_book_follows_the_size_of_its_tile(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&path).filter(|i| r.base.pictures.grid().visible.contains(i))).unwrap();
     h.update(|r, cx| {
         r.browser.pointed_mut().moved = true;
-        r.browser.hover_tile(&mut r.base, Some(i), r.browser.grid.tile_size_of(i).1, cx);
+        let px = r.browser.grid.tile_size_of(i).1;
+        r.browser.tile_player(&mut r.base).hover(Some(i), px, cx);
     });
     let wide = |r: &Rosier| r.browser.plays.frame(&r.base, i).map(|f| i32::from(f.size(0).width) as u32);
     let flips = |h: &mut Harness| {
@@ -1761,7 +1762,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
     });
     assert!(h.wait_for(|r| r.viewer.panes[1].reading.book.is_some().then_some(())).is_some());
     h.update(|r, _| r.base.lib.record_page(a, 2, 3, true, true, 1));
-    h.update(|r, cx| r.unfinish(a, cx));
+    h.update(|r, cx| r.marker().unfinish(a, cx));
     for _ in 0..2 {
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, 1));
     }
@@ -1781,7 +1782,7 @@ fn a_finished_book_has_a_check_that_a_click_takes_off(cx: &mut TestAppContext) {
         h.settle();
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, 1));
         assert!(h.read(|r| r.base.lib.is_finished(one)), "{time}");
-        h.update(|r, cx| r.unfinish(one, cx));
+        h.update(|r, cx| r.marker().unfinish(one, cx));
         h.update(|r, _| r.viewer.panes.note_book_pages(&mut r.base, 1));
         assert!(!h.read(|r| r.base.lib.is_finished(one)), "{time}");
     }
@@ -2126,7 +2127,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
     rosier_media::book::tests::zip_of(&book, &files);
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "not at once");
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     // The middle pixel of the page on show, as B, G, R.
@@ -2162,7 +2163,7 @@ fn book_tiles_flip_through_their_pages_while_the_pointer_rests_on_them(cx: &mut 
         image.as_bytes(0).map(|b| b[3])
     });
     assert_eq!(corner, Some(0), "clear beside the page");
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, None, (0, 0), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx));
     assert!(h.read(|r| r.browser.pointed().play.is_none()), "stops when the pointer leaves");
 }
 
@@ -2189,7 +2190,7 @@ fn a_flipping_book_scrolled_out_of_sight_stops(cx: &mut TestAppContext) {
     let i = h.wait_for(|r| r.base.lib.find(&root.join("0-book.cbz"))).unwrap();
     h.settle();
     assert!(h.read(|r| r.base.pictures.grid().visible.contains(&i)), "the book is on screen");
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut flipping = false;
     for _ in 0..200 {
@@ -2217,7 +2218,7 @@ fn a_book_with_no_readable_page_stops_flipping(cx: &mut TestAppContext) {
     rosier_media::book::tests::zip_of(&book, &[("0.jpg", b"not a picture"), ("1.jpg", b"nor this")]);
     h.update(|r, cx| r.base.rescan(cx));
     let i = h.wait_for(|r| r.base.lib.find(&book)).unwrap();
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
     h.cx.executor().advance_clock(crate::browser::tile_play::TILE_PLAY_DELAY * 2);
     let mut stopped = false;
     for _ in 0..200 {
@@ -2363,7 +2364,7 @@ fn regression_removed_book_reloads_without_a_shown_photo(cx: &mut TestAppContext
             assert!(r.viewer.panes[0].screen.shown.is_none());
             let i = r.viewer.panes[0].current().unwrap();
             if favorites {
-                r.toggle_favorite(i, cx);
+                r.marker().toggle_favorite(i, cx);
             } else {
                 let path = r.base.lib.path(i).unwrap().to_path_buf();
                 remove_from_library(r, &path, cx);
@@ -2953,7 +2954,7 @@ fn a_page_turned_while_it_is_read_ahead_shows_turned(cx: &mut TestAppContext) {
     });
     // Decoded as it was, and held before it is taken in.
     assert!(h.wait_for(|r| (at_gate(r, "prefetch pages").0 > 0).then_some(())).is_some());
-    h.update(|r, cx| r.turn_picture(1, 1, cx));
+    h.update(|r, cx| r.marker().turn(1, 1, cx));
     assert!(h.wait_for(|r| (r.viewer.panes[1].view.full == (90, 60)).then_some(())).is_some());
     drop(open);
     h.settle();
@@ -3092,7 +3093,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
             .collect()
     });
     h.update(|r, cx| {
-        pictures[..3].iter().for_each(|&i| r.toggle_favorite(i, cx));
+        pictures[..3].iter().for_each(|&i| r.marker().toggle_favorite(i, cx));
         r.set_scope(Scope::Favorites, cx);
         r.set_split(2, cx);
         r.play_in_pane(0, pictures[0], cx);
@@ -3107,7 +3108,7 @@ fn favorites_in_a_random_order_keep_it_when_one_is_added(cx: &mut TestAppContext
     h.settle();
     let before = h.read(|r| (r.viewer.panes[0].items.clone(), r.viewer.panes[0].unshuffled.clone()));
     assert!(before.1.is_some() && h.read(|r| r.viewer.panes.in_column(&r.base.lib, 0)));
-    h.update(|r, cx| r.toggle_favorite(pictures[3], cx));
+    h.update(|r, cx| r.marker().toggle_favorite(pictures[3], cx));
     h.settle();
     let and = |mut v: Vec<EntryIx>| {
         v.push(pictures[3]);
@@ -3168,7 +3169,7 @@ fn a_folder_of_pages_is_gray(cx: &mut TestAppContext) {
     assert!(h.read(|r| r.viewer.panes[0].screen.draws_gray()));
     h.update(|r, cx| r.viewer.reader_of(&mut r.base, 0).set_layout(None, cx));
     assert!(h.wait_for(there).is_some());
-    h.update(|r, cx| r.turn_picture(0, 1, cx));
+    h.update(|r, cx| r.marker().turn(0, 1, cx));
     assert!(h.wait_for(there).is_some());
     assert!(h.read(|r| r.viewer.panes[0].screen.draws_gray() && r.viewer.panes[0].reading.layout.is_none()));
     h.update(|r, cx| r.viewer.stepper_of(&mut r.base, 0).by_hand(1, cx));

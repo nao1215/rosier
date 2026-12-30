@@ -65,7 +65,7 @@ fn heart(i: EntryIx, file: &std::rc::Rc<Path>, is_fav: bool, view: &gpui::WeakEn
             // The heart's tile becomes the selected one, so the keys pressed
             // next (Ctrl+5) act on it too.
             this.browser.select(i);
-            this.toggle_favorite(i, cx);
+            this.marker().toggle_favorite(i, cx);
         },
     ))
 }
@@ -82,7 +82,7 @@ fn hide_button(
     let mark = icon(if hidden { Icon::EyeOff } else { Icon::Eye }, 14.0, gpui::rgba(0xffffffe0));
     tile_button(("tile-hide", i.row()), px(36.0), hidden, mark)
         .floats_as(|| format!("tile-hide-{i}"))
-        .on_click(on_file(file, view, |this, i, cx| this.toggle_tile_hidden(i, cx)))
+        .on_click(on_file(file, view, |this, i, cx| this.marker().toggle_tile_hidden(i, cx)))
 }
 
 /// Says that the picture is on the board already.
@@ -103,7 +103,7 @@ fn board_mark(i: EntryIx) -> Div {
 fn drop_button(i: EntryIx, file: &std::rc::Rc<Path>, view: &gpui::WeakEntity<Rosier>) -> gpui::Stateful<Div> {
     tile_button(("tile-drop", i.row()), px(64.0), false, icon(Icon::Close, 14.0, gpui::rgba(0xffffffe0)))
         .tooltip(crate::ui::tip(t("tip.drop-continue")))
-        .on_click(on_file(file, view, |this, i, cx| this.drop_from_continue(i, cx)))
+        .on_click(on_file(file, view, |this, i, cx| this.marker().drop_from_continue(i, cx)))
 }
 
 /// The name of a tile's file, unless names are hidden, over its size.
@@ -216,7 +216,7 @@ impl Base {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(i) = this.base.lib.find(&file) {
-                        this.unfinish(i, cx);
+                        this.marker().unfinish(i, cx);
                     }
                 }))
         })
@@ -440,9 +440,9 @@ impl Rosier {
                 d.hover_listener_mode(HoverListenerMode::InputModalityIndependent).on_hover(cx.listener(
                     move |this, hovered: &bool, _, cx| {
                         if *hovered {
-                            this.browser.hover_tile(&mut this.base, Some(i), px_size, cx);
+                            this.browser.tile_player(&mut this.base).hover(Some(i), px_size, cx);
                         } else if this.browser.plays.pointed.tile == Some(i) {
-                            this.browser.hover_tile(&mut this.base, None, (0, 0), cx);
+                            this.browser.tile_player(&mut this.base).hover(None, (0, 0), cx);
                         }
                     },
                 ))

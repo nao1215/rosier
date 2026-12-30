@@ -1,5 +1,6 @@
 //! Tiles picked with Ctrl or Shift, and what is done to all of them.
 
+use crate::both::Marker;
 use crate::library::{Library, Replaced};
 use crate::pane::Pane;
 use crate::stacks::Stacks;
@@ -240,9 +241,9 @@ impl Tiles {
     }
 }
 
-impl Rosier {
+impl Marker<'_> {
     /// Makes the tiles picked favorites, or takes them out once all are.
-    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_favorites_picked(&mut self, cx: &mut Context<Rosier>) {
         let tiles = self.browser.tiles.tiles_to_mark(&self.base.lib);
         let on = !tiles.iter().all(|&i| self.base.lib.is_favorite(i));
         self.set_favorites(&tiles, on, cx);

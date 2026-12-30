@@ -9,6 +9,7 @@ use std::time::Instant;
 use gpui::{Context, RenderImage};
 
 use crate::app::{Base, Rosier, Screen};
+use crate::both::Offers;
 use crate::entries::EntryIx;
 use crate::render_images::drop_images;
 use crate::viewer::Viewer;
@@ -113,113 +114,6 @@ impl Recent {
 }
 
 impl Rosier {
-    /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
-    /// there, or a new one that starts at the item opened last. False when
-    /// there is nothing to show.
-    pub(crate) fn ready_recent(&mut self, ix: usize, w: f32, cx: &mut Context<Self>) -> bool {
-        if self.viewer.recent.row.as_ref().is_some_and(|row| row.ix != ix) {
-            self.close_recent(cx);
-        }
-        let mut row = self.viewer.recent.row.take().unwrap_or_else(|| {
-            let now = Instant::now();
-            RecentRow {
-                ix,
-                opened: self.base.lib.kept.recent().map(Path::to_path_buf).collect(),
-                items: Vec::new(),
-                track: Track::default(),
-                scroll: 0.0,
-                x: None,
-                edge: (0, now, now),
-                chosen: None,
-                flips: None,
-                fans: HashMap::new(),
-            }
-        });
-        let there = |p: &&PathBuf| !self.base.lib.stand_for(p, 1).is_empty();
-        row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
-        if row.items.is_empty() {
-            drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
-            return false;
-        }
-        let was = std::mem::replace(&mut row.track, Track::new(w, row.items.len()));
-        row.scroll = row.scroll.clamp(0.0, row.track.max);
-        row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
-        // The one the keys are on stays in sight as the pane gets narrower.
-        if let Some(k) = row.chosen.filter(|_| was != row.track) {
-            row.scroll = row.track.showing(k, row.scroll);
-        }
-        self.viewer.recent.show(row);
-        true
-    }
-
-    /// Lets the row go, as it is no longer drawn.
-    pub(crate) fn close_recent(&mut self, cx: &mut Context<Self>) {
-        self.viewer.recent.menu = None;
-        let Some(row) = self.viewer.recent.row.take() else { return };
-        if row.flips.is_some() {
-            self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
-        }
-        drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
-    }
-
-    /// Takes note that the pointer is at `x` over the row (None: off it).
-    ///
-    /// `moved` says the pointer itself moved there, and not the row under it.
-    /// Only then does it rest on an end.
-    pub(crate) fn point_recent(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.viewer.recent.row else { return };
-        row.x = x;
-        if moved {
-            row.chosen = None;
-        }
-        let edge = x.map_or(0, |x| row.track.end_at(x, row.scroll));
-        if edge != row.edge.0 && (moved || edge == 0) {
-            let now = Instant::now();
-            row.edge = (edge, now, now);
-        }
-        self.flip_recent(scale, cx);
-        cx.notify();
-    }
-
-    /// Flips the pages of the book under the pointer, and of no other.
-    fn flip_recent(&mut self, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &self.viewer.recent.row else { return };
-        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.base.lib.find(p)?, p.clone())));
-        let book = book.filter(|&(i, _)| self.base.lib.entries()[i].kind == Kind::Book);
-        if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
-            return;
-        }
-        let i = book.as_ref().map(|&(i, _)| i);
-        if let Some(row) = &mut self.viewer.recent.row {
-            row.flips = book.map(|(_, p)| p);
-        }
-        self.browser.hover_tile(&mut self.base, i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
-    }
-
-    /// Slides the row while the pointer rests on one of its ends, as the
-    /// filmstrip does, and stops where the list ends. True while it moves.
-    pub(crate) fn tick_recent(&mut self, scale: f32, cx: &mut Context<Self>) -> bool {
-        let Some(row) = &mut self.viewer.recent.row else { return false };
-        let (edge, since, last) = row.edge;
-        if edge == 0 {
-            return false;
-        }
-        let now = Instant::now();
-        let dt = now.duration_since(last).as_secs_f32().min(0.1);
-        let by = slide_speed(now.duration_since(since).as_secs_f32()) * dt * PITCH;
-        row.edge.2 = now;
-        self.scroll_recent(f32::from(edge) * by, scale, cx);
-        self.viewer.recent.row.as_ref().is_some_and(RecentRow::sliding)
-    }
-
-    /// Moves the row on by `by` layout pixels.
-    pub(crate) fn scroll_recent(&mut self, by: f32, scale: f32, cx: &mut Context<Self>) {
-        let Some(row) = &mut self.viewer.recent.row else { return };
-        row.scroll = (row.scroll + by).clamp(0.0, row.track.max);
-        let x = row.x;
-        self.point_recent(x, false, scale, cx);
-    }
-
     /// Handles a key of the row in the chosen pane. False for one it leaves
     /// alone.
     pub(crate) fn recent_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
@@ -251,7 +145,7 @@ impl Rosier {
     pub(crate) fn open_recent(&mut self, path: &Path, cx: &mut Context<Self>) {
         let ix = self.viewer.recent.row.as_ref().map_or(self.viewer.panes.focused, |row| row.ix);
         let Some(&i) = self.base.lib.stand_for(path, 1).first() else { return };
-        self.close_recent(cx);
+        self.offers().close(cx);
         self.play_with_folder(ix, i, cx);
         if let Some(next) = self.viewer.panes.iter().position(|p| p.source.is_none()) {
             self.viewer.set_focus(&mut self.base, next);
@@ -286,5 +180,114 @@ impl Viewer {
         }
         self.recent.menu = None;
         cx.notify();
+    }
+}
+
+impl Offers<'_> {
+    /// Gets the row for pane `ix`, `w` wide, ready to draw. It is the one
+    /// there, or a new one that starts at the item opened last. False when
+    /// there is nothing to show.
+    pub(crate) fn ready(&mut self, ix: usize, w: f32, cx: &mut Context<Rosier>) -> bool {
+        if self.viewer.recent.row.as_ref().is_some_and(|row| row.ix != ix) {
+            self.close(cx);
+        }
+        let mut row = self.viewer.recent.row.take().unwrap_or_else(|| {
+            let now = Instant::now();
+            RecentRow {
+                ix,
+                opened: self.base.lib.kept.recent().map(Path::to_path_buf).collect(),
+                items: Vec::new(),
+                track: Track::default(),
+                scroll: 0.0,
+                x: None,
+                edge: (0, now, now),
+                chosen: None,
+                flips: None,
+                fans: HashMap::new(),
+            }
+        });
+        let there = |p: &&PathBuf| !self.base.lib.stand_for(p, 1).is_empty();
+        row.items = row.opened.iter().filter(there).take(crate::recent::SHOWN).cloned().collect();
+        if row.items.is_empty() {
+            drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
+            return false;
+        }
+        let was = std::mem::replace(&mut row.track, Track::new(w, row.items.len()));
+        row.scroll = row.scroll.clamp(0.0, row.track.max);
+        row.chosen = row.chosen.map(|k| k.min(row.items.len() - 1));
+        // The one the keys are on stays in sight as the pane gets narrower.
+        if let Some(k) = row.chosen.filter(|_| was != row.track) {
+            row.scroll = row.track.showing(k, row.scroll);
+        }
+        self.viewer.recent.show(row);
+        true
+    }
+
+    /// Lets the row go, as it is no longer drawn.
+    pub(crate) fn close(&mut self, cx: &mut Context<Rosier>) {
+        self.viewer.recent.menu = None;
+        let Some(row) = self.viewer.recent.row.take() else { return };
+        if row.flips.is_some() {
+            self.browser.tile_player(self.base).hover(None, (0, 0), cx);
+        }
+        drop_images(row.fans.into_values().map(|f| f.image).collect(), cx);
+    }
+
+    /// Takes note that the pointer is at `x` over the row (None: off it).
+    ///
+    /// `moved` says the pointer itself moved there, and not the row under it.
+    /// Only then does it rest on an end.
+    pub(crate) fn point(&mut self, x: Option<f32>, moved: bool, scale: f32, cx: &mut Context<Rosier>) {
+        let Some(row) = &mut self.viewer.recent.row else { return };
+        row.x = x;
+        if moved {
+            row.chosen = None;
+        }
+        let edge = x.map_or(0, |x| row.track.end_at(x, row.scroll));
+        if edge != row.edge.0 && (moved || edge == 0) {
+            let now = Instant::now();
+            row.edge = (edge, now, now);
+        }
+        self.flip(scale, cx);
+        cx.notify();
+    }
+
+    /// Flips the pages of the book under the pointer, and of no other.
+    fn flip(&mut self, scale: f32, cx: &mut Context<Rosier>) {
+        let Some(row) = &self.viewer.recent.row else { return };
+        let book = row.pointed().map(|k| &row.items[k]).and_then(|p| Some((self.base.lib.find(p)?, p.clone())));
+        let book = book.filter(|&(i, _)| self.base.lib.entries()[i].kind == Kind::Book);
+        if book.as_ref().map(|(_, p)| p) == row.flips.as_ref() {
+            return;
+        }
+        let i = book.as_ref().map(|&(i, _)| i);
+        if let Some(row) = &mut self.viewer.recent.row {
+            row.flips = book.map(|(_, p)| p);
+        }
+        self.browser.tile_player(self.base).hover(i, ((COVER_W * scale) as u32, (SIDE * scale) as u32), cx);
+    }
+
+    /// Slides the row while the pointer rests on one of its ends, as the
+    /// filmstrip does, and stops where the list ends. True while it moves.
+    pub(crate) fn tick(&mut self, scale: f32, cx: &mut Context<Rosier>) -> bool {
+        let Some(row) = &mut self.viewer.recent.row else { return false };
+        let (edge, since, last) = row.edge;
+        if edge == 0 {
+            return false;
+        }
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f32().min(0.1);
+        let by = slide_speed(now.duration_since(since).as_secs_f32()) * dt * PITCH;
+        row.edge.2 = now;
+        self.scroll(f32::from(edge) * by, scale, cx);
+        self.viewer.recent.row.as_ref().is_some_and(RecentRow::sliding)
+    }
+
+    /// Moves the row on by `by` layout pixels.
+    pub(crate) fn scroll(&mut self, by: f32, scale: f32, cx: &mut Context<Rosier>) {
+        let Some(row) = &mut self.viewer.recent.row else { return };
+        row.scroll = (row.scroll + by).clamp(0.0, row.track.max);
+        let x = row.x;
+        self.point(x, false, scale, cx);
     }
 }

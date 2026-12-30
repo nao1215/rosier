@@ -440,7 +440,7 @@ fn regression_library_replacement_cancels_tile_hover(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.base.screen = Screen::Browse;
         r.base.lib.hold(vec![crate::library::tests::entry(1, "/missing.webm", rosier_media::media::Kind::Video, 1, 1)]);
-        r.browser.hover_tile(&mut r.base, Some(nr(0)), (96, 96), cx);
+        r.browser.tile_player(&mut r.base).hover(Some(nr(0)), (96, 96), cx);
         remove_from_library(r, Path::new("/missing.webm"), cx);
         assert!(r.browser.pointed().tile.is_none());
     });
@@ -943,8 +943,8 @@ fn a_renamed_folder_keeps_its_marks(cx: &mut TestAppContext) {
         ["shown.png", "hidden.png", "book.cbz"].map(|name| find(&mut h, old.join(name)).unwrap());
     h.update(|r, cx| {
         r.browser.set_rating(&mut r.base, shown, 5, cx);
-        r.toggle_favorite(shown, cx);
-        r.toggle_hidden(hidden, cx);
+        r.marker().toggle_favorite(shown, cx);
+        r.marker().toggle_hidden(hidden, cx);
         r.browser.set_hidden(&mut r.base, old.join("extra"), true, cx);
         r.play_in_pane(0, book, cx);
     });
@@ -1214,7 +1214,7 @@ fn a_click_as_a_rescan_lands_opens_the_file_clicked(cx: &mut TestAppContext) {
     let clicked = h
         .read(|r| r.browser.tiles.selected().and_then(|i| r.base.lib.path(i)).map(Path::to_path_buf))
         .expect("a tile is there");
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     let (first, place) = h.read(|r| (r.base.lib.entries()[nr(0)].id, r.base.lib.find(&clicked).unwrap()));
     assert!(place > nr(0), "a file is listed before it");
     click_across_a_rescan(&mut h, at, first);
@@ -1472,7 +1472,7 @@ fn a_new_file_joins_the_list_of_a_pane_put_away(cx: &mut TestAppContext) {
     let i = h.read(|r| r.viewer.panes[0].current().unwrap());
     h.keys("2");
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.play_in_pane(1, i, cx);
     });
     h.keys("1");
@@ -1492,12 +1492,12 @@ fn a_new_file_leaves_a_list_of_favorites_alone(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         let all: Vec<_> = r.base.lib.entries().numbers().collect();
         for i in all {
-            r.toggle_favorite(i, cx);
+            r.marker().toggle_favorite(i, cx);
         }
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
         r.open(r.browser.tiles.shown()[0], cx);
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.set_scope(Scope::All, cx);
     });
     assert_eq!(h.read(|r| r.viewer.panes[0].source.clone()), Some(crate::pane::PaneSource::Favorites));

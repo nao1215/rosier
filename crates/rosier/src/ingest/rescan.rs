@@ -262,7 +262,7 @@ impl Rosier {
                 // Those of a folder added since that were looked at before.
                 let early = self.base.marks_on_looked_at();
                 self.replace_library(index, cx);
-                self.mark_again(early, cx);
+                self.marker().mark_again(early, cx);
             }
         }
     }
@@ -285,7 +285,7 @@ impl Rosier {
         for (from, to) in &total.renamed_folders {
             self.base.ingest.private_files.renamed(from, to);
         }
-        self.follow_folders(&total.renamed_folders);
+        self.queues().follow_folders(&total.renamed_folders);
         self.viewer.panes.compared_were_renamed(&total.renamed);
         let id = |i: EntryIx| self.base.lib.entries().get(i).map(|e| e.id);
         self.viewer.panes.forget_loops_of(|i| id(i).is_some_and(|id| total.changed_ids.contains(&id)));

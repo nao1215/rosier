@@ -214,12 +214,12 @@ impl Rosier {
         {
             // Chosen after what was dropped and is still looked at, as in `play`.
             self.base.ingest.chosen_in(self.viewer.panes.focused, false);
-            self.go_on_as_listed(cx);
+            self.queues().go_on_as_listed(cx);
             self.go_split(cx);
             return;
         }
         let ix = self.viewer.picking_for.unwrap_or(self.viewer.panes.focused).min(self.viewer.panes.len() - 1);
         self.play_in_pane(ix, i, cx);
-        self.go_on_as_listed(cx);
+        self.queues().go_on_as_listed(cx);
     }
 }

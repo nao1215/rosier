@@ -227,7 +227,7 @@ impl Rosier {
         let recent = if self.viewer.panes[tix].source.is_none() {
             self.recent_row(tix, (rx, ry, rw, rh), window, cx)
         } else {
-            self.close_recent(cx);
+            self.offers().close(cx);
             None
         };
         let (strip_in_bar, strip_alone) = if self.viewer.panes.len() > 1 { (strip, None) } else { (None, strip) };
@@ -274,7 +274,7 @@ impl Rosier {
                 .justify_center()
                 .child(
                     primary_button(("pane-pick", ix), t("pane.empty.pick"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.go_browse(Some(ix), cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.screens().browse(Some(ix), cx))),
                 )
                 .children(hidden_note(&self.viewer, ix, w, cx))
                 .children(focused.then(focus_ring))
@@ -423,7 +423,7 @@ pub(crate) fn hidden_note_at(bottom: f32, w: f32, cx: &mut Context<Rosier>) -> A
                         .bg(gpui::rgba(0xffffff24))
                         .cursor_pointer()
                         .hover(|s| s.bg(gpui::rgba(0xffffff3c)))
-                        .on_click(cx.listener(|this, _, _, cx| this.unhide_last(cx)))
+                        .on_click(cx.listener(|this, _, _, cx| this.marker().unhide_last(cx)))
                         .child(div().mr_1().font_weight(gpui::FontWeight::MEDIUM).child(t("note.undo")))
                         .children(keys.map(crate::ui::keycap)),
                 ),

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use gpui::Context;
 
 use crate::app::{Base, Rosier, Screen};
+use crate::both::Marker;
 use crate::browser::Browser;
 use crate::jobs;
 use crate::library::{Fresh, Index, Library, Looked, Scope, Snapshot, Subfolders};
@@ -339,27 +340,6 @@ impl Rosier {
         }
     }
 
-    /// Gives the library's own files the `marks` made before they were in it.
-    pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Self>) {
-        for (file, stars, favorite, tags) in marks {
-            let Some(i) = self.base.lib.find(&file).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))
-            else {
-                continue;
-            };
-            if stars > 0 {
-                self.browser.set_rating(&mut self.base, i, stars, cx);
-            }
-            if favorite && !self.base.lib.is_favorite(i) {
-                self.toggle_favorite(i, cx);
-            }
-            let id = self.base.lib.entries()[i].id;
-            for name in tags {
-                let marked = self.base.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
-                self.base.keep(marked);
-            }
-        }
-    }
-
     /// Shows the library that was read, and has its folders read again. `files` waited
     /// to open as the read began, which was the `load`th.
     fn show_library(
@@ -416,11 +396,11 @@ impl Rosier {
                 self.replace_library(Fresh::Read(Box::new(snapshot)), cx);
                 // Another rosier may have taken the private folder out.
                 self.base.ingest.private_files.retain_kept(|k| self.base.lib.source_of(k).is_some());
-                self.mark_again(early, cx);
+                self.marker().mark_again(early, cx);
                 match board {
-                    Some((Some(at), _)) => self.restore_board(at, cx),
-                    Some((None, side)) if side.open && !side.apart => self.restore_docked_board(cx),
-                    _ if first && self.boards.stand.takes_place_now() => self.restore_docked_board(cx),
+                    Some((Some(at), _)) => self.board_place().restore(at, cx),
+                    Some((None, side)) if side.open && !side.apart => self.board_place().open_after_lock(cx),
+                    _ if first && self.boards.stand.takes_place_now() => self.board_place().open_after_lock(cx),
                     _ => {}
                 }
                 self.restore_panes(cx);
@@ -431,6 +411,29 @@ impl Rosier {
                 self.base.lib.since.read_ended();
                 self.base.ingest.say(index_error(&e));
                 cx.notify();
+            }
+        }
+    }
+}
+
+impl Marker<'_> {
+    /// Gives the library's own files the `marks` made before they were in it.
+    pub(crate) fn mark_again(&mut self, marks: Vec<MarksOf>, cx: &mut Context<Rosier>) {
+        for (file, stars, favorite, tags) in marks {
+            let Some(i) = self.base.lib.find(&file).filter(|&i| crate::library::kept(self.base.lib.entries()[i].id))
+            else {
+                continue;
+            };
+            if stars > 0 {
+                self.browser.set_rating(self.base, i, stars, cx);
+            }
+            if favorite && !self.base.lib.is_favorite(i) {
+                self.toggle_favorite(i, cx);
+            }
+            let id = self.base.lib.entries()[i].id;
+            for name in tags {
+                let marked = self.base.lib.change_tags(crate::tags::Change::Put { id, name, on: true });
+                self.base.keep(marked);
             }
         }
     }

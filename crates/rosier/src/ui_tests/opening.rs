@@ -291,7 +291,7 @@ fn both_panes_are_kept_when_started_with_a_file_to_look_at(cx: &mut TestAppConte
         let i = h.wait_for(|r| r.base.lib.find(&path).filter(|_| !r.base.ingest.is_reading())).unwrap();
         h.update(|r, cx| r.play_in_pane(ix, i, cx));
     }
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.update(|r, _| r.save_session());
     let file = h._dir.0.join("Downloads/a.png");
     picture(&file, 20, 20, 1);
@@ -335,7 +335,7 @@ fn the_library_comes_back_beside_a_file_looked_at(cx: &mut TestAppContext) {
     let i = h.read(|r| r.base.lib.find(&photo)).unwrap_or(i);
     h.update(|r, cx| r.play_in_pane(1, i, cx));
     h.update(|r, _| r.save_session());
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.update(|r, _| r.save_session());
     let mut h = h.restart(cx);
     assert!(
@@ -735,7 +735,7 @@ fn a_hidden_file_opened_from_outside_shows(cx: &mut TestAppContext) {
     let root = h.read(|r| r.base.lib.sources()[0].path.clone());
     let pic = root.join("trip/img_2.jpg");
     let i = h.read(|r| r.base.lib.find(&pic).unwrap());
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     // Gone from the lists once the grid has changed list.
     h.update(|r, cx| r.set_scope(Scope::Favorites, cx));
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&pic), None, cx));
@@ -966,7 +966,7 @@ fn a_picture_given_at_the_start_waits_for_no_list(cx: &mut TestAppContext) {
             let i = r.viewer.panes[0].current().unwrap();
             assert!(!r.base.ingest.is_loaded() && !crate::library::kept(r.base.lib.entries()[i].id));
             r.browser.set_rating(&mut r.base, i, 5, cx);
-            r.toggle_favorite(i, cx);
+            r.marker().toggle_favorite(i, cx);
         });
         assert!(h.wait_frame(0));
         let around = h.wait_for(|r| {
@@ -1034,7 +1034,7 @@ fn a_file_in_a_folder_the_user_hid_opens_when_dropped(cx: &mut TestAppContext) {
     assert_eq!(h.read(shown), Some(file.clone()), "still shown after the scan");
     // The library does not list it, nor its folder.
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.set_scope(Scope::Folder(r.base.lib.sources()[0].path.clone()), cx);
     });
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), 8);
@@ -1341,7 +1341,7 @@ fn marks_on_a_file_looked_at_go_with_it_into_the_library(cx: &mut TestAppContext
     let i = h.wait_for(|r| r.base.lib.find(&photo).filter(|_| !r.base.ingest.is_reading())).unwrap();
     h.update(|r, cx| {
         r.browser.set_rating(&mut r.base, i, 5, cx);
-        r.toggle_favorite(i, cx);
+        r.marker().toggle_favorite(i, cx);
     });
     h.keys("escape");
     h.update(|r, cx| r.viewer.dropped(&mut r.base, std::slice::from_ref(&folder), None, cx));

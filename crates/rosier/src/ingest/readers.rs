@@ -2,6 +2,7 @@
 //! are, when pictures were taken and their shapes, and how many pages books
 //! have.
 
+use crate::both::Queues;
 use crate::entries::EntryIx;
 use crate::jobs;
 use std::collections::{HashMap, HashSet};
@@ -498,7 +499,7 @@ impl crate::app::Base {
                             relist.due |= at != 0;
                         }
                         if relist.now(Instant::now()) {
-                            this.list_by_dates(cx);
+                            this.queues().list_by_dates(cx);
                         }
                         cx.notify();
                     })
@@ -510,7 +511,7 @@ impl crate::app::Base {
             let _ = this.update(cx, |this, cx| {
                 this.base.ingest.reading.taken = false;
                 if relist.due {
-                    this.list_by_dates(cx);
+                    this.queues().list_by_dates(cx);
                     cx.notify();
                 }
                 // Files that arrived while reading get their turn.
@@ -649,7 +650,7 @@ impl crate::app::Base {
                             return Vec::new();
                         }
                         this.base.lib.take_prompts(kept.unwrap_or_default());
-                        this.show_prompts_found(cx);
+                        this.queues().show_prompts_found(cx);
                         this.base.ingest.prompts_to_read(&this.base.lib)
                     })
                     .unwrap_or_default();
@@ -694,14 +695,14 @@ impl crate::app::Base {
                         }
                     }
                     if shown.elapsed() >= EVERY {
-                        this.show_prompts_found(cx);
+                        this.queues().show_prompts_found(cx);
                         shown = Instant::now();
                     }
                 });
             }
             let _ = this.update(cx, |this, cx| {
                 this.base.ingest.reading.prompts = None;
-                this.show_prompts_found(cx);
+                this.queues().show_prompts_found(cx);
                 // Files that arrived while reading get their turn, or the
                 // deletion that waited for this.
                 this.base.read_prompts(this.browser.listing(), cx);
@@ -757,7 +758,7 @@ impl crate::app::Base {
                             this.base.lib.learned.learn_size_too(e.id, wh);
                             moved |= (this.base.lib.shape(i) - before).abs() > 0.01;
                         }
-                        this.list_sizes(false, cx);
+                        this.queues().list_sizes(false, cx);
                         // Packed again only when a tile changes shape: a
                         // batch of squares, or of headers that said
                         // nothing, leaves the rows as they are.
@@ -780,7 +781,7 @@ impl crate::app::Base {
             }
             let _ = this.update(cx, |this, cx| {
                 this.base.ingest.reading.shapes = false;
-                this.list_sizes(true, cx);
+                this.queues().list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
                 this.base.read_shapes(this.browser.listing(), this.browser.grid.is_justified(), cx);
             });
@@ -867,7 +868,7 @@ impl crate::app::Base {
                         return false;
                     }
                     this.base.ingest.reading.sizes = Some(left);
-                    this.list_sizes(false, cx);
+                    this.queues().list_sizes(false, cx);
                     cx.notify();
                     true
                 });
@@ -881,7 +882,7 @@ impl crate::app::Base {
                 }
                 this.base.ingest.reading.size_reader = None;
                 this.base.ingest.reading.sizes = None;
-                this.list_sizes(true, cx);
+                this.queues().list_sizes(true, cx);
                 // Files that arrived while reading get their turn.
                 this.base.read_shapes(this.browser.listing(), this.browser.grid.is_justified(), cx);
             });
@@ -889,27 +890,27 @@ impl crate::app::Base {
     }
 }
 
-impl Rosier {
+impl Queues<'_> {
     /// Puts the grid and the panes in order again where that goes by the dates taken, as more of
     /// them came in.
-    fn list_by_dates(&mut self, cx: &mut Context<Self>) {
+    fn list_by_dates(&mut self, cx: &mut Context<Rosier>) {
         if self.browser.listing().sort == SortBy::Taken || self.base.settings.stack_bursts {
-            self.browser.reshow(&mut self.base);
+            self.browser.reshow(self.base);
         }
         let bursts = self.base.settings.stack_bursts;
-        self.order_panes(|list| bursts || list.sort == SortBy::Taken, cx);
+        self.order(|list| bursts || list.sort == SortBy::Taken, cx);
     }
 
-    fn show_prompts_found(&mut self, cx: &mut Context<Self>) {
+    fn show_prompts_found(&mut self, cx: &mut Context<Rosier>) {
         let listed = !self.browser.listing().query.is_empty();
         if listed || self.viewer.panes.all().any(|p| p.list().is_some_and(|list| !list.query.is_empty())) {
             // As in `list_sizes`, a picture made meanwhile is found now.
             let following = self.following();
             if listed {
-                self.browser.reshow(&mut self.base);
+                self.browser.reshow(self.base);
             }
             // The search may leave out one that it let through before its prompt was known.
-            self.viewer.leave_out_unfit(&mut self.base, &following, cx);
+            self.viewer.leave_out_unfit(self.base, &following, cx);
             self.take_in_new(following, cx);
             self.base.lib.learned.listed_learned();
         }
@@ -918,14 +919,14 @@ impl Rosier {
 
     /// Has the search look in prompts too, or no longer. The prompts kept go
     /// then.
-    pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_search_prompts(&mut self, cx: &mut Context<Rosier>) {
         self.base.settings.search_prompts ^= true;
         // `model:` and the like name a setting only now, or no longer.
         let query =
             crate::query::Query::new(&self.browser.search.input().read(cx).text(), self.base.settings.search_prompts);
         if query != self.browser.listing().query {
             self.browser.look_for(query);
-            self.browser.recompute_shown(&mut self.base);
+            self.browser.recompute_shown(self.base);
         }
         for list in self.viewer.panes.all_mut().filter_map(|p| p.list_mut().opened_from_mut()) {
             list.query = crate::query::Query::new(list.query.typed(), self.base.settings.search_prompts);
@@ -945,7 +946,7 @@ impl Rosier {
     /// Lists again what the orientation filter lets through, as shapes come in,
     /// at most twice a second but for the last. In a library where that takes long
     /// it is a tenth of the time at most.
-    pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Self>) {
+    pub(crate) fn list_sizes(&mut self, last: bool, cx: &mut Context<Rosier>) {
         const EVERY: Duration = Duration::from_millis(500);
         if !self.browser.listing().sifts_shapes() {
             return;
@@ -958,10 +959,10 @@ impl Rosier {
             // before it. That is where a new list starts.
             if self.browser.tiles.is_on_first() {
                 let first = self.browser.tiles.selected();
-                self.browser.recompute_shown(&mut self.base);
+                self.browser.recompute_shown(self.base);
                 self.browser.tiles.stay_on_first(first);
             } else {
-                self.browser.reshow(&mut self.base);
+                self.browser.reshow(self.base);
             }
             self.take_in_new(following, cx);
             self.base.lib.learned.listed_learned();

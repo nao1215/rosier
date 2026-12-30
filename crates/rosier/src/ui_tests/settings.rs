@@ -335,7 +335,7 @@ fn tiles_move_under_the_pointer_unless_turned_off(cx: &mut TestAppContext) {
     let (video, book) = (find(&mut h, "clip.webm").unwrap(), find(&mut h, "a.cbz").unwrap());
     let hovered = |h: &mut Harness, i| {
         h.update(|r, cx| {
-            r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx);
+            r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx);
             r.browser.pointed().tile
         })
     };

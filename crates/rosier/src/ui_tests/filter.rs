@@ -117,11 +117,11 @@ fn a_picture_turned_changes_sides(cx: &mut TestAppContext) {
     h.update(|r, cx| r.play_in_pane(0, i, cx));
     assert!(h.wait_frame(0));
     h.update(|r, cx| {
-        r.turn_picture(0, 1, cx);
-        r.go_browse(None, cx);
+        r.marker().turn(0, 1, cx);
+        r.screens().browse(None, cx);
     });
     assert_eq!(names(&mut h), ["wide.jpg"]);
-    h.update(|r, cx| r.turn_picture(0, 3, cx));
+    h.update(|r, cx| r.marker().turn(0, 3, cx));
 }
 
 /// The counts follow what is marked, and 5% either way is square.
@@ -141,8 +141,8 @@ fn counts_follow_the_marks(cx: &mut TestAppContext) {
     assert_eq!(counts(&mut h), Some((0, 0, 2)));
     let (a, b) = h.read(|r| (r.browser.tiles.shown()[0], r.browser.tiles.shown()[1]));
     h.update(|r, cx| {
-        r.toggle_favorite(a, cx);
-        r.toggle_hidden(b, cx);
+        r.marker().toggle_favorite(a, cx);
+        r.marker().toggle_hidden(b, cx);
     });
     assert_eq!(counts(&mut h), Some((1, 1, 1)));
 }
@@ -158,7 +158,7 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
     let i = h.read(|r| r.browser.tiles.shown()[0]);
     h.update(|r, cx| {
         r.browser.set_rating(&mut r.base, i, 3, cx);
-        r.toggle_favorite(i, cx);
+        r.marker().toggle_favorite(i, cx);
     });
     for scope in [Scope::Rated, Scope::Favorites] {
         h.update(|r, cx| r.set_scope(scope.clone(), cx));
@@ -167,7 +167,7 @@ fn a_mark_in_its_own_list_has_the_sidebar_count_again(cx: &mut TestAppContext) {
             if scope == Scope::Rated {
                 r.browser.set_rating(&mut r.base, i, 4, cx);
             } else {
-                r.toggle_favorite(i, cx);
+                r.marker().toggle_favorite(i, cx);
             }
             assert!(r.browser.counts_are_old(&r.base), "{scope:?}");
         });
@@ -201,7 +201,7 @@ fn the_first_file_stays_selected_as_others_come_in(cx: &mut TestAppContext) {
             let id = r.base.lib.entries()[first].id;
             r.base.lib.shapes_mut().insert(id, shape);
             r.browser.set_selected_first(false);
-            r.list_sizes(true, cx);
+            r.queues().list_sizes(true, cx);
         });
         assert_eq!(h.read(|r| r.browser.selected_first()), !moved, "nobody chose the first one that came in");
         assert_eq!(h.read(|r| r.browser.tiles.selected()), if moved { at } else { Some(first) });
@@ -229,7 +229,10 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
     });
     h.settle();
     assert_eq!(begun(&mut h), 1);
-    h.update(|r, cx| r.drop_from_continue(r.browser.tiles.shown()[2], cx));
+    h.update(|r, cx| {
+        let third = r.browser.tiles.shown()[2];
+        r.marker().drop_from_continue(third, cx);
+    });
     assert_eq!(begun(&mut h), 0, "taken off the list");
     let unfinished = |h: &mut Harness| h.read(|r| r.browser.narrowed().unwrap().lists.unfinished);
     h.update(|r, cx| {
@@ -241,7 +244,10 @@ fn a_book_begun_is_counted_with_an_orientation_chosen(cx: &mut TestAppContext) {
         cx.notify();
     });
     let before = unfinished(&mut h);
-    h.update(|r, cx| r.unfinish(r.browser.tiles.shown()[2], cx));
+    h.update(|r, cx| {
+        let third = r.browser.tiles.shown()[2];
+        r.marker().unfinish(third, cx);
+    });
     assert_eq!(unfinished(&mut h), before + 1, "not read to its end after all");
 }
 

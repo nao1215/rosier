@@ -257,7 +257,7 @@ fn library_bar(viewer: &Viewer, narrow: bool, cx: &mut Context<Rosier>) -> gpui:
                 .tooltip(crate::ui::tip(t("tool.view.grid")))
                 .child(icon(Icon::Grid, 16.0, theme::text_dim()))
                 .when(!narrow, |d| d.child(t("tool.view.grid")))
-                .on_click(cx.listener(|this, _, _, cx| this.go_browse(None, cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.screens().browse(None, cx))),
         ),
     )
 }

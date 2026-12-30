@@ -107,7 +107,7 @@ impl Rosier {
         if now.settings.first_book != to.settings.first_book {
             self.viewer.set_first_book(&mut self.base, to.settings.first_book, cx);
         }
-        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
+        self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         cx.notify();
     }
 }

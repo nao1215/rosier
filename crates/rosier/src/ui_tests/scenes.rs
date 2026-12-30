@@ -287,13 +287,13 @@ fn scenes_to_come_go_when_their_video_does(cx: &mut TestAppContext) {
     paused_in_the_first(&mut h);
     h.update(|r, cx| {
         let i = r.base.lib.find(&videos[1]).unwrap();
-        r.toggle_tile_hidden(i, cx);
+        r.marker().toggle_tile_hidden(i, cx);
         r.tick(cx);
     });
     assert_eq!(h.read(reel), Some((0, 1)));
     h.update(|r, cx| {
         let i = r.base.lib.find(&videos[1]).unwrap();
-        r.toggle_tile_hidden(i, cx);
+        r.marker().toggle_tile_hidden(i, cx);
     });
     paused_in_the_first(&mut h);
     assert_eq!(h.read(reel), Some((0, 2)));
@@ -425,7 +425,7 @@ fn a_loop_just_set_is_listed(cx: &mut TestAppContext) {
         r.viewer.film_of(&mut r.base, 0).toggle_ab(cx);
         r.viewer.film_of(&mut r.base, 0).drag_ab(true, 0.5, cx);
         r.viewer.film_of(&mut r.base, 0).ab_dropped(cx);
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
     });
     assert_eq!(h.read(|r| r.base.scenes.scene_count()), 1);
 }
@@ -478,7 +478,7 @@ fn places_follow_their_scene_when_another_goes(cx: &mut TestAppContext) {
         // The middle of the last one, of 1, 1.5 and 1.5 seconds.
         r.viewer.film_of(&mut r.base, 0).seek(3.25 / 4.0);
         let i = r.base.lib.find(&first).unwrap();
-        r.toggle_tile_hidden(i, cx);
+        r.marker().toggle_tile_hidden(i, cx);
         r.tick(cx);
         assert_eq!(reel(r), Some((0, 2)));
         assert!((r.viewer.panes[0].play.bar_time().0 - 2.25).abs() < 1e-6, "{}", r.viewer.panes[0].play.bar_time().0);

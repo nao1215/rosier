@@ -99,7 +99,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
         )
     };
     let before = h.read(counts);
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.settle();
     assert!(h.read(|r| r.base.lib.is_hidden(i)));
     assert_eq!(h.read(|r| r.browser.tiles.shown().len()), all, "still in the grid until it changes list");
@@ -115,7 +115,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     let next = h.read(|r| r.base.lib.find(&root.join("trip/img_1.jpg")).unwrap());
     h.update(|r, cx| r.play_in_pane(0, next, cx));
     assert!(!h.read(|r| r.viewer.panes[0].items.contains(&i)));
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
 
     let mut h = h.restart(cx);
     let i = h.read(|r| r.base.lib.find(&pic).unwrap());
@@ -124,7 +124,7 @@ fn files_hide_one_by_one_and_come_back_from_the_hidden_list(cx: &mut TestAppCont
     h.update(|r, cx| r.set_scope(Scope::Hidden, cx));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     // Shown again: it stays in the hidden list until that changes.
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.update(|r, _| r.browser.recompute_shown(&mut r.base));
     assert_eq!(h.read(|r| r.browser.tiles.shown().to_vec()), vec![i]);
     assert!(!h.read(|r| r.base.lib.is_hidden(i)));
@@ -147,10 +147,10 @@ fn quick_changes_are_saved_in_order(cx: &mut TestAppContext) {
             r.browser.set_rating(&mut r.base, i, stars, cx);
         }
         for _ in 0..3 {
-            r.toggle_favorite(i, cx);
+            r.marker().toggle_favorite(i, cx);
         }
         for _ in 0..3 {
-            r.toggle_hidden(i, cx);
+            r.marker().toggle_hidden(i, cx);
         }
     });
     let db = h.read(|r| r.base.saver.db_path().clone());
@@ -192,7 +192,7 @@ fn the_library_selects_what_the_viewer_showed_after_a_rescan(cx: &mut TestAppCon
     picture(&dir.join("a.jpg"), 40, 40, 3);
     h.update(|r, cx| r.base.rescan(cx));
     assert!(h.wait_for(|r| r.base.lib.find(&dir.join("a.jpg"))).is_some());
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     assert_eq!(h.selected_name(), "c.jpg");
 }
 
@@ -505,7 +505,7 @@ fn a_file_reached_through_the_library_comes_back_without_its_list(cx: &mut TestA
     assert_ne!(file.parent(), Some(began.as_path()));
     assert!(h.read(|r| r.viewer.panes[0].listed));
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
@@ -537,7 +537,7 @@ fn a_comic_reached_through_the_library_comes_back_without_its_list(cx: &mut Test
     }
     assert!(h.read(|r| r.viewer.panes[0].listed));
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.set_scope(Scope::Favorites, cx);
         r.save_session();
     });
@@ -563,7 +563,7 @@ fn the_other_panes_load_as_a_picture_is_opened_from_the_library(cx: &mut TestApp
         h.update(|r, cx| r.play_in_pane(ix, i, cx));
     }
     h.update(|r, cx| {
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
         r.save_session();
     });
     let mut h = h.restart(cx);

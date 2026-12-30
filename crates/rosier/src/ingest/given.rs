@@ -313,7 +313,7 @@ impl Rosier {
             }
         } else if let Some(dir) = dirs.first().filter(|_| show) {
             if self.base.screen == Screen::Split {
-                self.leave_player();
+                self.screens().leave_player();
             }
             self.base.screen = Screen::Browse;
             self.viewer.controls.leave_bar();

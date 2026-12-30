@@ -2510,7 +2510,7 @@ fn the_viewers_turn_and_the_boards_are_two(cx: &mut TestAppContext) {
             r.play_in_pane(0, i, cx);
         });
         assert!(b.h.wait_for(|r| r.viewer.panes[0].on_screen().then_some(())).is_some());
-        b.h.update(|r, cx| r.turn_picture(0, by, cx));
+        b.h.update(|r, cx| r.marker().turn(0, by, cx));
         b.h.keys("escape escape");
         b.h.settle();
     };

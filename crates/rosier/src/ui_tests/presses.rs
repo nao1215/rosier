@@ -126,7 +126,7 @@ fn a_press_on_what_floats_over_the_panes_stays_there(cx: &mut TestAppContext) {
     let mut pressed = BTreeSet::new();
     for n in [1, 4] {
         h.keys("escape escape escape");
-        h.update(|r, cx| r.go_browse(None, cx));
+        h.update(|r, cx| r.screens().browse(None, cx));
         zoomed_panes(&mut h, n);
         for ix in 0..n {
             for (what, open) in OPEN {
@@ -356,7 +356,7 @@ fn the_layouts_leave_the_keys_alone(cx: &mut TestAppContext) {
     assert_ne!(h.read(|r| r.viewer.panes[0].current()), before, "the arrows step");
     h.update(|r, cx| {
         r.viewer.controls.layouts = true;
-        r.go_browse(None, cx);
+        r.screens().browse(None, cx);
     });
     h.settle();
     assert!(!h.read(|r| r.viewer.controls.layouts));

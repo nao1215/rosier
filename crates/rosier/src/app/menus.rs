@@ -30,7 +30,7 @@ impl Rosier {
         if self.base.screen != Screen::Browse {
             self.shell.menus.close_all();
         }
-        self.settle_tagging();
+        self.marker().settle_tagging();
         let split = self.base.screen == Screen::Split;
         self.viewer.close_undrawn_menus(split, split && width < crate::viewer::ui::NARROW_W);
     }

@@ -47,7 +47,7 @@ impl PipView {
                     this.viewer.pip.closed();
                     // Back to a library alone: as if the player were left.
                     if this.base.screen != crate::app::Screen::Split {
-                        this.leave_player();
+                        this.screens().leave_player();
                     }
                     cx.notify();
                 });

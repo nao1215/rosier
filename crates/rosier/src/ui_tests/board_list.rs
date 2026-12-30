@@ -86,7 +86,7 @@ fn the_list_of_boards_comes_back(cx: &mut TestAppContext) {
 fn the_list_shows_nothing_hidden(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.base.lib.entries().named("trip/img_2.jpg").unwrap());
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
     h.keys("ctrl-shift-n");
@@ -157,10 +157,10 @@ fn a_board_clicked_in_the_list_has_the_keys(cx: &mut TestAppContext) {
 fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
     let i = h.read(|r| r.base.lib.entries().named("trip/img_2.jpg").unwrap());
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     h.click("side-boards");
     wait_faces(&mut h, &[(3, 2), (1, 0)]);
-    h.update(|r, cx| r.toggle_hidden(i, cx));
+    h.update(|r, cx| r.marker().toggle_hidden(i, cx));
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     h.keys("right");
     let at = h.read(|r| r.boards.at());
@@ -168,7 +168,7 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
     h.update(|r, cx| r.go_split(cx));
     h.settle();
     assert!(h.read(|r| r.base.screen == Screen::Split && r.boards.faces().is_empty()));
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     wait_faces(&mut h, &[(3, 2), (1, 1)]);
     assert_eq!(h.read(|r| r.boards.at()), at);
@@ -178,7 +178,7 @@ fn the_list_follows_what_is_hidden_and_the_viewer(cx: &mut TestAppContext) {
 #[gpui::test]
 fn escape_takes_back_the_choice_over_the_list(cx: &mut TestAppContext) {
     let mut h = two_boards(cx);
-    h.update(|r, cx| r.go_browse(Some(0), cx));
+    h.update(|r, cx| r.screens().browse(Some(0), cx));
     h.settle();
     h.click("side-boards");
     assert!(h.read(|r| r.base.screen == Screen::Browse && r.viewer.picking_for().is_some() && r.viewer.pick_asked()));

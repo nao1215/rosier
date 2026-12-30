@@ -40,6 +40,7 @@ pub(crate) use menus::keep_from_tiles;
 pub(crate) use crate::viewer::video_moved;
 
 use crate::boards::Boards;
+use crate::both::Screens;
 use crate::jobs;
 use crate::library::{Library, Revisions};
 use crate::viewer::loupe::HeldBy;
@@ -351,17 +352,6 @@ impl Rosier {
         cx.notify();
     }
 
-    /// Pauses the videos and saves where they are, as the player is left for
-    /// the library.
-    ///
-    /// The timer that saves places runs only while the videos show. With
-    /// picture in picture open they play on.
-    pub(crate) fn leave_player(&mut self) {
-        self.viewer.panes.note_video_places(&mut self.base);
-        self.browser.save_watch(&mut self.base);
-        self.viewer.pause_videos();
-    }
-
     // ---- Library -------------------------------------------------------
 
     // ---- Thumbnails ----------------------------------------------------
@@ -379,14 +369,15 @@ impl Rosier {
         self.viewer.panes.foresee(&mut self.base, window);
         self.base.settle_viewer_thumbs(self.base.window.scale(), cx);
         if self.base.screen != Screen::Split {
-            self.close_recent(cx);
+            self.offers().close(cx);
             self.viewer.strip.let_go();
         }
         self.viewer.let_go_with_the_window(&mut self.base, window, cx);
         if self.base.window.take_keys_back() {
             window.focus(self.base.window.focus(), cx);
         }
-        self.stop_unwanted_tiles(cx);
+        let on = self.shell.tiles_move(&self.base);
+        self.browser.tile_player(&mut self.base).stop_unwanted(on, cx);
         if self.shell.lock.is_locked() {
             return self.name_window(window);
         }
@@ -413,34 +404,6 @@ impl Rosier {
         if self.base.screen == Screen::Split || self.viewer.pip.is_open() {
             self.viewer.refresh_crisps(&mut self.base, cx);
         }
-    }
-
-    pub(crate) fn go_browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Self>) {
-        // Leaving a split with empty panes: the next pick fills the first one.
-        let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
-        self.viewer.pick_for(waits, picking_for.is_some());
-        if self.base.screen == Screen::Split {
-            self.leave_player();
-            self.base.pictures.forget_page_thumbs(cx);
-            // The selection moves to what the viewer showed last, when the
-            // grid has it, so the library picks up where the viewer was.
-            // Asked of the list, not of the grid's rows: a rescan while the
-            // viewer was open moved the entries, and the rows are rebuilt
-            // (revealing the selection) only when the grid draws again.
-            self.browser.forget_left();
-            if let Some(i) = self.viewer.panes.focused_item().and_then(|i| self.browser.tiles.listed_tile_of(i)) {
-                self.browser.select(i);
-                self.browser.come_back_to(self.base.lib.entries()[i].id);
-            }
-        }
-        // Back from a file looked at with nothing in the library yet, the
-        // first screen shows, to add folders.
-        self.base.screen = self.base.library_screen();
-        if self.viewer.pip.is_open() {
-            self.viewer.aim_pip_at_waiting(&mut self.base, cx);
-        }
-        self.viewer.controls.leave_bar();
-        cx.notify();
     }
 
     pub(crate) fn go_split(&mut self, cx: &mut Context<Self>) {
@@ -589,7 +552,7 @@ impl Render for Rosier {
                 this.viewer.dropped(&mut this.base, paths.paths(), None, cx);
             }))
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
-                this.browser.pointer_seen(&mut this.base, cx);
+                this.browser.tile_player(&mut this.base).pointer_seen(cx);
                 // A slider or a button no longer drawn does not hear the
                 // button let go.
                 if ev.pressed_button != Some(MouseButton::Left)
@@ -659,6 +622,47 @@ impl Base {
                 cx.notify();
             }
         });
+    }
+}
+
+impl Screens<'_> {
+    /// Pauses the videos and saves where they are, as the player is left for
+    /// the library.
+    ///
+    /// The timer that saves places runs only while the videos show. With
+    /// picture in picture open they play on.
+    pub(crate) fn leave_player(&mut self) {
+        self.viewer.panes.note_video_places(self.base);
+        self.browser.save_watch(self.base);
+        self.viewer.pause_videos();
+    }
+
+    pub(crate) fn browse(&mut self, picking_for: Option<usize>, cx: &mut Context<Rosier>) {
+        // Leaving a split with empty panes: the next pick fills the first one.
+        let waits = picking_for.or_else(|| self.viewer.panes.first_empty());
+        self.viewer.pick_for(waits, picking_for.is_some());
+        if self.base.screen == Screen::Split {
+            self.leave_player();
+            self.base.pictures.forget_page_thumbs(cx);
+            // The selection moves to what the viewer showed last, when the
+            // grid has it, so the library picks up where the viewer was.
+            // Asked of the list, not of the grid's rows: a rescan while the
+            // viewer was open moved the entries, and the rows are rebuilt
+            // (revealing the selection) only when the grid draws again.
+            self.browser.forget_left();
+            if let Some(i) = self.viewer.panes.focused_item().and_then(|i| self.browser.tiles.listed_tile_of(i)) {
+                self.browser.select(i);
+                self.browser.come_back_to(self.base.lib.entries()[i].id);
+            }
+        }
+        // Back from a file looked at with nothing in the library yet, the
+        // first screen shows, to add folders.
+        self.base.screen = self.base.library_screen();
+        if self.viewer.pip.is_open() {
+            self.viewer.aim_pip_at_waiting(self.base, cx);
+        }
+        self.viewer.controls.leave_bar();
+        cx.notify();
     }
 }
 

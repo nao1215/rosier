@@ -43,7 +43,7 @@ fn split_layouts_and_picking_panes(cx: &mut TestAppContext) {
     assert_eq!(h.read(|r| (r.base.screen, r.viewer.panes[1].source.is_some())), (Screen::Split, true));
     h.keys("tab");
     assert_eq!(h.read(|r| r.viewer.panes.focused()), 2);
-    h.update(|r, cx| r.go_browse(Some(3), cx));
+    h.update(|r, cx| r.screens().browse(Some(3), cx));
     h.keys("escape");
     assert_eq!(h.read(|r| (r.base.screen, r.viewer.picking_for())), (Screen::Split, None));
     h.keys("2");

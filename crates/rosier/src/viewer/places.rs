@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use crate::both::Marker;
 use crate::library::Library;
 use gpui::Context;
 
@@ -120,10 +121,10 @@ fn fits(lib: &Library, p: &Pane, i: EntryIx) -> bool {
     p.list().is_none_or(|list| lib.fits(i, list))
 }
 
-impl Rosier {
+impl Marker<'_> {
     /// Has the panes that go through the favorites take in `joining` and leave out what is none
     /// any more.
-    pub(crate) fn panes_take_favorites(&mut self, joining: &[EntryIx], cx: &mut Context<Self>) {
+    pub(crate) fn panes_take_favorites(&mut self, joining: &[EntryIx], cx: &mut Context<Rosier>) {
         // Its list may be sorted by size, say, which goes before the order they were added in.
         let of_them = |p: &Pane| p.source == Some(PaneSource::Favorites);
         for (key, aside) in self.viewer.panes.set_aside.iter_mut().filter(|(_, a)| of_them(&a.pane)) {
@@ -133,7 +134,7 @@ impl Rosier {
                     aside.made_favorite(i);
                 }
             }
-            if let Some(list) = own_list(&self.base, &self.browser, &aside.pane) {
+            if let Some(list) = own_list(self.base, self.browser, &aside.pane) {
                 aside.pane.list_mut().queue_mut().order_as(&list);
             }
             if let (Some(hidden), Some(was)) = (&mut self.viewer.just_hidden, was) {
@@ -157,7 +158,7 @@ impl Rosier {
                         }
                     }
                     let all: HashSet<EntryIx> = keep.iter().copied().collect();
-                    let list = own_list(&self.base, &self.browser, pane).filter(|_| pane.unshuffled.is_none());
+                    let list = own_list(self.base, self.browser, pane).filter(|_| pane.unshuffled.is_none());
                     list.filter(|list| list.len() == keep.len() && list.iter().all(|k| all.contains(k))).unwrap_or(keep)
                 });
                 let pane = &self.viewer.panes[ix];
@@ -167,9 +168,9 @@ impl Rosier {
                 let pair = self.viewer.panes[ix].pages(&self.base.lib).pair_shown();
                 if self.viewer.refresh_pane_items(&self.base.lib, ix, cur, None, kept, &same) {
                     self.viewer.panes[ix].screen_mut().forget_shown();
-                    self.viewer.opener_of(&mut self.base, ix).load(cx);
+                    self.viewer.opener_of(self.base, ix).load(cx);
                 } else {
-                    self.viewer.opener_of(&mut self.base, ix).pair_again(pair, cx);
+                    self.viewer.opener_of(self.base, ix).pair_again(pair, cx);
                 }
                 // Read as pages in a random order, it keeps that and the way back.
                 if let Some(order) = random {
@@ -180,7 +181,7 @@ impl Rosier {
                         self.viewer.panes[ix].items.iter().filter(|k| !order.contains(k)).copied().collect::<Vec<_>>(),
                     );
                     self.viewer.panes[ix].list_mut().queue_mut().set_unshuffled(order);
-                    if let Some(list) = own_list(&self.base, &self.browser, &self.viewer.panes[ix]) {
+                    if let Some(list) = own_list(self.base, self.browser, &self.viewer.panes[ix]) {
                         self.viewer.panes[ix].list_mut().queue_mut().order_as(&list);
                     }
                 }

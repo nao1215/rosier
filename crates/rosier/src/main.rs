@@ -7,6 +7,7 @@ mod bench;
 mod board;
 mod board_files;
 mod boards;
+mod both;
 mod browser;
 mod cli;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

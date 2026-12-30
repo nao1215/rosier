@@ -158,7 +158,7 @@ fn the_sidebar_keeps_its_scroll_after_the_viewer(cx: &mut TestAppContext) {
     h.keys("enter");
     h.settle();
     assert_eq!(h.read(|r| r.base.screen), Screen::Split);
-    h.update(|r, cx| r.go_browse(None, cx));
+    h.update(|r, cx| r.screens().browse(None, cx));
     h.settle();
     assert_eq!(h.read(|r| r.browser.sidebar().scroll.offset().y), before);
 }
@@ -729,7 +729,7 @@ fn the_lists_go_from_the_chosen_to_the_unfinished_and_the_hidden(cx: &mut TestAp
     let mut h = Harness::open(cx, true);
     h.update(|r, cx| {
         let i = r.browser.tiles.shown()[0];
-        r.toggle_hidden(i, cx);
+        r.marker().toggle_hidden(i, cx);
         {
             let marked = r.base.lib.change_tags(crate::tags::Change::New { name: "owl".into(), private: false });
             r.base.keep(marked);

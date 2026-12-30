@@ -3,6 +3,7 @@
 use gpui::{Context, Window, prelude::*};
 
 use crate::app::{Base, Rosier, Screen};
+use crate::both::Marker;
 use crate::browser::Browser;
 use crate::entries::EntryIx;
 use crate::i18n;
@@ -96,108 +97,14 @@ impl Rosier {
                 return;
             }
             match ev {
-                SearchEvent::Confirm => this.finish_tag(true, cx),
-                SearchEvent::Leave => this.finish_tag(false, cx),
+                SearchEvent::Confirm => this.marker().finish_tag(true, cx),
+                SearchEvent::Leave => this.marker().finish_tag(false, cx),
                 _ => {}
             }
         })
         .detach();
         self.base.tagging.writing = Some((what, input));
         cx.notify();
-    }
-
-    /// Ends the writing of a tag's name. With `keep` the tag is made or renamed.
-    pub(crate) fn finish_tag(&mut self, keep: bool, cx: &mut Context<Self>) {
-        let Some((what, input)) = self.base.tagging.writing.take() else { return };
-        self.base.window.give_keys_back();
-        cx.notify();
-        let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
-            // Nothing else is in a list without tags.
-            self.base.tagging.open.take_if(|_| self.base.lib.marks.tags().is_empty());
-            return;
-        };
-        let there = self.base.lib.marks.tags().like(&name);
-        match what {
-            Writes::ForChosen => {
-                let name = there.unwrap_or(name);
-                self.browser.make_tag(&mut self.base, &name);
-                self.browser.tag_chosen(&mut self.base, &name, true, cx);
-            }
-            Writes::New => {
-                if there.is_none() {
-                    self.browser.make_tag(&mut self.base, &name);
-                }
-            }
-            Writes::Rename(from) if from == name => {}
-            Writes::Rename(from) => {
-                // Onto another one the two would be one for good.
-                if there.is_some_and(|there| there != from) {
-                    return self.base.flash_note(i18n::tf("tag.taken", &[("name", name)]), cx);
-                }
-                self.rename_tag(from, name);
-            }
-        }
-        self.browser.count_tags(&mut self.base);
-    }
-
-    /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
-    pub(crate) fn rename_tag(&mut self, from: String, to: String) {
-        let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
-        if self.browser.listing.scope == was {
-            self.browser.list(now.clone());
-        }
-        if self.browser.sidebar.cursor.as_ref() == Some(&was) {
-            self.browser.sidebar.put_cursor(now.clone());
-        }
-        let public = self.base.saver.public_scope_mut();
-        let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
-        public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
-        self.base.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
-        let marked = self.base.lib.change_tags(Change::Rename { from, to });
-        self.base.keep(marked);
-    }
-
-    /// Deletes the tag `name` once its × is clicked a second time.
-    pub(crate) fn delete_tag_if_sure(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.base.tagging.sure.as_deref() == Some(name) {
-            self.base.tagging.sure = None;
-            self.delete_tag(name, cx);
-        } else {
-            self.base.tagging.sure = Some(name.into());
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Self>) {
-        let marked = self.base.lib.change_tags(Change::Delete(name.into()));
-        self.base.keep(marked);
-        self.leave_gone_tag(cx);
-        self.browser.count_tags(&mut self.base);
-        self.browser.tags_changed(&mut self.base, cx);
-    }
-
-    /// Leaves the list of a tag that is no more, here or by another rosier.
-    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Self>) {
-        let gone = |scope: &Scope| match scope {
-            Scope::Tag(Some(name)) => !self.base.lib.marks.tags().has(name),
-            Scope::Tag(None) => self.base.lib.marks.tags().is_empty(),
-            _ => false,
-        };
-        let to = if self.base.lib.marks.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
-        let (list, side) = (
-            self.base.ingest.is_loaded() && gone(&self.browser.listing.scope),
-            self.browser.sidebar.cursor.as_ref().is_some_and(gone),
-        );
-        if side {
-            self.browser.sidebar.put_cursor(to.clone());
-        }
-        if list {
-            self.browser.list(to);
-            self.base.lib.marks.settle_hidden();
-            self.viewer.panes_leave_out_hidden(&mut self.base, cx);
-            self.browser.tiles.deselect();
-            self.browser.recompute_shown(&mut self.base);
-        }
     }
 
     /// Does what row `row` of the open tag's menu says. Deleting asks once more.
@@ -210,7 +117,7 @@ impl Rosier {
         if row == TagMenu::RENAME {
             self.write_tag(Writes::Rename(name), window, cx);
         } else {
-            self.delete_tag(&name, cx);
+            self.marker().delete_tag(&name, cx);
         }
     }
 
@@ -244,35 +151,6 @@ impl Rosier {
             self.base.tagging.scroll.scroll_to_item(k);
         }
         cx.notify();
-    }
-
-    /// Closes what of the tags has nothing to be about any more, as a rescan or another
-    /// screen can bring.
-    pub(crate) fn settle_tagging(&mut self) {
-        let browse =
-            self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
-        let chosen = browse && !self.browser.tiles.picks.files.is_empty();
-        if !chosen {
-            self.base.tagging.star_over = None;
-        }
-        let there = match &self.base.tagging.open {
-            Some(TagsOf::Tiles) => chosen,
-            // Not once the pane went on to another file.
-            Some(TagsOf::Pane(ix, path)) => {
-                let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.base.lib.path(i));
-                self.base.screen == Screen::Split && shows == Some(path.as_path())
-            }
-            None => false,
-        };
-        if !there && self.base.tagging.open.is_some() {
-            self.base.drop_tag_list();
-        }
-        let side = self.base.screen == Screen::Browse && self.browser.sidebar.is_drawn();
-        if !side {
-            self.base.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
-        }
-        let tags = &self.base.lib.marks.tags();
-        self.base.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
     }
 }
 
@@ -312,5 +190,130 @@ impl Browser {
             let on = base.tag_on_chosen(&self.files_to_tag(base), name) != Some(true);
             self.tag_chosen(base, name, on, cx);
         }
+    }
+}
+
+impl Marker<'_> {
+    /// Ends the writing of a tag's name. With `keep` the tag is made or renamed.
+    pub(crate) fn finish_tag(&mut self, keep: bool, cx: &mut Context<Rosier>) {
+        let Some((what, input)) = self.base.tagging.writing.take() else { return };
+        self.base.window.give_keys_back();
+        cx.notify();
+        let Some(name) = named(&input.read(cx).written()).filter(|_| keep) else {
+            // Nothing else is in a list without tags.
+            self.base.tagging.open.take_if(|_| self.base.lib.marks.tags().is_empty());
+            return;
+        };
+        let there = self.base.lib.marks.tags().like(&name);
+        match what {
+            Writes::ForChosen => {
+                let name = there.unwrap_or(name);
+                self.browser.make_tag(self.base, &name);
+                self.browser.tag_chosen(self.base, &name, true, cx);
+            }
+            Writes::New => {
+                if there.is_none() {
+                    self.browser.make_tag(self.base, &name);
+                }
+            }
+            Writes::Rename(from) if from == name => {}
+            Writes::Rename(from) => {
+                // Onto another one the two would be one for good.
+                if there.is_some_and(|there| there != from) {
+                    return self.base.flash_note(i18n::tf("tag.taken", &[("name", name)]), cx);
+                }
+                self.rename_tag(from, name);
+            }
+        }
+        self.browser.count_tags(self.base);
+    }
+
+    /// Gives the tag `from` the name `to`, which no other has. Its list stays open.
+    pub(crate) fn rename_tag(&mut self, from: String, to: String) {
+        let (was, now) = (Scope::Tag(Some(from.clone())), Scope::Tag(Some(to.clone())));
+        if self.browser.listing.scope == was {
+            self.browser.list(now.clone());
+        }
+        if self.browser.sidebar.cursor.as_ref() == Some(&was) {
+            self.browser.sidebar.put_cursor(now.clone());
+        }
+        let public = self.base.saver.public_scope_mut();
+        let of_panes = self.viewer.panes.all_mut().filter_map(|p| Some(&mut p.list_mut().opened_from_mut()?.scope));
+        public.into_iter().chain(of_panes).filter(|scope| **scope == was).for_each(|scope| *scope = now.clone());
+        self.base.tagging.private.iter_mut().filter(|n| **n == from).for_each(|n| n.clone_from(&to));
+        let marked = self.base.lib.change_tags(Change::Rename { from, to });
+        self.base.keep(marked);
+    }
+
+    /// Deletes the tag `name` once its × is clicked a second time.
+    pub(crate) fn delete_tag_if_sure(&mut self, name: &str, cx: &mut Context<Rosier>) {
+        if self.base.tagging.sure.as_deref() == Some(name) {
+            self.base.tagging.sure = None;
+            self.delete_tag(name, cx);
+        } else {
+            self.base.tagging.sure = Some(name.into());
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn delete_tag(&mut self, name: &str, cx: &mut Context<Rosier>) {
+        let marked = self.base.lib.change_tags(Change::Delete(name.into()));
+        self.base.keep(marked);
+        self.leave_gone_tag(cx);
+        self.browser.count_tags(self.base);
+        self.browser.tags_changed(self.base, cx);
+    }
+
+    /// Leaves the list of a tag that is no more, here or by another rosier.
+    pub(crate) fn leave_gone_tag(&mut self, cx: &mut Context<Rosier>) {
+        let gone = |scope: &Scope| match scope {
+            Scope::Tag(Some(name)) => !self.base.lib.marks.tags().has(name),
+            Scope::Tag(None) => self.base.lib.marks.tags().is_empty(),
+            _ => false,
+        };
+        let to = if self.base.lib.marks.tags().is_empty() { Scope::All } else { Scope::Tag(None) };
+        let (list, side) = (
+            self.base.ingest.is_loaded() && gone(&self.browser.listing.scope),
+            self.browser.sidebar.cursor.as_ref().is_some_and(gone),
+        );
+        if side {
+            self.browser.sidebar.put_cursor(to.clone());
+        }
+        if list {
+            self.browser.list(to);
+            self.base.lib.marks.settle_hidden();
+            self.viewer.panes_leave_out_hidden(self.base, cx);
+            self.browser.tiles.deselect();
+            self.browser.recompute_shown(self.base);
+        }
+    }
+
+    /// Closes what of the tags has nothing to be about any more, as a rescan or another
+    /// screen can bring.
+    pub(crate) fn settle_tagging(&mut self) {
+        let browse =
+            self.base.screen == Screen::Browse && !matches!(self.browser.listing.scope, Scope::Boards | Scope::Scenes);
+        let chosen = browse && !self.browser.tiles.picks.files.is_empty();
+        if !chosen {
+            self.base.tagging.star_over = None;
+        }
+        let there = match &self.base.tagging.open {
+            Some(TagsOf::Tiles) => chosen,
+            // Not once the pane went on to another file.
+            Some(TagsOf::Pane(ix, path)) => {
+                let shows = self.viewer.panes.get(*ix).and_then(|p| p.current()).and_then(|i| self.base.lib.path(i));
+                self.base.screen == Screen::Split && shows == Some(path.as_path())
+            }
+            None => false,
+        };
+        if !there && self.base.tagging.open.is_some() {
+            self.base.drop_tag_list();
+        }
+        let side = self.base.screen == Screen::Browse && self.browser.sidebar.is_drawn();
+        if !side {
+            self.base.tagging.writing.take_if(|(what, _)| *what != Writes::ForChosen);
+        }
+        let tags = &self.base.lib.marks.tags();
+        self.base.tagging.menu.take_if(|menu| !side || !tags.has(&menu.name));
     }
 }

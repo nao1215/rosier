@@ -187,7 +187,7 @@ fn the_ends_slide_the_row(cx: &mut TestAppContext) {
     // Come up under a resting pointer, the row does not slide. The half-shown
     // item there has no white edge and stays shut.
     let x = h.read(|r| r.viewer.recent.row().as_ref().unwrap().track.w) - 20.0;
-    h.update(|r, cx| r.point_recent(Some(x), false, 1.0, cx));
+    h.update(|r, cx| r.offers().point(Some(x), false, 1.0, cx));
     assert!(h.read(|r| r.viewer.recent.row().as_ref().is_some_and(|row| !row.sliding() && row.marked().is_none())));
     press(&mut h, right, 1);
     assert_eq!(folder_of(&mut h, 1), "");

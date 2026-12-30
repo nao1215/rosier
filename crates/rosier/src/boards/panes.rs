@@ -91,7 +91,7 @@ impl Rosier {
         let Some(before) = self.boards.before.take() else { return };
         self.panes_back(before.lent, cx);
         if !before.in_player {
-            self.go_browse(None, cx);
+            self.screens().browse(None, cx);
             self.viewer.pick_for(before.picking.0, before.picking.1);
         }
         // Picture in picture shows them over the library too.
@@ -101,7 +101,7 @@ impl Rosier {
         }
         // To the board as well, which the main window may cover. It has the keys again.
         if self.boards.stand.is_open() {
-            self.open_board(cx);
+            self.board_place().open(cx);
         }
         if let Some(dock) = self.boards.stand.dock.clone().filter(|_| self.base.screen == Screen::Browse) {
             cx.defer(move |app| dock.update(app, |board, cx| board.wants_keys(cx)));
@@ -112,7 +112,7 @@ impl Rosier {
     /// Selects the tile of the picture on the board that was picked.
     pub(crate) fn board_in_library(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.board_tile() else { return };
-        self.go_browse(None, cx);
+        self.screens().browse(None, cx);
         if !self.browser.tiles.shows(i) {
             self.browser.filter_kind(crate::library::KindFilter::All);
             self.browser.filter_orientation(crate::library::Orientation::All);

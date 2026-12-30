@@ -32,7 +32,7 @@ impl Rosier {
         let scope = self.base.saver.public_scope().unwrap_or(&self.browser.listing().scope);
         let private = matches!(scope, Scope::Folder(d) if self.base.ingest.in_private_source(&self.base.lib, d));
         let (sidebar, sidebar_w) = self.browser.sidebar.look();
-        let (board, board_side) = self.board_places();
+        let (board, board_side) = self.boards.stand.places(&self.shell.lock);
         let look = self.viewer.look();
         Session {
             scope: if private { Scope::All } else { scope.clone() },
@@ -181,7 +181,7 @@ impl Rosier {
             let restored =
                 this.viewer.panes.iter().all(|p| this.base.current_path(p).is_none_or(|f| files.contains(&f)));
             if !this.base.ingest.holds_last_session() && this.base.screen == Screen::Split && restored {
-                this.go_browse(None, cx);
+                this.screens().browse(None, cx);
             }
         });
     }

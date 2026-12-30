@@ -70,7 +70,7 @@ impl crate::tagging::Tagging {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.delete_tag_if_sure(&name, cx);
+                this.marker().delete_tag_if_sure(&name, cx);
             }))
     }
 
@@ -146,7 +146,7 @@ fn unsure_when_left(
 fn side_tag_input(input: gpui::Entity<crate::search::SearchInput>, cx: &mut Context<Rosier>) -> Stateful<Div> {
     identified("side-tag-input").mx_2().my_0p5().child(input).on_mouse_down_out(cx.listener(|this, _, _, cx| {
         // What was written is kept, as with the name of a board.
-        this.finish_tag(true, cx);
+        this.marker().finish_tag(true, cx);
     }))
 }
 
@@ -219,7 +219,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
         .when(stars, |d| d.child(base.tagging.chosen_stars(&base.lib, &chosen, cx)).child(line()))
         .child(
             action("chosen-favorite", if loved { Icon::HeartFill } else { Icon::Heart }, "help.fav", loved)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_favorites_picked(cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.marker().toggle_favorites_picked(cx))),
         )
         .child(
             div()
@@ -244,7 +244,7 @@ pub(crate) fn chosen_row(browser: &Browser, base: &Base, w: f32, cx: &mut Contex
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 let tiles = this.browser.tiles.tiles_to_mark(&this.base.lib);
-                this.set_tiles_hidden(&tiles, hide, cx);
+                this.marker().set_tiles_hidden(&tiles, hide, cx);
             })),
         );
     Some(row.into_any_element())
@@ -302,7 +302,7 @@ pub(crate) fn tag_list(base: &Base, chosen: &[EntryIx], cx: &mut Context<Rosier>
         .on_mouse_down_out(cx.listener(|this, ev, _, cx| {
             this.base.input.menu_closed_by(ev, "tag-list");
             // A name half written is made a tag, as one in the sidebar is.
-            this.finish_tag(true, cx);
+            this.marker().finish_tag(true, cx);
             this.base.tagging.close_list();
             cx.notify();
             crate::app::keep_from_tiles(ev, cx);

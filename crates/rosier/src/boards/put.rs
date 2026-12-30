@@ -217,7 +217,7 @@ impl Rosier {
         let sources = self.browser.tiles.sources_of(&self.base.lib, i);
         self.boards.put(&mut self.base, sources, cx);
         if !self.boards.stand.is_open() {
-            self.bring_board(cx);
+            self.board_place().bring(cx);
         }
     }
 
@@ -229,7 +229,7 @@ impl Rosier {
         }
         self.boards.put(&mut self.base, sources, cx);
         if !self.boards.stand.is_open() {
-            self.bring_board(cx);
+            self.board_place().bring(cx);
         }
     }
 
@@ -241,7 +241,7 @@ impl Rosier {
             self.boards.put(&mut self.base, all, cx);
         }
         if !self.boards.stand.is_open() {
-            self.bring_board(cx);
+            self.board_place().bring(cx);
         }
     }
 }

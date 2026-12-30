@@ -209,11 +209,14 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
         }
         4 => {
             let on = rng.below(2) == 0;
-            h.update(|r, cx| r.set_favorites(&r.browser.tiles.tiles_to_mark(&r.base.lib), on, cx));
+            h.update(|r, cx| {
+                let chosen = r.browser.tiles.tiles_to_mark(&r.base.lib);
+                r.marker().set_favorites(&chosen, on, cx);
+            });
             format!("the chosen are favorites: {on}")
         }
         5 => {
-            h.update(|r, cx| r.delete_tag(name, cx));
+            h.update(|r, cx| r.marker().delete_tag(name, cx));
             format!("deleted the tag {name}")
         }
         6 => {
@@ -224,7 +227,7 @@ fn tag_step(h: &mut Harness, rng: &mut Rng) -> String {
                         let marked = r.base.lib.change_tags(Change::Rename { from: name.into(), to: to.into() });
                         r.base.keep(marked);
                     }
-                    r.leave_gone_tag(cx);
+                    r.marker().leave_gone_tag(cx);
                 }
             });
             format!("the tag {name} is {to}")
@@ -901,7 +904,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             // From the grid, so that the pane goes through the library's list.
             let i = rng.below(1000);
             h.update(|r, cx| {
-                r.go_browse(None, cx);
+                r.screens().browse(None, cx);
                 if let Some(&tile) = r.browser.tiles.shown().get(i % r.browser.tiles.shown().len().max(1)) {
                     r.open(tile, cx);
                 }
@@ -1047,7 +1050,8 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             let i = rng.below(1000);
             h.update(|r, cx| {
                 if !r.base.lib.entries().is_empty() {
-                    r.toggle_favorite(nr(i % r.base.lib.entries().len()), cx);
+                    let i = nr(i % r.base.lib.entries().len());
+                    r.marker().toggle_favorite(i, cx);
                 }
             });
             format!("favorite {i}")
@@ -1123,7 +1127,10 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
         }
         26 | 27 => {
             let (pane, quarters) = (rng.below(4), 1 + rng.below(3) as u8);
-            h.update(|r, cx| r.turn_picture(pane % r.viewer.panes.len(), quarters, cx));
+            h.update(|r, cx| {
+                let ix = pane % r.viewer.panes.len();
+                r.marker().turn(ix, quarters, cx);
+            });
             format!("{pane} turned {quarters}")
         }
         28 => {
@@ -1131,7 +1138,7 @@ fn step(h: &mut Harness, rng: &mut Rng, done: &mut Done) -> String {
             h.update(|r, cx| {
                 // The eye that hides one or shows it again is on its tile.
                 if let Some(&i) = r.browser.tiles.shown().get(i % r.browser.tiles.shown().len().max(1)) {
-                    r.toggle_hidden(i, cx);
+                    r.marker().toggle_hidden(i, cx);
                 }
             });
             format!("hide {i}")

@@ -418,9 +418,9 @@ impl Rosier {
         self.shell.bars.let_go();
         // What was typed in it is not kept.
         self.shell.close_password_dialog(&mut self.base, cx);
-        self.browser.hover_tile(&mut self.base, None, (0, 0), cx);
+        self.browser.tile_player(&mut self.base).hover(None, (0, 0), cx);
         self.shell.lock.start(&mut self.base, cx);
-        self.hide_board(cx);
+        self.board_place().hide(cx);
         if let Some(pip) = self.viewer.pip.take() {
             let me = cx.entity();
             cx.defer(move |app| {
@@ -445,7 +445,7 @@ impl Rosier {
             self.viewer.pip.open(&self.viewer.panes, at, cx);
         }
         if locked.board {
-            self.open_board(cx);
+            self.board_place().open(cx);
         }
         cx.notify();
     }

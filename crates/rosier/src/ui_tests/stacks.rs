@@ -52,7 +52,7 @@ fn a_burst_is_one_tile_that_opens_to_every_photo(cx: &mut TestAppContext) {
     // The eye on the tile hides them all, and shows them all again.
     let tile = h.read(|r| r.browser.tiles.selected().unwrap());
     for hidden in [3, 0] {
-        h.update(|r, cx| r.toggle_tile_hidden(tile, cx));
+        h.update(|r, cx| r.marker().toggle_tile_hidden(tile, cx));
         assert_eq!(h.read(|r| (0..6).filter(|&i| r.base.lib.is_hidden(nr(i))).count()), hidden);
     }
     h.update(|r, _| {
@@ -70,23 +70,23 @@ fn what_is_marked_on_a_photo_goes_to_its_raw_file(cx: &mut TestAppContext) {
     let marks = |r: &Rosier, i: EntryIx| (r.base.lib.is_favorite(i), r.base.lib.rating(i), r.base.lib.is_hidden(i));
     let (raw, jpeg) = (0, 1);
     h.update(|r, cx| {
-        r.toggle_favorite(nr(jpeg), cx);
+        r.marker().toggle_favorite(nr(jpeg), cx);
         r.browser.set_rating(&mut r.base, nr(jpeg), 4, cx);
-        r.toggle_hidden(nr(jpeg), cx);
+        r.marker().toggle_hidden(nr(jpeg), cx);
     });
     assert_eq!(h.read(|r| (marks(r, nr(raw)), marks(r, nr(jpeg)))), ((true, 4, true), (true, 4, true)));
     // Kept for both, also after a restart.
     let mut h = h.restart(cx);
     assert!(h.wait_for(|r| (r.base.ingest.is_loaded() && r.base.lib.entries().len() == 3).then_some(())).is_some());
     assert_eq!(h.read(|r| marks(r, nr(raw))), (true, 4, true));
-    h.update(|r, cx| r.toggle_hidden(nr(jpeg), cx));
+    h.update(|r, cx| r.marker().toggle_hidden(nr(jpeg), cx));
     assert!(!h.read(|r| marks(r, nr(raw)).2));
     // Its own tile, a RAW file is marked alone.
     h.update(|r, _| {
         r.base.settings.raw_with_jpeg = false;
         r.browser.reshow(&mut r.base);
     });
-    h.update(|r, cx| r.toggle_favorite(nr(jpeg), cx));
+    h.update(|r, cx| r.marker().toggle_favorite(nr(jpeg), cx));
     assert_eq!(h.read(|r| (marks(r, nr(raw)).0, marks(r, nr(jpeg)).0)), (true, false));
 }
 
@@ -157,7 +157,7 @@ fn a_hidden_photo_is_no_part_of_a_burst(cx: &mut TestAppContext) {
     h.update(|r, cx| {
         r.base.settings.stack_bursts = false;
         r.browser.reshow(&mut r.base);
-        r.toggle_hidden(nr(0), cx);
+        r.marker().toggle_hidden(nr(0), cx);
         r.base.settings.stack_bursts = true;
         r.browser.reshow(&mut r.base);
     });

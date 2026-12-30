@@ -142,7 +142,7 @@ fn tiles_stop_and_let_go_when_they_are_not_seen(cx: &mut TestAppContext) {
                 let i = h.read(|r| r.base.lib.entries().len() - 1);
                 h.update(|r, cx| r.open(nr(i), cx));
             }),
-            Box::new(|h| h.update(|r, cx| r.go_browse(None, cx))),
+            Box::new(|h| h.update(|r, cx| r.screens().browse(None, cx))),
         ),
         (
             "set not to move",
@@ -209,7 +209,7 @@ fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
     assert!(!h.read(moving).contains(&last));
     h.update(|r, cx| {
         let px = r.browser.grid.tile_size_of(last).1;
-        r.browser.hover_tile(&mut r.base, Some(last), px, cx);
+        r.browser.tile_player(&mut r.base).hover(Some(last), px, cx);
     });
     ticks(&mut h, 4);
     for _ in 0..TURN * 4 {
@@ -218,7 +218,7 @@ fn the_book_under_the_pointer_flips_first_and_on(cx: &mut TestAppContext) {
         ticks(&mut h, 1);
     }
     // It goes on when the pointer leaves, and has no more than its turn.
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, None, (0, 0), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx));
     assert!(h.read(moving).contains(&last));
     ticks_until(&mut h, "its turn is over", |r| !moving(r).contains(&last));
 }
@@ -241,7 +241,7 @@ fn a_book_that_cannot_flip_takes_no_place(cx: &mut TestAppContext) {
     let good = h.read(moving);
     ticks(&mut h, TURN * 2);
     assert_eq!(h.read(moving), good);
-    h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(one), (96, 96), cx));
+    h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(one), (96, 96), cx));
     assert_eq!(h.read(|r| r.browser.pointed().tile), None);
 }
 
@@ -269,10 +269,10 @@ fn no_tile_moves_by_itself_unless_set_to(cx: &mut TestAppContext) {
         h.update(|r, _| r.base.settings.book_tiles = motion);
         ticks(&mut h, TURN);
         assert_eq!(h.read(moving), [0; 0]);
-        h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(nr(0)), (96, 96), cx));
+        h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(nr(0)), (96, 96), cx));
         ticks(&mut h, 5);
         assert_eq!(h.read(|r| r.browser.pointed().play.is_some()), motion == TileMotion::Pointed);
-        h.update(|r, cx| r.browser.hover_tile(&mut r.base, None, (0, 0), cx));
+        h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx));
     }
 }
 
@@ -400,11 +400,11 @@ fn a_video_in_a_tile_has_no_sound_track(cx: &mut TestAppContext) {
     for motion in [TileMotion::All, TileMotion::Pointed] {
         h.update(|r, cx| {
             r.base.settings.video_tiles = motion;
-            r.browser.hover_tile(&mut r.base, None, (0, 0), cx);
+            r.browser.tile_player(&mut r.base).hover(None, (0, 0), cx);
         });
         ticks(&mut h, 1);
         if motion == TileMotion::Pointed {
-            h.update(|r, cx| r.browser.hover_tile(&mut r.base, Some(i), (96, 96), cx));
+            h.update(|r, cx| r.browser.tile_player(&mut r.base).hover(Some(i), (96, 96), cx));
         }
         ticks_until(&mut h, "it plays", |r| r.browser.plays.frame(&r.base, i).is_some());
         let tracks = h.read(|r| {
