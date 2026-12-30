@@ -56,7 +56,7 @@ pub(super) fn ticked(h: &mut Harness, f: impl Fn(&Rosier) -> bool) -> bool {
 }
 
 /// Writes another film over the one at `path`.
-fn write_over(path: &Path) {
+pub(super) fn write_over(path: &Path) {
     std::fs::copy(fixture("screens/replaced/long.webm"), path).unwrap();
 }
 

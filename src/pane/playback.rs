@@ -8,6 +8,9 @@ use gpui::RenderImage;
 use super::parts::PreviewOf;
 use super::{MAX_VOLUME, Pane, PlayOrder, SPEEDS};
 
+/// Up to this second a video is at its start.
+pub const START: f64 = 0.5;
+
 impl Pane {
     /// Whether the play button shows "pause": a video, an animated picture or a
     /// slideshow running.
@@ -126,6 +129,7 @@ impl Pane {
                 back.sent_back |= secs < 0.0;
             }
             self.time.0 = (pos + secs).clamp(0.0, dur.max(0.0));
+            self.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
     }
@@ -173,6 +177,7 @@ impl Pane {
                 back.at = f * dur;
             }
             self.time.0 = f * dur;
+            self.noted.sought_start = self.time.0 <= START;
             self.leave_ab_past(self.time.0);
         }
     }

@@ -58,6 +58,7 @@ use given::Opening;
 pub(crate) use busy::report_busy;
 
 pub(crate) use controls::Slider;
+pub(crate) use marks::plays_listed;
 pub(crate) use menus::PaneMenu;
 pub(crate) use recent::{Fan, RecentRow};
 

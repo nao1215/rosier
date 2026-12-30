@@ -2590,3 +2590,20 @@ fn an_input_method_writes_in_a_note(cx: &mut TestAppContext) {
     b.keys("escape");
     assert_eq!(b.items()[1].note, "夕\n光");
 }
+
+/// A comic renamed while a page of it is compared is still only compared.
+#[gpui::test]
+fn a_comic_renamed_while_compared_is_not_read(cx: &mut TestAppContext) {
+    let mut b = open(cx);
+    let book = put_pages(&mut b, "long.cbz", &[7]);
+    b.h.update(|r, _| r.boards.picked = HashSet::from([1]));
+    b.h.update(|r, cx| r.board_to_panes(cx));
+    wait_panes(&mut b, &[&["long.cbz#7"]]);
+    let now = book.with_file_name("other.cbz");
+    std::fs::rename(&book, &now).unwrap();
+    b.h.update(|r, cx| r.rescan(cx));
+    assert!(b.h.wait_for(|r| r.lib.find(&now).filter(|_| !r.indexing)).is_some());
+    wait_panes(&mut b, &[&["other.cbz#7"]]);
+    b.h.update(|r, _| r.note_book_pages(super::super::app::now_secs()));
+    assert_eq!(b.h.read(|r| r.lib.resume_page(r.lib.find(&now).unwrap())), None);
+}

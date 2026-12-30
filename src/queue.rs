@@ -296,6 +296,33 @@ impl Queue {
         }
     }
 
+    /// Whether these are the files of `list` in its order. In a random order, the order
+    /// from before counts.
+    pub fn is_in_order_of(&self, list: &[usize]) -> bool {
+        self.unshuffled.as_deref().unwrap_or(&self.items) == list
+    }
+
+    /// Puts the files in the order of `list`, which has the same. The item on screen and the
+    /// way shuffle took stay. Returns whether the way through them is another now.
+    pub fn order_as(&mut self, list: &[usize]) -> bool {
+        if self.is_in_order_of(list) || !self.is_of(list) {
+            return false;
+        }
+        if let Some(order) = &mut self.unshuffled {
+            *order = list.to_vec();
+            return false;
+        }
+        let before = std::mem::replace(&mut self.items, list.to_vec());
+        let places: HashMap<usize, usize> = self.items.iter().enumerate().map(|(at, &k)| (k, at)).collect();
+        let to = |at: usize| before.get(at).and_then(|k| places.get(k)).copied();
+        self.pos = to(self.pos).unwrap_or(0);
+        self.upcoming = self.upcoming.and_then(to);
+        for way in [&mut self.shuffle_back, &mut self.shuffle_ahead] {
+            *way = way.iter().filter_map(|&at| to(at)).collect();
+        }
+        true
+    }
+
     /// Adds `item` at the end, unless the list has it.
     pub fn add(&mut self, item: usize) {
         if !self.items.contains(&item) {

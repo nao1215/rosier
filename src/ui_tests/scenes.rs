@@ -499,3 +499,21 @@ fn resetting_the_page_takes_the_scenes_away(cx: &mut TestAppContext) {
     h.click("settings-reset");
     assert_eq!(h.read(|r| r.scene_count()), 2);
 }
+
+/// The place in a scene is not taken over by another video under its name.
+#[gpui::test]
+fn a_video_written_over_starts_anew_after_its_scene(cx: &mut TestAppContext) {
+    let Some((mut h, videos)) = with_scenes(cx) else { return };
+    h.update(|r, cx| {
+        r.open_scenes(2, cx);
+        r.panes[0].play_pause();
+    });
+    h.wait_for(|r| playing(r).map(|_| ())).unwrap();
+    super::aside::write_over(&videos[1]);
+    let size = std::fs::metadata(&videos[1]).unwrap().len();
+    h.update(|r, cx| r.rescan(cx));
+    assert!(h.wait_for(|r| r.lib.find(&videos[1]).filter(|&i| r.lib.entries[i].size == size)).is_some());
+    h.update(|r, cx| r.leave_scenes(0, cx));
+    assert!(h.read(|r| r.panes[0].reel.is_none()));
+    assert!(h.read(|r| r.panes[0].back_at.as_ref().is_none_or(|b| b.at == 0.0)));
+}

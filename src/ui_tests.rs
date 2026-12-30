@@ -25,6 +25,7 @@ mod comic_info;
 mod crisp;
 mod filmstrip;
 mod filter;
+mod follows;
 mod grid;
 mod held;
 mod hide_key;

@@ -320,6 +320,12 @@ impl Rosier {
         if self.lib.entries[now].kind == Kind::Book {
             return Vec::new();
         }
+        // The row at the top of a column of a folder.
+        if let Some(l) = p.layout.filter(|l| l.vertical && picture) {
+            let row = l.shown_pages(p.pos, p.items.len(), &self.alone(ix));
+            let paths = row.into_iter().filter_map(|k| self.lib.path(p.items[k]));
+            return paths.map(|path| Source { path: path.to_path_buf(), page: None }).collect();
+        }
         // Pictures of a folder side by side.
         if let Some((two, _)) = self.book_view(ix) {
             return two.iter().map(|e| Source { path: e.path.clone(), page: None }).collect();
